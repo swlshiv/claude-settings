@@ -335,14 +335,15 @@ def case_cli_no_tz_database():
 CWD_SESSION = "cwd-gone-session-0001"
 CWD_NOW = "2026-11-24T22:17:00-06:00"  # the synthetic clock: the time line reads 22:17 CST
 CWD_PROMPT = "fix the parser and run the tests"  # no override word and no Opus word: no model call, no child
-GUARD_PATH = os.path.join(HERE, "guard.py")
+# The constant lives in guard_checkout.py, the checkout family; guard.py re-exports it to local_time.py.
+SESSION_HOME_PATH = os.path.join(HERE, "guard_checkout.py")
 
 
 def session_home_reason():
-    """guard.py's SESSION_HOME_REASON string, read with the ast (guard.py is not run), or None when it has none."""
+    """guard_checkout.py's SESSION_HOME_REASON string, read with the ast (the module is not run), or None when it has none."""
     try:
-        with open(GUARD_PATH, encoding="utf-8") as handle:
-            tree = ast.parse(handle.read(), GUARD_PATH)
+        with open(SESSION_HOME_PATH, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), SESSION_HOME_PATH)
     except (OSError, SyntaxError, ValueError):
         return None
     for node in tree.body:
@@ -370,7 +371,7 @@ def constant_checked(label, reason):
     """Fails `label` when guard.py's SESSION_HOME_REASON cannot be read. remedy_lines() matches nothing without it, so a
     case that expects no remedy line would pass on nothing."""
     check("%s: guard.py has SESSION_HOME_REASON as a string" % label, reason is not None,
-          "no string constant SESSION_HOME_REASON in %s" % GUARD_PATH)
+          "no string constant SESSION_HOME_REASON in %s" % SESSION_HOME_PATH)
 
 
 def remedy_lines(out, reason):
