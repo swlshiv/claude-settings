@@ -683,16 +683,15 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, REPLAY_MARKS, heredoc_heads, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, REPLAY_MARKS, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
             WRITER_ROLE, WRITE_TOOLS, _absolute, _expanded, _force_utf8_streams,
             _resolved, _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
             clone_checkouts, command_indexes, command_root, git_calls, git_common_dir, is_cloud, is_move_into, is_worktree, log_path_and_text,
             inner_commands, nested_script, norm,
-            _segment_cd_target, _split_heredocs, _strip_heredoc_bodies_unconditionally, _RUNNER,
+            _segment_cd_target, _strip_heredoc_bodies_unconditionally, _RUNNER,
             path_is_inside, primary_checkout, record, refuse, resolve_command,
             resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections,
-            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, walk_quotes, segment_with_vars as _segment_with_vars,
+            segment_tokens, split_segments, strip_heredoc_bodies, _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, walk_quotes, segment_with_vars as _segment_with_vars,
             _checkout_root_by_stat, layout_module as _layout_module,
         )
         _loading = "guard_branch_worktree"
@@ -707,7 +706,6 @@ while True:
             checkout_conflict_resolve, clean_deletes_files, names_only_files, one_place, session_id_of, shared_tree_match,
             SESSION_ID_RE, STASH_READ_ACTIONS, in_any_session_scratchpad, stash_action, stash_takes_the_stack, subject_state, under_session_scratchpad,
             scratchpad_clear_writer, scratchpad_folder_writer, scratchpad_record_writer, scratchpad_writer_of,
-            SCRATCHPAD_GLOB_MAGIC, expand_shell_braces,
         )
         _loading = "guard_pointer"
         from guard_pointer import (
@@ -720,7 +718,7 @@ while True:
             PUSH_AGENT_REASON, PUSH_ALL_AGENT_REASON, PUSH_ALL_REASON, PUSH_REASON,
             ARCHIVE_GUARD_REASON, archive_guard_hits,
             cmd_exe_delete_hit, delete_text, linked_nm_hit, parent_delete_hit, push_ask_hit, push_verdict,
-            rm_delete_hit, SUBST_OPEN, _in_group,
+            rm_delete_hit,
         )
         _loading = "guard_merge"
         from guard_merge import (
@@ -738,7 +736,7 @@ while True:
         _loading = "guard_frozen"
         from guard_frozen import (
             FROZEN_REASON, MUTATING_COMMAND, PROTECTED_MUTATING_COMMAND, _holds_frozen, _resolve_vars, _shell_write_hit, interpreter_may_write,
-            interpreter_scripts, interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
+            interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -819,7 +817,6 @@ while True:
             _comparison_spans,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _mask_comparisons,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _redirect_targets,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            _redirect_writes,
             _mktemp_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _verb_written_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             readonly_write_hit,
