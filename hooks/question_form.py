@@ -80,7 +80,7 @@ def install_path(*parts):
 
 from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
 from own_session import _CREATED_ID as SESSION_ID  # noqa: E402  the one home of the session id shape
-from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_OWNER, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
+from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
 
 PASS = ("", "")
 FORM_RULE, STAKE_RULE = "question-form", "owner-judge"
@@ -884,7 +884,7 @@ GH_LOGIN_REASON = ("A gh command handed to the owner runs as whichever gh login 
 GH_NO_SWITCH = "gh command with no gh auth switch before it"
 GH_WORD = re.compile(r"(?<![\w-])gh(?![\w-])")
 # The repo prefixes the fallback login cannot reach: the person's own account and the org that now owns the repos.
-GH_DEFAULT_REPO_PREFIXES = tuple(owner + "/" for owner in (GH_DEFAULT_LOGIN, SETTINGS_OWNER))
+GH_DEFAULT_REPO_PREFIXES = tuple(owner + "/" for owner in (GH_DEFAULT_LOGIN, SETTINGS_ORG))
 
 
 def _switch_login(args) -> str:
@@ -918,7 +918,7 @@ def _gh_calls(guard_core, reading):
 def _gh_script_hit(guard_core, reading, command) -> str:
     """The matched text when one shell's `reading` of `command` runs a gh command other than
     `gh auth ...` with no switch to a login in GH_LOGINS before it, or runs one as GH_FALLBACK_LOGIN
-    while `command` names a repo of the GH_DEFAULT_LOGIN or the SETTINGS_OWNER org. A segment the reader cannot parse counts as a gh
+    while `command` names a repo of the GH_DEFAULT_LOGIN or the SETTINGS_ORG account. A segment the reader cannot parse counts as a gh
     command when the word gh is in it, and never as a switch: the check fails closed there."""
     default_repo = next((prefix for prefix in GH_DEFAULT_REPO_PREFIXES if prefix in command.lower()), "")
     login = ""
