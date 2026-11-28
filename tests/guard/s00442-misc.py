@@ -85,6 +85,8 @@ GHRUNPEND = os.path.join(ROOT, "ghrunpend")  # every check passed, one workflow 
 GHBROKEN = os.path.join(ROOT, "ghbroken")  # answers every call with text that is not JSON
 GHNEED = os.path.join(ROOT, "ghneed")      # green, but only for a call that names pull request 12 and y/x
 GHEMPTY = os.path.join(ROOT, "ghempty")    # no check and no workflow run reported yet
+GHROLL = os.path.join(ROOT, "ghroll")      # one check: the all-jobs-passed rollup, green (what a repo with CI on its base needs under first-proof)
+GHPASSCHK = os.path.join(ROOT, "ghpasschk")  # one check named checks, green, and no all-jobs-passed rollup
 GHCWD = os.path.join(ROOT, "ghcwd")        # green, but only for a call run inside the folder `ctxrepo`
 WFREPO = os.path.join(ROOT, "wfrepo")      # a folder that holds one workflow file
 GHSLOW = os.path.join(ROOT, "ghslow")      # green, but every call takes longer than the guard waits
@@ -173,7 +175,8 @@ ARCHDRAFT_INTEG = os.path.join(ROOT, "archdraft-integ")        # an open draft b
 ARCHDRAFT_LANE_BEHIND = os.path.join(ROOT, "archdraft-lane-behind")  # an open draft on the lane/<slug> head, head behind main
 # The branch read (lane-closes-after-records). The incident: a lane tagged for claude-settings and q_max, its branch pushed
 # to q_max alone. Its fakes name both repos (make_fake_gh's `repos`), and each repo answers for itself.
-ARCH_REPO_SETTINGS = "shivinate7/claude-settings"
+from shared_names import SETTINGS_REPO  # noqa: E402  the settings repo's one home (hooks/shared_names.py)
+ARCH_REPO_SETTINGS = SETTINGS_REPO
 ARCH_REPO_QMAX = "shivinate7/q_max"
 ARCH_BRANCH = "claude/qmax-hosted-db-gate-notes"  # ahead of main in q_max, on no pull request
 ARCH_BRANCH_OTHER = "claude/other-y1"             # another branch of q_max, on an open pull request
@@ -369,8 +372,9 @@ PUSHSTACK = os.path.join(ROOT, "pushstack")    # lane/fix cut from origin/lane/b
 # PUSHOWNREF is `lane-x`, tracking origin/batch-1, and origin/lane-x exists too. The stray rule
 # reads that ref as a destination already on the remote, so an implied push to its own name is silent there.
 PUSHOWNREF = os.path.join(ROOT, "pushownref")
-# Rule push-main reads the remote a push names (ruling 207 a, judged on its URL). Every push fixture's origin is
-# PUSHREMOTE, a network URL the guard never contacts, so the existing push-main asks keep their meaning.
+# Rule force-push reads the remote a push names to refuse a non-forced push of the default branch (ruling 207 a, judged
+# on its URL). Every push fixture's origin is PUSHREMOTE, a network URL the guard never contacts, so those refusals keep
+# their meaning.
 # PUSHLOCAL has a local origin (a bare path), PUSHSSH an scp-form origin, and PUSHNOREMOTE no remote at all.
 # PUSHLOCALSTRAY has the same local origin, and its branch `feat` tracks origin/other, so an implied destination
 # on it is a stray push. PUSHLOCAL's `feat` has no upstream.
@@ -418,7 +422,7 @@ PUSHALLAGENTAHEAD = os.path.join(ROOT, "pushallagentahead")    # plus agent-<hex
 PUSHALLBROKEN = os.path.join(ROOT, "pushallbroken")            # PUSHALLAGENT, whose listing of refs/heads/ fails
 # The rule ids the push asks name. Each is the one home for its id in this file.
 PUSH_STRAY_RULE = "push-stray-branch"   # ruling 206 a: a push with an implied destination off its upstream
-PUSH_MAIN_RULE = "push-main"            # ruling 207 a: a non-forced push whose destination is main or master
+PUSH_MAIN_RULE = "force-push"           # ruling 207 a: a non-forced push whose destination is main or master (refused under force-push)
 PUSH_AGENT_RULE = "push-agent-branch"   # a non-forced push whose destination is an agent-worktree branch name
 # The remedy a push-agent-branch refusal prints: the lane's own branch, by name. It never names the agent's
 # branch (rule git-remedy-never-names-target). A deny has no approval prompt, so its reason never offers one.
@@ -1216,6 +1220,8 @@ def build_fixtures():
     write(PATHSPEC_LIST, "f.txt\n")
     make_fake_gh(GHPEND, "main", checks=[{"name": "checks", "bucket": "pending", "link": ""}])
     make_fake_gh(GHRED, "main", checks=[{"name": "checks", "bucket": "fail", "link": ""}])
+    make_fake_gh(GHROLL, "main", checks=[{"name": "all-jobs-passed", "bucket": "pass", "link": ""}])
+    make_fake_gh(GHPASSCHK, "main", checks=[{"name": "checks", "bucket": "pass", "link": ""}])
     make_fake_gh(GHRUNPEND, "main",
                  runs=[{"status": "in_progress", "conclusion": "", "name": "checks"}])
     make_fake_gh(GHBROKEN, "main", broken=True)

@@ -114,7 +114,7 @@ add("lane-start-settings: lane tag with a no-break-space-only source_url is deni
     model="sonnet", source_url="\u00a0")
 add("lane-start-settings: upper-case lane tag with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:shivinate7/claude-settings"], source_url=LANE_SOURCE_URL)
+    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS], source_url=LANE_SOURCE_URL)
 add("lane-start-settings: a denied lane with no source_url names source_url in its reason", "deny",
     "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", carries="source_url")
@@ -130,7 +130,7 @@ LANE_START_GH = os.path.join(ROOT, "lanestart-gh")
 
 def build_lane_start_gh():
     """The stand-in pull request tool for claude-settings: it answers only that repo, and holds no open pull request."""
-    make_fake_gh(LANE_START_GH, "main", need=["shivinate7/claude-settings"])
+    make_fake_gh(LANE_START_GH, "main", need=[ARCH_REPO_SETTINGS])
 
 
 lazy_fixture([LANE_START_GH], build_lane_start_gh)
@@ -139,11 +139,11 @@ lazy_fixture([LANE_START_GH], build_lane_start_gh)
 # and no open pull request, so lane-start-settings is the one broken rule and its refusal prints.
 add("lane-start-settings: lane tag among several tags with no source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:shivinate7/claude-settings", "cs-step:lane-start-settings", "cs-build:lane"], model="sonnet",
+    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"], model="sonnet",
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
 add("lane-start-settings: lane tag among several tags with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:shivinate7/claude-settings", "cs-step:lane-start-settings", "cs-build:lane"],
+    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
     model="sonnet", source_url=LANE_SOURCE_URL,
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
@@ -211,7 +211,7 @@ add("floor lane: a lane refused below the floor names source_url in its reason",
     model="haiku", source_url=LANE_SOURCE_URL, carries="source_url")
 add("floor lane: an upper-case lane tag on haiku gets the lane remedy", "deny", "agent-model-floor",
     tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:shivinate7/claude-settings"],
+    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS],
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane tag given as one string on haiku gets the lane remedy", "deny", "agent-model-floor",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
@@ -303,6 +303,8 @@ FORBIDDEN_IN_A_REASON = (ENV, ROOT, slash(ROOT),"settings.json", "CLAUDE.md", "g
 # rule 8's reason too.
 REASON_MAY_NAME = {
     "agent-model-cap": (ROOT, slash(ROOT), "settings.json", ".claude"),
+    # The role row names the owner's held haiku ceiling: haiku is the remedy here, not the forbidden target.
+    "agent-role-model": ("haiku",),
     # The refusal names the handoff the session must read: under the config folder, which is ROOT here
     # and ~/.claude in a session. That path is the remedy, so the rule may name its folder.
     "handoff-unread": (ROOT, slash(ROOT), ".claude"),
@@ -345,6 +347,10 @@ def playwright_remedy_case():
     if named:
         return False, "the remedy names %r, a forbidden target or another path" % named[0]
     return True, "refused, and the remedy names the stale __dirlock and pgrep -f playwright"
+
+
+# decide names no lazy fixture for this case, so it reads none: the result is the same with every fixture built.
+FIXTURELESS_CHECKS.add(playwright_remedy_case)
 
 
 def powershell_backslash_case():
