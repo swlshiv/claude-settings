@@ -34,16 +34,7 @@ set_override_veto and session_home_keep):
                        names the handoff, the lines still unread, and says to Read it in pages. A payload with
                        `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
-  compaction-audit     deny. After compaction, once the handoff is read, a call from the main session
-                       until it spawns one agent (Agent or Task) whose brief's first non-blank line
-                       starts with `Audit:`. That spawn clears the audit flag only once it has passed every
-                       later rule (main() clears it after judge() returns, or fails open on a crash); a refused, asked or
-                       override-lifted spawn clears nothing. The reason names the remedy. A payload with `agent_id` passes and
-                       clears nothing. An override lifts it and keeps the flag. A failed import allows.
-                       While the handoff is unread, handoff-unread speaks first. Cost: one flag-file
-                       existence check on a call with no flag; one small file written at compaction
-                       (reread_check --post-compact); no log line, hook, timer or process start on an
-                       allowed call. (precompact-handoff, item 16)
+  compaction-audit     deny. Text: hooks/guard_handoff.py
 
 Shell tools (Bash, PowerShell), in judge_shell order:
   builder-diff         deny. A builder commit or push whose diff holds a test path, judged
@@ -550,56 +541,11 @@ Other tools, in `judge` order:
   builder-test-edit, test-author-scope, record-writer-scope, designer-scope
                        deny. A role's write outside its scope. (builders-cannot-edit-tests)
   readonly-shell-write deny. Text: hooks/guard_readonly.py
-  handoff-sections     deny. A Write, Edit or MultiEdit to a session handoff (a `.md` file in
-                       `<config dir>/handoffs/`) whose resulting text lacks a section that step 4 of the
-                       installed `precompact_handoff_prompt.md` lists on its `handoff-sections` marker
-                       line, one `#` or `##` heading per name (an `N. ` step number may lead it). The reason names
-                       the missing sections. An Edit or MultiEdit is refused only for a section it removes
-                       from a handoff that holds it now; an edit that cannot
-                       be applied, an unreadable file, a prompt with no marker or one that cannot be read,
-                       and a failed import allow. Another file, a repo's own HANDOFF.md included, passes.
-                       A Bash call that puts content on the session handoff is judged too, as a Write of that
-                       content (the `handoff-shell-write` entry below): a rewrite agent put a handoff there with
-                       `cp`, and these rules ran on Write and Edit only.
-                       An override lifts it. Cost: reads on demand inside this call, one small read of the
-                       prompt file and, for an edit, of the handoff; no new log, hook, file or process start.
-                       (precompact-handoff, item 14)
-  handoff-too-big      deny. A Write, Edit or MultiEdit to a session handoff, from the session or an agent, whose resulting text
-                       estimates over HANDOFF_MAX_TOKENS (reread_check.py; ceil(UTF-8 bytes / 3.5)), unless the result is
-                       smaller than the file on disk. The reason gives the estimate, the limit and the cut order
-                       (history, then past review rounds, then mid-run CI reads). An edit that cannot be applied allows.
-                       A Bash call that puts content on the session handoff is judged too (see handoff-sections).
-                       An override lifts it. Cost: a path compare for any other file; the handoff on
-                       disk is read for an Edit (as handoff-sections does) and statted for a Write whose text is over the limit.
-                       (precompact-handoff, "Every handoff and compaction check", rule 1)
+  handoff-sections     deny. Text: hooks/guard_handoff.py
+  handoff-too-big      deny. Text: hooks/guard_handoff.py
   handoff-checked-stamp
-                       deny. A Write, Edit or MultiEdit to a session handoff (as handoff-sections judges it)
-                       that changes a premise's stamp (the line's text from its last `Checked` or `Re-checked`
-                       word, so a respelled, dropped or new stamp is a change), unless the session's transcript
-                       backs it. A premise is judged by its kind before the write; a new line by its own kind.
-                       Evidence: a successful, read-type, main-session tool_use after the last
-                       `compact_boundary` (none: the whole transcript) whose input holds a token of the
-                       premise's `Source:` (a path, a 7+ hex hash, a backticked command, a record slug); with
-                       no token, any one read-type call. No evidence: a Write or Edit of any file, an Agent
-                       call, a send or PR-write tool, a call that failed, any agent record (isSidechain or
-                       agent_id), and the handoff itself. An unchanged stamp, `Checked never`, a `ruling`
-                       premise and a handoff with no premise lines pass. The reason gives one remedy line per
-                       unbacked premise, naming its token or "any read". No transcript_path, an unreadable
-                       transcript, handoff or prompt, and a failed import allow. An override lifts it. Cost:
-                       reads on demand inside this call, the transcript once and only when a stamp changed,
-                       one more small read of the prompt, and for a Write the handoff on disk; no new log,
-                       hook, file or process start. A Bash call that puts content on the session handoff is judged
-                       too (see handoff-sections). (precompact-handoff, item 15)
-  handoff-shell-write
-                       deny. A Bash or PowerShell call that writes a session handoff whose text the guard cannot
-                       read before the command runs (a pipe, computed text, `perl -pi -e`, `sed -i`, a python
-                       script with no literal text or path). A write it can read (`cp`, `mv`, `rsync`, `ditto`,
-                       `dd`, `cat FILE > PATH`, `tee` or `cat >` with a heredoc, `python3 -c` with literal text)
-                       is judged by the three rules above; `>>` and `tee -a` add to the file on disk. The readers
-                       are `handoff_shell_writes` and `_handoff_segment_writes`. The reason names the Write tool.
-                       An override lifts it. Cost: a substring test for a call that never says `handoffs`; for one
-                       that does, the readers' parse and a read of the source file.
-                       (precompact-handoff, "a Bash write onto the handoff is judged too")
+                       deny. Text: hooks/guard_handoff.py
+  handoff-shell-write  deny. Text: hooks/guard_handoff.py
   env-file, frozen-path, config-edit, agent-model-cap
                        the write-tool forms of the rules above. Every deny runs over all path
                        fields of a call before any ask.
@@ -913,7 +859,51 @@ while True:
         _loading = "guard_checkout"
         import guard_checkout  # noqa: F401  empty until its family moves
         _loading = "guard_handoff"
-        import guard_handoff  # noqa: F401  empty until its family moves
+        import guard_handoff  # noqa: F401  its names come in by the from-import below
+        from guard_handoff import (
+            HANDOFF_UNREAD_REASON,
+            HANDOFF_UNREAD_WHY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_UNREAD_WHY_AGENT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_TOO_BIG_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_unread_fields,
+            COMPACTION_AUDIT_REASON,
+            COMPACTION_AUDIT_TRANSCRIPT,
+            audit_helper_hit,
+            HANDOFF_SECTIONS_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            session_handoff_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_sections_result,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_target_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_sections_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_STAMP_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_stamp_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            judge_handoff_write,
+            HANDOFF_SHELL_WRITE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_FOLDER_NAME,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_READ_CAP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _read_text,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_heredoc_texts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_COPY_VERBS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_DD_KEYS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_IN_PLACE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_redirect_text,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_named,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_segment_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _py_handoff_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_CONFIG_VAR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_NO_CONTENT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _expand_config_dir,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_WIN_PATH,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_TILDE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _shell_text_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_puts_no_content,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_shell_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_shell_judge,
+            REDIRECT_WORD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_copies,
+            scratchpad_command_words,
+            AUDIT_SPAWN_PASSED,
+            audit_flag_clear_after_allow,
+        )
         _loading = "guard_paths"
         import guard_paths  # noqa: F401  empty until its family moves
         _loading = "guard_scratchpad_owner"
@@ -1281,542 +1271,6 @@ WORKTREE_HOME_REASON = (
     "it. "
     "Remedy: make no further change. Stop, and report this to your orchestrator."
 )
-
-HANDOFF_UNREAD_REASON = (
-    "Rule (handoff unread): %(why)s "
-    "Remedy: Read %(path)s now%(span)s. The Reads clear this check once together they cover every line. "
-    "A Read of more than %(lines)d lines or %(cap)d estimated tokens covers nothing, so read it in pages. "
-    "Then repeat the call."
-)
-HANDOFF_UNREAD_WHY = "context was compacted and this session has not read its handoff."
-HANDOFF_UNREAD_WHY_AGENT = "an agent rewrote this session's handoff and this session has not read the rewrite."
-
-HANDOFF_TOO_BIG_REASON = (
-    "Rule (handoff-too-big): this write leaves the session handoff at an estimated %d tokens, over the limit of %d "
-    "(ceil(UTF-8 bytes / 3.5)). "
-    "Remedy: summarize more and write it again. Cut history first, then past review rounds, then mid-run CI reads, "
-    "as step 4 of the installed precompact_handoff_prompt.md says. Keep every ruling and every open id. "
-    "A write that leaves the file smaller than it is now passes, so trim in steps. "
-    "(decision precompact-handoff, the handoff size limit)"
-)
-
-
-def handoff_unread_fields(path, payload):
-    """The fields of HANDOFF_UNREAD_REASON: the cause (compaction, or an agent's rewrite), the handoff path, and the
-    lines still unread. reread_check holds the flag and the counts."""
-    agent, unread = reread_check.unread_note(payload)
-    return {"why": HANDOFF_UNREAD_WHY_AGENT if agent else HANDOFF_UNREAD_WHY, "path": path,
-            "span": " (lines still unread: %s)" % unread if unread else "",
-            "lines": reread_check.READ_MAX_LINES, "cap": reread_check.READ_CAP_TOKENS}
-
-# The remedy is reread_check's: its one text serves this refusal and the Stop block. One `%s`: the handoff path.
-# The cite is a literal here, since the refusal-cite scan reads literals; reread_check.AUDIT_CITE is its twin.
-COMPACTION_AUDIT_REASON = "Rule (compaction audit): " + reread_check.AUDIT_OWED + reread_check.AUDIT_REMEDY + (
-    " (decision precompact-handoff, item 16)")
-# The refusal ends with the session's transcript path, which an `Audit:` brief must name (reread_check.audit_spawn).
-COMPACTION_AUDIT_TRANSCRIPT = " This session's transcript path, which the brief must name: "
-
-
-def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
-    """True when the call is the audit helper command the compaction-audit remedy prints: that exact text, or the same
-    words in other quotes or through a symlink to the helper (reread_check.audit_helper_allows). Nothing chained,
-    piped, substituted or added."""
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)
-
-
-HANDOFF_SECTIONS_REASON = (
-    "Rule (handoff-sections): this write would leave the session handoff without a section the "
-    "installed handoff prompt requires. Missing: %s. "
-    "Remedy: write the whole handoff again with every required section under its own `## ` heading, "
-    "as step 4 of the installed precompact_handoff_prompt.md lists them, then repeat the call. "
-    "(decision precompact-handoff, a handoff keeps its required sections)"
-)
-
-
-def session_handoff_path(target, cwd, shell=False):
-    """The absolute path of `target` when it is a session handoff (`<config dir>/handoffs/<session id>.md`, the path
-    precompact_handoff.handoff_path builds; `<id>.inbox.md` and any other file there are not), else ''. A path a shell
-    command names (`shell`) has its quotes dropped and its `$VAR` expanded too. A folder named `handoffs` in any letter
-    case is also compared as a file, so a spelling the volume reads as the same folder counts (`HANDOFFS` on a
-    case-insensitive one). A path compare and, for that name only, three stats: it reads no file."""
-    if shell:
-        target = target.strip("'\"")
-    if not target.lower().endswith(".md"):
-        return ""
-    path = os.path.expanduser(target)
-    path = os.path.expandvars(path) if shell else path
-    path = path if os.path.isabs(path) else os.path.join(cwd or "", path)
-    folder = os.path.join(guard_core.config_dir(), "handoffs")
-    here = os.path.dirname(path)
-    same = (os.path.normcase(os.path.normpath(here)) == os.path.normcase(os.path.normpath(folder))
-            or os.path.normcase(os.path.realpath(here)) == os.path.normcase(os.path.realpath(folder))
-            or (os.path.basename(here).lower() == "handoffs" and os.path.isdir(here) and os.path.isdir(folder)
-                and os.path.samefile(here, folder)))
-    stem = os.path.basename(path)[:-3]
-    return path if same and stem and "." not in stem else ""
-
-
-def handoff_sections_result(tool, tool_input, target, cwd):
-    """(before, after): the text a Write, Edit or MultiEdit would leave in a session handoff file, and the
-    text the file holds now (None for a Write, which is judged on its own text). None when the target
-    is not a session handoff (`session_handoff_path`) or the
-    result cannot be worked out (an edit whose old text is absent, an unreadable file): the tool fails on
-    its own then, and the rule allows. Reads the target only for an Edit or MultiEdit, once."""
-    if tool not in ("Write", "Edit", "MultiEdit"):
-        return None
-    path = session_handoff_path(target, cwd)
-    if not path:
-        return None
-    if tool == "Write":
-        content = tool_input.get("content")
-        return (None, content) if isinstance(content, str) else None
-    edits = tool_input.get("edits") if tool == "MultiEdit" else [tool_input]
-    if not isinstance(edits, list):
-        return None
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            before = text = handle.read()
-    except (OSError, ValueError):
-        return None
-    for edit in edits:
-        old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
-        if not isinstance(old, str) or not isinstance(new, str) or not old or old not in text:
-            return None
-        text = text.replace(old, new) if edit.get("replace_all") is True else text.replace(old, new, 1)
-    return before, text
-
-
-def handoff_target_path(target, cwd):
-    """A write target as a path: `~` expanded, a relative path joined to the call's cwd."""
-    path = os.path.expanduser(target)
-    return path if os.path.isabs(path) else os.path.join(cwd or "", path)
-
-
-def handoff_sections_hit(tool, tool_input, target, cwd, result=False):
-    """The required handoff sections a write to a session handoff would drop, as one text, else "". The
-    list is the prompt's marker, read by precompact_handoff.missing_sections, which fails open: an unread
-    prompt or marker gives none. A Write is refused for any name its text lacks. An Edit or MultiEdit is
-    refused only for a name the result lacks and the file holds now: it drops nothing from a handoff that
-    already lacked the name. The prompt is read once per call, and both texts are judged against that read.
-    A failed import or a `result` that is not a (before, after) pair of texts allows. `result` is
-    handoff_sections_result's value when the caller has it already."""
-    if result is False:
-        result = handoff_sections_result(tool, tool_input, target, cwd)
-    if result is None or not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)
-                              and (result[0] is None or isinstance(result[0], str))):
-        return ""
-    try:
-        from precompact_handoff import missing_sections, required_sections
-        names = required_sections()
-    except Exception:
-        return ""
-    before, after = result
-    gone = missing_sections(after, names)
-    if before is not None:
-        already = set(missing_sections(before, names))
-        gone = [name for name in gone if name not in already]
-    return ", ".join(gone)
-
-
-HANDOFF_STAMP_REASON = (
-    "Rule (handoff-checked-stamp): this write restamps the Checked value of a premise in the session handoff, and "
-    "this session's own transcript holds no check of it since its last compact boundary. A stamp says you checked "
-    "the premise. Remedy: check each premise below, then repeat the call, or write `Checked never` on it.\n%s\n"
-    "(decision precompact-handoff, item 15)"
-)
-
-
-def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
-    """(remedy lines, ids) for the premises that a write to a session handoff restamps with no evidence in the
-    session's transcript, else None. A premise's before kind judges it, a stamp spelled other than `Checked <value>`
-    counts, and only a read-type call that did not fail backs a token (precompact_handoff.backed_premises).
-    `result` is handoff_sections_result's (before, after), None for no handoff. A Write has no before, so the handoff on disk is its before (a missing file holds none). Premise parsing and the
-    transcript scan are precompact_handoff's. The transcript is read once, and only when a stamp changed. Fails open:
-    no transcript_path, an unreadable transcript, handoff or prompt, a prompt with no premises name, a failed import."""
-    if result is None or not isinstance(transcript, str) or not transcript:
-        return None
-    try:
-        import precompact_handoff
-        name = precompact_handoff.premises_section()
-        if not name:
-            return None
-        before, after = result
-        path = handoff_target_path(target, cwd)
-        if before is None:
-            try:
-                with open(path, "r", encoding="utf-8") as handle:
-                    before = handle.read()
-            except FileNotFoundError:
-                before = ""
-        need = precompact_handoff.stamp_changes(before, after, name)
-        backed = precompact_handoff.backed_premises(transcript, need, path) if need else None
-    except Exception:
-        return None
-    if backed is None:
-        return None
-    unbacked = [(pid, tokens) for pid, tokens in need if pid not in backed]
-    if not unbacked:
-        return None
-    lines = ["  %s: %s." % (pid, "read or run " + " or ".join(tokens[:3]) if tokens else "any read")
-             for pid, tokens in unbacked]
-    return "\n".join(lines), ", ".join(pid for pid, _tokens in unbacked)
-
-
-def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False):
-    """Refuse a write to a session handoff that the three handoff rules refuse, in their order: a missing section
-    (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp). `result` is
-    the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
-    (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
-    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
-    if result is False:
-        result = handoff_sections_result(tool, tool_input, target, cwd)
-    dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
-    if dropped:
-        refuse(tool, "deny", "handoff-sections", HANDOFF_SECTIONS_REASON % dropped, dropped)
-    if result:
-        oversize = reread_check.too_big_estimate(result, handoff_target_path(target, cwd))
-        if oversize:
-            refuse(tool, "deny", "handoff-too-big", HANDOFF_TOO_BIG_REASON % (oversize, reread_check.HANDOFF_MAX_TOKENS),
-                   "%d estimated tokens" % oversize)
-    stamped = handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result)  # glossary-ok: main's name for the rule, moved unchanged
-    if stamped:
-        refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])  # glossary-ok: the rule's fixed id and its reason, moved unchanged
-
-
-HANDOFF_SHELL_WRITE_REASON = (
-    "Rule (handoff-shell-write): this command puts content on the session handoff that the guard cannot read before "
-    "the command runs (a pipe from a program, computed text, or a file the command makes itself), so the handoff "
-    "rules cannot judge it. "
-    "Remedy: write the handoff with the Write tool, then repeat the call. "
-    "(decision precompact-handoff, a Bash write onto the handoff is judged too)"
-)
-
-HANDOFF_FOLDER_NAME = re.compile(r"handoffs", re.IGNORECASE)   # the pre-check: a command that never says it cannot name the folder
-HANDOFF_READ_CAP = 1 << 20   # a source file is read to this many bytes: a handoff that long is over the limit anyway
-
-
-def _read_text(path):
-    """The text of a file, up to HANDOFF_READ_CAP bytes, or None when it is missing, a folder or unreadable. A line end
-    reads as LF, as a text-mode read gives it (the Edit reader here reads so), so one file gives one estimate on every
-    host: a CRLF file read as it is would count a byte more a line on Windows."""
-    try:
-        with open(path, "rb") as handle:
-            text = handle.read(HANDOFF_READ_CAP + 1).decode("utf-8", "replace")
-        return text.replace("\r\n", "\n").replace("\r", "\n")
-    except OSError:
-        return None
-
-
-def _handoff_heredoc_texts(segments, bodies):
-    """{segment number: heredoc text} for each segment that owns exactly one heredoc: the body and the newline that ends
-    its last line, as the shell hands it on. The body of an unquoted delimiter is left out when it holds `$` or a
-    backtick, which the shell expands. A segment with a `<<-` or `<<<`, or two heredocs, and a count of headers that
-    does not match the bodies, are left out too."""
-    heads = [len(heredoc_heads(segment)[0]) for segment in segments]
-    if sum(heads) != len(bodies):
-        return {}
-    texts, used = {}, 0
-    for number, count in enumerate(heads):
-        quote, body = (bodies[used][0], bodies[used][1]) if count == 1 else ("", None)
-        used += count
-        if body is None or "<<-" in segments[number] or "<<<" in segments[number]:
-            continue
-        if not quote and ("$" in body or "`" in body):
-            continue
-        texts[number] = body + "\n"
-    return texts
-
-
-HANDOFF_COPY_VERBS = ("cp", "mv", "rsync", "ditto")   # copy a file onto a destination: the source's text lands there
-HANDOFF_DD_KEYS = ("if", "of", "bs", "status")   # a `dd` with any other key (`seek=`, `count=`, `conv=`) writes a part or a change of its input
-HANDOFF_IN_PLACE = re.compile(r"-(?![MIe])[A-Za-z0-9]*i|--in-place\b")   # `perl -pi -e`, `sed -i`: a program's text rewrites the file
-
-
-def _handoff_redirect_text(verb, args, where, heredoc, read=_read_text):
-    """The text a `> PATH` redirect puts on its target, as the command in front of it makes it: nothing for a bare
-    redirect, `:` or `true`; the heredoc for `cat`; the files `cat` names (read through `read`); else None (not told
-    before it runs)."""
-    if verb in ("", ":", "true") and not args:
-        return ""
-    if verb != "cat" or any(arg.startswith("-") or "$" in arg or "`" in arg for arg in args):
-        return None
-    if not args:
-        return heredoc
-    texts = [read(shell_abs(arg, where) or "") for arg in args]
-    return None if None in texts else "".join(texts)
-
-
-def _handoff_named(target, where):
-    """The absolute path of `target` when it is a session handoff, else '': the default target filter of
-    `_handoff_segment_writes`."""
-    return session_handoff_path(target, where, True)
-
-
-def _handoff_segment_writes(segment, where, heredoc, sources=None, named=_handoff_named):
-    """[(path, text, append)] for each write one shell segment makes onto a session handoff, `text` None when the guard
-    cannot tell it before the command runs; [] for a segment that writes none, or one it cannot read. Only this reads a
-    segment's write forms for the handoff rules, over the redirect, `tee` and copy readers the other rules use
-    (`_redirect_writes`, `_verb_written_paths`, `scratchpad_copies`). `sources`, a list, takes the normalised path of
-    each file whose text a write copies. `named(target, where)` picks the targets that count: a handoff by default,
-    or a given set of files, so the same reader finds the writes to a source:
-    - a redirect (`>`, `>>`, `>|`), the text of the command in front of it;
-    - `tee PATH`, the heredoc of the segment;
-    - `cp`, `mv`, `rsync` and `ditto` of a readable file, onto the handoff or into the handoffs folder (the copy takes
-      the source's name), the source's text;
-    - `dd if=FILE of=PATH`, the file's text; `dd` with another key, and stdin, are unknown;
-    - `perl -pi -e` and `sed -i` on the handoff, unknown."""
-    tokens = segment_tokens(strip_redirections(segment))
-    starts = command_indexes(tokens) if tokens else []
-    one = tokens is not None and len(starts) <= 1
-    verb = basename(tokens[starts[0]]).lower() if one and starts else ""
-    args = tokens[starts[0] + 1:] if one and starts else []
-
-    def read(path):
-        if sources is not None and path:
-            sources.append(os.path.normcase(os.path.normpath(path)))
-        return _read_text(path)
-
-    out = []
-    for target, append in _redirect_writes(segment):
-        path = named(target, where)
-        if path:
-            out.append((path, _handoff_redirect_text(verb, args, where, heredoc, read) if one else None, append))
-    if not one:
-        return out
-    if verb == "tee":
-        append = any(arg == "--append" or (arg.startswith("-") and not arg.startswith("--") and "a" in arg) for arg in args)
-        for target in _verb_written_paths("tee", args):
-            path = named(target, where)
-            if path:
-                out.append((path, heredoc, append))
-    elif verb in HANDOFF_COPY_VERBS:
-        for _verb, source, dest, _into in scratchpad_copies(segment, where, HANDOFF_COPY_VERBS):
-            path = named(dest, where)
-            if path:
-                out.append((path, read(source), False))
-    elif verb == "dd":
-        keys = {arg.partition("=")[0]: arg.partition("=")[2] for arg in args if "=" in arg and not arg.startswith("-")}
-        path = named(keys.get("of", ""), where) if keys.get("of") else ""
-        if path:
-            plain = len(keys) == len(args) and set(keys) <= set(HANDOFF_DD_KEYS)
-            out.append((path, read(shell_abs(keys["if"], where) or "") if plain and keys.get("if") else None, False))
-    elif verb in ("perl", "sed") and any(HANDOFF_IN_PLACE.match(arg) for arg in args):
-        out += [(path, None, False) for path in (named(arg, where) for arg in args) if path]
-    return out
-
-
-def _py_handoff_writes(script, where):
-    """[(path, text, append)] for the writes a python script makes onto a session handoff, each read only when it is
-    `open(PATH, MODE).write(TEXT)`, `with open(PATH, MODE) as f:` holding only `f.write(TEXT)` calls, or
-    `Path(PATH).write_text(TEXT)`, with PATH, MODE and TEXT string literals and the call run once. A write of another
-    shape, a script that does not parse and a write to a path that is no literal are ('', None, False): unknown."""
-    import ast
-    import textwrap
-    unknown = ("", None, False)
-    try:
-        tree = ast.parse(textwrap.dedent(script))
-    except (SyntaxError, ValueError):
-        return [unknown]
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    branching = (ast.For, ast.AsyncFor, ast.While, ast.If, ast.Try, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda,
-                 ast.comprehension, ast.IfExp)
-
-    def literal(node):
-        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
-
-    def argument(call, index, name):
-        if len(call.args) > index:
-            return call.args[index]
-        return next((each.value for each in call.keywords if each.arg == name), None)
-
-    def runs_once(node):
-        while node in parents:
-            node = parents[node]
-            if isinstance(node, branching):
-                return False
-        return True
-
-    def with_text(item):
-        variable = item.optional_vars.id if isinstance(item.optional_vars, ast.Name) else None
-        body = parents[item].body if variable else []
-        nodes = [n for statement in body for n in ast.walk(statement)]
-        names = [n for n in nodes if isinstance(n, ast.Name) and n.id == variable]
-        calls = [n for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                 and isinstance(n.func.value, ast.Name) and n.func.value.id == variable]
-        if not variable or any(isinstance(n, branching) for n in nodes):
-            return None
-        texts = [literal(call.args[0]) if call.func.attr == "write" and len(call.args) == 1 else None for call in calls]
-        if len(names) != len(calls) or None in texts:
-            return None
-        order = sorted(zip(calls, texts), key=lambda pair: (pair[0].lineno, pair[0].col_offset))
-        return "".join(text for _call, text in order)
-
-    out = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if isinstance(func, ast.Name) and func.id == "open":
-            mode_node = argument(node, 1, "mode")
-            mode = "r" if mode_node is None else literal(mode_node)
-            if mode is not None and not set(mode) & set("wax+"):
-                continue   # a read
-            named = literal(argument(node, 0, "file"))
-            path = session_handoff_path(named, where, True) if named is not None else ""
-            if mode is None or named is None:
-                out.append(unknown)
-            elif path:
-                up = parents.get(node)
-                call = parents.get(up)
-                if isinstance(up, ast.Attribute) and up.attr == "write" and isinstance(call, ast.Call) \
-                        and call.func is up and len(call.args) == 1:
-                    text = literal(call.args[0]) if runs_once(call) else None
-                elif isinstance(up, ast.withitem):
-                    text = with_text(up) if runs_once(parents[up]) else None
-                else:
-                    text = None
-                out.append((path, text, "a" in mode) if text is not None else unknown)
-        elif isinstance(func, ast.Attribute) and func.attr == "write_text":
-            owner = func.value
-            made = (isinstance(owner, ast.Call) and len(owner.args) == 1
-                    and (isinstance(owner.func, ast.Name) and owner.func.id == "Path"
-                         or isinstance(owner.func, ast.Attribute) and owner.func.attr == "Path"))
-            named = literal(owner.args[0]) if made else None
-            path = session_handoff_path(named, where, True) if named is not None else ""
-            text = literal(argument(node, 0, "data")) if runs_once(node) else None
-            if named is None or (path and text is None):
-                out.append(unknown)
-            elif path:
-                out.append((path, text, False))
-    return out
-
-
-HANDOFF_CONFIG_VAR = re.compile(r"\$\{CLAUDE_CONFIG_DIR(?:(:?)-([^{}]*))?\}|\$CLAUDE_CONFIG_DIR\b")
-HANDOFF_NO_CONTENT = ("rm", "unlink", "rmdir", "chmod", "chown", "chgrp", "touch", "mv")   # name a handoff and put no text on it (a `mv` whose destination is no handoff)
-
-
-def _expand_config_dir(text):
-    """`text` with `$CLAUDE_CONFIG_DIR` and `${CLAUDE_CONFIG_DIR}` read as the value the guard's own environment holds,
-    the one the session's tools run with, and `${CLAUDE_CONFIG_DIR:-DEFAULT}` as that value, else DEFAULT (`-` without the
-    colon takes DEFAULT only when the variable is unset). An unset variable stays as written in the plain forms: it
-    names no folder."""
-    if "CLAUDE_CONFIG_DIR" not in text:
-        return text
-    value = os.environ.get("CLAUDE_CONFIG_DIR")
-
-    def read(found):
-        colon, default = found.group(1), found.group(2)
-        if value:
-            return value
-        if default is None:
-            return found.group()
-        return "" if value == "" and colon == "" else default.strip("'\"")
-
-    return HANDOFF_CONFIG_VAR.sub(read, text)
-
-
-# A Windows drive path in a shell command: quoted whole, or an unquoted run. A POSIX shell (Git Bash) drops an unquoted
-# backslash and a Python literal reads `\U` as an escape, so the path is read with forward slashes, which Windows takes too.
-HANDOFF_WIN_PATH = re.compile(r"""(?<!\w)(?:"[A-Za-z]:\\[^"\n]*"|'[A-Za-z]:\\[^'\n]*'|[A-Za-z]:\\[^\s'"`|&;<>()]*)""")
-HANDOFF_TILDE = re.compile(r"""(?<![^\s=:"'(])~(?=[/\\\s"')]|$)""")   # a `~` the shell expands: a word's first character
-
-
-def _shell_text_paths(text, windows=None):
-    """`text` with the paths a Windows shell call names read as the shell reads them. On Windows (`windows`, the host by
-    default), a word's leading `~` is the environment's HOME when it is set, as in bash, since the home that
-    `os.path.expanduser` gives there is USERPROFILE; and each drive path takes forward slashes (`HANDOFF_WIN_PATH`).
-    Another host keeps `text` as it is."""
-    if not (os.name == "nt" if windows is None else windows):
-        return text
-    home = os.environ.get("HOME")
-    if home and not re.search(r"""[\s'"`$&;|<>()]""", home):
-        text = HANDOFF_TILDE.sub(lambda _found: home, text)
-    return type(text)(HANDOFF_WIN_PATH.sub(lambda found: found.group().replace("\\", "/"), text))
-
-
-def _handoff_puts_no_content(segment):
-    """True for a segment that is one `rm`, `chmod`, `touch` or `mv` and writes no handoff text (the readers found no
-    destination that is a handoff): it names the handoff to delete, move away or change its mode."""
-    tokens = segment_tokens(strip_redirections(segment))
-    starts = command_indexes(tokens) if tokens else []
-    return len(starts) == 1 and basename(tokens[starts[0]]).lower() in HANDOFF_NO_CONTENT
-
-
-def handoff_shell_writes(raw, cwd, tool="Bash"):
-    """[(path, text, append)] for each write a shell call makes onto a session handoff, `text` None when it cannot be
-    told before the command runs; None for a call that writes none. The command is read segment by segment
-    (`_handoff_segment_writes`), so each write keeps its own text, with `$CLAUDE_CONFIG_DIR` expanded first. A file a
-    write copies that any segment of the call writes holds text the disk does not show yet: that write is unknown. A
-    segment that `shell_write_hit` (the frozen-path and protected-path reader) hits and `_handoff_segment_writes`
-    does not explain is unknown unless it only deletes, moves away or changes the mode of the handoff
-    (`_handoff_puts_no_content`), as is a hit of `interpreter_write_hit` that no script explains. A crash of the read
-    allows and is logged, as every scan here fails open. Cost: a substring test for a call that never says `handoffs`;
-    the parse only after it; a file read only for a write onto a handoff."""
-    if not HANDOFF_FOLDER_NAME.search(raw):
-        return None
-    try:
-        def is_handoff(word, where):
-            return bool(session_handoff_path(word, where, True))
-
-        def read_paths(text):   # the text as the shell reads it, its variables and Windows paths settled
-            return _shell_text_paths(_expand_config_dir(_resolve_vars(_shell_text_paths(text))))
-        shell_hit = shell_write_hit(read_paths(raw), cwd, is_handoff, follow_cd=True)
-        py_hit = interpreter_write_hit(_shell_text_paths(raw), cwd, is_handoff)
-        kept, bodies = _split_heredocs(raw)   # the heredoc bodies stay as written: they are the text a write judges
-        ends = []
-        segments = split_segments(read_paths("\n".join(kept)), ends)
-        heredocs = _handoff_heredoc_texts(segments, bodies)
-        reads, sources, excused = [], set(), False   # per segment: (where, its writes, the files they copy)
-        for number, segment in enumerate(segments):
-            if not segment.strip():
-                continue
-            where = dir_before_segment(segments, number, cwd, ends) or cwd
-            copied = []
-            found = _handoff_segment_writes(segment, where, heredocs.get(number), copied)
-            if not found and shell_hit and shell_write_hit(segment, where, is_handoff):
-                if _handoff_puts_no_content(segment):
-                    excused = True
-                else:
-                    found = [("", None, False)]
-            sources.update(copied)
-            reads.append((where, found, copied, segment))
-        if sources:
-            def is_source(word, where):
-                full = shell_abs(os.path.expandvars(os.path.expanduser(word.strip("'\""))), where)
-                return full if full and os.path.normcase(os.path.normpath(full)) in sources else ""
-            written = {os.path.normcase(os.path.normpath(path))
-                       for where, _found, _copied, segment in reads
-                       for path, _text, _append in _handoff_segment_writes(segment, where, None, None, is_source)}
-            if interpreter_write_hit(raw, cwd, lambda word, where: bool(is_source(word, where))):
-                written |= sources   # a script writes one of them: which one is not told
-            reads = [(where, [(path, None, append) for path, _text, append in found] if written & set(copied) else found,
-                      copied, segment) for where, found, copied, segment in reads]
-        writes = [write for _where, found, _copied, _segment in reads for write in found]
-        if py_hit:
-            for kind, script, at in interpreter_scripts(_shell_text_paths(raw), cwd):
-                writes += _py_handoff_writes(script, at) if kind == "py" else []
-        return writes or ([("", None, False)] if (shell_hit and not excused) or py_hit else None)
-    except Exception as exc:
-        record(tool, "noted", "handoff-shell-write", "unknown: " + cap_safe(type(exc).__name__ + ": " + str(exc), 100))
-        return None
-
-
-def handoff_shell_judge(tool, raw, cwd, transcript, session_id=""):
-    """Judge a shell call that writes a session handoff as the three handoff rules judge a Write of the same text. A
-    `>>` or `tee -a` leaves the handoff on disk with the text added. A write whose text is not known before the command
-    runs is refused under handoff-shell-write. The audit helper's remedy call (reread_check.audit_helper_allows) names
-    the handoff only to read it, so it is no write, whatever path spells its script."""
-    owed = reread_check.audit_pending({"session_id": session_id}) if session_id else ""
-    if owed and audit_helper_hit(tool, {"command": raw}, owed):
-        return
-    for path, text, append in handoff_shell_writes(raw, cwd, tool) or ():
-        if text is None:
-            refuse(tool, "deny", "handoff-shell-write", HANDOFF_SHELL_WRITE_REASON, path or "shell write")
-        before = _read_text(path) if append else None
-        result = (None, text) if before is None else (before, before + text)
-        judge_handoff_write(tool, {}, path, cwd, transcript, result)
-
 
 OTHER_CHECKOUT_REASON = (
     "Rule (other checkout): this write lands in another checkout of this clone, not the one this "
@@ -7498,67 +6952,6 @@ def scratchpad_agent(payload) -> str:
     return agent if isinstance(agent, str) and AGENT_ID.match(agent) else ""
 
 
-REDIRECT_WORD = re.compile(r"(?:\d*[<>]+&?|&>>?)")
-
-
-def scratchpad_copies(command: str, cwd: str, verbs=("cp", "mv")):
-    """[(verb, source, destination, into)] for each `cp` and `mv` of the shell text (or each command word in `verbs`:
-    the handoff rules add `rsync` and `ditto`), as absolute paths: the
-    destination of each source (a folder destination takes the source's name), with `-t DIR` read too, for `cp` and `mv` only
-    (`rsync -t` keeps times). A flag
-    is skipped and so is a redirect; a flag's own value is not told (`cp -S .bak`), a rare miss. `into` is the
-    folder an `mv` moves its sources into (a folder destination, or the `-t` folder), else ''. It is '' too when
-    the destination word holds a brace list or a glob, which the shell makes into other words, and when any other
-    word of the text names that folder (`rm -rf S/sub && mv x S/sub/`)."""
-    found, ends, names, intos = [], [], {}, {}
-    segments = split_segments(command, ends)
-    for number, segment in enumerate(segments):
-        tokens = segment_tokens(segment)
-        if not tokens:
-            continue
-        where = dir_before_segment(segments, number, cwd, ends)
-        for token in tokens:   # every word that may name a folder, a flag's `=value` too
-            named = token.partition("=")[2] if token.startswith("-") else token
-            named = shell_abs(named, where) if named else None
-            if named:
-                names[os.path.normpath(named)] = names.get(os.path.normpath(named), 0) + 1
-        for word, args in scratchpad_command_words(tokens):
-            verb = basename(word)
-            if verb not in verbs:
-                continue
-            target_flag = verb in ("cp", "mv")
-            plain, target, take, skip = [], "", False, False
-            for arg in args:
-                if skip:
-                    skip = False
-                elif take:
-                    target, take = arg, False
-                elif target_flag and arg in ("-t", "--target-directory"):
-                    take = True
-                elif target_flag and arg.startswith("--target-directory="):
-                    target = arg.split("=", 1)[1]
-                elif REDIRECT_WORD.match(arg):
-                    skip = bool(REDIRECT_WORD.fullmatch(arg))   # `2> f` names its file in the next word
-                elif not arg.startswith("-") or arg == "-":
-                    plain.append(arg)
-            dest, sources = (target, plain) if target else ((plain[-1], plain[:-1]) if len(plain) > 1 else ("", []))
-            full = shell_abs(dest, where) if dest else ""
-            into = ""
-            if (full and sources and (target or dest.endswith(("/", os.sep)) or os.path.isdir(full))
-                    and expand_shell_braces(dest) == [dest] and not SCRATCHPAD_GLOB_MAGIC.search(dest)):
-                into = full
-                intos[os.path.normpath(full)] = intos.get(os.path.normpath(full), 0) + 1
-            for source in sources:
-                source_full = shell_abs(source, where)
-                if not full or not source_full:
-                    continue
-                folder = dest.endswith(("/", os.sep)) or os.path.isdir(full)
-                found.append((verb, source_full, os.path.join(full, os.path.basename(source.rstrip("/\\"))) if folder else full,
-                              into if verb == "mv" else ""))
-    return [(verb, source, dest, into if into and names.get(os.path.normpath(into)) == intos[os.path.normpath(into)] else "")
-            for verb, source, dest, into in found]
-
-
 def scratchpad_writes(payload, tool: str, tool_input: dict, cwd: str):
     """(agent, session, the scratchpad files this call writes, those of them a remover verb names, the `mv`
     destinations with the source each one moves): the Write family's targets and the shell write targets
@@ -7693,30 +7086,6 @@ def scratchpad_folder_hit(payload, tool: str, tool_input: dict, cwd: str) -> str
             if held:
                 return "agent %s removes a scratchpad folder holding a file agent %s wrote: %s" % (agent, held[1], held[0])
     return ""
-
-
-def scratchpad_command_words(tokens):
-    """(command word, the words after it up to the group's close) at each command of one segment: its own, and
-    the one in each `(` or `$(` or backtick group, glued or spaced, with or without an assignment before it
-    (`out=$(python3 F)`, `(python3 F)`, `echo $(python3 F)`). The word may keep a glued `(` or `$(`; `basename`
-    cuts it."""
-    quoted = getattr(tokens, "quoted", ())
-    views = [(tokens, False)]
-    after_assignment = set()   # `x=$(cmd`: resolve_command skips the assignment and names the next word
-    for at, token in enumerate(tokens):
-        opened = SUBST_OPEN.match(token) if at not in quoted else None
-        if opened:
-            tick = opened.group(1) == "`"
-            inside = [token[opened.end():]]
-            views.append((inside + tokens[at + 1:], tick))
-            # The next word is the assignment's own value only while the group stays open; a group that closes
-            # in this token (`A=$(date)`) hands the next word to the shell as the command.
-            if opened.start(1) > 0 and _in_group(inside, tick) == inside:
-                after_assignment.add(at + 1)
-    for number, (view, tick) in enumerate(views):
-        for start in command_indexes(view):
-            if number or start not in after_assignment:
-                yield view[start], _in_group(view[start + 1:], tick)
 
 
 def scratchpad_stdin(args):
@@ -7984,21 +7353,6 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
                 or (is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input)))):
             return True
     return False
-
-
-# Set by rule compaction-audit when an Audit: spawn passes it. main() reads it after judge() returns.
-AUDIT_SPAWN_PASSED: list = []
-
-
-def audit_flag_clear_after_allow(payload) -> None:
-    """Drop the audit flag when the call was the Audit: spawn and judge() returned, so no later rule refused it
-    (a refusal, an ask or an override lift all end judge() in sys.exit). Never raises."""
-    try:
-        if AUDIT_SPAWN_PASSED:
-            from reread_check import audit_clear
-            audit_clear(payload)
-    except Exception:
-        pass
 
 
 # The cite of the answered-claim refusal. The reason itself is built by answered_claim_hit (hooks/answered_claims.py).
