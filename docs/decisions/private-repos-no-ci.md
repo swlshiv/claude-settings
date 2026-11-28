@@ -3,7 +3,7 @@ id: pending
 slug: private-repos-no-ci
 ---
 
-# A private repo runs no GitHub-hosted job, so the merge tool merges with no required check
+# A private repo runs no GitHub-hosted job, except the degen pilot, so the merge tool merges with no required check
 
 ## The ruling
 
@@ -12,6 +12,14 @@ Owner ruling, 11:20 CST, Nov 16, 2026, word for word: `"drop any and all private
 The ruling drops the GitHub-hosted jobs of the private repos (q_max, degen, home, and likely ios-adblock and joyous) and keeps their self-hosted jobs. The workflows were disabled by REST on 2026-11-16, not by this PR. The merge tool must merge with no CI run.
 
 Ruling `own-all-jobs-passed-removed` (owner, 2026-11-15 19:08 CST) takes the required check off these repos. Decision `main-branch-protection` holds the rule for the repos that keep CI: their `main` requires no status check.
+
+## The degen pilot
+
+Owner ruling, 16:18 CST, Nov 28, 2026, word for word: `"Degen goes first"`. It answers the question which private repo gets GitHub-hosted CI back first, after the move to the Enterprise org `swlshiv`. Org Actions spend for Nov 2026 read $0.00 net under a $5.00 budget (measured 15:50 CST Nov 28).
+
+- degen turns its Linux GitHub-hosted workflows back on. Its jobs on the self-hosted Mac runner wait, because the runner group `mac` admits only claude-settings.
+- degen's stamp moves from `"none"` to `"first-proof"` once its CI has a green run, as the bullet below says.
+- The other private repos stay on `"none"` until the owner rules on them, after a 7-day read of degen's minutes.
 
 ## The value
 
