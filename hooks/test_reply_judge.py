@@ -39,6 +39,7 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 
@@ -517,7 +518,7 @@ GH_STEP = (  # a gh command left to the owner, with no switch in its block
     "> **Done**\n> Input Needed: a branch-protection change on claude-settings main needs admin.\n\n"
     "Run this in Git Bash:\n\n"
     "```bash\ncd ~/claude-settings\n"
-    "gh api -X PATCH repos/shivinate7/claude-settings/branches/main/protection/required_status_checks -f strict=true\n"
+    "gh api -X PATCH repos/swlshiv/claude-settings/branches/main/protection/required_status_checks -f strict=true\n"
     "```\n"
 )
 
@@ -2709,6 +2710,8 @@ class CostTests(unittest.TestCase):
 
 
 def main():
+    if case_runner_test.no_cases_exit(CASES, "test_reply_judge"):
+        return 1
     _write_stub()
     try:
         for case in CASES:
