@@ -54,7 +54,7 @@ import rule_audit  # noqa: E402  the one home of the anchor pattern, the anchor 
 PROMPT_CONSTANTS = {
     "reply_judge.py": {"JUDGED_RULES": "ids", "INSTRUCTIONS": "prose"},
     "call_judge.py": {
-        "OPUS_ASK_PROMPT": "prose",
+        "MODEL_ASK_PROMPT": "prose",
         "OVERRIDE_ASK_PROMPT": "prose",
         "OPUS_SCOPE_PROMPT": "prose",
         "SPAWN_PROMPT": "prose",
