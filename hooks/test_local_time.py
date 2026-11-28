@@ -357,7 +357,7 @@ def session_home_reason():
 
 
 def remedy_sentences(reason):
-    """The sentences of guard.py's remedy: the constant's sentences from the one that starts `Remedy:` to its end, split
+    """The sentences of the session-home remedy: the constant's sentences from the one that starts `Remedy:` to its end, split
     at each sentence end. The split is of the constant itself, so the cases hold the output to its own words. [] when
     the constant has no such sentence."""
     if not reason:
@@ -437,7 +437,7 @@ def check_exit_and_other_output(label, run, why, baseline, reason):
 
 
 def case_cwd_gone_prints_one_remedy_line():
-    """The session's folder was removed under it: one line names the folder and carries guard.py's remedy text."""
+    """The session's folder was removed under it: one line names the folder and carries the session-home remedy text."""
     reason = session_home_reason()
     folder = tempfile.mkdtemp(dir=ROOT)
     gone = os.path.join(folder, "lane-gone")
@@ -548,7 +548,7 @@ def case_cwd_absent_from_payload_prints_nothing():
 
 def case_cwd_gone_guard_unimportable_prints_one_sentence():
     """RED. The folder was removed and guard.py cannot be imported, so the hook prints its own fallback line. That line
-    names the folder and says it is gone, in one sentence. It holds no remedy sentence: the remedy is guard.py's
+    names the folder and says it is gone, in one sentence. It holds no remedy sentence: the remedy is guard_checkout.py's
     SESSION_HOME_REASON, and a copy of it in the hook would drift from the constant."""
     reason = session_home_reason()
     folder = tempfile.mkdtemp(dir=ROOT)
@@ -563,7 +563,7 @@ def case_cwd_gone_guard_unimportable_prints_one_sentence():
           "rc=%d stderr=%s" % (proc.returncode, proc.stderr.strip()[-300:]))
     constant_checked("cwd gone, guard unimportable", reason)
     remedy = remedy_sentences(reason)
-    check("cwd gone, guard unimportable: guard.py's remedy has a sentence that starts Remedy:", remedy != [],
+    check("cwd gone, guard unimportable: the session-home remedy has a sentence that starts Remedy:", remedy != [],
           "no such sentence in %r" % reason)
     named = [ln for ln in proc.stdout.splitlines() if gone in ln]
     check("cwd gone, guard unimportable: exactly one line names the gone folder", len(named) == 1,
@@ -576,7 +576,7 @@ def case_cwd_gone_guard_unimportable_prints_one_sentence():
         check("cwd gone, guard unimportable: that line is one sentence, with no remedy sentence of its own",
               len(sentences) == 1, "line=%r" % line)
     leaked = [s for s in remedy if s in proc.stdout]
-    check("cwd gone, guard unimportable: no sentence of guard.py's remedy appears in the output", not leaked,
+    check("cwd gone, guard unimportable: no sentence of the session-home remedy appears in the output", not leaked,
           "leaked %r" % leaked)
 
 
