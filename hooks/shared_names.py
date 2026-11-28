@@ -106,7 +106,14 @@ GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
-SETTINGS_REPO = GH_DEFAULT_LOGIN + "/claude-settings"
+# The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
+# two name the repo owner, and a matcher and an emitter both use them.
+SETTINGS_OWNER = "swlshiv"
+SETTINGS_REPO = SETTINGS_OWNER + "/claude-settings"
+# The names the settings repo had before the move: the person's account, whose login is GH_DEFAULT_LOGIN. GitHub redirects
+# them here, so an old checkout's origin still names one. lint/children.py reads it as this repo (refused as a child);
+# no matcher accepts it.
+PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
 TEMPLATE_DIR = "skills/waiting-page"
 
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and

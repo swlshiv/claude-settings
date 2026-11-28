@@ -168,7 +168,9 @@ make_uname_stub() {
 # exactly what GitHub's archive/refs/heads/<ref>.tar.gz would serve: a top-level
 # "claude-settings-main" directory holding every tracked file.
 tarsrc="$work/tarsrc/claude-settings-main"; mkdir -p "$tarsrc"
-( cd "$REPO_ROOT" && git ls-files -z | tar -cf - --null -T - ) | tar -xf - -C "$tarsrc"
+# A copy with no .git (a source export, such as a red run's copy) has no ls-files list, so it walks the tree.
+( cd "$REPO_ROOT" && if [ -e .git ]; then git ls-files -z; else find . -path ./.git -prune -o -type f -print0; fi ) \
+  | tar -cf - --null -T - | tar -xf - -C "$tarsrc"
 tar -czf "$work/repo.tar.gz" -C "$work/tarsrc" claude-settings-main
 
 # Make a bare-bones fake checkout of the repo at $1, with CLAUDE.md/settings.json content
@@ -177,7 +179,7 @@ tar -czf "$work/repo.tar.gz" -C "$work/tarsrc" claude-settings-main
 make_checkout() {
   dir="$1"
   md_body="$2"
-  origin="${3:-https://github.com/shivinate7/claude-settings.git}"
+  origin="${3:-https://github.com/swlshiv/claude-settings.git}"
   mkdir -p "$dir"
   cp "$REPO_ROOT/landed-dirs.txt" "$dir/landed-dirs.txt"
   for sub in $(landed_dirs); do mkdir -p "$dir/$sub"; done
@@ -342,7 +344,7 @@ origin_case() {
     fi
   else
     if [ "$(normalize_path "$pointer")" = "$(normalize_path "$co")" ]; then
-      bad "$case_name" "adversarial origin [$origin_url] was wrongly accepted as shivinate7/claude-settings"
+      bad "$case_name" "adversarial origin [$origin_url] was wrongly accepted as swlshiv/claude-settings"
     elif [ "$(normalize_path "$pointer")" = "$(normalize_path "$h/claude-settings")" ] && [ -f "$h/claude-settings/CLAUDE.md" ]; then
       ok "$case_name"
     else
@@ -353,18 +355,26 @@ origin_case() {
 }
 
 case_origins() {
-  # REPO is shivinate7/claude-settings.
-  origin_case "origin: https with .git matches"        "https://github.com/shivinate7/claude-settings.git" yes
-  origin_case "origin: https without .git matches"      "https://github.com/shivinate7/claude-settings"     yes
-  origin_case "origin: ssh with .git matches"           "git@github.com:shivinate7/claude-settings.git"     yes
-  origin_case "origin: ssh without .git matches"        "git@github.com:shivinate7/claude-settings"         yes
+  # REPO is swlshiv/claude-settings.
+  origin_case "origin: old owner https with .git is refused"        "https://github.com/shivinate7/claude-settings.git" no
+  origin_case "origin: old owner https without .git is refused"     "https://github.com/shivinate7/claude-settings"     no
+  origin_case "origin: old owner ssh with .git is refused"          "git@github.com:shivinate7/claude-settings.git"     no
+  origin_case "origin: old owner ssh without .git is refused"       "git@github.com:shivinate7/claude-settings"         no
   origin_case "origin: name-suffix-evil does not match" "https://github.com/shivinate7/claude-settings-evil.git" no
   origin_case "origin: owner-prefix-evil does not match" "https://github.com/evil-shivinate7/claude-settings.git" no
   origin_case "origin: owner-notshivinate7 does not match" "https://github.com/notshivinate7/claude-settings.git" no
-  origin_case "origin: ssh with explicit port matches"      "ssh://git@github.com:22/shivinate7/claude-settings.git" yes
+  origin_case "origin: old owner ssh with explicit port is refused" "ssh://git@github.com:22/shivinate7/claude-settings.git" no
   origin_case "origin: wrong host (gitlab.com) does not match" "https://gitlab.com/shivinate7/claude-settings.git" no
   origin_case "origin: extra leading path segment does not match" "https://github.com/mirror/shivinate7/claude-settings.git" no
   origin_case "origin: bare path with no host does not match" "file:///local/shivinate7/claude-settings" no
+  # The repo moved to the swlshiv org: its origins match in the same forms as the old owner's.
+  origin_case "origin: swlshiv https with .git matches"        "https://github.com/swlshiv/claude-settings.git"   yes
+  origin_case "origin: swlshiv https without .git matches"     "https://github.com/swlshiv/claude-settings"       yes
+  origin_case "origin: swlshiv ssh with .git matches"          "git@github.com:swlshiv/claude-settings.git"       yes
+  origin_case "origin: swlshiv ssh without .git matches"       "git@github.com:swlshiv/claude-settings"           yes
+  origin_case "origin: swlshiv name-suffix-evil does not match" "https://github.com/swlshiv/claude-settings-evil.git" no
+  origin_case "origin: swlshiv owner-prefix-evil does not match" "https://github.com/evil-swlshiv/claude-settings.git" no
+  origin_case "origin: someoneelse owner does not match"      "https://github.com/someoneelse/claude-settings.git" no
 }
 
 # ---- Case 7: no $CLAUDE_PROJECT_DIR, cwd not the checkout -> bounded root search finds it --
@@ -2040,8 +2050,12 @@ cloud_settings1() {
 
   # CLAUDE_CODE_REMOTE is set, as in a cloud container. The repo's startup pull hook exits on it. Without it,
   # the startup entries install.sh runs here would start a background fetch.
-  out=$(cd "$co" && env -i PATH="$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
-        bash ./install.sh --cloud 2>&1); rc=$?
+  # The checkout sits under $work, a temp folder, so install.sh would skip it and fetch the tarball. This case
+  # reads this checkout's settings.json, so the temp root names a folder that holds nothing. The curl stub
+  # answers any fetch that still runs, so no case reaches the network.
+  stub_bin="$work/cloud_settings1-bin"; make_curl_stub "$stub_bin"
+  out=$(cd "$co" && env -i PATH="$stub_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_REMOTE=true \
+        CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" bash ./install.sh --cloud 2>&1); rc=$?
   fires='def fires: (.matcher // "") as $m | if ($m == "" or $m == "*") then true else ("startup" | test("^(" + $m + ")$")) end;'
   want=$(jq -c "$fires"' [.hooks.SessionStart[] | select(fires | not)]' "$REPO_ROOT/settings.json")
   got=$(jq -c "$fires"' [.hooks.SessionStart[] | select(fires | not)]' "$cfg/settings.json" 2>/dev/null)
@@ -3190,7 +3204,11 @@ PATH_LINE='export PATH="$HOME/.claude/bin:$PATH"'
 run_path_install() {
   # $1 = checkout, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = SHELL value,
   # $5 = install.sh argument (optional, e.g. --cloud), $6 = one extra VAR=value (optional, e.g. CLAUDE_CODE_REMOTE=true)
-  ( cd "$1" && env -i PATH="$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" SHELL="$4" ${6:+"$6"} bash ./install.sh ${5:+"$5"} 2>&1 )
+  # The checkouts sit under $work, a temp folder: the temp root names a folder that holds nothing, so install.sh
+  # takes the checkout. The curl stub on PATH answers any fetch that still runs, so no case reaches the network.
+  [ -e "$work/path-bin/curl" ] || make_curl_stub "$work/path-bin"
+  ( cd "$1" && env -i PATH="$work/path-bin:$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" SHELL="$4" \
+      CLAUDE_SETTINGS_TEMP_ROOTS="$work/no-such-temp-root" ${6:+"$6"} bash ./install.sh ${5:+"$5"} 2>&1 )
 }
 
 path_case1() {
@@ -4312,7 +4330,7 @@ live_pin_fixture() {
   git -C "$lp_co" worktree lock --reason "claude-settings live pin" "$lp_pin" >/dev/null 2>&1 \
     || { lp_msg="cannot lock the pin"; return 1; }
   ln -s "$lp_pin" "$lp_link" && [ -L "$lp_link" ] || { lp_msg="cannot make the link"; return 1; }
-  git -C "$lp_co" remote set-url origin https://github.com/shivinate7/claude-settings.git \
+  git -C "$lp_co" remote set-url origin https://github.com/swlshiv/claude-settings.git \
     || { lp_msg="cannot set origin to the GitHub URL"; return 1; }
   lp_head=$(git -C "$lp_pin" rev-parse HEAD 2>/dev/null)
   lp_main=$(git -C "$lp_co" rev-parse --verify -q refs/heads/main 2>/dev/null)
@@ -4612,7 +4630,7 @@ mergepin5() {
   if ! live_pin_fixture mergepin5; then bad "$name" "fixture: $lp_msg"; return; fi
   rm -f "$lp_co/settings.json" || { bad "$name" "fixture: cannot remove the clone's settings.json"; return; }
   cwd_co="$work/mergepin5-cwd"
-  git clone -q "$lp_bare" "$cwd_co" && git -C "$cwd_co" remote set-url origin https://github.com/shivinate7/claude-settings.git \
+  git clone -q "$lp_bare" "$cwd_co" && git -C "$cwd_co" remote set-url origin https://github.com/swlshiv/claude-settings.git \
     || { bad "$name" "fixture: cannot make the cwd checkout"; return; }
   cfg="$work/mergepin5-cfg"; seed_pointer "$cfg" "$lp_pin"
   h=$(new_home); write_redirect "$h" "$lp_bare"
@@ -5087,8 +5105,10 @@ fixture_sha() { git -C "$1/bare.git" rev-parse refs/heads/main; }
 write_redirect() {
   {
     printf '[url "file://%s"]\n' "$2"
-    printf '\tinsteadOf = https://github.com/shivinate7/claude-settings.git\n'
-    printf '\tinsteadOf = https://github.com/shivinate7/claude-settings\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings.git\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings.git\n'
+    printf '\tinsteadOf = https://github.com/swlshiv/claude-settings\n'
     printf '[url "file://%s/no-network/"]\n' "$work"
     printf '\tinsteadOf = https://github.com/\n'
     printf '[protocol]\n\tallow = never\n[protocol "file"]\n\tallow = always\n'
@@ -5154,7 +5174,7 @@ caseK1() {
     bad "$name" "clone HEAD is $(git -C "$co" rev-parse HEAD), want the fixture main $want"
   elif [ "$(git -C "$co" symbolic-ref -q HEAD)" != refs/heads/main ]; then
     bad "$name" "clone is not on branch main: $(git -C "$co" symbolic-ref -q HEAD)"
-  elif [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/shivinate7/claude-settings.git" ]; then
+  elif [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/swlshiv/claude-settings.git" ]; then
     bad "$name" "clone origin is $(git -C "$co" config --get remote.origin.url)"
   elif [ "$(git -C "$co" config --get claude-settings.cloudMirror)" != true ]; then
     bad "$name" "clone has no claude-settings.cloudMirror marker"
@@ -5244,9 +5264,9 @@ caseK4() {
   make_github_fixture "$fx"; first=$(fixture_sha "$fx")
   write_redirect "$h" "$fx/bare.git"
   setup_err=$(env -i PATH="$PATH" HOME="$h" git clone -q --depth 1 --branch main \
-    https://github.com/shivinate7/claude-settings.git "$co" 2>&1)
+    https://github.com/swlshiv/claude-settings.git "$co" 2>&1)
   if [ "$(git -C "$co" rev-parse HEAD 2>/dev/null)" != "$first" ] \
-     || [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/shivinate7/claude-settings.git" ]; then
+     || [ "$(git -C "$co" config --get remote.origin.url)" != "https://github.com/swlshiv/claude-settings.git" ]; then
     bad "$name" "setup: no unmarked clone at $first with the GitHub origin: $setup_err"
     return
   fi
@@ -5501,7 +5521,7 @@ advance_stable_fixture() {
 # It also writes $work/npm-stub/npm, an npm that does nothing: a local install in a case must not reach the registry.
 local_stable_clone() {
   git clone -q "$2/bare.git" "$1"
-  git -C "$1" remote set-url origin https://github.com/shivinate7/claude-settings.git
+  git -C "$1" remote set-url origin https://github.com/swlshiv/claude-settings.git
   mkdir -p "$work/npm-stub"; printf '#!/bin/sh\nexit 0\n' > "$work/npm-stub/npm"; chmod +x "$work/npm-stub/npm"
 }
 
@@ -5863,7 +5883,7 @@ caseK18() {
   make_git_log_stub "$bin" "$log"
   # A session's own checkout: a clone, origin the GitHub URL, detached at origin's stable, as a cloud session starts it.
   git clone -q "$fx/bare.git" "$co"
-  git -C "$co" config remote.origin.url https://github.com/shivinate7/claude-settings.git
+  git -C "$co" config remote.origin.url https://github.com/swlshiv/claude-settings.git
   git -C "$co" checkout -q --detach "$(git -C "$fx/bare.git" rev-parse refs/heads/stable)"
   git -C "$co" update-ref -d refs/remotes/origin/roadmap 2>/dev/null || :
   rf_want=$(git -C "$fx/bare.git" rev-parse refs/heads/roadmap)
@@ -6250,7 +6270,7 @@ move_fixture() {
   git -C "$fx/src" push -q "$fx/bare.git" HEAD:refs/heads/main
   want=$(fixture_sha "$fx")
   git clone -q "$fx/bare.git" "$co"
-  git -C "$co" config remote.origin.url https://github.com/shivinate7/claude-settings.git
+  git -C "$co" config remote.origin.url https://github.com/swlshiv/claude-settings.git
   git -C "$co" checkout -q --detach "$old"
   write_redirect "$h" "$fx/bare.git"
 }
