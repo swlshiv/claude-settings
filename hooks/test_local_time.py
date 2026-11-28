@@ -328,8 +328,8 @@ def case_cli_no_tz_database():
 
 
 # THE TURN-START CWD CHECK (lane cwd-gone-tells-session). A session whose working folder was removed under it is told,
-# at its next prompt, to make a new worktree. The hook prints ONE line that names the gone folder and carries guard.py's
-# SESSION_HOME_REASON verbatim. The constant is read from guard.py with the ast, never run and never copied here: a copy
+# at its next prompt, to make a new worktree. The hook prints ONE line that names the gone folder and carries the
+# session-home rule's SESSION_HOME_REASON verbatim. The constant is read from guard_checkout.py with the ast, never run and never copied here: a copy
 # of its text would pass a hook that made the same copy. The folder is the payload's cwd. A cwd that cannot be statted
 # prints nothing, and so does a payload with no cwd. These cases run the hook as a child, as Claude Code does.
 CWD_SESSION = "cwd-gone-session-0001"
@@ -368,9 +368,9 @@ def remedy_sentences(reason):
 
 
 def constant_checked(label, reason):
-    """Fails `label` when guard.py's SESSION_HOME_REASON cannot be read. remedy_lines() matches nothing without it, so a
+    """Fails `label` when guard_checkout.py's SESSION_HOME_REASON cannot be read. remedy_lines() matches nothing without it, so a
     case that expects no remedy line would pass on nothing."""
-    check("%s: guard.py has SESSION_HOME_REASON as a string" % label, reason is not None,
+    check("%s: guard_checkout.py has SESSION_HOME_REASON as a string" % label, reason is not None,
           "no string constant SESSION_HOME_REASON in %s" % SESSION_HOME_PATH)
 
 
