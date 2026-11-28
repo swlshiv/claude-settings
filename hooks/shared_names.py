@@ -108,8 +108,8 @@ GH_FALLBACK_LOGIN = "ssemwal-cdc"
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
 # The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
 # two name the repo owner, and a matcher and an emitter both use them.
-SETTINGS_OWNER = "swlshiv"
-SETTINGS_REPO = SETTINGS_OWNER + "/claude-settings"
+SETTINGS_ORG = "swlshiv"
+SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
 # The names the settings repo had before the move: the person's account, whose login is GH_DEFAULT_LOGIN. GitHub redirects
 # them here, so an old checkout's origin still names one. lint/children.py reads it as this repo (refused as a child);
 # no matcher accepts it.
