@@ -79,6 +79,7 @@ from guard_core import (
 from guard_frozen import _resolve_vars, interpreter_scripts, interpreter_write_hit, shell_write_hit
 from guard_push_delete import SUBST_OPEN, _in_group
 from guard_readonly import _redirect_writes, _verb_written_paths
+from guard_shared_tree import SCRATCHPAD_GLOB_MAGIC, expand_shell_braces
 
 
 HANDOFF_UNREAD_REASON = (
