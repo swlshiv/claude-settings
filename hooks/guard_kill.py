@@ -18,10 +18,10 @@ from proc_env import holds_session_tag  # the one home of the exec-environment r
 
 from guard_core import (
     QUOTE_MARKS,
-    ASSIGNMENT, CMD_EXE_NAMES, ENV_PATTERN_COMMANDS, PLAYWRIGHT_PS_SHELLS,
+    ASSIGNMENT, CMD_EXE_NAMES, DURATION, ENV_PATTERN_COMMANDS, PLAYWRIGHT_PS_SHELLS,
     POWERSHELL_CALL, PowerShellScript, SILENT_WRITE_REDIRECT, _pwsh_script, _skip_assignments_and_keywords,
-    _split_heredocs, _strip_heredoc_bodies_unconditionally, backgrounding_amp, basename, inline_script,
-    resolve_command, segment_tokens, split_segments,
+    _split_heredocs, _strip_heredoc_bodies_unconditionally, _wrapper_flags, backgrounding_amp_spots, backgrounding_amps, basename,
+    inline_script, inner_commands, resolve_command, segment_tokens, split_segments, strip_heredoc_bodies, walk_quotes,
 )
 from guard_env import substitution_commands
 import own_session  # the one home of the agent transcript folder
@@ -92,6 +92,31 @@ def kill_hit(tokens) -> str:
             and any(arg.split("@")[0] == "kill-port" for arg in rest)):
         return word + " kill-port"
     return ""
+
+
+def nested_kill_texts(texts):
+    """The command texts that the commands of `texts` run through a wrapper, at any depth, and the substitutions in
+    each: `sh -c BODY`, `bash -lc`, `env`, `timeout 5 bash -c`, `xargs sh -c`, `red-run SHA -- CMD`, `su -c`,
+    `find -exec`. Parsed as shell by `inner_commands`, the one reader of wrappers, so a kill word that is only data to
+    another program (an echo, a grep pattern, a Python string, a commit message) is never a text here. Texts that run
+    on another machine or in a container (`ssh`, `docker exec`) are not judged as a local kill: ssh to this same host
+    and a container that shares the host's process space are not read.
+    Each text is read as the outer command is (`judge_shell`): `strip_heredoc_bodies`, the one reader of heredoc bodies,
+    drops a body that is data to another program (`cat`, a file redirect, `git commit -F -`) and keeps in view a body
+    that a shell or an interpreter reads.
+    Each text in the result is new: none is in `texts`."""
+    found = list(texts)
+    for text in found:   # the list grows while it is read, so a text inside a text is read too
+        handed = []
+        for segment in split_segments(text):
+            tokens = segment_tokens(segment) if segment.strip() else None
+            handed.extend(inner_commands(tokens, local=True) if tokens else ())
+        for inner in handed:
+            stripped = strip_heredoc_bodies(inner)
+            for new in (stripped, *substitution_commands(inner, stripped)):
+                if new not in found:
+                    found.append(new)
+    return found[len(texts):]
 
 
 KILL_PID_RE = re.compile(r"^-?[0-9]+$")
@@ -194,9 +219,10 @@ def pid_is_owned(pid: int, root: int):
     return None
 
 
-def pid_is_session_job(pid: int, session_id: str) -> bool:
-    """True when `pid` is this session's to wait on (`bin/wait-pid`, the one caller). It never
-    signals: waiting is no kill, so the kill verdict (`foreign_pid_kill`) is unchanged.
+def pid_is_session_job(pid: int, session_id: str):
+    """True when `pid` is this session's to wait on (`bin/wait-pid`, the one caller), False when it is
+    not, None when that cannot be told because an environment read was unreadable. It never signals:
+    waiting is no kill, so the kill verdict (`foreign_pid_kill`) is unchanged.
 
     Owned: the pid is dead or descends from the session root (as `pid_is_owned`). A job stranded
     after a stall is not a descendant: its stub shell is under init. So a pid is also this
@@ -204,8 +230,11 @@ def pid_is_session_job(pid: int, session_id: str) -> bool:
     `CLAUDE_CODE_SESSION_ID=<session_id>` (`proc_env.holds_session_tag`). On Linux the forked stub
     holds no tag and the exec'd job under it does, so the walk reads each step. The stall report
     names that stub first, so a pid whose own parent is init is also this session's when a
-    descendant of it holds the tag (`_tagged_descendant`). Unknown (no root, `ps` fails) answers
-    True, as `foreign_pid_kill` does. Pid 0, 1 and -1 are never this session's.
+    descendant of it holds the tag (`_tagged_descendant`). The pid, its stub just under init, or a
+    descendant whose environment is unreadable (macOS hides a system program's) never proves the pid
+    foreign: when none holds the tag, the answer is None, not False. A hidden shell mid-chain is not
+    counted, so a foreign pid under a hidden login shell is still False (a limit). Unknown (no root, `ps` fails) answers True, as `foreign_pid_kill`
+    does. Pid 0, 1 and -1 are never this session's.
     """
     if pid <= 1:
         return False
@@ -216,14 +245,22 @@ def pid_is_session_job(pid: int, session_id: str) -> bool:
     if owned is not False:
         return True   # descends from the root, dead, or unknown
     current = pid
+    unreadable = False
     for _ in range(64):
-        if holds_session_tag(current, session_id):
+        held = holds_session_tag(current, session_id)
+        if held:
             return True
         parent = _ps_ppid(current)
         if parent is None or parent == 0:
             return True   # unknown, or it ended during the walk
+        # Only the pid and the step just under init (its stub) can be a stranded job's tag holder; a
+        # hidden shell mid-chain (zsh always is on macOS) would make every foreign pid unknown.
+        unreadable = unreadable or (held is None and (current == pid or parent <= 1))
         if parent <= 1:
-            return current == pid and _tagged_descendant(pid, session_id)
+            found = current == pid and _tagged_descendant(pid, session_id)
+            if found:
+                return True
+            return None if unreadable or found is None else False
         current = parent
     return True
 
@@ -257,8 +294,9 @@ def _process_parents():
         return None
 
 
-def _tagged_descendant(pid: int, session_id: str) -> bool:
-    """True when a descendant of `pid` holds the session tag. Unknown (no table) answers True.
+def _tagged_descendant(pid: int, session_id: str):
+    """True when a descendant of `pid` holds the session tag. Unknown (no table) answers True. None when
+    no descendant holds it and one descendant's environment was unreadable.
 
     This helper's own pid and its ancestors are skipped: it holds the tag, so a scan from the top
     of its own chain would find itself and own a pid it can never see end. The scan is bounded
@@ -278,16 +316,18 @@ def _tagged_descendant(pid: int, session_id: str) -> bool:
     children = {}
     for child, parent in parents.items():
         children.setdefault(parent, []).append(child)
-    level, seen = [pid], 0
+    level, seen, unreadable = [pid], 0, False
     for _ in range(DESCENDANT_DEPTH):
         level = [c for p in level for c in children.get(p, ()) if c not in mine]
         for child in level:
             seen += 1
             if seen > DESCENDANT_COUNT:
-                return False
-            if holds_session_tag(child, session_id):
+                return None if unreadable else False
+            held = holds_session_tag(child, session_id)
+            if held:
                 return True
-    return False
+            unreadable = unreadable or held is None
+    return None if unreadable else False
 
 
 AGENT_WORKTREE_RE = re.compile(r"/\.claude/worktrees/agent-([A-Za-z0-9_-]{1,64})(?:/|$)")
@@ -371,7 +411,8 @@ def foreign_pid_kill(tokens, transcript: str = "", session_id: str = "") -> str:
     and its parent is init, or its parent's parent is init (a stranded job under an orphan stub
     shell). The tag is read on the pid itself, only after the walk says foreign. That adds at most
     one `ps` read per level (the pid, then its parent) and one environment read; a pid the walk
-    owns pays nothing more. An agent call passes session_id "", so it owns no pid by tag.
+    owns pays nothing more. A tag read that is unreadable (None) owns nothing: the pid is still
+    named, and `pid_tag_unreadable` gives the refusal its own reason. An agent call passes session_id "", so it owns no pid by tag.
     ponytail: a pid reused since launch reads as foreign; an untagged PPID-1 stub reads foreign;
     stop it through the harness.
     """
@@ -391,6 +432,17 @@ def foreign_pid_kill(tokens, transcript: str = "", session_id: str = "") -> str:
                 continue
             return arg
     return ""
+
+
+def pid_tag_unreadable(arg: str, session_id: str) -> bool:
+    """True when `arg`, a pid `foreign_pid_kill` named, is refused because its session-tag read was
+    unreadable, not because the tag was absent. The kill stays refused either way; this only picks the
+    reason text. One more environment read, on the refusal path only."""
+    try:
+        number = abs(int(arg))
+    except ValueError:
+        return False
+    return number > 1 and _under_init(number) and holds_session_tag(number, session_id) is None
 
 
 def kill_fed_by_name(tokens) -> str:
@@ -442,6 +494,15 @@ def kill_fed_by_pipe(tokens, previous) -> str:
 KILL_PID_REASON = (
     "Rule (shared trees): this stops a process this session did not start. That process may be "
     "another agent's server or the owner's editor. "
+    "Remedy: stop only a pid this session started, taken from the $! its own launch printed, "
+    "or stop a run_in_background job through the harness's own stop tool. "
+    "Leave any other process alone."
+)
+
+KILL_PID_UNKNOWN_REASON = (
+    "Rule (shared trees): this session cannot tell whose process this is. The environment read that "
+    "would show whether this session started it was unreadable (macOS hides the environment of a "
+    "system program), so the owner is unknown, and an unknown owner is not taken as this session's. "
     "Remedy: stop only a pid this session started, taken from the $! its own launch printed, "
     "or stop a run_in_background job through the harness's own stop tool. "
     "Leave any other process alone."
@@ -584,26 +645,226 @@ def cmd_start_hit(tokens) -> str:
     return ""
 
 
-def bare_background_hit(cmd: str) -> str:
-    """Return the matched text when ANY segment holds a bare background job (`&` as its own
-    token, after the command word) with no pid captured anywhere in the command, else ''.
+def pid_capture_spots(segment: str):
+    """The index of each `$!` one segment holds as shell code: not one inside single quotes (`'pid $!'`
+    is text that prints `$!`), nor an escaped `\\$!`. A `$!` in double quotes expands, so it counts. A comment
+    and a heredoc body are gone before this reads (`split_segments`, `_strip_heredoc_bodies_unconditionally`)."""
+    return [index for index, char, quote in walk_quotes(segment)
+            if char == "$" and quote not in ("'", "$'") and segment[index + 1:index + 2] == "!"]
 
-    The `&` must come AFTER the command word: a leading `&` is PowerShell's call operator,
-    never a background job. Every heredoc body is dropped first: an `&` there is not a job.
-    """
-    cmd = _strip_heredoc_bodies_unconditionally(cmd)
-    if "$!" in cmd:
-        return ""
+
+LOOP_HEADS = ("while", "until", "for")
+HEAD_PREFIXES = ("{", "(", "do", "then", "else", "elif", "!")   # words that open a block, ahead of its first command
+
+
+def _pid_events(cmd: str):
+    """The events of a command in the order the shell runs them, as [(kind, text)]: "job" (a backgrounding
+    `&`, with its text), "capture" (a `$!`), "open" (a `for`, `while` or `until` head) and "close" (a `done`).
+    A `done` after a job's `&` (`do x & done`) closes its loop. Within a segment the order is the text order."""
+    events = []
     for segment in split_segments(cmd):
         tokens = segment_tokens(segment) if segment.strip() else None
         if not tokens:
             continue
-        matched = backgrounding_amp(segment, tokens, _skip_assignments_and_keywords(tokens))
-        if matched:
-            return matched
+        spots = backgrounding_amp_spots(segment, tokens, _skip_assignments_and_keywords(tokens))
+        starts = [0] + [index + 1 for index, _, _ in spots]
+        ends = [index for index, _, _ in spots] + [len(segment)]
+        marks = [(index, 1, "capture", "") for index in pid_capture_spots(segment)]
+        marks += [(index, 2, "job", text) for index, text, _ in spots]
+        for start, end in zip(starts, ends):
+            words = segment_tokens(type(segment)(segment[start:end])) or []
+            head = 0
+            while head < len(words) and words[head] in HEAD_PREFIXES:
+                head += 1
+            if head < len(words) and words[head] in LOOP_HEADS:
+                marks.append((start, 0, "open", ""))
+            elif head < len(words) and words[head] == "done":
+                marks.append((start, 0, "close", ""))
+        events += [(kind, text) for _, _, kind, text in sorted(marks)]
+    return events
+
+
+def bare_background_hit(cmd: str) -> str:
+    """Return the matched text of the first background job that has no `$!` of its own, else ''. Each
+    `&` job needs a `$!` after it and before the next job: one `$!` names only the last job started,
+    so a second job under it has no pid to stop (decision detached-launch-refused). A job in a loop
+    body needs its `$!` in that same body, since a `$!` after `done` names only the last job. A `$!`
+    before any job names nothing. The `&` must come AFTER the command word: a leading `&` is
+    PowerShell's call operator, never a background job. Every heredoc body is dropped first: an `&`
+    there is not a job.
+    """
+    cmd = _strip_heredoc_bodies_unconditionally(cmd)
+    jobs, captures = [], 0   # every job so far, and how many of the first ones have their `$!`
+    loops, opened, waiting = [], 0, None   # waiting: the loop (0: none) of the job that awaits its `$!`
+    for kind, text in _pid_events(cmd):
+        if kind == "open":
+            opened += 1
+            loops.append(opened)
+        elif kind == "close":
+            closed = loops.pop() if loops else 0
+            if closed and waiting == closed:
+                break   # the loop body ended before its job's `$!`
+        elif kind == "capture":
+            if waiting is not None:
+                captures, waiting = captures + 1, None
+        elif waiting is not None:
+            break   # the next job starts before the last one's `$!`
+        else:
+            jobs.append(text)
+            waiting = loops[-1] if loops else 0
+    return jobs[captures] if len(jobs) > captures else ""
+
+
+# A CPU load generator: a word that runs flat out until stopped, and a loop head that never waits.
+# A loop head holds a space (`while true`); a loop is busy when its body holds no `sleep`.
+LOAD_GENERATOR_WORDS = ("yes", "stress", "stress-ng", "while true", "while :")
+JOB_JOIN_ENDS = ("|", "&&", "||")   # what closes a segment that the next one is part of, in one job
+
+
+def _busy_loop_ends(segments):
+    """[(index of the `done` segment)] of each `while true` or `while :` loop in `segments` whose
+    body holds no `sleep`. A `for` or other `while` opens a loop too, so its `done` closes it; a
+    `sleep` anywhere inside marks every loop open around it."""
+    heads = {w for w in LOAD_GENERATOR_WORDS if " " in w}
+    stack, found = [], []
+    for at, segment in enumerate(segments):
+        tokens = segment_tokens(segment) if segment.strip() else None
+        while tokens and tokens[0] in ("{", "("):   # a group opener ahead of the loop head
+            tokens = tokens[1:]
+        if not tokens:
+            continue
+        if tokens[0] in ("while", "until", "for"):
+            stack.append([" ".join(tokens) in heads, False])
+            continue
+        command = resolve_command(tokens)
+        if command is not None and basename(tokens[command]) == "sleep":
+            for loop in stack:
+                loop[1] = True
+        if tokens[0] == "done" and stack:
+            busy, slept = stack.pop()
+            if busy and not slept:
+                found.append(at)
+    return found
+
+
+def _load_stage(tokens) -> str:
+    """The load generator word one command stage runs (`yes`, `stress`, `stress-ng`, or a shell whose
+    `-c` script runs one or holds a busy loop: `_script_load`), else ''. `timeout` and the other
+    wrappers are read past, and so is `setsid` and its flags, which no wrapper list holds."""
+    index = resolve_command(tokens)
+    while index is not None and index < len(tokens) and basename(tokens[index]) == "setsid":
+        index += 1
+        while index < len(tokens) and tokens[index].startswith("-") and tokens[index] != "-":
+            index += 1
+    if index is None or index >= len(tokens):
+        return ""
+    word = basename(tokens[index])
+    if word in LOAD_GENERATOR_WORDS:
+        return word
+    found = _script_load(inline_script(tokens[index:]))
+    return word + " -c (" + found + ")" if found else ""
+
+
+def _script_load(script: str) -> str:
+    """What a shell's `-c` script runs that is a load generator, else ''. The script is one job, read the
+    way a bare command is: a busy loop, or a stage that is a load generator and is not itself under
+    `timeout N setsid`. A nested `sh -c` is read the same way."""
+    if not script:
+        return ""
+    segments = split_segments(_strip_heredoc_bodies_unconditionally(script))
+    if _busy_loop_ends(segments):
+        return "a busy loop"
+    for segment in segments:
+        stage = segment_tokens(segment) if segment.strip() else None
+        found = _load_stage(stage) if stage else ""
+        if found and not _under_limit_and_session(stage):
+            return found
     return ""
 
 
+def _is_time_limit(word: str) -> bool:
+    """Whether `word` is a `timeout` duration that sets a limit: `0`, `0s` and `0.0` set none."""
+    return bool(DURATION.match(word)) and float(word.rstrip("smhd")) > 0
+
+
+def _under_limit_and_session(tokens) -> bool:
+    """Whether a stage starts `timeout [flags] DURATION setsid`: a time limit above zero, then its own session."""
+    index = _skip_assignments_and_keywords(tokens)
+    if index >= len(tokens) or basename(tokens[index]) != "timeout":
+        return False
+    index, _ = _wrapper_flags("timeout", tokens, index + 1)
+    return (index + 1 < len(tokens) and _is_time_limit(tokens[index])
+            and basename(tokens[index + 1]) == "setsid")
+
+
+def _group_moves(segment: str):
+    """The group openers and closers one segment holds, in order, as 'open' or 'close': an unquoted
+    `(` or `)`, and a `{` or `}` that stands alone as a word (`${x}` and `{a,b}` do not)."""
+    moves = []
+    for index, char, quote in walk_quotes(segment):
+        if quote or char not in "(){}":
+            continue
+        if char in "{}":
+            before, after = (segment[index - 1] if index else " "), segment[index + 1:index + 2]
+            if before not in " \t\r\n" or after not in ("", " ", "\t", "\r", "\n", "&"):
+                continue
+        moves.append("open" if char in "({" else "close")
+    return moves
+
+
+def _group_job_hit(segments, first: int, last: int, job_words, busy_done) -> str:
+    """The load generator a `{ ...; } &` or `( ... ) &` group runs, else ''. The group's `&` ends one
+    job whose body spans `segments[first:last]` (the `;`, `&&` and `|` cuts split it) and the
+    job words of segment `last`. Each stage is held to the same `timeout N setsid` form as a plain job."""
+    if any(first <= done <= last for done in busy_done):
+        return "a `while true` or `while :` loop with no sleep, in a group run as a job `&`"
+    body = [segment_tokens(segment) for segment in segments[first:last]] + [job_words]
+    for stage in body:
+        found = _load_stage(stage) if stage else ""
+        if found and not _under_limit_and_session(stage):
+            return found + " in a group run as a job `&` without `timeout N setsid`"
+    return ""
+
+
+def load_generator_hit(cmd: str) -> str:
+    """Return the matched text when a background job runs a CPU load generator (LOAD_GENERATOR_WORDS)
+    without the form `timeout N setsid <cmd> &`, else ''. The job is the `&`-ended piece and every
+    earlier stage joined to it by `|`, `&&` or `||`; a `{ ...; } &` or `( ... ) &` group is one job
+    whose body is every segment from its opener (`_group_job_hit`). The time limit ends it with its
+    lane (decision detached-launch-refused). A foreground load generator starts no job and passes."""
+    cmd = _strip_heredoc_bodies_unconditionally(cmd)
+    ends = []
+    segments = split_segments(cmd, ends)
+    if len(ends) != len(segments):   # a second quote reading added segments: read each alone
+        ends = [""] * len(segments)
+    busy_done = set(_busy_loop_ends(segments))
+    stages = []   # the tokens of the segments before this one that belong to the same job
+    open_groups = []   # the segment index where each group still open began
+    for at, (segment, end) in enumerate(zip(segments, ends)):
+        tokens = segment_tokens(segment) if segment.strip() else None
+        if not tokens:
+            stages = []
+            continue
+        jobs = backgrounding_amps(segment, tokens, _skip_assignments_and_keywords(tokens))
+        closed = None
+        for move in _group_moves(segment):
+            if move == "open":
+                open_groups.append(at)
+            elif open_groups:
+                closed = open_groups.pop()
+        if jobs and closed is not None and closed < at:
+            found = _group_job_hit(segments, closed, at, jobs[0][1], busy_done)
+            if found:
+                return found
+        for number, (text, words) in enumerate(jobs):
+            if number == 0 and at in busy_done:
+                return "a `while true` or `while :` loop with no sleep, as a job `&`"
+            for stage in (stages if number == 0 else []) + [words]:
+                found = _load_stage(stage)
+                if found and not _under_limit_and_session(stage):
+                    return found + " as a job `&` without `timeout N setsid`"
+        stages = stages + [tokens] if end in JOB_JOIN_ENDS and not jobs else []
+    return ""
 
 
 def detached_launch_hit(cmd: str) -> str:
@@ -627,16 +888,18 @@ def detached_launch_hit(cmd: str) -> str:
         if script and detached_launch_hit(script):
             return basename(tokens[resolve_command(tokens)]) + " -c '" + detached_launch_hit(
                 script) + "'"
-    return bare_background_hit(cmd)
+    return bare_background_hit(cmd) or load_generator_hit(cmd)
 
 
 DETACHED_LAUNCH_REASON = (
     "this starts a process and detaches it from the session, so no rule here can later name a "
     "pid to stop it. "
     "Remedy: use the Bash or PowerShell tool's run_in_background so the harness tracks the "
-    "process. Or capture a pid yourself: `cmd & echo $!` in Bash, or `$p = Start-Process ... "
-    "-PassThru` in PowerShell, then stop it later with `kill <pid>` or `Stop-Process -Id "
-    "<id>`. Take a free port, such as port 0 or a random high port, never a port another "
+    "process. Or capture a pid yourself, one `$!` for each `&` job: `cmd & echo $!` in Bash, or "
+    "`$p = Start-Process ... -PassThru` in PowerShell, then stop it later with `kill <pid>` or "
+    "`Stop-Process -Id <id>`. A `$!` in quotes is only text and captures nothing. A CPU load generator "
+    "(`yes`, `stress`, `stress-ng`, a `while true` or `while :` loop with no pause in it) starts in the "
+    "background only as `timeout N setsid <cmd> & echo $!`, with N above zero, so it ends after N seconds or with its process group. Take a free port, such as port 0 or a random high port, never a port another "
     "project may own, such as 8000, 5173, 3000, or 8080. "
     "(decision detached-launch-refused, a detached process is refused so a pid can always be named)"
 )

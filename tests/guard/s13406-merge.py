@@ -485,16 +485,23 @@ STAMPLINK = os.path.join(ROOT, "stamp_link", "into")  # a symlink from outside i
 STAMPIGNORE = os.path.join(ROOT, "stamp_ignore")     # stamp.json whose merge block ignores the `sync` check
 STAMPNOCHECK = os.path.join(ROOT, "stamp_no_checks")  # stamp.json pins requiredChecks "none", and a workflows folder holds one workflow file
 FIRST_PROOF_REPO = os.path.join(ROOT, "first_proof_repo")  # its merge config pins requiredChecks "first-proof", and a workflows folder holds one workflow file
+STAMPUNKNOWN = os.path.join(ROOT, "pin_unknown_repo")  # its merge config pins requiredChecks "all-proof", a string the merge tool's PINNED_STRINGS lacks
+STAMPPROTECT = os.path.join(ROOT, "pin_protect_repo")  # its merge config pins requiredChecks "protection", the default's own string
 
 
-def _merge_config_path():
-    """The merge config path, merge.DEFAULT_CONFIG, read with the ast from merge/merge.py: the guard cases never import the merge tool."""
+def _merge_constant(name):
+    """The string constant `name` of merge/merge.py, read with the ast: the guard cases never import the merge tool."""
     with open(os.path.join(os.path.dirname(HERE), "merge", "merge.py"), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "DEFAULT_CONFIG" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             return node.value.value
-    raise AssertionError("merge/merge.py has no DEFAULT_CONFIG")
+    raise AssertionError("merge/merge.py has no %s" % name)
+
+
+def _merge_config_path():
+    """The merge config path, merge.DEFAULT_CONFIG (see _merge_constant)."""
+    return _merge_constant("DEFAULT_CONFIG")
 
 
 def _build_stamp_repos():
@@ -512,6 +519,12 @@ def _build_stamp_repos():
     firstproof = {"defaultBranch": "main", "kinds": [], "merge": {
         "method": "merge", "requiredChecks": "first-proof", "deadlineMinutes": 30, "deleteBranch": True}}
     make_repo(FIRST_PROOF_REPO, {_merge_config_path(): json.dumps(firstproof) + "\n", ".github/workflows/ci.yml": "name: ci\non: push\n"})
+    unknown = {"defaultBranch": "main", "kinds": [], "merge": {
+        "method": "merge", "requiredChecks": "all-proof", "deadlineMinutes": 30, "deleteBranch": True}}
+    make_repo(STAMPUNKNOWN, {".github/stamp.json": json.dumps(unknown) + "\n", ".github/workflows/ci.yml": "name: ci\non: push\n"})  # glossary-ok: .github/stamp.json is the real config file name
+    protect = {"defaultBranch": "main", "kinds": [], "merge": {
+        "method": "merge", "requiredChecks": "protection", "deadlineMinutes": 30, "deleteBranch": True}}
+    make_repo(STAMPPROTECT, {".github/stamp.json": json.dumps(protect) + "\n", ".github/workflows/ci.yml": "name: ci\non: push\n"})  # glossary-ok: .github/stamp.json is the real config file name
     make_repo(STAMPNONE, {".github/dependabot.yml": "version: 2\n", "hooks/keep": "x\n"})
     make_repo(STAMPNOBLOCK, {".github/stamp.json": json.dumps({"defaultBranch": "main", "kinds": []}) + "\n"})
     make_repo(STAMPBAD, {".github/stamp.json": '{"defaultBranch": "main", "merge": {"method": \n'})
@@ -522,7 +535,8 @@ def _build_stamp_repos():
         os.symlink(os.path.join(STAMPREPO, "hooks"), STAMPLINK, target_is_directory=True)
 
 
-lazy_fixture([STAMPREPO, STAMPNONE, STAMPNOBLOCK, STAMPBAD, STAMPDIR, STAMPLIST, STAMPLINK, STAMPIGNORE, STAMPNOCHECK, FIRST_PROOF_REPO],
+lazy_fixture([STAMPREPO, STAMPNONE, STAMPNOBLOCK, STAMPBAD, STAMPDIR, STAMPLIST, STAMPLINK, STAMPIGNORE, STAMPNOCHECK, FIRST_PROOF_REPO,
+              STAMPUNKNOWN, STAMPPROTECT],
              _build_stamp_repos)
 add("merge-batch: the merge tool of the host is allowed past an ignored running workflow on another ready pr", "allow",
     tool="mcp__github__merge_pull_request", cwd=STAMPIGNORE, pullNumber=1, repo="x", owner="y",
@@ -896,7 +910,7 @@ ROLE_LINES = {
     "repo-lane-claude-settings": role_call("g1", ["cs-build:lane", CS_REPO_TAG]),
     "repo-lane-degen": role_call("g1", ["cs-build:lane", "cs-repo:shivinate7/degen"]),
     "repo-lane-none": role_call("g1", ["cs-build:lane"]),
-    "repo-runner-claude-settings": role_call("g1", ["cs-build:batch-runner", "cs-repo:shivinate7/claude-settings"]),
+    "repo-runner-claude-settings": role_call("g1", ["cs-build:batch-runner", CS_REPO_TAG]),
     "repo-runner-children": role_call("g1", ["cs-build:batch-runner", "cs-repo:shivinate7/mailaudit"]),
     "repo-empty-tags": role_call("g1", []),
     # lane-one-topic shapes. A lane is one topic: its cs-topic tag, beside one or more cs-step tags. An older
@@ -1170,7 +1184,7 @@ STANDING_ROLE = "standing"
 
 def standing_refuse(name, command, transcript, env=ROLE_ENV, **kw):
     """A `merge --role standing` the guard refuses. The reason names its rule, never the role flag and never the tier word."""
-    sh("merge-role-proof: " + name, command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG + (STANDING_ROLE,),
+    sh("merge-role-proof: " + name + ", standing tier", command, "deny", rule=ROLE_RULE, lacks=ROLE_FLAG + (STANDING_ROLE,),
        transcript=transcript, env=env, cwd=NOGIT, **kw)
 
 
@@ -1493,7 +1507,7 @@ def record_push_cost_case():
     `git rev-parse --show-toplevel`. A refspec push adds one `git symbolic-ref`. A HEAD push adds two
     `git symbolic-ref`, and reads no push.default. A bare push adds two
     `git symbolic-ref` and two `git config` reads, and reads push.default. A literal main destination
-    (`origin main`, `HEAD:main`) adds one `git config` read, the remote's URL (rule push-main). A literal
+    (`origin main`, `HEAD:main`) adds one `git config` read, the remote's URL (rule force-push). A literal
     `HEAD:<branch>` adds no read. A `--all` push (rule push-all-main) reads that URL the same way, then the current
     branch (`symbolic-ref`, the agent test), one `git for-each-ref` of the tracking refs, and, when those refs show no
     update, one more `git for-each-ref` of the local branches (the all-agent test). A glob refspec reads the URL and
@@ -1534,9 +1548,10 @@ def record_push_cost_case():
         ("a push with no remote-tracking ref and no upstream", "push origin HEAD:lane/bar",
          {"rev-parse": 2, "symbolic-ref": 1, "diff": 3, "rev-list": 1, "log": 1}),
         # A stray push: HEAD on a branch tracking another name. It is allowed, so push_ask_hit reads no upstream. The
-        # conflict check finds no tracking ref for the destination and reads the upstream: two diff reads.
+        # conflict check finds no tracking ref for the destination and reads the upstream: two diff reads. The red-run
+        # base is that upstream, so one rev-parse reads its full name to see whether it sits on another remote.
         ("a stray push, HEAD on a branch tracking another name", "push origin HEAD",
-         {"rev-parse": 1, "symbolic-ref": 2, "diff": 2, "rev-list": 1, "log": 1}, PUSHSTRAY),
+         {"rev-parse": 2, "symbolic-ref": 2, "diff": 2, "rev-list": 1, "log": 1}, PUSHSTRAY),
         # rule push-all-main. push_ask_hit alone reads, for a --all push to a network remote, the remote's config, the
         # current branch (the agent test), one for-each-ref of the tracking refs, and one for-each-ref of the local
         # branches when the tracking refs show no update. A glob reads the config and the same two for-each-ref reads.
@@ -1641,6 +1656,41 @@ def cmk_cost_commit_case():
 
 FIXTURELESS_CHECKS.update((cmk_cost_control_case, cmk_cost_add_commit_case, cmk_cost_add_case,
                            cmk_cost_commit_case))  # each builds only the clean repo it runs
+
+
+# The own-tags check (guard_merge, _tags_name_lane_merge_repo) holds the lane merge role for a cs-repo tag that names
+# LANE_MERGE_REPO. The repo moved to the swlshiv org, so a tag naming either owner's claude-settings holds it, and
+# another owner's claude-settings does not. The probe imports the module as the guard does, in a child process.
+LANE_REPO_PROBE = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import guard_merge
+print(json.dumps(bool(guard_merge._tags_name_lane_merge_repo(json.loads(sys.argv[2])))))
+'''
+
+
+def _lane_repo_tags_check(name, tags_json, want):
+    """The own-tags check's printed answer for the tags in `tags_json` is `want`, "true" or "false"."""
+    done = subprocess.run([sys.executable, "-c", LANE_REPO_PROBE, os.path.dirname(GUARD), tags_json],
+                          capture_output=True, text=True, timeout=60)
+    if done.returncode != 0:
+        return False, "%s: the probe failed: exit %d, error %r" % (name, done.returncode, done.stderr.strip()[-200:])
+    return done.stdout.strip() == want, "%s: the own-tags check printed %s, want %s" % (name, done.stdout.strip(), want)
+
+
+def lane_repo_org_tag_case():
+    return _lane_repo_tags_check("lane-repo-org-tag", '["cs-build:lane", "cs-repo:swlshiv/claude-settings"]', "true")
+
+
+def lane_repo_old_tag_refused_case():
+    return _lane_repo_tags_check("lane-repo-old-tag", '["cs-build:lane", "cs-repo:shivinate7/claude-settings"]', "false")
+
+
+def lane_repo_other_owner_case():
+    return _lane_repo_tags_check("lane-repo-other-owner", '["cs-build:lane", "cs-repo:someoneelse/claude-settings"]', "false")
+
+
+# The three own-tags cases are registered at the end of section 29942: LOG_CHECKS_EXTRA exists only from section 21304 on.
 
 
 # =========================================================================== 5f. the trust card in a cs-build session
