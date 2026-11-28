@@ -68,13 +68,34 @@ def is_incoming(rec):
     return False
 
 
-def owner_text(rec, notice_tags=()):
+# One app block: a whole <system-reminder> block (no opener inside it) that a blank line closes, or that one newline
+# separates from the next block that opens right after it. The desktop app puts its linked-sessions block ahead of the
+# owner's typed words this way, and may chain a second block after one newline. An unclosed block, or one that nothing
+# separates from other text, is not one.
+APP_NOTE = re.compile(r"\s*<system-reminder>(?:(?!<system-reminder>).)*?</system-reminder>[ \t]*"
+                      r"(?:(?:\r?\n[ \t]*){2,}|\r?\n[ \t]*(?=<system-reminder>))", re.S)
+
+
+def strip_app_notes(text, keep=None):
+    """`text` without the app blocks (APP_NOTE) at its start, chained or not, so what is left is the words the owner
+    typed after them; "" when nothing is left. A block that the compiled regex `keep` matches at its start is a task's,
+    not the app's, and stays with everything after it. Other frames (a peer message, a relay frame, a task notice) are never stripped."""
+    while True:
+        note = APP_NOTE.match(text)
+        if note is None or (keep is not None and keep.match(text.lstrip())):
+            return text
+        text = text[note.end():]
+
+
+def owner_text(rec, notice_tags=(), app_notes=None):
     """The text of an owner message record, or None for any other record.
 
     An owner message is a user record that is_last_human accepts, or a queued_command attachment
     (an owner message typed while the session runs; its text is attachment.prompt) with no peer
     origin. Text that starts with one of `notice_tags` (shared_names.MACHINE_TAGS) is a machine
     notice, never the owner's: the notice queued while a task runs is a queued_command too.
+    A caller that passes `app_notes`, a compiled regex, reads the text after the app blocks at its start (strip_app_notes,
+    which `app_notes` guards); a record that holds nothing else is no owner message.
     """
     if rec.get("type") == "user":
         text = (rec.get("message") or {}).get("content") if is_last_human(rec) else None
@@ -89,9 +110,25 @@ def owner_text(rec, notice_tags=()):
     if isinstance(text, list):
         text = "\n".join(b["text"] for b in text if isinstance(b, dict) and b.get("type") == "text"
                          and isinstance(b.get("text"), str))
+    if isinstance(text, str) and app_notes is not None:
+        typed = strip_app_notes(text, app_notes)
+        if typed is not text and not typed.strip():
+            return None
+        text = typed
     if not isinstance(text, str) or (notice_tags and text.strip().startswith(tuple(notice_tags))):
         return None
     return text
+
+
+# The text a refused Stop hook's feedback record starts with. The harness writes it as a user record after a refused
+# report; it is the hook's order to the session, not an owner message.
+STOP_FEEDBACK_PREFIX = "Stop hook feedback:"
+
+
+def is_stop_feedback(rec):
+    """True for the user record that carries a refused Stop hook's feedback."""
+    text = owner_text(rec)
+    return text is not None and text.lstrip().startswith(STOP_FEEDBACK_PREFIX)
 
 
 # A resumed session stores `api-request-blob` records: copies of earlier requests, with no timestamp. Their
