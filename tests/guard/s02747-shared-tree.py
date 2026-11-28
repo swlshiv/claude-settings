@@ -838,10 +838,10 @@ sh("per-file deny: cd lane; git -C . restore f.txt; cd shared; the same -C . res
    "cd " + slash(GITWT) + "; " + VCS + " -C . restore f.txt; cd " + slash(GITMAIN) + "; "
    + VCS + " -C . restore f.txt", "deny", "shared-tree", cwd=NOGIT)
 # A discard or force push chained with another command used to be held as an ask and denied as a
-# chained ask command (ask-alone). With no ask to hold, it denies by its own rule, so the rule is not
-# pinned here: the chain must still deny, and its reason must not name ask-alone.
+# chained ask command (ask-alone). With no ask to hold, it denies by its own rule, shared-tree for a discard.
+# That rule is pinned here: the chain must still deny by it, and its reason must not name ask-alone.
 def own_refuse(name, command, **kw):
-    sh(name, command, "deny", None, lacks=(CHAIN_ASK,), **kw)
+    sh(name, command, "deny", "shared-tree", lacks=(CHAIN_ASK,), **kw)
 
 
 # CONTROL. Both calls stay in the lane, so the repeat stays an allow.
@@ -1010,7 +1010,7 @@ for _label, _cmd in (
        "deny", "shared-tree", cwd=GITWT)
 sh("per-file deny: late probe, env -vC names the shared checkout, from a worktree, denies by other-checkout",
    "env -vC " + _SH + " " + VCS + " restore f.txt", "deny", "other-checkout", cwd=GITWT)
-sh("per-file deny: late probe, env --ch= abbreviation names the shared checkout, from a worktree",
+sh("per-file deny: late probe, env --ch= abbreviation names the shared checkout, from a worktree, written out",
    "env --ch=" + _SH + " " + VCS + " restore f.txt", "deny", "shared-tree", cwd=GITWT)
 sh("per-file allow: late probe control, a harmless GIT_TRACE prefix in the lane",
    "GIT_TRACE=1 " + VCS + " restore f.txt", "allow", cwd=GITWT)

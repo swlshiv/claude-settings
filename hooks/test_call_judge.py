@@ -186,7 +186,7 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
 # The waiting page's repo with a GitHub origin. PAGE_REPO above has no origin, so lint/layout.py repo_name reads it
 # as unknown. The cross-repo rule (question-checked-with-repo) judges a decision's repo against this origin's repo,
 # so its cases judge the write with cwd set here.
-PAGE_ORIGIN_URL = "https://github.com/shivinate7/claude-settings.git"
+PAGE_ORIGIN_URL = "https://github.com/swlshiv/claude-settings.git"
 
 
 def origin_page_repo():
@@ -2154,7 +2154,7 @@ def case_mid_reason_unlisted_id_is_a_plain_refusal():
 
 # The cost of one fire of the judged tools: a question, a page write, an Agent spawn, and the two Opus reads.
 # A judged question or page write makes one model call, and its one child is the roadmap read, `git`. A tool
-# this hook does not judge, or a read of the page, starts nothing. The opus pair (opus_ask, then opus_scope, which
+# this hook does not judge, or a read of the page, starts nothing. The model ask (model_ask, then opus_scope, which
 # the local_time row's grant calls) makes one call each, and the two timeouts fit that row.
 
 class CostTests(unittest.TestCase):
@@ -2214,14 +2214,14 @@ class CostTests(unittest.TestCase):
                          % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
 
-    def test_the_opus_ask_and_scope_cost_one_call_each_and_fit_the_local_time_row(self):
+    def test_the_model_ask_and_scope_cost_one_call_each_and_fit_the_local_time_row(self):
         import call_judge
         import decision_watch
-        ask = cost_probe.CountingModel(({"ok": True}, None))
+        ask = cost_probe.CountingModel(({"ok": True, "model": "opus"}, None))
         with cost_probe.children() as started, mock.patch.object(decision_watch, "invoke_model", ask):
-            granted = call_judge.opus_ask("send opus judges")
-        self.assertTrue(granted)
-        self.assertEqual(len(ask.kwargs), 1, "the owner's ask makes one call")
+            granted = call_judge.model_ask("send opus judges")
+        self.assertEqual(granted, "opus", "a yes that names opus answers the family")
+        self.assertEqual(len(ask.kwargs), 1, "the owner's model ask makes one call")
         self.assertEqual(ask.kwargs[0]["timeout"], call_judge.OPUS_ASK_TIMEOUT)
         scope = cost_probe.CountingModel(({"ok": True, "roles": ["Explore"]}, None))
         with cost_probe.children() as more, mock.patch.object(decision_watch, "invoke_model", scope):
@@ -2389,6 +2389,43 @@ def case_item_true_leaves_the_opener_to_decide():
           item_eight_scope(r), detail(r))
     check("item true with an 8. opener: the refusal holds the constant NO_RULING_NAMED_TEXT",
           question_form.NO_RULING_NAMED_TEXT in r.reason(), detail(r))
+# ------------------------------------------------------------------ past ruling: a cite must be a record the judge was shown
+#
+# The judge may cite only a record that the block it reads shows. A record the cap cut out of that block was not shown, so a
+# reason that cites it is a bogus cite (question_form.ruling_cite). The cite ids come from the same call that builds the
+# block (call_judge.past_ruling_context), so the case reads the ids the judge is given.
+CUT_QUESTION = "Merge the pull now?"  # the step rulings share two words with it, the records one, so records are cut first
+CUT_RECORDS = 40  # every record is a candidate, and about 820 characters each
+CUT_STEPS = 30  # step rulings of about 1,670 characters: with the records, more than CANDIDATES_CAP holds
+
+
+def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
+    import call_judge  # the one judge (hooks/call_judge.py)
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(call_judge, "past_ruling_context", None)
+    check("past ruling cut cite: call_judge.past_ruling_context exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = make_repo("past-cut-cite",
+                     decisions={"rq-%03d" % i: "Owner ruling: merge item %03d. " % i + "stays pinned as recorded " * 36
+                                for i in range(CUT_RECORDS)},
+                     steps={"st-%02d" % i: "Ruling (owner): merge and pull item %02d, %s." % (
+                         i, "stays pinned as recorded " * 65) for i in range(CUT_STEPS)})
+    units = [("", CUT_QUESTION)]
+    with mock.patch("guard_pointer.pointer_checkout", return_value=repo):
+        block, ids, _unreadable, candidates = fn({"cwd": repo}, units)
+    # `ids` holds only the shown ids, so the cut ids are the candidates the block does not show.
+    cand_ids = question_form.candidate_ids(candidates)
+    shown = {i for i in cand_ids if ("%s: " % i) in block}
+    cut = sorted(i for i in cand_ids if i.startswith("decisions/") and i not in shown)
+    check("past ruling cut cite (scope): the cap cuts some sharing records out of the block",
+          bool(cut), "%d candidates, %d shown in the block" % (len(cand_ids), len(shown)))
+    if not cut:
+        return
+    reason = "%s: the ruling settles it." % cut[0]
+    check("past ruling cut cite: a reason that cites a record cut from the block is a bogus cite, not a valid one",
+          question_form.ruling_cite(reason, ids) == "bogus",
+          "%s is cut from the block, but the cite is accepted as a valid one" % cut[0])
 
 
 def main():
@@ -2415,6 +2452,7 @@ def main():
                  case_fail_open, case_settings_row, case_past_ruling_replay_item_145,
                  case_past_ruling_replay_item_133, case_past_ruling_cited_passes,
                  case_past_ruling_explained_premise, case_past_ruling_unknown_is_named,
+                 case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus,
                  case_past_ruling_cost, case_unvetted_marker, case_unvetted_page_marker,
                  case_unvetted_not_for_closed_items, case_past_ruling_debt_candidates,
                  case_unshown_id_takes_the_unvetted_path, case_marker_does_not_skip_the_check,

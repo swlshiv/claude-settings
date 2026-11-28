@@ -36,14 +36,21 @@ RerunCache: a rerun at the same key runs no passing step and prints PASS (cached
   variable, a changed tool file that ci-job runs, an edited action file a remote uses: step runs from the install or the pointer
   checkout, a changed tree a step before it wrote into, an amend with the same tree, a moved base, and a saved pass seven days old
   from its save (a hit does not refresh it) each miss too. The same commit in another worktree hits, a volatile variable does not
-  change the key, and past 300 saved passes the oldest are pruned.
+  change the key. Past 300 fresh saves every one still hits: only the seven-day age removes a save, and an 8-day-old save goes on
+  the next save (the Cost line names that bound, and its size).
 ScopeLint: --lint with a base reads each needs.scope.outputs flag from the repo's .github/scripts/ci-scope.sh, the script CI's scope
   job runs, on the diff to the base. A step gated on a false flag is skipped. A flag the script does not give, or a script that
   fails, leaves its step to run, and the log says UNKNOWN scope.
+LintListedSuites: merge.lintSuites in .github/stamp.json names checks.yml steps. --lint runs a listed step the change reaches and takes its
+  verdict; a listed name the workflow lacks is a FAIL that names it; an unlisted, absent or empty list keeps the old read.
   ScopeLint also covers a suite step lint cannot select (`sh hooks/test_*.sh`, `node lint/test_*.mjs`, `python3 skills/**/test_*.py`):
   when its flag is on for the change, --lint runs a picked or touched python suite and FAILs on its failure; any other such suite
   prints one `not run` line that names it and says it runs in CI (also in another job), and only a change to its own file or to the
   file it tests reads unknown. A flag that is off keeps its old read.
+LintPythonPin: --lint runs a lint step's python3 under the Python version the job pins (its actions/setup-python python-version). With
+  python<major>.<minor> of the pin on PATH, that interpreter runs the step. With none, and the local python3 at another version, one line
+  names both versions and says interpreter, once per run; the verdict and exit code keep their values. --plan prints that line too.
+  The interpreters are fake stubs (FAKE_INTERPRETER), never this machine's own Pythons.
 Run: python3 lint/test_ci_job.py
 """
 import functools
@@ -52,6 +59,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -149,8 +157,9 @@ class Job(unittest.TestCase):
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("log=")]
         return done.returncode, lines, done.stdout + done.stderr
 
-    def stub_path(self, **tools):
-        """PATH with each named tool first, as a shell script that runs its body."""
+    def stub_path(self, after=None, **tools):
+        """PATH with each named tool first, as a shell script that runs its body. after: the folder list that follows the stubs in
+        place of this process's PATH, for a case that must see no other tool of that name."""
         bin_dir = os.path.join(self.root, "stubs")
         os.makedirs(bin_dir, exist_ok=True)
         for name, body in tools.items():
@@ -158,7 +167,8 @@ class Job(unittest.TestCase):
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 f.write("#!/bin/sh\n" + body + "\n")
             os.chmod(path, 0o755)
-        return {"PATH": os.pathsep.join([bin_dir, os.environ.get("PATH", "")])}
+        rest = os.environ.get("PATH", "") if after is None else after
+        return {"PATH": os.pathsep.join([bin_dir, rest])}
 
     VERDICT_EXITS_1 = "import sys\nsys.exit(1)\n"  # a verdict that prints nothing and exits 1
     VERDICT_EXITS_0 = "import sys\nsys.exit(0)\n"  # a verdict that prints nothing and exits 0
@@ -2836,7 +2846,7 @@ class CodeCheckFromCopiedInstall(Job):
     git = LintTools.git
     lane = LintTools.lane
     # The remote form is the copied-install route; the local forms run the repo under test's own action.
-    CODE = step("Code check", uses="shivinate7/claude-settings/actions/code-check@main")
+    CODE = step("Code check", uses="swlshiv/claude-settings/actions/code-check@main")
     LOCAL_DOT = step("Code check", uses="./actions/code-check")
     LOCAL_DOLLAR = step("Code check", uses="$/actions/code-check")  # local: the form checks.yml writes
     LINT = ("--lint", "--base", "origin/main")
@@ -2914,7 +2924,7 @@ class ZizmorBranches(Job):
 
     install = CodeCheckFromCopiedInstall.install  # one home of the copied install: this class calls it, it does not copy it
     LOCAL_DOLLAR = step(ZIZMOR, uses="$/actions/zizmor", **{"with": {"paths": ".github/ actions/"}})
-    REMOTE = step(ZIZMOR, uses="shivinate7/claude-settings/actions/zizmor@main", **{"with": {"paths": ".github/ actions/"}})
+    REMOTE = step(ZIZMOR, uses="swlshiv/claude-settings/actions/zizmor@main", **{"with": {"paths": ".github/ actions/"}})
     LINT = ("--lint",)
 
     def pipx_env(self):
@@ -3325,11 +3335,11 @@ class PinnedHarness(Job):
 
     @staticmethod
     def code_step(ref):
-        return step("Code check", uses="shivinate7/claude-settings/actions/code-check@%s" % ref)
+        return step("Code check", uses="swlshiv/claude-settings/actions/code-check@%s" % ref)
 
     @staticmethod
     def zizmor_step(ref):
-        return step(ZIZMOR, uses="shivinate7/claude-settings/actions/zizmor@%s" % ref, **{"with": {"paths": ".github/ actions/"}})
+        return step(ZIZMOR, uses="swlshiv/claude-settings/actions/zizmor@%s" % ref, **{"with": {"paths": ".github/ actions/"}})
 
     def add_ste_lint(self):
         """Two commits on the source's main, each holding this checkout's ste-lint files. The first is the pin. The second
@@ -3370,7 +3380,7 @@ class PinnedHarness(Job):
     def pin_child(self, action, sha):
         """The child's checks workflow pins `action` at `sha`. bin/ste-changed reads each pin from the linted repo's workflows."""
         write_lf(os.path.join(self.root, ".github", "workflows", "checks.yml"),
-                 "jobs:\n  checks:\n    steps:\n      - uses: shivinate7/claude-settings/actions/%s@%s\n" % (action, sha))
+                 "jobs:\n  checks:\n    steps:\n      - uses: swlshiv/claude-settings/actions/%s@%s\n" % (action, sha))
 
     def write_child_code_check(self):
         """The child repo's own code-check action, which a local uses: runs in place."""
@@ -3452,7 +3462,7 @@ class PinnedHarness(Job):
     def test_a_stale_ste_lint_pin_under_the_flag_fails_as_it_does_without_it(self):
         pin = self.add_ste_lint()
         self.pin_child("ste-lint", pin)
-        ste = step("STE lint", uses="shivinate7/claude-settings/actions/ste-lint@%s" % pin)
+        ste = step("STE lint", uses="swlshiv/claude-settings/actions/ste-lint@%s" % pin)
         (rc0, lines0, text0), (rc, lines, text) = self.both_runs(ste, "--step", "STE lint", "--base", "origin/main")
         drift = [ln for ln in text0.splitlines() if ln.startswith("ste-changed: CI pins ste-lint at %s" % pin[:7])]
         self.assertEqual(len(drift), 1, "precondition: without the flag no drift line names the stale pin\n" + text0)
@@ -3560,8 +3570,8 @@ class PinnedHarness(Job):
     @unittest.skipUnless(os.name == "posix", "the git stub is a shell script")
     def test_two_steps_pinned_at_one_sha_export_it_once(self):
         env, calls = self.git_stub(RUN_FOLDER)
-        steps = step("Code check", uses="shivinate7/claude-settings/actions/code-check@%s" % self.pin_a) + \
-            step("Code check again", uses="shivinate7/claude-settings/actions/code-check@%s" % self.pin_a)
+        steps = step("Code check", uses="swlshiv/claude-settings/actions/code-check@%s" % self.pin_a) + \
+            step("Code check again", uses="swlshiv/claude-settings/actions/code-check@%s" % self.pin_a)
         rc, lines, text = self.run_step(steps, "--step", "Code check", "--step", "Code check again", "--base", "origin/main",
                                         "--pinned", env=env)
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS", "PASS"]), "the two pinned steps did not both PASS\n" + text)
@@ -3572,7 +3582,7 @@ class PinnedHarness(Job):
         """The export folder carries the pid of the ci-job run that made it, so a sweep can tell, after that run dies, that its pid is dead."""
         env, calls = self.git_stub(RUN_FOLDER)
         env = {**env, "TMPDIR": tempfile.mkdtemp(prefix="pin-tmp-", dir=RUN_FOLDER)}  # this run's own temp folder: other runs' exports stay out
-        steps = step("Code check", uses="shivinate7/claude-settings/actions/code-check@%s" % self.pin_a)
+        steps = step("Code check", uses="swlshiv/claude-settings/actions/code-check@%s" % self.pin_a)
         rc, lines, text = self.run_step(steps, "--step", "Code check", "--base", "origin/main", "--pinned", env=env)
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS"]), "the pinned step did not PASS\n" + text)
         found = self.stub_calls(calls, "pin-folder")
@@ -3763,7 +3773,7 @@ class WindowsShell(unittest.TestCase):
         os.makedirs(os.path.dirname(run_sh))
         open(run_sh, "w").close()
         self.ci_job.BIN = os.path.join(claude_settings, "bin")  # the action is read from the checkout beside bin/ci-job
-        state, body = self.zizmor_plan("shivinate7/claude-settings/actions/zizmor@main")
+        state, body = self.zizmor_plan("swlshiv/claude-settings/actions/zizmor@main")
         self.assertEqual(state, "run")
         self.assertIn('\n"$BASH" "%s"\n' % run_sh.replace("\\", "/"), body,
                       "a run.sh outside the checkout is not run by its absolute path\n" + body)
@@ -3858,7 +3868,7 @@ class RerunCache(unittest.TestCase):
     the message misses, and a new lane lint merge of one pushed head hits. It holds the base commit, so a moved base misses. It
     does not hold the checkout's path, so the same commit in another worktree hits. A volatile variable never changes the key.
     An action file that a remote uses: step runs from the install or the pointer checkout, so an edit to that file misses.
-    Past 300 saved passes, the oldest are pruned.
+    The store has no count cap: past 300 fresh saves each still hits, and only the seven-day age removes a save.
     Each case runs bin/ci-job, or a copied install of it, in a fresh repo under RUN_FOLDER."""
 
     install = CodeCheckFromCopiedInstall.install  # the copied install: this class calls it, it does not copy it
@@ -4162,7 +4172,7 @@ class RerunCache(unittest.TestCase):
         """The remote zizmor step, run by `script`, whose run.sh is run_sh. The first run runs it, a rerun prints PASS (cached) and
         runs nothing, and an edit to run.sh makes the next run run it again. `config` is the CLAUDE_CONFIG_DIR the copy reads its pointer from."""
         ambient = {"CLAUDE_CONFIG_DIR": config, "PATH": stub_pipx()[0]}  # a stub pipx: the zizmor branch needs one on PATH, and run.sh is the probe
-        steps = (step("zizmor", uses="shivinate7/claude-settings/actions/zizmor@main"),)
+        steps = (step("zizmor", uses="swlshiv/claude-settings/actions/zizmor@main"),)
         _, _, first, out = self.lane_run(*steps, script=script, ambient=ambient)
         self.assertEqual(first, ["zizmor"], "scope: the first run should run the zizmor step, got %r\n%s" % (first, out))
         _, lines, ran, out = self.lane_run(*steps, script=script, ambient=ambient)
@@ -4290,25 +4300,72 @@ class RerunCache(unittest.TestCase):
                          "so a step's head.sha reads a pass saved for a different head\n%s" % out)
         self.assertEqual(rc, 0, out)
 
-    def test_past_three_hundred_saved_passes_the_oldest_are_pruned(self):
+    def test_three_hundred_one_fresh_saves_keep_every_pass_and_each_still_hits(self):
+        self.fixture()
+        cache = os.path.join(self.home, "cache", "claude-settings", "ci-job-pass")
+        steps = (rerun_step("check-a"), rerun_step("check-b"), rerun_step("check-c"))
+        before = self.files()
+        _, _, first, out = self.lane_run(*steps)
+        self.assertEqual(sorted(first), ["check-a", "check-b", "check-c"], "scope: the first run should run every step, got %r\n%s" % (first, out))
+        real = [self.saved_entry(name, before) for name in ("check-a", "check-b", "check-c")]
+        now = time.time()  # the planted ages are offsets from this, so no verdict reads the date
+        for path in real:  # older than every planted save below, so a count cap would prune these first; well inside seven days
+            os.utime(path, (now - 400 * 60, now - 400 * 60))
+        for k in range(1, 302):  # 301 fresh saves that no step keys on: plant k is k minutes old
+            self.plant_pass(cache, "%064x" % k, now - 60 * k)
+        self.assertEqual(len(os.listdir(cache)), 304, "scope: the planted store does not hold 301 fresh saves beside the three real passes")
+        _, _, ran, out = self.lane_run(rerun_step("check-new", script="check_a"), *steps)
+        self.assertIn("check-new", ran, "scope: check-new did not run, so no save ran and nothing could be pruned\n%s" % out)
+        for name in ("check-a", "check-b", "check-c"):
+            self.assertNotIn(name, ran, "%s ran again after 301 fresh saves: the store pruned its fresh pass by count, not by age\n%s" % (name, out))
+        left = len(os.listdir(cache))
+        self.assertEqual(left, 305, "a save past 300 fresh passes pruned %d of them: the store has no count cap" % (305 - left))
+
+    def test_a_save_removes_a_pass_older_than_seven_days_and_keeps_a_fresh_one(self):  # control: the age cap is kept, with a small store
         self.fixture()
         cache = os.path.join(self.home, "cache", "claude-settings", "ci-job-pass")
         os.makedirs(cache)
         now = time.time()  # the planted ages are offsets from this, so no verdict reads the date
-        planted = {"%064x" % k for k in range(1, 306)}  # plant k is k minutes old: plant 1 is the newest
-        for k in range(1, 306):
-            self.plant_pass(cache, "%064x" % k, now - 60 * k)
-        old = "%064x" % 0xABCDEF
+        old, fresh = "%064x" % 0xABCDEF, "%064x" % 0x123456
         self.plant_pass(cache, old, now - 8 * self.DAY)
-        self.assertEqual(len(os.listdir(cache)), 306, "scope: the planted store holds 306 files")
+        self.plant_pass(cache, fresh, now - 6 * self.DAY)
+        self.assertEqual(len(os.listdir(cache)), 2, "scope: the planted store does not hold the two planted passes")
         _, _, ran, out = self.lane_run(rerun_step("check-a"))
         self.assertEqual(ran, ["check-a"], "scope: check-a did not run, so no pass was saved\n%s" % out)
         left = set(os.listdir(cache))
-        self.assertEqual(len(left - planted - {old}), 1, "scope: the save kept no new pass of its own")
-        self.assertEqual(len(left), 300, "a save past 300 saved passes left %d files, not 300" % len(left))
-        self.assertEqual(left & planted, {"%064x" % k for k in range(1, 300)},
-                         "the save did not keep the 299 newest planted passes and prune the oldest")
+        self.assertEqual(len(left - {old, fresh}), 1, "scope: the save kept no new pass of its own")
         self.assertNotIn(old, left, "a pass 8 days old survived a save: the store does not age out past passes")
+        self.assertIn(fresh, left, "a pass 6 days old was removed by a save: the age cap is seven days, not less")
+
+    def cost_line(self):
+        """The Cost line of the rerun cache's comment block in bin/ci-job: from `Cost:` to the block's end, as one line."""
+        with open(CI_JOB, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+        start = next((i for i, ln in enumerate(lines) if ln.startswith("# Rerun cache:")), None)
+        self.assertIsNotNone(start, "scope: bin/ci-job has no `# Rerun cache:` comment block")
+        block = []
+        for ln in lines[start:]:
+            if not ln.startswith("#"):
+                break
+            block.append(ln[1:].strip())
+        text = " ".join(block)
+        self.assertIn("Cost:", text, "scope: the rerun cache's comment block has no Cost line")
+        return text[text.index("Cost:"):]
+
+    def test_the_cost_line_names_the_seven_day_age_and_no_count_cap(self):
+        cost = self.cost_line()
+        self.assertIn("7 days", cost, "the Cost line does not name the seven-day age cap:\n%s" % cost)
+        self.assertNotRegex(cost, r"\b\d+ files?\b", "the Cost line still names a count cap of files, which the store no longer has:\n%s" % cost)
+
+    def test_the_cost_line_names_a_file_size_that_a_real_saved_pass_fits_in(self):
+        match = re.search(r"(\d+) bytes", self.cost_line())
+        self.assertIsNotNone(match, "the Cost line names no file size in bytes: it should state the measured size of a saved pass")
+        self.fixture()
+        before = self.files()
+        _, _, first, out = self.lane_run(rerun_step("check-a"))
+        self.assertEqual(first, ["check-a"], "scope: check-a did not run, so no pass was saved\n%s" % out)
+        size = os.path.getsize(self.saved_entry("check-a", before))
+        self.assertLessEqual(size, int(match.group(1)), "a saved pass is %d bytes, more than the Cost line's %s bytes" % (size, match.group(1)))
 
     def plant_pass(self, folder, name, when):
         """A saved pass planted under `name`, its mtime set to `when`: a file the store reads only by its age."""
@@ -4417,7 +4474,12 @@ class SuiteCarry(unittest.TestCase):
             scope = f.read()
         with open(os.path.join(HERE, "..", "landed-dirs.txt"), encoding="utf-8", newline="") as f:
             landed = f.read()
-        self.write({".github/scripts/ci-scope.sh": scope, "landed-dirs.txt": landed, "docs/records.md": "records\n"})
+        files = {".github/scripts/ci-scope.sh": scope, "landed-dirs.txt": landed, "docs/records.md": "records\n"}
+        guard_set = os.path.join(HERE, "..", "hooks", "guard-set.txt")  # the list ci-scope.sh's guard arm reads; without it every flag is on
+        if os.path.isfile(guard_set):
+            with open(guard_set, encoding="utf-8", newline="") as f:
+                files["hooks/guard-set.txt"] = f.read()
+        self.write(files)
         self.commit("base")
         subprocess.run(["git", "branch", "side"], cwd=self.root, check=True, env=ENV)
         self.lane_commit({"hooks/s.py": "V = 1\n", self.SUITE: self.SOURCE}, "lane A")
@@ -4584,10 +4646,17 @@ class SuiteCarry(unittest.TestCase):
                               "if: reads for that file, but the carry reads the delta with SCOPE_FILES, which skips the landed-dir rule\n%s"
                               % (rel, out))
 
-    def test_a_modified_md_under_a_landed_dir_still_carries_a_guard_step_whose_flag_is_off(self):  # control: green on the old code
+    def test_a_modified_top_level_agents_md_runs_a_guard_step_whose_flag_is_on(self):
         flag, (rc, lines, ran, out) = self.guard_flag_case({"agents/old.md": "old, edited\n"}, saved={"agents/old.md": "old\n"})
-        self.assertEqual(flag, "false", "precondition: CI's own scope read sets the guard flag for an edit to an existing agents/*.md, so the "
-                         "case probes nothing: %r" % flag)
+        self.assertEqual(flag, "true", "CI's own scope read does not set the guard flag for an edit to agents/old.md, a top-level agents file "
+                         "the guard suite reads: %r" % flag)
+        self.assertIn("check-s", ran, "check-s carried its saved pass across an edit to agents/old.md, though the guard flag its if: reads is "
+                      "on for that delta\n%s" % out)
+
+    def test_a_modified_nested_agents_md_still_carries_a_guard_step_whose_flag_is_off(self):  # control: green on the old code
+        flag, (rc, lines, ran, out) = self.guard_flag_case({"agents/nested/old.md": "old, edited\n"}, saved={"agents/nested/old.md": "old\n"})
+        self.assertEqual(flag, "false", "CI's own scope read sets the guard flag for an edit to agents/nested/old.md, a nested agents file the "
+                         "guard suite does not read: %r" % flag)
         self.assert_carried(rc, lines, ran, out)
 
     def guard_flag_case(self, files, saved=None):
@@ -4752,9 +4821,15 @@ class ScopeLint(Job):
                 f.write(text)
 
     def commit_base(self, script):
-        """main holds the probe, the two lists the script reads, and the scope script the repo holds (its text)."""
-        self.write({self.PROBE: self.PROBE_SRC, "landed-dirs.txt": "landed-probe-dir\n",
-                    ".github/guard-inputs.txt": "no-such-path/*\n", self.SCOPE: script})
+        """main holds the probe, the two lists the script reads, the guard set's manifest (the list the script's guard arm reads;
+        without it every flag is on), and the scope script the repo holds (its text)."""
+        files = {self.PROBE: self.PROBE_SRC, "landed-dirs.txt": "landed-probe-dir\n",
+                 ".github/guard-inputs.txt": "no-such-path/*\n", self.SCOPE: script}
+        guard_set = os.path.join(HERE, "..", "hooks", "guard-set.txt")
+        if os.path.isfile(guard_set):
+            with open(guard_set, encoding="utf-8", newline="") as f:
+                files["hooks/guard-set.txt"] = f.read()
+        self.write(files)
         self.git("add", "-A")
         self.git("commit", "-qm", "base")
 
@@ -5197,6 +5272,466 @@ class ScopeLint(Job):
 
     def test_a_suite_line_in_a_multi_line_run_block_with_other_commands_is_still_a_suite_step(self):  # the control
         self.assert_suite_step_reads_unknown("echo prep\nsh hooks/test_install_src.sh")
+
+
+class LintListedSuites(Job):
+    """`merge.lintSuites` in the repo's .github/stamp.json: each entry names a checks.yml step, read as merge.readyChecks reads its names
+    (a bare name is a step of job checks; `<job>:<step>` names a step of that job). --lint runs a listed step the change reaches, and that
+    run's verdict is the step's. A listed step the change does not reach prints only the not-run line an unreached suite prints. An unlisted suite, an
+    absent list and an empty list keep the old read. A listed name the workflow lacks is a FAIL that names it. The suites are tiny stand-ins
+    at the paths their steps name; the real-file case reads the repo's own list and resolves each name against checks.yml."""
+
+    SCOPE = ScopeLint.SCOPE
+    SCOPE_ENV = ScopeLint.SCOPE_ENV
+    PROBE = ScopeLint.PROBE
+    PROBE_SRC = ScopeLint.PROBE_SRC
+    # ScopeLint's fixture helpers, borrowed (one home): a subclass would also run its cases under this class.
+    write = ScopeLint.write
+    real_script = ScopeLint.real_script
+    commit_base = ScopeLint.commit_base
+    lane = ScopeLint.lane
+    flags_of_script = ScopeLint.flags_of_script
+    assert_code_on = ScopeLint.assert_code_on
+    ran = ScopeLint.ran
+    assert_not_run_in_ci = ScopeLint.assert_not_run_in_ci
+    assert_unknown_names = ScopeLint.assert_unknown_names
+
+    CONFIG_FILE = os.path.join(HERE, "..", ".github", "stamp.json")
+    CODE_IF = "${{ needs.scope.outputs.code == 'true' }}"
+    NODE = ("lint/test_listed.mjs", "import { writeFileSync } from 'node:fs';\nwriteFileSync('ran-listed-node.txt', '');\n")
+    BASH = ("lint/test_listed.sh", "touch ran-listed-bash.txt\nexit 1\n")  # a marker, then a failure
+    NODE_STEP = step("Listed scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})
+    BASH_STEP = step("Listed shell suite", "bash lint/test_listed.sh", **{"if": CODE_IF})
+    OTHER_STEP = step("Other scanner suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a step of job other
+    REAL_LISTED = ("Opt-in CI template fixture suites", "checks-rest:Scanner trap lint", "checks-rest:Record stamp engine fixture suite",
+                   "checks-rest:Record stamp action fixture suite", "shell-macos:Shell syntax check, install.sh")  # the repo's own list must name these
+
+    def job_call(self, *steps, **keys):
+        """The run's environment without the scope script's variables, as ScopeLint's runs have it."""
+        argv, env = Job.job_call(self, *steps, **keys)
+        return argv, {k: v for k, v in env.items() if k not in self.SCOPE_ENV}
+
+    @staticmethod
+    def declare(names):
+        """The repo's .github/stamp.json as a dict: merge.lintSuites names `names`."""
+        return {"merge": {"lintSuites": names}}
+
+    MAC_STEP = step("Listed macos suite", "node lint/test_listed.mjs", **{"if": CODE_IF})  # a listed step of job macos-listed
+    MAC_JOB = [("macos-listed", "macos-latest", [MAC_STEP])]
+    MAC_LIST = ["macos-listed:Listed macos suite"]
+
+    @staticmethod
+    def as_platform(name):
+        """The launch of a run whose ci-job reads sys.platform as `name`: the launcher sets it before ci-job runs in this process, the seam
+        that FIND_EVERY_TOOL and REFUSE_SYMLINKS use for the tool lookup and os.symlink."""
+        return ("-c", launcher("import sys\nsys.platform = %r" % (name,)))
+
+    def base(self, declared=None, raw=None):
+        """main holds the scope script, the lint step's file, the two suites, and .github/stamp.json: `declared` as JSON, or `raw` as its
+        text when the file is not JSON. Neither given: no stamp file."""
+        files = {SuiteSteps.LINT_FILE[0]: SuiteSteps.LINT_FILE[1], self.NODE[0]: self.NODE[1], self.BASH[0]: self.BASH[1]}
+        if raw is not None:
+            files[".github/stamp.json"] = raw
+        elif declared is not None:
+            files[".github/stamp.json"] = json.dumps(declared)
+        self.write(files)
+        self.commit_base(self.real_script())
+
+    def lint(self, *steps, other=None, args=("--lint", "--base", "main"), env=None, extra=(), launch=()):
+        """A run of job checks, the job a bare name in the list is a step of."""
+        return self.run_job(*steps, args=args, env=env, job="checks", other=other, extra=extra, launch=launch)
+
+    def test_a_listed_node_step_the_change_reaches_runs_and_passes(self):
+        """Red now: the list names the step and the change touches its suite, so the suite runs and its PASS is the step's verdict."""
+        self.base(self.declare(["Listed scanner suite"]))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the listed node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
+        self.assertTrue(self.ran("listed-node"), "--lint did not run the listed node step the change reaches\n" + out)
+        self.assertEqual((rc, by_step(lines).get("Listed scanner suite")), (0, "PASS"), out)
+
+    def test_a_listed_shell_step_the_change_reaches_that_fails_makes_lint_fail(self):
+        """Red now: the listed bash suite runs and fails, so lint reads FAIL on a line that names it and exits 1."""
+        self.base(self.declare(["Listed shell suite"]))
+        self.lane({self.BASH[0]: self.BASH[1] + "# changed\n"})
+        self.assert_code_on("a change to the listed bash suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.BASH_STEP)
+        self.assertTrue(self.ran("listed-bash"), "--lint did not run the listed bash step the change reaches\n" + out)
+        self.assertEqual((rc, by_step(lines).get("Listed shell suite")), (1, "FAIL"), out)
+
+    def test_a_listed_name_the_workflow_lacks_fails_lint_and_names_it(self):
+        """Red now: a listed name that no step of checks has is one FAIL line naming it, and lint exits 1."""
+        self.base(self.declare(["No such scanner step"]))
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        self.assert_code_on("a hooks/guard.py change")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP)
+        self.assertTrue([ln for ln in lines if ln.startswith("FAIL") and "No such scanner step" in ln],
+                        "--lint printed no FAIL line naming the listed step the workflow lacks\n" + out)
+        self.assertEqual(rc, 1, "--lint did not exit 1 for a listed name the workflow lacks\n" + out)
+
+    def test_a_listed_step_whose_tool_is_missing_reads_unknown_and_names_the_tool(self):
+        """Red now: `node` is a stub that exits 127, so the listed step reads unknown, never PASS, and its line names node. The old read's
+        unknown line names the suite and no tool."""
+        self.base(self.declare(["Listed scanner suite"]))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the listed node suite")
+        env = self.stub_path(node='touch stub-node-ran.txt\necho "node: command not found" >&2\nexit 127\n')
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP, env=env)
+        self.assertTrue(os.path.exists(os.path.join(self.root, "stub-node-ran.txt")),
+                        "the stub node did not run, so the step never reached its missing tool\n" + out)
+        self.assertEqual((rc, by_step(lines).get("Listed scanner suite")), (2, "unknown"), out)
+        named = [ln for ln in lines if "Listed scanner suite" in ln]
+        self.assertTrue(named and "node" in named[0], "the listed step's unknown line does not name the missing tool node\n" + out)
+
+    def test_the_plan_shows_a_listed_step_the_change_reaches_as_would_run(self):
+        """Red now: --plan shows the listed step the change reaches as `would run`, and runs nothing."""
+        self.base(self.declare(["Listed scanner suite"]))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the listed node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP, args=("--lint", "--base", "main", "--plan"))
+        self.assertFalse(self.ran("listed-node"), "--plan ran the listed node step\n" + out)
+        self.assertTrue(any(ln.startswith("would run") and "Listed scanner suite" in ln for ln in lines),
+                        "--plan does not show the listed step the change reaches as would run\n" + out)
+
+    def test_a_qualified_listed_step_of_another_job_runs_when_the_change_reaches_it(self):
+        """Red now: `other:<step>` names the step of job other; the change reaches its suite, so that step runs and passes here."""
+        self.base(self.declare(["other:Other scanner suite"]))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the listed node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, other=[self.OTHER_STEP])
+        self.assertTrue(self.ran("listed-node"), "--lint did not run the step of job other that the list names, though the change reaches it\n" + out)
+        self.assertTrue(any(ln.startswith("PASS") and "Other scanner suite" in ln for ln in lines),
+                        "--lint printed no PASS line for the qualified listed step of job other\n" + out)
+
+    def test_this_repo_lists_its_non_python_suites_and_each_name_is_a_checks_step(self):
+        """Red now: .github/stamp.json has no merge.lintSuites. With the list, each entry resolves to a step of checks.yml, read as
+        merge.readyChecks reads its names (merge.ready_job_groups), and the five suites are all named."""
+        with open(self.CONFIG_FILE, encoding="utf-8") as f:
+            listed = (json.load(f).get("merge") or {}).get("lintSuites")
+        self.assertTrue(isinstance(listed, list) and listed,
+                        "merge.lintSuites is absent or empty in .github/stamp.json, so lane lint runs no listed suite")
+        self.assertEqual([n for n in self.REAL_LISTED if n not in listed], [],
+                         "merge.lintSuites does not name these suites' checks.yml steps")
+        sys.path.append(os.path.join(HERE, "..", "merge"))  # append: no module of the merge dir shadows one this suite imports
+        import merge  # noqa: E402  the one home of the naming form (merge.ready_job_groups)
+        with open(CHECKS, encoding="utf-8") as f:
+            text = f.read()
+        for job, entries in merge.ready_job_groups(listed).items():
+            block = job_block(text, job)
+            self.assertIsNotNone(block, "merge.lintSuites names job %r, which checks.yml does not have" % job)
+            names = [step_key(st, "name") for st in step_blocks(block)]
+            missing = [bare for _, bare in entries if bare not in names]
+            self.assertEqual(missing, [], "merge.lintSuites names steps that job %r lacks" % job)
+
+    def test_a_listed_step_the_change_does_not_reach_prints_only_its_not_run_line(self):
+        """Control, green now: a listed step the change does not reach is not run, and its one line is the not-run line an unreached suite prints."""
+        self.base(self.declare(["Listed scanner suite"]))
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        self.assert_code_on("a hooks/guard.py change")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
+        self.assert_not_run_in_ci(rc, lines, "listed-node", "lint/test_listed.mjs", out)
+        self.assertEqual(len([ln for ln in lines if "Listed scanner suite" in ln]), 1,
+                         "the listed step prints more than its one line\n" + out)
+
+    def test_an_unlisted_shell_suite_the_change_reaches_keeps_its_unknown_line(self):
+        """Control, green now: a shell suite the list does not name keeps the unknown line of the old read, since the change touches it."""
+        self.base(self.declare(["Listed scanner suite"]))
+        self.lane({self.BASH[0]: self.BASH[1] + "# changed\n"})
+        self.assert_code_on("a change to the unlisted bash suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.BASH_STEP, self.NODE_STEP)  # the listed name must resolve to a step
+        self.assert_unknown_names(rc, lines, "listed-bash", "lint/test_listed.sh", out)
+
+    def test_an_absent_file_keeps_the_unknown_line_for_a_reached_node_step(self):
+        """Control, green now: with no .github/stamp.json, the reached node suite reads unknown, as the old read does."""
+        self.base(None)
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
+        self.assert_unknown_names(rc, lines, "listed-node", "lint/test_listed.mjs", out)
+
+    def test_an_empty_list_keeps_the_unknown_line_for_a_reached_node_step(self):
+        """Control, green now: an empty merge.lintSuites changes nothing, so the reached node suite reads unknown."""
+        self.base(self.declare([]))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
+        self.assert_unknown_names(rc, lines, "listed-node", "lint/test_listed.mjs", out)
+
+    def test_a_listed_step_on_a_runner_this_os_cannot_stand_in_for_reads_one_unknown_line_naming_it(self):
+        """Red now: the list names a step of a macos-latest job, the change reaches its suite, and this run reads Linux (sys.platform
+        forced to linux). The step is not run here, so one unknown line names it and says `not run`, and the run exits 2 as an unknown
+        does. Today the step reads as an unlisted one does: a line that names the suite file, not the step."""
+        self.base(self.declare(self.MAC_LIST))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the listed node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, extra=self.MAC_JOB, launch=self.as_platform("linux"))
+        named = [ln for ln in lines if ln.startswith("unknown") and "Listed macos suite" in ln]
+        self.assertEqual(len(named), 1, "--lint printed no one unknown line that names the listed macos step, which this run cannot run\n" + out)
+        self.assertRegex(named[0], r"\bnot run\b", "the unknown line for the listed macos step does not say it was not run here\n" + out)  # \b: "cannot run" holds "not run"
+        self.assertFalse(self.ran("listed-node"), "--lint ran the listed macos step on linux\n" + out)
+        self.assertEqual(rc, 2, "--lint named the listed macos step on an unknown line and must exit 2 (exit %d)\n%s" % (rc, out))
+
+    def test_a_listed_step_on_a_runner_this_os_can_stand_in_for_runs_and_passes(self):
+        """Control, green now: the same list and change on a run whose sys.platform reads darwin: the listed macos step runs, and its PASS
+        is the step's verdict. A line that prints the unknown whatever the platform fails this."""
+        self.base(self.declare(self.MAC_LIST))
+        self.lane({self.NODE[0]: self.NODE[1] + "// changed\n"})
+        self.assert_code_on("a change to the listed node suite")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, extra=self.MAC_JOB, launch=self.as_platform("darwin"))
+        self.assertTrue(self.ran("listed-node"), "--lint did not run the listed macos step on darwin, where it can run\n" + out)
+        self.assertTrue([ln for ln in lines if ln.startswith("PASS") and "Listed macos suite" in ln],
+                        "--lint printed no PASS line for the listed macos step it ran on darwin\n" + out)
+        self.assertEqual(rc, 0, "--lint did not exit 0 with the listed macos step passing on darwin (exit %d)\n%s" % (rc, out))
+
+    def test_an_unparseable_merge_config_reads_one_unknown_line_naming_it(self):
+        """Red now: .github/stamp.json is not JSON, so lint_suites reads it as no list and prints nothing, a silent `no list`. One unknown
+        line must name the file. The change touches no suite, so the only line that can name the file is this one."""
+        self.base(raw='{"merge": {"lintSuites": ["Listed scanner suite"]\n')
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP)
+        named = [ln for ln in lines if "stamp.json" in ln]
+        self.assertEqual(len(named), 1, "--lint printed %d line(s) that name .github/stamp.json for a file that is not JSON, want one\n%s" % (len(named), out))
+        self.assertTrue(named[0].startswith("unknown"), "the line that names .github/stamp.json for a file that is not JSON does not read unknown\n" + out)
+
+    def test_a_lintsuites_that_is_not_a_list_reads_one_unknown_line_naming_the_file(self):
+        """Control, green now: a merge.lintSuites that is no list already reads one unknown line that names .github/stamp.json."""
+        self.base(self.declare("checks"))
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP)
+        named = [ln for ln in lines if "stamp.json" in ln]
+        self.assertEqual(len(named), 1, "--lint printed %d line(s) that name .github/stamp.json for a lintSuites that is not a list, want one\n%s" % (len(named), out))
+        self.assertTrue(named[0].startswith("unknown"), "the line for a lintSuites that is not a list does not read unknown\n" + out)
+
+    def test_no_merge_config_prints_no_line_about_the_list(self):
+        """Control, green now: with no .github/stamp.json no line names the file, so other repos see no change."""
+        self.base(None)
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP)
+        self.assertEqual([ln for ln in lines if "stamp.json" in ln], [], "--lint names .github/stamp.json though the repo has none\n" + out)
+        self.assertEqual(rc, 0, "--lint with no stamp file and a passing step must exit 0 (exit %d)\n%s" % (rc, out))
+
+    def test_a_merge_config_with_no_lintsuites_key_prints_no_line_about_the_list(self):
+        """Control, green now: a stamp file with no merge.lintSuites key is no list, so no line names it."""
+        self.base({"merge": {}})
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP)
+        self.assertEqual([ln for ln in lines if "stamp.json" in ln], [], "--lint names .github/stamp.json though the file has no lintSuites key\n" + out)
+        self.assertEqual(rc, 0, "--lint with no lintSuites key and a passing step must exit 0 (exit %d)\n%s" % (rc, out))
+
+    def test_a_listed_suite_whose_marker_names_the_changed_file_is_reached_and_runs(self):
+        """Green now: a listed node suite whose `_UNDER_TEST:-` line names a repo path as its subject is reached when the change touches only
+        that subject, not the suite's own file. --lint runs the suite, and its PASS is the step's verdict."""
+        marked = "// SUBJECT_UNDER_TEST:-$REPO_ROOT/lint/test_listed_subject.mjs}\n" + self.NODE[1]
+        self.write({SuiteSteps.LINT_FILE[0]: SuiteSteps.LINT_FILE[1], self.NODE[0]: marked, "lint/test_listed_subject.mjs": "// subject\n",
+                    ".github/stamp.json": json.dumps(self.declare(["Listed scanner suite"]))})
+        self.commit_base(self.real_script())
+        self.lane({"lint/test_listed_subject.mjs": "// subject, changed\n"})
+        self.assert_code_on("a change to the subject file the listed node suite names")
+        rc, lines, out = self.lint(SuiteSteps.LINT_STEP, self.NODE_STEP)
+        self.assertTrue(self.ran("listed-node"), "--lint did not run the listed node suite whose marker names the changed file\n" + out)
+        self.assertEqual((rc, by_step(lines).get("Listed scanner suite")), (0, "PASS"), out)
+
+
+FAKE_INTERPRETER = """\
+import collections, json, sys
+name, version, record, args = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+with open(record, "a", encoding="utf-8") as f:
+    f.write(json.dumps({"name": name, "argv": args}) + "\\n")
+rest = list(args)
+while rest and rest[0] in ("-I", "-S", "-E", "-s", "-B", "-u", "-O", "-P"):
+    rest.pop(0)
+if rest[:1] in (["--version"], ["-V"], ["-VV"]):
+    print("Python " + version)
+elif rest[:1] == ["-c"]:
+    major, minor, micro = (int(p) for p in version.split(".")[:3])
+    info = collections.namedtuple("version_info", "major minor micro releaselevel serial")
+    sys.version_info = info(major, minor, micro, "final", 0)
+    sys.version = version + " (fake)"
+    exec(rest[1], {"__name__": "__main__"})
+else:
+    sys.exit(1 if any("fail" in a for a in rest) else 0)
+"""  # a fake python: records each run, answers the version probes, and exits 1 for a script whose name holds "fail"
+
+
+@unittest.skipIf(os.name == "nt", "the fake interpreters are sh stubs, and the PATH holds symlinks: POSIX only")
+class LintPythonPin(Job):
+    """--lint runs a lint step's python3 under the Python version its job pins (the python-version of its actions/setup-python step,
+    read from the workflow). With python<major>.<minor> of that pin on PATH, that interpreter runs the step. With none on PATH, and
+    the local python3 at another version, one line names both versions and the word interpreter, once per run, and the verdict and
+    exit code keep their values. A local python3 at the pin, a job with no pin, and a pin that only another job holds print no line.
+    --plan prints the line and starts no interpreter more than once. Each case's PATH holds the fake stubs, then a mirror of the real
+    PATH's tools with no python* name, so this machine's own interpreters are never on it."""
+
+    SETUP_ACTION = "actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c"  # the pin checks.yml's own setup-python steps use
+    mirror = None  # set by setUpClass
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mirror = tempfile.mkdtemp(prefix="cijob_mirror_", dir=RUN_FOLDER)
+        cls.addClassCleanup(shutil.rmtree, cls.mirror, True)
+        seen = set()
+        for folder in os.environ.get("PATH", "").split(os.pathsep):
+            try:
+                names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+            except OSError:
+                continue
+            for name in names:
+                full = os.path.join(folder, name)
+                if name in seen or name.startswith("python") or not (os.path.isfile(full) and os.access(full, os.X_OK)):
+                    continue
+                seen.add(name)
+                os.symlink(full, os.path.join(cls.mirror, name))
+
+    @staticmethod
+    def setup_step(pin=None):
+        """The job's setup-python step: python-version pinned to `pin`, or no python-version when pin is None."""
+        with_ = {"python-version": '"%s"' % pin} if pin is not None else {"cache": "pip"}
+        return step("Set up Python", uses=LintPythonPin.SETUP_ACTION, **{"with": with_})
+
+    @staticmethod
+    def lint_step(name, script):
+        return step(name, "python3 lint/%s" % script)
+
+    def record_path(self):
+        return os.path.join(self.root, "interpreter-record.jsonl")
+
+    def fake_path(self, versions):
+        """This case's PATH: a stub for each name in `versions` (name -> version), then the mirror. Each stub execs the fake script
+        with its own name, its version and the record file, so every run is recorded under the name it was started by."""
+        fake_dir = os.path.join(self.root, "fake-interpreter")
+        os.makedirs(fake_dir, exist_ok=True)
+        fake = os.path.join(fake_dir, "fake_interpreter.py")
+        with open(fake, "w", encoding="utf-8", newline="\n") as f:
+            f.write(FAKE_INTERPRETER)
+        bodies = {name: "exec %s -I %s %s %s %s \"$@\"" % tuple(shlex.quote(p) for p in (sys.executable, fake, name, version, self.record_path()))
+                  for name, version in versions.items()}
+        return self.stub_path(after=self.mirror, **bodies)["PATH"]
+
+    def calls(self, name=None):
+        """(name, argv) of each run a fake interpreter took, in order: all of them, or only those started as `name`."""
+        try:
+            with open(self.record_path(), encoding="utf-8") as f:
+                rows = [json.loads(ln) for ln in f if ln.strip()]
+        except OSError:
+            return []
+        return [(row["name"], row["argv"]) for row in rows if name is None or row["name"] == name]
+
+    def lint_runs(self, name):
+        """How many runs started as `name` were a lint step's script: one argument under lint/."""
+        return sum(any(a.startswith("lint/") for a in argv) for _, argv in self.calls(name))
+
+    def lint_with(self, path, *steps, args=("--lint",), other=None):
+        """One run of job lane over `steps` with PATH `path`. The rerun cache is off, so every step runs."""
+        return self.run_job(*steps, args=args, env={"PATH": path, "CI_JOB_NO_CACHE": "1"}, other=other)
+
+    @staticmethod
+    def interpreter_lines(out):
+        return [ln for ln in out.splitlines() if "interpreter" in ln.lower()]
+
+    @staticmethod
+    def both_versions(out, pinned, local):
+        """The lines of `out` that name both versions and the word interpreter. A version matches whole: 3.1 is not 3.11, and 3.15.0 names 3.15."""
+        def named(ln, version):
+            return re.search(r"(?<![\d.])%s(?!\d)" % re.escape(version), ln) is not None
+        return [ln for ln in out.splitlines() if "interpreter" in ln.lower() and named(ln, pinned) and named(ln, local)]
+
+    def test_a_pinned_python_on_path_runs_the_lint_step_in_place_of_python3(self):
+        """Red now: the job pins 3.11 and python3.11 is on PATH, but the lint step runs under python3 (3.15), not under python3.11."""
+        path = self.fake_path({"python3": "3.15.0", "python3.11": "3.11.9"})
+        self.assertIsNotNone(shutil.which("python3.11", path=path), "scope: this case's PATH holds no python3.11 stub")
+        rc, lines, out = self.lint_with(path, self.setup_step("3.11"), self.lint_step("Lint one", "check_one.py"))
+        self.assertTrue(self.calls(), "no fake interpreter ran the lint step\n" + out)
+        self.assertEqual(self.lint_runs("python3.11"), 1,
+                         "the lint step did not run under the pinned python3.11 (python3 ran it %d time(s))\n%s"
+                         % (self.lint_runs("python3"), out))
+        self.assertEqual(rc, 0, out)
+
+    def test_the_pin_is_read_from_the_job_so_a_3_13_pin_runs_python3_13(self):
+        """Red now: the job pins 3.13 and python3.13 is on PATH, but the lint step runs under python3, so the pin is not used."""
+        path = self.fake_path({"python3": "3.15.0", "python3.13": "3.13.2"})
+        self.assertIsNotNone(shutil.which("python3.13", path=path), "scope: this case's PATH holds no python3.13 stub")
+        rc, lines, out = self.lint_with(path, self.setup_step("3.13"), self.lint_step("Lint one", "check_one.py"))
+        self.assertTrue(self.calls(), "no fake interpreter ran the lint step\n" + out)
+        self.assertEqual(self.lint_runs("python3.13"), 1,
+                         "the lint step did not run under the pinned python3.13 (python3 ran it %d time(s))\n%s"
+                         % (self.lint_runs("python3"), out))
+        self.assertEqual(rc, 0, out)
+
+    def test_with_no_pinned_python_on_path_one_line_names_both_versions_once_per_run(self):
+        """Red now: the job pins 3.11, no python3.11 is on PATH, and the local python3 is 3.15. The two lint steps should share one line
+        that names both versions and says interpreter. No such line prints."""
+        path = self.fake_path({"python3": "3.15.0"})
+        self.assertIsNone(shutil.which("python3.11", path=path), "scope: a python3.11 is on this case's PATH")
+        rc, lines, out = self.lint_with(path, self.setup_step("3.11"), self.lint_step("Lint one", "check_one.py"),
+                                        self.lint_step("Lint two", "check_two.py"))
+        self.assertEqual(self.lint_runs("python3"), 2, "scope: the two lint steps did not both run under python3\n" + out)
+        named = self.both_versions(out, "3.11", "3.15")
+        self.assertEqual(len(named), 1, "expected one line naming 3.11 and 3.15 and the word interpreter, found %d\n%s" % (len(named), out))
+        self.assertEqual(rc, 0, out)
+
+    def test_plan_prints_the_line_and_starts_no_interpreter_more_than_once(self):
+        """Red now: --plan with the same setup prints no line, so it does not match the run's one line. The plan must also run no lint
+        script, and start the local python3 at most once to learn its version."""
+        path = self.fake_path({"python3": "3.15.0"})
+        self.assertIsNone(shutil.which("python3.11", path=path), "scope: a python3.11 is on this case's PATH")
+        rc, lines, out = self.lint_with(path, self.setup_step("3.11"), self.lint_step("Lint one", "check_one.py"),
+                                        self.lint_step("Lint two", "check_two.py"), args=("--lint", "--plan"))
+        self.assertEqual(len(self.both_versions(out, "3.11", "3.15")), 1,
+                         "--plan did not print one line naming 3.11 and 3.15 and the word interpreter\n" + out)
+        self.assertEqual(self.lint_runs("python3"), 0, "--plan ran a lint step's script\n" + out)
+        self.assertLessEqual(len(self.calls()), 1,
+                             "--plan started the local interpreter %d times, more than once to learn its version" % len(self.calls()))
+
+    def test_a_local_python_at_the_pin_prints_no_line(self):
+        """Control, green now: the local python3 is 3.11, the pin, so no line says interpreter. The run's lines are the setup step's
+        not-run line, the lint step's line and the summary."""
+        path = self.fake_path({"python3": "3.11.9"})
+        self.assertIsNone(shutil.which("python3.11", path=path), "scope: a python3.11 is on this case's PATH")
+        rc, lines, out = self.lint_with(path, self.setup_step("3.11"), self.lint_step("Lint one", "check_one.py"))
+        self.assertEqual(self.lint_runs("python3"), 1, "scope: the lint step did not run under python3\n" + out)
+        self.assertEqual(self.interpreter_lines(out), [], "a line says interpreter though the local python3 is the pin\n" + out)
+        self.assertEqual(len(lines), 3, "the run did not print one line per step and the summary\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_job_whose_setup_step_names_no_python_version_prints_no_line(self):
+        """Control, green now: the setup step has no python-version, so there is no pin to compare with, and no line."""
+        path = self.fake_path({"python3": "3.15.0"})
+        rc, lines, out = self.lint_with(path, self.setup_step(None), self.lint_step("Lint one", "check_one.py"))
+        self.assertEqual(self.lint_runs("python3"), 1, "scope: the lint step did not run under python3\n" + out)
+        self.assertEqual(self.interpreter_lines(out), [], "a line says interpreter though the job pins no Python version\n" + out)
+        self.assertEqual(len(lines), 3, "the run did not print one line per step and the summary\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_job_with_no_setup_python_step_prints_no_line(self):
+        """Control, green now: the workflow has no setup-python step, so no version is pinned and no line prints."""
+        path = self.fake_path({"python3": "3.15.0"})
+        rc, lines, out = self.lint_with(path, self.lint_step("Lint one", "check_one.py"))
+        self.assertEqual(self.lint_runs("python3"), 1, "scope: the lint step did not run under python3\n" + out)
+        self.assertEqual(self.interpreter_lines(out), [], "a line says interpreter though no step pins a Python version\n" + out)
+        self.assertEqual(len(lines), 2, "the run did not print one line per step and the summary\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_pin_that_only_another_job_holds_prints_no_line(self):
+        """Control, green now: the linted job pins nothing; the pin 3.11 sits in job other. The line is for the linted job's own pin."""
+        path = self.fake_path({"python3": "3.15.0"})
+        rc, lines, out = self.lint_with(path, self.lint_step("Lint one", "check_one.py"), other=[self.setup_step("3.11")])
+        self.assertEqual(self.lint_runs("python3"), 1, "scope: the lint step did not run under python3\n" + out)
+        self.assertEqual(self.interpreter_lines(out), [], "a line says interpreter for a pin that only another job holds\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_the_verdict_and_exit_code_match_with_and_without_the_line(self):
+        """Control, green now: the same steps read the same verdicts and exit code whether the local python3 is 3.15 (the line is due)
+        or 3.11 (the pin, no line). One step passes and one fails, so the exit code is a real one."""
+        steps = (self.setup_step("3.11"), self.lint_step("Lint pass", "check_pass.py"), self.lint_step("Lint fail", "check_fail.py"))
+        runs = {}
+        for local in ("3.15.0", "3.11.9"):
+            path = self.fake_path({"python3": local})
+            self.assertIsNone(shutil.which("python3.11", path=path), "scope: a python3.11 is on this case's PATH")
+            rc, lines, out = self.lint_with(path, *steps)
+            verdicts = {k: v for k, v in by_step(lines).items() if k.startswith("Lint")}
+            self.assertEqual(verdicts, {"Lint pass": "PASS", "Lint fail": "FAIL"}, "scope: the steps did not read PASS and FAIL\n" + out)
+            runs[local] = (rc, verdicts)
+        self.assertEqual(runs["3.15.0"], runs["3.11.9"], "the verdicts or the exit code change with the line")
 
 
 BIN_CI_JOB = os.path.join(HERE, "..", "bin", "ci-job")
