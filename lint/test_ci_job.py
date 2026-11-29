@@ -1180,6 +1180,50 @@ class DebtRetireInLint(unittest.TestCase):
                          "a plain plan of %s no longer plans the debt Retire step" % CHECKS_DEBT_JOB)
 
 
+class LintFamily(Job):
+    """merge.lintJobs in the repo's .github/stamp.json names the lint family. A --lint plan of one family job plans the lint CI steps of
+    every family job, so a lint step that checks-2 holds is planned by the checks run and no sibling pass has to drop it. With no lintJobs
+    the lint steps of another job stay out of the plan, as they are today. The fixture: checks holds one plain step, other one plain step,
+    and checks-2 one lint step."""
+
+    OWN = step("own noise", "true")
+    OTHER = [step("other noise", "true")]
+    TWO = (("checks-2", "ubuntu-latest", [step("two lint", "python3 lint/check_two.py")]),)
+
+    def stamp(self, merge):
+        """The fixture's .github/stamp.json with `merge` as its merge block; no file when merge is None."""
+        if merge is None:
+            return
+        os.makedirs(os.path.join(self.root, ".github"), exist_ok=True)
+        with open(os.path.join(self.root, ".github", "stamp.json"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"merge": merge}))
+
+    def plan(self):
+        """({step name: verdict word}, output) of `checks --lint --plan` over the fixture."""
+        rc, lines, out = self.run_job(self.OWN, args=("--lint", "--plan"), job="checks", other=self.OTHER, extra=self.TWO)
+        return by_step(lines), out
+
+    def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
+        self.stamp({"lintJobs": ["checks", "checks-2"]})
+        states, out = self.plan()
+        self.assertIn("own noise", states, "scope: the plan names no step of checks, so it read no job: %s" % out)  # scope before the subject
+        self.assertEqual(states.get("two lint"), "would run",
+                         "merge.lintJobs names checks-2, but its lint step two lint is not planned by the checks run:\n" + out)
+
+    def test_control_with_no_lint_jobs_a_lint_step_of_another_job_stays_out_of_the_plan(self):
+        """Control, green on main: with no lintJobs, the checks plan plans no step of checks-2, and a stamp with no lintJobs key plans
+        the same output as no stamp file."""
+        self.stamp(None)
+        no_file_states, no_file_out = self.plan()
+        self.stamp({"method": "merge"})
+        keyless_states, keyless_out = self.plan()
+        self.assertIn("own noise", keyless_states, "scope: the plan names no step of checks, so it read no job: %s" % keyless_out)  # scope before the subject
+        self.assertNotEqual(keyless_states.get("two lint"), "would run",
+                            "a lint step of checks-2 is planned by the checks run with no lintJobs:\n" + keyless_out)
+        self.assertEqual(keyless_out, no_file_out, "a stamp with no lintJobs key changes the plan")
+        self.assertEqual(keyless_states, no_file_states)
+
+
 class OtherJobEnv(unittest.TestCase):
     """A local run runs one job alone, so a step env over other jobs' results (needs.*) or earlier steps' outputs (steps.*) reads
     as '' and the step plans as a run. A secrets.* term still reads unknown, and so does a mixed expression holding one. No such
