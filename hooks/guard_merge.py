@@ -2483,7 +2483,12 @@ READY_MARK_REASON = (
     "Rule (Git, ready-mcp-mark-guard): no `merge %(n)s --ready` run in this session passed its ready checks on %(head)s. A ready mark made without that pass "
     "skips the ready checks and the records step, so the confirm refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15). "
     "Remedy: run `merge %(n)s --ready` in this session and let it pass, then retry this call once its draft run shows. "
-    "(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
+    "%(bg)s(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
+)
+# Added when a background `merge <pr> --ready` run of this session has an output file that nothing read yet: the pass counts only once the transcript reads it.
+READY_MARK_BG_NOTE = (
+    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s and no read of it shows: "
+    "Read that output file once the run finishes, then repeat the call. "
 )
 
 
@@ -2502,11 +2507,24 @@ def _ready_stood_shas(text: str, merge) -> set:
     return shas
 
 
-def _ready_pass_shas(transcript: str, merge):
+READY_BACKGROUND_MARKERS = ("Command running in background with ID:", "moved to the background")  # the harness text of a call started in, or moved to, the background
+
+
+def _started_in_background(tool_input, rec, text: str) -> bool:
+    """True when a ready call's start result shows a background run: the call asked for run_in_background, the result carries a backgroundTaskId (the
+    field stall_watch scan_jobs reads, which also holds for a call the Bash timeout moved to the background), or the result text carries a harness marker."""
+    tur = rec.get("toolUseResult")
+    return (tool_input.get("run_in_background") is True or (isinstance(tur, dict) and isinstance(tur.get("backgroundTaskId"), str))
+            or any(marker in text for marker in READY_BACKGROUND_MARKERS))
+
+
+def _ready_pass_shas(transcript: str, merge, unread=None):
     """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
-    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output: a Read of the output file, or a
+    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there, _started_in_background): a Read of the output file, or a
     Bash or PowerShell command that names it, whose result holds the run's lines. The output path is the one the run's start result names
-    (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file."""
+    (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file.
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run whose file no call read.
+    That only feeds the refusal's text and never changes the shas."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
     lint = lint_dir()
     if lint not in sys.path:
@@ -2517,9 +2535,10 @@ def _ready_pass_shas(transcript: str, merge):
         result_path = importlib.import_module("stall_watch").RESULT_PATH
     except Exception:
         return None
-    ready_calls = set()
+    ready_calls = {}  # ready call id -> its input: only a background start result names an output file
     read_calls = set()
-    outputs = set()  # output files of the background ready runs seen so far
+    outputs = {}  # output file of each background ready run seen so far -> its start command
+    read_paths = set()
     shas = set()
     for rec in records:
         for use in _transcript.tool_uses(rec):
@@ -2529,11 +2548,13 @@ def _ready_pass_shas(transcript: str, merge):
                 continue
             shell = use.get("name") in ("Bash", "PowerShell") and isinstance(command, str)
             if shell and any(flag in command for flag in READY_RUN_FLAGS):
-                ready_calls.add(use["id"])
+                ready_calls[use["id"]] = tool_input
             elif use.get("name") == "Read" and tool_input.get("file_path") in outputs:
                 read_calls.add(use["id"])
+                read_paths.add(tool_input["file_path"])
             elif shell and any(path in command for path in outputs):
                 read_calls.add(use["id"])
+                read_paths.update(path for path in outputs if path in command)
         for result in _transcript.tool_results(rec):
             content = result.get("content")
             text = content if isinstance(content, str) else " ".join(
@@ -2542,10 +2563,23 @@ def _ready_pass_shas(transcript: str, merge):
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
                 shas |= _ready_stood_shas(text, merge)
-                started = result_path.search(text)
+                started = result_path.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
-                    outputs.add(started.group(1))
+                    outputs[started.group(1)] = ready_calls[result["tool_use_id"]].get("command")
+    if unread is not None:
+        unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
     return shas
+
+
+def _ready_bg_note(unread: dict, number: str) -> str:
+    """READY_MARK_BG_NOTE for the latest unread background ready run on pull request `number` (a whole token of its start command), else ''.
+    It only adds text to the refusal; no verdict reads it."""
+    if not number.isdigit():
+        return ""
+    for path, command in reversed(list(unread.items())):
+        if number in (token.lstrip("#") for token in command.split()):
+            return READY_MARK_BG_NOTE % {"n": number, "path": path}
+    return ""
 
 
 def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = ""):
@@ -2567,7 +2601,8 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     module = merge_module()
     if module is None:
         return None
-    shas = _ready_pass_shas(transcript, module)
+    unread = {}
+    shas = _ready_pass_shas(transcript, module, unread)
     if shas is None:
         return None
     for selector, repo in calls:
@@ -2591,7 +2626,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
             if any(head.startswith(sha) for sha in shas):
                 continue
         named = "its current head " + head[:9] if head else "its current head"
-        return READY_MARK_REASON % {"n": number, "head": named}, "ready mark with no ready pass #" + number
+        return READY_MARK_REASON % {"n": number, "head": named, "bg": _ready_bg_note(unread, number)}, "ready mark with no ready pass #" + number
     return None
 
 

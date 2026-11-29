@@ -47,6 +47,8 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # append: no lint 
 sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import _test_temp  # noqa: E402  test-temp-standard: this run's folder (lint/_test_temp.py)
+sys.path.append(os.path.join(HERE, "..", "testing"))  # noqa: E402  testing/batch_history.py: the batch-verdict fakes, one home
+from batch_history import expected_reason, folding_history, load_at, served_history  # noqa: E402
 import test_merge as tm  # noqa: E402  the git half's fixture and fakes; importing it runs none of its cases
 import test_idle_prs as idle  # noqa: E402  the idle-red fake host (IdleHost) and its runs (one home: test_idle_prs.py); importing it runs none of its cases
 from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  the lint comment's one form, in test_merge.py (decision lanes-run-no-full-ci-job)
@@ -627,21 +629,20 @@ class LaneFixture(CiJobStub, tm.CloudSession):
         self.assertEqual(merge_parents(repo or self.co, lint_head), [self.head(base), head],
                          "the lint ran on %s, not on the merge of origin/%s and the head %s" % (lint_head[:9], base, head[:9]))
 
-    def assert_pushed_lint(self, lint_head, head, base, repo=None, tip=None, text=""):
-        """A head that lacks origin/<base>'s tip is linted on L, a commit whose first parent is the base tip and whose second is M: the merge
-        commit of the head (first parent) and the tip (second), which a pass pushes. L and M hold the same tree. `tip` is the base tip the merge
-        read, origin/<base> when not given. -> M."""
+    def assert_lint_tree_merges(self, lint_head, head, base, repo=None, tip=None, text=""):
+        """The lint of a head that lacks origin/<base>'s tip reads a merge of the two: L's first parent is the tip the merge read, L holds the
+        head, and L's tree is the merge of the head and the tip. L's other parent is not pinned: a lint that pushes nothing may read the head
+        itself or an unpushed merge commit. `tip` is the base tip the merge read, origin/<base> when not given."""
         repo = repo or self.co
         tip = tip or self.head(base)
         parents = merge_parents(repo, lint_head)
-        self.assertEqual(len(parents), 2, "the lint commit %s is not a merge commit: %s" % (lint_head[:9], text))
+        self.assertTrue(parents, "the lint commit %s has no parent: %s" % (lint_head[:9], text))
         self.assertEqual(parents[0], tip, "the lint commit's first parent is not origin/%s: %s" % (base, text))
-        m = parents[1]
-        self.assertEqual(merge_parents(repo, m), [head, tip],
-                         "the lint commit's second parent %s is not the merge of the head %s and origin/%s: %s" % (m[:9], head[:9], base, text))
-        self.assertEqual(tm.sh(repo, "git", "rev-parse", lint_head + "^{tree}"), tm.sh(repo, "git", "rev-parse", m + "^{tree}"),
-                         "the lint commit and the merge commit %s hold different trees: %s" % (m[:9], text))
-        return m
+        held = subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", head, lint_head], capture_output=True).returncode == 0
+        self.assertTrue(held, "the lint commit %s does not hold the head %s: %s" % (lint_head[:9], head[:9], text))
+        merged = tm.sh(repo, "git", "merge-tree", "--write-tree", head, tip).split()[0]
+        self.assertEqual(tm.sh(repo, "git", "rev-parse", lint_head + "^{tree}"), merged,
+                         "the lint commit does not hold the merge of the head and origin/%s: %s" % (base, text))
 
     def forget_saved_passes(self, checkout=None):
         """Delete the saved PASS folder under the clone's git dir of `checkout` (default: the lane checkout), so the next lint runs its job. A lint
@@ -652,11 +653,11 @@ class LaneFixture(CiJobStub, tm.CloudSession):
         if os.path.isdir(folder):
             shutil.rmtree(folder)
 
-    def lint_run(self, *argv, base="main", head=None, cloud=False, pushed=False, runs=1):
+    def lint_run(self, *argv, base="main", head=None, cloud=False, lacks_tip=False, runs=1):
         """Run merge in the lane checkout. -> (rc, stdout and stderr together). The lint must have run `runs` times (1 for the tool's copy of ci-job,
         2 with a head copy; None when a FAIL may stop the lint before its last copy, so the count is not read), each as `checks --lint --base origin/<base>`,
         detached, on the merge of origin/<base> and the head, and that tree must be gone afterwards.
-        pushed: the head lacks origin/<base>'s tip, so the lint runs on L, and origin's branch holds the merge commit M (assert_pushed_lint)."""
+        lacks_tip: the head lacks origin/<base>'s tip, so the lint runs on L, a merge of the tip and the head, and nothing is pushed: origin's branch stays at the head."""
         head = head or self.head("feat")
         if os.path.exists(self.log):
             os.remove(self.log)
@@ -667,9 +668,9 @@ class LaneFixture(CiJobStub, tm.CloudSession):
         self.assertTrue(calls, "the lint ran no ci-job copy: " + text)
         for run in calls:
             self.assertEqual(run["argv"], ["checks", "--lint", "--base", "origin/" + base])
-            if pushed:
-                m = self.assert_pushed_lint(run["head"], head, base, text=text)
-                self.assertEqual(self.head("feat"), m, "origin's branch is not the merge commit the lint pushed: " + text)
+            if lacks_tip:
+                self.assertEqual(self.head("feat"), head, "origin's branch moved off the head the lint read: " + text)
+                self.assert_lint_tree_merges(run["head"], head, base, text=text)
             else:
                 self.assert_lint_merge(run["head"], head, base)
             self.assertTrue(run["detached"], "the lint ran on a branch, not a detached tree")
@@ -999,7 +1000,7 @@ class LaneLint(LaneFixture):
         new_main = tm.sh(self.other, "git", "rev-parse", "HEAD")
         self.assertFalse(self.contains(self.head("feat"), new_main), "precondition: the head already holds main's head, so the case probes nothing")
         self.use_ci_job(PASSING, 0)
-        rc, out = self.lint_run("--lane-lint", "7", pushed=True)
+        rc, out = self.lint_run("--lane-lint", "7", lacks_tip=True)
         self.assertEqual(rc, 0, out)
         self.assertEqual(len(pass_lines(out)), 1, out)
         self.assertNotIn(new_main[:7], out, "a PR on main got a stack row that names main's head: " + out)
@@ -3671,7 +3672,7 @@ class TouchedTests(LaneFixture):
         self.assertEqual(self.host.posted, [], "the refused PR posted a lane-lint comment: " + text)
         runs = self.lint_calls()
         self.assertEqual(len(runs), 1, "the lint ran %d times, want once: %s" % (len(runs), text))
-        self.assert_pushed_lint(runs[0]["head"], old, "main", text=text)
+        self.assert_lint_tree_merges(runs[0]["head"], old, "main", text=text)
 
     def test_a_touched_test_unknown_and_lifted_behind_main_pushes_nothing(self):
         old = self.push_lane({"lint/test_budget.py": logged_test(self.touched_log, "lint/test_budget.py", BUDGET)})
@@ -3697,7 +3698,7 @@ class TouchedTests(LaneFixture):
         self.assertEqual(self.head("feat"), old, "a lifted unknown touched test moved origin's branch: " + text)
         self.assertEqual(self.host.posted, [], "a lifted unknown touched test posted a lane-lint comment: " + text)
         self.assertEqual(len(self.lint_calls()), 1, "a lifted unknown touched test did not run the lint once: " + text)
-        self.assert_pushed_lint(self.lint_calls()[0]["head"], old, "main", tip=tip, text=text)
+        self.assert_lint_tree_merges(self.lint_calls()[0]["head"], old, "main", tip=tip, text=text)
 
 
 def real_ci_steps(names=BATCH_CI_STEPS):
@@ -6563,10 +6564,10 @@ class LintCheckRollup(unittest.TestCase):
 class MergedLintTree(LaneFixture):
     """The lint runs in the tree the head merges into main, not the head's own copy: a head branched before main fixed a file lints main's fix
     (decision lanes-run-no-full-ci-job). The lint's HEAD is a commit on that merge, never the head itself: for a pull request whose head lacks
-    main's tip, HEAD is L (first parent main's tip, second the merge commit M of the head and the tip that a pass pushes to the pull request's
-    branch), and the tree is the merged tree. A head that holds the tip, a ref or commit target and an integration pull request lint HEAD as a
-    merge commit of the tip and the head, not pushed. The lint's copy of a file is read through CiJobStub's `watch`. The controls (a head edit
-    main did not make, a failed base fetch) are green on the old code as well."""
+    main's tip, HEAD is L (first parent main's tip, second the head or an unpushed merge commit of the head and the tip), and the tree is the
+    merged tree. A pass pushes nothing, so the pull request's branch stays at the head it linted. A head that holds the tip, a ref or commit
+    target and an integration pull request lint HEAD the same way. The lint's copy of a
+    file is read through CiJobStub's `watch`. The controls (a head edit main did not make, a failed base fetch) are green on the old code as well."""
 
     SHARED = "shared/fixture.txt"  # a file the cases edit on main and on the lane head
     FORK_REPO = "fork-owner/repo"  # the repository a pull request's head lives in when it comes from a fork
@@ -6635,7 +6636,7 @@ class MergedLintTree(LaneFixture):
     def test_a_fix_main_made_after_the_head_branched_is_what_the_lint_reads(self):
         self.main_fix_after_branch()
         self.use_ci_job(PASSING, 0, watch=(self.SHARED,))
-        rc, text = self.lint_run("--lane-lint", "7", pushed=True)
+        rc, text = self.lint_run("--lane-lint", "7", lacks_tip=True)
         self.assertEqual(rc, 0, text)
         self.assertEqual(self.lint_calls()[0]["files"][self.SHARED], "fixed\n",
                          "the lint read the head's old copy of the file, not main's fix: " + text)
@@ -6667,7 +6668,7 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(self.file_on("main", self.SHARED), "a\nb\nC\n", "precondition: main does not hold its edit, so the case probes nothing")
         self.assertEqual(self.clash(self.head("feat"), "origin/main"), "clean", "precondition: the two edits conflict, so the case probes nothing")
         self.use_ci_job(PASSING, 0, watch=(self.SHARED,))
-        rc, text = self.lint_run("--lane-lint", "7", pushed=True)
+        rc, text = self.lint_run("--lane-lint", "7", lacks_tip=True)
         self.assertEqual(rc, 0, text)
         self.assertEqual(self.lint_calls()[0]["files"][self.SHARED], "A\nb\nC\n",
                          "the lint did not read the merge of both edits: " + text)
@@ -6721,18 +6722,16 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(len(runs), 1, "the lint ran %d times, want once: %s" % (len(runs), text))
         self.assertIsNone(runs[0]["files"][FLOOR_CHECK], "the lint read the head's copy of a file main deleted: " + text)
 
-    def test_the_lint_hands_ci_job_the_pushed_merge_commit_as_its_head_sha(self):
-        """ci-job reads head.sha from its tree's HEAD, which is L, a commit on the merge. The lint hands ci-job the pushed merge commit M in
-        CI_JOB_HEAD_SHA, so the silent undo check reads the lane's own commits."""
+    def test_the_lint_hands_ci_job_the_head_as_its_head_sha(self):
+        """ci-job reads head.sha from its tree's HEAD, which is L, a commit on the merge. Nothing is pushed, so the lint hands ci-job the head
+        the branch holds in CI_JOB_HEAD_SHA, and the silent undo check reads the lane's own commits."""
         head = self.main_fix_after_branch()
         self.use_ci_job(PASSING, 0)
         rc, text = self.run_lane("--lane-lint", "7")
         self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, head, "nothing was pushed, so CI_JOB_HEAD_SHA cannot name the pushed merge commit: " + text)
         run = self.lint_calls()[0]
-        self.assertEqual(run["head_sha_env"], pushed,
-                         "ci-job was not given the pushed merge commit as CI_JOB_HEAD_SHA (it got %r): %s" % (run["head_sha_env"], text))
+        self.assertEqual(run["head_sha_env"], head,
+                         "ci-job was not given the head as CI_JOB_HEAD_SHA (it got %r): %s" % (run["head_sha_env"], text))
 
     def test_the_lint_hands_ci_job_the_pr_body_as_pr_body(self):
         """The aligned probe (Rules and records move together) reads PR_BODY, else an event file the lint has none of. The lint hands ci-job the body
@@ -6740,7 +6739,7 @@ class MergedLintTree(LaneFixture):
         self.main_fix_after_branch()
         self.host.body = lane_body(OWN, "Rules checked: some-record \u2014 no change")
         self.use_ci_job(PASSING, 0)
-        rc, text = self.lint_run("--lane-lint", "7", pushed=True)
+        rc, text = self.lint_run("--lane-lint", "7", lacks_tip=True)
         self.assertEqual(rc, 0, text)
         run = self.lint_calls()[0]
         self.assertEqual(run["pr_body_env"], self.host.body,
@@ -6751,7 +6750,7 @@ class MergedLintTree(LaneFixture):
         self.main_fix_after_branch()
         self.host.body = ""
         self.use_ci_job(PASSING, 0)
-        rc, text = self.lint_run("--lane-lint", "7", pushed=True)
+        rc, text = self.lint_run("--lane-lint", "7", lacks_tip=True)
         self.assertEqual(rc, 0, text)
         self.assertEqual(self.lint_calls()[0]["pr_body_env"], "", "an empty PR body did not reach ci-job as an empty PR_BODY: " + text)
 
@@ -6761,7 +6760,7 @@ class MergedLintTree(LaneFixture):
         self.host.body = lane_body(OWN, "this PR's body")
         self.use_ci_job(PASSING, 0)
         with unittest.mock.patch.dict(os.environ, {"PR_BODY": "another PR's body"}):
-            rc, text = self.lint_run("--lane-lint", "7", pushed=True)
+            rc, text = self.lint_run("--lane-lint", "7", lacks_tip=True)
         self.assertEqual(rc, 0, text)
         self.assertEqual(self.lint_calls()[0]["pr_body_env"], self.host.body, "the caller's PR_BODY reached ci-job beside the PR's own body: " + text)
         os.remove(self.log)
@@ -6795,8 +6794,8 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(rc, 0, text)
         runs = self.lint_calls()
         self.assertEqual(len(runs), 1, "the lint ran %d times, want once: %s" % (len(runs), text))
-        m = self.assert_pushed_lint(runs[0]["head"], head, "main", tip=old_main, text=text)
-        self.assertEqual(self.head("feat"), m, "origin's branch is not the merge commit the race's lint pushed: " + text)
+        self.assertEqual(self.head("feat"), head, "origin's branch moved off the head: " + text)
+        self.assert_lint_tree_merges(runs[0]["head"], head, "main", tip=old_main, text=text)
 
     def test_a_stacked_pr_lint_gives_ci_job_its_head_and_a_clean_merge_on_its_base(self):
         _, release = self.stacked_pr_on_release()
@@ -6875,35 +6874,40 @@ class MergedLintTree(LaneFixture):
             if int(n) == 7:
                 self.assertIn(f"Head: {head}", body.splitlines(), "a lane-lint comment names a head other than %s: %s" % (head[:9], text))
 
-    def test_a_behind_main_pass_pushes_the_merge_commit_and_names_it(self):
+    def lint_behind_main_pass(self):
+        """Main moves past the head, and the lint of the head passes once. -> (the head, origin/main's new tip, the lint's text, its one run)."""
         old, tip = self.behind_main()
         self.use_ci_job(PASSING, 0)
         rc, text, run = self.lint_once("--lane-lint", "7")
         self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "the PASS pushed nothing: origin's branch still holds the old head: " + text)
-        self.assertEqual(merge_parents(self.co, pushed), [old, tip], "origin's branch is not the merge commit of the head and origin/main: " + text)
-        self.assertEqual(self.assert_pushed_lint(run["head"], old, "main", text=text), pushed,
-                         "the lint did not run on the commit whose second parent is the pushed merge commit: " + text)
-        lines = pass_lines(text)
-        self.assertEqual(len(lines), 1, text)
-        self.assertIn(pushed[:9], lines[0], "the PASS line does not name the pushed merge commit: " + text)
-        self.assertNotIn(old[:9], lines[0], "the PASS line names the old head: " + text)
+        self.assertEqual(len(pass_lines(text)), 1, "the lint did not print one PASS line: " + text)
+        return old, tip, text, run
 
-    def test_the_comment_and_ci_job_name_the_pushed_merge_commit(self):
-        old, _ = self.behind_main()
-        self.use_ci_job(PASSING, 0)
-        rc, text, run = self.lint_once("--lane-lint", "7")
-        self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
+    def test_a_behind_main_pass_pushes_nothing_and_leaves_origins_branch_on_the_head(self):
+        old, _, text, _ = self.lint_behind_main_pass()
+        self.assertEqual(self.head("feat"), old, "the PASS moved origin's branch off the head it lints: " + text)
+
+    def test_a_behind_main_pass_names_the_main_tip_or_the_merged_tree_it_read(self):
+        _, tip, text, run = self.lint_behind_main_pass()
+        tree = tm.sh(self.co, "git", "rev-parse", run["head"] + "^{tree}")
+        line = pass_lines(text)[0]
+        self.assertTrue(tip[:9] in line or tree[:9] in line,
+                        "the PASS line names neither origin/main's tip %s nor the merged tree %s it read: %s" % (tip[:9], tree[:9], text))
+
+    def test_a_behind_main_pass_names_the_head_it_checked_and_pushes_no_merge_commit(self):
+        old, tip, text, run = self.lint_behind_main_pass()
+        self.assertEqual(self.head("feat"), old, "the PASS pushed a merge commit: " + text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
+        self.assertIn(old[:9], pass_lines(text)[0], "the PASS line does not name the head it checked: " + text)
+
+    def test_the_comment_and_ci_job_name_the_head_the_branch_holds(self):
+        old, tip, text, run = self.lint_behind_main_pass()
         self.assertEqual(len(self.host.posted), 1, "the PASS posted %d comments, want one: %s" % (len(self.host.posted), text))
         n, body = self.host.posted[0]
         self.assertEqual(int(n), 7, "the comment went to #%s, not #7" % n)
-        self.assertNotIn(f"Head: {old}", body.splitlines(), "the lane-lint comment names the old head, not the merge commit: " + body)
-        self.assertIn(f"Head: {pushed}", body.splitlines(), "the lane-lint comment does not name the pushed merge commit: " + body)
-        self.assertEqual(self.assert_pushed_lint(run["head"], old, "main", text=text), pushed,
-                         "the lint's merge commit is not the pushed commit: " + text)
-        self.assertEqual(run["head_sha_env"], pushed, "ci-job was not given the pushed merge commit as CI_JOB_HEAD_SHA: " + text)
+        self.assertIn(f"Head: {old}", body.splitlines(), "the lane-lint comment does not name the head the branch holds, so the join cannot match it: " + body)
+        self.assertEqual(run["head_sha_env"], old, "ci-job was not given the head as CI_JOB_HEAD_SHA: " + text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
     def test_a_lint_fail_behind_main_pushes_nothing(self):
         old, tip = self.behind_main()
@@ -6912,7 +6916,7 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(rc, 1, text)
         self.assertEqual(pass_lines(text), [], text)
         self.assert_push_free(old, text)
-        self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
     def test_a_lint_unknown_behind_main_pushes_nothing(self):
         old, tip = self.behind_main()
@@ -6921,7 +6925,7 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(rc, 1, text)
         self.assertEqual(pass_lines(text), [], text)
         self.assert_push_free(old, text)
-        self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
     def test_a_lifted_lint_unknown_behind_main_pushes_nothing(self):
         old, tip = self.behind_main()
@@ -6930,10 +6934,10 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(rc, 0, text)
         self.assertEqual(pass_lines(text), [], "a lifted unknown printed a PASS line: " + text)
         self.assert_push_free(old, text)
-        self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
     def test_a_branch_moved_during_the_lint_is_not_overwritten(self):
-        self.behind_main()
+        old, _ = self.behind_main()
         self.use_ci_job(PASSING, 0)
         real_lint = merge.ci_job_run
         moved = []
@@ -6946,10 +6950,14 @@ class MergedLintTree(LaneFixture):
         with unittest.mock.patch.object(merge, "ci_job_run", move_then_lint):
             rc, text = self.run_lane("--lane-lint", "7")
         self.assertTrue(moved, "scope: the lint did not run, so the move probes nothing: " + text)
-        self.assertEqual(rc, 1, "the lint passed although its push was refused: " + text)
-        self.assertEqual(pass_lines(text), [], "a refused push printed a PASS line: " + text)
-        self.assertEqual(self.head("feat"), moved[0], "origin's branch no longer holds the commit pushed during the lint: " + text)
-        self.assertEqual(self.host.posted, [], "a refused push posted a lane-lint comment: " + text)
+        self.assertEqual(rc, 0, "the lint refused the head after origin's branch moved during the lint: " + text)
+        self.assertEqual(self.head("feat"), moved[0], "the lint moved origin's branch off the commit pushed during the lint: " + text)
+        passes = pass_lines(text)
+        self.assertEqual(len(passes), 1, "the lint printed %d PASS lines, want one: %s" % (len(passes), text))
+        self.assertIn(old[:9], passes[0], "the PASS line does not name the head the lint read: " + text)
+        self.assertNotIn(moved[0][:9], passes[0], "the PASS line names the commit pushed during the lint: " + text)
+        self.assertEqual(len(self.host.posted), 1, "the PASS posted %d lane-lint comments, want one: %s" % (len(self.host.posted), text))
+        self.assert_comments_name(old, text)
 
     def test_a_conflicting_merge_stops_and_pushes_nothing(self):
         old = self.head("feat")
@@ -7064,7 +7072,7 @@ class MergedLintTree(LaneFixture):
         return old, tip
 
     def pushing_lint_after(self):
-        """The second lint of the same head, from the lane checkout with no batch-runner role: the call that may push.
+        """The second lint of the same head, from the lane checkout with no batch-runner role.
         -> (rc, text, the CI_JOB_HEAD_SHA of each ci-job run it made)."""
         if os.path.exists(self.role_file):
             os.remove(self.role_file)
@@ -7073,26 +7081,22 @@ class MergedLintTree(LaneFixture):
         rc, text = self.run_lane("--lane-lint", "7")
         return rc, text, [run["head_sha_env"] for run in self.lint_calls()]
 
-    def assert_pushed_merge_was_read(self, old, reads, text):
-        """A push of a merge commit M needs a ci-job run that read M as CI_JOB_HEAD_SHA. With no such run the push must not happen,
-        so origin's branch stays at `old`."""
-        pushed = self.head("feat")
-        if pushed == old:
-            return
-        self.assertIn(pushed, reads, "the run pushed %s, a merge of main that ci-job never read (its runs read %s): %s"
-                      % (pushed[:9], ", ".join(str(sha)[:9] for sha in reads) or "none", text))
+    def assert_next_lint_push_free(self, old, reads, text):
+        """The lint after a saved pass moves nothing: origin's branch stays at `old`, and every ci-job run read the head."""
+        self.assertEqual(self.head("feat"), old, "the next lint moved origin's branch off the head: " + text)
+        self.assertEqual([sha for sha in reads if sha != old], [], "a ci-job run read a commit other than the head: " + text)
 
-    def test_a_pass_saved_by_the_batch_runners_pre_join_lint_is_not_served_to_a_lint_that_pushes(self):
+    def test_a_pass_saved_by_the_batch_runners_pre_join_lint_leaves_the_next_lint_push_free(self):
         old, _ = self.push_free_lint_first(pre_join=True)
         rc, text, reads = self.pushing_lint_after()
         self.assertEqual(rc, 0, text)
-        self.assert_pushed_merge_was_read(old, reads, text)
+        self.assert_next_lint_push_free(old, reads, text)
 
-    def test_a_pass_saved_by_a_lint_from_a_checkout_without_the_head_is_not_served_to_a_lint_that_pushes(self):
+    def test_a_pass_saved_by_a_lint_from_a_checkout_without_the_head_leaves_the_next_lint_push_free(self):
         old, _ = self.push_free_lint_first(pre_join=False)
         rc, text, reads = self.pushing_lint_after()
         self.assertEqual(rc, 0, text)
-        self.assert_pushed_merge_was_read(old, reads, text)
+        self.assert_next_lint_push_free(old, reads, text)
 
     def test_a_pass_saved_by_a_pre_join_lint_still_serves_the_next_pre_join_lint(self):  # the control: the save still skips the job for a rerun that pushes nothing
         old, _ = self.push_free_lint_first(pre_join=True)
@@ -7131,9 +7135,9 @@ class MergedLintTree(LaneFixture):
         self.assertEqual(pass_lines(text), [], text)
         self.assertEqual(len(self.mutation_test_calls()), 1, "scope: the mutation test did not run once: " + text)
         self.assert_push_free(old, text)
-        self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
-    def test_a_behind_main_lane_whose_mutation_test_passes_pushes_its_merge_commit(self):  # the control
+    def test_a_behind_main_lane_whose_mutation_test_passes_leaves_origins_branch_on_its_head(self):  # the control: the mutation test is the last gate before the PASS
         body, script = real_mutate_job()
         self.use_ci_job(PASSING, 0)
         _, tip = self.behind_main()
@@ -7141,10 +7145,8 @@ class MergedLintTree(LaneFixture):
         rc, text, run = self.lint_once("--lane-lint", "7")
         self.assertEqual(rc, 0, text)
         self.assertEqual(len(self.mutation_test_calls()), 1, "scope: the mutation test did not run once: " + text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "a passing lint pushed nothing: " + text)
-        self.assertEqual(self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text), pushed,
-                         "the lint's merge commit is not the pushed commit: " + text)
+        self.assertEqual(self.head("feat"), old, "a passing lint moved origin's branch off its head: " + text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
     def checkout_holds(self, sha):
         """True when the lane checkout's HEAD holds commit `sha`."""
@@ -7213,16 +7215,14 @@ class MergedLintTree(LaneFixture):
         rc, text, _ = self.lint_once("--lane-lint", "7")
         self.assert_lints_as_today(old, rc, text)
 
-    def test_a_same_repo_open_pr_behind_main_still_pushes_its_merge_commit(self):  # the control: the fork check reads the repositories, not the lane
+    def test_a_same_repo_open_pr_behind_main_leaves_origins_branch_on_its_head(self):  # the fork check reads the repositories, not the lane
         _, tip = self.behind_main()
         old = self.head("feat")
         self.use_ci_job(PASSING, 0)
         rc, text, run = self.lint_once("--lane-lint", "7")
         self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "a same-repo open PR pushed nothing: " + text)
-        self.assertEqual(self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text), pushed,
-                         "the lint's merge commit is not the pushed commit: " + text)
+        self.assertEqual(self.head("feat"), old, "a same-repo open PR behind main moved origin's branch: " + text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
     def test_a_pr_whose_head_is_not_in_the_checkout_pushes_nothing_and_names_its_head(self):
         old, _ = self.behind_main_head_outside_checkout()
@@ -7252,19 +7252,17 @@ class MergedLintTree(LaneFixture):
         line = self.assert_pass_says_main_in_not_pushed(text, "integration PR")
         self.assertIn(head[:9], line, "the PASS line does not name the integration head: " + text)
 
-    def test_a_pr_whose_head_is_the_checkout_head_pushes_its_merge_commit(self):  # the control: the lane's own checkout
+    def test_a_pr_whose_head_is_the_checkout_head_leaves_origins_branch_on_its_head(self):  # the lane's own checkout
         old, tip = self.behind_main()
         self.check_out(old)
         self.assertTrue(self.checkout_holds(old), "precondition: the checkout does not hold the head, so the case probes nothing")
         self.use_ci_job(PASSING, 0)
         rc, text, run = self.lint_once("--lane-lint", "7", at_head=False)
         self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "the lane's own checkout pushed nothing: " + text)
-        self.assertEqual(self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text), pushed,
-                         "the lint's merge commit is not the pushed commit: " + text)
+        self.assertEqual(self.head("feat"), old, "the lane's own checkout moved origin's branch off its head: " + text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
-    def test_a_pr_whose_head_is_below_the_checkout_head_pushes_its_merge_commit(self):  # the control: the checkout holds a commit on top of the head
+    def test_a_pr_whose_head_is_below_the_checkout_head_leaves_origins_branch_on_its_head(self):  # the checkout holds a commit on top of the head
         old, tip = self.behind_main()
         self.check_out(old)
         tm.sh(self.co, "git", "-c", "user.name=test", "-c", "user.email=test@invalid", "commit", "-q", "--allow-empty", "-m", "a local commit on the head")
@@ -7272,10 +7270,8 @@ class MergedLintTree(LaneFixture):
         self.use_ci_job(PASSING, 0)
         rc, text, run = self.lint_once("--lane-lint", "7", at_head=False)
         self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "a checkout above the head pushed nothing: " + text)
-        self.assertEqual(self.assert_pushed_lint(run["head"], old, "main", tip=tip, text=text), pushed,
-                         "the lint's merge commit is not the pushed commit: " + text)
+        self.assertEqual(self.head("feat"), old, "a checkout above the head moved origin's branch off the head: " + text)
+        self.assert_lint_tree_merges(run["head"], old, "main", tip=tip, text=text)
 
     def test_an_info_without_the_repository_fields_pushes_nothing(self):
         old, _ = self.behind_main()
@@ -8635,109 +8631,50 @@ class LintResumesPassedJobs(LaneFixture):
 
 
 class LintResumesPushedMerge(LaneFixture):
-    """A rerun of a lint that pushes its merged commit M builds the same M when the head and the tip are unchanged, so the job's saved PASS serves
-    it (the job's key holds M). M's author and committer dates are the later of the head's and the tip's committer dates, whatever GIT_AUTHOR_DATE
-    and GIT_COMMITTER_DATE hold. A new main tip makes a new M and a miss: the control, green on the old code, where the tip is in the key. Each
-    rerun case first lints a head behind main, which pushes M to the pull request branch; the rerun puts the branch back at the head
-    (put_pr_head_back), so both lints read the same head. Cost per case: two lint runs and at most two stub starts, and one fixture pair (unmeasured)."""
+    """A rerun of a lint of a head behind main is served by the job's saved PASS while the head, the merged tree, the base name and the base tip
+    are unchanged: the key holds the branch head, not a merge commit. The lint pushes nothing, so origin's branch stays at the head through both
+    lints. A new main tip misses the saved PASS: the control. Cost per case: two lint runs and at most two stub starts, and one fixture pair (unmeasured)."""
 
     DATE_A = LintResumesPassedJobs.DATE_A  # the two dates LintResumesPassedJobs reruns under
     DATE_B = LintResumesPassedJobs.DATE_B
-    HEAD_WHEN = "@1700000100 +0000"  # a commit date in the dates cases: the earlier of the two
-    TIP_WHEN = "@1700000900 +0000"  # the other commit date: the later of the two
-    EARLY = "@1700000000 +0000"  # an inherited date before both commits: the merged commit must not take it
-    LATE = "@1800000000 +0000"  # an inherited date after both commits: the merged commit must not take it either
-
     behind_main = MergedLintTree.behind_main  # the head behind main, and main's new tip: MergedLintTree's
     main_edits = MergedLintTree.main_edits  # main moves a file after the head branched: MergedLintTree's
-    own_writes = CrossMeasure.own_writes  # the head gains a commit: CrossMeasure's
-    commit_on = CrossMeasure.commit_on  # a pushed commit on a branch: CrossMeasure's
-    clash = CrossMeasure.clash  # the merge-tree precondition: CrossMeasure's
-    contains = LaneLint.contains  # the ancestor read: LaneLint's
+    commit_on = CrossMeasure.commit_on  # the pushed commit that main_edits makes: CrossMeasure's
+    clash = CrossMeasure.clash  # the merge-tree precondition, which behind_main reads: CrossMeasure's
+    contains = LaneLint.contains  # the ancestor read, which behind_main reads: LaneLint's
     lint_at = LintResumesPassedJobs.lint_at  # one lint run with the merge commit's dates set: LintResumesPassedJobs's
     ran = LintResumesPassedJobs.ran  # how many times the stub ci-job ran the lint: LintResumesPassedJobs's
     cached = staticmethod(LintResumesPassedJobs.cached)  # the lines that say a job's PASS was reused: LintResumesPassedJobs's
 
-    @staticmethod
-    def dated(when):
-        """Every commit made inside the `with` block has author and committer dates `when`, a git date such as "@1700000100 +0000"."""
-        return unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
-
-    def put_pr_head_back(self, sha):
-        """The pull request branch goes back to `sha`. A pushing lint moves the branch to its merged commit, so a rerun of the same head puts it back first."""
-        tm.sh(self.other, "git", "push", "-q", "-f", "origin", sha + ":refs/heads/feat")
-
-    def dates_of(self, sha):
-        """-> (author date, committer date) of commit `sha` in unix seconds, read in the lane checkout after a fetch."""
-        tm.sh(self.co, "git", "fetch", "-q", "origin")
-        at, ct = tm.sh(self.co, "git", "log", "-1", "--format=%at %ct", sha).split()
-        return int(at), int(ct)
-
-    def first_pushing_lint(self, when):
-        """A head behind main lints once at the dates `when`, and pushes its merged commit: the precondition of each rerun case.
-        -> (the head, the merged commit the lint pushed, main's tip that the lint merged)."""
+    def first_lint_behind_main(self, when):
+        """A head behind main lints once at the dates `when`, and saves its PASS: the first run that each rerun case reruns.
+        -> (the head, main's tip that the lint merged)."""
         old, tip = self.behind_main()
         self.use_ci_job(PASSING, 0)
         rc, text = self.lint_at(when, at_head=True)
-        self.assertEqual(rc, 0, "precondition: the first pushing lint did not pass: " + text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "precondition: the first lint pushed nothing, so the case probes nothing: " + text)
-        return old, pushed, tip
+        self.assertEqual(rc, 0, "the first lint of the head behind main did not pass: " + text)
+        self.assertEqual(self.head("feat"), old, "the first lint moved origin's branch off the head: " + text)
+        return old, tip
 
-    def test_a_rerun_of_the_same_head_and_tip_builds_the_same_merged_commit_and_hits_the_saved_pass(self):
-        old, pushed, _ = self.first_pushing_lint(self.DATE_A)
-        self.put_pr_head_back(old)
+    def test_a_rerun_of_the_same_head_and_tip_hits_the_saved_pass_and_keeps_the_branch_at_the_head(self):
+        old, _ = self.first_lint_behind_main(self.DATE_A)
         ran = self.ran()
         rc, text = self.lint_at(self.DATE_B, at_head=True)
-        rerun = self.head("feat")
-        self.assertEqual(rerun, pushed, "the rerun of the same head and tip built merged commit %s, not %s: the merge's dates come from the "
-                         "environment, so the step and job keys miss: %s" % (rerun[:9], pushed[:9], text))
         self.assertEqual(rc, 0, text)
-        self.assertEqual(self.ran(), ran, "the rerun ran the job again, though its merged commit is the first run's: " + text)
+        self.assertEqual(self.head("feat"), old, "the rerun moved origin's branch off the head: " + text)
+        self.assertEqual(self.ran(), ran, "the rerun ran the job again, though its head, merged tree and base tip are the first run's: " + text)
         self.assertTrue(self.cached(text), "the rerun printed no PASS (cached) for the job: " + text)
 
-    def test_a_new_main_tip_builds_a_new_merged_commit_and_misses_the_saved_pass(self):  # control: green on the old code, where the tip is in the key
-        old, pushed, tip = self.first_pushing_lint(self.DATE_A)
-        self.put_pr_head_back(old)
+    def test_a_new_main_tip_misses_the_saved_pass_and_runs_the_job_again(self):  # the control: a new base tip is a miss
+        old, tip = self.first_lint_behind_main(self.DATE_A)
         self.main_edits("later.txt", "main moved again\n")
         self.assertNotEqual(self.head("main"), tip, "precondition: main did not move, so the case probes nothing")
         ran = self.ran()
         rc, text = self.lint_at(self.DATE_A, at_head=True)
-        self.assertNotEqual(self.head("feat"), pushed, "a new main tip built the same merged commit, so the key does not see the tip: " + text)
         self.assertEqual(rc, 0, text)
+        self.assertEqual(self.head("feat"), old, "the lint with a new main tip moved origin's branch off the head: " + text)
         self.assertEqual(self.ran(), ran + 1, "a new main tip was served by the saved pass, so the job did not run: " + text)
         self.assertFalse(self.cached(text), "a new main tip printed PASS (cached): " + text)
-
-    def dated_head_and_tip(self, head_when, tip_when):
-        """A lane commit dated `head_when` and a main commit dated `tip_when`, which the head lacks, so a lint of the head pushes its merge.
-        -> (the head, main's tip, the later committer date of the two)."""
-        with self.dated(head_when):
-            old = self.own_writes({"lane-dated.txt": "lane\n"})
-        with self.dated(tip_when):
-            tip = self.commit_on("main", {"elsewhere.txt": "main moved past the head\n"}, "origin/main")
-        self.assertFalse(self.contains(old, tip), "precondition: the head holds origin/main's new tip, so the case probes nothing")
-        head_ct, tip_ct = self.dates_of(old)[1], self.dates_of(tip)[1]
-        self.assertNotEqual(head_ct, tip_ct, "precondition: the head and the tip have one committer date, so the case cannot tell them apart")
-        return old, tip, max(head_ct, tip_ct)
-
-    def check_merged_dates(self, head_when, tip_when, inherited):
-        """The merged commit of a head dated `head_when` and a tip dated `tip_when`, linted with `inherited` as the environment's dates. Its author
-        and committer dates are the later committer date of the head and the tip."""
-        old, _, later = self.dated_head_and_tip(head_when, tip_when)
-        self.use_ci_job(PASSING, 0)
-        rc, text = self.lint_at(inherited, at_head=True)
-        self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "precondition: the lint pushed nothing, so the case probes nothing: " + text)
-        at, ct = self.dates_of(pushed)
-        self.assertEqual(ct, later, "the merged commit's committer date is %d, not the later of the head's and the tip's, %d: %s" % (ct, later, text))
-        self.assertEqual(at, later, "the merged commit's author date is %d, not the later of the head's and the tip's, %d: %s" % (at, later, text))
-
-    def test_the_merged_commit_takes_the_later_date_when_the_tip_is_later_whatever_the_environment_holds(self):
-        self.check_merged_dates(self.HEAD_WHEN, self.TIP_WHEN, self.EARLY)
-
-    def test_the_merged_commit_takes_the_later_date_when_the_head_is_later_whatever_the_environment_holds(self):
-        self.check_merged_dates(self.TIP_WHEN, self.HEAD_WHEN, self.LATE)
 
 
 class CarriedVerdictLine(LaneFixture):
@@ -8965,11 +8902,12 @@ class CiJobHeadCopy(LaneFixture):
 
 
 class ReviewedRead:
-    """A stand-in for merge.reviewed_read. `batch` are the pull requests whose record passes (act `batch`), `others` are (number, act) pairs, and
-    every number is an open pull request on main. `fail` makes the read raise. `calls` counts the reads, so a case proves whether a list was read."""
+    """A stand-in for merge.reviewed_read. `ready` are the pull requests whose record passes with no proof yet (act `lane lint`, a member of the
+    set), `others` are (number, act) pairs, and every number is an open pull request on main. `fail` makes the read raise. `calls` counts the reads,
+    so a case proves whether a list was read."""
 
-    def __init__(self, batch=(), others=(), fail=None, stacked=()):
-        self.rows = sorted([(n, "batch") for n in batch] + list(others))
+    def __init__(self, ready=(), others=(), fail=None, stacked=()):
+        self.rows = sorted([(n, "lane lint") for n in ready] + list(others))
         self.fail = fail
         self.stacked = set(stacked)  # the numbers whose base is another branch, not main
         self.calls = 0
@@ -9027,7 +8965,7 @@ class CombineHint(LaneFixture):
 
     def test_a_live_lane_lint_lock_prints_the_combine_line_before_the_lint(self):
         self.lock_lint_tree(self.live_pid())
-        reads = ReviewedRead(batch=range(101, 112))
+        reads = ReviewedRead(ready=range(101, 112))
         rc, text = self.hint_run(reads, "--lane-lint", "7")
         self.assertEqual(rc, 0, text)
         self.assertTrue(pass_lines(text), "the lint printed no PASS line: " + text)
@@ -9037,7 +8975,7 @@ class CombineHint(LaneFixture):
         self.assertEqual(reads.calls, 1, "the ready PRs were read %d times, want once" % reads.calls)
 
     def test_no_lane_lint_lock_prints_no_combine_line_and_reads_no_list(self):  # the control of the live case: the same rows, no other lint
-        reads = ReviewedRead(batch=range(101, 112))
+        reads = ReviewedRead(ready=range(101, 112))
         rc, text = self.hint_run(reads, "--lane-lint", "7")
         self.assertEqual(rc, 0, text)
         self.assertEqual(hint_lines(text), [], "no other lint holds a tree, and a hint was printed: " + text)
@@ -9045,36 +8983,50 @@ class CombineHint(LaneFixture):
 
     def test_a_lane_lint_lock_whose_pid_is_dead_prints_no_combine_line(self):
         self.lock_lint_tree(tm.reaped_child_pid())
-        reads = ReviewedRead(batch=range(101, 112))
+        reads = ReviewedRead(ready=range(101, 112))
         rc, text = self.hint_run(reads, "--lane-lint", "7")
         self.assertEqual(rc, 0, text)
         self.assertEqual(hint_lines(text), [], "a lock whose pid is dead was taken for a live lint: " + text)
         self.assertEqual(reads.calls, 0, "a lock whose pid is dead led to a read of the ready PRs")
 
-    def test_eleven_batch_rows_name_the_command_and_the_ready_prs_but_not_the_front_pr(self):
+    def test_a_measured_backlog_of_four_names_the_command_the_ready_prs_and_the_verdict_reason(self):
+        """No count of ten: a backlog of four ready lane lint rows folds on the measures of an integration PR history, so the hint names the build
+        command, the ready PRs but not the front one, and the verdict's reason (decision session-tiers, item 2)."""
         self.lock_lint_tree(self.live_pid())
-        rc, text = self.hint_run(ReviewedRead(batch=range(101, 112)), "--lane-lint", "7")
+        served_history(self.host, *folding_history())  # the lane's own fake host serves the history: the lint's run holds it, not merge.Host
+        with load_at(1.0):
+            rc, text = self.hint_run(ReviewedRead(ready=range(101, 106)), "--lane-lint", "7")
         hint = hint_lines(text)
         self.assertEqual(len(hint), 1, "no one hint line: " + text)
         line = hint[0]
+        self.assertRegex(line, r"combine_train\.py --root \S+ --build --name <name>", "the measured backlog folds, so the line gives no build command: " + line)
         self.assertNotIn("#101", line, "the front PR, which merges alone, is named as ready: " + line)
-        for n in range(102, 112):
+        for n in range(102, 106):
             self.assertIn("#%d" % n, line, "ready PR #%d is not named: %s" % (n, line))
-        self.assertRegex(line, r"combine_train\.py --root \S+ --build --name <name>$", "the line gives no command that builds the train: " + line)
+        reason = expected_reason(self, self.host, range(102, 106))
+        self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
-    def test_a_batch_row_on_a_stacked_base_is_not_listed_as_ready(self):
+    def test_a_lane_lint_row_on_a_stacked_base_is_not_listed_as_ready(self):
+        """The ready set is what main holds behind the front: 101 is the front, 105 sits on a stacked base. The measured history folds that set, so the
+        line names the build and the verdict's reason, and the size of the set is the set's own (no fixed count)."""
         self.lock_lint_tree(self.live_pid())
-        rc, text = self.hint_run(ReviewedRead(batch=range(101, 113), stacked=(105,)), "--lane-lint", "7")  # 101 is the front; 105 sits on a stacked base
+        ready = (102, 103, 104, 106, 107, 108, 109, 110, 111, 112)
+        served_history(self.host, *folding_history())
+        with load_at(1.0):
+            rc, text = self.hint_run(ReviewedRead(ready=range(101, 113), stacked=(105,)), "--lane-lint", "7")
         hint = hint_lines(text)
         self.assertEqual(len(hint), 1, "no one hint line: " + text)
         line = hint[0]
-        self.assertNotIn("#105", line, "a batch row on a stacked base is listed as ready: " + line)
+        self.assertNotIn("#105", line, "a lane lint row on a stacked base is listed as ready: " + line)
         self.assertNotIn("#101", line, "the front PR is listed as ready: " + line)
-        self.assertIn("Combine the 10 ready PRs", line, "the count is not the ten ready PRs on main behind the front: " + line)
-        for n in (102, 103, 104, 106, 107, 108, 109, 110, 111, 112):
+        self.assertRegex(line, r"--build\b", "the measured set folds, so the line gives no build command: " + line)
+        self.assertIn("%d ready PRs" % len(ready), line, "the line does not count the ready PRs on main behind the front, %d: %s" % (len(ready), line))
+        for n in ready:
             self.assertIn("#%d" % n, line, "ready PR #%d on main is not named: %s" % (n, line))
+        reason = expected_reason(self, self.host, ready)
+        self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
-    def test_a_live_lock_with_no_ready_pr_says_none_and_merge_alone(self):  # the empty state: no `batch` row at all
+    def test_a_live_lock_with_no_ready_pr_says_none_and_merge_alone(self):  # the empty state: no `lane lint` row at all
         self.lock_lint_tree(self.live_pid())
         rc, text = self.hint_run(ReviewedRead(), "--lane-lint", "7")
         hint = hint_lines(text)
@@ -9083,17 +9035,22 @@ class CombineHint(LaneFixture):
         self.assertIn("merge alone", hint[0], "an empty backlog is not said to merge alone: " + hint[0])
         self.assertNotIn("--build", hint[0], "a command that builds a train is printed for an empty backlog: " + hint[0])
 
-    def test_ten_batch_rows_leave_nine_ready_prs_and_say_merge_alone(self):
+    def test_nine_ready_prs_on_a_measured_backlog_fold_with_the_verdict_reason(self):
+        """No count decides: nine ready PRs fold on the measures, where a count below ten would merge them alone. The line names the build
+        and the verdict's reason, and not the front PR."""
         self.lock_lint_tree(self.live_pid())
-        rc, text = self.hint_run(ReviewedRead(batch=range(101, 111)), "--lane-lint", "7")
+        served_history(self.host, *folding_history())
+        with load_at(1.0):
+            rc, text = self.hint_run(ReviewedRead(ready=range(101, 111)), "--lane-lint", "7")
         hint = hint_lines(text)
         self.assertEqual(len(hint), 1, "no one hint line: " + text)
         line = hint[0]
-        self.assertIn("merge alone", line, "nine ready PRs under the backlog of ten are not said to merge alone: " + line)
-        self.assertNotIn("--build", line, "a command that builds a train is printed under the backlog: " + line)
+        self.assertRegex(line, r"--build\b", "nine measured ready PRs fold, so the line gives no build command: " + line)
         self.assertNotIn("#101", line, "the front PR, which merges alone, is named as ready: " + line)
         for n in range(102, 111):
             self.assertIn("#%d" % n, line, "ready PR #%d is not named: %s" % (n, line))
+        reason = expected_reason(self, self.host, range(102, 111))
+        self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_a_failed_read_says_unknown_and_the_lint_goes_on(self):
         self.lock_lint_tree(self.live_pid())
@@ -9107,10 +9064,10 @@ class CombineHint(LaneFixture):
 
     def test_the_batch_runners_pre_join_call_prints_no_combine_line(self):
         self.lock_lint_tree(self.live_pid())
-        rc, text = self.hint_run(ReviewedRead(batch=range(101, 112)), "--lane-lint", "7")  # the control: a lane's own call prints the hint
+        rc, text = self.hint_run(ReviewedRead(ready=range(101, 112)), "--lane-lint", "7")  # the control: a lane's own call prints the hint
         self.assertEqual(len(hint_lines(text)), 1, "control: no hint for a lane's own call, so the pre-join case proves nothing: " + text)
         self.put_role("batch-runner")
-        reads = ReviewedRead(batch=range(101, 112))
+        reads = ReviewedRead(ready=range(101, 112))
         rc, text = self.hint_run(reads, "--lane-lint", "7", cloud=True)
         self.assertEqual(rc, 0, text)
         self.assertTrue(pass_lines(text), "the pre-join call printed no PASS line, so it did not reach the lint: " + text)
@@ -9257,7 +9214,7 @@ class ConfigAtPrHead(LaneFixture):
         self.assertEqual(rc, 0, "a head stamp the running tool takes was refused: " + out)
         self.assertEqual(len(pass_lines(out)), 1, "the lint of a head stamp the running tool takes printed no single PASS line: " + out)
 
-    def test_lane_lint_does_not_judge_a_pr_that_leaves_the_config_alone(self):  # the control: passes on the old code too
+    def test_lane_lint_does_not_judge_a_pr_that_leaves_the_config_alone(self):  # the stamp the head inherits is not judged
         self.assertNotIn(UNKNOWN_REQUIRED, merge.PINNED_STRINGS, "premise: the running tool takes %r, so the inherited stamp is one it does not refuse" % UNKNOWN_REQUIRED)
         good = main_config_text(self)
         tm.put_base_config(self, config_on_main(self, requiredChecks=UNKNOWN_REQUIRED), takes_head=False)  # main holds the refused stamp when the lane is cut
@@ -9267,7 +9224,7 @@ class ConfigAtPrHead(LaneFixture):
         self.assertIn(UNKNOWN_REQUIRED, inherited, "precondition: the head does not hold the stamp the running tool refuses, so the case probes nothing")
         names = tm.sh(self.other, "git", "diff", "--name-only", "origin/main...%s" % head).split()
         self.assertNotIn(CONFIG_PATH, names, "precondition: the PR's diff against origin/main touches %s, so the case does not leave the stamp alone" % CONFIG_PATH)
-        rc, text = self.lint_run("--lane-lint", "7", head=head, pushed=True)
+        rc, text = self.lint_run("--lane-lint", "7", head=head, lacks_tip=True)
         self.assertEqual(rc, 0, "a PR that leaves the stamp alone was refused for the stamp its base held when it was cut: " + text)
         self.assertEqual(len(pass_lines(text)), 1, "the lint of a PR that leaves the stamp alone printed no single PASS line: " + text)
         self.assertNotIn(UNKNOWN_REQUIRED, text, "the lint named the inherited stamp's value, so the stamp was judged: " + text)
