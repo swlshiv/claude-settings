@@ -50,6 +50,10 @@ RPM_VERDICT_PASS = os.path.join(RPM, "verdict-pass-current-head.jsonl")  # `verd
 RPM_VERDICT_ONLY = os.path.join(RPM, "verdict-pass-line-only.jsonl")     # the same wrapped run, whose result is verdict's PASS line alone
 RPM_NOCHECKS_VERDICT = os.path.join(RPM, "verdict-nochecks-current-head.jsonl")  # `verdict merge 12 --ready` in a repo with no ready checks, on feat-current: verdict's real output
 RPM_NOCHECKS_VERDICT_OLD = os.path.join(RPM, "verdict-nochecks-older-head.jsonl")  # the same run, whose kept lines name feat-current^
+# Remedy text: a refusal whose session holds a background start for `merge <pr> --ready` on the same pull request, with its output path, and
+# no later read of that path, names the path and says to Read it once the run finishes, then repeat the call. The verdict stays refuse.
+RM_OTHER_PR = os.path.join(RPM, "remedy-other-pr.jsonl")         # a background `merge 13 --ready` start; its file names #13
+RM_READ_NOPASS = os.path.join(RPM, "remedy-read-no-pass.jsonl")  # a background ready run whose output is read, and the read holds no pass
 
 
 def _rpm_pass(sha):
@@ -199,6 +203,8 @@ def _build_readymark():
         "bgnote": ready_out,
         "bgsleep": _rpm_pass(current),
         "bgfast": _rpm_pass(current),
+        "rmother": _rpm_pass(current) + "\nmerge: #13 stays a draft. Mark it ready after its draft run shows.",
+        "bgpartial": "merge: the ready checks (check invariants) are still running on %s." % current[:9],
     }
     for job, text in outputs.items():
         with open(_rpm_bg_output(job), "w", encoding="utf-8") as handle:
@@ -240,6 +246,9 @@ def _build_readymark():
         RPM_VERDICT_ONLY: _rpm_verdict_run("verdict-only", "PASS %s (41.3s)" % (MERGE_SHIM + " 12 --ready")),
         RPM_NOCHECKS_VERDICT: _rpm_verdict_real("nochecks-now", [RPM_NO_CHECKS, _rpm_records_current(current), RPM_DRAFT_LINE]),
         RPM_NOCHECKS_VERDICT_OLD: _rpm_verdict_real("nochecks-old", [RPM_NO_CHECKS, _rpm_records_current(older), RPM_DRAFT_LINE]),
+        RM_OTHER_PR: _rpm_bg_start("remedy-other-start", "rmother", MERGE_SHIM + " 13 --ready"),
+        RM_READ_NOPASS: _rpm_bg_start("remedy-nopass-start", "bgpartial", MERGE_SHIM + " 12 --ready")
+        + _rpm_bg_read("remedy-nopass-read", "bgpartial", outputs["bgpartial"]),
     }
     for path, rows in lines.items():
         with open(path, "w", encoding="utf-8") as handle:
@@ -251,7 +260,7 @@ lazy_fixture([RPM_NO_PASS, RPM_OLD_PASS, RPM_PASS, RPM_CLAIM_PASS, RPM_CONFIRM_P
               RPM_UNCHECKED_PASS, RPM_UNCHECKED_OLD, RPM_CLAIM_STOP, RPM_CLAIM_STOP_OLD,
               RPM_BG_READ, RPM_BG_CAT, RPM_BG_OLD, RPM_BG_FAILED, RPM_BG_NEVER, RPM_BG_NOTICE, RPM_BG_OTHER, RPM_BG_FAST,
               RPM_OTHER_PR, RPM_SKIPPED_PASS, RPM_SKIPPED_OLD, RPM_VERDICT_PASS, RPM_VERDICT_ONLY,
-              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD], _build_readymark)
+              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD, RM_OTHER_PR, RM_READ_NOPASS], _build_readymark)
 
 
 def rpm_mcp(name, expected, transcript, fake=GHREADY_CURRENT, carries=(), lacks=(), cwd=RPR_REPO, **tool_input):
@@ -354,3 +363,20 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run completed,
 # the match. A PR-number tie is a separate ruling, not pinned here.
 rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass from another pull request's run, on this head, is allowed (sha match)", "allow",
         RPM_OTHER_PR, owner="y", repo="x", pullNumber=12, draft=False)
+# Remedy text. The background run's output file is never read, so the verdict is refuse, and the refusal names that file and says to Read
+# it once the run finishes, then repeat the call. The verdict is the same as before this text changed.
+rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose output is never read names that file for a Read and a repeat",
+        "deny", RPM_BG_NEVER, carries=RPM_REMEDY + (_rpm_bg_output("bgnever"), "Read that output file once the run finishes",
+                                                    "then repeat the call"),
+        lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# Controls, each refused with today's remedy and no output file. A path already read with a pass is allowed as today: the case
+# "background ready pass read by Read is allowed" above pins that verdict, so it is not repeated here.
+rpm_mcp("ready-mcp-mark: MCP draft false with no background start keeps today's remedy and names no output file", "deny", RPM_NO_PASS,
+        carries=RPM_REMEDY, lacks=("Read that output file",) + RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a background start for another pull request keeps today's remedy and names no output file",
+        "deny", RM_OTHER_PR, carries=RPM_REMEDY, lacks=(_rpm_bg_output("rmother"), "Read that output file") + RPM_TARGET_LACKS,
+        owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a background run whose output was read without a pass keeps today's remedy and no Read remedy",
+        "deny", RM_READ_NOPASS, carries=RPM_REMEDY,
+        lacks=(_rpm_bg_output("bgpartial"), "Read that output file", "then repeat the call") + RPM_TARGET_LACKS,
+        owner="y", repo="x", pullNumber=12, draft=False)
