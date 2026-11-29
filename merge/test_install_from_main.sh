@@ -2187,7 +2187,38 @@ case70() {
   fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70"
+# ---- Case 71: a live link whose pin is gone does not refuse a run from another clone ----
+# The control for case 68. A link that names a pin that is gone is dead, so a run from clone B must not be refused:
+# it installs from B's pin and points the link there.
+case71() {
+  name="case71: a live link whose pin is gone does not refuse a run from another clone: the install runs from its pin and the link names it"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case71"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" link
+  live_clone "$d/cloneb" link
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
+    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  fi
+  rm_err=$(git -C "$d/clonea" worktree remove -f -f "$d/clonea-live" 2>&1)
+  rm -rf "$d/clonea-live"
+  if [ ! -L "$cfg/settings.json" ] || [ -e "$cfg/settings.json" ]; then
+    bad "$name" "setup: the live link does not dangle once A's pin is removed: $rm_err"; return
+  fi
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from clone B was refused although the live link's pin is gone: exit $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from clone B's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/cloneb-live")" ]; then
+    bad "$name" "the link does not name clone B's pin after the run: it names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
