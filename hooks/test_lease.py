@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -879,6 +880,13 @@ PS_LOG_SHIM = '#!/bin/sh\necho "$PPID" >> "$PS_LOG"\nexec "$REAL_PS" "$@"\n'
 # RAN_SHIM is a stand-in tool (xcrun, xcodebuild, swift): it leaves the file named by $RAN_MARK behind, so a case reads whether the command ran.
 RAN_SHIM = '#!/bin/sh\ntouch "$RAN_MARK"\n'
 QUEUE_HOST = "host-fixture"  # COMPILE_QUEUE_HOST for a case that seeds a slot ref by name
+# POISON_RUN runs the queue module as __main__ in a child, with guard_simulator unimportable: None in sys.modules makes an import of it
+# raise ImportError. argv: the hooks folder, the module's path, then the queue's own arguments.
+POISON_RUN = ('import runpy, sys\n'
+              'sys.path.insert(0, sys.argv[1])\n'
+              'sys.modules["guard_simulator"] = None\n'
+              'sys.argv = sys.argv[2:]\n'
+              'runpy.run_path(sys.argv[0], run_name="__main__")\n')
 
 
 def slot_name(host, n):
@@ -890,6 +898,11 @@ def slot_name(host, n):
 def queue_path():
     """The queue command the subprocess cases run: the stand-in named by --stand-in, else bin/compile-queue."""
     return os.path.join(ROOT, STAND_IN) if STAND_IN else QUEUE_CMD
+
+
+def module_path():
+    """The queue module the in-process cases load and the poisoned child runs: the stand-in named by --stand-in, else hooks/compile_queue.py."""
+    return os.path.join(ROOT, STAND_IN) if STAND_IN else QUEUE_MODULE
 
 
 def read_text(path):
@@ -941,7 +954,7 @@ class CompileCase(LeaseCase):
 
     def queue_module(self):
         """The module the in-process cases call: the stand-in named by --stand-in, else hooks/compile_queue.py."""
-        path = os.path.join(ROOT, STAND_IN) if STAND_IN else QUEUE_MODULE
+        path = module_path()
         self.assertTrue(os.path.isfile(path), QUEUE_MISSING)
         spec = importlib.util.spec_from_file_location("compile_queue_under_test", path)
         module = importlib.util.module_from_spec(spec)
@@ -1429,6 +1442,24 @@ class CompileSimBootTest(CompileCase):
     def test_time_on_simctl_boot_is_refused(self):
         self.assert_refused_without_slot("time", ["time", "xcrun", "simctl", "boot", "X"])
 
+    def test_sh_c_subshell_around_simctl_boot_is_refused(self):
+        self.assert_refused_without_slot("subboot", ["sh", "-c", "(xcrun simctl boot X)"])
+
+    def test_sh_c_command_substitution_around_simctl_boot_is_refused(self):
+        self.assert_refused_without_slot("dollar", ["sh", "-c", "echo $(xcrun simctl boot X)"])
+
+    def test_sh_c_subshell_around_a_simulator_test_is_refused(self):
+        self.assert_refused_without_slot("subtest", ["sh", "-c", '(xcodebuild test -destination "platform=iOS Simulator,name=X")'])
+
+    def test_xcrun_xcodebuild_test_on_an_ios_simulator_id_destination_is_refused(self):
+        self.assert_refused_without_slot("xcxb", ["xcrun", "xcodebuild", "test", "-destination", "platform=iOS Simulator,id=U"])
+
+    def test_xcrun_xcodebuild_test_on_an_ios_simulator_id_destination_runs_with_the_sim_test_marker(self):
+        """Control: the same command, with the marker bin/sim-test sets, runs and exits 0."""
+        rc = self.run_marked("xcxbm", ["xcrun", "xcodebuild", "test", "-destination", "platform=iOS Simulator,id=U"], marked=True)
+        self.assertEqual(rc, 0, "the marked xcrun xcodebuild test was refused or failed: rc=%s %s" % (rc, self.text("xcxbm")))
+        self.assertTrue(os.path.exists(self.mark("xcxbm")), "the marked xcrun xcodebuild test did not run")
+
     def test_sh_c_with_a_boot_after_a_semicolon_is_refused(self):
         self.assert_refused_without_slot("semi", ["sh", "-c", "swift build; xcrun simctl boot X"])
 
@@ -1591,6 +1622,88 @@ class CompileSkipTest(CompileCase):
         log = self.log_lines()
         self.assertEqual(len(log), 8, "want one log line per run, 8 runs: %s" % log)
         self.assertTrue(all("kind=skip" in line for line in log), "a no-op run is not logged as kind=skip: %s" % log)
+
+    def test_a_skip_run_runs_at_once_without_importing_guard_simulator(self):
+        """Each no-op runs CMD at once in a child where guard_simulator cannot be imported: a skip run that reaches for the boot check
+        raises, and exits non-zero before CMD runs."""
+        self.need_queue()
+        self.slots(1)
+        base_path = os.environ["PATH"]
+        modes = (("linux", {}, "Linux"),) + tuple((label, env, None) for label, env in NO_OP_ENVS)
+        for label, env, uname in modes:
+            with self.subTest(mode=label):
+                os.environ["PATH"] = base_path
+                if uname:
+                    self.prepend_path("uname", "#!/bin/sh\necho %s\n" % uname)
+                child = [sys.executable, "-c", POISON_RUN, os.path.join(ROOT, "hooks"), module_path(), "run", "--wait", "0", "--",
+                         *self.touch_cmd(label + "-P")]
+                done = subprocess.run(child, env=dict(os.environ, **env), capture_output=True, text=True, timeout=HANG_S)
+                self.assertEqual(done.returncode, 0, "a skip run (%s) did not run at once with guard_simulator unimportable: rc=%s %s"
+                                 % (label, done.returncode, done.stderr))
+                self.assertTrue(os.path.exists(self.mark(label + "-P")), "the skip run (%s) did not run its command" % label)
+                self.assertTrue(any("kind=skip" in line for line in self.log_lines()), "the skip run (%s) logged no kind=skip line" % label)
+
+
+class CompileFaultTest(CompileCase):
+    """A fault of the queue itself is logged as kind=error with exit 1: inside the queued run, which also gives the slot back, and
+    before the run's try, which still writes the line. An old sim-lease with no `reap` option reads as kind=unread: one stderr line,
+    and CMD runs. The cases run the queue in this process (main), so each fault is a patch; the log and sim-lease state are CLAUDE_CONFIG_DIR's."""
+
+    def run_in_process(self, module, cmd):
+        """main(["run", "--", *cmd]) of the module under test, in this process. -> (exit code or None, stderr text, the exception that escaped)."""
+        err, rc, raised = io.StringIO(), None, None
+        with contextlib.redirect_stderr(err):
+            try:
+                rc = module.main(["run", "--", *cmd])
+            except Exception as exc:  # a case reads whether the fault escaped; the log line is the verdict
+                raised = exc
+        return rc, err.getvalue(), raised
+
+    def test_a_fault_inside_the_queued_run_logs_kind_error_exit_1_and_gives_the_slot_back(self):
+        queue = self.queue_module()
+        self.slots(1)
+        with mock.patch.object(queue, "run_cmd", side_effect=RuntimeError("fixture: a fault in the run")):
+            rc, err, raised = self.run_in_process(queue, self.touch_cmd("F"))
+        log = self.log_lines()
+        self.assertEqual(len(log), 1, "the faulted run did not log exactly one line: %s" % log)
+        self.assertRegex(log[0], r"slot=compile-\S+-1 ", "the faulted run took no slot, so the give-back is not probed: " + log[0])
+        self.assertIn("kind=error", log[0], "the faulted run is not logged as kind=error: " + log[0])
+        self.assertIn("exit=1", log[0], "the faulted run does not log exit 1: " + log[0])
+        cells = [e for e in self.sim_entries() if sim_lease_module().is_compile(e)]
+        self.assertEqual(cells, [], "the faulted run left a compile cell in sim-lease's state: %s" % cells)
+
+    def test_a_fault_before_the_queued_try_still_logs_kind_error_exit_1(self):
+        queue = self.queue_module()
+        self.slots(1)
+        with mock.patch.object(queue, "SimLeaseStore", side_effect=RuntimeError("fixture: the store cannot be built")):
+            rc, err, raised = self.run_in_process(queue, self.touch_cmd("S"))
+        log = self.log_lines()
+        self.assertEqual(len(log), 1, "a fault before the queued try wrote no log line: %s" % log)
+        self.assertIn("kind=error", log[0], "a fault before the queued try is not logged as kind=error: " + log[0])
+        self.assertIn("exit=1", log[0], "a fault before the queued try does not log exit 1: " + log[0])
+
+    def test_an_old_sim_lease_without_reap_reads_as_unread_with_one_stderr_line_and_the_command_runs(self):
+        queue = self.queue_module()
+        self.slots(1)
+        real = sim_lease_module()
+
+        class OldState(real.State):
+            """bin/sim-lease before the reap option: State takes no `reap` keyword."""
+
+            def __init__(self, create):
+                super().__init__(create)
+
+        queue._sim_lease_module.append(types.SimpleNamespace(out=real.out, is_noop=real.is_noop, start_time=real.start_time,
+                                                             is_live=real.is_live, is_compile=real.is_compile, State=OldState))
+        rc, err, raised = self.run_in_process(queue, self.touch_cmd("O"))
+        self.assertIsNone(raised, "an old sim-lease made the run raise: %r" % raised)
+        lines = [line for line in err.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, "want one stderr line for the old sim-lease, got %s" % lines)
+        log = self.log_lines()
+        self.assertEqual(len(log), 1, "want one log line for one run: %s" % log)
+        self.assertIn("kind=unread", log[0], "the old sim-lease run is not logged as kind=unread: " + log[0])
+        self.assertEqual(rc, 0, "the old sim-lease run did not exit 0: rc=%s %s" % (rc, lines))
+        self.assertTrue(os.path.exists(self.mark("O")), "the command did not run after the old sim-lease was read as unread")
 
 
 def kill_quiet(pid):
