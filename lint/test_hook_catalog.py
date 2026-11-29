@@ -1959,6 +1959,29 @@ def concept_decision(bullets=()):
             + "".join(bullet + "\n\n" for bullet in bullets) + "## Next\n\nPlain notes.\n")
 
 
+BACKTICK_RUN = re.compile(r"`+")
+
+
+def code_spans(line):
+    """(whole span, content) for each code span of one line, read as CommonMark reads one: a backtick run opens a span
+    that the next run of the same length closes, and a run with no such closer is plain text. The content keeps its
+    inner backticks, and loses one space from each end when both ends are spaces and it is not all spaces."""
+    runs = list(BACKTICK_RUN.finditer(line))
+    spans, k = [], 0
+    while k < len(runs):
+        size = len(runs[k].group(0))
+        close = next((j for j in range(k + 1, len(runs)) if len(runs[j].group(0)) == size), None)
+        if close is None:
+            k += 1
+            continue
+        content = line[runs[k].end():runs[close].start()]
+        if len(content) > 1 and content[0] == content[-1] == " " and content.strip(" "):
+            content = content[1:-1]
+        spans.append((line[runs[k].start():runs[close].end()], content))
+        k = close + 1
+    return spans
+
+
 class ConceptPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -2168,6 +2191,32 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(len(lines), 40, "want one line per ruling, got %d: %r" % (len(lines), lines))
         for n in range(40):
             self.line_with(lines, "Ruling %d." % n)
+
+    def test_quote_is_wrapped_in_a_code_span(self):
+        quote = "Ship the pilot merge."
+        entry = concept_entry("r-span", AT, "Ship it.", quote=quote)
+        line = self.line_with(self.generated(self.render(concept_page(["ruling: r-span"]), [entry])), quote)
+        spans = code_spans(line)
+        self.assertIn(('`"%s"`' % quote, '"%s"' % quote), spans,
+                      "the quote is not one code span of the form `\"quote\"`: spans %r in %r" % (spans, line))
+        outside = line
+        for whole, _content in spans:
+            outside = outside.replace(whole, "")
+        self.assertNotIn(quote, outside, "the quote also stands outside its code span: %r" % line)
+
+    def test_quote_with_backticks_takes_a_fence_one_longer_than_its_longest_run(self):
+        quote = "Use `x` and ``y`` here."  # the longest run is two backticks, so the fence is three, padded with a space
+        entry = concept_entry("r-fence", AT, "Use it.", quote=quote)
+        line = self.line_with(self.generated(self.render(concept_page(["ruling: r-fence"]), [entry])), quote)
+        spans = code_spans(line)
+        self.assertIn(('``` "%s" ```' % quote, '"%s"' % quote), spans,
+                      "the quote is not one code span with a three-backtick fence and a space pad: spans %r in %r" % (spans, line))
+
+    def test_code_span_reader_closes_on_a_run_of_its_own_length_and_takes_one_pad_space(self):
+        """The control for the two cases above: the reader closes a span only on a run of its own length, and takes one
+        space off each end, so a red case there is the generator's doing, not the reader's."""
+        line = 'x `` "a `b` c" `` and `d`'
+        self.assertEqual(code_spans(line), [('`` "a `b` c" ``', '"a `b` c"'), ("`d`", "d")])
 
     # The CLI cases run `hook_catalog.py --concepts` as a subprocess. Its store is a fixture repo whose own
     # origin/roadmap ref holds the rulings, so no case reads the real origin/roadmap.
