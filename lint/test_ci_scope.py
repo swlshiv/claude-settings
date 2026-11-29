@@ -764,6 +764,18 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"shell_macos", "code"})
 
+    # bin/compile-queue is the Mac-wide queue's launcher. hooks/test_lease.py runs it under `code` (checks-hooks), and the queue is
+    # macOS only, so the shell-macos job runs too. Named failure: without the arm the path falls to the catch-all and turns every flag on.
+    def test_compile_queue_launcher_edit_turns_on_only_the_macos_shell_job_and_code(self):
+        self.assertEqual(self.true_set(run(["bin/compile-queue"], existing=["bin/compile-queue"])), {"shell_macos", "code"})
+
+    # hooks/compile_queue.py keeps the hooks arm's flags (rest, macOS, code, guard; sweep is a derived flag, outside ALL) and adds the
+    # shell-macos job: the queue's no-op gate reads uname, so its Mac job runs too. Named failure: without the shell-macos add, that job
+    # skips a queue change.
+    def test_compile_queue_module_edit_also_turns_on_the_macos_shell_job(self):
+        self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
+                         {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos"})
+
     # bin/shoot's suite installs a browser, so its own paths and the browser installers turn `shoot` on. An edit sets
     # `code` and `shoot` and no other flag in true_set (checks_guard is outside ALL; the cases below pin it).
     # An unrelated code change leaves `shoot` off.

@@ -56,6 +56,7 @@ sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 from rule_audit import ANCHOR_RE, RULE_FILES  # noqa: E402  the one home of the rule marker list
 import diff_moves  # noqa: E402  the one home of a moved line (lint/diff_moves.py)
+from hook_catalog import ConceptError, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers and block
 
 ROOT = os.path.dirname(HERE)
 GLOSSARY = "GLOSSARY.md"
@@ -523,6 +524,18 @@ def scan_yaml(text):
     return idents, strings
 
 
+def generated_lines(rel, text):
+    """The line numbers of a concept page's generated block, marker lines included: the generator copies old record slugs
+    and ruling text into it. Empty for any other file, and for a page whose markers are not one pair (it is read whole)."""
+    if not is_concept_page(rel):
+        return set()
+    try:
+        begin, end = concept_block_span(text)
+    except ConceptError:
+        return set()
+    return set(range(text.count("\n", 0, begin) + 1, text.count("\n", 0, end) + 2))
+
+
 def code_problems(rel, text, table, lines=None, spans=()):
     """Problems in the names of code, on the lines in `lines` only (None: every line).
 
@@ -531,11 +544,12 @@ def code_problems(rel, text, table, lines=None, spans=()):
     ext = os.path.splitext(rel)[1]
     rows = text.split("\n")
     opted = [OPT_OUT in row for row in rows]  # once per line: a name asks it again for each of its hits
+    generated = generated_lines(rel, text)
     out = []
 
     def hit(line, message, last=None):
         span = range(line, (last or line) + 1)
-        if (lines is None or any(n in lines for n in span)) and not any(opted[n - 1] for n in span):
+        if (lines is None or any(n in lines for n in span)) and not any(opted[n - 1] or n in generated for n in span):
             out.extend("%s:%d: %s" % (rel, line, p) for p in message)
 
     if ext == ".py" or ext in SCRIPT:
