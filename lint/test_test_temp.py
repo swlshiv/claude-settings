@@ -15,6 +15,7 @@ import importlib.util
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -131,11 +132,13 @@ def inside(path, root):
 
 
 def make_writable(path):
-    """Restore the write and search bits under `path`, so a case's cleanup can remove what the case made read-only."""
+    """Restore the write and search bits under `path`, so a case's cleanup can remove what the case made read-only. A symlink is
+    left alone: a chmod would reach its target, which may be outside the case."""
     for root, _, files in os.walk(path):
         os.chmod(root, 0o700)
         for name in files:
-            os.chmod(os.path.join(root, name), 0o600)
+            if not os.path.islink(os.path.join(root, name)):
+                os.chmod(os.path.join(root, name), 0o600)
 
 
 class RunFolderExit(unittest.TestCase):
@@ -196,6 +199,43 @@ class RunFolderExit(unittest.TestCase):
             "print('FOLDER ' + folder)\n")
         self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
         self.assertGone(self.folders(proc, 1), "a normal end, with a read-only file and a read-only subfolder in it")
+
+    def require_symlinks(self):
+        probe = os.path.join(self.case_root, "probe-link")
+        try:
+            os.symlink(self.case_root, probe)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest("symlinks cannot be made here, so the no-follow case has nothing to test: %s" % exc)
+        os.unlink(probe)
+
+    def test_symlinks_to_an_outside_folder_are_not_followed(self):
+        # The symlinks sit in a read-only subfolder. The first removal cannot reach them there, so the permission pass is what meets them.
+        self.require_symlinks()
+        outside = tempfile.mkdtemp(prefix="outside-", dir=RUN)
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.addCleanup(make_writable, outside)
+        target = os.path.join(outside, "target.txt")
+        with open(target, "w") as handle:
+            handle.write("outside")
+        os.chmod(target, 0o555)
+        os.chmod(outside, 0o555)
+        proc = self.child(
+            "folder = _test_temp.run_folder()\n"
+            "sub = os.path.join(folder, 'ro_dir')\nos.mkdir(sub)\n"
+            "os.symlink(%r, os.path.join(sub, 'link_dir'), target_is_directory=True)\n"
+            "os.symlink(%r, os.path.join(sub, 'link_file'))\n"
+            "open(os.path.join(sub, 'inner.txt'), 'w').close()\nos.chmod(sub, 0o555)\n"
+            "print('FOLDER ' + folder)\n" % (outside, target))
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        found = self.folders(proc, 1)
+        self.assertEqual(stat.S_IMODE(os.stat(outside).st_mode), 0o555,
+                         "the exit changed the mode of the outside folder a symlink names")
+        self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o555,
+                         "the exit changed the mode of the outside file a symlink names")
+        self.assertEqual(sorted(os.listdir(outside)), ["target.txt"], "the exit changed the contents of the outside folder")
+        with open(target) as handle:
+            self.assertEqual(handle.read(), "outside", "the exit changed the contents of the outside file")
+        self.assertGone(found, "a normal end, with symlinks to an outside folder and file in a read-only subfolder")
 
     def test_two_calls_both_removed(self):
         proc = self.child(
