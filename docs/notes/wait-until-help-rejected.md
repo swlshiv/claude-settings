@@ -1,0 +1,1 @@
+- wait-until-help-rejected: bin/wait-until rejects --help as a bad argument, and its usage shows only inside that error. Home: decision agents-wait-with-monitor (the record that names wait-until). Seen: 2026-11-29 x1

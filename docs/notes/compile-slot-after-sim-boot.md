@@ -1,0 +1,1 @@
+- compile-slot-after-sim-boot: bin/sim-test takes the compile slot around its xcodebuild test, after it has taken the Mac lock, the sim lease and booted the simulator, so a run that then waits for a slot holds a booted simulator and the lease while it waits. The design put the slot first. Seen: 2026-11-29 x1

@@ -25,6 +25,7 @@
     "actions": {"path": "actions"},
     "agents": {"path": "agents"},
     "bin": {"path": "bin"},
+    "concepts": {"path": "docs/concepts"},
     "githooks": {"path": "githooks"},
     "hooks": {"path": "hooks"},
     "janitor": {"path": "janitor"},

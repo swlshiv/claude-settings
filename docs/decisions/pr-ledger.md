@@ -82,6 +82,18 @@ The tool prints two numbers. Each one's target is 0:
 - Longest wait from a done review record to now. It counts the acts `batch` and `lane lint`.
 - Count of open PRs with no next act.
 
+### Type labels
+
+Owner, K18 and L3 on Sim Manager's sheet, 2026-11-25 16:01 CST, after the Nov 24 17:55, 18:50 and 19:03 CST rulings: a PR carries type labels, set by the merge tool at one sync.
+
+- The sync runs at `merge --ready` and `merge --confirm` (`sync_type_labels` in `merge/merge.py`). It is diff only: it adds the type labels the PR's changed paths call for and removes the stale ones, and writes nothing when they match. The types are recomputed from the paths on each run. A label is created on first use.
+- The types (`pr_types`, `TYPE_LABELS`; session pick): `type:docs` for a path `is_doc` reads as a doc, `type:screens` for a path with a suffix in `SCREEN_SUFFIXES` (`lint/ui_suffixes.py`, also read by `lint/compliance_probes.py`), `type:plumbing` for any other path. A PR may carry several. A rename counts its new path only.
+- The sync touches no label but these three. The hold and batch labels above, and any other label, are never added or removed by it.
+- A refused or failed read or write prints one `UNKNOWN` line and the ready mark or the merge goes on.
+- `merge --audit-prs --labels` is the dry run: one line per PR in any state, with the types of its diff from git (`base.sha...head.sha`), no label written. A closed PR that was not merged reads `replaced by #N` only when a `REPLACED_MARKER` pointer comment names it, else `no ruling`.
+
+Not built: state labels, any backfill of existing PRs, and any label on a PR outside the two runs above. Each waits on the owner (questions on Sim Manager's sheet).
+
 Readers:
 
 - Batch runner, at each wake. Its queue is the ledger. The ledger replaces its private list.
@@ -109,6 +121,8 @@ Per rule `outcomes-mechanize-rules`:
   - when a batch line exists, one page (50) of main's runs. A run's jobs are read only when that run did not succeed, plus, for each candidate run it examines, its jobs and, unless the red already stands, its workflow file.
   - for each open PR whose newest record is stale, the clean-merge survival check's reads (decision pr-review-record, the cost): one `gh` commit read per commit walked, plus one compare per merge commit, local `git` starts, and at most one `git fetch origin` a run. The merge-tree writes objects to the object store.
   - Measured once, 2026-11-18 08:25 CST (14:25 UTC), with `merge --reviewed --json` over this repo's 469 open PRs (247 read RED), from the Host's `route_counts`: 184 `gh` calls in all. `GET pulls` 5; comments 85 (`GET issues/comments` 84, `GET issues/{n}/comments` 1); `head_state` and `rollup_green` 9 (`gh run list` 3, `GET commits/{sha}/check-runs` 3, `GET commits/{sha}/status` 3: the two rollup reads share the check-run and status calls through the memo, so they are one count); `GET issues/{n}/events` 0 (no open PR was labelled `batch` or held); survival walk 85 (`GET commits/{sha}` 62, `GET compare/{sha}...main` 23). One run, one repo, one time of day: it bounds the cost, it does not average it. `--json` adds no call to a `--reviewed` run.
+- The type label sync (`merge --ready`, `merge --confirm`): the PR's labels come from the PR object the run already holds (`Host.info`), so they cost no read. Its one read is the PR's changed paths: one `GET pulls/<n>/files` call per 100 files, once a run. Writes only on change: one `POST issues/<n>/labels` for all adds, one `DELETE` for each stale label; a PR whose labels already match costs no write. No file, timer or process of its own. A write clears the host's GET memo, so the sync runs after a run's last memoised read.
+- `merge --audit-prs --labels`: GitHub GETs only, no label write. The git fetches write refs and objects in the clone; the work tree is unchanged. One `GET pulls?state=all` call per 100 PRs, one `GET issues/comments` call per page of comments since 2026-11-14T04:01:58Z (only when a closed PR is unmerged), one `git fetch` of the pull heads, one `git fetch` for each base or head commit the clone lacks, and one `git diff` per PR. A list row that carries no `merged_at` costs one `GET pulls/<n>`; GitHub's rows always carry it. The reads are bulk reads, so a budget under a tenth stops the run. No per-PR `pulls/<n>/files` call.
 - Reads per lane Stop (part 2): none unless the final report claims a round PASS. Then two `gh api` reads per claimed PR: the PR's head and its comments. A stale newest record adds the survival check's reads, the same as above.
 - Tests to write with the build, one per red: no review record; stale head; batch over its limit; hold with no item.
 

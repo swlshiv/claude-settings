@@ -1211,7 +1211,7 @@ QUOTED_SPAWN = {"description": "look", "subagent_type": "Explore", "model": "son
 BLANK_SPAWN = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
                "prompt": "\n\n   Audit: check after blank lines\nTranscript: " + SESSION_TRANSCRIPT}
 PATHLESS_BLANK = dict(BLANK_SPAWN, prompt="\n\n   Audit: check after blank lines\nmore text")
-# An Explore may run Haiku (HAIKU_ROLES in hooks/guard.py), so an Explore spawn on Haiku passes every rule.
+# An Explore may run Haiku (HAIKU_ROLES in hooks/guard_rule9.py), so an Explore spawn on Haiku passes every rule.
 # A general-purpose spawn on Haiku is refused by agent-model-floor, a rule that runs after compaction-audit.
 HAIKU_AUDIT_SPAWN = {"description": "audit", "subagent_type": "general-purpose", "model": "haiku",
                      "prompt": "Audit: check the handoff against the repo. Transcript: " + SESSION_TRANSCRIPT}

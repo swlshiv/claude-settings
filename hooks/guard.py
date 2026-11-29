@@ -107,6 +107,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   live-stream, waiter  deny. A command that follows a stream with no end, or polls with sleep.
   verdict-pipe         deny. A `verdict` stage piped into another command: the exit is the last
                        stage's, and a filter can cut verdict's FAIL line.
+  pipe-hides-git-failure  deny. A git write piped into another command with a later command after the
+                       pipeline, unless pipefail is set earlier and && joins them, or -e and pipefail
+                       are both set earlier. (pipe-hides-git-failure)
   background-end       deny. A background command with no end note. (background-needs-end-note)
   check-tail           deny. A named check piped into any filter after the run, or a lint piped into
                        any later command with a commit or push later in the call.
@@ -539,7 +542,6 @@ The model judges (hooks/call_judge.py, hooks/prose_judge.py, hooks/sendmessage_s
 refuse() too, so an override lifts them.
 """
 
-import difflib
 import importlib
 import importlib.machinery
 import importlib.util
@@ -563,7 +565,7 @@ _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer"
                    "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_mask_script", "guard_wsl")
+                   "guard_mask_script", "guard_wsl", "guard_rule9")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -649,18 +651,17 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, REPLAY_MARKS, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
-            WRITER_ROLE, WRITE_TOOLS, _absolute, _expanded, _force_utf8_streams,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            WRITER_ROLE, WRITE_TOOLS, _absolute, _force_utf8_streams,
+            _expanded,  # noqa: F401  re-export: tests patch and read guard._expanded
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
             _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
-            inner_commands, norm,
-            _segment_cd_target, _RUNNER,
-            path_is_inside, primary_checkout, record, refuse, resolve_command,
+            norm,
+            _segment_cd_target, path_is_inside, primary_checkout, record, refuse, resolve_command,
             resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
-            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, walk_quotes,
-            layout_module as _layout_module,
+            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, layout_module as _layout_module,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -673,7 +674,6 @@ while True:
             PUSH_DENY_REASON, STACK_DENY_REASON, TREE_DENY_REASON, TREE_WORKTREE_REFUSE_REASON,  # glossary-ok: the pinned names of existing reasons
             checkout_conflict_resolve, names_only_files, one_place, session_id_of, shared_tree_match,
             in_any_session_scratchpad, stash_takes_the_stack, subject_state, under_session_scratchpad,
-            scratchpad_clear_writer, scratchpad_folder_writer, scratchpad_record_writer, scratchpad_writer_of,
         )
         _loading = "guard_pointer"
         from guard_pointer import (
@@ -695,7 +695,8 @@ while True:
             DRAFT_PR_REASON, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, LOCAL_REPO_REASON, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON, SELF_ROLE_CHILD_REASON, SELF_ROLE_REASON,
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit, self_role_child_hit, self_role_hit,
-            DEFAULT_RECORD_BRANCH, record_reason, settings_roots, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, PRIOR_WORK_REASON, prior_work_lane_hit, prior_work_named, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
+            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, PRIOR_WORK_REASON, prior_work_lane_hit, prior_work_named, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
@@ -703,14 +704,13 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, _resolve_vars, _shell_write_hit,
-            interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
         _loading = "guard_env"
         from guard_env import (
-            ENV_ADVICE, ENV_RUNNER_VALUE_FLAGS, ENV_TOOL_REASON, _substitutions, env_heredoc_refusal, env_refusal,
+            ENV_ADVICE, ENV_TOOL_REASON, _substitutions, env_heredoc_refusal, env_refusal,
             is_env, substitution_commands,
         )
         _loading = "guard_kill"
@@ -725,10 +725,10 @@ while True:
         _loading = "guard_stream"
         from guard_stream import (
             BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
-            NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, UV_VALUE_FLAGS, VERDICT_PIPE_REASON, WAITER_REASON,
+            NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
             background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
             lint_start_hit, live_stream_hit, ln_descends_hit,
-            loop_condition_polls_a_pattern, narrated_tail_hit, verdict_pipe_hit, waiter_verdict,
+            loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
         _loading = "guard_rm_var"
         from guard_rm_var import (
@@ -737,7 +737,7 @@ while True:
         )
         _loading = "guard_mask_script"
         from guard_mask_script import (
-            mask_script,
+            mask_script,  # noqa: F401  re-export: guard.<name> and its cites keep binding
         )
         _loading = "guard_wsl"
         from guard_wsl import WSL_REASON, wsl_hit
@@ -826,7 +826,7 @@ while True:
         _loading = "guard_cite"
         import guard_cite  # noqa: F401  its names come in by the from-import below
         from guard_cite import (
-            RECORD_LAYOUT_FILE,
+            RECORD_LAYOUT_FILE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _RECORD_PATTERN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             record_folders,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             record_path_pattern,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -903,7 +903,7 @@ while True:
             session_home_keep,
             session_home_git_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             session_home_hit,
-            drive_form_cwd,
+            drive_form_cwd,  # noqa: F401  re-export: tests read guard.drive_form_cwd
             write_targets,
         )
         _loading = "guard_handoff"
@@ -947,15 +947,167 @@ while True:
             handoff_shell_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             handoff_shell_judge,
             SCRATCHPAD_REDIRECT_WORD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            scratchpad_copies,
-            scratchpad_command_words,
             AUDIT_SPAWN_PASSED,
             audit_flag_clear_after_allow,
         )
         _loading = "guard_paths"
-        import guard_paths  # noqa: F401  empty until its family moves
+        import guard_paths  # noqa: F401  its names come in by the from-import below
+        from guard_paths import (
+            TEST_BASENAME,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            JAVA_TEST,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SWIFT_TEST,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            XCODE_TEST_DIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            TEST_DIRS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AUTHOR_BASENAMES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AUTHOR_MUTATION_TESTS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MUTATION_TEST_NAMES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MUTANT_FILE_REL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            TEST_CONFIG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            TEST_DISABLE_NAMES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            TEST_DISABLE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            TEST_RUNNER_CONTEXT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            disables_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            BUILDER_TEST_REASON,
+            AUTHOR_SCOPE_REASON,
+            WRITER_SCOPE_REASON,
+            DESIGNER_SCOPE_REASON,
+            is_test_rel,
+            SPEC_DOC_EXTENSIONS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _in_test_dir,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            is_test_config_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            is_mutation_test_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            is_builder_test_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            author_path_ok,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_REL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_STEP_KEYS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_STEP_START,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_KEY_LINE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_INTERPRETERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_PYTEST_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_DISABLE_STEP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            is_workflow_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_script_index,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_WRAPPERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_RUN_SUBCOMMAND,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_unwrap,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_step_disables,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_run_is_test,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_test_step,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_step_chunk,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_changed_lines,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_test_steps_only,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_COMMAND_SPLIT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_RUN_PREFIX,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_RUN_BLOCK,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_runs_test,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_command_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_run_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_invoked_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_command_is_test,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_added_indexes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_step_lines,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_disables_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_disables_step,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_drops_tests,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_builder_refused,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_pairs,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            design_folder,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _DESIGN_FOLDER,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            designer_path_ok,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            repo_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            builder_test_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            shell_written_test_rels,
+            builder_shell_test_hit,
+            builder_merge_write_ok,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            write_result_texts,
+            test_shape,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            builder_rename_only,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            python_test_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            same_test_shape,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            builder_rename_diff,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            role_write_hit,
+            ENTRY_OWN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            ENTRY_REBASE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            ENTRY_RESOLVED,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            REBASE_PLAIN_STEPS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            OWN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            NOTED,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            KEPT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            entry_kind,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            git_names,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            changed_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            merge_tree,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            merge_route_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            merge_conflicts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            upstream_kept,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            own_changes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            package_json_author_ok,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            toml_sections,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            pyproject_author_ok,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            text_at,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MERGE_TEST_REASONS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MERGE_TEST_ORDER,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MERGE_SKIP_NAMES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MERGE_MANIFESTS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MergeOffence,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _skip_marks,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _node_key,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            test_file_parts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _VERDICT_WORDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _is_label,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _case_key,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _module_defs,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _def_renames,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _stable_counts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _key_versions,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _key_counts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _entries,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _entry_union,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _is_union,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _node_union,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _union_keys,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _edit_dropped,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            merge_test_issue,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            merge_parent_revs,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            merge_base_parts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            builder_merge_test_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            builder_merge_test_why,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            role_offences,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            diff_violation,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            diff_rule,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            builder_diff_reason,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            diff_refusal,
+            judge_stop,
+        )
         _loading = "guard_scratchpad_owner"
-        import guard_scratchpad_owner  # noqa: F401  empty until its family moves
+        import guard_scratchpad_owner  # noqa: F401  its names come in by the from-import below
+        from guard_scratchpad_owner import (
+            SCRATCHPAD_WORD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_OWNER_REASON,
+            SCRATCHPAD_OVERWRITE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_FOLDER_REASON,
+            SCRATCHPAD_REMOVERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_WRITE_PASSES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_NESTING,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_agent,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_owner_write,
+            scratchpad_folder_hit,
+            scratchpad_stdin,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_RUNNER,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_FILES_ANYWHERE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_VERB_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_files_start,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_verb_run,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRATCHPAD_SYNTAX_SHELLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_syntax_only,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_script,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_piped_files,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_run_files,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_owner_hit,
+        )
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  empty until its family moves
         _loading = "guard_impeccable"
@@ -1012,6 +1164,45 @@ while True:
             CI_WAIT_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             ci_wait_minutes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             ci_wait_hit,
+        )
+        _loading = "guard_rule9"
+        import guard_rule9  # noqa: F401  its names come in by the from-import below
+        from guard_rule9 import (
+            SPAWN_TOOLS,
+            SESSION_TOOL,
+            AGENT_NO_REMOTE_REASON,
+            AGENT_NO_MCP_REASON,
+            mcp_allow_entries,
+            mcp_allow_covers,
+            LANE_EFFORT_REASON,
+            LANE_REPO_TAG_REASON,
+            LANE_START_SETTINGS_REASON,
+            LANE_TITLE_REASON,
+            FULL_REPO_TAG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HAIKU_ROLES,
+            MODEL_FLOOR_REASON,
+            LANE_MODEL_FLOOR_REASON,
+            AGENT_CALL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRIPT_PAIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            script_opts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRIPT_KEY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRIPT_TOKEN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRIPT_FIRST_ARG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRIPT_ARG_END,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRIPT_ESCAPE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SCRIPT_ESCAPES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            script_group_end,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            script_agent_calls,
+            FLOOR_WORD,
+            below_the_floor,
+            floor_spawn,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            floor_hit,
+            floor_call,
+            held_model,
+            lane_effort_hit,
+            lane_repo_tag_hit,
+            lane_start_settings_hit,
+            lane_title_hit,
         )
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
         # path (decision install-hooks-whole), never a fallback that judges with the read missing.
@@ -1164,1892 +1355,10 @@ def agent_owned_worktree(root: str):
     return path_is_inside(root, os.path.join(primary, ".claude", "worktrees"))
 
 
-TEST_BASENAME = re.compile(
-    r"^(?:test_.*\.py|.*_test\.(?:py|go)|.*\.test\.[cm]?[jt]sx?|.*\.spec\..+|conftest\.py"
-    r"|jest\.setup\..+|(?:.*[-_]selftest|selftest_.*)\.(?!md$).+"
-    # Shell/PowerShell test suites (incident 2026-10-03): `test_*.sh`, `*_test.sh`, `*.test.ps1`,
-    # `*.Tests.ps1` (match runs on the lowercased basename, so `.Tests.ps1` arrives as `.tests.ps1`).
-    r"|test_.*\.sh|.*_test\.sh|.*\.tests?\.ps1"
-    r"|test_.*\.(?:[cm]js|[jt]sx?))$")
-# SELF-TEST files (`*-selftest.*`, `*_selftest.*`, `selftest_*.*`) are test paths, except .md notes.
-# `selftestify.py`, `myselftest.py` and a bare `scripts/selftest` match no shape.
-# Case matters: `FooTest.java` is a test, `Contest.java` is not.
-JAVA_TEST = re.compile(r"^\w*Tests?\.java$")
-SWIFT_TEST = re.compile(r"^\w+Tests\.swift$")
-XCODE_TEST_DIR = re.compile(r"^[A-Z]\w*Tests$")
-TEST_DIRS = {"tests", "test", "__tests__", "spec", "testdata", "__snapshots__", "test_support", "testing"}
-# Dependency lists only a test-author owns. A builder may add a dev dependency.
-AUTHOR_BASENAMES = {"requirements-dev.txt"}
-# The three mutation tests are test code: only a test-author edits them, since a builder that writes mutants
-# grades its own code. Named one by one so a later product mutate_*.py stays a builder's. Case folds as in
-# `is_test_rel`.
-AUTHOR_MUTATION_TESTS = {"hooks/mutate_guard.py", "hooks/mutate_shared.py", "janitor/mutate_sweep.py"}
-MUTATION_TEST_NAMES = {name.rsplit("/", 1)[-1] for name in AUTHOR_MUTATION_TESTS}
-# A mutant row file: a direct child .py of hooks/mutants/, read by hooks/mutate_guard.py. Matched by path, since
-# every row file has its own name.
-MUTANT_FILE_REL = re.compile(r"^hooks/mutants/[^/]+\.py$")
-TEST_CONFIG = re.compile(
-    r"^(?:pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|package\.json"
-    r"|(?:jest|vitest|playwright|karma)\.conf(?:ig)?\.\w+|vitest\.workspace\.\w+|\.mocharc(?:\.\w+)?|[^/]+\.xctestplan)$")
-# What disables tests. NAMES are test-runner settings that no lint tool shares, so they count in any
-# test config. FLAGS (`--ignore` is also ruff's and flake8's) count only in a test-runner context:
-# pytest `addopts`, a `[tool.pytest*]` section, or a line that calls a test runner.
-TEST_DISABLE_NAMES = re.compile(
-    r"collect_ignore|norecursedirs|testpaths|skippedTests|testPathIgnorePatterns|testIgnore|testMatch"
-    r"|testRegex|xfail|passWithNoTests"
-    r"|pytest\.(?:mark\.)?skip|unittest\.(?:skip|expectedFailure)|\.skip\(|\bx(?:it|describe)\("
-    r"|\bt\.Skip(?:Now)?\(")
-TEST_DISABLE_FLAGS = re.compile(
-    r"--(?:deselect|ignore|ignore-glob|collect-only)(?![\w-])|-p\s+no:|-[km]\s*['\"]?not\b")
-TEST_RUNNER_CONTEXT = re.compile(
-    r"addopts|\b(?:pytest|py\.test|jest|vitest|mocha|playwright|karma)\b|go\s+test")
-
-
-def disables_tests(new_lines, old_lines) -> bool:
-    """True when the ADDED lines (those of `new_lines` not in `old_lines`) disable tests."""
-    section = ""
-    for index, line in enumerate(new_lines):
-        header = re.match(r"^\s*\[([^\]]+)\]", line)
-        if header:
-            section = header.group(1)
-        if line in old_lines:
-            continue
-        if TEST_DISABLE_NAMES.search(line):
-            return True
-        if TEST_DISABLE_FLAGS.search(line) and (
-                "pytest" in section
-                or any(TEST_RUNNER_CONTEXT.search(near) for near in new_lines[max(0, index - 3):index + 1])):
-            return True
-    return False
-BUILDER_TEST_REASON = (
-    "A builder does not change tests or test config. Report the needed test change in your "
-    "report. The orchestrator assigns it to a test-author."
-    " A merge conflict in a test file takes the same route, unless you keep every test case of both parents unchanged."
-    " (decision builders-cannot-edit-tests, a builder never changes a test or test config)"
-)
-AUTHOR_SCOPE_REASON = (
-    "A test-author changes only tests and test config. Report the needed product change in your "
-    "report. The orchestrator assigns it to a builder."
-)
-WRITER_SCOPE_REASON = (
-    "A record-writer changes only Markdown (*.md) files. Report the needed change to any other "
-    "file in your report. The orchestrator assigns it to a builder."
-)
-DESIGNER_SCOPE_REASON = (
-    "A designer changes only files in the repo's design folder. Report the needed change to any "
-    "other file in your report. The orchestrator assigns it to a builder."
-)
-
-
-def is_test_rel(rel: str) -> bool:
-    """True when a repository-relative path is a test path (see the block comment above)."""
-    parts = [part for part in norm(rel).split("/") if part]
-    return bool(parts) and (
-        bool(TEST_BASENAME.match(parts[-1].lower())) or bool(JAVA_TEST.match(parts[-1]))
-        or bool(SWIFT_TEST.match(parts[-1])) or any(XCODE_TEST_DIR.match(p) for p in parts)
-        or _in_test_dir(parts)
-    )
-
-
-# `spec` is a test folder for code (`spec/foo_spec.rb`) and for its fixtures, but a Markdown or text
-# file there is a document (`docs/spec/api.md`), not a test.
-SPEC_DOC_EXTENSIONS = {".md", ".mdx", ".markdown", ".txt", ".rst", ".adoc"}
-
-
-def _in_test_dir(parts) -> bool:
-    for index, part in enumerate(parts):
-        name = part.lower()
-        if name not in TEST_DIRS:
-            continue
-        if (name == "spec" and index < len(parts) - 1
-                and os.path.splitext(parts[-1])[1].lower() in SPEC_DOC_EXTENSIONS):
-            continue
-        return True
-    return False
-
-
-def is_test_config_rel(rel: str) -> bool:
-    return bool(TEST_CONFIG.match(basename(rel)))
-
-
-def is_mutation_test_rel(rel: str) -> bool:
-    """True when a repository-relative path is one of the three mutation tests (`AUTHOR_MUTATION_TESTS`), or a
-    direct child `.py` file of `hooks/mutants/` (one file of mutant rows per rule)."""
-    if MUTANT_FILE_REL.match(norm(rel).lstrip("/").lower()):
-        return True
-    return norm(rel).lstrip("/").lower() in AUTHOR_MUTATION_TESTS
-
-
-def is_builder_test_rel(rel: str) -> bool:
-    """A path a builder may not change: a test path, or a mutation test."""
-    return is_test_rel(rel) or is_mutation_test_rel(rel)
-
-
-def author_path_ok(rel: str) -> bool:
-    """A test-author may change a test path, test config, or a dev dependency list. `package.json`
-    and `pyproject.toml` pass here and are read by content in `role_offences`. A workflow does not pass
-    here: its whole test-run steps pass in `role_write_hit` and `role_offences` (`workflow_test_steps_only`)."""
-    return (is_test_rel(rel) or is_test_config_rel(rel) or basename(rel) in AUTHOR_BASENAMES
-            or is_mutation_test_rel(rel))
-
-
-# ---- workflow files (decision builders-cannot-edit-tests). The test-author check and the builder check are two
-# verdicts that share the step and run readers below. A test-author changes a workflow only by adding, removing or
-# moving whole test-run steps, so a new suite gets its CI step. A builder changes any workflow line, except one
-# that disables tests or drops a test run.
-WORKFLOW_REL = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
-# The only keys a test-run step holds. `continue-on-error`, `env`, `uses`, `with` are no test-run key.
-WORKFLOW_STEP_KEYS = {"name", "if", "run", "shell", "working-directory", "timeout-minutes"}
-WORKFLOW_STEP_START = re.compile(r"^(\s*)-\s+(name|run):")
-WORKFLOW_KEY_LINE = re.compile(r"^(\s*)(?:-\s+)?([A-Za-z][\w-]*):\s*(.*)$")
-WORKFLOW_INTERPRETERS = {"python", "python3", "node", "bash", "sh", "pwsh"}
-# Interpreter flags whose next token is their value, not the script (`python -X utf8`, `node -r ts-node/register`).
-WORKFLOW_VALUE_FLAGS = {"-X", "-W", "-r", "--require", "--import", "-o"}
-# pytest's own value flags (`pytest -k expr F`, `-m mark`, `-c cfg`, `-p plugin`), read only when the runner is
-# pytest: `bash -k F` and `bash -p F` take no value, so F is their script.
-WORKFLOW_PYTEST_VALUE_FLAGS = {"-k", "-m", "-p", "-c", "--rootdir", "--deselect", "--ignore", "--ignore-glob",
-                               "--confcutdir", "--basetemp", "--junitxml", "--maxfail", "--durations", "--tb",
-                               "--import-mode", "--cache-dir"}
-# Interpreter flags after which a command or module follows, so no script path does (`python -m`, `bash -c`).
-# Not so for pytest, whose `-m` and `-c` take a value (`python -m pytest -m mark F`).
-WORKFLOW_NO_PATH_FLAGS = {"-c", "-m"}
-# The word a runner takes before its script (`uv run F`, `npx tsx F`), and the module `python -m` hands its
-# arguments to as scripts (`python -m pytest F`). Read only for a caller that names the runner.
-WORKFLOW_RUNNER_VERBS = {"uv": ("run",), "bun": ("run",), "deno": ("run",), "npx": ("tsx", "ts-node")}
-WORKFLOW_RUNNER_MODULES = ("pytest",)
-WORKFLOW_DISABLE_STEP = re.compile(
-    r"^\s*(?:-\s+)?(?:continue-on-error:\s*(?:true|\$\{\{\s*true\s*\}\})|if:\s*(?:false|\$\{\{\s*false\s*\}\}))(?:\s+#.*)?\s*$")  # YAML: a comment needs space before `#`
-
-
-def is_workflow_rel(rel: str) -> bool:
-    """True when a repository-relative path is a GitHub workflow file (`.github/workflows/*.yml|*.yaml`)."""
-    return bool(WORKFLOW_REL.match(norm(rel).lstrip("/").lower()))
-
-
-def workflow_path(token: str) -> str:
-    """One spelling of a path a run line names: `\\` as `/`, no leading `./`."""
-    token = token.replace("\\", "/")
-    while token.startswith("./"):
-        token = token[2:]
-    return token
-
-
-def workflow_script_index(args, runner=None):
-    """The index in `args` (the tokens after an interpreter) of the script it runs: the first token past the
-    interpreter's flags and their values, or None when a `-c` or `-m` runs a command or module instead.
-    `runner`, the command word, also reads the words that stand between a runner and its script:
-    `uv run`, `bun run`, `deno run`, `npx tsx` (WORKFLOW_RUNNER_VERBS) and `python -m pytest`
-    (WORKFLOW_RUNNER_MODULES). A caller that passes none reads the interpreters alone."""
-    verbs = WORKFLOW_RUNNER_VERBS.get(runner, ()) if runner else ()
-    pytest = runner in ("pytest", "py.test")
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        if arg == "--":
-            index += 1
-            break
-        if arg in verbs:
-            index += 1
-        elif runner and arg == "-m" and args[index + 1:index + 2] and args[index + 1] in WORKFLOW_RUNNER_MODULES:
-            index += 2
-            pytest = True
-        elif arg.startswith("-"):
-            if arg in WORKFLOW_NO_PATH_FLAGS and not pytest:
-                return None
-            index += 2 if arg in WORKFLOW_VALUE_FLAGS or (pytest and arg in WORKFLOW_PYTEST_VALUE_FLAGS) else 1
-        else:
-            break
-    return index if index < len(args) else None
-
-
-# Commands that run the command after them. Each maps to the flags that take a value (their next token is
-# not the wrapped command); `timeout` also takes a duration, and `coverage` and `uv` run their subcommand `run`.
-WORKFLOW_WRAPPERS = {
-    "timeout": {"-k", "-s", "--kill-after", "--signal"},
-    "xvfb-run": {"-e", "-n", "-f", "-s", "-w", "--error-file", "--server-num", "--auth-file",
-                 "--server-args", "--wait"},
-    "env": {"-u", "-C", "--unset", "--chdir"},
-    "nice": {"-n", "--adjustment"},
-    "coverage": {"--rcfile", "--include", "--omit", "--source", "--data-file", "--context"},
-    "uv": {"--with", "--python", "-p", "--project", "--directory", "--group", "--extra", "--env-file",
-           "--package", "-w", "--with-requirements"},
-}
-WORKFLOW_RUN_SUBCOMMAND = {"coverage", "uv"}
-
-
-def workflow_unwrap(tokens):
-    """`tokens` without the wrapper commands before the command they run (`timeout 600`, `xvfb-run -a`,
-    `env FOO=1`, `nice`, `coverage run`, `uv run`, `python -m coverage run`), each with its own flags and
-    values. A wrapper that wraps nothing, or `coverage` or `uv` with another subcommand, is left as it is."""
-    tokens = list(tokens)
-    while tokens:
-        if (tokens[0] in WORKFLOW_INTERPRETERS and tokens[1:4] == ["-m", "coverage", "run"]):
-            tokens = tokens[4:]
-            name = "coverage"
-        elif tokens[0] in WORKFLOW_WRAPPERS:
-            name, tokens = tokens[0], tokens[1:]
-            if name in WORKFLOW_RUN_SUBCOMMAND:
-                # `uv` takes global flags before `run`; skip them to find it.
-                probe = 0
-                while probe < len(tokens) and tokens[probe].startswith("-"):
-                    probe += 2 if tokens[probe] in WORKFLOW_WRAPPERS[name] else 1
-                if tokens[probe:probe + 1] != ["run"]:
-                    return [name] + tokens
-                tokens = tokens[probe + 1:]
-        else:
-            break
-        values = WORKFLOW_WRAPPERS[name]
-        while tokens and (tokens[0].startswith("-") or (name == "env" and re.match(r"^\w+=", tokens[0]))):
-            tokens = tokens[2:] if tokens[0] in values else tokens[1:]
-        if name == "timeout" and tokens:
-            tokens = tokens[1:]   # the duration
-    return tokens
-
-
-def workflow_step_disables(line: str) -> bool:
-    """True when one step line is `continue-on-error: true` or `if: false`, so the step runs no test that counts."""
-    return bool(WORKFLOW_DISABLE_STEP.match(line))
-
-
-def workflow_run_is_test(value: str) -> bool:
-    """True when one single-line `run:` value is `[interpreter] <test path> [args]` and nothing else.
-    A tokenizer that keeps quotes whole judges it, so a `#` or `//` in quotes is an argument and an
-    unquoted `&&`, `;`, `|`, redirect or `$(` is a token of its own that no test run holds."""
-    value = value.strip()
-    if not value or value[0] in "|>\"'&*!%@`" or "$(" in value or "`" in value:
-        return False
-    lexer = shlex.shlex(value, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    try:
-        tokens = list(lexer)
-    except ValueError:
-        return False
-    if any(set(tok) <= set(lexer.punctuation_chars) for tok in tokens):
-        return False
-    script = 0
-    tokens = workflow_unwrap(tokens)
-    if tokens and tokens[0] in WORKFLOW_INTERPRETERS:
-        tokens = tokens[1:]
-        script = workflow_script_index(tokens)
-    if script is None or not tokens or ".." in norm(tokens[script]).split("/") or not is_test_rel(tokens[script]):
-        return False
-    rest = tokens[:script] + tokens[script + 1:]
-    return not TEST_DISABLE_FLAGS.search(" ".join(rest)) and not disables_tests([value], [])
-
-
-def workflow_test_step(lines) -> bool:
-    """True when `lines` (non-blank) are exactly one whole test-run step."""
-    start = WORKFLOW_STEP_START.match(lines[0]) if lines else None
-    if not start:
-        return False
-    keys = []
-    for line in lines:
-        found = WORKFLOW_KEY_LINE.match(line)
-        if not found or found.group(2) not in WORKFLOW_STEP_KEYS or (
-                line is not lines[0] and (len(found.group(1)) <= len(start.group(1)) or line.lstrip().startswith("- "))):
-            return False
-        keys.append((found.group(2), found.group(3)))
-        if disables_tests([line], []) or workflow_step_disables(line):
-            return False
-    runs = [value for key, value in keys if key == "run"]
-    return len(runs) == 1 and len(set(key for key, _ in keys)) == len(keys) and workflow_run_is_test(runs[0])
-
-
-def workflow_step_chunk(lines) -> bool:
-    """True when the non-blank `lines` split into whole test-run steps, each starting at a step line."""
-    lines = [line for line in lines if line.strip()]
-    if not lines:
-        return True
-    indent = len(WORKFLOW_STEP_START.match(lines[0]).group(1)) if WORKFLOW_STEP_START.match(lines[0]) else None
-    if indent is None:
-        return False
-    steps = []
-    for line in lines:
-        starts = WORKFLOW_STEP_START.match(line)
-        if starts and len(starts.group(1)) == indent:
-            steps.append([line])
-        else:
-            steps[-1].append(line)
-    return all(workflow_test_step(step) for step in steps)
-
-
-def workflow_changed_lines(old_text: str, new_text: str):
-    """The (removed, added) line groups of a diff from `old_text` to `new_text`, one pair per change."""
-    old, new = old_text.splitlines(), new_text.splitlines()
-    ops = difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes()
-    return [(old[i1:i2], new[j1:j2]) for tag, i1, i2, j1, j2 in ops if tag != "equal"]
-
-
-def workflow_test_steps_only(old_text: str, new_text: str) -> bool:
-    """True when every added and removed non-blank line of the change forms whole test-run steps."""
-    return all(workflow_step_chunk(removed) and workflow_step_chunk(added)
-               for removed, added in workflow_changed_lines(old_text, new_text))
-
-
-WORKFLOW_COMMAND_SPLIT = re.compile(r"&&|\|\||[;|]")
-WORKFLOW_RUN_PREFIX = re.compile(r"^\s*(?:-\s+)?run:\s*")
-WORKFLOW_RUN_BLOCK = re.compile(r"^(\s*)(?:-\s+)?run:\s*[|>][+-]?\s*$")
-
-
-def workflow_runs_test(path: str) -> bool:
-    """A run of this path is a test run: a test path, or a mutation test (also a test path for edit ownership).
-    A mutation test counts by file name, so `cd hooks && python3 mutate_guard.py` and a `working-directory`
-    step are runs too."""
-    return (is_test_rel(path) or basename(norm(path).lower()) in MUTATION_TEST_NAMES
-            or bool(MUTANT_FILE_REL.match(norm(path).lstrip("/").lower())))
-
-
-def workflow_command_tests(command: str) -> set:
-    """The test paths one shell command line runs, each in its `workflow_path` spelling: the script an
-    interpreter runs past its flags, every test path after a test runner, or the command itself when it is a
-    test path. A lint tool that is given a test folder (`ruff check tests/`) runs none."""
-    found = set()
-    for segment in WORKFLOW_COMMAND_SPLIT.split(command):
-        # A quoted value with a space is one word. No escape character, so a Windows `tests\x.py` keeps its
-        # backslash for `workflow_path` to turn into `/`.
-        lexer = shlex.shlex(segment, posix=True)
-        lexer.whitespace_split, lexer.commenters, lexer.escape = True, "", ""
-        try:
-            tokens = list(lexer)
-        except ValueError:
-            tokens = [tok.strip("\"'") for tok in segment.split()]
-        while tokens:
-            if re.match(r"^\w+=", tokens[0]) or tokens[0] in ("npx", "sudo", "time"):
-                tokens.pop(0)
-            elif workflow_unwrap(tokens) != tokens:
-                tokens = workflow_unwrap(tokens)
-            else:
-                break
-        if not tokens:
-            continue
-        runner = bool(TEST_RUNNER_CONTEXT.search(segment))
-        if tokens[0] in WORKFLOW_INTERPRETERS:
-            script = workflow_script_index(tokens[1:])
-            args = tokens[1:] if runner else ([] if script is None else [tokens[1 + script]])
-        else:
-            args = tokens if runner else tokens[:1]
-        found.update(workflow_path(tok) for tok in args if workflow_runs_test(workflow_path(tok)))
-    return found
-
-
-def workflow_run_commands(text: str):
-    """The command lines of every `run:` in `text`: an inline value, or each line of a block scalar."""
-    commands, block = [], None
-    for line in text.splitlines():
-        if block is not None:
-            if not line.strip() or len(line) - len(line.lstrip()) > block:
-                commands.append(line.strip())
-                continue
-            block = None
-        opened = WORKFLOW_RUN_BLOCK.match(line)
-        if opened:
-            block = len(opened.group(1)) + (2 if line.lstrip().startswith("- ") else 0)
-        elif WORKFLOW_RUN_PREFIX.match(line):
-            commands.append(WORKFLOW_RUN_PREFIX.sub("", line, count=1))
-    return commands
-
-
-def workflow_invoked_tests(text: str) -> set:
-    """Every test path a `run:` line of the workflow text runs."""
-    return set().union(set(), *(workflow_command_tests(cmd) for cmd in workflow_run_commands(text)))
-
-
-def workflow_command_is_test(command: str) -> bool:
-    return bool(workflow_command_tests(command) or TEST_RUNNER_CONTEXT.search(command))
-
-
-def workflow_added_indexes(old_text: str, new_text: str):
-    """The line numbers of `new_text` that the change from `old_text` adds."""
-    ops = difflib.SequenceMatcher(None, old_text.splitlines(), new_text.splitlines(), autojunk=False).get_opcodes()
-    return [index for tag, _i1, _i2, j1, j2 in ops if tag != "equal" for index in range(j1, j2)]
-
-
-def workflow_step_lines(lines, index: int):
-    """The lines of the step (or job) that holds `lines[index]`: those at the key's indent or deeper, up to
-    and with the `- ` line that opens the step. A fragment ends at its own first and last line."""
-    def indent(line):
-        return len(line) - len(line.lstrip())
-    key = indent(lines[index]) + (2 if lines[index].lstrip().startswith("- ") else 0)
-    start = index
-    while start > 0 and not lines[start].lstrip().startswith("- "):
-        above = lines[start - 1]
-        if above.strip() and indent(above) < key:
-            start = start - 1 if above.lstrip().startswith("- ") and indent(above) == key - 2 else start
-            break
-        start -= 1
-    end = index + 1
-    while end < len(lines) and (not lines[end].strip() or indent(lines[end]) >= key):
-        end += 1
-    return lines[start:end]
-
-
-def workflow_disables_tests(old_text: str, new_text: str) -> bool:
-    """True when an added line of the change disables tests: a disable name or flag on a line that calls
-    a test runner or runs a test path through an interpreter."""
-    for _removed, added in workflow_changed_lines(old_text, new_text):
-        for line in added:
-            if (TEST_DISABLE_NAMES.search(line) or TEST_DISABLE_FLAGS.search(line)) and (
-                    TEST_RUNNER_CONTEXT.search(line)
-                    or workflow_command_tests(WORKFLOW_RUN_PREFIX.sub("", line, count=1))):
-                return True
-    return False
-
-
-def workflow_disables_step(old_text: str, new_text: str) -> bool:
-    """True when the change adds `continue-on-error: true` or `if: false` to a step that runs tests."""
-    lines = new_text.splitlines()
-    return any(
-        workflow_step_disables(lines[index])
-        and any(workflow_command_is_test(cmd) for cmd in workflow_run_commands("\n".join(workflow_step_lines(lines, index))))
-        for index in workflow_added_indexes(old_text, new_text))
-
-
-def workflow_drops_tests(old_text: str, new_text: str) -> bool:
-    """True when a test path that a run line runs in `old_text` is run nowhere in `new_text`."""
-    return bool(workflow_invoked_tests(old_text) - workflow_invoked_tests(new_text))
-
-
-def workflow_builder_refused(old_text: str, new_text: str) -> bool:
-    """The one verdict on a builder's workflow change, for the write tools and the commit diff."""
-    return (workflow_disables_tests(old_text, new_text) or workflow_disables_step(old_text, new_text)
-            or workflow_drops_tests(old_text, new_text))
-
-
-def workflow_pairs(tool_input, full: str):
-    """The (old, new) texts a write tool call makes of a workflow: an Edit's old and new string, each edit
-    of a MultiEdit, a Write's file on disk (empty if none) and its content; None when the call has none."""
-    if not isinstance(tool_input, dict):
-        return None
-    edits = tool_input.get("edits")
-    if isinstance(edits, list):
-        pairs = [(e.get("old_string"), e.get("new_string")) for e in edits if isinstance(e, dict)]
-    elif "old_string" in tool_input or "new_string" in tool_input:
-        pairs = [(tool_input.get("old_string"), tool_input.get("new_string"))]
-    elif "content" in tool_input:
-        try:
-            with open(full, encoding="utf-8", errors="replace") as handle:
-                disk = handle.read()
-        except Exception:
-            disk = ""
-        pairs = [(disk, tool_input.get("content"))]
-    else:
-        return None
-    if not pairs or any(not isinstance(o, str) or not isinstance(n, str) for o, n in pairs):
-        return None
-    return pairs
-
-
-def design_folder():
-    """The repo-relative design folder, lower case, from the `design` kind of lint/layout.json (the
-    file RECORD_LAYOUT_FILE names), or None when no settings clone holds a readable layout. The
-    layout keeps no legacy path for it, so every repo keeps it at the layout path."""
-    if _DESIGN_FOLDER:
-        return _DESIGN_FOLDER[0]
-    for root in settings_roots():
-        try:
-            with open(os.path.join(root, RECORD_LAYOUT_FILE), encoding="utf-8") as handle:
-                found = json.load(handle)["kinds"]["design"]["path"]
-        except Exception:
-            continue
-        if isinstance(found, str) and found.strip("/"):
-            _DESIGN_FOLDER.append(found.strip("/").lower())
-            return _DESIGN_FOLDER[0]
-    return None
-
-
-_DESIGN_FOLDER = []
-
-
-def designer_path_ok(rel: str) -> bool:
-    """True when a repository-relative path sits inside the design folder. The case is folded,
-    because the folder is one folder on a case-insensitive disk. An unread layout allows nothing."""
-    folder = design_folder()
-    parts = [part for part in norm(rel).lower().split("/") if part]
-    if folder is None or ".." in parts:
-        return False
-    return "/".join(parts).startswith(folder + "/")
-
-
-def repo_rel(path: str, cwd: str, outside: bool = True):
-    """The path relative to its repository root (the nearest parent holding `.git`), posix, or the
-    full path when it sits in no repository (`outside` False: None there). None when it cannot be
-    read."""
-    if not path or not isinstance(path, str):
-        return None
-    try:
-        # Case kept: normcase would lowercase on Windows and break the case-sensitive Xcode/Java tests.
-        full = norm(os.path.normpath(_expanded(path, cwd)))
-    except Exception:
-        return None
-    parent = os.path.dirname(full)
-    while parent and parent != os.path.dirname(parent):
-        if os.path.exists(os.path.join(parent, ".git")):
-            return full[len(parent):]
-        parent = os.path.dirname(parent)
-    return full if outside else None
-
-
-def builder_test_path(path: str, cwd: str) -> bool:
-    """True when `path` is a test path a builder may not change. The one predicate the Edit and Write
-    tools (`role_write_hit`) and a shell write (`builder_shell_test_hit`) both ask. Test config that
-    disables tests is judged on content, so only the Edit tools read it."""
-    rel = repo_rel(path, cwd)
-    if rel is None:
-        return False
-    # From a call that runs in a repository, a path in no repository is no test of it, as for the test-author
-    # in role_write_hit. From a call in no repository nothing says which paths are outside, so the shape decides.
-    # Both reads take cwd in drive form: a `/c/` cwd read raw hides its own repo from the target
-    # read but not from the probe, and the target would then count as outside.
-    where = drive_form_cwd(cwd)
-    if (repo_rel(os.path.join(where or "", "x"), where, outside=False) is not None
-            and repo_rel(path, where, outside=False) is None):
-        return False
-    return is_builder_test_rel(rel)
-
-
-def shell_written_test_rels(text: str, cwd: str) -> list:
-    """The repository-relative test paths the shell command `text` writes (a redirect, `tee`, `sed -i`, `cp`), by the
-    one shell-write reader (`_shell_write_hit`) and `is_test_rel`. The red-run commit read asks it for the steps that
-    run before a commit in the same call, whose edits the hook cannot yet see in the tree."""
-    found = []
-    last = []
-
-    def test_path(path, where, verb=""):
-        if verb in ("rm", "unlink", "rmdir", "shred", "trash"):
-            return False   # a delete adds no test line (decision red-run-trailer-on-test-commits)
-        rel = repo_rel(path, where)
-        if rel is not None and is_test_rel(rel) and rel not in found:
-            last[:] = [rel]
-            return True
-        return False
-
-    # The reader returns its first write hit, and the predicate only names a candidate: a path a command reads or
-    # runs (`cat`, `grep`, `python3 hooks/test_x.py`) is judged by it and is no hit. Each pass skips the paths found.
-    while _shell_write_hit(text, cwd, test_path, follow_cd=True, predicate_command=True):
-        found.append(last[0])
-    return found
-
-
-def builder_shell_test_hit(raw: str, stripped: str, cwd: str, tool) -> str:
-    """The test path a builder's shell command writes, else ''. Two readings: the plain forms (a
-    redirect, `tee`, `sed -i`, `cp`, a heredoc header) on the heredoc-stripped command, and the
-    python or node script a heredoc body, `-c` / `-e` or a script file run by name holds, on the raw
-    command (this is the one caller that reads script files). `tool` is the
-    call's tool: it sets which shell's rules read the text."""
-    POWERSHELL_CALL[0] = tool == "PowerShell"
-    return (_shell_write_hit(stripped, cwd, builder_test_path, follow_cd=True, command_position=True)
-            or interpreter_write_hit(raw, cwd, builder_test_path, script_files=True))
-
-
-def builder_merge_write_ok(target: str, cwd: str, rel: str) -> bool:
-    """True when a builder's write tool may write the test path `target`: the open merge left it conflicted,
-    and it is no mutation test. The content is judged at commit, push and stop (`builder_merge_test_why`).
-    Git runs only for a test path already refused, and reads none of the target's text."""
-    if is_mutation_test_rel(rel):
-        return False
-    where = norm(os.path.normpath(_expanded(target, cwd)))
-    where = where[:len(where) - len(rel)] if rel and where.endswith(rel) else ""
-    return bool(where) and norm(rel).lstrip("/") in {norm(c).lstrip("/") for c in merge_conflicts(where) or ()}
-
-
-def write_result_texts(tool_input, full: str):
-    """`(old, new)`: the whole file on disk and the whole text a write tool call leaves in it, or None when the
-    file is unreadable, an old string is not found, or the call carries no text. An Edit or a MultiEdit applies
-    each edit in order (every match with `replace_all`, else the first)."""
-    if not isinstance(tool_input, dict):
-        return None
-    try:
-        with open(full, encoding="utf-8") as handle:
-            old = handle.read()
-    except (OSError, ValueError):
-        return None
-    edits = tool_input.get("edits")
-    if isinstance(edits, list):
-        pairs = [(e.get("old_string"), e.get("new_string"), e.get("replace_all")) for e in edits if isinstance(e, dict)]
-    elif "old_string" in tool_input:
-        pairs = [(tool_input.get("old_string"), tool_input.get("new_string"), tool_input.get("replace_all"))]
-    elif isinstance(tool_input.get("content"), str):
-        return old, tool_input["content"]
-    else:
-        return None
-    text = old
-    for before, after, every in pairs:
-        if not isinstance(before, str) or not isinstance(after, str) or not before or before not in text:
-            return None
-        text = text.replace(before, after) if every is True else text.replace(before, after, 1)
-    return old, text
-
-
-def test_shape(text: str):
-    """`(shape, count, clashes)` of a python test file: its `ast` dump with each test function name and each
-    docstring blanked, the number of distinct test names (one per class path), and the test names that a non-def
-    statement of the same scope also binds (an assignment, an import, a class attribute, a class, a def that is no
-    test). A test is a def named `test` with no decorator or only `pytest.mark` ones. A fixture or any other
-    decorated def is no test: its name stays in the dump.
-    A comment is no node. None when the text does not parse."""
-    import ast
-
-    def is_mark(deco):
-        # `@pytest.mark.parametrize`, `@pytest.mark.skip(...)`: a mark leaves the def a test.
-        head = deco.func if isinstance(deco, ast.Call) else deco
-        return (isinstance(head, ast.Attribute) and isinstance(head.value, ast.Attribute)
-                and head.value.attr == "mark" and isinstance(head.value.value, ast.Name)
-                and head.value.value.id == "pytest")
-
-    def is_test(node):
-        return (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test")
-                and all(is_mark(deco) for deco in node.decorator_list))
-
-    def binds(owner):
-        # The names the scope's own statements bind: not what a def or a lambda binds inside itself.
-        found, stack = set(), list(owner.body)
-        while stack:
-            node = stack.pop()
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                if not is_test(node):
-                    found.add(node.name)
-                continue
-            if isinstance(node, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
-                continue
-            if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
-                found.add(node.id)
-            elif isinstance(node, (ast.Import, ast.ImportFrom)):
-                found.update((alias.asname or alias.name).split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ExceptHandler) and node.name:
-                found.add(node.name)
-            elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
-                found.add(node.name)
-            elif isinstance(node, ast.MatchMapping) and node.rest:
-                found.add(node.rest)
-            stack.extend(ast.iter_child_nodes(node))
-        return found
-
-    def blank_docstring(node):
-        first = node.body[0] if node.body else None
-        if isinstance(first, ast.Expr) and isinstance(first.value, ast.Constant) and isinstance(first.value.value, str):
-            node.body = node.body[1:] or [ast.Pass()]
-
-    names, bound = set(), set()
-
-    def strip(node, scope):
-        if isinstance(node, (ast.Module, ast.ClassDef)):
-            bound.update(scope + (name,) for name in binds(node))
-        for child in ast.iter_child_nodes(node):
-            inner = scope
-            if is_test(child):
-                names.add(scope + (child.name,))
-                child.name = ""
-            if isinstance(child, ast.ClassDef):
-                inner = scope + (child.name,)
-            strip(child, inner)
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                blank_docstring(child)
-
-    try:
-        tree = ast.parse(text)
-        strip(tree, ())
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
-    blank_docstring(tree)
-    return ast.dump(tree), len(names), frozenset(names & bound)
-
-
-def builder_rename_only(rel: str, tool_input, target: str, cwd: str) -> bool:
-    """True when a builder's write to the python test path `rel` renames tests or edits comments and docstrings
-    only: the parsed bodies and the count of distinct test names stay (decision builders-cannot-edit-tests). A mutation test, test config, a file that is not python, a file that is not on
-    disk, and text that does not parse are not. The rule reads the file once and parses both texts."""
-    if not python_test_rel(rel):
-        return False
-    texts = write_result_texts(tool_input, _expanded(target, cwd))
-    return texts is not None and same_test_shape(*texts)
-
-
-def python_test_rel(rel: str) -> bool:
-    """True for a python file the rename route reads: no mutation test, no test config."""
-    return rel.lower().endswith(".py") and not is_mutation_test_rel(rel) and not is_test_config_rel(rel)
-
-
-def same_test_shape(before, after) -> bool:
-    """True when two texts hold the same python test file but for test names, comments and docstrings, and the new
-    text binds no test name a second way that the old text did not (a rename onto a name an assignment, an import
-    or a class attribute holds). A text that is None (a file that does not exist there) or does not parse is not."""
-    if before is None or after is None:
-        return False
-    left, right = test_shape(before), test_shape(after)
-    return left is not None and right is not None and left[:2] == right[:2] and right[2] <= left[2]
-
-
-def builder_rename_diff(root: str, top: str, rel: str, names, old: str, new=None) -> bool:
-    """True when the builder's change of the test path `rel`, from `old` to `new` (see `own_changes`), renames
-    tests or edits comments and docstrings only (`same_test_shape`). The path must read the same through symlinks.
-    Cost: two `git show` or one working-tree read, and two `ast` parses, for each changed python test path."""
-    if not python_test_rel(rel) or any(norm(n) != norm(rel) for n in names):
-        return False
-    before, after = text_at(root, old, rel, top, missing=None), text_at(root, new, rel, top, missing=None)
-    # Equal texts mean the change is a mode or a byte the text read hides, so it is no rename.
-    return before != after and same_test_shape(before, after)
-
-
-def role_write_hit(role: str, tool_input, target: str, cwd: str, session_id: str = "") -> str:
-    """The early warning for a write tool call: the target path a role may not change, else ''.
-
-    A test-author may also write its own session scratchpad and any path in no repository
-    (owner ruling 2026-10-13): only product code IN a repository is out of its scope."""
-    rel = repo_rel(target, cwd)
-    if rel is None:
-        return ""
-    if role in (AUTHOR_ROLE, DESIGNER_ROLE):
-        full = _expanded(target, cwd)
-        ok = author_path_ok if role == AUTHOR_ROLE else designer_path_ok
-        if ok(rel) or under_session_scratchpad(full, session_id):
-            return ""
-        if role == AUTHOR_ROLE and is_workflow_rel(rel):
-            pairs = workflow_pairs(tool_input, full)
-            if pairs and all(workflow_test_steps_only(o, n) for o, n in pairs):
-                return ""
-        # `session_id` is the parent's, the same for an agent (decision
-        # an-agent-outside-its-home-tree-must-stop), and so is the id in the scratchpad path.
-        # Another session's scratchpad is neither this one's nor "outside a repository".
-        if in_any_session_scratchpad(full):
-            return target
-        if repo_rel(target, cwd, outside=False) is None:
-            return ""
-        # The merge route: a test-author resolves a whole merge that has a test conflict, so a product path git left
-        # conflicted is its own.
-        # Git runs only here, for a path refused so far, and the answer reads none of the target's text.
-        if role == AUTHOR_ROLE:
-            where = norm(os.path.normpath(full))
-            where = where[:len(where) - len(rel)] if rel and where.endswith(rel) else ""
-            if where and norm(rel).lstrip("/") in merge_route_paths(merge_conflicts(where) or ()):
-                return ""
-        return target
-    if role == WRITER_ROLE:
-        return "" if rel.lower().endswith(".md") else target
-    if (builder_test_path(target, cwd) and not builder_merge_write_ok(target, cwd, rel)
-            and not builder_rename_only(rel, tool_input, target, cwd)):
-        return target
-    if is_test_config_rel(rel) and any(
-            disables_tests(part.splitlines(), []) for part in write_content_parts(tool_input)):
-        return target
-    if is_workflow_rel(rel) and any(
-            workflow_builder_refused(o, n) for o, n in workflow_pairs(tool_input, _expanded(target, cwd)) or ()):
-        return target
-    return ""
-
-
-# HEAD reflog subjects (`%gs`). The agent's own commit: `commit`, `commit (initial)`, `commit (amend)` and
-# `commit (merge)`. A replay the agent resolved or chose: a hand-resolved cherry-pick, a revert, and a
-# rebase step that is no plain pick. A plain cherry-pick, rebase pick or `am` copies a commit someone
-# else made, and a reset, checkout, pull or clean merge hands the agent other people's commits: none is read.
-ENTRY_OWN = re.compile(r"^commit(?: \((?:initial|amend|merge)\))?:")
-ENTRY_REBASE = re.compile(r"^(?:pull --)?rebase\b[^:(]*\(([^)]*)\)")
-ENTRY_RESOLVED = re.compile(r"^(?:commit \(cherry-pick\)|revert)\b")
-REBASE_PLAIN_STEPS = ("start", "finish", "abort", "pick", "reword", "edit")
-# How a builder's test path in one change counts: refused, logged, or logged as the upstream side a
-# rebase kept.
-OWN, NOTED, KEPT = "own", "noted", "kept"
-
-
-def entry_kind(subject: str) -> str:
-    """OWN, NOTED (a replay the agent resolved or chose), 'start' (a rebase start) or '' for one HEAD
-    reflog subject."""
-    rebase = ENTRY_REBASE.match(subject)
-    if rebase:
-        step = rebase.group(1).strip()
-        if step.startswith("start"):
-            return "start"
-        return "" if step.startswith(REBASE_PLAIN_STEPS) else NOTED
-    if ENTRY_OWN.match(subject):
-        return OWN
-    return NOTED if ENTRY_RESOLVED.match(subject) else ""
-
-
-def git_names(root: str, *args):
-    """The NUL-separated names one git call prints, or None when git failed."""
-    answer = guard_core._git(root, *args)
-    if answer is None or answer.returncode != 0:
-        return None
-    return [p for p in answer.stdout.split("\0") if p]
-
-
-def changed_paths(root: str, old: str, new=None, top: str = ""):
-    """The paths that differ from `old` (a commit or tree) to `new` (a commit), or to the working tree
-    and its untracked files when `new` is None; None when git failed.
-    Every path is relative to the checkout's top. `git diff` prints that from any folder, but only
-    with `--no-relative`: under `diff.relative=true` it names paths relative to the run folder, and
-    `text_at` would read the wrong file. `git ls-files --others` lists only the folder it
-    runs in, relative to it, so it runs in `top` (the checkout's top, which `diff_violation` already
-    read; it defaults to `root`)."""
-    if new is not None:
-        return git_names(root, "diff", "--no-relative", "--name-only", "-z", "--no-renames", old, new)
-    tracked = git_names(root, "diff", "--no-relative", "--name-only", "-z", "--no-renames", old)
-    fresh = git_names(top or root, "ls-files", "--others", "--exclude-standard", "-z")
-    if tracked is None or fresh is None:
-        return None
-    return tracked + sorted(fresh)
-
-
-def merge_tree(root: str, ours: str, theirs: str):
-    """`(tree, conflicts)` for git's own merge of two commits: the tree it makes, each conflict left as
-    markers, and the sorted paths it left conflicted. None when git failed. A path that differs from the
-    tree is one the agent resolved or added. This is the one home for "conflicted in this merge": the
-    index list goes empty after `git add`. Needs git 2.38 or newer (`merge-tree --write-tree`), and
-    writes the merged objects to the object store.
-
-    The `-z` output is the tree id, then one `<mode> <id> <stage>\\t<path>` entry per conflicted stage,
-    each ended by NUL, then an empty entry before any message (`--no-messages` leaves none)."""
-    answer = guard_core._git(root, "merge-tree", "--write-tree", "--no-messages", "-z", ours, theirs)
-    if answer is None or answer.returncode not in (0, 1):
-        return None
-    tree, *entries = answer.stdout.split("\0")
-    if not tree.strip():
-        return None
-    conflicts = set()
-    for entry in entries:
-        if not entry:
-            break
-        conflicts.add(entry.partition("\t")[2])
-    if conflicts:
-        # From a subfolder git names each path from that folder (`../tests/x.py`): put it back to the checkout's top.
-        prefix = guard_core._git(root, "rev-parse", "--show-prefix")
-        if prefix is None or prefix.returncode != 0:
-            return None
-        if prefix.stdout.strip():
-            conflicts = {os.path.normpath(os.path.join(prefix.stdout.strip(), path)).replace(os.sep, "/")
-                         for path in conflicts}
-    return tree.strip(), sorted(conflicts)
-
-
-def merge_route_paths(conflicts):
-    """The paths a test-author owns in a merge that left `conflicts` (decision builders-cannot-edit-tests).
-    The route needs a test path or a mutation test (`AUTHOR_MUTATION_TESTS`) among the conflicts, and covers
-    product paths only: a workflow, test config or manifest keeps its own content check (`role_offences`),
-    so it is no product path."""
-    if not any(is_test_rel(path) or is_mutation_test_rel(path) for path in conflicts):
-        return []
-    return [path for path in conflicts if not (is_workflow_rel(path) or author_path_ok(path))]
-
-
-def merge_conflicts(root: str):
-    """The paths git's own merge of HEAD and MERGE_HEAD left conflicted, for the merge in progress at
-    `root`; [] when no merge is in progress; None when git failed."""
-    merging = guard_core._git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-    if merging is None or merging.returncode not in (0, 1):
-        return None
-    if merging.returncode:
-        return []
-    merged = merge_tree(root, "HEAD", merging.stdout.strip())
-    return None if merged is None else merged[1]
-
-
-def upstream_kept(root: str, orig: str, onto: str):
-    """The paths a rebase of `orig` onto `onto` replayed that hold `onto`'s bytes again in the working
-    tree: the agent kept the upstream side. Empty when HEAD no longer holds `onto`; None when git
-    failed."""
-    held = guard_core._git(root, "merge-base", "--is-ancestor", onto, "HEAD")
-    if held is None or held.returncode not in (0, 1):
-        return None
-    if held.returncode:
-        return []
-    replayed = git_names(root, "diff", "--no-relative", "--name-only", "-z", "--no-renames", onto + "..." + orig)
-    moved = git_names(root, "diff", "--no-relative", "--name-only", "-z", "--no-renames", onto)
-    if replayed is None or moved is None:
-        return None
-    return [p for p in replayed if p not in set(moved)]
-
-
-def own_changes(root: str, top: str = ""):
-    """The agent's own change, as a list of `(old, new, paths, kind, conflicts)`; None when git could not
-    answer: unknown, never clear. `new` None is the working tree, and `old` '' is no commit. `conflicts`
-    holds the paths git's own merge left conflicted, for a 2-parent merge commit and for the working tree
-    while a merge is in progress, and is empty for any other change.
-
-    OWN (a builder's test path in it is refused):
-      - each commit the agent made (HEAD reflog `commit`, `commit (amend)`, `commit (merge)`) that HEAD
-        still holds, against its first parent. A merge commit is measured against git's own merge of
-        its parents, so only what the agent resolved or added counts;
-      - the working tree against HEAD, or, while a merge is in progress, against git's own merge of
-        HEAD and MERGE_HEAD.
-    NOTED (logged, never refused): a replay the agent resolved or chose (a hand-resolved cherry-pick, a
-    revert, a rebase squash, fixup or continue), and the working tree while a replay is in progress.
-    KEPT (logged only): a path a held rebase replayed that holds the rebase start's bytes again, as the
-    builder left it during the rebase. A write of those bytes after the rebase finished is its own change:
-    the working tree or a commit of its own carries it, and that is refused.
-    A plain cherry-pick or rebase pick, a clean merge, a reset, a checkout and a pull are other
-    people's commits, and are not read.
-    `top` is the checkout's top, where untracked files are listed. A caller that already read it passes
-    it, so no git call is added; it defaults to `root`."""
-    log = guard_core._git(root, "reflog", "show", "--format=%H %gs", "HEAD")
-    gitdir = guard_core._git(root, "rev-parse", "--absolute-git-dir")
-    merging = guard_core._git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-    if log is None or gitdir is None or merging is None or log.returncode or gitdir.returncode:
-        return None
-    entries = [line.partition(" ")[::2] for line in log.stdout.splitlines() if line.strip()][::-1]
-    kinds = {}
-    for sha, subject in entries:
-        kind = entry_kind(subject)
-        if kind in (OWN, NOTED):
-            kinds.setdefault(sha, kind)
-    lost = set()
-    if kinds:
-        # `kinds --not HEAD` lists what HEAD does not reach: a commit in it was reset or amended away.
-        answer = guard_core._git(root, "rev-list", *kinds, "--not", "HEAD")
-        if answer is None or answer.returncode != 0:
-            return None
-        lost = set(answer.stdout.split())
-    changes = []
-    for sha, kind in kinds.items():
-        if sha in lost:
-            continue
-        parents = guard_core._git(root, "show", "-s", "--format=%P", sha)
-        if parents is None or parents.returncode != 0:
-            return None
-        parents = parents.stdout.split()
-        if len(parents) > 2:
-            return None
-        conflicts = ()
-        if len(parents) == 2:
-            merged = merge_tree(root, *parents)
-            if merged is None:
-                return None
-            old, conflicts = merged
-        else:
-            old = parents[0] if parents else ""
-        paths = (changed_paths(root, old, sha) if old else
-                 git_names(root, "diff-tree", "--no-relative", "--root", "-r", "--name-only",
-                           "--no-commit-id", "-z", "--no-renames", sha))
-        if paths is None:
-            return None
-        changes.append((old, sha, paths, kind, conflicts))
-    old, conflicts = "HEAD", ()
-    if merging.returncode == 0:
-        merged = merge_tree(root, "HEAD", merging.stdout.strip())
-        if merged is None:
-            return None
-        old, conflicts = merged
-    paths = changed_paths(root, old, top=top)
-    if paths is None:
-        return None
-    replaying = merging.returncode != 0 and any(
-        os.path.exists(os.path.join(gitdir.stdout.strip(), mark)) for mark in REPLAY_MARKS)
-    changes.append((old, None, paths, NOTED if replaying else OWN, conflicts))
-    for index, (sha, subject) in enumerate(entries):
-        if index and entry_kind(subject) == "start":
-            kept = upstream_kept(root, entries[index - 1][0], sha)
-            if kept is None:
-                return None
-            if kept:
-                changes.append((sha, None, kept, KEPT, ()))
-    return changes
-
-
-def package_json_author_ok(old: str, new: str) -> bool:
-    """A test-author may change `devDependencies`, `jest`, and the test scripts of a manifest, and
-    nothing else in it."""
-    try:
-        before, after = json.loads(old), json.loads(new)
-    except Exception:
-        return False
-    if not isinstance(before, dict) or not isinstance(after, dict):
-        return False
-
-    def scripts(manifest):
-        found = manifest.get("scripts")
-        found = found if isinstance(found, dict) else {}
-        return {k: v for k, v in found.items() if not re.match(r"^(?:pre|post)?test", k)}
-
-    for key in set(before) | set(after):
-        if key in ("devDependencies", "jest"):
-            continue
-        if key == "scripts":
-            if scripts(before) != scripts(after):
-                return False
-        elif before.get(key) != after.get(key):
-            return False
-    return True
-
-
-def toml_sections(text: str):
-    """Split TOML text into {header: body}, the lines before any header under ''."""
-    sections, name = {"": []}, ""
-    for line in text.splitlines():
-        found = re.match(r"^\s*\[\[?([^\]]+)\]\]?\s*$", line)
-        if found:
-            name = found.group(1).strip()
-            sections.setdefault(name, [])
-        else:
-            sections[name].append(line.strip())
-    return {key: "\n".join(body).strip() for key, body in sections.items()}
-
-
-def pyproject_author_ok(old: str, new: str) -> bool:
-    """A test-author may change the `[tool.pytest*]` sections of a project file, and nothing else."""
-    before, after = toml_sections(old), toml_sections(new)
-    return all(before.get(key) == after.get(key)
-               for key in set(before) | set(after) if not key.startswith("tool.pytest"))
-
-
-def text_at(root: str, rev, rel: str, top: str = "", missing="") -> str:
-    """The file's text at `rev` (a commit or tree), in the working tree when `rev` is None, and `missing`
-    when it does not exist there or `rev` is '' (no commit). `rel` is relative to the top of the checkout,
-    so the working tree is read from `top`; `top` defaults to `root`. A caller that must tell a missing file
-    from an empty one passes `missing=None`."""
-    if rev is None:
-        try:
-            with open(os.path.join(top or root, rel), encoding="utf-8", errors="replace") as handle:
-                return handle.read()
-        except Exception:
-            return missing
-    if not rev:
-        return missing
-    answer = guard_core._git(root, "show", rev + ":" + norm(rel))
-    return answer.stdout if answer is not None and answer.returncode == 0 else missing
-
-
-# ---- a builder's resolution of a merge conflict in a test file (decision builders-cannot-edit-tests).
-# The one home of the reading: `builder_merge_test_why` names the class of loss, or '' when the resolution
-# keeps every test case of both parents as the parents have it.
-MERGE_TEST_REASONS = {
-    "lost": "A test case of a parent is missing from your merge result.",
-    "renamed": "Your merge result renames a test case of a parent.",
-    "moved": "Your merge result has a test case of a parent moved to another file.",
-    "skip": "Your merge result adds a skip or expected-fail mark to a test.",
-    "body": "A test case body or test file part in your merge result differs from both parents' versions.",
-    "new": "Your merge result holds a new test case that no parent had.",
-    "config": "Your merge result changes test config beyond one parent's version.",
-    "mutation": "A merge that conflicts in a mutation test goes to a test-author, whatever you keep.",
-    "unread": "The guard could not read a test file of this merge, so it cannot tell that every case survived.",
-}
-# The classes in the order the reason names them, when a file holds more than one.
-MERGE_TEST_ORDER = ("unread", "lost", "renamed", "moved", "skip", "body", "new")
-MERGE_SKIP_NAMES = {"skip", "skipif", "skiptest", "skipunless", "xfail", "expectedfailure", "importorskip"}
-# The files a builder may add a dependency to: a conflict there keeps its own content check, not this reading.
-MERGE_MANIFESTS = {"package.json", "pyproject.toml", "setup.cfg", "tox.ini"}
-
-
-class MergeOffence(str):
-    """A path a builder's merge resolution is refused for, with the class of loss in `why`."""
-    why = ""
-
-
-def _skip_marks(node) -> int:
-    import ast
-    return sum(1 for n in ast.walk(node)
-               if (isinstance(n, ast.Attribute) and n.attr.lower() in MERGE_SKIP_NAMES)
-               or (isinstance(n, ast.Name) and n.id.lower() in MERGE_SKIP_NAMES))
-
-
-def _node_key(node, prefix):
-    """What names a module or class statement across the parents and the result: a def or class by its name, an
-    assignment by its targets. Any other statement is its own key, so a missing one reads as lost."""
-    import ast
-    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        return (prefix, type(node).__name__, node.name)
-    if isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        return (prefix, "assign", "|".join(ast.dump(t) for t in targets))
-    return None
-
-
-def test_file_parts(text: str):
-    """A python test file read with `ast`, or None when it does not parse. `cases` maps each test function by
-    its class path and name to `(dump, node)`. `others` holds each other statement, and each class header with
-    its members taken out as their own entries, as `(dump, node)`; `keys` holds `(key, dump)` for each of them
-    but an import (a union of imports is free) and a bare string, `key_nodes` the same `(key, node)` pairs, and `calls`
-    each module-level call statement. Comments are no
-    node, so they are free, and a test written inside a string is no case."""
-    import ast
-    import copy
-    try:
-        tree = ast.parse(text)
-    except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return None
-    cases, others, keys, calls, key_nodes = {}, [], [], [], []
-
-    def walk(body, prefix, top_level):
-        for node in body:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
-                key, count = prefix + node.name, 1
-                while key in cases:
-                    count += 1
-                    key = "%s%s#%d" % (prefix, node.name, count)
-                cases[key] = (ast.dump(node), node)
-            elif isinstance(node, ast.ClassDef):
-                shell = copy.copy(node)
-                shell.body = []
-                others.append((ast.dump(shell), shell))
-                keys.append((_node_key(node, prefix), ast.dump(shell)))
-                key_nodes.append((_node_key(node, prefix), shell))
-                walk(node.body, prefix + node.name + ".", False)
-            elif top_level and isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-                calls.append((ast.dump(node), node))
-            else:
-                others.append((ast.dump(node), node))
-                # An import, or a bare string (a docstring or a ghost test in a string), runs nothing: free.
-                if not isinstance(node, (ast.Import, ast.ImportFrom)) and not (
-                        isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)):
-                    keys.append((_node_key(node, prefix) or (prefix, ast.dump(node)), ast.dump(node)))
-                    key_nodes.append((_node_key(node, prefix) or (prefix, ast.dump(node)), node))
-
-    walk(tree.body, "", True)
-    return {"cases": cases, "others": others, "keys": keys, "calls": calls, "key_nodes": key_nodes}
-
-
-# The verdict words a case asserts. A case key masks them, so a flip of the expected verdict (refused to asked)
-# keeps the key.
-# An underscore or a digit joins a word: `PUSH_ALLOWED` and `PUSH_DENIED` are two names, not one masked name.
-_VERDICT_WORDS = re.compile(
-    r"(?<![A-Za-z0-9_])(?:allow(?:s|ed)?|ask(?:s|ed)?|den(?:y|ies|ied)|refus(?:e|es|ed)|lift(?:s|ed)?)(?![A-Za-z0-9_])",
-    re.IGNORECASE)
-
-
-def _is_label(arg) -> bool:
-    """True when `arg` reads as a case's description: a string of three words or more, plain, `%`-formatted or
-    an f-string."""
-    import ast
-    left = arg.left if isinstance(arg, ast.BinOp) and isinstance(arg.op, ast.Mod) else arg
-    if isinstance(left, ast.Constant) and isinstance(left.value, str):
-        return left.value.count(" ") >= 2
-    if isinstance(left, ast.JoinedStr):
-        return "".join(v.value for v in left.values
-                       if isinstance(v, ast.Constant) and isinstance(v.value, str)).count(" ") >= 2
-    return False
-
-
-def _case_key(node, renames=None, exact=False) -> str:
-    """The key of a case across a rename of its description or its function and a flip of its expected verdict:
-    the statement with its function name and docstring dropped, the description of a call (its first argument,
-    when it reads as a sentence) blanked, each verdict word masked, and a verdict keyword dropped. `renames` maps the old name of a function
-    to its new name (`_def_renames`), applied to each name the statement reads. With `exact`, nothing is masked
-    or blanked: only the function name, the docstring and the renamed names differ from the plain dump."""
-    import ast
-    import copy
-    tree = copy.deepcopy(node)
-    if exact:
-        for n in ast.walk(tree):
-            if isinstance(n, ast.Name):
-                n.id = (renames or {}).get(n.id, n.id)
-            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                if not isinstance(n, ast.ClassDef):
-                    n.name = ""
-                if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) \
-                        and isinstance(n.body[0].value.value, str):
-                    n.body = n.body[1:]
-        return ast.dump(tree)
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Constant) and isinstance(n.value, str):
-            n.value = _VERDICT_WORDS.sub("V", n.value)
-        elif isinstance(n, ast.Name):
-            n.id = _VERDICT_WORDS.sub("V", (renames or {}).get(n.id, n.id))
-        elif isinstance(n, ast.Attribute):
-            n.attr = _VERDICT_WORDS.sub("V", n.attr)
-        elif isinstance(n, ast.keyword) and n.arg:
-            n.arg = _VERDICT_WORDS.sub("V", n.arg)
-        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            if not isinstance(n, ast.ClassDef):
-                n.name = ""
-            if n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant) \
-                    and isinstance(n.body[0].value.value, str):
-                n.body = n.body[1:]
-        elif isinstance(n, ast.Call):
-            if n.args and _is_label(n.args[0]):
-                n.args[0] = ast.Constant(value="<label>")
-            # A verdict given by keyword (`want="ask"`) is the verdict itself: with the word masked, the keyword
-            # that a flip adds or drops (the default verdict is no keyword) is no difference.
-            n.keywords = [k for k in n.keywords if not (
-                isinstance(k.value, ast.Constant) and isinstance(k.value.value, str)
-                and _VERDICT_WORDS.fullmatch(k.value.value))]
-    return ast.dump(tree)
-
-
-def _module_defs(part):
-    """The module-level functions of `part` (from `test_file_parts`), by name."""
-    return {k[2]: n for k, n in part["key_nodes"]
-            if len(k) == 3 and k[0] == "" and k[1] in ("FunctionDef", "AsyncFunctionDef")}
-
-
-def _def_renames(part, result, base=None):
-    """The functions of `part` that `result` holds under another name: `{old name: new name}`. A function the
-    result lacks by name is paired with a function that only the result has, when their case keys are equal. A
-    function that calls a renamed function pairs once that one has: the pairing runs until nothing new pairs.
-    A function the parent edited (its statement differs from `base`'s, or the base lacks it) pairs only on its
-    exact text, with no verdict masked: a rename carries the base's statement, never a parent's edit, so main's
-    unflipped copy of a function the lane flipped is no pair."""
-    mine, theirs = _module_defs(part), _module_defs(result)
-    origin = _module_defs(base) if base is not None else {}
-    open_mine = [name for name in mine if name not in theirs]
-    free = [name for name in theirs if name not in mine]
-    renames, changed = {}, True
-    while changed:
-        changed = False
-        for name in open_mine:
-            if name in renames:
-                continue
-            exact = name not in origin or _case_key(origin[name], exact=True) != _case_key(mine[name], exact=True)
-            key = _case_key(mine[name], renames, exact)
-            for fresh in free:
-                if _case_key(theirs[fresh], exact=exact) == key:
-                    renames[name] = fresh
-                    free.remove(fresh)
-                    changed = True
-                    break
-    return renames
-
-
-def _stable_counts(part, renames=None):
-    """`(statements, calls, listed)` for `part`: how many module statements and how many module-level calls hold
-    each case key, and the `[(statement key, case key)]` of its statements."""
-    import collections
-    listed = [(k, _case_key(n, renames)) for k, n in part["key_nodes"]]
-    calls = collections.Counter(_case_key(n, renames) for _, n in part["calls"])
-    return collections.Counter(c for _, c in listed), calls, listed
-
-
-def _key_versions(parts):
-    """Each statement key of `parts` with the dumps it holds, in file order, so a key held twice (an assign and
-    an augmented assign of one name) compares as one version."""
-    versions = {}
-    for key, dump in parts["keys"]:
-        versions[key] = versions.get(key, ()) + (dump,)
-    return versions
-
-
-def _key_counts(parts):
-    return {key: len(dumps) for key, dumps in _key_versions(parts).items()}
-
-
-def _entries(node):
-    """The entry dumps of a list, tuple, set or dict display, else None. A dict entry is its key and value."""
-    import ast
-    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
-        return [ast.dump(e) for e in node.elts]
-    if isinstance(node, ast.Dict) and None not in node.keys:
-        return [ast.dump(k) + ":" + ast.dump(v) for k, v in zip(node.keys, node.values)]
-    return None
-
-
-def _entry_union(result, first, second, base) -> bool:
-    """True when the entry lists `result`, `first`, `second` and `base` (None when the base lacks the display)
-    make a union: the result holds each entry as often as the parent that holds it most, and no more often than
-    both parents added it beyond the base, and holds no entry neither parent holds."""
-    for entry in set(result) | set(first) | set(second):
-        c1, c2 = first.count(entry), second.count(entry)
-        origin = base.count(entry) if base is not None else 0
-        if not (max(c1, c2) <= result.count(entry) <= max(c1, c2, c1 + c2 - origin)):
-            return False
-    return True
-
-
-def _is_union(result, first, second, base) -> bool:
-    """True when statement `result` is the union of `first` and `second`: the three differ only in the entries of
-    the list, tuple, set or dict displays they hold, and `result` keeps every entry both parents added to a display
-    and adds none. `base` is the merge base's statement, or None. Any other difference is no union."""
-    import ast
-    if ast.dump(first) == ast.dump(second):
-        return ast.dump(result) == ast.dump(first)
-    if not (type(result) is type(first) is type(second)):
-        return False
-    base = base if type(base) is type(first) else None
-    entries = [_entries(n) for n in (result, first, second)]
-    if all(e is not None for e in entries):
-        if isinstance(first, (ast.List, ast.Tuple)) and ast.dump(result.ctx) != ast.dump(first.ctx):
-            return False
-        return _entry_union(*entries, _entries(base) if base is not None else None)
-    for field in first._fields:
-        got = [getattr(n, field, None) for n in (result, first, second)]
-        origin = getattr(base, field, None) if base is not None else None
-        if all(isinstance(v, list) for v in got):
-            if len({len(v) for v in got}) != 1:
-                return False
-            for i, items in enumerate(zip(*got)):
-                kin = origin[i] if isinstance(origin, list) and len(origin) == len(got[0]) else None
-                if not _node_union(items, kin):
-                    return False
-        elif not _node_union(got, origin):
-            return False
-    return True
-
-
-def _node_union(items, origin) -> bool:
-    """`_is_union` for one field of three nodes, or a plain value that the three must hold alike."""
-    import ast
-    if all(isinstance(v, ast.AST) for v in items):
-        return _is_union(*items, origin if isinstance(origin, ast.AST) else None)
-    return items[0] == items[1] == items[2]
-
-
-def _union_keys(parts):
-    """The statement keys of `parts`' result that are a union of both parents' statements, as a set of keys.
-    `parts` is `(first, second, base, result)` from `test_file_parts`. A key counts only when each reading holds it
-    once (the base may lack it); a key held twice reads as before."""
-    nodes = []
-    for part in parts:
-        found = {}
-        for key, node in part["key_nodes"]:
-            found.setdefault(key, []).append(node)
-        nodes.append(found)
-    first, second, base, result = nodes
-    return {key for key, held in result.items()
-            if len(held) == 1 and len(first.get(key, ())) == 1 and len(second.get(key, ())) == 1
-            and len(base.get(key, ())) <= 1
-            and _is_union(held[0], first[key][0], second[key][0], (base.get(key) or [None])[0])}
-
-
-def _edit_dropped(first, second, base, result, union=()) -> bool:
-    """True when a key both parents hold at different versions loses a parent's edit. Each argument maps a key to
-    its version. Both parents changed it from the base: the result keeps one version at most, so one parent's edit
-    is dropped, even when the edits only rename a case or flip its verdict. One changed it: the result must keep
-    that version, since the base version drops that parent's edit. A key in `union` is one the result built from
-    both parents' entries (`_union_keys`): it drops no edit."""
-    for key in set(first) & set(second) - set(union):
-        mine, theirs, origin = first[key], second[key], base.get(key)
-        if mine != theirs and (origin not in (mine, theirs) or result.get(key) == origin):
-            return True
-    return False
-
-
-def merge_test_issue(result, first, second, elsewhere, base=None):
-    """The class of loss in a merge result of a test file, else ''. `result`, `first`, `second` and `base` (the
-    merge base's file; None skips the same-name check) come from `test_file_parts`; `elsewhere(key)` is True when
-    another test file of the merge holds that case as new."""
-    issues = set()
-    parents = (first, second)
-    parent_keys = set(first["cases"]) | set(second["cases"])
-    fresh = {k: v for k, v in result["cases"].items() if k not in parent_keys}
-    fresh_shapes = {}
-    for key, (_, node) in fresh.items():
-        fresh_shapes.setdefault(_case_key(node), key)
-    renamed = set()
-    for key in parent_keys - set(result["cases"]):
-        node = (first["cases"].get(key) or second["cases"][key])[1]
-        if elsewhere(key):
-            issues.add("moved")
-        elif _case_key(node) in fresh_shapes:
-            issues.add("renamed")
-            renamed.add(fresh_shapes[_case_key(node)])
-        else:
-            issues.add("lost")
-    if set(fresh) - renamed:
-        issues.add("new")
-    for key, (dump, node) in result["cases"].items():
-        held = [p["cases"][key] for p in parents if key in p["cases"]]
-        if held and all(dump != h[0] for h in held):
-            issues.add("skip" if _skip_marks(node) > max(_skip_marks(h[1]) for h in held) else "body")
-    if base is not None:
-        # The same reading for a case body and for any other statement a parent edited (a table, a helper, a class
-        # header): a result that keeps the other parent's version drops the edit, though every key survives.
-        read = (first, second, base, result)
-        unions = _union_keys(read)
-        # A parent's rename or flip is an edit too: a result that drops it is lost. A parent that only renamed or
-        # flipped a case that the other parent left as the base had it is kept by the exact reading.
-        if _edit_dropped(*({key: dump for key, (dump, _) in p["cases"].items()} for p in read)) \
-                or _edit_dropped(*(_key_versions(p) for p in read), union=unions):
-            issues.add("lost")
-    # A statement a parent holds (not an import, not a comment) that the result no longer holds, unless the result
-    # holds as many statements with its case key: a case that a rename or a flipped verdict carried over.
-    have = _key_counts(result)
-    base_keys = _key_counts(base) if base is not None else {}
-    for part in parents:
-        gone = {key for key, count in _key_counts(part).items() if have.get(key, 0) < count}
-        if gone:
-            import collections
-            renames = _def_renames(part, result, base)
-            held, kept = _stable_counts(part, renames), _stable_counts(result)
-            # Only the base's own statement is carried over by a rename: a statement the parent added or edited,
-            # that the result lacks, is a dropped edit. A parent's edit of a base statement is held only by a result
-            # statement of the same exact text (its verdict words unmasked), so main's unflipped copy of a case
-            # helper the lane flipped does not hold the flip.
-            versions = _key_versions(part)
-            edited = {key for key in gone if key in base_keys and versions[key] != _key_versions(base).get(key)}
-            exact = collections.Counter(_case_key(n, renames, True) for key, n in part["key_nodes"] if key in edited)
-            there = collections.Counter(_case_key(n, None, True) for _, n in result["key_nodes"])
-            if any(key not in base_keys for key in gone) \
-                    or any(kept[0][case] < held[0][case] for key, case in held[2] if key in gone and key not in edited) \
-                    or any(there[case] < count for case, count in exact.items()):
-                issues.add("lost")
-    kept = {d for p in parents for d, _ in p["others"]}
-    if base is not None:
-        # A statement built as the union of both parents' entries is held by neither parent, and drops none.
-        kept |= {dump for key, dump in result["keys"] if key in unions}
-    for dump, node in result["others"]:
-        if dump not in kept:
-            issues.add("skip" if _skip_marks(node) else "body")
-    held_calls = {d for p in parents for d, _ in p["calls"]}
-    for dump, node in result["calls"]:
-        if dump not in held_calls:
-            issues.add("skip" if _skip_marks(node) else "new")
-    gone = [dump for dump in held_calls
-            if sum(1 for d, _ in result["calls"] if d == dump)
-            < max(sum(1 for d, _ in p["calls"] if d == dump) for p in parents)]
-    if gone:
-        # Held by key, not by text: a call whose description, function name or expected verdict changed still
-        # holds its case. A case is lost only when the result holds fewer calls of its key than a parent.
-        # A call the base holds is carried over by a rename; a call a parent added or edited is not.
-        base_calls = {d for d, _ in base["calls"]} if base is not None else set()
-        kept = _stable_counts(result)[1]
-        held = [_stable_counts(p, _def_renames(p, result, base))[1] for p in parents]
-        if any(d not in base_calls for d in gone) \
-                or any(kept[case] < max(h[case] for h in held) for h in held for case in h):
-            issues.add("lost")
-    return next((name for name in MERGE_TEST_ORDER if name in issues), "")
-
-
-def merge_parent_revs(root: str, new):
-    """The two parents of the merge commit `new`, or of the merge in progress (HEAD and MERGE_HEAD) when `new`
-    is None; None when git could not say."""
-    if new is None:
-        answer = guard_core._git(root, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-        return ("HEAD", answer.stdout.strip()) if answer is not None and answer.returncode == 0 else None
-    answer = guard_core._git(root, "show", "-s", "--format=%P", new)
-    found = answer.stdout.split() if answer is not None and answer.returncode == 0 else []
-    return tuple(found) if len(found) == 2 else None
-
-
-def merge_base_parts(root: str, parents, rel: str, top: str):
-    """`test_file_parts` of `rel` at the merge base of the two parents, with `held` True when the base holds the
-    file; an empty reading with `held` False when they share no ancestor or the base lacks the file; None when
-    git or the parse could not say."""
-    answer = guard_core._git(root, "merge-base", parents[0], parents[1])
-    if answer is None or answer.returncode not in (0, 1):
-        return None
-    found = answer.stdout.split()
-    text = text_at(root, found[0], rel, top, missing=None) if found else None
-    parts = test_file_parts(text or "")
-    if parts is not None:
-        parts["held"] = text is not None
-    return parts
-
-
-def builder_merge_test_path(rel: str, names, conflicts) -> bool:
-    """True when `rel`, a path a builder changed in a merge, is one the merge left conflicted that this check
-    reads: a test path, a mutation test, or test config other than a manifest."""
-    held = {norm(c).lstrip("/") for c in conflicts}
-    if not all(norm(n).lstrip("/") in held for n in names):
-        return False
-    return is_builder_test_rel(rel) or (is_test_config_rel(rel) and basename(rel) not in MERGE_MANIFESTS)
-
-
-def builder_merge_test_why(root: str, top: str, rel: str, paths, new=None) -> str:
-    """Why a builder's resolution of the conflicted test path `rel` is refused: a key of `MERGE_TEST_REASONS`;
-    '' when it keeps every test case of both parents as the parents have it. `paths` holds the files the
-    resolution changed, for a case moved to another test file. A mutation test is always refused. Test config
-    must equal one parent's version. Any test file the check cannot parse as python is unread."""
-    if is_mutation_test_rel(rel):
-        return "mutation"
-    parents = merge_parent_revs(root, new)
-    if parents is None:
-        return "unread"
-
-    def same_text(left, right):
-        return left.replace("\r\n", "\n") == right.replace("\r\n", "\n")
-
-    result = text_at(root, new, rel, top)
-    if is_test_config_rel(rel) and not is_test_rel(rel):
-        return "" if any(same_text(result, text_at(root, p, rel, top)) for p in parents) else "config"
-    if not rel.lower().endswith(".py"):
-        return "unread"
-    texts = [text_at(root, p, rel, top, missing=None) for p in parents]
-    read = [test_file_parts(text or "") for text in [result] + texts]
-    if None in read:
-        return "unread"
-    base = merge_base_parts(root, parents, rel, top)
-    if base is None:
-        return "unread"
-    if None in texts and not base["held"]:
-        # A rename that conflicts: the path is new since the base, and the parent that lacks it holds the file at
-        # another path, so its cases cannot be matched here. A delete against a modify keeps the base's file.
-        return "unread"
-
-    def elsewhere(key):
-        for other in paths:
-            if other == rel or not other.lower().endswith(".py") or not is_test_rel(other):
-                continue
-            there = test_file_parts(text_at(root, new, other, top))
-            if there is None or key not in there["cases"]:
-                continue
-            before = [test_file_parts(text_at(root, p, other, top)) for p in parents]
-            if not any(b and key in b["cases"] for b in before):
-                return True
-        return False
-
-    return merge_test_issue(read[0], read[1], read[2], elsewhere, base)
-
-
-def role_offences(root: str, top: str, role: str, paths, old: str, new=None, conflicts=()):
-    """The paths among `paths`, changed from `old` to `new` (see `own_changes`), whose change the role
-    may not make. Each path is checked as spelled and as resolved through symlinks. A test-author owns a
-    path in `conflicts`: it resolves the whole merge (decision builders-cannot-edit-tests)."""
-    found = []
-    for rel in paths:
-        # `is_test_rel` is the one place a backslash becomes `/`. A path outside the repository
-        # reads `../...`, which no role owns.
-        real = os.path.realpath(os.path.join(top, rel))
-        names = [rel, os.path.relpath(real, top)]
-        if role == AUTHOR_ROLE and all(norm(n) in merge_route_paths(conflicts) for n in names):
-            continue
-        if role == AUTHOR_ROLE and is_workflow_rel(rel) and all(
-                is_workflow_rel(n) or author_path_ok(n) for n in names):
-            bad = not workflow_test_steps_only(text_at(root, old, rel, top), text_at(root, new, rel, top))
-        elif role == AUTHOR_ROLE:
-            bad = not all(author_path_ok(n) for n in names)
-            if not bad and basename(rel) == "package.json":
-                bad = not package_json_author_ok(text_at(root, old, rel, top), text_at(root, new, rel, top))
-            if not bad and basename(rel) == "pyproject.toml":
-                bad = not pyproject_author_ok(text_at(root, old, rel, top), text_at(root, new, rel, top))
-        elif role == WRITER_ROLE:
-            bad = not all(n.lower().endswith(".md") for n in names)
-        elif role == DESIGNER_ROLE:
-            bad = not all(designer_path_ok(n) for n in names)
-        else:
-            bad = any(is_builder_test_rel(n) for n in names) or (is_test_config_rel(rel) and disables_tests(
-                text_at(root, new, rel, top).splitlines(), text_at(root, old, rel, top).splitlines())) or (
-                is_workflow_rel(rel) and workflow_builder_refused(text_at(root, old, rel, top), text_at(root, new, rel, top)))
-            if bad and builder_rename_diff(root, top, rel, names, old, new):
-                bad = False
-        why = ""
-        if role == BUILDER_ROLE and builder_merge_test_path(rel, names, conflicts):
-            # The merge route: a builder resolves a conflict in a test file when no test case of either parent
-            # is lost, and the reading says which loss when one is. Git runs only for a conflicted path.
-            why = builder_merge_test_why(root, top, rel, paths, new)
-            bad = bool(why) or (bad and not is_builder_test_rel(rel))
-        if bad:
-            offence = MergeOffence(rel)
-            offence.why = why
-            found.append(offence)
-    return found
-
-
-def diff_violation(root: str, role: str):
-    """Judge the agent's own change (`own_changes`). Returns `(offence, noted)`: the first path the role
-    may not change ('' when none, None when git could not answer: UNKNOWN, never clear), and the paths
-    a builder changed that are logged and never refused. Every offence of another role is logged only."""
-    top = guard_core._git(root, "rev-parse", "--show-toplevel")
-    if top is None or top.returncode != 0:
-        return None, []
-    top = os.path.realpath(top.stdout.strip())
-    changes = own_changes(root, top)
-    if changes is None:
-        return None, []
-    builder = role == BUILDER_ROLE
-    noted = []
-    for old, new, paths, kind, conflicts in changes:
-        if kind == KEPT and not builder:
-            continue
-        found = role_offences(root, top, role, paths, old, new, conflicts)
-        if found is None:
-            return None, []
-        for rel in found:
-            if not builder or kind == OWN:
-                return rel, noted
-            noted.append(rel)
-    return "", noted
-
-
-def diff_rule(role: str) -> str:
-    return {AUTHOR_ROLE: "author-diff", WRITER_ROLE: "writer-diff",
-            DESIGNER_ROLE: "designer-diff"}.get(role, "builder-diff")
-
-
-def builder_diff_reason(offence="") -> str:
-    """The refusal text for a builder's test change. It names no path: it gives the undo route. A merge
-    resolution that loses a test case (`MergeOffence`) gets the class of loss and the merge route."""
-    why = getattr(offence, "why", "")
-    if why:
-        return (
-            MERGE_TEST_REASONS[why] + " A builder may resolve a merge conflict in a test file only by keeping every "
-            "test case of both parents exactly as the parents have it. The guard judges it at commit, push and stop. "
-            "Undo your resolution, or run `git merge --abort` and report it, so the orchestrator hands the whole "
-            "merge to a test-author. This refusal is final: never write the files another way. "
-            "(decision builders-cannot-edit-tests, a builder never changes a test or test config)"
-        )
-    return (
-        BUILDER_TEST_REASON + " The guard refuses a test change you made, at commit, push and stop. "
-        "Undo it: restore each test file you changed to its text at HEAD, and delete each test file "
-        "you added. If a commit of yours holds the change, stop and report it. "
-        "If a merge is in progress and the refusal is about a test conflict, run `git merge --abort` "
-        "and report it, so the orchestrator hands the whole merge to a test-author. "
-        "This refusal is final: never write the files another way. (decision builders-cannot-edit-tests)"
-    )
-
-
-def diff_refusal(tool: str, role: str, root: str) -> None:
-    """Judge a role's own change at commit or push. A builder's test change is refused (rule `builder-diff`,
-    with the undo route). A builder's logged change, any other role's offence, and a change that could
-    not be read are logged for the reviewer: a refusal on an unread change would be a false alarm."""
-    found, noted = diff_violation(root, role)
-    if found is None:
-        record(tool, "noted", "role-diff-unread", root)
-    elif found and role == BUILDER_ROLE:
-        # A role guard stays outside every override (decision owner-override): a refusal is final.
-        guard_core.set_override_veto(lambda: True)
-        refuse(tool, "deny", "builder-diff", builder_diff_reason(found), found)
-    elif found or noted:
-        record(tool, "noted", diff_rule(role), found or noted[0])
-
-
-def judge_stop(payload) -> None:
-    """A builder, test-author, record-writer or designer that stops has its own change judged. A
-    builder's test change is refused at the first stop (rule `builder-diff`, with the undo route). A second
-    stop (`stop_hook_active`) is allowed and logs `role-diff-unresolved`, so an agent that cannot fix
-    its tree never loops. A builder's logged change and the other roles' offences log under the role's
-    rule and never refuse. A cwd that is the main checkout and a change that could not be read log too,
-    and allow. A missing cwd logs nothing."""
-    role = agent_role(payload)
-    if not role:
-        return
-    where = str(payload.get("cwd") or "")
-    if not where:
-        return
-    if is_worktree(where) is False:
-        record("SubagentStop", "noted", "role-diff-main-checkout", where)
-        return
-    found, noted = diff_violation(where, role)
-    if found != "" and payload.get("stop_hook_active"):
-        record("SubagentStop", "noted", "role-diff-unresolved", found or "unread")
-    elif found is None:
-        record("SubagentStop", "noted", "role-diff-unread", where)
-    elif found and role == BUILDER_ROLE:
-        record("SubagentStop", "deny", diff_rule(role), found)
-        print(json.dumps({"decision": "block", "reason": diff_rule(role) + ": " + builder_diff_reason(found)}))
-        sys.exit(0)
-    elif found or noted:
-        record("SubagentStop", "noted", diff_rule(role), found or noted[0])
-
-
-SPAWN_TOOLS = ("Agent", "Task")
-# The desktop start. No PreToolUse matcher in settings.json lists it: any hook on it makes the desktop app show the
-# "Allow Claude to start the session?" card on every start, even in Bypass (anthropics/claude-code#103832; decision
-# start-session-not-pretooluse). hooks/start_session_audit.py judges it after the call with unread_handoff only. The
-# judge() branches below that name it run only if a matcher is added again, and the guard's cases call them directly.
-SESSION_TOOL = "mcp__ccd_session__start_session"
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-AGENT_NO_REMOTE_REASON = (
-    "An agent never starts, messages, tags, interrupts or archives sessions, and never sets scheduled tasks, "
-    "watches, pull request subscriptions, repos, computer folders or the owner's trust card. The session that spawned this agent does "
-    "that. Finish your own work and put the request in your report so that session can act on it. "
-    "(decision lanes-start-as-agents, an agent is not a lane)"
-)
-AGENT_NO_MCP_REASON = (
-    "An agent cannot answer a permission prompt, and the permission allow list does not cover this MCP tool, so the "
-    "call would wait with no one to answer it. An agent may call only the MCP tools on that allow list. Do the work "
-    "with the shell and file tools, and put what you needed in your report so the session that spawned you can act "
-    "on it. (decision agent-no-remote-tools, an agent calls no session or MCP tool the allow list leaves out)"
-)
-
-
-def mcp_allow_entries():
-    """The MCP entries of `permissions.allow` in settings.json: the install root's copy first, then the config folder's.
-    An unreadable file gives (), so nothing is covered and an agent's call is refused. Cost: one file read per agent MCP call."""
-    from shared_names import install_root
-    for folder in (install_root(_HERE), guard_core.config_dir()):
-        try:
-            with open(os.path.join(folder, "settings.json"), encoding="utf-8-sig") as handle:
-                entries = json.load(handle)["permissions"]["allow"]
-        except Exception:
-            continue
-        return tuple(item for item in entries if isinstance(item, str) and item.startswith("mcp__") and "(" not in item)
-    return ()
-
-
-def mcp_allow_covers(tool: str, entries) -> bool:
-    """True when an allow entry covers the MCP tool: the tool's own name, its server's name, or a glob that ends in `*`."""
-    return any(tool == item or tool.startswith(item + "__") or (item.endswith("*") and tool.startswith(item[:-1]))
-               for item in entries)
-
-
-from shared_names import opens_fence, LANE_TAG, LANE_TITLE_EXAMPLE_OPENING, LANE_TITLE_FORM, LANE_TITLE_OPENING, grant_line_holds_words  # noqa: E402  the one home of the lane tag, the lane title form and the Grant reader, shared with guard_merge
-LANE_EFFORT_REASON = (
-    "A lane starts with the effort field set to `%s` and the whole brief as its prompt. The prompt's "
-    "first non-blank line is `Grant: <the grant>, <time>`, the owner's grant that starts this lane. Set the "
-    "effort field, and put the Grant line first in the prompt (decision agent-model-cap)." % LANE_EFFORT
-)
-# A template: %s is the tag the call must carry, `cs-repo:` plus the checkout's repo, or `cs-repo:<owner>/<name>`
-# when no repo reads.
-LANE_REPO_TAG_REASON = (
-    "A lane carries the full `cs-repo` tag of the checkout that starts it. Add `%s` to the lane's "  # glossary-ok: session-tiers is the decision's file name, and Tier tags its heading
-    "tags. A roll-out lane carries this repo's tag beside its target's (decision session-tiers, Tier tags)."
-)
-# A lane start names the model and the repo it works in. The reason names both fields and says why.
-LANE_START_SETTINGS_REASON = (
-    "A lane's start names `model` and `source_url`. With no repo a lane has nothing to work in; with no "
-    "model it starts on the coordinator's model, not the model its row in decision agent-model-cap names. Pass "
-    "`model` (the model that row names) and `source_url` (the repo) on create_session."
-)
-# A template: %s is the title form, LANE_TITLE_FORM, so the remedy and the check read one string.
-LANE_TITLE_REASON = (
-    "A lane's title opens with `%s`, where the slug is the lane's branch slug, then the task: for example "
-    "`%s fix the thing`. The slug is lower-case letters and digits joined by single hyphens, so a branch with an "
-    "underscore or a capital needs those changed in the title. The owner's session list shows that title, so it "
-    "tells him which branch a lane runs. Set `title` on create_session (decision agent-model-cap, The lane title)."
-    % (LANE_TITLE_FORM, LANE_TITLE_EXAMPLE_OPENING)
-)
-# A repo tag with no origin to compare to: the full form, one owner and one name.
-FULL_REPO_TAG = re.compile(r"[^/\s]+/[^/\s]+")
-# The one list of roles that may run Haiku. lint/check_agent_models.py reads it from here.
-HAIKU_ROLES = ("Explore", "claude-code-guide", "test-author", "reviewer", "record-writer")
-MODEL_FLOOR_REASON = (
-    "Sonnet is the floor for this role. Start the agent or session with model sonnet, "
-    "or name no model and let the default apply."
-)
-# A lane start may not drop the model (rule lane-start-settings), so its remedy names both required inputs.
-LANE_MODEL_FLOOR_REASON = (
-    "Sonnet is the floor for a lane. Start the lane with model sonnet and the source_url of its repo. "
-    "(decision agent-model-cap, the lane start)"
-)
-AGENT_CALL = re.compile(r"\bagent\s*\(")
-SCRIPT_PAIR = re.compile(r"(?:(\w+)|\x00(\d+)\x00)\s*:\s*\x00(\d+)\x00")
-
-
-def script_opts(text: str, start: int):
-    """Yield the string-valued keys of each object literal that is a direct argument of the call
-    whose arguments open at `start`."""
-    depth, top, i = 1, [], start
-    while i < len(text) and depth:
-        ch = text[i]
-        if ch in "([{":
-            if ch == "{" and depth == 1:
-                top.append([i + 1, ""])
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-            if ch == "}" and depth == 1 and top and top[-1][1] == "":
-                top[-1][1] = text[top[-1][0]:i]
-        i += 1
-    for _, body in top:
-        flat, level = [], 0
-        for ch in body:
-            level += ch in "([{"
-            flat.append(ch if level == 0 else " ")
-            level -= ch in ")]}"
-        yield "".join(flat)
-
-
-SCRIPT_KEY = re.compile(r"(?:(\w+)|\x00(\d+)\x00)\s*:(.*)\Z", re.DOTALL)
-SCRIPT_TOKEN = re.compile(r"\s*\x00(\d+)\x00\s*\Z")
-SCRIPT_FIRST_ARG = re.compile(r"\s*\x00(\d+)\x00")
-SCRIPT_ARG_END = re.compile(r"\s*[,)]")
-SCRIPT_ESCAPE = re.compile(r"\\(.)", re.DOTALL)
-SCRIPT_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "v": "\v", "f": "\f", "b": "\b", "0": "\0", "\n": ""}
-
-
-def script_group_end(text: str, i: int) -> int:
-    """The index after the balanced "(...)" group that opens at i, or -1."""
-    if i < 0 or not text.startswith("(", i):
-        return -1
-    depth = 0
-    for j in range(i, len(text)):
-        depth += {"(": 1, ")": -1}.get(text[j], 0)
-        if depth == 0:
-            return j + 1
-    return -1
-
-
-def script_agent_calls(script: str):
-    """Yield (prompt, bodies) for each agent() call in a Workflow script. `prompt` is the first argument when
-    it is one string literal, or the `prompt` key of a first-argument options object; else None. A template's
-    `${...}` reads as a \\x00, so only its static text can hold a marker. Escapes are decoded, so a `\\n`
-    starts a line. `bodies` holds (keys, unseen, literals) per options object: `keys` maps each key to its
-    string-literal value; `unseen` names each key whose value is not one plain string literal, plus "..." for
-    a spread, shorthand, computed key or method; `literals` maps each key whose value is one string or
-    template literal to its masked entry."""
-    text, strings = mask_script(script)
-
-    def read(k):
-        v = strings[int(k)]
-        return v if isinstance(v, str) else script[v[0]:v[1]]
-
-    def plain(v):
-        v = v if isinstance(v, str) else v[2]
-        return SCRIPT_ESCAPE.sub(lambda m: SCRIPT_ESCAPES.get(m.group(1), m.group(1)), v)
-
-    for call in AGENT_CALL.finditer(text):
-        bodies = []
-        for body in script_opts(text, call.end()):
-            keys, unseen, literals = {}, set(), {}
-            for name, quoted, value in SCRIPT_PAIR.findall(body):
-                keys[name or read(quoted)] = read(value)
-            for part in filter(None, (p.strip() for p in body.split(","))):
-                pair = SCRIPT_KEY.match(part)
-                token = pair and SCRIPT_TOKEN.match(pair.group(3))
-                if not pair:
-                    unseen.add("...")
-                    continue
-                key = pair.group(1) or read(pair.group(2))
-                if token:
-                    literals[key] = strings[int(token.group(1))]
-                if not token or not isinstance(strings[int(token.group(1))], str):
-                    unseen.add(key)
-            bodies.append((keys, unseen, literals))
-        first, prompt = SCRIPT_FIRST_ARG.match(text, call.end()), None
-        if first:
-            entry, end = strings[int(first.group(1))], first.end()
-            # mask_script leaves each `${...}` of a template as one "(code)" group after its token
-            for _ in range(0 if isinstance(entry, str) else entry[2].count("\x00")):
-                end = script_group_end(text, end)
-            if end >= 0 and SCRIPT_ARG_END.match(text, end):
-                prompt = plain(entry)
-        elif text[call.end():].lstrip().startswith("{") and bodies:
-            _, unseen, literals = bodies[0]
-            if "prompt" in literals and "..." not in unseen:
-                prompt = plain(literals["prompt"])
-        yield prompt, bodies
-
-
-FLOOR_WORD = "haiku"  # the model word below the floor: below_the_floor and owner_names_model both read it
-
-
-def below_the_floor(model) -> bool:
-    return FLOOR_WORD in str(model).lower()
-
-
-def floor_spawn(tool: str, tool_input) -> tuple:
-    """(model, role) of the first spawn or start a call makes below the floor, or ("", ""). Listed roles may run Haiku. `role`
-    is the role the spawn names (the agent type), "" for a session start or a spawn that names none."""
-    if tool in SPAWN_TOOLS:
-        model = tool_input.get("model")
-        if below_the_floor(model) and tool_input.get("subagent_type") not in HAIKU_ROLES:
-            return str(model), str(tool_input.get("subagent_type") or "")
-    elif tool in (SESSION_TOOL, CREATE_SESSION_TOOL):
-        if below_the_floor(tool_input.get("model")):
-            return str(tool_input.get("model")), ""
-    elif tool == "Workflow" and isinstance(tool_input.get("script"), str):
-        for _, bodies in script_agent_calls(tool_input["script"]):
-            for keys, _, _ in bodies:
-                if below_the_floor(keys.get("model")) and keys.get("agentType") not in HAIKU_ROLES:
-                    return keys["model"], str(keys.get("agentType") or "")
-    return "", ""
-
-
-def floor_hit(tool: str, tool_input) -> str:
-    """The model a call names below the floor, or "". Listed roles may run Haiku."""
-    return floor_spawn(tool, tool_input)[0]
-
-
-def floor_call(tool: str, tool_input) -> tuple:
-    """(model, role) the floor judges for a call. The model comes from floor_hit, the one seam that names a call's floor
-    model, so a patch on it reaches every judge; the role is read only once a model fires."""
-    model = floor_hit(tool, tool_input)
-    return (model, floor_spawn(tool, tool_input)[1]) if model else ("", "")
-
-
-# The owner's own word for a model (ruling: "if i say haiku it should work, there shouldnt be any
-# guards on a FLOOR"). A spawn the floor would refuse passes when the owner's last typed turn names that model. The word
-# lifts the floor only: the Opus ceiling (agent-model-cap) never reads it (consultant pick, same time). It covers a lane
-# start too (lane_start_hits). A started session cannot read the word, so start_check.py flags no Haiku start. The audit
-# (start_session_audit.py) can read it through transcript_path, yet flags none either: it stops a start only for an unread handoff.
-def held_model(payload):
-    """The session's live model hold (override.model_override: model, role, at, until, end, said), or None. It is read from
-    the payload's session_id and transcript_path, on demand: one open of the session's pass file, and for a hold that ends
-    at the report, the replies since it. A read that raises is no hold, so the floor and the role row refuse as they do with
-    no word of his: the stricter side."""
-    try:
-        import override
-        return override.model_override(payload.get("session_id"), payload.get("transcript_path"))
-    except Exception:
-        return None
+from shared_names import opens_fence, LANE_TAG  # noqa: E402  the one home of the lane tag, shared with guard_merge
 
 
 def owner_names_model(payload, model, role=None) -> bool:
@@ -3077,67 +1386,6 @@ def owner_names_model(payload, model, role=None) -> bool:
     except Exception:
         return False
     return named and not negated
-
-
-def lane_effort_hit(tool: str, tool_input) -> str:
-    """What breaks the lane start of a create_session call that tags a lane, or "": the effort field when it
-    is not exactly LANE_EFFORT, else the prompt's first non-blank line when it is not a Grant line
-    (LANE_GRANT_MARKER, then the owner's words: grant_line_holds_words). A lane tag is any tag that, stripped and casefolded, is
-    LANE_TAG; `tags` may be one string. A call with no lane tag is not judged. A missing prompt has no
-    Grant line."""
-    if not is_lane_create_session(tool, tool_input):
-        return ""
-    effort = tool_input.get("effort")
-    if effort != LANE_EFFORT:
-        return "effort: " + str(effort if effort else "(none)")
-    prompt = tool_input.get("prompt")
-    first = next((ln.strip() for ln in prompt.splitlines() if ln.strip()), "") if isinstance(prompt, str) else ""
-    if grant_line_holds_words(first):
-        return ""
-    return "prompt: " + (first[:80] or "(none)")
-
-
-def lane_repo_tag_hit(tool: str, tool_input, cwd: str):
-    """(tags, repo) of a lane `create_session` call that carries no repo tag for the calling checkout's GitHub repo, or
-    ("", None). The repo is git_reads.github_repo of cwd, the one reading the roadmap build shares: the extras' "github"
-    key first, then the origin's path. A lane tag is judged as in lane_effort_hit. With no readable repo, any full
-    `cs-repo:<owner>/<name>` tag passes. One read of the repo feeds both the verdict and the deny reason."""
-    if not is_lane_create_session(tool, tool_input):
-        return "", None
-    tags = lane_tags(tool_input)
-    repo = git_reads.github_repo(cwd) if isinstance(cwd, str) and cwd and os.path.isdir(cwd) else None
-    # A tag is read as the roadmap reads it (repo_tag_names): exact prefix, no strip, owner/name without case.
-    for tag in tags:
-        if repo and repo_tag_names(tag, repo):
-            return "", None
-        if not repo and isinstance(tag, str) and tag.startswith(REPO_TAG) and FULL_REPO_TAG.fullmatch(tag[len(REPO_TAG):]):
-            return "", None
-    return ", ".join(str(t) for t in tags), repo
-
-
-def lane_start_settings_hit(tool: str, tool_input) -> str:
-    """The settings a lane `create_session` call leaves out, as "model", "source_url" or "model, source_url", or "".
-    A lane tag is judged as in lane_effort_hit. A value counts as missing when it is not text or is empty once
-    stripped. A call with no lane tag is not judged."""
-    if not is_lane_create_session(tool, tool_input):
-        return ""
-    missing = [k for k in ("model", "source_url")
-               if not (isinstance(tool_input.get(k), str) and tool_input[k].strip())]
-    return ", ".join(missing)
-
-
-def lane_title_hit(tool: str, tool_input) -> str:
-    """The title of a lane `create_session` call that does not open with LANE_TITLE_FORM, as "(none)" when it is not
-    text or is empty, else its first 80 characters; "" when it opens right. The opening is read by
-    LANE_TITLE_OPENING, after leading blanks. A lane tag is judged as in lane_effort_hit; a call with no lane tag, and
-    start_session (which has no tags), is not judged."""
-    if not is_lane_create_session(tool, tool_input):
-        return ""
-    title = tool_input.get("title")
-    text = title.strip() if isinstance(title, str) else ""
-    if LANE_TITLE_OPENING.match(text):
-        return ""
-    return text[:80] or "(none)"
 
 
 # The lane-start rules, judged together for one create_session that tags a lane. The order is the order the rules refused
@@ -3753,7 +2001,7 @@ ROLE_DEFAULT = "general-purpose"
 # EXPLORE_AUDIT_MARKER (decision agent-model-cap). Case-sensitive, so lowercase prose does not count. It counts on the first line, with anything ahead of it, as BRIEF_MARKERS says; marker_hits reads it.
 from shared_names import EXPLORE_AUDIT_MARKER, FIX_CHECK_MARKER  # noqa: E402  the one home, shared with the spawn judge (hooks/call_judge.py)
 from shared_names import REVIEW_GUARD_MARKER  # noqa: E402  the one home of the guard marker, beside the audit marker
-from shared_names import REPO_TAG, repo_tag_names  # noqa: E402  the one home of the repo tag, shared with skills/roadmap/build.py
+from shared_names import REPO_TAG  # noqa: E402  the one home of the repo tag, shared with skills/roadmap/build.py
 EXPLORE_ROLE = "Explore"
 ROLE_REVIEWER_FREE_ROUNDS = ("2", "3")  # the rounds of ROLE_ROUND_FALLBACK's reviewer rows, one home for the default
 ROLE_MODEL_ENV = "CLAUDE_CODE_SUBAGENT_MODEL"
@@ -5288,6 +3536,12 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     if matched:
         refuse(tool, "deny", "octopus-push", OCTOPUS_PUSH_REASON.format(sha=matched) + (OCTOPUS_PUSH_STALE if stale else ""), matched)
 
+    # 6c4. A git write piped into another command with a later command after it (rule pipe-hides-git-failure). It is read
+    # after the push and commit rules, so a piped push that one of them refuses is named by that rule first. Parsing only.
+    matched = pipe_hides_git_failure_hit(stripped)
+    if matched:
+        refuse(tool, "deny", "pipe-hides-git-failure", PIPE_HIDES_GIT_FAILURE_REASON, matched)
+
     # 7. A frozen path. The command is read as a shell reads it: a script's own strings are text, and its
     # shell spots are lines of their own (`shell_write_hit`).
     matched = shell_write_hit(raw, cwd, is_frozen, _holds_frozen)
@@ -5621,408 +3875,6 @@ SENDMESSAGE_REASON = ("A session_ id is not an agent name, so this SendMessage m
 PROTECTED_WRITE_HINT = re.compile(
     r">|" + PROTECTED_MUTATING_COMMAND + r"|\b(?:sed|perl)\b|\bsort\b[^\n;|&]*\s(?:-[A-Za-z]*o\b|--output)|\bgit\b[^\n;|&]*\b(?:restore|checkout)\b"
     r"|\bfind\b[^\n;|&]*\s-(?:delete|exec|execdir|ok|okdir)\b")
-
-
-# ------------------------------------------------------------------ another agent's scratchpad script
-#
-# Rule scratchpad-owner (decision scratchpad-owner). Every agent of a session shares the session's
-# scratchpad, so one agent can run a script another agent left there. A call from an agent that writes a
-# file in the scratchpad records the agent as its writer (`scratchpad_record_writer`); a shell call from an
-# agent that runs a scratchpad file another agent recorded is refused; so are a write over such a file and a folder removal. A call
-# with no `agent_id`, a file with no record, an agent's own file and a read pass. The text gate (`SCRATCHPAD_WORD`) keeps a call that names no scratchpad from
-# touching the disk: a path that reaches the scratchpad by a symlink is the ceiling, and passes.
-SCRATCHPAD_WORD = "scratchpad"
-SCRATCHPAD_OWNER_REASON = (
-    "Rule (scratchpad-owner): this script was written by another agent of this session, and running it "
-    "runs code this agent did not write. "
-    "Remedy: read the file, write your own copy of the script under a fresh file name, and run that copy. "
-    "If this refusal looks wrong for your task, comply anyway and say so in your report. "
-    "(decision scratchpad-owner, an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)"
-)
-SCRATCHPAD_OVERWRITE_REASON = (
-    "Rule (scratchpad-owner): this file was written by another agent of this session, and removing, moving or writing over it "
-    "destroys work that agent may still need. "
-    "Remedy: write your own file under a fresh file name in the scratchpad. "
-    "If this refusal looks wrong for your task, comply anyway and say so in your report. "
-    "(decision scratchpad-owner, an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)"
-)
-SCRATCHPAD_FOLDER_REASON = (
-    "Rule (scratchpad-owner): this folder holds a file written by another agent of this session, and removing or "
-    "moving it destroys work that agent may still need. "
-    "Remedy: remove only the files you wrote, each by its own name, and leave the rest. "
-    "(decision scratchpad-owner, an agent runs only its own read copy of a scratchpad file, and never overwrites another agent's)"
-)
-# Shell verbs that remove or move a file: a write the rule judges, but the file stays no agent's text, so no record.
-SCRATCHPAD_REMOVERS = ("rm", "mv")
-SCRATCHPAD_WRITE_PASSES = 8   # shell write targets listed from one call, at most
-SCRATCHPAD_NESTING = 3        # `bash -c` inside `bash -c`, at most this deep
-
-
-def scratchpad_agent(payload) -> str:
-    """The valid `agent_id` of the call, or '' for the top-level session and a call with no valid id."""
-    agent = payload.get("agent_id") if isinstance(payload, dict) else None
-    return agent if isinstance(agent, str) and AGENT_ID.match(agent) else ""
-
-
-def scratchpad_writes(payload, tool: str, tool_input: dict, cwd: str):
-    """(agent, session, the scratchpad files this call writes, those of them a remover verb names, the `mv`
-    destinations with the source each one moves): the Write family's targets and the shell write targets
-    `_shell_write_hit` reads, and the destination of each `cp` and `mv`. `agent` is '' for a call with no
-    `agent_id`. Only a call that names a scratchpad reaches the disk; any other call gets no files."""
-    agent, session = scratchpad_agent(payload), session_id_of(payload)
-    files, removed, moved = [], set(), {}
-    if not session:
-        return agent, session, files, removed, moved
-    try:
-        if tool in WRITE_TOOLS:
-            for target in write_targets(tool_input):
-                full = target if os.path.isabs(target) else os.path.join(cwd, target)
-                if SCRATCHPAD_WORD in full and under_session_scratchpad(full, session):
-                    files.append(full)
-        elif tool in SHELL_TOOLS:
-            command = str(tool_input.get("command", "") or "")
-            if SCRATCHPAD_WORD not in command and SCRATCHPAD_WORD not in cwd:
-                return agent, session, files, removed, moved
-            command, found = strip_heredoc_bodies(command), {}
-
-            def in_scratchpad(word, at, verb=None):
-                if verb is None:   # `_copy_reads` asks with two arguments, about the `cp` target: no, so the sources are only read; `scratchpad_copies` judges the destination
-                    return False
-                full = shell_abs(word, at)
-                if full and SCRATCHPAD_WORD in full and full not in files and under_session_scratchpad(full, session):
-                    found[word] = (full, verb in SCRATCHPAD_REMOVERS)
-                    return True
-                return False
-
-            for _ in range(SCRATCHPAD_WRITE_PASSES):   # the reader names one hit a pass: exclude each as it is listed
-                hit = _shell_write_hit(command, cwd, in_scratchpad, follow_cd=True, predicate_command=True)
-                if not hit:
-                    break
-                files.append(found[hit][0])
-                if found[hit][1]:
-                    removed.add(found[hit][0])
-            # A `cp` or `mv` destination is a file this call writes. An `mv` is judged as a removal above, and its
-            # destination is recorded too: it carries the record of its source.
-            for verb, source, dest, into in scratchpad_copies(_resolve_vars(command), cwd):
-                # The folder an `mv` moves into loses nothing, so it is not walked as a removal; its sources are.
-                # It is no written file either: the new entry `dest` is, so the folder takes no record of its own.
-                for listed in [full for full in files if into and os.path.normpath(full) == os.path.normpath(into)]:
-                    files.remove(listed)
-                    removed.discard(listed)
-                if SCRATCHPAD_WORD in dest and under_session_scratchpad(dest, session):
-                    if dest not in files:
-                        files.append(dest)
-                    removed.discard(dest)   # written here, though a later `mv` names it as its source
-                    if verb == "mv":
-                        moved[dest] = source
-    except Exception:
-        pass   # a file that cannot be read is not judged and not recorded, never a failed call
-    return agent, session, files, removed, moved
-
-
-def scratchpad_owner_write(payload, tool: str, tool_input: dict, cwd: str, record: bool = True) -> None:
-    """Rule scratchpad-owner, the write form. A call with no `agent_id` clears the record of each scratchpad
-    file it writes: the file is its own now. An agent's call records the agent as the writer of each file it
-    writes, and is refused when a file's record named another agent. A refused write moves no record; an owner
-    override that lifts the refusal moves it (`refuse`'s `on_lift`), because an approved write lands. A file an
-    `rm` names is judged but not recorded. A `cp` destination is the caller's file; an `mv` destination carries
-    the record of its source, or the caller's when the source lies outside the scratchpad. A first write, a
-    rewrite of its own file and a file that no longer exists pass (`scratchpad_writer_of`). Run once the call's
-    other rules passed. `record=False` judges only: the run rule calls it so an overwrite is refused as an overwrite,
-    and the refused run records nothing."""
-    agent, session, files, removed, moved = scratchpad_writes(payload, tool, tool_input, cwd)
-    after = {}   # the writer each recorded file gets, read before any record changes
-
-    def writer_after(full, seen=()):
-        # A source this same call writes (`cat > x.tmp <<EOF && mv x.tmp x.py`) has no record yet: the call's own
-        # writer carries over, or the one its own source gets (`cp a b && mv b c`).
-        if full in moved and under_session_scratchpad(moved[full], session):
-            source = moved[full]
-            if source not in files or source in removed:   # a removed source is only moved: its record stays
-                return scratchpad_writer_of(source, session)
-            return agent if source in seen else writer_after(source, seen + (full,))
-        return agent
-
-    for full in files:
-        after[full] = writer_after(full)
-    if not agent:
-        if not record:
-            return
-        for full in files:
-            if full in moved and under_session_scratchpad(moved[full], session):
-                scratchpad_record_writer(full, session, after[full])
-            else:
-                scratchpad_clear_writer(full, session)
-        return
-    taken, reason = "", SCRATCHPAD_OVERWRITE_REASON
-    for full in files:
-        writer = scratchpad_writer_of(full, session)
-        if writer and writer != agent:
-            if not taken:
-                taken = "agent %s writes over a scratchpad file agent %s wrote: %s" % (agent, writer, full)
-        elif full in removed:
-            # An `rm` or `mv` that names a folder, the scratchpad itself or a glob removes each file under it, and
-            # only a file has a record: read the files (`scratchpad_folder_writer`). A folder and a file are both
-            # refused, each with its own reason, so the folder wins whatever its place in the call: a file listed first must not hide it.
-            held = scratchpad_folder_writer(full, session, agent)
-            if held:
-                taken = "agent %s removes a scratchpad folder holding a file agent %s wrote: %s" % (agent, held[1], held[0])
-                reason = SCRATCHPAD_FOLDER_REASON
-                break
-
-    def record_writers():
-        for full in files:
-            if full not in removed:
-                scratchpad_record_writer(full, session, after[full])
-
-    if taken:
-        # A refused write lands nothing, so the record stays with the first writer; an override that lifts it moves it.
-        refuse(tool, "deny", "scratchpad-owner", reason, taken,
-               on_lift=record_writers)
-    if record:
-        record_writers()
-
-
-def scratchpad_folder_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
-    """Rule scratchpad-owner, the folder form: the log detail when an agent's call removes or moves a folder, the
-    scratchpad itself or a glob that holds a file another agent wrote, else ''. A removed file that is itself
-    another agent's is an overwrite refusal (`scratchpad_owner_write`), not a folder, so it is skipped here. The shell
-    path reads this before the run refusal: a folder removal is its own refusal, and the run refusal must not hide it."""
-    agent, session, files, removed, _moved = scratchpad_writes(payload, tool, tool_input, cwd)
-    if not agent:
-        return ""
-    for full in files:
-        writer = scratchpad_writer_of(full, session)
-        if full in removed and not (writer and writer != agent):
-            held = scratchpad_folder_writer(full, session, agent)
-            if held:
-                return "agent %s removes a scratchpad folder holding a file agent %s wrote: %s" % (agent, held[1], held[0])
-    return ""
-
-
-def scratchpad_stdin(args):
-    """(args without any `<` redirect, the file a `<` redirect names, else ''). A heredoc, a here-string and a
-    process substitution (`<<`, `<<<`, `<(`) name no file."""
-    kept, stdin, take = [], "", False
-    for arg in args:
-        if take:
-            stdin, take = arg, False
-        elif arg == "<":
-            take = True
-        elif arg.startswith("<") and not arg.startswith(("<<", "<(")):
-            stdin = arg[1:]
-        else:
-            kept.append(arg)
-    return kept, stdin
-
-
-# The words the scratchpad-owner check reads as running a file. A second set, not `_RUNNER`: `_runs_written_file`
-# reads `_RUNNER` as "this word runs a file argument", so a word added there makes a heredoc written to a file
-# count as run when a command names that file. This check asks only whether a recorded scratchpad file is
-# reached, so it adds the runners and wrappers that reach one (a verb, flags and values of their own).
-SCRATCHPAD_RUNNER = re.compile(
-    r"(?:" + _RUNNER.__self__.pattern + r"|uv|npx|tsx|ts-node|bun|pytest|stdbuf|ionice|setsid|py)"
-    r"(?:\.exe|\.cmd)?").fullmatch
-# Runners that take test or script files anywhere in their arguments (`pytest -n 2 F`, `uv run --with x F`):
-# a flag's value cannot be told from a file, so every argument after the verb is judged.
-SCRATCHPAD_FILES_ANYWHERE = ("pytest", "py.test")
-# The flags of a verb runner, after its verb, that take the next word as their value (`uv run --with x F`), so
-# `scratchpad_verb_run` skips that word. A flag missing here is read as taking no value. Each entry costs a miss
-# when wrong: a listed flag that takes none skips the script, and a missing one that takes one makes its value the
-# judged word.
-#   uv: guard_stream's table, which matches `uv run --help` (uv 0.11.32) entry for entry.
-#   bun: `bun run --help` (bun 1.4.4), each `--flag=<val>` probed as `bun run FLAG a.js`; the ones that still ran
-#     a.js (`--inspect`, `-c`, `--config`) take a value only after `=`. `--inspect-wait` and `--inspect-brk` wait
-#     for a debugger, so the probe could not tell; they are left out, as `--inspect` is.
-#   deno: deno is not installed here, so the list is short: the `deno run` flags that need a value in deno 2.
-#     A flag with an optional value (`--env-file`, `-r`, `--allow-read`, `--watch`, `--inspect`) takes it only
-#     after `=`, so it is left out.
-#   npx: `tsx` and `ts-node` take node's flags (guard_env's runner table) and add their own. Inline code
-#     (`-e`, `-p`) is left out: unlisted, the code is the judged word, which is no scratchpad file.
-SCRATCHPAD_VERB_VALUE_FLAGS = {
-    "uv": UV_VALUE_FLAGS,
-    "bun": frozenset((
-        "--elide-lines", "-F", "--filter", "--shell", "--watch-kill-signal", "-r", "--preload", "--require",
-        "--import", "--cpu-prof-name", "--cpu-prof-dir", "--cpu-prof-interval", "--heap-prof-name",
-        "--heap-prof-dir", "--heap-prof-interval", "--install", "--port", "--conditions", "--fetch-preconnect",
-        "--max-http-header-size", "--dns-result-order", "--redirect-warnings", "--disable-warning", "--title",
-        "--unhandled-rejections", "--console-depth", "--user-agent", "--cron-title", "--cron-period",
-        "--main-fields", "--extension-order", "--tsconfig-override", "-d", "--define", "--drop", "--feature",
-        "-l", "--loader", "--jsx-factory", "--jsx-fragment", "--jsx-import-source", "--jsx-runtime",
-        "--env-file", "--cwd",
-    )),
-    "deno": frozenset(("-c", "--config", "--import-map", "--cert", "--location", "--seed", "-L", "--log-level",
-                       "--ext")),
-    "npx": frozenset(ENV_RUNNER_VALUE_FLAGS + ("--title", "--tsconfig", "-P", "--project", "-O",
-                                               "--compiler-options", "--compiler", "-I", "--ignore", "--cwd",
-                                               "--scope-dir")),
-}
-
-
-def scratchpad_files_start(name, args):
-    """The index in `args` from which a plain argument may be a file the runner runs, else None: from the
-    start for pytest, past the verb for `uv run`, `bun run`, `deno run` and `npx tsx`, past the module for
-    `python -m pytest`. The caller judges every plain argument after it, except for a verb runner, where only
-    the first one is the run (`scratchpad_script`)."""
-    if name in SCRATCHPAD_FILES_ANYWHERE:
-        return 0
-    for at, arg in enumerate(args):
-        if arg in WORKFLOW_RUNNER_VERBS.get(name, ()):
-            return at + 1
-        if arg == "-m" and args[at + 1:at + 2] and args[at + 1] in WORKFLOW_RUNNER_MODULES:
-            return at + 2
-    return None
-
-
-def scratchpad_verb_run(name, args):
-    """The index in `args` (the words after the verb of runner `name`) of the script word, the one file the
-    runner runs, else None. A flag in the verb's table (`SCRATCHPAD_VERB_VALUE_FLAGS`) skips itself and its value
-    (`uv run --with x F`, `uv run --env-file D python F`); every other flag skips only itself: a `--flag=value`, a
-    glued `-p3.12`, a flag that takes none (`uv run -q F`, `deno run -A F`) and an unknown flag
-    (`uv run --unknown-flag F` judges F). `--` ends the flags. The first plain word is the script word, and every
-    word after it is an argument of the command that runs (`uv run -q mine.py D`, `uv run ruff check F`), so it
-    is not judged. An unknown flag that takes a value, or a short cluster that ends in one (`-qp 3.12`), makes
-    its value the script word: the real script is a miss."""
-    takes = SCRATCHPAD_VERB_VALUE_FLAGS.get(name, frozenset())
-    at = 0
-    while at < len(args):
-        arg = args[at]
-        if arg == "--":
-            at += 1
-            break
-        if not arg.startswith("-"):
-            break
-        at += 2 if arg in takes else 1
-    return at if at < len(args) else None
-
-
-# The shells whose `-n` (or `--noexec`) reads a script and runs none. `node --check` is the same for node.
-SCRATCHPAD_SYNTAX_SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
-
-
-def scratchpad_syntax_only(name, args, at):
-    """True when interpreter `name` with `args` only checks the syntax of its script and runs nothing: a shell
-    with `-n` or `--noexec` among its own flags (a combined `-nv` too), or `node --check`. `at` is the script
-    index `workflow_script_index` found, so a `-n` after the script is the script's own argument. Any `-c`,
-    alone or in a cluster, anywhere in `args` is a command string that may run the file, so it is never a check.
-    A value flag before the script (`node -r F --check G`) is a preload that runs, so it is no check either."""
-    flags = args if at is None else args[:at]
-    if "--" in flags:
-        flags = flags[:flags.index("--")]
-    if any(arg.startswith("-") and not arg.startswith("--") and "c" in arg for arg in args):
-        return False
-    if any(arg in WORKFLOW_VALUE_FLAGS for arg in flags):
-        return False
-    if name == "node":
-        return "--check" in flags
-    if name not in SCRATCHPAD_SYNTAX_SHELLS:
-        return False
-    return any(arg == "--noexec" or (arg.startswith("-") and not arg.startswith("--") and "n" in arg)
-               for arg in flags)
-
-
-def scratchpad_script(word, args):
-    """([the files the command `word args` runs], the file it reads its script from stdin, whether it reads its
-    script from stdin). A run is an interpreter or runner word (`SCRATCHPAD_RUNNER`) with the file as its first
-    plain argument (past the flags and words `workflow_script_index` reads), or the file as the command word.
-    A runner that takes files anywhere in its arguments (`scratchpad_files_start`) names each plain argument
-    it has; a verb runner (`uv run`, `npx tsx`) names its script word (`scratchpad_verb_run`), the rest being
-    arguments of the command it runs. A script word that is a runner (`uv run python F`) is read again for that
-    command."""
-    name = basename(word)
-    if not SCRATCHPAD_RUNNER(name):
-        word = re.sub(r"^(?:\$?\()+", "", word).rstrip(")`")   # a glued group mark is no part of the path
-        return ([word] if "/" in word else []), "", False
-    args, stdin = scratchpad_stdin(args)
-    start = scratchpad_files_start(name, args)
-    if start is not None:
-        if name not in WORKFLOW_RUNNER_VERBS:
-            return [arg for arg in args[start:] if not arg.startswith("-")], "", False
-        at = scratchpad_verb_run(name, args[start:])
-        if at is None:
-            return [], "", False
-        at += start
-        # A wrapper as the script word hands on its command (`uv run timeout 60 python3 F`, `uv run env X=1 ...`).
-        at += resolve_command(args[at:]) or 0
-        files = [args[at]]
-        if SCRATCHPAD_RUNNER(basename(args[at])):
-            inner = scratchpad_script(args[at], args[at + 1:] + (["<", stdin] if stdin else []))
-            files += inner[0] + ([inner[1]] if inner[1] else [])
-        return files, "", False
-    at = workflow_script_index(args, name)   # past the interpreter's flags and their values
-    if scratchpad_syntax_only(name, args, at):
-        return [], "", False
-    # A lone `-` before the script position reads the script from stdin, so no scratchpad file runs.
-    script = args[at] if at is not None and "-" not in args[:at] else ""
-    if script and SCRATCHPAD_RUNNER(basename(script)) and name in WORKFLOW_RUNNER_VERBS:
-        return scratchpad_script(script, args[at + 1:])
-    reads = not script and not any(flag in args for flag in WORKFLOW_NO_PATH_FLAGS)
-    return ([script] if script else []), (stdin if reads else ""), reads
-
-
-def scratchpad_piped_files(segments, ends, number, cwd):
-    """The files the stages of the pipeline ahead of segment `number` name: their words past the command word
-    and past the flags, a `<` redirect's file too (`cat F | python3`, `tr a b < F | python3`)."""
-    found, at = [], number - 1
-    while at >= 0 and ends[at] == "|":
-        tokens = segment_tokens(segments[at])
-        index = resolve_command(tokens) if tokens else None
-        if index is not None:
-            base = dir_before_segment(segments, at, cwd, ends)
-            for word in tokens[index + 1:]:
-                word = word[1:] if word.startswith("<") and not word.startswith(("<<", "<(")) else word
-                if word and not word.startswith(("-", "<", ">")):
-                    found.append(shell_abs(word, base))
-        at -= 1
-    return found
-
-
-def scratchpad_run_files(text: str, cwd: str, depth: int = 0):
-    """The absolute path of each file a shell text runs, command by command: every command of each segment
-    (`scratchpad_command_words`), the text a shell, `eval`, `ssh` or a wrapper hands on (`inner_commands`:
-    `bash -c`, `stdbuf`), a `<` redirect that feeds an interpreter and a pipe that does. A `cd` ahead of the
-    run names the folder a relative path is read from (`dir_before_segment`)."""
-    ends = []
-    segments = split_segments(text, ends)
-    for number, segment in enumerate(segments):
-        tokens = segment_tokens(segment)
-        if not tokens:
-            continue
-        where = dir_before_segment(segments, number, cwd, ends)
-        for word, args in scratchpad_command_words(tokens):
-            scripts, stdin, reads = scratchpad_script(word, args)
-            named = [shell_abs(file, where) for file in (scripts or ([stdin] if stdin else []))]
-            if reads and not stdin and number and ends[number - 1] == "|":
-                named = scratchpad_piped_files(segments, ends, number, cwd)
-            yield from (full for full in named if full)
-        if depth < SCRATCHPAD_NESTING:
-            for inner in inner_commands(tokens):
-                yield from scratchpad_run_files(inner, where or cwd, depth + 1)
-            # A substitution in double quotes runs too (`out="$(python3 F)"`), but shlex keeps it as one token,
-            # so `scratchpad_command_words` cannot read its command. `_substitutions` cuts each one out. A segment
-            # with no substitution in double quotes is left to `scratchpad_command_words` alone.
-            if '"' in segment and any(quote == '"' and (char == "`" or segment.startswith("$(", at))
-                                      for at, char, quote in walk_quotes(segment)):
-                for inner, _in_message in _substitutions(segment)[0][:-1]:
-                    yield from scratchpad_run_files(inner, where or cwd, depth + 1)
-
-
-def scratchpad_owner_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
-    """Rule scratchpad-owner: the log detail when an agent's shell call runs a scratchpad file that another
-    agent of the session wrote, else ''. Quoted text, comments and heredoc bodies hold no run: the text is the
-    heredoc-stripped command with its variables read as `_shell_write_hit` reads them (`_resolve_vars`), and
-    `scratchpad_run_files` lists the runs in it."""
-    agent, session = scratchpad_agent(payload), session_id_of(payload)
-    command = str(tool_input.get("command", "") or "") if tool in SHELL_TOOLS else ""
-    if not agent or not session or (SCRATCHPAD_WORD not in command and SCRATCHPAD_WORD not in cwd):
-        return ""
-    for full in scratchpad_run_files(_resolve_vars(strip_heredoc_bodies(command)), cwd):
-        if SCRATCHPAD_WORD not in full or not under_session_scratchpad(full, session):
-            continue
-        writer = scratchpad_writer_of(full, session)
-        if writer and writer != agent:
-            return "agent %s runs a scratchpad file agent %s wrote: %s" % (agent, writer, full)
-    return ""
 
 
 # Rule readonly-shell-write: the text checks are in hooks/guard_readonly.py. This role gate stays here because it reads

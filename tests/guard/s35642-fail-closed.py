@@ -225,11 +225,11 @@ def _constant_drop_goes_red():
     path = os.path.join(folder, "guard.py")
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
-    needle = '"guard_mask_script", "guard_wsl")'
+    needle = '"guard_wsl", "guard_rule9")'
     if text.count(needle) != 1:
         return False, "the guard's constant no longer reads %s once, so the drop cannot be made" % needle
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text.replace(needle, '"guard_mask_script")'))
+        handle.write(text.replace(needle, '"guard_rule9")'))
     saved, GUARD = GUARD, path
     try:
         ok, note = _list_names_every_sibling()
@@ -339,7 +339,7 @@ LOG_CHECKS_EXTRA.append(("install-stamp: a stamped copy allows the plain call, n
 
 def _moved_modules_load_in_list_order():
     """The moved modules sit in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order, just before guard_mask_script.
-    The tuple still ends guard_mask_script, guard_wsl: the tail the list pin above reads."""
+    The tuple still ends guard_mask_script, guard_wsl, guard_rule9: the tail the list pin above reads."""
     order = _guard_family_constant(GUARD)[1:]
     absent = [name for name in FAMILY_MOVE_MODULES if name not in order]
     if absent:
@@ -347,8 +347,8 @@ def _moved_modules_load_in_list_order():
     stop = order.index("guard_mask_script")
     if order[stop - len(FAMILY_MOVE_MODULES):stop] != FAMILY_MOVE_MODULES:
         return False, "not directly before guard_mask_script, in list order"
-    if order[-2:] != ("guard_mask_script", "guard_wsl"):
-        return False, "the tuple no longer ends guard_mask_script, guard_wsl"
+    if order[-3:] != ("guard_mask_script", "guard_wsl", "guard_rule9"):
+        return False, "the tuple no longer ends guard_mask_script, guard_wsl, guard_rule9"
     return True, "the %d moved modules sit just before guard_mask_script, in list order" % len(FAMILY_MOVE_MODULES)
 
 

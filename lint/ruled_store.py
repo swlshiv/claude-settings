@@ -36,7 +36,8 @@ Cost: this module keeps no process and no timer and writes no file. ruled_entrie
 `lands_in`. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
-gives [], never an error.
+gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
+commit is missing, at most one `git fetch origin roadmap` per process (timeout GIT_TIMEOUT, output kept on stderr).
 
 An unchecked entry (`supersedes_none` starts with "unread": triage has not read what it supersedes) informs a session
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
@@ -73,6 +74,7 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
+_fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
 _FAR_PAST = datetime.min.replace(tzinfo=timezone.utc)
@@ -189,6 +191,92 @@ def _load(repo_dir, ref, strict=False):
         return [], "unreadable", [], [], CAUSE_ERROR
 
 
+def store_commit(repo_dir, ref=STORE_REF):
+    """The 40-hex commit that `ref` names in repo_dir, or None when it names no commit or git fails."""
+    code, out = _git(repo_dir, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"])
+    found = out.decode("utf-8", "replace").strip()
+    return found if code == 0 and re.fullmatch(r"[0-9a-f]{40}", found) else None
+
+
+def files_at_commit(repo_dir, commit, paths):
+    """({path: bytes}, state) for the `paths` that `commit` holds in repo_dir, read with one cat-file --batch. A path the
+    commit does not hold is left out and the state stays "ok". The state is "unreadable" when git cannot answer, the
+    commit's files cannot be read (a lost tree), or a path the tree lists has a lost blob: a path absent from the answer
+    is then not an absent file. It never fetches."""
+    specs = ["%s:%s" % (commit, path) for path in paths]
+    blobs = _batch_blobs(repo_dir, specs)
+    found = {path: blobs[spec] for path, spec in zip(paths, specs) if spec in blobs}
+    left = [path for path in paths if path not in found]
+    if not left:
+        return found, "ok"
+    # cat-file says "missing" for an absent path and for a lost tree alike, so the tree is listed to tell them apart.
+    code, out = _git(repo_dir, ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"] + left)
+    if code != 0 or out.strip(b"\0"):
+        return found, "unreadable"
+    return found, "ok"
+
+
+def is_shallow(repo_dir):
+    """True when repo_dir is a shallow clone, False when it is not, None when git cannot say. A shallow log ends at the
+    boundary commit, so it names the boundary, not the true last touch of a path."""
+    code, out = _git(repo_dir, ["rev-parse", "--is-shallow-repository"])
+    if code != 0:
+        return None
+    return {b"true": True, b"false": False}.get(out.strip())
+
+
+def last_commit_touching(repo_dir, ref, paths):
+    """(commit, state) for the newest commit reachable from `ref` that touched one of `paths` in repo_dir. The commit is
+    the 40-hex sha, or None when no commit touched any of them. The state is "unreadable" when git cannot answer. Each
+    path is literal: a `*` in it is no glob. A path that was deleted counts: the deleting commit touched it."""
+    code, out = _git(repo_dir, ["--literal-pathspecs", "log", "-1", "--format=%H", ref, "--"] + list(paths))
+    if code != 0:
+        return None, "unreadable"
+    found = out.decode("utf-8", "replace").strip()
+    return (found if re.fullmatch(r"[0-9a-f]{40}", found) else None), "ok"
+
+
+def uncommitted_paths(repo_dir, paths):
+    """The paths git status lists as changed under `paths` in repo_dir (staged, unstaged or untracked, each file named),
+    [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob."""
+    if not paths:
+        return []
+    code, out = _git(repo_dir, ["--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"] + list(paths))
+    if code != 0:
+        return None
+    return [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]
+
+
+def _fetch_store_ref(repo_dir):
+    """One `git fetch origin <store branch>` in repo_dir, no force, no other ref. Its output goes to stderr, never dropped.
+    Returns True when the fetch exited 0. At most one runs per process: a later call returns False."""
+    global _fetched
+    if _fetched:
+        return False
+    _fetched = True
+    remote, _, branch = STORE_REF.partition("/")
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
+    try:
+        done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, ValueError) as err:
+        sys.stderr.write("ruled_store: git fetch %s %s did not run: %s\n" % (remote, branch, err))
+        return False
+    sys.stderr.write((done.stdout + done.stderr).decode("utf-8", "replace"))
+    sys.stderr.flush()
+    return done.returncode == 0
+
+
+def read_store_at_commit(repo_dir, commit):
+    """(entries, state) of the store at a recorded `commit`. When repo_dir does not hold the commit, one fetch of the
+    store branch from origin runs and the read is tried again. A commit still missing, or a failed fetch, gives
+    ([], "absent"): the caller says unknown."""
+    if not store_commit(repo_dir, commit):
+        _fetch_store_ref(repo_dir)
+        if not store_commit(repo_dir, commit):
+            return [], "absent"
+    return read_store(repo_dir, commit)
+
+
 def read_store(repo_dir, ref=STORE_REF):
     """(entries, state) of the store at `ref` in repo_dir, oldest first by instant. state is "ok" (also an empty
     folder that exists), "absent" (no such ref, folder or repo) or "unreadable" (git cannot start, or fails after the
@@ -237,6 +325,18 @@ def open_entries(entries, repo_dir, main_ref=MAIN_REF):
 def _supersedes(entry):
     items = entry.get("supersedes")
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def superseder_of(entry, entries):
+    """The newest entry in `entries` that supersedes the ruling `entry`, or None. A superseder has status "open", is
+    not unchecked (is_unchecked), has a later `at` than `entry`, and holds a "ruling" ref whose first token is
+    `entry`'s id (_ref_key, as check_store reads it). A closed entry may only have landed on main, an unchecked one
+    names refs triage has not read, and a ref may only clarify, so none of them says the ruling is out of force."""
+    rid, moment = entry.get("id"), entry_instant(entry)
+    named = [e for e in entries if e is not entry and e.get("status") == "open" and not is_unchecked(e)
+             and entry_instant(e) > moment
+             and any(i.get("kind") == "ruling" and _ref_key(i) == rid for i in _supersedes(e))]
+    return max(named, key=entry_instant) if named else None
 
 
 def guard_rule_id(ref):
@@ -415,11 +515,30 @@ def _ref_key(item):
     return parts[0] if parts else ""
 
 
-def _steps_of(entry):
+def steps_of(entry):
     """The step slugs an entry names: its `steps` list when it has one, else its `step`."""
     listed = entry.get("steps")
     raw = listed if isinstance(listed, list) and listed else [entry.get("step")]
     return [s for s in raw if isinstance(s, str) and STEP_SLUG.match(s)]
+
+
+def step_done(statuses, slug):
+    """True when roadmap step `slug` is done in `statuses`, the answer of step_statuses."""
+    return statuses.get(slug) == "done"
+
+
+def step_statuses(repo_dir, slugs):
+    """{slug: status} for each roadmap step in `slugs` whose file on STORE_REF reads. A step with no file, or a file
+    that is not a JSON object, is absent from the answer; so is every step when git fails."""
+    specs = sorted({"%s:%s%s.json" % (STORE_REF, STEP_DIR, slug) for slug in slugs})
+    blobs = _batch_blobs(repo_dir, specs)
+    found = {}
+    for slug in slugs:
+        try:
+            found[slug] = json.loads(blobs["%s:%s%s.json" % (STORE_REF, STEP_DIR, slug)]).get("status")
+        except (KeyError, ValueError, AttributeError):
+            continue
+    return found
 
 
 def _apply_commit(recent, tokens):
@@ -544,19 +663,11 @@ def _check_state(repo_dir):
     for (_kind, name), ids in shared.items():
         if len(ids) > 1:
             problems.append("entries %s both supersede %s" % (_joined(ids), name))
-    stepped = [(e, _steps_of(e)) for e in opened]
-    specs = sorted({"%s:%s%s.json" % (STORE_REF, STEP_DIR, slug) for _e, slugs in stepped for slug in slugs})
-    blobs = _batch_blobs(repo_dir, specs)
-
-    def is_done(slug):
-        spec = "%s:%s%s.json" % (STORE_REF, STEP_DIR, slug)
-        try:
-            return json.loads(blobs[spec].decode("utf-8")).get("status") == "done"
-        except (KeyError, ValueError, AttributeError):
-            return False
+    stepped = [(e, steps_of(e)) for e in opened]
+    statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs})
 
     for entry, slugs in stepped:
-        if slugs and all(is_done(slug) for slug in slugs):
+        if slugs and all(step_done(statuses, slug) for slug in slugs):
             noun = "step %s is" % slugs[0] if len(slugs) == 1 else "steps %s are" % _joined(slugs)
             problems.append("%s done but entry %s is still open" % (noun, entry.get("id", "?")))
     return problems, state, cause

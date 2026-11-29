@@ -13,6 +13,11 @@ GUARD_FAMILY=<name> runs only one family of cases (FAMILIES, at the top of this 
 name, or a filter that matches no case, fails the run. GUARD_TIMING=1 prints what each fixture
 block cost.
 
+GUARD_HOLDER_RECORD=<path> names the file the run writes the pid of each holder the kill cases start to, as its
+reap starts and before it signals any holder (test_guard_beat.py reads it). The holders are stopped on a normal
+return, sys.exit, an uncaught exception, KeyboardInterrupt, SIGTERM (which exits 143) and SIGHUP (which exits 129, unless the run started with HUP ignored). SIGKILL, os._exit and any other fatal signal
+run no code, so they leave the holders running. A holder that cannot be stopped is named on stderr.
+
 Rule matching is exact. A deny or ask case passes only when the rule its reason prints (the text before the reason's
 first ": ") is the case's rule, and a deny or ask case that names no rule fails. GUARD_RULE_EXACT=report is the
 non-failing read: it fails no rule check, so a case whose rule does not match still passes or fails on its verdict
@@ -238,6 +243,7 @@ FAMILIES = {
     "review-log": "a PR comment whose first line is the review marker: refused when merge/merge.py parse_review refuses its body (review-log-form), and when a 40-hex sha on its Head or Fix check line does not resolve in the call's checkout (review-log-sha); the add and update comment tools, a body with no marker, and a check that cannot run pass",
     "family-hit": "a rule family module's hit(call) and shell_hit(call), in _FAMILY_MODULES order: judge calls hit after its own rules and before each tool's own tail rules, and judge_shell calls shell_hit after its own rules and before settle_ask; a Read, a Grep or a SubagentStop calls neither; a module with neither passes; an earlier refusal stands; a refusal by hit is the hook's deny; a raise in hit fails open with one guard-crash line",
     "fixtureless": "the fixtureless set, checked fresh: each member gives the result it gives with every lazy fixture built, in a fresh process with only its named fixtures built",
+    "pipe-hides-git-failure": "a git write (switch, checkout, merge, rebase, cherry-pick, revert, tag, branch, stash and the other write verbs) whose output is piped, with a later command after that pipeline in the same call (;, &&, a newline, || ): refused, since the pipeline's status is the filter's, unless covered; covered is pipefail set earlier with every join to the end of the call &&, or -e and pipefail both set earlier with no || right after the pipeline (set -euo pipefail, set -e -o pipefail, set -o errexit -o pipefail); pipefail or -e alone joined by ; is refused; a bare stash is a write, while stash list and show are reads; a piped git read, a piped write that is last in the call, a write that is not piped, and the form only mentioned in quoted, heredoc or multi-line text pass",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")
@@ -707,6 +713,165 @@ def load_sections(section_dir):
         exec(compile(text, os.path.join(section_dir, name), "exec"), globals())
 
 
+# The holders the kill section starts outlive a run unless the run stops them. The sections load at import, so the
+# reap is set up before the first section runs: a sys.exit or an exception in a later section ends the run through the
+# interpreter's exit, which runs atexit. SIGTERM or SIGHUP runs _on_term, which reaps and exits with 128 + the
+# signal number.
+HOLDER_RECORD = os.environ.get("GUARD_HOLDER_RECORD", "")  # the pids the run started, read by test_guard_beat.py
+HOLDER_WAIT = 10.0  # seconds, in all, for the holders to end once signalled: a hang cap, never a pause
+ORPHAN_PIDS = []  # the holders' pids, in the order they started (note_holder)
+HOLDER_STARTS = {}  # pid -> its start time as ps reads it at its start: the reap signals only a pid that still has it
+HOLDERS_STOPPED = []  # one entry once the reap has run, so the atexit call after main's finally does nothing
+
+
+def note_holder(pid):
+    """Record a holder the kill cases start, with its start time now."""
+    HOLDER_STARTS[pid] = holder_start(pid)  # read first: a pid is recorded only once its start time is known
+    ORPHAN_PIDS.append(pid)
+
+
+def proc_fields(pid):
+    """The fields of /proc/<pid>/stat after its command name: [] once no process has the pid, None when this system has
+    no /proc. The command name is in parentheses and may hold spaces, so the split starts after the last ')'."""
+    if not os.path.isdir("/proc/self"):
+        return None
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as stat:
+            text = stat.read()
+    except OSError:
+        return []
+    return text[text.rfind(")") + 2:].split()
+
+
+def holder_start(pid):
+    """The start time of `pid` as ps prints it: "" when no process has the pid, None when ps cannot tell. With ps missing
+    from PATH the start time is read from /proc where that exists, so a holder is recorded and reaped in the same form."""
+    try:
+        done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:  # ps missing from PATH
+        fields = proc_fields(pid)
+        if fields is None:
+            return None
+        return fields[19] if fields else ""  # field 22 of /proc/<pid>/stat: the start time, in clock ticks since boot
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def holder_ended(pid):
+    """True once `pid` has ended: no process has it, or it is a zombie, whose exit waits only to be collected. It is
+    never called ended when ps cannot tell, so the wait on it runs to its cap."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False  # alive, but not ours to signal
+    try:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                               timeout=10).stdout.strip()
+    except FileNotFoundError:  # ps missing from PATH: the state is read from /proc where that exists
+        fields = proc_fields(pid)
+        if fields is None:
+            return False
+        return not fields or fields[0].startswith("Z")  # field 3 of /proc/<pid>/stat: the state
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return not state or state.startswith("Z")
+
+
+def ps_on_path():
+    """True when an executable ps is on PATH. The reap names it when a holder's start time cannot be read."""
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    return any(os.access(os.path.join(folder, "ps"), os.X_OK) for folder in folders if folder)
+
+
+def stop_holders():
+    """Stop every holder the kill cases started, and wait up to HOLDER_WAIT for each to end. A holder is signalled only
+    while ps still gives the start time it had when note_holder recorded it, so a pid that a later process took is left
+    alone. A holder that called setsid leads its own group, and its group goes with it. It runs once. It never raises:
+    a step that fails is reported on stderr and the rest still runs, so the run's exit code does not change."""
+    if HOLDERS_STOPPED:
+        return
+    try:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second TERM or INT must not cut this reap short
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if os.name != "nt":  # a HUP during the reap must not cut it short either; Windows has no SIGHUP
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    except (OSError, ValueError, KeyboardInterrupt):
+        pass  # an interrupt that lands here ends the ignores early; the reap below still runs
+    # Set after the ignores: a flag set first lets an INT in the gap leave atexit nothing to reap.
+    HOLDERS_STOPPED.append(True)
+    try:
+        reap_holders()
+    except Exception as err:  # last guard: the reap is never the reason a run fails
+        print("stop_holders: the reap failed: %s" % err, file=sys.stderr, flush=True)
+
+
+def reap_holders():
+    if HOLDER_RECORD:
+        try:
+            with open(HOLDER_RECORD, "w", encoding="utf-8") as record:
+                record.write("".join("%d\n" % pid for pid in ORPHAN_PIDS))
+        except OSError as err:
+            print("stop_holders: cannot write the holder record %s: %s" % (HOLDER_RECORD, err),
+                  file=sys.stderr, flush=True)
+    owned = globals().get("OWNED")  # the sleep the kill section holds, a child of this run
+    if owned is not None:
+        try:
+            owned.kill()
+            owned.wait(timeout=HOLDER_WAIT)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    signalled = []
+    for pid in list(ORPHAN_PIDS):
+        if os.name != "nt":  # no ps on Windows: each holder is ended by its own pid there
+            now = holder_start(pid)
+            if now == "":
+                continue  # it has ended
+            if now is None:
+                reason = "ps missing from PATH" if not ps_on_path() else "ps gave no start time"
+                print("stop_holders: holder pid %d not signalled: %s, so its start time is unconfirmed"
+                      % (pid, reason), file=sys.stderr, flush=True)
+                continue
+            if now != HOLDER_STARTS.get(pid):
+                print("stop_holders: holder pid %d not signalled: ps does not confirm the start time it had "
+                      "when it started" % pid, file=sys.stderr, flush=True)
+                continue
+        try:
+            if os.name == "nt":
+                os.kill(pid, signal.SIGTERM)
+            elif os.getpgid(pid) == pid and pid != os.getpgrp():
+                os.killpg(pid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass  # it has ended already
+        signalled.append(pid)
+    if os.name == "nt":  # no waiting here: holder_ended would send Ctrl+C (os.kill with 0 is CTRL_C_EVENT on Windows)
+        return
+    deadline = time.monotonic() + HOLDER_WAIT
+    for pid in signalled:
+        while not holder_ended(pid) and time.monotonic() < deadline:
+            time.sleep(0.02)
+    for pid in signalled:
+        if not holder_ended(pid):
+            print("stop_holders: holder pid %d is still alive %.0f s after its signal" % (pid, HOLDER_WAIT),
+                  file=sys.stderr, flush=True)
+
+
+def _on_term(signum, frame):
+    """SIGTERM or SIGHUP stops the holders, then the run exits with the conventional code for the signal
+    (128 + its number)."""
+    stop_holders()
+    sys.exit(128 + signum)
+
+
+atexit.register(stop_holders)  # every exit that runs the interpreter's exit code
+signal.signal(signal.SIGTERM, _on_term)
+if os.name != "nt":  # Windows has no SIGHUP
+    if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore
+        signal.signal(signal.SIGHUP, _on_term)
 load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
@@ -1096,13 +1261,6 @@ def run_cases():
         say("%s  %-6s(want %-6s)  [%-11s] %s  (%s)" % (
             "PASS" if ok else "FAIL", "logged" if ok else "wrong", "logged", "Bash", label, note))
     say("")
-    shutil.rmtree(ROOT, ignore_errors=True)
-    OWNED.kill()
-    for orphan in ORPHAN_PIDS:   # the sleeps this file started, by their own pids
-        try:
-            os.kill(orphan, signal.SIGTERM)
-        except OSError:
-            pass
     if (mode or fam or only or GUARD_SHARD != (1, 1)) and not ran:
         say("test_guard FAIL: ran 0 cases (GUARD_TESTS=%s, GUARD_FAMILY=%s, MUTATE_ONLY=%s, "
             "GUARD_SHARD=%d/%d matched none, or matched only skips: %d skipped)" % (
@@ -1118,7 +1276,11 @@ def run_cases():
 
 def main():
     _mark("case registration (module code after the fixtures)")
-    rc = run_cases()
+    try:
+        rc = run_cases()
+    finally:
+        stop_holders()  # atexit runs it again, which does nothing
+        shutil.rmtree(ROOT, ignore_errors=True)
     _timing_report()
     return rc
 

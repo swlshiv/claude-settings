@@ -764,6 +764,18 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"shell_macos", "code"})
 
+    # bin/compile-queue is the Mac-wide queue's launcher. hooks/test_lease.py runs it under `code` (checks-hooks), and the queue is
+    # macOS only, so the shell-macos job runs too. Named failure: without the arm the path falls to the catch-all and turns every flag on.
+    def test_compile_queue_launcher_edit_turns_on_only_the_macos_shell_job_and_code(self):
+        self.assertEqual(self.true_set(run(["bin/compile-queue"], existing=["bin/compile-queue"])), {"shell_macos", "code"})
+
+    # hooks/compile_queue.py keeps the hooks arm's flags (rest, macOS, code, guard; sweep is a derived flag, outside ALL) and adds the
+    # shell-macos job: the queue's no-op gate reads uname, so its Mac job runs too. Named failure: without the shell-macos add, that job
+    # skips a queue change.
+    def test_compile_queue_module_edit_also_turns_on_the_macos_shell_job(self):
+        self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
+                         {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos"})
+
     # bin/shoot's suite installs a browser, so its own paths and the browser installers turn `shoot` on. An edit sets
     # `code` and `shoot` and no other flag in true_set (checks_guard is outside ALL; the cases below pin it).
     # An unrelated code change leaves `shoot` off.
@@ -1921,11 +1933,12 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                       any(f"outputs.{flag}" in (job_block(text, job) or "") for flag in flags))
 
     # Named failure: a suite job starts on a comment-only run. The jobs that read the two lints that read changed text are
-    # left out here, and the case below checks that they start.
+    # left out here, and the case below checks that they start. The Debt retire job keeps checks' own if (its run on a comment
+    # delta is the one checks has), so it starts beside checks; the control below checks a real suite job stays off.
     def test_a_comment_only_run_starts_no_suite_job(self):
         text = self.workflow()
         readers = self.readers_of(text, ("lint_comment_narration", "lint_red_run"))
-        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers}
+        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers, split.CHECKS_DEBT_JOB}
         for event in self.EVENTS:
             with self.subTest(event=event):
                 facts = {}
@@ -1935,6 +1948,25 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                 for job in job_names(text):
                     if job in skip:
                         continue
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertFalse(job_runs(expr, got, event),
+                                         f"{job} starts on a comment-only {event} run; its job-level if is {expr or 'absent'}")
+
+    # Control: a real suite job stays off on a comment-only run. The skip above names checks and the Debt retire job, so a suite
+    # job left in the skip set would pass unseen; this case reads the suite jobs it does not skip, and each must stay off.
+    def test_a_comment_only_run_keeps_a_real_suite_job_off(self):
+        text = self.workflow()
+        readers = self.readers_of(text, ("lint_comment_narration", "lint_red_run"))
+        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers, split.CHECKS_DEBT_JOB}
+        suites = [job for job in split.CHECKS_SUITE_JOBS if job not in skip and job in job_names(text)]
+        self.assertTrue(suites, f"scope: no suite job is outside the skip set, so this control reads none: {sorted(skip)}")
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(*COMMENT_EDIT, event, facts)
+                self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                for job in suites:
                     with self.subTest(job=job):
                         expr = job_if(text, job)
                         self.assertFalse(job_runs(expr, got, event),

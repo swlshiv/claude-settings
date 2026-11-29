@@ -1422,6 +1422,8 @@ EOF
 git -C $W commit -am "Triage 5: notes
 
 Co-Authored-By: x" 2>&1|tail -1; git -C $W push origin roadmap 2>&1|tail -1; git -C $W log --oneline -1""".replace("@DOTENV@", ENV)
+# The verbatim incident's pipe is refused on purpose (pipe-hides-git-failure), so this form sets pipefail first.
+INCIDENT_PYTHON_WRITE_PIPEFAIL = "set -euo pipefail; " + INCIDENT_PYTHON_WRITE
 
 
 # A heredoc body that no shell or interpreter runs is data, even when it names an env file. Incident
