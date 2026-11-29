@@ -1,0 +1,1 @@
+- ste-lint-unset-case-comment: (#4039 review) the comment on the SCOPE-unset case says it runs on macOS. Only a local run or a Mac lane lint runs it there.

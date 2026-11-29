@@ -1,0 +1,1 @@
+- ste-lint-import-dir-unpinned: (#4039 review) no case asserts that the Python import folder of the ste-lint step holds only the files the script writes there.

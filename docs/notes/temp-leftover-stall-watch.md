@@ -1,0 +1,1 @@
+- temp-leftover-stall-watch: 2026-11-28: 101 leftover `stall-watch` beat and log files in the system temp folder. Likely cause: a killed job never reaches its EXIT trap.

@@ -1,0 +1,1 @@
+- temp-leftover-stamp-gitout: 2026-11-28: 84 leftover temp folders, most empty. Likely cause: `gitOut` in `stamp.mjs` throws after `mkdtempSync`, and the caller catches the error without a removal.

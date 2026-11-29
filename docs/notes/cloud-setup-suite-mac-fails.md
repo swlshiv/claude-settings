@@ -1,0 +1,1 @@
+- cloud-setup-suite-mac-fails: 2026-11-28: on the Mac, 15 cases of `test_cloud_setup.sh` fail on main (086b7c8a98), the same names and messages as on the branch. CI runs the suite on Linux.
