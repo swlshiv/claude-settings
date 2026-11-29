@@ -2367,17 +2367,21 @@ def _workspace_gone(path: str):
     error is unknown. The path is never normalized, so `..` cannot hide a link."""
     if "\x00" in path:
         return False, "the workspace path holds a NUL byte, so its workspace is unknown"
-    parts = [p for p in path.split(os.sep) if p]
+    # On Windows the drive (`C:` or a UNC share) leads the path, so the walk starts at drive + sep; on POSIX
+    # the drive is "" and the root is "/".
+    drive, rest = os.path.splitdrive(path)
+    root = drive + os.sep
+    parts = [p for p in rest.split(os.sep) if p]
     if ".." in parts:
         return False, "the workspace path holds .., so its workspace is unknown"
-    anchor = os.sep + os.sep.join(parts[:2])
+    anchor = root + os.sep.join(parts[:2])
     try:
         os.stat(anchor)
     except (FileNotFoundError, NotADirectoryError):
         return False, "its volume %s is not mounted, so its workspace is unknown" % anchor
     except OSError as err:
         return False, "the volume read failed (%s), so its workspace is unknown" % type(err).__name__
-    here = os.sep
+    here = root
     for part in parts:
         here = os.path.join(here, part)
         try:
