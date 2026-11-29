@@ -2711,6 +2711,32 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 1, "an old-form page should go stale on a live record edit, got %d (output %r)" % (code, out))
         self.assertIn(self.FIXTURE_PAGE, out, "--check should name the stale page: %r" % out)
 
+    def test_concepts_refuses_to_write_while_a_listed_record_has_uncommitted_edits(self):
+        """A member record with uncommitted edits stops the write: no page is written, since HEAD would not hold what it reads."""
+        root, _sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        before = read(path)
+        put(root, self.RECORD, self.RECORD_TEXT.replace(MERGE_HEAD, "Uncommitted edit to a listed record"))
+        self.assertEqual(hook_catalog.ruled_store.uncommitted_paths(root, ["docs/decisions"]), [self.RECORD],
+                         "scope: the listed record must be the only uncommitted file")
+        code, out = self.cli(root)
+        self.assertNotEqual(code, 0, "--concepts should refuse while a listed record has uncommitted edits, got %d (stdout %r)" % (code, out))
+        self.assertEqual(read(path), before, "--concepts should write no page while a listed record has uncommitted edits")
+
+    def test_concepts_writes_when_the_only_uncommitted_record_is_one_no_page_lists(self):
+        """Only a record that no page lists has uncommitted edits: no page reads it, so the write goes ahead."""
+        unlisted = "docs/decisions/unlisted-decision.md"
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["record: concept-decision"]), self.RECORD: self.RECORD_TEXT,
+                                unlisted: concept_decision(bullets=(GREEN_BULLET,))},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        put(root, unlisted, concept_decision(bullets=(GREEN_BULLET,)).replace(GREEN_HEAD, "Uncommitted edit to an unlisted record"))
+        self.assertEqual(hook_catalog.ruled_store.uncommitted_paths(root, ["docs/decisions"]), [unlisted],
+                         "scope: the unlisted record must be the only uncommitted file")
+        code, out = self.cli_text(root)
+        self.assertEqual(code, 0, "--concepts should write when no page lists the record with uncommitted edits, got %d (output %r)" % (code, out))
+        self.assertNotIn("STALE JUNK", read(path), "--concepts should rewrite the page's block")
+
 
 if __name__ == "__main__":
     unittest.main()
