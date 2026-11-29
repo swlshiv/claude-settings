@@ -148,6 +148,8 @@ Merging covers how a change reaches main: who may merge, which checks and review
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
+Built from records commit 693a8e9fc96d9047ad0ba5c3d4187e5e2ecb5b9e
+
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -179,8 +181,8 @@ Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 - owner, 2026-11-15T11:37:01-06:00: `"Add the size bound and let any standing session merge, consultant and arbiter included"` — store own-3474-any-standing-merge-c, step merge-role-proof-follows-b
 - owner, 2026-11-15T11:36:01-06:00: `"i think merge needs current base may be the wrong itself like that ruling message consultant ask it to review how degens been merging so effectively snd to look through our discussions and then reevaluste this questions options"` — store own-main-push-skip-none, step push-skip-measure
 - owner, 2026-11-15T11:30:50-06:00: `"b"` — store own-lane-lint-allow-b, step lane-lint-background-refused
-- owner, 2026-11-15T11:15:00-06:00: `"the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best"` — store own-self-merge-and-combine, step rewrite-merge-decisions-for-lane-merge
-- owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge
+- owner, 2026-11-15T11:15:00-06:00: `"the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best"` — store own-self-merge-and-combine, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-combine-by-speed
+- owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-hand-off-by-speed
 - owner, 2026-11-15T11:03:00-06:00: `` "ios-adblock red-main exemption: none, so `git-red-main-reverts` holds." `` — store own-ios-adblock-no-red-main-exemption, step child-repos-decision-claude-md-gap
 - owner, 2026-11-15T08:39:00-06:00: `"take option 3 (keep as is; a full main run per merge) and yes to the decision-record line"` — store own-ready-push-keep-as-is, step ready-push-merges-main
 - owner, 2026-11-15T07:07:00-06:00: `"A same-tree replacing PR is the same act as the owner's 'a' (01:43 CST Nov 15, item 865). The owner's 'a' granted landing #3381's change as is; a new PR number with the identical tree and nothing wider lands exactly that change."` — store own-3381-replacing-pr-same-act, step start-session-not-pretooluse
@@ -192,7 +194,7 @@ Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 - owner, 2026-11-14T23:45:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-records-page-fresh-review, step records-page-before-ready
 - owner, 2026-11-14T23:40:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-draft-rebase-lanes
 - owner, 2026-11-14T23:04:25-06:00: `"850 a"` — store own-850-a-lane-lint-carries-clean-main-merge, step carry-forgives-main-merge
-- owner, 2026-11-14T20:34:00-06:00: `"B (option 1, keep-as-written) with the note "ask consultsnt for a or b and why" (page answer, 01:42 CST Nov 14); "No always obey the consultant I speak through it and it speaks for me" (chat to triage, 20:2x CST Nov 14, ruling own-consultant-speaks-for-owner)"` — store own-791-2-narrow-revert-first, step allow-merge-base-red-ok
+- owner, 2026-11-14T20:34:00-06:00: `"B (option 1, keep-as-written) with the note "ask consultsnt for a or b and why" (page answer, 01:42 CST Nov 14); "No always obey the consultant I speak through it and it speaks for me" (chat to triage, 20:2x CST Nov 14, ruling own-consultant-speaks-for-owner)"` — store own-791-2-narrow-revert-first, step allow-merge-base-red-ok — newer ruling: own-856-b-overrule-791-2
 - owner, 2026-11-14T20:22:00-06:00: `"Obey consultant please"` — store own-obey-consultant
 - owner, 2026-11-14T20:15:00-06:00: `"i enver ruled against by hand PRs like that i thought but anyways A"` — store own-848-a-hand-built-docs-combine, step combine-train-tool
 - owner, 2026-11-14T19:56:45-06:00: `"a"` — store own-840-a-ready-merges-main-skip-page-commits, step ready-push-merges-main
