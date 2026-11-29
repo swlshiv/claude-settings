@@ -224,10 +224,11 @@ try:
                     raise OSError("fake read failure")
                 return dict(spec["reading"])
             put("read_load", read_load)
+        # floor_call reads floor_hit from guard_rule9, so put() patches that module's name as well as guard's own.
         if spec.get("patch_floor") == "deny":
-            g.floor_hit = lambda tool, tool_input: "haiku"
+            put("floor_hit", lambda tool, tool_input: "haiku")
         elif spec.get("patch_floor") == "read":
-            g.floor_hit = lambda tool, tool_input: g.read_load() and ""
+            put("floor_hit", lambda tool, tool_input: g.read_load() and "")
         try:
             if spec["mode"] == "hit":
                 # The brake's two functions, called direct on the call's own payload (the probe's stdin), so a
