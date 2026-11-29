@@ -174,6 +174,42 @@ class GeneratesPlistForAnOrdinaryCheckout(unittest.TestCase):
                           "generating the plist must leave the checkout's git status "
                           "untouched -- it must never land inside the tracked tree")
 
+    def test_plist_path_finds_gh_and_names_no_user_folder(self):
+        """launchd gives a job only PATH=/usr/bin:/bin:/usr/sbin:/sbin unless the plist sets
+        EnvironmentVariables.PATH. The daily sweep runs `gh`, which sits under Homebrew, so without
+        that key the sweep cannot find gh and exits 1 every day. The PATH names both Homebrew folders
+        (Apple silicon and Intel) and never a folder of this user. HOME is pinned to a fixture folder,
+        so a user folder in the PATH is a fixture path the check can name."""
+        lib_dir = os.path.join(ROOT, "lib_path")
+        fake_home = os.path.join(ROOT, "fake_home_path")
+        os.makedirs(fake_home, exist_ok=True)
+        result = run_installer(
+            ["--repo-root", self.repo, "--library-dir", lib_dir],
+            cfg_dir=os.path.join(ROOT, "cfg_path"),
+            env_extra={"HOME": fake_home},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plist_path = os.path.join(lib_dir, "LaunchAgents", install_launchd.LABEL + ".plist")
+        self.assertTrue(os.path.isfile(plist_path), result.stdout + result.stderr)
+        with open(plist_path, "rb") as handle:
+            data = plistlib.load(handle)
+        self.assertIn("EnvironmentVariables", data,
+                      "the plist has no EnvironmentVariables, so launchd gives the sweep "
+                      "PATH=/usr/bin:/bin:/usr/sbin:/sbin and the daily sweep cannot find gh: it exits 1")
+        self.assertIn("PATH", data["EnvironmentVariables"],
+                      "the plist's EnvironmentVariables has no PATH, so the daily sweep "
+                      "cannot find gh: it exits 1")
+        entries = data["EnvironmentVariables"]["PATH"].split(":")
+        for needed in ("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"):
+            self.assertIn(needed, entries,
+                          "the PATH lacks %s, so the daily sweep cannot find gh there and exits 1" % needed)
+        for entry in entries:
+            user_specific = (entry.startswith("~") or "/Users/" in entry or "/home/" in entry
+                             or fake_home in entry)
+            self.assertFalse(user_specific,
+                             "the PATH entry %r names a user folder, so the plist does not hold "
+                             "a PATH that is the same on every machine" % entry)
+
 
 class RefusesALinkedWorktree(unittest.TestCase):
     """Runs the installer from a REAL linked worktree fixture, not a mock."""
