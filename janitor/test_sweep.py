@@ -12511,11 +12511,20 @@ DERIVED_FRESH_SECONDS = 10 * 60  # under the one-hour idle limit, with a wide ma
 
 def derived_age(folder, seconds_old, now):
     """Set FOLDER and every entry under it to SECONDS_OLD before NOW. Call it after the last write: a write moves
-    its folder's own mtime. A link is aged as a link, never through to its target."""
+    its folder's own mtime. A link is aged as a link, never through to its target. Where os.utime cannot take
+    follow_symlinks=False (Windows), the walk skips each link and never descends into one, so no target is aged."""
     mtime = now - seconds_old
+    as_link = os.utime in os.supports_follow_symlinks
     for dirpath, dirnames, filenames in os.walk(folder):
+        if not as_link:
+            # os.walk descends a junction, which os.path.islink does not see, so prune links before the walk does.
+            dirnames[:] = [name for name in dirnames if not sweep.is_link(os.path.join(dirpath, name))]
         for name in dirnames + filenames:
-            os.utime(os.path.join(dirpath, name), (mtime, mtime), follow_symlinks=False)
+            path = os.path.join(dirpath, name)
+            if as_link:
+                os.utime(path, (mtime, mtime), follow_symlinks=False)
+            elif not sweep.is_link(path):
+                os.utime(path, (mtime, mtime))
         os.utime(dirpath, (mtime, mtime))
 
 
