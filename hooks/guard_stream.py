@@ -807,7 +807,7 @@ VERDICT_PIPE_REASON = (
 
 
 # A PIPE OUT OF A GIT WRITE. A pipeline's exit is its last stage's, so `git switch x 2>&1 | tail -3; git merge y`
-# reads the filter's exit 0 when the switch failed, and the merge runs on the wrong checkout (incident 2026-11-28).
+# reads the filter's exit 0 when the switch failed, and the merge runs on the wrong checkout (decision pipe-hides-git-failure).
 # It counts only when a later command runs after the pipeline. The pipeline is covered when `pipefail` is set
 # earlier and `&&` joins it to what follows (a failed git stops the list), or when `-e` and `pipefail` are both
 # set earlier (a failed git ends the shell). `-e` alone or `pipefail` alone, joined by `;`, is no cover. Each command
