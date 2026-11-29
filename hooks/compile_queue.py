@@ -30,8 +30,7 @@ read (decision lease, unknown reads; compile kind only). A refused push and a sl
 Store: two backends behind one interface (read the host's cells, take a cell, give a cell back). --repo-dir or --remote names the git
 one: a cell is the lease ref lease/<cell> on that remote (hooks/lease.py), with a record of `holder`, `pid`, `start`, `at` and `seq` lines
 and no hostname, user name, path or calling repo. Otherwise COMPILE_QUEUE_HOME names a folder that holds state.json under a file lock.
-Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every COMPILE_QUEUE_POLL_S
-(default 1 for the folder, 5 for git).
+Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 1 s (folder) or 5 s (git).
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`.
