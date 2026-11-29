@@ -25,7 +25,7 @@ mistake the refusal above exists to prevent.
 This installer only WRITES the plist and prints how to load it. It never changes a launchd job:
 loading a machine-wide daily job is a separate, later act, on the owner's own word. Its one
 `launchctl` call is a read-only `print` of its own job, once per install, so it can say when the
-loaded job is stale. The plist's PATH is there because launchd gives a job only
+loaded job may predate the plist. The plist's PATH is there because launchd gives a job only
 /usr/bin:/bin:/usr/sbin:/sbin, so the sweep could not find Homebrew's `gh`.
 
 THE GENERATED PLIST CARRIES NO `--discover` ROOT. `janitor/sweep.py`, called with no ROOT and no
@@ -45,13 +45,14 @@ Testing overrides (never used by a real install): --repo-root, --library-dir.
 import argparse
 import os
 import plistlib
-import subprocess
 import sys
+import subprocess
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import guard  # noqa: E402
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 LABEL = "com.claude-settings.janitor.daily-sweep"
 # The same on every machine: it holds no user folder.
@@ -73,12 +74,12 @@ def build_plist(repo_root: str, hour: int, minute: int, log_dir: str):
 
 
 def job_is_loaded() -> bool:
-    """True when launchd knows this installer's job. A missing launchctl means not loaded."""
+    """True when launchd knows this installer's job. A missing launchctl or a timeout means not loaded."""
     uid = os.getuid() if hasattr(os, "getuid") else 0
     try:
-        done = subprocess.run(["launchctl", "print", "gui/%d/%s" % (uid, LABEL)],
-                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except OSError:
+        done = _nowindow.run(["launchctl", "print", "gui/%d/%s" % (uid, LABEL)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
         return False
     return done.returncode == 0
 
@@ -117,22 +118,14 @@ def main(argv=None) -> int:
     launch_agents_dir = os.path.join(library_dir, "LaunchAgents")
     os.makedirs(launch_agents_dir, exist_ok=True)
     plist_path = os.path.join(launch_agents_dir, LABEL + ".plist")
-    try:
-        with open(plist_path, "rb") as handle:
-            before = handle.read()
-    except OSError:
-        before = None
     with open(plist_path, "wb") as handle:
         plistlib.dump(data, handle)
-    with open(plist_path, "rb") as handle:
-        after = handle.read()
-    stale = job_is_loaded() and before != after
 
     print("Wrote %s" % plist_path)
     print("Load it with:   launchctl load -w %s" % plist_path)
     print("Unload it with: launchctl unload %s" % plist_path)
-    if stale:
-        print("loaded job is stale, reload with: launchctl unload %s && launchctl load -w %s"
+    if job_is_loaded():
+        print("loaded job may predate this plist; reload with: launchctl unload %s && launchctl load -w %s"
               % (plist_path, plist_path))
     return 0
 
