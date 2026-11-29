@@ -9,12 +9,14 @@ delivered in the same turn.
 The same-turn cases run on a fixture repo whose extras file names FIXTURE_WRITER, so they hold whatever this repo's own
 extras file names. The one case that reads this repo's real .claude/layout-extras.json reads only its key. The desktop
 cases (DesktopSendTests, PeerSenderTests) build fixture repos through the same make_repo, and their extras file names
-DESKTOP_WRITER. The run folder, the send and transcript helpers come from lint/test_report_guard.py, the one home. Run with:
+DESKTOP_WRITER. The run folder, the send and transcript helpers come from lint/test_report_guard.py, the one home.
+The unknown-writer refusal names the repo's page-writer key and its extras file (UnknownWriterRemedyTests). Run with:
 
     python3 lint/test_report_guard_page_writer.py -v
 """
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -25,6 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import test_report_guard as trg  # noqa: E402  the run folder, the send and transcript helpers, the guard (one home)
 import test_report_guard_stalled as trs  # noqa: E402  the triage session's own record and remote id (one home)
+import test_report_guard_cannot as trc  # noqa: E402  the act words a remedy must not name (one home)
 import _transcript as transcript  # noqa: E402  the send and peer readers the guard uses (lint/_transcript.py)
 
 layout = trg.RG.layout  # the module the guard reads the writer key from, so this file reads the same key
@@ -207,6 +210,92 @@ class PageWriterTests(PickFixture, unittest.TestCase):
         self.assertEqual(control, "", "scope: a claude-artifacts db_write of items was refused, so the read case proves nothing: %s" % control)
         refusal = self.question_refusal(root, self.claude_artifacts_items("mcp__claude-artifacts__db_get", page))
         self.assertNotEqual(refusal, "", "a claude-artifacts db_get of items counted as the page writer's items write")
+
+
+class UnknownWriterRemedyTests(PickFixture, unittest.TestCase):
+    """The refusal for a question whose page writer is unknown names the repo's page-writer key and the extras file that
+    holds it, the one place the owner sets it. A known writer's refusal and the none key's pass stay as they are. Each
+    case builds its own fixture repo through make_repo and judges one question from it, with no send."""
+
+    KEY = layout.PAGE_WRITER_KEY  # the extras key, read from lint/layout.py (one home)
+    EXTRAS = layout.layout().get("extras")  # the extras file's path, read from lint/layout.json through lint/layout.py
+    UNUSABLE = (("null", None), ("empty", ""), ("number", 5), ("list", [FIXTURE_WRITER]), ("null text", "null"))
+
+    def names(self, text, token):
+        """True when `token` is a whole token of `text`. A key "page-writer-x" is not "page-writer", and a path with a
+        suffix ("layout-extras.json.bak") is not the extras file."""
+        return re.search(r"(?<![\w.-])%s(?![\w-]|\.\w)" % re.escape(token), text) is not None
+
+    def refusal_for(self, name, writer):
+        """The refusal for a question with no send, in a fixture repo whose extras file holds `writer` under the key."""
+        return self.question_refusal(self.make_repo(name, writer=writer), [])
+
+    def meta_read_without_writer(self):
+        """An ArtifactData get of the page's meta whose result names no writer: the read ran, and it gave no id."""
+        return self.call("ArtifactData", {"action": "get", "collection": "meta", "doc_id": "page", "url": self.PAGE},
+                         result=json.dumps({"url": self.PAGE}))
+
+    def test_uw_red_unknown_writer_refusal_names_the_page_writer_key(self):
+        # Catches: the unknown-writer refusal that names the waiting page but not the key that names the writer, so a
+        # session that reads it has no key to set.
+        refusal = self.refusal_for("no_key", self.NO_KEY)
+        self.assertTrue(self.names(refusal, self.KEY),
+                        "the unknown-writer refusal does not name the page-writer key as a token: %s" % refusal)
+
+    def test_uw_red_unknown_writer_refusal_names_the_extras_file(self):
+        # Catches: the key named with no file, so a session does not know where the owner sets it.
+        refusal = self.refusal_for("no_key_file", self.NO_KEY)
+        self.assertTrue(self.names(refusal, self.EXTRAS),
+                        "the unknown-writer refusal does not name %s as a token: %s" % (self.EXTRAS, refusal))
+
+    def test_uw_red_unusable_key_refusal_names_both(self):
+        # Catches: the remedy given for a missing key only, so a null, empty, non-string or "null" key gets a refusal with
+        # no line to set. Each value is unknown to the check, as test_report_guard's no-usable-key case pins.
+        for index, (label, value) in enumerate(self.UNUSABLE):
+            with self.subTest(key=label):
+                refusal = self.refusal_for("unusable_%d" % index, value)
+                self.assertTrue(self.names(refusal, self.KEY),
+                                "the %s key's refusal does not name the page-writer key as a token: %s" % (label, refusal))
+                self.assertTrue(self.names(refusal, self.EXTRAS),
+                                "the %s key's refusal does not name %s as a token: %s" % (label, self.EXTRAS, refusal))
+
+    def test_uw_red_meta_read_with_no_writer_keeps_the_main_text(self):
+        # Catches: the remedy shown after a meta/page read that named no writer. On that path the key is not read, so the
+        # refusal keeps main's wording and names neither the key nor the file, whether the key is valid or absent.
+        for label, writer in (("valid key", FIXTURE_WRITER), ("no key", self.NO_KEY)):
+            with self.subTest(key=label):
+                root = self.make_repo("meta_" + label.replace(" ", "_"), writer=writer)
+                refusal = self.question_refusal(root, self.meta_read_without_writer())
+                self.assertIn("the page writer is not known to this session", refusal,
+                              "the no-writer meta read lost the main wording: %s" % refusal)
+                self.assertFalse(self.names(refusal, self.KEY),
+                                 "the no-writer meta read names the page-writer key, though the key was not read: %s" % refusal)
+                self.assertFalse(self.names(refusal, self.EXTRAS),
+                                 "the no-writer meta read names %s, though the key was not read: %s" % (self.EXTRAS, refusal))
+
+    def test_uw_green_known_writer_refusal_names_neither(self):
+        # Catches: the remedy added to every refusal, so a question whose writer is known names a key the writer already
+        # set. Pinned by the writer id the refusal names, not by its full wording.
+        refusal = self.refusal_for("known", FIXTURE_WRITER)
+        self.assertIn("the page writer is session " + FIXTURE_WRITER, refusal,
+                      "the known-writer refusal no longer names its writer: %s" % refusal)
+        self.assertFalse(self.names(refusal, self.KEY), "the known-writer refusal names the page-writer key: %s" % refusal)
+        self.assertFalse(self.names(refusal, self.EXTRAS), "the known-writer refusal names %s: %s" % (self.EXTRAS, refusal))
+
+    def test_uw_green_none_key_gives_no_refusal(self):
+        # Catches: the remedy placed ahead of the none check, so a repo whose page writer is none is refused for a key it
+        # does not need. The note that says so is pinned in test_report_guard.
+        root = self.make_repo("none_key", writer="none")
+        self.assertTrue(layout.page_writer_is_none(root), "scope: the none key does not read as no page writer")
+        refusal = self.question_refusal(root, [])
+        self.assertEqual(refusal, "", "a repo whose page writer is none was refused: %s" % refusal)
+
+    def test_uw_green_unknown_writer_refusal_names_no_act(self):
+        # Catches: a remedy that names an act, such as a git, merge or push form, which rule git-remedy-never-names-target
+        # forbids. The words come from test_report_guard_cannot, the one home.
+        refusal = self.refusal_for("acts", self.NO_KEY)
+        act = trc.ACT_WORDS.search(refusal)
+        self.assertIsNone(act, "the unknown-writer refusal names an act, %r: %s" % (act and act.group(), refusal))
 
 
 class DesktopSendTests(PickFixture, unittest.TestCase):
