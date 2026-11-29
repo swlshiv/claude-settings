@@ -354,8 +354,6 @@ BUILD_NAME = "combine"  # the --name the build cases pass; the branch the build 
 BUILD_ARGS = ["--build", "--name", BUILD_NAME]
 BUILD_BATCH = "Q"  # the queued batch the build folds
 TWELVE = list(range(101, 113))  # full size: 12 members; the last one (112) is the member the moved-head and clash cases change
-NINE = list(range(101, 110))  # under the threshold of 10 (ruling 10:23 CST Nov 20)
-TEN = list(range(101, 111))  # at the threshold: a backlog of 10 ready drafts combines (ruling 10:23 CST Nov 20)
 LEFT_OUT = re.compile(r"^\s*left out #(\d+)\b")
 
 
@@ -1074,7 +1072,7 @@ class BuildEmptyQueueAlone(unittest.TestCase):
         queue = build_queue(root, [])
         rc, out, err, _ci = run_build(root, queue)
         self.assertTrue(any("merge alone" in line for line in out.splitlines()), "an empty queue prints no 'merge alone' line; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 3, "an empty queue under the threshold of 10 exits %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
+        self.assertEqual(rc, 3, "an empty queue exits %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
         alone = [line for line in out.splitlines() if "merge alone" in line]
         self.assertTrue(alone and "no integration branch built" in alone[0], "the merge alone line does not say 'no integration branch built': %s" % shown(out, err))
         self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "an empty queue made an integration branch")
