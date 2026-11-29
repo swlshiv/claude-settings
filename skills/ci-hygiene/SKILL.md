@@ -159,8 +159,6 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    **Lanes bring main in only on conflict; the merge tool does one main-in at merge time and keeps the green run
    (needs #3481 and #3552 on main)** (owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`,
    pick d; rule d, decision `merge-needs-current-base`).
-   Coordinator's reading, not the owner's: until both are on main, rule d is not in force and ruling
-   `own-923-c-ready-lanes-bring-main-in` stands.
    The lint step (`merge --lane-lint`) pushes no merge of main into a lane's branch. It lints the merged tree of
    the head and main's tip, a conflict still stops it, and its PASS names the head the branch holds (owner,
    23:31 CST Nov 28, 2026, question 20, option 20a, "approved"; decision `merge-needs-current-base`). The
