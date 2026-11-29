@@ -127,6 +127,12 @@
                           review record's last round and verdict, and the lane-lint state at that head. Then the gh calls of each route. It stops, with
                           the remaining count, the limit and the reset time, when the GitHub API budget is under a tenth (decision gh-api-budget).
                           Cost: one call per 100 open PRs and one per page of repo comments; no per-PR call, no file, no new process or timer.
+  merge --audit-prs --labels [-C PATH]
+                          a dry run of the type labels (type:docs, type:screens, type:plumbing): one line per PR in any state with the types of its diff, read
+                          with git from the PR's own base and head commits. A closed PR that is not merged ends `state: replaced by #N` (a pointer comment says so) or
+                          `state: no ruling`. GETs and git reads only; it writes no label and leaves the work tree unchanged.
+                          Cost: one call per 100 PRs, one per page of repo comments since the pointer marker's first commit (only when a closed PR is unmerged),
+                          one git fetch and one git process per PR; no write, no file, no new process or timer.
   merge --review-tally --since ISO [--split ISO]
                           counts review outcomes from the review records: one list read of the repo's issue comments from --since (ISO is
                           `YYYY-MM-DDTHH:MM:SSZ`). A pull request counts from its first record that holds a reviewer line for the first round. Each round counts
@@ -286,7 +292,7 @@ A list read asks for each page by number (`Host.pages`), so no `gh` flag beyond 
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 """
-import argparse, ast, calendar, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, uuid
+import argparse, ast, calendar, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
@@ -310,6 +316,7 @@ from shared_names import GH_DEFAULT_LOGIN, SETTINGS_REPO  # noqa: E402  the owne
 from required_check import REQUIRED_CHECK  # noqa: E402  the one home of the required check's name (hooks/required_check.py)
 import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled_store.py)
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
+from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
 
 class Stop(Exception):
@@ -1544,6 +1551,7 @@ class Host:
                 "state": "MERGED" if d.get("merged") else d["state"].upper(),
                 "mergeable": cls.MERGEABLE[d.get("mergeable")], "merge_state": (d.get("mergeable_state") or "unknown").upper(),
                 "draft": bool(d.get("draft")), "body": d.get("body") or "", "created": d.get("created_at"),
+                "labels": [x["name"] for x in d.get("labels") or []],  # the names the REST object already holds, a list row too: no extra call
                 "merge_commit": d.get("merge_commit_sha"),  # set on an open pull request too: it names the merge only when the state reads MERGED
                 "changed_files": d.get("changed_files"),  # only --review-record reads the count; pr_files stops on a missing one
                 "head_repo": ((d["head"].get("repo") or {}).get("full_name")), "base_repo": ((d["base"].get("repo") or {}).get("full_name"))}  # owner/name; None when the repo is gone (a deleted fork)
@@ -1629,17 +1637,37 @@ class Host:
         """-> [(path, status, additions)] of the pull request's changed files, one paged read of pulls/<n>/files; a missing additions counts 0. A rename also gives its old path as removed, with 0.
         A failed read is a Stop, never an empty list, which would read as a clean diff. So is a list shorter than `changed`, the pull request's
         changed_files count: GitHub lists at most 3000 files, and a diff not read in full cannot clear a guard."""
-        out, entries = [], 0
-        for f in self.pages(f"pulls/{n}/files"):
-            entries += 1
+        out = []
+        for f in self.diff_files(n, changed):
             out.append((f["filename"], f["status"], int(f.get("additions") or 0)))
             if f.get("previous_filename"):
                 out.append((f["previous_filename"], "removed", 0))
+        return out
+
+    def pr_paths(self, n, changed):
+        """-> the new path of each changed file of pull request n (a rename gives its new path only), from the same read and the same count check as pr_files. The type labels read it."""
+        return [f["filename"] for f in self.diff_files(n, changed)]
+
+    def diff_files(self, n, changed):
+        """-> the file rows of pulls/<n>/files, all pages, checked against the pull request's changed_files count `changed`: a missing count or a short list is a Stop."""
+        rows = self.pages(f"pulls/{n}/files")
         if not isinstance(changed, int):
             raise Stop("the pull request read gave no changed-file count, so the diff cannot be checked in full. " + REVIEW_CITE)
-        if entries < changed:
-            raise Stop(f"the pull request reports {changed} changed files, but {entries} were read (GitHub lists at most 3000), so the diff cannot be checked in full. " + REVIEW_CITE)
-        return out
+        if len(rows) < changed:
+            raise Stop(f"the pull request reports {changed} changed files, but {len(rows)} were read (GitHub lists at most 3000), so the diff cannot be checked in full. " + REVIEW_CITE)
+        return rows
+
+    def add_labels(self, n, names):
+        """Add the labels `names` to pull request n in one write (REST POST issues/n/labels; a label that does not exist yet is created by it). A failed write is a Stop."""
+        c, out = self.api(f"issues/{n}/labels", method="POST", body={"labels": list(names)})
+        if c:
+            raise Stop(f"adding the labels {', '.join(names)} to #{n} failed: {out}")
+
+    def remove_label(self, n, name):
+        """Remove the label `name` from pull request n (REST DELETE issues/n/labels/<name>, the name percent-encoded). A failed write is a Stop."""
+        c, out = self.api(f"issues/{n}/labels/{urllib.parse.quote(name, safe='')}", method="DELETE")
+        if c:
+            raise Stop(f"removing the label {name} from #{n} failed: {out}")
 
     def holds_head_gh(self, head, other):
         """True when the commit or branch `other` contains `head`: GitHub's compare of head...other reads ahead or identical. Any failed read raises Stop.
@@ -1660,6 +1688,18 @@ class Host:
             self.pull_heads_fetch = git(self.cwd or ".", "fetch", "-q", "origin", "+refs/pull/*/head:refs/remotes/origin/pull/*")
         if self.pull_heads_fetch[0]:
             raise Stop(f"{why} {READ_CITE}: git fetch of the pull request heads failed: {' '.join(self.pull_heads_fetch[1].split())[:300]}")
+
+    def fetch_commit(self, sha):
+        """-> None when the commit `sha` is in this clone, after one fetch of it from origin when it was not (kept in heads_fetched: once a run). Else what the fetch said, one line of at most 300
+        characters, empty when it said nothing. The one home of a head the clone still lacks after the pull refs: holds_head and the audit's type read call it."""
+        root = self.cwd or "."
+        if not git(root, "cat-file", "-e", f"{sha}^{{commit}}")[0]:
+            return None
+        if sha not in self.heads_fetched:
+            self.heads_fetched[sha] = git(root, "fetch", "-q", "origin", sha)
+        if self.heads_fetched[sha][0] or git(root, "cat-file", "-e", f"{sha}^{{commit}}")[0]:
+            return " ".join(self.heads_fetched[sha][1].split())[:300]
+        return None
 
     def fetch_lost_work_refs(self):
         """-> (code, output) of this run's one fetch of every branch of origin into LOST_WORK_REFS, pruned, so a branch deleted on origin leaves no ref. The
@@ -1682,11 +1722,9 @@ class Host:
             refs = []
             for x in (head, other):
                 if re.fullmatch(r"[0-9a-f]{40}", x):
-                    if git(root, "cat-file", "-e", f"{x}^{{commit}}")[0]:
-                        if x not in self.heads_fetched:
-                            self.heads_fetched[x] = git(root, "fetch", "-q", "origin", x)
-                        if self.heads_fetched[x][0] or git(root, "cat-file", "-e", f"{x}^{{commit}}")[0]:
-                            raise Stop(f"{why}: the commit {x[:9]} is not in this clone and no remote gave it: {' '.join(self.heads_fetched.get(x, (0, ''))[1].split())[:300]}")
+                    lacking = self.fetch_commit(x)
+                    if lacking is not None:
+                        raise Stop(f"{why}: the commit {x[:9]} is not in this clone and no remote gave it: {lacking}")
                     refs.append(x)
                     continue
                 if x not in self.branches_fetched:
@@ -5894,10 +5932,16 @@ def close_members_landed(host, n, info, commit):
         return 1
     return 0
 
+def replaced_by(pointers):
+    """-> the number of the pull request that the newest pointer on a pull request (`pointers`, oldest first, from issue_comments) says replaced it, or None:
+    a reopen pointer posted after it, or no pointer at all (a close by hand), gives None. The one home of that reading."""
+    m = re.match(r"Replaced by #(\d+)\b", (pointers[-1].splitlines()[1:] or [""])[0]) if pointers else None
+    return int(m.group(1)) if m else None
+
 def closed_by_tool(pointers, n):
     """-> whether the newest pointer the tool posted on a pull request (`pointers`, oldest first, from issue_comments) is its close as replaced by `n`.
     A reopen pointer posted after it, a close by another pull request, or no pointer at all (a close by hand) reads False."""
-    return bool(pointers) and bool(re.match(rf"Replaced by #{n}\b", (pointers[-1].splitlines()[1:] or [""])[0]))
+    return replaced_by(pointers) == n
 
 def reopen_dropped(host, n, info):
     """At the lane-lint pass of batch integration PR `n` (`info`): reopen each lane that its freeze block marks Dropped, that is closed now, and whose newest
@@ -5989,6 +6033,36 @@ def merge_base_in(wt, base, branch):
                    + (f" The abort said: {' '.join(aborted.split())[:200]}" if aborted.strip() else ""))
     return git(wt, "rev-parse", "HEAD")[1]
 
+TYPE_LABELS = ("type:docs", "type:screens", "type:plumbing")  # the only labels the type sync reads or writes; hold and batch labels (PR_HOLD_LABELS, PR_BATCH_LABEL) are never touched
+TYPE_DOCS, TYPE_SCREENS, TYPE_PLUMBING = TYPE_LABELS
+
+def pr_types(paths):
+    """-> the set of type labels of one diff's `paths` (decision pr-ledger): type:docs for a path is_doc reads as a doc, type:screens for a path with a SCREEN_SUFFIXES
+    suffix, type:plumbing for any other path. A diff may hold several types; an empty diff holds none. Pure: it reads no file."""
+    types = set()
+    for p in paths:
+        types.add(TYPE_DOCS if is_doc(p) else TYPE_SCREENS if os.path.splitext(p)[1].lower() in SCREEN_SUFFIXES else TYPE_PLUMBING)
+    return types
+
+def sync_type_labels(host, n, info):
+    """The label sync of `merge --ready` and `merge --confirm`: make the type labels of pull request `n` (info["labels"], from the read the run already holds) match
+    its diff's types, diff only. One write adds the missing ones, one write removes each stale one; no write when they match. It reads the diff's paths
+    (host.pr_paths, one paged read of pulls/<n>/files) and touches no label outside TYPE_LABELS. A failed read or write prints one UNKNOWN line and the run goes on:
+    a label is never a reason to stop a ready mark or a merge. A write clears Host's GET memo, so a caller runs it after its last memoised read.
+    The fake host of the merge tests has no pr_paths: its pr_files paths stand in."""
+    try:
+        changed = info.get("changed_files")
+        paths = host.pr_paths(n, changed) if hasattr(host, "pr_paths") else [p for p, _, _ in host.pr_files(n, changed)]
+        want, have = pr_types(paths), set(info.get("labels") or [])
+        add = [x for x in TYPE_LABELS if x in want and x not in have]
+        if add:
+            host.add_labels(n, add)
+        for x in TYPE_LABELS:
+            if x in have and x not in want:
+                host.remove_label(n, x)
+    except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
+        say(f"merge: #{n} UNKNOWN: the type labels were not synced: {' '.join(str(e).split())[:300]}. The run goes on.")
+
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the records page on the head, push it, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
@@ -6056,6 +6130,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
             queue_hint(root, host, n, info)
     else:
         say(f"merge: #{n} stays a draft ({' '.join(why.split()) or 'no reason given'}). Mark it ready after its draft run shows, then run --confirm again to merge. No pull request was merged.")
+    sync_type_labels(host, n, info)  # last: its writes clear the GET memo, so queue_hint's reads above stay cached
     return 0
 
 READY_PAGE_CLEANUP_SECONDS = 10  # the worktree's removal gets its own budget: a read that spent its deadline must still clean up
@@ -6478,6 +6553,7 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
         except Exception as e:
             fail(f"unexpected {type(e).__name__} after the claim was pushed: {e}")
         say(f"merge: #{n} merged as {commit[:9]}.")
+        sync_type_labels(host, n, info)  # after the merge: a refused label write prints one UNKNOWN line and never undoes it
         if rule_files is None:
             say(f"merge: #{n} the rule-file check could not run: git diff failed. Read the PR's files yourself.")
         for x in rule_files or []:
@@ -7415,11 +7491,55 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
     totals = [f"longest wait from a done record: {longest:.1f}h", f"open PRs with no next act: {sum(1 for a in acts.values() if a[0] == 'none')}"]
     return out + ([f"no record: {', '.join(bare)}"] if bare else []), pulls, totals
 
-def audit_prs(h):
+REPLACED_SINCE = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's first appearance: no pointer comment is older, so the audit's comment read starts here
+
+def audit_type_labels(h):
+    """-> the lines of `merge --audit-prs --labels`, a dry run: one line per pull request in any state, `#n branch head STATE; types: <type labels of its diff>`, where
+    STATE is open, draft, merged or closed. A closed pull request that is not merged ends `; state: replaced by #m` when a REPLACED_MARKER pointer comment says so
+    (replaced_by), else `; state: no ruling`: no label is chosen for it. The types come from one fetch of the pull heads (fetch_pull_heads) and one
+    `git diff base.sha...head.sha` per pull request, never the base branch's name and never pulls/N/files; a diff git cannot read prints `types: unknown (why)`.
+    GETs and git reads only, so the checkout's work tree and index never change. Cost: the pulls list (one call per 100), the repo's comments since REPLACED_SINCE
+    when any closed pull request is unmerged, one `git fetch`, one git process per pull request. A list row with no merged_at is read singly (pulls/N). The reads are
+    bulk reads: a budget under a tenth is a Stop."""
+    root = h.cwd or "."
+    with bulk_reads(h):
+        pulls = h.pages("pulls", fields={"state": "all"})
+        merged = {d["number"]: bool(d["merged_at"]) if "merged_at" in d else h.read_pr(d["number"])["state"] == "MERGED" for d in pulls if d["state"] != "open"}
+        pointers = h.issue_comments(REPLACED_SINCE)[2] if not all(merged.values()) else {}
+    if not pulls:
+        return ["no pull requests."]
+    h.fetch_pull_heads("cannot read the pull request heads")
+    lines = []
+    for d in sorted(pulls, key=lambda d: d["number"]):
+        n, base, head = d["number"], d["base"]["sha"], d["head"]["sha"]
+        diff = None
+        for _ in range(2):  # a second read after the fetch of a commit the clone lacks
+            c, out = git(root, "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}")
+            if not c:
+                diff = out
+                break
+            for x in (base, head):
+                h.fetch_commit(x)
+        if diff is None:
+            types = f"unknown ({' '.join(out.split())[:200]})"
+        else:
+            types = ", ".join(sorted(pr_types(p for p in diff.split("\0") if p))) or "none"
+        state = "open" if d["state"] == "open" and not d.get("draft") else "draft" if d["state"] == "open" else "merged" if merged[n] else "closed"
+        note = ""
+        if state == "closed":
+            by = replaced_by(pointers.get(n))
+            note = f"; state: replaced by #{by}" if by else "; state: no ruling"
+        lines.append(f"#{n} {d['head']['ref']} {head[:9]} {state}; types: {types}{note}")
+    return lines
+
+def audit_prs(h, labels=False):
     """-> (lines, counts) of `merge --audit-prs`: one line per open pull request, then the gh calls of each route. Two bulk reads and no per-PR call: the open pull
     list (one call per 100) and the repo's comments since the oldest open pull request (issue_comments). A line holds the number, branch, head, draft or ready,
     the mergeable state (UNKNOWN: the list does not carry it, and a read for each pull request is the cost this audit avoids), the newest review record's
-    last round and verdict, and the lane-lint state at that head. Writes nothing, no file and no temp file. A bulk read under a tenth of the budget is a Stop."""
+    last round and verdict, and the lane-lint state at that head. Writes nothing, no file and no temp file. A bulk read under a tenth of the budget is a Stop.
+    With `labels` it prints audit_type_labels' lines instead."""
+    if labels:
+        return audit_type_labels(h), [f"{method} {route}: {count}" for (method, route), count in sorted(h.route_counts.items())]
     with bulk_reads(h):
         pulls = h.pages("pulls", fields={"state": "open"})
         made = [d["created_at"] for d in pulls if d.get("created_at")]
@@ -8654,6 +8774,7 @@ def build_parser():
     p.add_argument("--since", type=iso_arg, default=None, metavar="ISO", help="with --review-tally: read the issue comments updated from this UTC time, YYYY-MM-DDTHH:MM:SSZ")
     p.add_argument("--split", type=iso_arg, default=None, metavar="ISO", help="with --review-tally: tally the pull requests whose starting record was posted before this time apart from those after it")
     p.add_argument("--audit-prs", action="store_true", help="one line per open pull request (head, draft, review verdict, lint state) from two bulk reads, then the gh calls of each route; takes no lock, writes nothing")
+    p.add_argument("--labels", action="store_true", help="with --audit-prs: a dry run of the type labels, one line per pull request in any state with the types of its diff (and, for a closed unmerged one, replaced or no ruling); GETs and git reads only")
     p.add_argument("--root", action="append", default=[], metavar="DIR", help="with --reviewed: a repo checkout to list, in place of the working directory's; repeat it for each repo")
     p.add_argument("--release-check", nargs="+", action="extend", type=pr_arg, metavar="N", help="one line per pull request: PASS, or FAIL and the reasons (open, review record done at the live head and unedited, lint verdict, clean merge, stack); a missing line is a FAIL; takes no lock, merges nothing")
     p.add_argument("--lint", action="append", type=lint_arg, default=[], metavar="N@SHA:VERDICT", help="with --release-check: the lint verdict of pull request N on head SHA (full lowercase 40-hex; PASS, FAIL or UNKNOWN-AT-CAP); a SHA that is not the live head FAILs, and a number with none FAILs")
@@ -8737,7 +8858,9 @@ def main(argv, host=None, lock=None, hosts=None):
             p.error("--lint-unknown-ok goes with --lane-lint")
         if a.pr is not None and not a.pr.isdigit():
             p.error(f"argument pr: invalid int value: {a.pr!r}")
-    if a.audit_prs and any(v != p.get_default(k) for k, v in vars(a).items() if k not in ("audit_prs", "repo_dir")):  # -C names the checkout to audit, not a second mode
+    if a.labels and not a.audit_prs:
+        p.error("--labels goes with --audit-prs")
+    if a.audit_prs and any(v != p.get_default(k) for k, v in vars(a).items() if k not in ("audit_prs", "repo_dir", "labels")):  # -C names the checkout to audit, not a second mode
         p.error("--audit-prs stands alone")
     if a.draft_idle and any(v != p.get_default(k) for k, v in vars(a).items() if k not in ("draft_idle", "repo_dir")):  # -C names the checkout, not a second mode
         p.error("--draft-idle stands alone")
@@ -8825,7 +8948,7 @@ def main(argv, host=None, lock=None, hosts=None):
             say(*lines)
             return 0
         if a.audit_prs:  # before the role check and any lock: it reads, merges and posts nothing
-            lines, counts = audit_prs(host or Host(cwd=a.repo_dir))
+            lines, counts = audit_prs(host or Host(cwd=a.repo_dir), labels=a.labels)
             say(*lines, "gh calls by route:", *(f"  {c}" for c in counts))
             return 0
         if a.draft_idle:  # before the role check and any lock: it merges nothing; it drafts and comments, each once per idle red PR
