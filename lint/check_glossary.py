@@ -56,7 +56,7 @@ sys.path.insert(0, HERE)
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 from rule_audit import ANCHOR_RE, RULE_FILES  # noqa: E402  the one home of the rule marker list
 import diff_moves  # noqa: E402  the one home of a moved line (lint/diff_moves.py)
-from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, ConceptError, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers and block
+from hook_catalog import ConceptError, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers and block
 
 ROOT = os.path.dirname(HERE)
 GLOSSARY = "GLOSSARY.md"
