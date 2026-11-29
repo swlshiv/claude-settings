@@ -2239,12 +2239,67 @@ class ConceptPage(unittest.TestCase):
 
     def test_concept_open_member_nothing_supersedes_prints_with_no_mark(self):
         open_entry = concept_entry("r-open", AT, "Open ruling.", quote="Open ruling.", status="open")
-        newer = concept_entry("r-other", "2026-11-21T09:00:00-06:00", "Other ruling.", quote="Other ruling.",
+        newer = concept_entry("r-other", NEWER_AT, "Other ruling.", quote="Other ruling.", status="open",
                               supersedes=[{"kind": "ruling", "ref": "r-elsewhere"}])
         self.assertNotIn("r-open", [item["ref"] for item in newer["supersedes"]], "scope: the newer entry must not supersede the member")
+        self.assertTrue(hook_catalog.ruled_store.entry_instant(newer) > hook_catalog.ruled_store.entry_instant(open_entry)
+                        and not hook_catalog.ruled_store.is_unchecked(newer),
+                        "scope: the other entry must be open, checked and newer, so only the id it names keeps the pointer away")
         lines = self.generated(self.render(concept_page(["ruling: r-open"]), [open_entry, newer]))
         self.assertEqual(lines, [concept_line("owner", AT, "Open ruling.", "store r-open")],
                          "an open member nothing supersedes should print as it does today: %r" % lines)
+
+    def test_concept_superseder_naming_a_longer_id_gives_no_pointer(self):
+        # "r-older" begins with the member's id, so a prefix match would point the member at a ruling about another id.
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        longer = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                               supersedes=[{"kind": "ruling", "ref": "r-older"}])
+        self.assertTrue(hook_catalog.ruled_store.entry_instant(longer) > hook_catalog.ruled_store.entry_instant(old),
+                        "scope: the superseding entry must be newer, so only the id decides")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, longer]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a superseder that names a longer id should add no pointer to the member: %r" % lines)
+
+    def test_concept_superseder_at_the_members_own_instant_gives_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        same = concept_entry("r-new", AT, "New ruling.", quote="New ruling.", status="open",
+                             supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertEqual(hook_catalog.ruled_store.entry_instant(same), hook_catalog.ruled_store.entry_instant(old),
+                         "scope: the superseding entry must share the member's instant")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, same]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a superseder at the member's own instant is not newer, so it adds no pointer: %r" % lines)
+
+    def test_concept_guard_rule_ref_to_the_id_gives_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        guard = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                              supersedes=[{"kind": "guard-rule", "ref": "r-old"}])
+        self.assertEqual(hook_catalog.ruled_store.guard_rule_id("r-old"), "r-old",
+                         "scope: the ref must read as the member's id, so only its kind decides")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, guard]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a guard-rule ref names no ruling, so it adds no pointer: %r" % lines)
+
+    def test_concept_newest_of_two_open_superseders_is_the_one_pointed_at(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        first = concept_entry("r-new", NEWER_AT, "First newer.", quote="First newer.", status="open",
+                              supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        second = concept_entry("r-newest", "2026-11-22T09:00:00-06:00", "Second newer.", quote="Second newer.", status="open",
+                               supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertLess(hook_catalog.ruled_store.entry_instant(first), hook_catalog.ruled_store.entry_instant(second),
+                        "scope: the second superseder must be the newest")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, first, second]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old", newer="r-newest")],
+                         "with two open, checked, newer superseders the pointer should name the newest: %r" % lines)
+
+    def test_concept_store_text_line_ends_with_the_pointer_too(self):
+        old = concept_entry("r-old", AT, "Old ruling.", status="open")  # no quote, so the store-text form
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertNotIn("quote", old, "scope: the member must be the store-text form")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_store_line("owner", AT, "Old ruling.", "store r-old", newer="r-new")],
+                         "a store-text line should end with the pointer as a quoted line does: %r" % lines)
 
     def test_concept_superseder_absent_at_the_recorded_commit_changes_nothing_until_the_tip_has_it(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-old"])},
