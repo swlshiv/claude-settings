@@ -198,6 +198,24 @@ def store_commit(repo_dir, ref=STORE_REF):
     return found if code == 0 and re.fullmatch(r"[0-9a-f]{40}", found) else None
 
 
+def file_at_commit(repo_dir, commit, path):
+    """The bytes of `path` as `commit` holds it in repo_dir (`git show <commit>:<path>`), or None when the commit or
+    the path is not there or git fails. It never fetches."""
+    code, out = _git(repo_dir, ["show", "%s:%s" % (commit, path)])
+    return out if code == 0 else None
+
+
+def uncommitted_paths(repo_dir, paths):
+    """The paths git status lists as changed under `paths` in repo_dir (staged, unstaged or untracked, each file named),
+    [] when none, or None when git cannot answer."""
+    if not paths:
+        return []
+    code, out = _git(repo_dir, ["status", "--porcelain", "--untracked-files=all", "--"] + list(paths))
+    if code != 0:
+        return None
+    return [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]
+
+
 def _fetch_store_ref(repo_dir):
     """One `git fetch origin <store branch>` in repo_dir, no force, no other ref. Its output goes to stderr, never dropped.
     Returns True when the fetch exited 0. At most one runs per process: a later call returns False."""
