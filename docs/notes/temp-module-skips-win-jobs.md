@@ -1,0 +1,1 @@
+- temp-module-skips-win-jobs: An edit to lint/_test_temp.py alone leaves the Windows merge, rest and sweep jobs off, though merge/test_merge.py and janitor/test_sweep.py import it. Seen: 2026-11-28 x1
