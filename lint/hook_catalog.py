@@ -1059,7 +1059,7 @@ def main(argv):
     parser = argparse.ArgumentParser(description="Write docs/catalog.md and docs/records.md.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print", action="store_true", dest="show", help="write the catalog page to stdout, exit 1 on a problem")
-    mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text")
+    mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does")
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
@@ -1089,9 +1089,11 @@ def main(argv):
                 # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.
                 if state and not (rel == RECORDS_PAGE and pull_request_run()):
                     problems.append("%s is %s: run %s" % (rel, state, REGEN))
+        # The plain check also checks every concept page, the way --concepts --check does, so one CI step covers both.
+        concept_code = run_concepts(True) if args.check and not args.records_only else 0
         if problems:
             emit("".join(p + "\n" for p in problems))
-            return 1
+            return max(1, concept_code)
         if not args.check:
             for rel, page in pages.items():
                 if has_file(rel) and read(rel) == page:
@@ -1101,7 +1103,7 @@ def main(argv):
                 with open(target, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(page)
                 emit("wrote %s\n" % rel)
-        return 0
+        return concept_code
     except Unreadable as err:
         emit("hook_catalog: cannot read %s\n" % err)
         return 2
