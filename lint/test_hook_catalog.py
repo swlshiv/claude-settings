@@ -3094,6 +3094,66 @@ class ConceptPage(unittest.TestCase):
     def test_concept_check_fails_when_a_member_record_is_renamed_after_the_recorded_commit(self):
         self.moved_member_check("docs/decisions/renamed-decision.md")
 
+    def shallow_clone_of(self, root):
+        """A `--depth 1` clone of the fixture `root`, with origin/roadmap fetched at its tip, so the store reads and the
+        clone's own history is the only shallow part."""
+        clone = os.path.join(self.tree({}), "shallow")
+        self.git(self.run_dir, "clone", "-q", "--depth", "1", "file://" + root, clone)
+        self.git(clone, "fetch", "-q", "--depth", "1", "file://" + root, "refs/remotes/origin/roadmap:refs/remotes/origin/roadmap")
+        return clone
+
+    def test_concepts_in_a_shallow_clone_exits_unknown_and_writes_no_page(self):
+        """A record's last touch can lie past a shallow clone's boundary, so the write cannot name the records commit: it
+        exits unknown with a plain reason and leaves the page alone."""
+        root, built = self.records_repo()
+        self.unrelated_commit(root)
+        clone = self.shallow_clone_of(root)
+        path = os.path.join(clone, *self.FIXTURE_PAGE.split("/"))
+        before = read(path)
+        self.assertEqual(self.git_out(clone, "rev-parse", "--is-shallow-repository"), "true", "scope: the clone must be shallow")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(clone), built, "scope: the clone must read the store tip, so the shallow case is what decides")
+        boundary = self.git_out(clone, "rev-parse", "HEAD")
+        self.assertNotEqual(boundary, built, "scope: the clone's HEAD must sit past the record's last touch")
+        self.assertEqual(self.git_out(clone, "log", "-1", "--format=%H", "--", self.RECORD), boundary,
+                         "scope: the clone reads its boundary commit as the record's last touch, which is not the true one (%s)" % built)
+        code, out, err = generator(clone, "--concepts")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "--concepts in a shallow clone should exit unknown (%d), got %d (output %r)"
+                         % (self.EXIT_UNKNOWN, code, out + err))
+        self.assertIn("shallow", out + err, "the reason should say the clone is shallow: %r" % (out + err))
+        self.assertEqual(read(path), before, "--concepts in a shallow clone should write no page")
+
+    def test_concepts_moves_a_records_line_to_the_edit_a_merge_of_main_brings_in(self):
+        """The control: a merge of main that brings a member edit names that edit's commit, not the merge."""
+        root, _built = self.records_repo()
+        main = self.git_out(root, "symbolic-ref", "--short", "HEAD")
+        self.git(root, "switch", "-q", "-c", "feature")
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page on the feature branch")
+        self.unrelated_commit(root)  # feature diverges from main, so the merge below is a real merge
+        self.git(root, "switch", "-q", main)
+        edited = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        self.git(root, "switch", "-q", "feature")
+        self.git(root, "merge", "-q", "--no-ff", "-m", "Merge main into feature", main)
+        merged = self.head(root)
+        self.assertNotEqual(merged, edited, "scope: HEAD must be the merge, past the edit")
+        self.assertEqual(self.member_commit(root, self.RECORD), edited, "scope: the merge must bring the record edit, so its newest touch is the edit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should regenerate the page after the merge, got %d (stdout %r)" % (code, out))
+        self.assertIn("\n" + self.built_records(edited) + "\n", read(path),
+                      "the page must name the edit the merge brought in (%s), not the merge (%s)" % (edited, merged))
+
+    def test_concepts_exits_nonzero_after_a_committed_member_delete_instead_of_an_unknown_line(self):
+        root, built = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        self.git(root, "rm", "-q", self.RECORD)
+        self.add_store_commit(root, [], move_store=False)
+        self.assertEqual(self.git_rc(root, "cat-file", "-e", built + ":" + self.RECORD), 0, "scope: the record must exist at the first commit")
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", "HEAD:" + self.RECORD), 0, "scope: the record must be gone at HEAD")
+        code, out = self.cli_text(root)
+        self.assertNotEqual(code, 0, "--concepts after a committed member delete should exit nonzero, got %d (output %r)" % (code, out))
+        self.assertNotIn("- unknown:", read(path), "--concepts should not write an unknown line for a deleted member: %r" % read(path))
+
 
 if __name__ == "__main__":
     unittest.main()
