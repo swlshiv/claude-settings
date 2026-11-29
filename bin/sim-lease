@@ -31,8 +31,8 @@ Reaping, on every call: a lease or waiter whose pid is dead, or whose `ps -o lst
 recorded at take, is dropped. A holder that dies therefore never needs to give.
 Compile cells: the compile queue (hooks/compile_queue.py) keeps its slots in this state as entries of `leases` with device `compile` and
 a slot named `compile-<hosthash>-<n>` (a waiter's ticket `compile-<hosthash>-w<k>`). No device decision reads one and none reads a
-device lease; `give --pid` frees no compile cell, and `live_leases` returns none. A compile cell whose pid is dead, or whose start time
-differs, is reaped like a lease.
+device lease; `give --pid` frees no compile cell. `live_leases` returns one too, which grants the guard nothing: a compile cell records no
+`udid`. A compile cell whose pid is dead, or whose start time differs, is reaped like a lease.
 Load: `sysctl -n vm.loadavg` only. No-op: when `uname -s` is not Darwin, or CI or GITHUB_ACTIONS equals `true`,
 take prints `none` (with --udid too) and exits 0, give exits 0, and no file is written. On Darwin, a no-op take also prints one stderr
 line saying no lease was taken. Any other CI value, such as `false` or empty, is not a no-op.
@@ -170,7 +170,7 @@ def live_leases():
             data = json.load(f)
     except FileNotFoundError:
         return []
-    return [e for e in data["leases"] if isinstance(e, dict) and not is_compile(e) and is_live(e)]
+    return [e for e in data["leases"] if isinstance(e, dict) and is_live(e)]
 
 
 class State:
