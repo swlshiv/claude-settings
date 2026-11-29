@@ -1922,11 +1922,14 @@ CONCEPT_BEGIN = "<!-- concept-rulings:begin -->"
 CONCEPT_END = "<!-- concept-rulings:end -->"
 DASH = "—"
 AT = "2026-11-20T09:00:00-06:00"
-OWNER_ONE = "Owner ruling, 2026-11-20: keep the pilot to one page."
-OWNER_TWO = "Owner ruling, 2026-11-21: merge it only after the page is green."
+# A record's `## The ruling` bullets: each bold head gets one line, with the first date of its bullet. The body does not show.
+MERGE_HEAD = "Merge alone or combine, by the situation"
+MERGE_BODY = "a PR merges alone, or combines reviewed lanes when the situation calls for it."
+MERGE_BULLET = "- **%s** Owner ruling, 2026-11-20: %s" % (MERGE_HEAD, MERGE_BODY)
+GATE_HEAD = "Gate the merge on green"
+GATE_BODY = "merge it only after the page is green."
+GATE_BULLET = "- **%s** Owner ruling, 2026-11-21: %s" % (GATE_HEAD, GATE_BODY)
 PLAIN_SENTENCE = "Build notes say the table layout is final."
-# The filler puts the owner rulings past the character where the owner-sentence home starts reading. No case pins that limit.
-FILLER = "The pilot keeps each page short and plain. " * 20
 
 
 def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None):
@@ -1949,19 +1952,11 @@ def concept_line(who, when, quote, home, state):
     return '- %s, %s: "%s" %s %s, %s' % (who, when, quote, DASH, home, state)
 
 
-def concept_decision():
-    return "# Merge pilot decision\n\n## The ruling\n\n" + FILLER.strip() + "\n\n" + OWNER_ONE + "\n\n" + OWNER_TWO + "\n\n" + PLAIN_SENTENCE + "\n"
-
-
-def owner_sentences_of(text):
-    """The owner-sentence home in hooks/question_form.py, imported the way test_the_guards_records_header imports guard_merge."""
-    hooks = os.path.join(ROOT, "hooks")
-    sys.path.insert(0, hooks)
-    try:
-        from question_form import _owner_sentences
-    finally:
-        sys.path.remove(hooks)
-    return _owner_sentences(text)
+def concept_decision(bullets=()):
+    """A decision record: a Context section with no ruling bullet, then `## The ruling` holding a plain sentence and
+    `bullets`, then a Next section."""
+    return ("# Merge pilot decision\n\n## Context\n\nBackground only.\n\n## The ruling\n\n" + PLAIN_SENTENCE + "\n\n"
+            + "".join(bullet + "\n\n" for bullet in bullets) + "## Next\n\nPlain notes.\n")
 
 
 class ConceptPage(unittest.TestCase):
@@ -1998,6 +1993,18 @@ class ConceptPage(unittest.TestCase):
         hits = [line for line in lines if text in line]
         self.assertEqual(len(hits), 1, "want one line with %r, got %r" % (text, lines))
         return hits[0]
+
+    def record_lines(self, lines, slug):
+        """The lines that name record `slug`."""
+        return [line for line in lines if slug in line]
+
+    def no_bullets_case(self, text):
+        """A record that holds no bold ruling bullet gives one line that names it and says so."""
+        files = {"docs/decisions/concept-decision.md": text}
+        lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
+        record = self.record_lines(lines, "concept-decision")
+        self.assertEqual(len(record), 1, "want one line naming the record, got %r" % record)
+        self.assertIn("no ruling bullets", record[0], "the record line does not say 'no ruling bullets': %r" % record[0])
 
     def test_concept_line_is_who_when_quote_home_and_state(self):
         entry = concept_entry("r-built", AT, "Ship the pilot.", quote="Ship the pilot merge.", step="merge-pilot",
@@ -2051,13 +2058,13 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(positions, sorted(positions), "want newest first by instant, got lines %r" % lines)
 
     def test_concept_record_lines_come_after_the_store_lines(self):
-        files = {"docs/decisions/concept-decision.md": concept_decision()}
+        files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET, GATE_BULLET])}
         page = concept_page(["record: concept-decision", "ruling: r-one"])
         lines = self.generated(self.render(page, [concept_entry("r-one", AT, "One.", quote="Ruling one.")], files=files))
+        record = self.record_lines(lines, "concept-decision")
+        self.assertEqual(len(record), 2, "want one record line per bold ruling bullet, got %r" % record)
         store = lines.index(self.line_with(lines, "Ruling one."))
-        record = [lines.index(line) for line in lines if OWNER_ONE in line or OWNER_TWO in line]
-        self.assertTrue(record, "no record line for the owner rulings: %r" % lines)
-        self.assertGreater(min(record), store, "a record line comes before the store line: %r" % lines)
+        self.assertGreater(min(lines.index(line) for line in record), store, "a record line comes before the store line: %r" % lines)
 
     def test_concept_only_members_render(self):
         entries = [concept_entry("r-in", AT, "In.", quote="Member ruling."), concept_entry("r-out", AT, "Out.", quote="Stranger ruling.")]
@@ -2074,23 +2081,59 @@ class ConceptPage(unittest.TestCase):
         unknown = [line for line in lines if line.startswith("- unknown:")]
         self.assertTrue(any("no-such-decision" in line for line in unknown), "no '- unknown:' line names no-such-decision: %r" % lines)
 
-    def test_concept_record_member_expands_to_each_owner_sentence(self):
-        found = owner_sentences_of(concept_decision())
-        self.assertIn(OWNER_ONE, found, "scope: the owner-sentence home does not return the first fixture ruling")
-        self.assertIn(OWNER_TWO, found, "scope: the owner-sentence home does not return the second fixture ruling")
-        files = {"docs/decisions/concept-decision.md": concept_decision()}
+    def test_concept_record_member_gives_one_line_per_bold_ruling_bullet(self):
+        files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET, GATE_BULLET])}
         lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
-        for sentence in (OWNER_ONE, OWNER_TWO):
-            hits = [line for line in lines if sentence in line]
-            self.assertEqual(len(hits), 1, "want one line for %r, got %r" % (sentence, lines))
-            self.assertTrue(hits[0].endswith(", no step"), "want state 'no step' on the record line %r" % hits[0])
-        self.assertFalse([line for line in lines if PLAIN_SENTENCE in line], "a sentence with no ruling word got a line: %r" % lines)
+        record = self.record_lines(lines, "concept-decision")
+        self.assertEqual(len(record), 2, "want one record line per bold ruling bullet, got %r" % record)
+        self.line_with(record, MERGE_HEAD)
+        self.line_with(record, GATE_HEAD)
+        self.assertFalse([line for line in lines if PLAIN_SENTENCE in line], "a plain sentence in the ruling section got a line: %r" % lines)
 
-    def test_concept_control_owner_sentences_reads_the_record_fixture(self):
-        found = owner_sentences_of(concept_decision())
-        self.assertIn(OWNER_ONE, found)
-        self.assertIn(OWNER_TWO, found)
-        self.assertNotIn(PLAIN_SENTENCE, found)
+    def test_concept_control_record_fixture_has_its_bullets_under_the_ruling_heading(self):
+        text = concept_decision([MERGE_BULLET, GATE_BULLET])
+        ruling = text[text.index("## The ruling"):text.index("## Next")]
+        self.assertIn(MERGE_BULLET, ruling, "scope: the first bullet is not under ## The ruling")
+        self.assertIn(GATE_BULLET, ruling, "scope: the second bullet is not under ## The ruling")
+
+    def test_concept_bold_bullet_gives_a_head_line_with_the_bold_head_only(self):
+        files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET])}
+        lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
+        head = self.line_with(lines, MERGE_HEAD)
+        self.assertIn("concept-decision", head, "the head line does not name its record: %r" % head)
+        self.assertIn("2026-11-20", head, "the head line does not carry the bullet's date: %r" % head)
+        self.assertNotIn(MERGE_BODY, head, "the head line shows the bullet body, not the bold head only: %r" % head)
+
+    def test_concept_head_line_takes_the_bullets_first_date(self):
+        bullet = "- **Keep the pilot small** Owner ruling, 2026-11-21: reviewed on 2026-11-20, then again on 2026-11-22."
+        files = {"docs/decisions/concept-decision.md": concept_decision([bullet])}
+        lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
+        head = self.line_with(lines, "Keep the pilot small")
+        self.assertIn("2026-11-21", head, "the head line does not carry the bullet's first date: %r" % head)
+        for other in ("2026-11-20", "2026-11-22"):
+            self.assertNotIn(other, head, "the head line carries a date that is not the first one (%s): %r" % (other, head))
+
+    def test_concept_bullet_with_no_date_says_no_date(self):
+        bullet = "- **Keep the pilot small** Owner ruling: one page."
+        files = {"docs/decisions/concept-decision.md": concept_decision([bullet])}
+        lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
+        head = self.line_with(lines, "Keep the pilot small")
+        self.assertIn("no date", head, "a bullet with no date should give 'no date': %r" % head)
+
+    def test_concept_bullet_outside_the_ruling_section_gets_no_line(self):
+        stray = "- **Stray head** Owner ruling, 2026-11-22: stray text."
+        text = "# Merge pilot decision\n\n## Context\n\n" + stray + "\n\n## The ruling\n\n" + MERGE_BULLET + "\n"
+        files = {"docs/decisions/concept-decision.md": text}
+        lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
+        self.line_with(lines, MERGE_HEAD)
+        self.assertFalse([line for line in lines if "Stray head" in line or "stray text" in line],
+                         "a bullet outside ## The ruling got a line: %r" % lines)
+
+    def test_concept_record_without_a_ruling_section_says_no_ruling_bullets(self):
+        self.no_bullets_case("# Merge pilot decision\n\n## Context\n\nOwner ruling, 2026-11-20: keep the pilot to one page.\n")
+
+    def test_concept_record_with_no_bold_bullet_says_no_ruling_bullets(self):
+        self.no_bullets_case("# Merge pilot decision\n\n## The ruling\n\nOwner ruling, 2026-11-20: keep the pilot to one page.\n")
 
     def test_concept_regenerates_only_the_block_and_keeps_every_byte_outside_it(self):
         purpose = ("Purpose: it's a pilot, the café way.\n"
