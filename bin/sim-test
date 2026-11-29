@@ -41,7 +41,8 @@
 # whole hold. It cleans up as a test run does.
 # Compile slot: xcodebuild runs under `compile-queue run` (bin/compile-queue, beside this script), the one Mac-wide queue for
 # compiles, so the slot is held for the run and goes back when xcodebuild ends. It waits for what is left of the budget above; no slot
-# in time exits 1 with the holders named. A run with no queue (CI, not macOS, no store named, or no bin/compile-queue beside this
+# in time exits 1 with the holders named. The run carries COMPILE_QUEUE_FROM_SIM_TEST=1: the queue refuses a simulator boot or an iOS
+# Simulator test that does not come from here. A run with no queue (CI, not macOS, no store named, or no bin/compile-queue beside this
 # script) runs xcodebuild at once. A hold
 # runs no xcodebuild and takes no slot.
 # Crash stop: xcodebuild (or CMD) runs as this tool's own background child, and this loop lists SIM_TEST_CRASH_DIR
@@ -313,7 +314,7 @@ if [ -n "$hold" ]; then
 else
   queue=()
   [ -x "$self_dir/compile-queue" ] && queue=("$self_dir/compile-queue" run --wait "$(wait_left "${COMPILE_QUEUE_WAIT_S:-540}")" --)
-  ${queue[@]+"${queue[@]}"} xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
+  COMPILE_QUEUE_FROM_SIM_TEST=1 ${queue[@]+"${queue[@]}"} xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
   child=$!
 fi
 timed_out=

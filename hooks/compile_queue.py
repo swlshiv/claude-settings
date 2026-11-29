@@ -23,6 +23,8 @@ one home). A slot whose holder is dead is taken over, and the log says so. SIGKI
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
 No-op: `uname -s` is not Darwin, CI or GITHUB_ACTIONS is `true`, or CLAUDE_CODE_REMOTE is `true` (a cloud session): CMD runs at once,
 nothing is taken and no store is touched. So does a run with no store named (no COMPILE_QUEUE_HOME and no --repo-dir or --remote).
+Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
+a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run.
 Disk: before a take, the brake's own disk floor (hooks/guard.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A refused push and a slot that kept changing still refuse.
@@ -346,9 +348,11 @@ def acquire(store, host, nslots, entry, wait_s):
         while True:
             cells = store.read(host)
             ahead = False  # a live ticket of an earlier run: it, not this run, takes the next free slot
+            slot_holders = {cells[n].entry.get("holder") for n in slot_names if n in cells and cells[n].entry}
             for name in waiter_names:
                 cell = cells.get(name)
-                if not cell or not cell.entry or cell.entry.get("holder") == entry["holder"]:
+                # A run that holds a slot is no longer waiting: its ticket is a leftover of a give back that failed.
+                if not cell or not cell.entry or cell.entry.get("holder") == entry["holder"] or cell.entry.get("holder") in slot_holders:
                     continue
                 theirs = (cell.entry.get("seq") or 0, cell.entry["holder"])
                 if (my_key is None or theirs < my_key) and alive(cell.entry):
@@ -383,8 +387,11 @@ def acquire(store, host, nslots, entry, wait_s):
                         break
             if not told:
                 told = True
-                print("waiting: every slot is held (%s)%s" % (holders_text(cells, slot_names), "" if ticket else "; no ticket free, waiting unqueued"),
-                      file=sys.stderr, flush=True)
+                free = [n for n in slot_names if cells.get(n, Cell(None, None)).entry is None or not alive(cells[n].entry)]
+                why = ("every slot is held (%s)" % holders_text(cells, slot_names) if not free else
+                       "an earlier waiter takes the next free slot first (%d of %d slots free; %s)" % (
+                           len(free), len(slot_names), holders_text(cells, slot_names)))
+                print("waiting: %s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued"), file=sys.stderr, flush=True)
             time.sleep(max(0.0, min(store.poll_s, deadline - time.monotonic())))
     finally:
         if ticket is not None:
@@ -468,10 +475,39 @@ def disk_refusal():
         return ""
 
 
+SIM_MARKER = "COMPILE_QUEUE_FROM_SIM_TEST"  # set by bin/sim-test on its own `compile-queue run`, which holds the Mac lock and the sim lease
+XCODEBUILD_VALUE_FLAGS = frozenset("-scheme -project -workspace -destination -configuration -derivedDataPath -sdk -testPlan -only-testing "
+                                   "-skip-testing -resultBundlePath -xctestrun -arch -toolchain -jobs -test-iterations "
+                                   "-parallel-testing-worker-count -archivePath -exportPath -exportOptionsPlist".split())
+
+
+def boots_a_simulator(cmd):
+    """True when CMD boots a simulator: `simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination.
+    A generic destination only builds, so it does not count. bin/sim-test is the one path that boots one (decision sim-test-is-the-one-boot-path)."""
+    names = [os.path.basename(word) for word in cmd]
+    if names[0] in ("xcrun", "simctl"):
+        after = cmd[1:] if names[0] == "simctl" else cmd[cmd.index("simctl") + 1:] if "simctl" in cmd else []
+        return bool(after) and after[0] == "boot"
+    if names[0] != "xcodebuild":
+        return False
+    action, destination = False, ""
+    for at, word in enumerate(cmd[1:], 1):
+        before = cmd[at - 1]
+        if before == "-destination":
+            destination = word
+        elif before not in XCODEBUILD_VALUE_FLAGS and word in ("test", "test-without-building"):
+            action = True
+    return action and "platform=iOS Simulator" in destination and not destination.startswith("generic/")
+
+
 def cmd_run(args):
     cmd = args.cmd
     wait_s = args.wait if args.wait is not None else float(os.environ.get("COMPILE_QUEUE_WAIT_S") or DEFAULT_WAIT_S)
     held = os.environ.get("COMPILE_SLOT_HELD")
+    if os.environ.get(SIM_MARKER) != "1" and boots_a_simulator(cmd):
+        say("refused: this command boots a simulator; run it with sim-test, the one path that boots one")
+        write_log("", 0, "refused", 2)
+        return 2
     named = bool(args.repo_dir or args.remote or os.environ.get("COMPILE_QUEUE_HOME"))
     with handling_signals():
         noop, _ = sim_lease().is_noop()
