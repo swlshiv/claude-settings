@@ -11,9 +11,12 @@ Janitor covers sweeps, reaping, and temp files. A rule belongs here when it says
 - record: build-dirs-reaped-at-agent-end
 - record: session-end-sweep-is-disarmed-until-liveness-is-proven
 - record: session-record-gone-folder
+- record: leftover-temp-reap
 - record: a-branch-is-redundant-by-patch-not-by-ancestry
+- record: windows-temp-sweep
 - record: test-temp-standard
 - record: red-run-copies-in-temp
+- record: sweep-shuts-down-idle-simulators
 - record: idle-red-pr-returns-to-draft
 - ruling: dead-host-lock-keeps-tree
 - ruling: own-828-a-sessionend-this-repo-only
@@ -57,4 +60,7 @@ Built from records commit 47fed20cdb1ad226d0e7618c398df40032503308
 - record, 2026-10-22: Test temp files live in one run folder per test run, ruling text: `Each test run writes temp files only in its own run folder, under one temp root per repo, and removes that folder at teardown.` — test-temp-standard, no step
 - record, 2026-11-20: A red run or mutant copies an old commit to the test temp root, and the copy goes when its run ends, ruling text: `Owner, 2026-11-20 13:26 CST: a red-run or mutant copy of an old commit is made where the guards allow and the sweep knows, and is removed when its run ends.` — red-run-copies-in-temp, no step
 - record, 2026-11-23: A non-draft PR that is red and idle for 2 hours returns to draft, ruling text: `Owner ruling R6, typed 2026-11-23 10:54 CST.` — idle-red-pr-returns-to-draft, no step
+- unknown: record leftover-temp-reap has no ruling section
+- unknown: record windows-temp-sweep has no ruling section
+- unknown: record sweep-shuts-down-idle-simulators has no ruling section
 <!-- concept-rulings:end -->
