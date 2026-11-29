@@ -353,10 +353,52 @@ def lock_held_by_other(own_pid=None):
     return not (own_pid is not None and holder.endswith(str(own_pid)))
 
 
-def timeout_line(record, failure, count, where):
-    """The line for a pin refresh that timed out: the timeout text, the pin it left at its short sha, and how far that
-    pin is behind `where` as last fetched (no fetch ran), or that the count is unknown."""
-    pin = record["sha"][:SHORT]
+def head_sha_by_file(source):
+    """The commit the folder's HEAD names, read from .git files with no git start, or None when a file will not read.
+    The folder is a clone (.git is a directory) or a linked worktree (.git is a file naming its git dir, whose
+    `commondir` file names the dir that holds the refs). A detached HEAD holds the sha; a symbolic one is looked up as a
+    loose ref, then in packed-refs."""
+    try:
+        dotgit = os.path.join(source, ".git")
+        gitdir, refdir = dotgit, dotgit
+        if os.path.isfile(dotgit):
+            with open(dotgit, encoding="utf-8") as handle:
+                text = handle.read().strip()
+            if not text.startswith("gitdir:"):
+                return None
+            gitdir = os.path.join(source, text[len("gitdir:"):].strip())
+            refdir = gitdir
+            if os.path.isfile(os.path.join(gitdir, "commondir")):
+                with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as handle:
+                    refdir = os.path.join(gitdir, handle.read().strip())
+        with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as handle:
+            head = handle.read().strip()
+        if re.fullmatch(r"[0-9a-f]{40}", head):
+            return head
+        if not head.startswith("ref:"):
+            return None
+        ref = head[len("ref:"):].strip()
+        loose = os.path.join(refdir, ref)
+        if os.path.isfile(loose):
+            with open(loose, encoding="utf-8") as handle:
+                found = handle.read().strip()
+        else:
+            found = ""
+            with open(os.path.join(refdir, "packed-refs"), encoding="utf-8") as handle:
+                for packed in handle:
+                    sha, _, name = packed.strip().partition(" ")
+                    if name == ref:
+                        found = sha
+                        break
+        return found if re.fullmatch(r"[0-9a-f]{40}", found) else None
+    except OSError:
+        return None
+
+
+def timeout_line(sha, failure, count, where):
+    """The line for a pin refresh that timed out: the timeout text, the pin at its short sha (`sha` None says the sha is
+    unknown), and how far that pin is behind `where` as last fetched (no fetch ran), or that the count is unknown."""
+    pin = sha[:SHORT] if sha else "unknown sha"
     if count is None:
         return PREFIX + "%s; pin at %s, lag behind %s unknown (as last fetched)" % (failure, pin, where)
     return PREFIX + "%s; pin at %s is %s behind %s (as last fetched)" % (failure, pin, plural(count), where)
@@ -379,11 +421,12 @@ def pin_lines(record, head, seen, local_ref, where):
     if getattr(failure, "timed_out", False) and lock_held_by_other(failure.pid):
         # The refresh waited behind another install's lock until the timeout: the pin did not move, so the count read
         # before the run still holds. The head stays unseen, so a later prompt checks again.
-        return [timeout_line(record, failure, before, where)]
+        return [timeout_line(record["sha"], failure, before, where)]
     add_seen(seen, "pin:" + head)
     after = commits_behind(source, "HEAD", local_ref)
     if getattr(failure, "timed_out", False):
-        return [timeout_line(record, failure, after, where)]
+        # Name the HEAD the count above used: the refresh may have moved the pin before it hung.
+        return [timeout_line(head_sha_by_file(source), failure, after, where)]
     if failure:
         return [PREFIX + failure]
     if after is None:
