@@ -4684,6 +4684,70 @@ def CI116_env_then_gh_pr_merge_closes_the_wait_only_for_its_own_pr():
                           shell("gh pr merge %s" % CI_PR), "env gh pr merge")
 
 
+# The merge tool's check modes merge nothing, so a wait for PR N stays open after one of them, wrapped or bare.
+# CI_FULL_SHA has letters, so the value of --head is never read as an all-digit PR word.
+CI_FULL_SHA = "9f8e7d6" + "c" * 33
+CHECK_MODE_TAILS = ("--fast-checks", "--reviewed", "--review-record --head " + CI_FULL_SHA,
+                    "--release-check " + CI_PR, "--idle-lanes", "--draft-idle", "--audit-prs")
+
+
+def owed_wait_problems(forms):
+    """Each form, after a bare ready call for CI_PR, leaves the wait open: the Stop blocks, names CI_PR and names no
+    other PR. One problem per form that does not."""
+    return ["%s: %s" % (form, p)
+            for form in forms
+            for p in expect_block([ready(), shell(form)], pr=CI_PR, not_named=[CI_OTHER_PR])]
+
+
+def ready_mode_controls():
+    """Green controls beside the owed forms. verdict merge N --confirm closes the wait for its own PR, and
+    verdict merge N --ready, a check mode the skip list already holds, still blocks."""
+    return (["control, verdict merge --confirm: " + p
+             for p in expect_silent([ready(), shell("verdict merge %s --confirm" % CI_PR)])]
+            + ["control, verdict merge --ready: " + p
+               for p in expect_block([ready(), shell("verdict merge %s --ready" % CI_PR)], pr=CI_PR)])
+
+
+@case
+def CI117_check_mode_flags_leave_the_wait_open_wrapped_or_bare():
+    """CI117. verdict merge N and bare merge N with a check-mode flag (--fast-checks, --reviewed, --review-record
+    --head SHA, --release-check N, --idle-lanes, --draft-idle, --audit-prs) merge nothing, so the wait for PR N
+    stays open: the Stop blocks and names PR N only. Controls: verdict merge N --confirm closes the wait, and
+    verdict merge N --ready still blocks"""
+    forms = ["verdict merge %s %s" % (CI_PR, tail) for tail in CHECK_MODE_TAILS]
+    forms += ["merge %s %s" % (CI_PR, tail) for tail in CHECK_MODE_TAILS]
+    return owed_wait_problems(forms) + ready_mode_controls()
+
+
+@case
+def CI118_read_prefix_of_ready_leaves_the_wait_open():
+    """CI118. merge N --read, wrapped or bare, merges nothing. merge.py turns argparse prefixes off (allow_abbrev),
+    so --read is an unknown flag that errors, not a prefix of --ready. The wait for PR N stays open: the Stop
+    blocks and names PR N only. Controls: as CI117"""
+    return owed_wait_problems(["verdict merge %s --read" % CI_PR, "merge %s --read" % CI_PR]) + ready_mode_controls()
+
+
+@case
+def CI119_command_lookup_of_merge_leaves_the_wait_open():
+    """CI119. command -v merge N only looks up the merge tool and runs nothing, so the wait for PR N stays open: the
+    Stop blocks and names PR N only. Control: command merge N --confirm, the same wrapper on a real merge, closes
+    the wait for its own PR. Controls: as CI117"""
+    return (owed_wait_problems(["command -v merge %s" % CI_PR]) + ready_mode_controls()
+            + ["control, command merge --confirm: " + p
+               for p in expect_silent([ready(), shell("command merge %s --confirm" % CI_PR)])])
+
+
+@case
+def CI120_sudo_timeout_nohup_and_time_in_front_of_a_merge_close_the_wait_only_for_its_own_pr():
+    """CI120. sudo, timeout 60, nohup and time in front of a merge N --confirm are read through, as the merge is:
+    each closes the wait only when it names the waited PR. Another PR's merge blocks, and the reason names only the
+    waited PR"""
+    problems = []
+    for prefix in ("sudo merge", "timeout 60 verdict merge", "nohup merge", "time merge"):
+        problems += closer_pair(merge_bin(CI_PR, cmd=prefix), merge_bin(CI_OTHER_PR, cmd=prefix), prefix)
+    return problems
+
+
 def paused_job(job_id, command):
     """A Bash call started with run_in_background that runs `command`, and its result."""
     cid = "toolu_" + job_id
