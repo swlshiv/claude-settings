@@ -924,6 +924,7 @@ class StopHoldersWithoutPs(unittest.TestCase):
             shutil.rmtree(no_ps, ignore_errors=True)
 
 
+@unittest.skipIf(os.name == "nt", "the helpers read the process table with ps, and os.getpgrp, which Windows does not have")
 class PsMissingReadsAsUnknown(unittest.TestCase):
     """With no ps on PATH the beat's process helpers cannot read the process table. Each must say so in an error whose
     message names "ps missing", and never return an answer that reads as no process. The control runs the same helpers
