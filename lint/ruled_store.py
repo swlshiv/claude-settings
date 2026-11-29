@@ -415,11 +415,16 @@ def _ref_key(item):
     return parts[0] if parts else ""
 
 
-def _steps_of(entry):
+def steps_of(entry):
     """The step slugs an entry names: its `steps` list when it has one, else its `step`."""
     listed = entry.get("steps")
     raw = listed if isinstance(listed, list) and listed else [entry.get("step")]
     return [s for s in raw if isinstance(s, str) and STEP_SLUG.match(s)]
+
+
+def step_done(statuses, slug):
+    """True when roadmap step `slug` is done in `statuses`, the answer of step_statuses."""
+    return statuses.get(slug) == "done"
 
 
 def step_statuses(repo_dir, slugs):
@@ -558,14 +563,11 @@ def _check_state(repo_dir):
     for (_kind, name), ids in shared.items():
         if len(ids) > 1:
             problems.append("entries %s both supersede %s" % (_joined(ids), name))
-    stepped = [(e, _steps_of(e)) for e in opened]
+    stepped = [(e, steps_of(e)) for e in opened]
     statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs})
 
-    def is_done(slug):
-        return statuses.get(slug) == "done"
-
     for entry, slugs in stepped:
-        if slugs and all(is_done(slug) for slug in slugs):
+        if slugs and all(step_done(statuses, slug) for slug in slugs):
             noun = "step %s is" % slugs[0] if len(slugs) == 1 else "steps %s are" % _joined(slugs)
             problems.append("%s done but entry %s is still open" % (noun, entry.get("id", "?")))
     return problems, state, cause

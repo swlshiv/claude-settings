@@ -828,36 +828,48 @@ def _concept_store_lines(ids, entries, statuses):
     found.sort(key=lambda e: (not _is_owner(e.get("source", "")), -ruled_store.entry_instant(e).timestamp()))
     lines = []
     for entry in found:
-        slugs = ruled_store._steps_of(entry)
+        slugs = ruled_store.steps_of(entry)
         if not slugs:
             home, state = "store %s" % entry["id"], "no step"
-        elif all(statuses.get(slug) == "done" for slug in slugs):
+        elif all(ruled_store.step_done(statuses, slug) for slug in slugs):
             home, state = slugs[0], "built"
         else:
             home, state = "store %s" % entry["id"], "not built"
-        quote = _first_line(entry.get("quote") or entry.get("ruling") or "")
-        lines.append("- %s, %s: %s %s %s, %s" % (_who(entry), entry.get("at", "undated"), _code_span('"%s"' % quote), CONCEPT_DASH, home, state))
+        who, when = _who(entry), entry.get("at", "undated")
+        if entry.get("quote"):
+            lines.append("- %s, %s: %s %s %s, %s" % (who, when, _code_span('"%s"' % _first_line(entry["quote"])), CONCEPT_DASH, home, state))
+        else:  # the store holds no owner quote, so the ruling text is the store's own, and is not shown as a quote
+            lines.append("- %s, %s, store text: %s %s %s, %s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home, state))
     return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
 
 
-CONCEPT_RULING_HEAD = "## The ruling"
+CONCEPT_RULING_HEADS = ("## The ruling", "## Ruling")
 CONCEPT_BOLD_BULLET = re.compile(r"^- \*\*(.+?)\*\*")
+CONCEPT_DATE = re.compile(r"\b20\d\d-\d\d-\d\d")
+CONCEPT_SENTENCE_CUT = 160  # characters of a record's first ruling sentence on its summary line
 
 
-def ruling_bullets(text):
-    """[(bold head, first date or "")] for each bullet of the `## The ruling` section of a record, in order. A bullet
-    is a list line that opens with a bold head, and runs to the next blank line, list line or heading; its date is the
-    first YYYY-MM-DD in it. A line inside a code fence is not read."""
-    bullets, inside, open_bullet = [], False, None
+def ruling_section(text):
+    """The lines of a record's ruling sections, the ones headed `## The ruling` or `## Ruling`, each to the next
+    heading; None when the record has neither heading. A line inside a code fence is not read."""
+    lines, inside, seen = [], False, False
     for line, fenced in _fenced_lines(text):
         if fenced:
-            open_bullet = None
             continue
         if line.startswith("#"):
-            inside, open_bullet = line.strip() == CONCEPT_RULING_HEAD, None
-            continue
-        if not inside:
-            continue
+            inside = line.strip() in CONCEPT_RULING_HEADS
+            seen = seen or inside
+        elif inside:
+            lines.append(line)
+    return lines if seen else None
+
+
+def ruling_bullets(section):
+    """[(bold head, first date or "")] for each bullet of `section` (ruling_section lines), in order. A bullet is a
+    list line that opens with a bold head, and runs to the next blank line or list line; its date is the first
+    YYYY-MM-DD in it."""
+    bullets, open_bullet = [], None
+    for line in section:
         found = CONCEPT_BOLD_BULLET.match(line)
         if found:
             open_bullet = [found.group(1), line]
@@ -866,14 +878,30 @@ def ruling_bullets(text):
             open_bullet = None
         elif open_bullet:
             open_bullet[1] += "\n" + line
-    first = re.compile(r"\b20\d\d-\d\d-\d\d")
-    return [(head, first.search(body).group(0) if first.search(body) else "") for head, body in bullets]
+    return [(head, (CONCEPT_DATE.search(body) or [""])[0]) for head, body in bullets]
+
+
+def _first_sentence(section):
+    """The first sentence of `section`: its first paragraph, a list marker off, to the first full stop that a space or
+    the end follows, cut at CONCEPT_SENTENCE_CUT characters with an ellipsis."""
+    paragraph = []
+    for line in section:
+        if not line.strip():
+            if paragraph:
+                break
+            continue
+        paragraph.append(line.strip())
+    text = re.sub(r"^[-*]\s+", "", " ".join(paragraph))
+    stop = re.search(r"[.!?](?=\s|$)", text)
+    text = text[:stop.end()] if stop else text
+    return text[:CONCEPT_SENTENCE_CUT] + ("\u2026" if len(text) > CONCEPT_SENTENCE_CUT else "")
 
 
 def _concept_record_lines(slugs, root):
-    """The lines of the `- record:` members: one per bold bullet of the record's `## The ruling` section, in the
-    record's order, with the bold head, the slug and the bullet's first date. A record with no such bullet gives one
-    `- unknown:` line, as does a slug that no listed record folder holds or that cannot be read."""
+    """The lines of the `- record:` members, in the record's order. A record with bold bullets under its ruling
+    section gives one line per bullet: the bold head, the slug, the bullet's first date. Without one it gives one
+    summary line: the record's title, the first sentence of the section, the section's first date, the slug. A slug
+    with no record file, an unreadable record, or a record with no ruling heading gives an `- unknown:` line."""
     lines = []
     for slug in slugs:
         paths = [os.path.join(root, *folder.split("/"), slug + ".md") for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind)]
@@ -887,11 +915,18 @@ def _concept_record_lines(slugs, root):
         except (OSError, UnicodeDecodeError):
             lines.append("- unknown: record %s cannot be read" % slug)
             continue
-        bullets = ruling_bullets(text)
-        if not bullets:
-            lines.append("- unknown: record %s has no ruling bullets" % slug)
+        section = ruling_section(text)
+        if section is None:
+            lines.append("- unknown: record %s has no ruling section" % slug)
+            continue
+        bullets = ruling_bullets(section)
         for head, date in bullets:
             lines.append('- record, %s: "%s" %s %s, no step' % (date or "no date", head, CONCEPT_DASH, slug))
+        if not bullets:
+            date = CONCEPT_DATE.search("\n".join(section))
+            title = next((line[2:].strip() for line, fenced in _fenced_lines(text) if line.startswith("# ") and not fenced), slug)
+            lines.append("- record, %s: %s, ruling text: %s %s %s, no step"
+                         % (date.group(0) if date else "no date", title, _code_span(_first_sentence(section)), CONCEPT_DASH, slug))
     return lines
 
 
@@ -899,7 +934,7 @@ def render_concept(page_text, repo_root, entries=None, steps=None):
     """The text of a concept page with its block regenerated: the lines between CONCEPT_BEGIN and CONCEPT_END. Each
     byte outside the markers stays. The members are the list lines under `## Members`. A `- ruling: <id>` member is
     one line from the ruled store entry that `entries` holds (the store read through lint/ruled_store.py when None);
-    a `- record: <slug>` member is one line per bold bullet of that record's `## The ruling` section, after the store lines. A member that
+    a `- record: <slug>` member is one line per bold bullet of that record's ruling section (or one summary line), after the store lines. A member that
     resolves to nothing is a `- unknown:` line. `steps` is {step slug: status}; None reads each step the entries
     name from the roadmap ref, the way ruled_store does. Raises ConceptError on a page without one marker pair, or
     on a store that cannot be read."""
@@ -914,7 +949,7 @@ def render_concept(page_text, repo_root, entries=None, steps=None):
         if state != "ok":
             raise ConceptError("the ruled store at %s is %s" % (ruled_store.STORE_REF, state))
     if steps is None:
-        named = {slug for entry in entries if entry.get("id") in ruling_ids for slug in ruled_store._steps_of(entry)}
+        named = {slug for entry in entries if entry.get("id") in ruling_ids for slug in ruled_store.steps_of(entry)}
         steps = ruled_store.step_statuses(repo_root, named) if named else {}
     lines = _concept_store_lines(ruling_ids, entries, steps) + _concept_record_lines(record_slugs, repo_root)
     lines.sort(key=lambda line: line.startswith("- unknown:"))  # stable: the unknown lines go last
@@ -922,14 +957,20 @@ def render_concept(page_text, repo_root, entries=None, steps=None):
     return page_text[:begin + len(CONCEPT_BEGIN)] + "\n" + "".join(line + "\n" for line in lines) + page_text[end:]
 
 
+def is_concept_page(rel):
+    """True for a concept page: a .md file directly under CONCEPTS_DIR, but not its README.md. `rel` is a repo-relative path."""
+    folder, _, name = rel.replace("\\", "/").rpartition("/")
+    return folder == CONCEPTS_DIR and name.endswith(".md") and name != "README.md"
+
+
 def concept_pages():
-    """The concept pages under the root, as relative paths: each .md file of docs/concepts except README.md."""
+    """The concept pages under the root, as relative paths: each file of docs/concepts that is_concept_page accepts."""
     base = os.path.join(ROOT, *CONCEPTS_DIR.split("/"))
     try:
         names = sorted(os.listdir(base)) if os.path.isdir(base) else []
     except OSError as err:
         raise Unreadable(CONCEPTS_DIR) from err
-    return ["%s/%s" % (CONCEPTS_DIR, n) for n in names if n.endswith(".md") and n != "README.md"]
+    return [rel for rel in ("%s/%s" % (CONCEPTS_DIR, n) for n in names) if is_concept_page(rel)]
 
 
 def run_concepts(check):

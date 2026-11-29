@@ -586,6 +586,13 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
 
+      # A concept page's rulings block is generated from the ruled store, which lives on the roadmap branch; the fetch makes that ref readable.
+      - name: Concept pages check
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
+        run: |
+          git fetch --no-tags --depth=1 origin +refs/heads/roadmap:refs/remotes/origin/roadmap
+          python3 lint/hook_catalog.py --concepts --check
+
       - name: Hook stub check
         if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
         run: python3 lint/check_hook_stubs.py
