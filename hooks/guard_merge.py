@@ -2502,9 +2502,20 @@ def _ready_stood_shas(text: str, merge) -> set:
     return shas
 
 
+READY_BACKGROUND_MARKERS = ("Command running in background with ID:", "moved to the background")  # the harness text of a call started in, or moved to, the background
+
+
+def _started_in_background(tool_input, rec, text: str) -> bool:
+    """True when a ready call's start result shows a background run: the call asked for run_in_background, the result carries a backgroundTaskId (the
+    field stall_watch scan_jobs reads, which also holds for a call the Bash timeout moved to the background), or the result text carries a harness marker."""
+    tur = rec.get("toolUseResult")
+    return (tool_input.get("run_in_background") is True or (isinstance(tur, dict) and isinstance(tur.get("backgroundTaskId"), str))
+            or any(marker in text for marker in READY_BACKGROUND_MARKERS))
+
+
 def _ready_pass_shas(transcript: str, merge):
     """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
-    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output: a Read of the output file, or a
+    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there, _started_in_background): a Read of the output file, or a
     Bash or PowerShell command that names it, whose result holds the run's lines. The output path is the one the run's start result names
     (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
@@ -2517,8 +2528,7 @@ def _ready_pass_shas(transcript: str, merge):
         result_path = importlib.import_module("stall_watch").RESULT_PATH
     except Exception:
         return None
-    ready_calls = set()
-    background_calls = set()  # ready calls made with run_in_background: only their start result names an output file
+    ready_calls = {}  # ready call id -> its input: only a background start result names an output file
     read_calls = set()
     outputs = set()  # output files of the background ready runs seen so far
     shas = set()
@@ -2530,9 +2540,7 @@ def _ready_pass_shas(transcript: str, merge):
                 continue
             shell = use.get("name") in ("Bash", "PowerShell") and isinstance(command, str)
             if shell and any(flag in command for flag in READY_RUN_FLAGS):
-                ready_calls.add(use["id"])
-                if tool_input.get("run_in_background") is True:
-                    background_calls.add(use["id"])
+                ready_calls[use["id"]] = tool_input
             elif use.get("name") == "Read" and tool_input.get("file_path") in outputs:
                 read_calls.add(use["id"])
             elif shell and any(path in command for path in outputs):
@@ -2545,7 +2553,7 @@ def _ready_pass_shas(transcript: str, merge):
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
                 shas |= _ready_stood_shas(text, merge)
-                started = result_path.search(text) if result.get("tool_use_id") in background_calls else None
+                started = result_path.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
                     outputs.add(started.group(1))
     return shas
