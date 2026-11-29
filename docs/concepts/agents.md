@@ -1,0 +1,115 @@
+# Concept: agents
+
+Agents covers a spawned agent's role, brief, standing rules, tools and model. The agent is a builder, test-author, reviewer, Explore, Plan, record-writer, designer, design reviewer or refuter. The page covers four things about it: its scope limits, what its brief must carry and what it must not, the standing rules and tools it gets, and its model and effort. Session powers are on the roles page. Process cleanup, waits and review-gate counting are on their own pages. Each ruling or record that governs those four things is a member below: a ruling by its id in the ruled store, a record by its slug. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: agent-model-cap
+- record: agents-get-standing-rules
+- record: agent-no-remote-tools
+- record: agent-powershell-tool
+- record: design-agents
+- record: plan-refuter
+- record: plan-needs-refuter
+- record: builders-cannot-edit-tests
+- record: blind-briefs-use-a-template
+- record: brief-claim-has-probe
+- record: brief-destructive-git
+- record: brief-ids-in-roster
+- record: lane-brief-from-step
+- record: spawn-searches-existing-builds
+- record: workflow-args-shape-check
+- record: scratchpad-owner
+- record: scratchpad-commit-msg-owner
+- record: an-agent-outside-its-home-tree-must-stop
+- record: agent-worktree-discard-is-noted
+- ruling: r8
+- ruling: r33
+- ruling: own-747-role-layout
+- ruling: own-755-a-builder-by-kind
+- ruling: own-756-design-reviewer-sonnet
+- ruling: own-776-a-design-reviewer-lines
+- ruling: own-758-b-third-try-builder-row
+- ruling: own-round3-builder-sonnet
+- ruling: own-r3-reviewer-sonnet-high
+- ruling: refuters-all-sonnet-for-now
+- ruling: challenger-page-case-against
+- ruling: challenger-places-284
+- ruling: refuter-is-the-glossary-word
+- ruling: coordinator-spawns-refuter
+- ruling: explore-veto-override
+- ruling: own-761-d-task-scoped-opus
+- ruling: owner-haiku-word-no-floor
+- ruling: own-spawn-model-below-role-pick
+- ruling: r31
+- ruling: builder-test-comments
+- ruling: r36
+- ruling: resume-any-finished-409a
+- ruling: resume-rule-wording
+- ruling: reviewer-brief-blind-279
+- ruling: reviewer-brief-unread-299
+- ruling: keep-2886-spawn-check
+- ruling: own-brief-checks-lane-a
+- ruling: own-819-b-slug-or-role
+- ruling: own-ids-by-harness-roster
+- ruling: own-search-before-spawn
+- ruling: ack-check-reads-briefs
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+Built from records commit 15ec1065fe044a301091e8ba8845ebc5cef2879d
+
+- owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
+- owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
+- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds
+- owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
+- owner, 2026-11-15T01:21:43-06:00: `"refuse a guard-marked round 1 reviewer spawn on haiku; unmarked briefs stay allowed"` — store own-spawn-model-below-role-pick, step spawn-model-below-role
+- owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
+- owner, 2026-11-13T20:39:00-06:00: `"one lane builds the 6 ready brief checks plus the timeout guard (lane-lint-bg-timeout), as one combined PR. Gain: the known repeats stop within one merge."` — store own-brief-checks-lane-a, step lane-lint-bg-timeout
+- owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-776-a-design-reviewer-lines, step model-layout-to-table
+- owner, 2026-11-13T14:24:00-06:00: `"758 b"` — store own-758-b-third-try-builder-row, step model-layout-to-table
+- owner, 2026-11-13T14:21:00-06:00: `"agreed (on option d, 14:21 CST) | too generous ... too tight ... optimal middle ground (14:18 CST)"` — store own-761-d-task-scoped-opus, step opus-ask-grants-one-spawn
+- owner, 2026-11-13T14:05:00-06:00: `"i shuld never be prompted we shd change this -- no opus round 3 here just sonnnet high | case 2: that should be part of our brief fixes | 14:07 CST: i mean, it shouldn't even try, the prose shouldn't say it can have round 3 opus and get it confused.."` — store own-r3-reviewer-sonnet-high, step model-layout-to-table
+- owner, 2026-11-13T14:01:00-06:00: `"approved on ur builder suggestoins"` — store own-755-a-builder-by-kind, step model-layout-to-table
+- owner, 2026-11-13T14:01:00-06:00: `"for design reviewer move it to sonnet high"` — store own-756-design-reviewer-sonnet, step model-layout-to-table
+- owner, 2026-11-13T13:51:36-06:00: `"coordinator sonnet high, arbiter opus medium, consultant opus medium, triage sonnet high, lanes that change a guard or check: sonnet high, lanes that change product code or a design sonnet medium. docs lanes sonnet low, batch runner sonnet medium | 13:53 CST Nov 13: my answer on 747 are for the sessions and not the subagents that sessions can have; they follow the pre-existing rules"` — store own-747-role-layout, step role-gaps-from-ranking
+- owner, 2026-11-13T12:11:00-06:00: `"A: Keep #2886 (triage's pick)"` — store keep-2886-spawn-check, step brief-write-needs-writer
+- owner, 2026-11-12T21:59:00-06:00: `"q3 A"` — store explore-veto-override, step role-model-explore-veto-offer
+- owner, 2026-11-12T21:59:00-06:00: `"q4 A"` — store builder-test-comments, step builder-test-comment-edit
+- owner, 2026-11-12T09:18:00-06:00: `"Resume a finished agent by name, unless its worktree is gone."` — store resume-rule-wording, step record-after-each-round
+- owner, 2026-11-11T12:49:00-06:00: `"how much should our [agents] be allowed to just "type"; im assuming the brief kinda needs to have a line in terms of how much to talk ... keep verbiage to a minimum something like that? or it's mechanized? unsure i'm deferring to you"` — store r36, step agent-output-terse-line
+- owner, 2026-11-11T11:09:00-06:00: `"i do think these roles that have defaults need to have decided models and why -- similarly maybe an evaluation of what else can be a first try haiku vs what needs to go higher and at what effort levels; separate sessions; i'd say all three stay on opus for now until 3.7"` — store r33, step model-table-one-home
+- owner, 2026-11-11T11:02:00-06:00: `"as long as it's well defined and doesn't create loop holes builder plus check definitely seems ideal no?; yea that check should just protect it as the hand off happens usper often and it's for sure a point of contetnion"` — store r31, step merge-conflict-mixed-roles
+- owner, 2026-11-10T15:44:00-06:00: `"on #1 -- A seems best"` — store r8, step model-table-one-home
+- owner, 2026-11-09T13:09:33-06:00: `"a"` — store coordinator-spawns-refuter, step coordinator-refuter-spawn
+- owner, 2026-11-08T06:11:00-06:00: `"Resume a dead agent by name, never fresh. When a finished agent's worktree is gone, send a fresh agent of the same role the prior report instead."` — store resume-any-finished-409a, step resume-finished-reviewer-no-tree
+- owner, 2026-11-06T15:24:00-06:00: `"should we run a version of B but also improve the reviewer agent so that way erviewr agents already start building things the rigth way"` — store reviewer-brief-unread-299, step reviewer-brief-blind
+- owner, 2026-11-06T13:59:40-06:00: `"for now let's do sonnet for all"` — store refuters-all-sonnet-for-now, step challenger-page-against
+- owner, 2026-11-06T13:08:48-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-page-case-against, step challenger-page-against
+- owner, 2026-11-06T13:08:48-06:00: `"b"` — store refuter-is-the-glossary-word, step debate-glossary-word
+- owner, 2026-11-06T13:08:00-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-places-284, step check-line-reader
+- owner, 2026-11-06T12:43:00-06:00: `"a, b, d"` — store reviewer-brief-blind-279, step reviewer-brief-blind
+- waiting/answers/pick-check-briefs-too.json; outbox old line 950, 2026-11-12T15:22:18-06:00, store text: Owner page save, 15:22 CST Nov 12, item 644 (pick-check-briefs-too), pick b: the check that a pick acknowledges a past ruling also reads lane briefs and agent messages. The known limit of PR 2932 becomes work. The lane was told 15:24 CST. — store ack-check-reads-briefs, step pick-ack-past-ruling
+- record, 2026-10-26: Agent model cap, ruling text: `Each agent role runs the model and effort of its row in the table below.` — agent-model-cap, no step
+- record, 2026-10-12: Every spawned agent gets the standing rules at start, ruling text: `Owner, 2026-10-12: a SubagentStart hook injects the standing rules, so a brief need not retype them.` — agents-get-standing-rules, no step
+- record, no date: Which tools an agent may call, ruling text: `An agent never starts, messages, tags or archives a session.` — agent-no-remote-tools, no step
+- record, no date: An agent runs PowerShell with the PowerShell tool, ruling text: `With Claude Code's PowerShell tool.` — agent-powershell-tool, no step
+- record, 2026-11-04: Design agents, ruling text: `Owner, 2026-11-04 07:56 CST (Cockpit item 204 a): the design reviewer runs beside review round 1, on the first built head, so design fixes ride the normal revie…` — design-agents, no step
+- record, 2026-11-06: A plan gets a refuter, ruling text: `Owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d.` — plan-refuter, no step
+- record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
+- record, 2026-11-01: Builders cannot edit tests, ruling text: `A builder that cannot pass a test must not delete, skip or rewrite it.` — builders-cannot-edit-tests, no step
+- record, 2026-10-26: A blind design brief is built from a template, ruling text: `Owner, 2026-10-26 22:58 CDT, on the mailaudit Duo mockups: "not a single one of them tried to break the mold".` — blind-briefs-use-a-template, no step
+- record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for an inp… `` — brief-claim-has-probe, no step
+- record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rule `sha… `` — brief-destructive-git, no step
+- record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
+- record, 2026-11-13: A lane brief is built from its step and checked against the step's rulings, ruling text: `Owner, 2026-11-13 13:37 CST (step brief-from-step, the roadmap step that builds the brief tool).` — lane-brief-from-step, no step
+- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. `` — spawn-searches-existing-builds, no step
+- record, 2026-11-10: A Workflow call never runs with a placeholder as its args, ruling text: `` The guard refuses a `Workflow` call whose `args` is a placeholder (rule `workflow-args-shape-check`). `` — workflow-args-shape-check, no step
+- record, 2026-11-23: An agent runs only its own read copy of a scratchpad file, and never overwrites another agent's, ruling text: `` The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it… `` — scratchpad-owner, no step
+- record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
+- record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — an-agent-outside-its-home-tree-must-stop, no step
+- record, 2026-10-03: A discard or remove in a worktree, ruling text: `` Owner rulings: 2026-10-03 (the agent-owned worktree), 2026-10-11 ("Allow per-file", the untracked link), 2026-10-17 11:40 CDT (the per-file allow outside `.clau… `` — agent-worktree-discard-is-noted, no step
+<!-- concept-rulings:end -->
