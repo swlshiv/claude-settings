@@ -557,7 +557,7 @@ def live_heads(root, members):
 
 
 def batch_rows(root):
-    """The members of --build with no --queue. -> ([member numbers in order], {number: head sha}) from merge.reviewed_read's rows whose act is `lane lint` and whose pull's base ref is main, the
+    """The members of --build with no --queue. -> ([member numbers in order], {number: head sha}) from merge.reviewed_read's rows that merge.ready_batch_numbers takes (act `lane lint` with no lint yet, or a reviewed draft with a lint PASS on its current head), on a pull whose base ref is main, the
     lowest-numbered one (the front PR) left out. Raises ReadError when the read fails or a `lane lint` row has no pull request behind it."""
     rows = []
     try:

@@ -3365,12 +3365,21 @@ def other_lane_lint_pids(root):
 
 
 def ready_batch_numbers(rows, pulls):
-    """-> the numbers, in order, of the ready rows `combine_train.py --build` takes with no queue file: the heads that hold no proof yet, act `lane lint`, whose lint is not yet run (a row's `lint`
-    is none or absent: a lint FAIL is no member, and an unreadable lint is unknown, so it goes alone), on a pull whose base ref is main (a
-    stacked row would carry its base branch into main; a row with no pull stays). A head with a proof, act `batch` (a lane-lint PASS or a green rollup), merges alone (stamp first-proof, decision
+    """-> the numbers, in order, of the heads `combine_train.py --build` takes with no queue file, on a pull whose base ref is main (a stacked row would carry its base branch into main; a row
+    with no pull stays). Two kinds are members (decision session-tiers, item 2). A ready head with no proof yet: act `lane lint`, whose lint is not yet run (a row's `lint` is none or
+    absent: a lint FAIL is no member, and an unreadable lint is unknown, so it goes alone). A reviewed draft whose row shows a lint PASS (lint `pass`, with the head that PASS names, `lintHead`):
+    reviewed_read gives a draft that row only for a PASS that holds for its current head, read by lint_state or carried to it by lint_carried, so a draft with no PASS, a FAIL,
+    an unreadable lint or a PASS on an older head that does not carry is no member. A ready head with a proof, act `batch` (a lane-lint PASS or a green rollup), merges alone (stamp first-proof, decision
     merge-needs-current-base), so it is no member. The lowest number is the front PR, which merges alone: the caller drops it. The one home: combine_hint and combine_train.batch_rows read it."""
     stacked = {d["number"] for d in pulls if d["base"]["ref"] != "main"}
-    return sorted(r["number"] for r in rows if r["act"] == "lane lint" and r.get("lint") in (None, "none") and r["number"] not in stacked)
+    drafts = {d["number"] for d in pulls if d.get("draft")}
+    def member(r):
+        if r["number"] in stacked:
+            return False
+        if r["act"] == "lane lint":
+            return r.get("lint") in (None, "none")
+        return r["number"] in drafts and r.get("lint") == "pass" and bool(r.get("lintHead"))
+    return sorted(r["number"] for r in rows if member(r))
 
 
 def clashing_members(root, pulls, others, mine):
@@ -3398,7 +3407,7 @@ def clashing_members(root, pulls, others, mine):
 def combine_hint(root, host, trigger=None, exclude=None):
     """Print one line when a batch could skip a wait: the ready PRs whose records pass, and the command that builds a train from them, so a lane
     does not wait on a queue the batch could skip (decision session-tiers, merge alone or combine). The set is the one `combine_train.py --build` takes
-    (batch_rows there): the ready heads with no proof yet, rows whose act is `lane lint` on a main base (ready_batch_numbers), the lowest number, the front PR, which merges alone, left out. That
+    (batch_rows there): the ready heads with no proof yet, rows whose act is `lane lint` on a main base, and the reviewed drafts with a lint PASS on their current head (ready_batch_numbers), the lowest number, the front PR, which merges alone, left out. That
     slice is mirrored in batch_rows, which cannot call a new merge.py name (test_combine_train GIT_WRAPPERS). No count decides: combine_train.batch_verdict judges the set
     on the measures combine_train.read_measures reads (decision session-tiers, item 2), and every line prints its reason. When it folds, the members whose queued head has a failed
     job or unreadable runs are left out of the set (Host.batch_member_runs, the build's call), each named on a line of its own before the names line, and the verdict is made again
@@ -7161,6 +7170,17 @@ def source_lint_passed(h, n, body):
     except (Stop, subprocess.TimeoutExpired, OSError):
         return m, []
 
+def lint_pass_head(root, cfgrel, base, n, passed, live, h, source_passed=()):
+    """-> the head whose lane-lint PASS holds for the live head `live` of pull request `n` when none names `live` itself: the first head of `passed` that lint_carried carries to it, else the first
+    of `source_passed` it carries by equal tree; None when none carries. The row of a reviewed draft names it (reviewed_read). Cost: one lint_carried read for each head tried, only for a draft."""
+    for x in passed:
+        if lint_carried(root, cfgrel, base, n, [x], live, h):
+            return x
+    for x in source_passed:
+        if lint_carried(root, cfgrel, base, n, [], live, h, [x]):
+            return x
+    return None
+
 def lint_check(h, n, info, root, cfgrel):
     """A join needs a lane-lint PASS at the live head unless CI proved the head (decision lanes-run-no-full-ci-job): read from the repo's comment list, the one read the
     review record uses. No PASS that names the live head, a FAIL, an unreadable result, or a failed read is a Stop that names `merge --lane-lint <n>`; a failed read
@@ -7310,7 +7330,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
     carry, an unreadable merge-tree too, reads `no lint` unless the rollup is green. That reads git in the host's checkout, and fetches a pull request head it lacks.
     `facts`, when a dict is given, gains {number: (the log's own state, never a lint state, created_at of its own newest review log)} for each open pull request, (None, None) for one with
     no log of its own (a carried log is no log of its own here): what lost_work_rows reads, from the same two list reads, so it adds no gh call.
-    `ledger`, when a list is given, gains one row {number, act, owner, ageHours, red, blockedOn, lint} for each open pull request, in number order (`lint` is the lint state, none, fail or unknown, of a done record held for its lint, else null; ready_batch_numbers reads it): the rows the text
+    `ledger`, when a list is given, gains one row {number, act, owner, ageHours, red, blockedOn, lint, lintHead} for each open pull request, in number order (`lint` is the lint state, none, fail or unknown, of a done record held for its lint, else null; on a reviewed draft it is the lint state of the live head, pass too, and `lintHead` is the head that PASS names, else null; ready_batch_numbers reads both): the rows the text
     lines print, built after the blocked-on red fix-up, so `merge --reviewed --json` (reviewed_json) and the lines read one source; it adds no gh call."""
     main, cfgrel, root, now = h.base, cfgrel or DEFAULT_CONFIG, h.cwd or ".", h.now()
     with bulk_reads(h):
@@ -7329,7 +7349,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
             for lane in block["lanes"]:
                 if lane not in block["dropped"] and lane != d["number"]:
                     carried.setdefault(lane, d["number"])
-    lines, bare, acts, longest, lint_words = [], [], {}, 0.0, {}
+    lines, bare, acts, longest, lint_words, lint_heads_named = [], [], {}, 0.0, {}, {}
     for d in sorted(pulls, key=lambda d: d["number"]):
         n, sha, bodies = d["number"], d["head"]["sha"], records.get(d["number"])
         if facts is not None:
@@ -7360,9 +7380,14 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 row["next_round"] = pr_next_round(rec) if rec else 1
             log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log
             if state == "done":
-                lint = lint_state(lints.get(n, []), sha)
+                lint, lint_head = lint_state(lints.get(n, []), sha), sha
                 if lint == "none" and lint_carried(root, cfgrel, d["base"]["ref"], n, lint_passed(lints.get(n, [])), sha, h, source_lint_passed(h, n, d.get("body"))[1]):
                     lint = "pass"
+                    lint_head = lint_pass_head(root, cfgrel, d["base"]["ref"], n, lint_passed(lints.get(n, [])), sha, h, source_lint_passed(h, n, d.get("body"))[1]) if d.get("draft") else None
+                if d.get("draft"):
+                    lint_words[n] = lint  # a reviewed draft's row carries its lint state, so ready_batch_numbers can take a PASS on its current head (decision session-tiers, item 2)
+                    if lint == "pass":
+                        lint_heads_named[n] = lint_head
                 if d.get("draft") and lint != "fail":  # a reviewed draft goes ready by `merge --ready` with or without a lint PASS: the coordinator reads the owner's 13:06 CST Nov 20 ruling (after its last review a PR goes ready by `merge --ready` and merges on the first proof of its head) as holding the draft on a lint FAIL only, and an unreadable lint is no finding, so it reads ready
                     state = "ready"
                 elif lint != "pass" and not d.get("draft") and rollup_green(h, n, sha):  # CI proved this head, so the join skips the lint (lint_check). A draft reads no head checks
@@ -7391,7 +7416,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 at = acts[at][4]
             got[3] = acts[at][0].startswith("blocked on") or acts[at][3]
     rows_out = {n: {"number": n, "act": got[0], "owner": got[1], "ageHours": round(got[2], 1), "red": bool(got[3]),
-                    "blockedOn": got[4] if got[0].startswith("blocked on") else None, "lint": lint_words.get(n)} for n, got in acts.items()}  # after the fix-up above: the one source of the lines and the JSON
+                    "blockedOn": got[4] if got[0].startswith("blocked on") else None, "lint": lint_words.get(n), "lintHead": lint_heads_named.get(n)} for n, got in acts.items()}  # after the fix-up above: the one source of the lines and the JSON
     if ledger is not None:
         ledger.extend(rows_out[n] for n in sorted(rows_out))
     out = [f"{head}; next: {rows_out[n]['act']}, owner {rows_out[n]['owner']}, age {rows_out[n]['ageHours']:.1f}h{', RED' if rows_out[n]['red'] else ''}; CI {ci}" for n, head, ci in lines]
@@ -7491,7 +7516,7 @@ def reviewed_lines(h, cfgrel=None, live=None):
 
 def reviewed_json(h, cfgrel=None):
     """-> the object `merge --reviewed --json` prints: {readAt, rows}. readAt is the time the read began (ISO, UTC, with a zone); rows are the open pull requests'
-    {number, act, owner, ageHours, red, blockedOn, lint} from reviewed_read, the same rows its text lines print. The roadmap publisher puts the whole object under the
+    {number, act, owner, ageHours, red, blockedOn, lint, lintHead} from reviewed_read, the same rows its text lines print. The roadmap publisher puts the whole object under the
     live file's `ledger` key. Cost: that of reviewed_read, and no more."""
     read_at = datetime.datetime.fromtimestamp(h.now(), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = []
