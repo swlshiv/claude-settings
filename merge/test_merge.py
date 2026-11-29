@@ -27,6 +27,7 @@ import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
+from batch_history import expected_reason, folding_history, head_of, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "skills", "roadmap"))  # append: no roadmap module shadows one this suite imports
 import test_build as roadmap  # noqa: E402  the roadmap fixture: STEP, session_row, BUCKET_* (one home: skills/roadmap/test_build.py)
 import fnmatch  # noqa: E402  the temp-file cases match merge-live names
@@ -8461,7 +8462,7 @@ class CloseReplaced(Env):
         self.assertTrue(oid.startswith(m.group(1)), f"the comment on #{n} names {m.group(1)}, and the merge commit is {oid}:\n{posted[0]}")
 
     def test_a_landed_confirm_closes_each_open_member_with_a_merged_pointer(self):  # owner goal, 10:47 CST Nov 20: members close only after it merges
-        members = list(range(3301, 3311))  # ten open members: the backlog size that combines
+        members = list(range(3301, 3311))  # ten open members
         rc, out = self.confirm_integration(members)
         self.assertEqual(rc, 0, out)
         self.assertIn(MERGE_CALL, self.calls(), "precondition: the integration PR did not merge, so no member can close after it:\n" + out)
@@ -8507,7 +8508,7 @@ class CloseReplaced(Env):
                 self.assert_not_closed(n, out)
 
     def test_a_rerun_after_a_lost_merge_reply_closes_each_open_member(self):  # the lost reply stops the first run before any member; the rerun reads the merged PR and closes them
-        members = list(range(3301, 3311))  # ten open members: the backlog size that combines
+        members = list(range(3301, 3311))  # ten open members
         rc, out = self.confirm_integration(members, merge_replies=[[NET_TLS, True], [NET_TLS, False]], state_read_fail=NOT_FOUND)  # the merge lands, its reply is lost, and the state read after it fails
         self.assertEqual(self.calls().count(MERGE_CALL), 1, f"precondition: the merge call was not sent once, so the lost reply is not the one under test:\n{out}")
         self.assertNotIn("reverted on", out, f"precondition: the first run reverted the merge, so the rerun is not the one under test:\n{out}")
@@ -18427,17 +18428,21 @@ class CloudSession(Env):
         return self.run_main("7", "--confirm", "--head", self.head())
 
 class ReadyList:
-    """A stand-in for merge.reviewed_read, the read a queue hint takes of the ready pull requests. `ready` are the numbers on main whose record passes
-    (act `batch`); `heads` maps a number to its head sha, and a number it lacks gets a made-up one. `calls` counts the reads, so a case proves whether
-    the list was read. This copies test_lane_lint.py's ReviewedRead, which that file cannot share: it imports this module, so an import back is a cycle.
+    """A stand-in for merge.reviewed_read, the read a queue hint takes of the ready pull requests. `ready` are the numbers on main whose record passes;
+    `acts` maps a number to its row's act. A number it lacks is `lane lint`: a head with no proof yet, so a member of the set. `batch` marks a head
+    with a proof (a lint PASS), which merges alone and is no member. `heads` maps a number to its head sha, and a number it lacks gets a made-up one.
+    `calls` counts the reads, so a case proves whether the list was read. This copies test_lane_lint.py's ReviewedRead, which that file cannot share:
+    it imports this module, so an import back is a cycle.
     One home for both: move ReviewedRead here and have test_lane_lint take tm.ReviewedRead (a test_lane_lint edit)."""
 
-    def __init__(self, ready=(), heads=None):
-        self.ready, self.heads, self.calls = list(ready), dict(heads or {}), 0
+    def __init__(self, ready=(), heads=None, acts=None):
+        self.ready, self.heads, self.acts, self.calls = list(ready), dict(heads or {}), dict(acts or {}), 0
 
     def __call__(self, h, cfgrel=None, facts=None, ledger=None):
         self.calls += 1
-        ledger.extend({"number": n, "act": "batch", "owner": "batch runner", "ageHours": 1.0, "red": False} for n in self.ready)
+        acts = {n: self.acts.get(n, "lane lint") for n in self.ready}
+        ledger.extend({"number": n, "act": acts[n], "owner": "lane" if acts[n] == "lane lint" else "batch runner",
+                       "ageHours": 1.0, "red": False} for n in self.ready)
         pulls = [{"number": n, "base": {"ref": "main"}, "head": {"sha": self.heads.get(n, "%040d" % n)}} for n in self.ready]
         return [], pulls, {}
 
@@ -18445,25 +18450,102 @@ def batch_hint_lines(text):
     """The lines a queue hint prints: each one names the queue (the word in any case), so no other message counts as the hint."""
     return [line for line in text.splitlines() if "queue" in line.lower()]
 
+class ReadyBatchHasNoProof(unittest.TestCase):
+    """merge.ready_batch_numbers, the one home of the ready filter that the hint and `--build` read. A member is a head with no proof yet, so a `lane lint`
+    row is in the set, and a `batch` row (a lint PASS, which is proof) is not: it merges alone under first-proof (F2, case B)."""
+
+    def test_a_head_with_a_lint_pass_is_not_in_the_set(self):
+        rows = [{"number": 5, "act": "lane lint"}, {"number": 7, "act": "lane lint"}, {"number": 8, "act": "batch"}]
+        pulls = [{"number": n, "base": {"ref": "main"}} for n in (5, 7, 8)]
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 7], "the set holds %r: want [5, 7], the two heads with no proof (the front 5 is dropped by the caller), and no head "
+                         "with a lint PASS (8, act batch)" % (got,))
+
+
+class ReadyBatchReadsLint(Env):
+    """The lint state of a ready head decides whether it is in the batch set. merge.reviewed_read gives a head with no lane-lint comment, one whose
+    lint FAILED and one whose lint is unreadable the same act, `lane lint`, and ready_batch_numbers takes every such row. These cases run the real reader,
+    served by a PullsHost, so they hold whatever row the reader gives: the set is ready_batch_numbers on its rows, and the --build member set is
+    combine_train.batch_rows on the same reader. Every head here is ready: a passing review record, with the lint `verdicts` gives it."""
+
+    def host_for(self, verdicts):
+        """-> a PullsHost of ready heads: `verdicts` maps a pull request number to its lint, a verdict word (PASS, FAIL), "unknown" (a comment that names the
+        head with no Result line) or None (no lint comment). The head is head_of(number)."""
+        pulls, comments = [], []
+        for n, verdict in sorted(verdicts.items()):
+            head = head_of(n)
+            pulls.append(batch_pull(n, head))
+            comments.append(review_comment(900 + n, n, record_text(rounds=REVIEW_PASS, head=head, n=n)))
+            if verdict == "unknown":
+                body = "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}"]) + "\n"  # no Result line: lint_state reads it unknown
+                comments.append({**lint_comment(700 + n, head, n=n), "body": body})
+            elif verdict:
+                comments.append(lint_comment(500 + n, head, verdict, n=n))
+        host = PullsHost(pulls, {}, comments=comments)
+        host.cwd = self.co  # the clone the reader's git reads would use, never the checkout the test runs in
+        return host
+
+    def read(self, verdicts):
+        """-> (the reader's lines, its ledger rows, its pull list): merge.reviewed_read on host_for(verdicts)."""
+        rows, host = [], self.host_for(verdicts)
+        lines, pulls, _totals = merge.reviewed_read(host, None, ledger=rows)
+        return lines, rows, pulls
+
+    @staticmethod
+    def states(lines):
+        """-> {number: the state word the reader prints for it}, e.g. `lint fail`."""
+        got = {}
+        for line in lines:
+            m = re.match(r"#(\d+) \S+ \S+ ([^:]+):", line)
+            if m:
+                got[int(m.group(1))] = m.group(2)
+        return got
+
+    def test_a_lint_fail_and_an_unreadable_lint_are_no_member_of_the_set(self):
+        lines, rows, pulls = self.read({5: None, 7: "FAIL", 8: None, 9: "unknown", 10: None})
+        states = self.states(lines)
+        self.assertEqual(states, {5: "no lint", 7: "lint fail", 8: "no lint", 9: "lint unknown", 10: "no lint"},
+                         "scope: the reader's states are not the fixture's, so the set says nothing about lint: %r" % (states,))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 8, 10], "the set holds %r: want [5, 8, 10], the heads with no lint yet; #7 (lint FAIL) and #9 (lint unknown) are no member"
+                         % (got,))
+
+    def test_the_build_takes_no_head_whose_lint_failed_or_is_unreadable(self):
+        host = self.host_for({5: None, 7: "FAIL", 8: None, 9: "unknown", 10: None})
+        real = merge.reviewed_read
+
+        def served(_h, cfgrel=None, facts=None, ledger=None):  # batch_rows opens its own Host on the root; the reader is this case's
+            return real(host, cfgrel, facts, ledger=ledger)
+        with unittest.mock.patch.object(merge, "reviewed_read", served):
+            members, _heads = combine_train.batch_rows(self.co)
+        self.assertEqual(list(members), [8, 10], "--build takes %r: want [8, 10]; the front #5 is left out, and #7 (lint FAIL) and #9 (lint unknown) are "
+                         "no member" % (list(members),))
+
+    def test_heads_with_no_lint_yet_are_the_set_and_the_build_members(self):
+        lines, rows, pulls = self.read({5: None, 8: None, 10: None})
+        self.assertEqual(self.states(lines), {5: "no lint", 8: "no lint", 10: "no lint"}, "scope: the reader's states are not the fixture's: " + "\n".join(lines))
+        self.assertEqual(merge.ready_batch_numbers(rows, pulls), [5, 8, 10], "heads with no lint yet are no longer the set: %r" % (rows,))
+
+
 class ConfirmBatchHint(CloudSession):
     """The batch hint that `merge <pr> --confirm` and `merge <pr> --ready` print on a ready pull request: one read of the CI queue depth
     (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
     reads no ready list. A queue that is not empty reads the ready, reviewed pull requests (merge.reviewed_read) and names the set the build takes:
-    combine_train.batch_rows, the batch rows but the front PR (the lowest number), which merges alone. #7 is named when it is a batch row. The count
-    of that set is compared with BUILD_THRESHOLD, as combine_hint compares it: at the threshold a batch runner gets the build command, and a lane is
+    combine_train.batch_rows, the lane lint rows (heads with no proof yet) but the front PR (the lowest number), which merges alone. #7 is named when it is a lane lint row. The count
+    of that set is judged by the verdict (combine_train.batch_verdict) on the measures of the integration history: a fold gives a batch runner the build command, and a lane is
     handed to the batch runner. The hint is a hint: no verdict and no exit code changes. A role needs a cloud run and a role file, so those cases
     use CloudSession.cloud and put_role; every case counts its reads."""
 
     def ready_pulls(self, others):
         """The ready pull requests a read of main finds, with #7 (the pull request under merge) among them: `others` besides #7. #5 is the lowest
-        number, the front PR, which the build leaves out while it keeps #7. The threshold counts the others, as combine_hint's does."""
+        number, the front PR, which the build leaves out while it keeps #7. The measures count the others, as the verdict's members do."""
         return tuple(sorted({5, 7} | set(range(8, 8 + others - 1)))) if others else (7,)
 
-    def build_set(self, ready, heads=None):
+    def build_set(self, ready, heads=None, acts=None):
         """-> the set of members `combine_train.py --build` takes with no queue file, for the ready list `ready` (combine_train.batch_rows, the one home of
         that set). The read is a ReadyList of its own, so the case's read count is not touched."""
         self.assertIs(combine_train.merge, merge, "scope: combine_train reads another merge module, so the ready list patch does not reach batch_rows")
-        with unittest.mock.patch.object(merge, "reviewed_read", ReadyList(ready, heads)):
+        with unittest.mock.patch.object(merge, "reviewed_read", ReadyList(ready, heads, acts)):
             members, _heads = combine_train.batch_rows(self.co)
         return set(members)
 
@@ -18472,15 +18554,24 @@ class ConfirmBatchHint(CloudSession):
         """-> the set of pull request numbers a hint line names, as #N tokens."""
         return {int(n) for n in re.findall(r"#(\d+)\b", line)}
 
-    def hint_run(self, *argv, depth=0, ready=(), heads=None, error=None, cloud=False):
-        """One first step of `merge <argv>` with the queue at `depth` and merge.reviewed_read as a ReadyList of `ready`. The pull request's
+    @staticmethod
+    def lane_lint(ready):
+        """-> the acts of `ready` as lane-lint rows: each head holds no proof yet, so it is a member of the set (F2: the verdict and the build read these)."""
+        return {n: "lane lint" for n in ready}
+
+    def hint_run(self, *argv, depth=0, ready=(), heads=None, error=None, cloud=False, history=None, acts=None):
+        """One first step of `merge <argv>` with the queue at `depth` and merge.reviewed_read as a ReadyList of `ready` (their acts `acts`). The pull request's
         head is feat's; the others' are origin/main's unless `heads` says otherwise. -> (rc, stdout and stderr together, the ReadyList)."""
         self.host.queue_depth, self.host.queue_error = depth, error
         main = self.rev("origin/main")
         heads = {**{n: main for n in ready}, 7: self.head()} if heads is None else heads
-        reads = ReadyList(ready, heads)
+        reads = ReadyList(ready, heads, acts)
+        if history is not None:  # the integration history the reader reads: an empty one leaves every measure unknown
+            served_history(self.host, *history)
         out, err = io.StringIO(), io.StringIO()
         with unittest.mock.patch.object(merge, "reviewed_read", reads), contextlib.ExitStack() as stack:
+            if history is not None:
+                stack.enter_context(load_at(1.0))
             if cloud:
                 stack.enter_context(self.cloud())
             try:
@@ -18490,7 +18581,7 @@ class ConfirmBatchHint(CloudSession):
         return rc, out.getvalue() + err.getvalue(), reads
 
     def test_queue_empty_says_alone_and_reads_no_ready_list(self):
-        rc, text, reads = self.hint_run("7", "--confirm", depth=0, ready=self.ready_pulls(merge.BUILD_THRESHOLD))  # a full-size ready list, which an empty queue never reads
+        rc, text, reads = self.hint_run("7", "--confirm", depth=0, ready=self.ready_pulls(11))  # a full-size ready list, which an empty queue never reads
         self.assertEqual(self.host.queue_reads, 1, "scope: the queue was read %d times, want once: %s" % (self.host.queue_reads, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
@@ -18499,94 +18590,182 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(reads.calls, 0, "an empty queue read the ready list %d times, want none" % reads.calls)
 
     def test_deep_queue_names_the_build_set(self):
-        ready = self.ready_pulls(2)  # #5, #7, #8 ready, under the threshold: the line names the build's set anyway, #7 and #8, the front #5 left out
-        rc, text, reads = self.hint_run("7", "--confirm", depth=5, ready=ready)  # the queue depth gates only empty against not empty
+        ready = self.ready_pulls(2)  # #5, #7, #8 ready: the line names the build's set anyway, #7 and #8, the front #5 left out
+        acts = self.lane_lint(ready)  # lane-lint rows: no proof, so they are the set's members
+        rc, text, reads = self.hint_run("7", "--confirm", depth=5, ready=ready, acts=acts)  # the queue depth gates only empty against not empty
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a deep queue wants one hint line, got %d: %s" % (len(hint), text))
-        want = self.build_set(ready)
+        want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 2, "scope: the build takes %d members of these rows, want 2: %s" % (len(want), sorted(want)))
         self.assertEqual(self.hint_names(hint[0]), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(hint[0])), sorted(want), hint[0]))
 
-    def test_under_threshold_alone_line_gives_queue_depth_and_ready_count(self):
-        others = merge.BUILD_THRESHOLD - 1  # one short of the threshold: the build takes that many ready pull requests, the front #5 aside
-        rc, text, reads = self.hint_run("7", "--confirm", depth=3, ready=self.ready_pulls(others))
+    def test_a_measured_backlog_of_four_gives_the_build_line_and_the_verdict_reason(self):
+        """No count of ten: four ready pull requests beside the front one fold on the measures of the integration history, so the line gives the
+        build command, names the set the build takes, and carries the verdict's reason (decision session-tiers, item 2)."""
+        self.put_role("batch-runner")  # decision session-tiers, item 3: the build line goes to the batch runner, which a lane is not handed
+        others = 4
+        ready = self.ready_pulls(others)
+        acts = self.lane_lint(ready)  # lane-lint rows: four heads with no proof beside the front #5
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
-        self.assertEqual(len(hint), 1, "an under-threshold queue wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertEqual(len(hint), 1, "a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        self.assertIn("alone", line.lower(), "the under-threshold line does not say the pull request goes alone: " + line)
-        self.assertRegex(line, r"\b3\b", "the line does not give the queue depth, 3: " + line)
-        self.assertRegex(line, r"\b%d\b" % others, "the line does not give the count of other ready pull requests, %d: %s" % (others, line))
-        want = self.build_set(self.ready_pulls(others))
+        self.assertRegex(line, r"--build\b", "a measured backlog of %d folds, so the line gives no build command: %s" % (others, line))
+        want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), others, "scope: the build takes %d members of these rows, want %d" % (len(want), others))
         self.assertEqual(self.hint_names(line), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(line)), sorted(want), line))
+        reason = expected_reason(self, self.host, want)
+        self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
-    def test_at_threshold_batch_runner_hint_names_the_build_set(self):
+    def test_a_measured_batch_runner_backlog_names_the_build_set_and_the_verdict_reason(self):
         self.put_role("batch-runner")
-        ready = self.ready_pulls(merge.BUILD_THRESHOLD)  # #5 (the front PR) and #7 with eight to sixteen: #7 is a batch row, so the build takes it
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, cloud=True)
+        ready = self.ready_pulls(4)  # #5 (the front PR) and #7 with 8 to 10: #7 is a lane-lint row, no proof, so the build takes it
+        acts = self.lane_lint(ready)
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
-        self.assertEqual(len(hint), 1, "a batch runner at the threshold wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertEqual(len(hint), 1, "a batch runner with a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        self.assertRegex(line, r"--build\b", "a batch runner at the threshold got no build command: " + line)
-        want = self.build_set(ready)
-        self.assertEqual(len(want), merge.BUILD_THRESHOLD, "scope: the build takes %d members of these rows, want %d: %s" % (len(want), merge.BUILD_THRESHOLD, sorted(want)))
+        self.assertRegex(line, r"--build\b", "a batch runner with a measured backlog got no build command: " + line)
+        want = self.build_set(ready, acts=acts)
+        self.assertEqual(len(want), 4, "scope: the build takes %d members of these rows, want 4: %s" % (len(want), sorted(want)))
         self.assertEqual(self.hint_names(line), want, "the build hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(line)), sorted(want), line))
+        reason = expected_reason(self, self.host, want)
+        self.assertIn(reason, line, "the build hint does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_batch_runner_build_set_when_n_is_no_batch_row(self):
-        """#7 is no batch row, so the build takes the batch rows but the front #5: nine, one short of the threshold. The hint must count and name those nine,
-        so no build command prints."""
+        """#7 is no lane-lint row, so the build takes the lane-lint rows but the front #5: three. The measured backlog folds, so the hint must name those three
+        and the build command, and must not name #7."""
         self.put_role("batch-runner")
-        ready = (5,) + tuple(range(8, 8 + merge.BUILD_THRESHOLD - 1))  # the front #5 and BUILD_THRESHOLD - 1 more batch rows; #7 is not among them
-        self.assertNotIn(7, ready, "scope: #7 is a batch row here, so this case tests the other shape")
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, cloud=True)
+        ready = (5, 8, 9, 10)  # the front #5 and three more lane-lint rows; #7 is not among them
+        acts = self.lane_lint(ready)
+        self.assertNotIn(7, ready, "scope: #7 is a lane-lint row here, so this case tests the other shape")
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
-        self.assertEqual(len(hint), 1, "a batch runner with nine members wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertEqual(len(hint), 1, "a batch runner with three members wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        want = self.build_set(ready)
-        self.assertEqual(len(want), merge.BUILD_THRESHOLD - 1,
-                         "scope: the build takes %d members of these rows, want %d: %s" % (len(want), merge.BUILD_THRESHOLD - 1, sorted(want)))
-        self.assertNotIn("--build", line, "a batch runner got the build command for a set one short of the threshold: " + line)
+        want = self.build_set(ready, acts=acts)
+        self.assertEqual(len(want), 3, "scope: the build takes %d members of these rows, want 3: %s" % (len(want), sorted(want)))
+        self.assertRegex(line, r"--build\b", "a batch runner with a measured backlog of three got no build command: " + line)
         self.assertEqual(self.hint_names(line), want, "the hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(line)), sorted(want), line))
+        reason = expected_reason(self, self.host, want)
+        self.assertIn(reason, line, "the hint does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_when_n_is_the_front_pr_hint_and_build_set_agree(self):
-        """Control, green on the current head: #7 is the lowest batch row, the front PR the build leaves out, so the hint's set and the build's set agree."""
+        """#7 is the lowest lane-lint row, the front PR the build leaves out, so the hint's set and the build's set agree, and the measured backlog of
+        four folds with the verdict's reason on the line."""
         self.put_role("batch-runner")
-        ready = (7,) + tuple(range(8, 8 + merge.BUILD_THRESHOLD))  # #7 the front, then BUILD_THRESHOLD batch rows
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, cloud=True)
+        ready = (7, 8, 9, 10, 11)  # #7 the front, then four lane-lint rows
+        acts = self.lane_lint(ready)
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "the control wants one hint line, got %d: %s" % (len(hint), text))
-        want = self.build_set(ready)
-        self.assertEqual(len(want), merge.BUILD_THRESHOLD, "scope: the build takes %d members of these rows, want %d" % (len(want), merge.BUILD_THRESHOLD))
+        self.assertRegex(hint[0], r"--build\b", "the measured backlog folds, so the control gives no build command: " + hint[0])
+        want = self.build_set(ready, acts=acts)
+        self.assertEqual(len(want), 4, "scope: the build takes %d members of these rows, want 4" % len(want))
         self.assertNotIn(7, want, "scope: the build keeps #7, which is the front PR here")
         self.assertEqual(self.hint_names(hint[0]), want, "the hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(hint[0])), sorted(want), hint[0]))
+        reason = expected_reason(self, self.host, want)
+        self.assertIn(reason, hint[0], "the hint does not carry the verdict's reason %r: %s" % (reason, hint[0]))
 
-    def test_at_threshold_lane_gets_hand_to_batch_runner_and_no_build_command(self):
-        self.put_role("lane", step="feat")
-        self.host.repo = "swlshiv/claude-settings"  # ruling own-lanes-merge-claude-settings-prs: a lane merges its own pull request in this repo (LaneOwnMerge.setUp)
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=self.ready_pulls(merge.BUILD_THRESHOLD), cloud=True)
+    def test_two_ready_heads_without_proof_fold_into_one_train(self):
+        """The members are the ready heads with no proof yet (`lane lint` rows): #7 and #8 beside the front #5, which merges alone. Two members fold on
+        the history's measures (2 x 550 s against 550 s + 0.2 x 1200 s), so the line gives the build command and names the two heads (F2, case A)."""
+        self.put_role("batch-runner")
+        ready = self.ready_pulls(2)  # #5, #7, #8: #5 the front PR, left out
+        acts = {n: "lane lint" for n in ready}
+        want = self.build_set(ready, acts=acts)
+        self.assertEqual(want, {7, 8}, "scope: the build takes %s from the lane-lint rows, want #7 and #8, the two heads with no proof" % sorted(want))
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
-        self.assertEqual(len(hint), 1, "a lane at the threshold wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertEqual(len(hint), 1, "two ready heads with no proof wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertRegex(hint[0], r"--build\b", "two ready heads with no proof fold on the measures, so the line gives no build command: " + hint[0])
+        self.assertEqual(self.hint_names(hint[0]), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
+                         % (sorted(self.hint_names(hint[0])), sorted(want), hint[0]))
+
+    def test_a_proof_head_beside_lane_lint_heads_is_left_out_and_the_hint_names_the_build_set(self):
+        """#10 holds a lint PASS (a `batch` row), so it merges alone and is no member: the members are #7, #8 and #9 beside the front #5. The hint judges
+        that set and the build takes the same one, and the line carries the verdict's reason (F2, case C)."""
+        self.put_role("batch-runner")
+        ready = self.ready_pulls(4)  # #5, #7, #8, #9, #10
+        acts = {n: "lane lint" for n in ready}
+        acts[10] = "batch"
+        want = self.build_set(ready, acts=acts)
+        self.assertEqual(want, {7, 8, 9}, "scope: the build takes %s from these rows, want #7, #8 and #9: the lane-lint heads, not #10 with its lint PASS" % sorted(want))
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
+        self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
+        self.assertEqual(rc, 0, text)
+        hint = batch_hint_lines(text)
+        self.assertEqual(len(hint), 1, "the hint wants one line, got %d: %s" % (len(hint), text))
+        self.assertRegex(hint[0], r"--build\b", "three members with no proof fold on the measures, so the line gives no build command: " + hint[0])
+        self.assertEqual(self.hint_names(hint[0]), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
+                         % (sorted(self.hint_names(hint[0])), sorted(want), hint[0]))
+        reason = expected_reason(self, self.host, sorted(want))
+        self.assertIn(reason, hint[0], "the line does not carry the verdict's reason %r: %s" % (reason, hint[0]))
+
+    def test_an_unmeasured_history_says_the_backlog_goes_alone_at_the_hint(self):
+        """No past integration PR: the reader measures no clash rate and no rebuild time, so the verdict goes alone, names them, and the line gives no
+        build command. The pull list reaches host_json as merge.Host.api's (code, text) tuple, the branch the real host takes (F10)."""
+        self.put_role("batch-runner")
+        ready = self.ready_pulls(4)
+        acts = {n: "lane lint" for n in ready}
+        with unittest.mock.patch.object(combine_train, "host_json", wraps=combine_train.host_json) as read_json:
+            rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=([], {}))
+        shapes = [type(c.args[0]).__name__ for c in read_json.call_args_list]
+        self.assertIn("tuple", shapes, "the history's pull list reached host_json as %s, not as merge.Host.api's (code, text) tuple: the tuple branch did not run" % shapes)
+        self.assertEqual(rc, 0, text)
+        hint = batch_hint_lines(text)
+        self.assertEqual(len(hint), 1, "an unmeasured history wants one hint line, got %d: %s" % (len(hint), text))
+        self.assertNotIn("--build", hint[0], "an unmeasured history gave the build command, which a backlog with no measures must not get: " + hint[0])
+        self.assertIn("alone", hint[0].lower(), "an unmeasured history does not say the set goes alone: " + hint[0])
+        self.assertRegex(hint[0], r"\b3\b", "the alone line does not give the queue depth, 3: " + hint[0])
+        self.assertRegex(hint[0], r"\b4\b", "the alone line does not give the ready count, 4: " + hint[0])
+        reason = expected_reason(self, self.host, [7, 8, 9, 10])
+        self.assertIn(reason, hint[0], "the line does not carry the verdict's reason %r: %s" % (reason, hint[0]))
+
+    def test_a_broken_combine_train_leaves_the_confirm_working(self):
+        """The tool is a hint's, and merge.py reaches it only inside combine_hint. With the tool unloadable (its import raises), the hint prints one
+        line that says the ready PRs are unknown, and `merge 7 --confirm` goes on to the same first step as with the tool."""
+        with unittest.mock.patch.dict(sys.modules, {"combine_train": None}):  # an import of a module mapped to None raises ImportError
+            try:
+                rc, text, reads = self.hint_run("7", "--confirm", depth=3, ready=self.ready_pulls(4))
+            except Exception as e:  # the failure is an assert, named by its cause, not a crash of the run
+                self.fail("a broken combine_train raised out of `merge 7 --confirm` (%s): the hint must print its failure and stop nothing" % type(e).__name__)
+        self.assertEqual(rc, 0, "a broken combine_train stopped `merge 7 --confirm` (rc %s): %s" % (rc, text))
+        hint = batch_hint_lines(text)
+        self.assertEqual(len(hint), 1, "a broken combine_train wants one failure line in the hint, got %d: %s" % (len(hint), text))
+        self.assertIn("unknown", hint[0].lower(), "the hint does not say the read failed: " + hint[0])
+
+    def test_a_measured_lane_backlog_is_handed_to_the_batch_runner_with_the_verdict_reason(self):
+        self.put_role("lane", step="feat")
+        self.host.repo = "swlshiv/claude-settings"  # ruling own-lanes-merge-claude-settings-prs: a lane merges its own pull request in this repo (LaneOwnMerge.setUp)
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=self.ready_pulls(4), cloud=True, history=folding_history())
+        self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
+        self.assertEqual(rc, 0, text)
+        hint = batch_hint_lines(text)
+        self.assertEqual(len(hint), 1, "a lane with a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        self.assertIn("batch runner", line.lower(), "a lane at the threshold is not handed to the batch runner: " + line)
+        self.assertIn("batch runner", line.lower(), "a lane with a measured backlog is not handed to the batch runner: " + line)
         self.assertNotIn("--build", line, "a lane got the build command, which only the batch runner runs: " + line)
         self.assertNotIn("combine_train", line, "a lane got the combine tool's path: " + line)
+        reason = expected_reason(self, self.host, [7, 8, 9, 10])
+        self.assertIn(reason, line, "the lane's hint does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_member_clashing_with_n_named(self):
         o = self.other  # a rival branch from main that writes docs/decisions/second.md, the file this pull request adds: the two heads clash

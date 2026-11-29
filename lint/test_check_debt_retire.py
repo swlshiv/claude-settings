@@ -16,6 +16,7 @@ import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (
 import check_debt_retire as D  # noqa: E402  the module under test
 import layout  # noqa: E402  the one layout: where the debts folder is (lint/layout.py)
 from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one step parser
+from test_windows_split import CHECKS_DEBT_JOB  # noqa: E402  the one home of the job that holds the Debt retire check (lint/test_windows_split.py)
 
 RUN = os.path.realpath(_test_temp.run_folder())
 atexit.register(shutil.rmtree, RUN, True)
@@ -662,9 +663,9 @@ class CiWorkflow(unittest.TestCase):
         """The workflow and the classifier name one env var. A rename in one place fails here, against ShardProof.VAR."""
         with open(CHECKS, encoding="utf-8") as f:
             text = gating_text(f.read())
-        block = job_block(text, "checks") or ""
+        block = job_block(text, CHECKS_DEBT_JOB) or ""
         steps = [st for st in step_blocks(block) if RETIRE_RUN_STEP.search(run_body(st) or "")]
-        self.assertTrue(steps, "scope: checks has no step that runs the Debt retire check")
+        self.assertTrue(steps, "scope: %s has no step that runs the Debt retire check" % CHECKS_DEBT_JOB)
         self.assertIn(ShardProof.VAR, step_env(steps[0]),
                       "checks.yml: the Debt retire step sets no %s, so the check never sees the guard shards' proof" % ShardProof.VAR)
 
@@ -739,7 +740,7 @@ class CiStepRunsMainCopy(Case):
 
     def test_c7_the_ci_step_exports_the_runner_repository_and_its_token_and_the_checks_job_can_read_actions(self):
         """The cited-run read runs under GH_REPO set from GITHUB_REPOSITORY, so gh does not find the repository from the scratch folder.
-        The step's env carries GH_TOKEN, and the checks job grants `actions: read`, so the token can read the cited run."""
+        The step's env carries GH_TOKEN, and the job that holds the step grants `actions: read`, so the token can read the cited run."""
         self.fixture()
         step = self.retire_step()
         got, _ = self.run_step(run_body(step), GITHUB_REPOSITORY="fixture/repo")
@@ -749,9 +750,11 @@ class CiStepRunsMainCopy(Case):
         self.assertEqual(seen, ["GH_REPO=fixture/repo"], "the Retire step did not export GH_REPO from GITHUB_REPOSITORY, so the cited-run read names no repository")
         self.assertIn("GH_TOKEN", step_env(step), "the Retire step's env carries no GH_TOKEN, so the cited-run read has no token")
         with open(CHECKS, encoding="utf-8") as f:
-            block = job_block(gating_text(f.read()), "checks") or ""
-        self.assertTrue(any(RETIRE_RUN_STEP.search(run_body(st) or "") for st in step_blocks(block)), "scope: the checks job holds no Retire step")
-        self.assertEqual(job_permissions(block).get("actions"), "read", "the checks job does not grant actions: read, so the cited-run read cannot reach the run")
+            block = job_block(gating_text(f.read()), CHECKS_DEBT_JOB) or ""
+        self.assertTrue(any(RETIRE_RUN_STEP.search(run_body(st) or "") for st in step_blocks(block)),
+                        "scope: %s holds no Retire step" % CHECKS_DEBT_JOB)
+        self.assertEqual(job_permissions(block).get("actions"), "read",
+                         "%s does not grant actions: read, so the cited-run read cannot reach the run" % CHECKS_DEBT_JOB)
 
 
 class ShardProof(Case):
