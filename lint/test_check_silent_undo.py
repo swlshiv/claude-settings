@@ -4462,20 +4462,23 @@ class LostQuote(unittest.TestCase):
 
     def test_a_stray_quote_does_not_hide_the_owner_quote_after_it_is_red(self):
         # the stray inch mark pairs with the quote's opening mark, so the span it makes is a text that a kept record holds
+        quote = "Keep the desk monitor wide at all times."  # its own quote: no kept record holds it
         self.add_main({
-            self.STRAY: record("Stray quote", self.HOME, '- owner, 2026-11-20 14:46 CST: the 5" monitor, the one on the desk, is "%s"' % self.QUOTE),
+            self.STRAY: record("Stray quote", self.HOME, '- owner, 2026-11-20 14:46 CST: the 5" monitor, the one on the desk, is "%s"' % quote),
             self.DESK: record("Desk note", self.HOME, "The monitor, the one on the desk, is the wide one."),
         }, "add a stray-quote record")
         self.pr(delete=(self.STRAY,))
-        self.reached(self.STRAY, self.QUOTE)
+        self.reached(self.STRAY, quote)
         self.assertIn('5"', self.r.sh("show", "%s:%s" % (self.base, self.STRAY)), "the case lost its stray inch mark")
         self.flagged(self.STRAY, self.r.verdict(), "a stray quote hid the owner quote after it")
 
     def test_an_unclosed_code_fence_does_not_hide_a_later_owner_quote_is_red(self):
-        self.add_main({self.FENCED: "# Fence left open\n\nHome: hooks/keep_store.py\n\n```\nx = 1\n\n%s\n" % self.OWNER},
+        quote = "Close every fence before the owner speaks."  # its own quote: no kept record holds it
+        self.add_main({self.FENCED: "# Fence left open\n\nHome: hooks/keep_store.py\n\n```\nx = 1\n\n"
+                                    '- owner, 2026-11-20 14:46 CST: "%s"\n' % quote},
                       "add a record with an unclosed fence")
         self.pr(delete=(self.FENCED,))
-        self.reached(self.FENCED, self.QUOTE)
+        self.reached(self.FENCED, quote)
         self.flagged(self.FENCED, self.r.verdict(), "an unclosed code fence hid the owner quote after it")
 
 
