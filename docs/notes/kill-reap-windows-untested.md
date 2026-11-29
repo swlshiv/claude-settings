@@ -1,0 +1,1 @@
+- kill-reap-windows-untested: On Windows the reap is the owned Popen kill and wait (near :814-820). No holder is noted on nt, so the nt branch is dead. No CI job runs the beat file on Windows or macOS; the checks.yml job near :2676 is ubuntu only. Windows is reasoned, not run. Seen: 2026-11-29 x1
