@@ -74,14 +74,16 @@ PREFIX = "claude-settings: "
 RESTART = "claude-settings: restart needed for:"
 RESTART_UNKNOWN = "claude-settings: restart check unknown (could not diff %s..%s)"
 NOT_REACHED = "claude-settings: reinstall did not reach %s (record at %s)"
+# The text a pin refresh that timed out prints, at the timeout the cases set (1 s).
+PIN_TIMEOUT = "pin refresh failed (timed out after 1 s)"
 # A timeout case waits out the installer bound the hook has on the code under test (100 s), so its guard sits above.
 TIMEOUT_GUARD = 130
 GIT_LOCATORS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")
 HOOK_ENV_DROP = GIT_LOCATORS + ("CLAUDE_CODE_REMOTE", "CLAUDE_CONFIG_DIR", "CLAUDE_SETTINGS_FETCH_TIMEOUT",
                                 "CLAUDE_SETTINGS_REF", "CLAUDE_SETTINGS_REINSTALL_TIMEOUT", "CS_HOOK_INPUT",
-                                "GIT_SHIM_LS_REMOTE", "GIT_SHIM_DIFF", "STUB_EXIT", "STUB_RECORD_SHA",
-                                "STUB_REFRESH_COUNTER")
+                                "GIT_SHIM_LS_REMOTE", "GIT_SHIM_DIFF", "GIT_SHIM_REVLIST", "STUB_EXIT",
+                                "STUB_RECORD_SHA", "STUB_REFRESH_COUNTER")
 HOOK_ONLY = {"hooks/config_watch.py": "pass  # tweak\n"}
 COST_TERMS = (
     ("the process starts", r"(?i)process(?:es)? starts?|python starts?|starts? (?:one|a|1) python"),
@@ -92,7 +94,7 @@ COST_TERMS = (
 )
 
 # Logs each call's argv (fields end in \037), makes ls-remote fail or hang when asked, makes diff fail when
-# GIT_SHIM_DIFF is fail, else runs the real git.
+# GIT_SHIM_DIFF is fail, makes rev-list (a commit count) fail when GIT_SHIM_REVLIST is fail, else runs the real git.
 SHIM = r'''#!/bin/sh
 printf '%s\037' "$@" >> "$GIT_SHIM_LOG"
 printf '\n' >> "$GIT_SHIM_LOG"
@@ -104,6 +106,8 @@ case " $* " in
     esac ;;
   *" diff "*)
     [ "$GIT_SHIM_DIFF" = fail ] && { echo "fatal: the local diff cannot run" >&2; exit 128; } ;;
+  *" rev-list "*)
+    [ "$GIT_SHIM_REVLIST" = fail ] && { echo "fatal: the count cannot be read" >&2; exit 128; } ;;
 esac
 exec "$GIT_SHIM_REAL" "$@"
 '''
@@ -154,13 +158,14 @@ printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
 printf '%s\n' "$0" >> "$STUB_REFRESH_COUNTER.where"
 '''
 
-# Stands in for a pin refresh that fails. It counts the run, then checks out the head it is given. A checkout that
-# tracked changes block exits 1 before the move; a checkout that gets past the move exits 1 after it.
-REFRESH_FAIL_STUB = r'''#!/bin/sh
+# Stands in for a pin refresh that works. It counts the run, then checks out the head it is given, which moves the pin.
+REFRESH_MOVE_STUB = r'''#!/bin/sh
 printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
 git checkout -q --detach "$1" || exit 1
-exit 1
 '''
+# Stands in for a pin refresh that fails. It counts the run, then checks out the head it is given. A checkout that
+# tracked changes block exits 1 before the move; a checkout that gets past the move exits 1 after it.
+REFRESH_FAIL_STUB = REFRESH_MOVE_STUB + "exit 1\n"
 
 # The holder a lock written for another install carries: its first line, which the hook matches against its own pid.
 # Pid 1 is no installer's, so no run in these cases is the holder.
@@ -179,6 +184,24 @@ exec sleep 60
 # Stands in for a pin refresh that runs past its timeout. It writes its pid where a case can read it, then waits.
 REFRESH_HANG_STUB = r'''#!/bin/sh
 printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
+printf '%s\n' "$$" > "$STUB_REFRESH_COUNTER.pid"
+exec sleep 60
+'''
+
+# Stands in for a pin refresh that moves the pin to the head it is given, then runs past its timeout. The hook reads the
+# pin after the run, so the timeout line must name the head the pin was left at.
+REFRESH_MOVE_HANG_STUB = r'''#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
+git checkout -q --detach "$1" || exit 1
+printf '%s\n' "$$" > "$STUB_REFRESH_COUNTER.pid"
+exec sleep 60
+'''
+
+# Stands in for a pin refresh that deletes the pin's HEAD file, then runs past its timeout. The hook reads the pin's head
+# after the run, so the timeout line finds no HEAD file.
+REFRESH_HEAD_GONE_HANG_STUB = r'''#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
+rm -f "$(git rev-parse --git-path HEAD)" || exit 1
 printf '%s\n' "$$" > "$STUB_REFRESH_COUNTER.pid"
 exec sleep 60
 '''
@@ -352,7 +375,7 @@ class Fixture:
         return env
 
     def hook_env(self, cloud=True, ls_remote=None, timeout=None, diff=None, stub_exit=None, settings_ref=None,
-                 record_sha=None, reinstall_timeout=None):
+                 record_sha=None, reinstall_timeout=None, revlist=None):
         env = dict(os.environ)
         for key in HOOK_ENV_DROP:
             env.pop(key, None)
@@ -379,6 +402,8 @@ class Fixture:
             env["STUB_RECORD_SHA"] = record_sha
         if reinstall_timeout:
             env["CLAUDE_SETTINGS_REINSTALL_TIMEOUT"] = reinstall_timeout
+        if revlist:
+            env["GIT_SHIM_REVLIST"] = revlist
         return env
 
     def sha(self, repo, rev):
@@ -528,6 +553,30 @@ def commits_behind(line):
     return int(found.group(1) or found.group(2)) if found else None
 
 
+def assert_timeout_pin_line(case, run, sha, count, name):
+    """The one line a pin refresh that timed out prints. It keeps the timeout text, names the pin at its short sha, and
+    states how far the pin is behind `name` as last fetched. `sha` None means the pin's sha cannot be read, so the line
+    says unknown sha. `count` None means the count cannot be read, so the line says the lag is unknown and states no
+    count. One home for these claims: each case names its own pin and count."""
+    case.assertEqual(len(run.lines), 1, "a timed-out pin refresh printed %r, want one line; stderr: %s"
+                     % (run.lines, run.tail()))
+    line = run.lines[0]
+    case.assertIn(PIN_TIMEOUT, line, "the line lost the timeout text: %r" % line)
+    if sha is None:
+        case.assertIn("pin at unknown sha", line, "the pin's sha cannot be read, yet the line does not say unknown sha: "
+                      "%r" % line)
+    else:
+        case.assertIn(sha[:SHORT], line, "the line does not name the pin at %s: %r" % (sha[:SHORT], line))
+    if count is None:
+        case.assertIsNone(commits_behind(line), "the count cannot be read, yet the line states one: %r" % line)
+        case.assertIn("unknown", line, "the count cannot be read, and the line does not say unknown: %r" % line)
+        return
+    case.assertEqual(commits_behind(line), count, "the line states %r behind, want %d: %r"
+                     % (commits_behind(line), count, line))
+    case.assertRegex(line, r"behind (?:origin/)?%s \(as last fetched\)" % re.escape(name),
+                     "the line does not say the lag is as last fetched behind %s: %r" % (name, line))
+
+
 def refresh_runs(fx):
     """Each run of the pin refresh stub so far. The counter keeps every turn's runs."""
     try:
@@ -618,10 +667,13 @@ def pin_clone(name):
     return fx, old, pin
 
 
-def advance_stable(fx):
-    """Commits one empty commit on origin's stable and pushes it. The pin's local origin/stable moves only on a fetch."""
-    fx.git("-C", fx.seed, "branch", "stable", fx.base)
-    new = fx.advance({}, branch="stable")
+def advance_stable(fx, count=1):
+    """Commits `count` empty commits on origin's stable and pushes them. The pin's local origin/stable moves only on a
+    fetch. Returns the new tip."""
+    if not fx.git("-C", fx.seed, "branch", "--list", "stable").strip():
+        fx.git("-C", fx.seed, "branch", "stable", fx.base)
+    for _ in range(count):
+        new = fx.advance({}, branch="stable")
     fx.git("-C", fx.source, "fetch", "-q", "origin")
     return new
 
@@ -1559,7 +1611,7 @@ class LocalSession(unittest.TestCase):
         self.assertTrue(later.lines and later.lines[0].startswith(PREFIX + "install still stale"),
                         "the later prompt printed %r, want the stale line" % later.lines)
 
-    def test_local_pin_refresh_timed_out_behind_another_install_prints_nothing_and_stays_unseen(self):
+    def test_local_pin_refresh_timed_out_behind_another_install_prints_the_pin_line_and_stays_unseen(self):
         fx, old = detached(self._testMethodName, behind_by=1)
         install_refresh(fx, LOCK_WAIT_REFRESH_STUB)
         fx.git("-C", fx.source, "fetch", "-q", "origin")
@@ -1570,8 +1622,7 @@ class LocalSession(unittest.TestCase):
         self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
                          % (new[:SHORT], refresh_runs(fx)))
         self.assertEqual(read_text(fx.lock_path).strip(), LOCK_HOLDER, "scope: the refresh did not take the lock")
-        self.assertEqual(run.lines, [], "a refresh that timed out behind another install's lock printed %r, want "
-                         "nothing; stderr: %s" % (run.lines, run.tail()))
+        assert_timeout_pin_line(self, run, old, 1, "main")
         self.assertFalse(os.path.exists(fx.seen_path), "a refresh that timed out behind another install's lock wrote "
                          "the seen file")
         os.remove(fx.lock_path)
@@ -1595,12 +1646,222 @@ class LocalSession(unittest.TestCase):
                          % (new[:SHORT], refresh_runs(fx), run.tail()))
         self.assertIsNotNone(pid, "scope: the refresh did not record its pid; stderr: %s" % run.tail())
         self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
-        self.assertEqual(run.lines, [PREFIX + "pin refresh failed (timed out after 1 s)"],
-                         "want the timeout line on the Windows stop path; stderr: %s" % run.tail())
+        assert_timeout_pin_line(self, run, old, 1, "main")
         rows = [row.split("\x1f")[:-1] for row in read_text(fx.taskkill_log).split("\n")]
         calls = [argv for argv in rows if argv]
         self.assertEqual(calls, [["/F", "/T", "/PID", str(pid)]],
                          "the Windows stop did not end the refresh's tree with the shared taskkill argv: %r" % calls)
+
+    def test_local_timed_out_pin_refresh_names_the_pin_and_its_lag(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        new = advance_stable(fx, count=2)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        self.assertEqual(fx.git("-C", pin, "rev-list", "--count", "HEAD..refs/remotes/origin/stable").strip(), "2",
+                         "scope: the pin is not 2 commits behind origin/stable")
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        assert_timeout_pin_line(self, run, old, 2, "stable")
+
+    def test_local_timed_out_pin_refresh_that_moved_the_pin_names_the_head_it_was_left_at(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        new = advance_stable(fx, count=2)
+        install_refresh(fx, REFRESH_MOVE_HANG_STUB)
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertEqual(fx.sha(pin, "HEAD"), new, "scope: the refresh did not move the pin to %s" % new[:SHORT])
+        assert_timeout_pin_line(self, run, new, 0, "stable")
+
+    def test_local_timed_out_pin_refresh_whose_count_cannot_be_read_says_the_lag_is_unknown(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        new = advance_stable(fx, count=2)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1",
+                          revlist="fail")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertIn("rev-list", fx.subcommands(), "scope: the hook made no count read, so none failed")
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        assert_timeout_pin_line(self, run, old, None, "stable")
+
+    def test_local_successful_pin_refresh_prints_the_moved_pin_line(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        new = advance_stable(fx, count=2)
+        install_refresh(fx, REFRESH_MOVE_STUB)
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertEqual(fx.sha(pin, "HEAD"), new, "scope: the refresh did not move the pin to %s" % new[:SHORT])
+        self.assertEqual(run.lines, [PREFIX + "pin refreshed: was 2 commits behind origin/stable"],
+                         "a refresh that works printed %r, want the moved-pin line; stderr: %s"
+                         % (run.lines, run.tail()))
+
+    def test_local_timed_out_pin_refresh_exits_zero_and_does_not_block_the_prompt(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        advance_stable(fx, count=2)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s, so the prompt was blocked; stderr: %s"
+                             % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "a timed-out pin refresh ended the hook with exit %r, want 0; stderr: %s"
+                         % (run.rc, run.tail()))
+
+    def test_local_timed_out_pin_refresh_makes_the_same_git_reads_as_today(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        advance_stable(fx, count=2)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(len(refresh_runs(fx)), 1, "scope: the refresh did not run once: %r" % refresh_runs(fx))
+        calls = fx.subcommands()
+        self.assertEqual(network_reads(fx), [], "a timed-out pin refresh read origin: %r" % calls)
+        self.assertEqual(len(calls), 6, "a timed-out pin refresh made %d git reads, want the 6 today's path makes: %r"
+                         % (len(calls), calls))
+
+    def test_local_timed_out_lock_wait_makes_the_same_git_reads_as_today(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        advance_stable(fx, count=2)
+        install_refresh(fx, LOCK_WAIT_REFRESH_STUB)
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1")
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(read_text(fx.lock_path).strip(), LOCK_HOLDER, "scope: the refresh did not take the lock")
+        self.assertEqual(len(refresh_runs(fx)), 1, "scope: the refresh did not run once: %r" % refresh_runs(fx))
+        calls = fx.subcommands()
+        self.assertEqual(network_reads(fx), [], "a lock wait read origin: %r" % calls)
+        self.assertEqual(len(calls), 5, "a timed-out lock wait made %d git reads, want the 5 today's path makes: %r"
+                         % (len(calls), calls))
+
+
+def git_result(fx, *args):
+    """One git call in the fixture as (exit code, stdout). It does not raise, so a scope check fails as an assert."""
+    done = subprocess.run([REAL_GIT, *args], cwd=fx.root, env=fx.git_env(), capture_output=True, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+def assert_no_hook_error(case, run):
+    """A file that will not read as UTF-8 gives unknown sha in the timeout line. The hook's own error line is the
+    failure this names: the head read raised, and the hook printed the error instead."""
+    case.assertNotIn("hook error", run.out, "the hook failed reading a file, so it printed an error line, not the "
+                     "timeout line: %r" % run.out)
+
+
+def read_bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def write_bytes(path, data):
+    with open(path, "wb") as handle:
+        handle.write(data)
+
+
+class HeadShaByFile(unittest.TestCase):
+    """The pin's head sha, read from its .git files when a timed-out refresh names it (head_sha_by_file in
+    hooks/stale_install.py). A pin is refreshed only when its HEAD is detached, so the sha sits in the HEAD file, and a
+    linked worktree's .git pointer is followed to reach that file. A file that is missing, or holds bytes that are not
+    UTF-8, gives unknown sha in the line and no hook error. The symbolic-HEAD reads (a loose ref, packed-refs) are not
+    reached through the hook, so no case here names them."""
+
+    def _timed_out_moved_pin_names_head(self, fx, pin, old):
+        """The shared step for the pointer cases: the refresh moves the pin to origin's tip and runs past its timeout, so
+        the line names that tip with no lag. The pointer under test must already reach the pin's HEAD."""
+        install_refresh(fx, REFRESH_MOVE_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        self.assertEqual(git_result(fx, "-C", pin, "rev-parse", "HEAD"), (0, old),
+                         "scope: git does not follow the pin's .git to %s" % old[:SHORT])
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r; stderr: %s" % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertEqual(fx.sha(pin, "HEAD"), new, "scope: the refresh did not move the pin to %s" % new[:SHORT])
+        assert_timeout_pin_line(self, run, new, 0, "main")
+
+    def test_non_utf8_head_file_prints_unknown_sha_and_no_hook_error(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        # The sha, a space, then a byte that is not UTF-8: git reads the HEAD as the detached sha, and the hook reads
+        # the file as text.
+        write_bytes(os.path.join(fx.source, ".git", "HEAD"), old.encode("ascii") + b" \xe9\n")
+        self.assertEqual(git_result(fx, "-C", fx.source, "symbolic-ref", "-q", "HEAD")[0], 1,
+                         "scope: git does not read the HEAD as detached")
+        self.assertEqual(git_result(fx, "-C", fx.source, "rev-parse", "HEAD"), (0, old),
+                         "scope: git does not read the HEAD as %s" % old[:SHORT])
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r on a non-UTF-8 HEAD; stderr: %s"
+                         % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        assert_no_hook_error(self, run)
+        assert_timeout_pin_line(self, run, None, 1, "main")
+
+    def test_non_utf8_git_pointer_prints_unknown_sha_and_no_hook_error(self):
+        fx, old, pin = linked_pin(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        # The pointer's path ends at a NUL, which git stops at. The bytes after it are not UTF-8, and the hook reads the
+        # whole pointer file as text.
+        pointer = os.path.join(pin, ".git")
+        write_bytes(pointer, read_bytes(pointer).rstrip(b"\n") + b"\x00\xe9\n")
+        self.assertEqual(git_result(fx, "-C", fx.source, "rev-parse", "HEAD"), (0, old),
+                         "scope: git does not follow the pointer to %s" % old[:SHORT])
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r on a non-UTF-8 .git pointer; stderr: %s"
+                         % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        assert_no_hook_error(self, run)
+        assert_timeout_pin_line(self, run, None, 1, "main")
+
+    def test_relative_gitdir_pointer_names_the_head_the_moved_pin_was_left_at(self):
+        fx, old, pin = linked_pin(self._testMethodName, behind_by=1)
+        admin = os.path.join(fx.home, "claude-settings", ".git", "worktrees", os.path.basename(pin))
+        write_file(os.path.join(pin, ".git"), "gitdir: %s\n" % os.path.relpath(admin, pin))
+        self.assertTrue(read_text(os.path.join(pin, ".git")).startswith("gitdir: ../"),
+                        "scope: the pointer is not a relative gitdir: %r" % read_text(os.path.join(pin, ".git")))
+        self._timed_out_moved_pin_names_head(fx, pin, old)
+
+    def test_absolute_gitdir_pointer_with_commondir_names_the_head_the_moved_pin_was_left_at(self):
+        fx, old, pin = linked_pin(self._testMethodName, behind_by=1)
+        admin = os.path.join(fx.home, "claude-settings", ".git", "worktrees", os.path.basename(pin))
+        pointer = read_text(os.path.join(pin, ".git"))
+        self.assertTrue(pointer.startswith("gitdir: /"), "scope: the pointer is not an absolute gitdir: %r" % pointer)
+        self.assertTrue(os.path.isfile(os.path.join(admin, "commondir")), "scope: the worktree has no commondir file")
+        self._timed_out_moved_pin_names_head(fx, pin, old)
+
+    def test_missing_head_file_prints_unknown_sha_and_unknown_lag(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_HEAD_GONE_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        head = os.path.join(fx.source, ".git", "HEAD")
+        self.assertTrue(os.path.isfile(head), "scope: the pin has no HEAD file to remove")
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r; stderr: %s" % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertIsNotNone(read_pid(fx.refresh_counter + ".pid"), "scope: the refresh did not reach its wait")
+        self.assertFalse(os.path.exists(head), "scope: the refresh did not remove the HEAD file")
+        assert_timeout_pin_line(self, run, None, None, "main")
 
 
 class PosixOnlyStop(unittest.TestCase):
@@ -1696,6 +1957,16 @@ class Harness(unittest.TestCase):
         self.assertEqual(done.returncode, 0, "stub installer exited %d: %s" % (done.returncode, done.stderr.strip()))
         self.assertEqual(fx.record_sha(), old, "stub did not write the sha it was given")
         self.assertNotEqual(fx.origin_tip("main"), old, "scope: origin did not move on, so the sha is not stale")
+
+    def test_control_git_shim_fails_a_count_only_when_asked(self):
+        fx = Fixture(self._testMethodName)
+        argv = [os.path.join(fx.shim_dir, "git"), "-C", fx.origin, "rev-list", "--count", "main..main"]
+        done = subprocess.run(argv, capture_output=True, text=True, cwd=fx.home, env=fx.hook_env())
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "0"),
+                         "the shim did not pass a count through: %r" % done.stderr.strip())
+        done = subprocess.run(argv, capture_output=True, text=True, cwd=fx.home, env=fx.hook_env(revlist="fail"))
+        self.assertNotEqual(done.returncode, 0, "the shim passed a count through when it was asked to fail it")
+        self.assertEqual(fx.subcommands(), ["rev-list", "rev-list"], "the shim did not log both count calls")
 
 
 if __name__ == "__main__":
