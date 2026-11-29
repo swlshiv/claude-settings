@@ -714,7 +714,8 @@ def load_sections(section_dir):
 
 # The holders the kill section starts outlive a run unless the run stops them. The sections load at import, so the
 # reap is set up before the first section runs: a sys.exit or an exception in a later section ends the run through the
-# interpreter's exit, which runs atexit. SIGTERM runs _on_term, which reaps and exits with 128 + the signal number.
+# interpreter's exit, which runs atexit. SIGTERM or SIGHUP runs _on_term, which reaps and exits with 128 + the
+# signal number.
 HOLDER_RECORD = os.environ.get("GUARD_HOLDER_RECORD", "")  # the pids the run started, read by test_guard_beat.py
 HOLDER_WAIT = 10.0  # seconds, in all, for the holders to end once signalled: a hang cap, never a pause
 ORPHAN_PIDS = []  # the holders' pids, in the order they started (note_holder)
@@ -791,12 +792,15 @@ def stop_holders():
     a step that fails is reported on stderr and the rest still runs, so the run's exit code does not change."""
     if HOLDERS_STOPPED:
         return
-    HOLDERS_STOPPED.append(True)
     try:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second TERM or INT must not cut this reap short
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-    except (OSError, ValueError):
-        pass
+        if hasattr(signal, "SIGHUP"):  # a HUP during the reap must not cut it short either; Windows has no SIGHUP
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    except (OSError, ValueError, KeyboardInterrupt):
+        pass  # an interrupt that lands here ends the ignores early; the reap below still runs
+    # Set after the ignores: a flag set first lets an INT in the gap leave atexit nothing to reap.
+    HOLDERS_STOPPED.append(True)
     try:
         reap_holders()
     except Exception as err:  # last guard: the reap is never the reason a run fails
@@ -856,13 +860,16 @@ def reap_holders():
 
 
 def _on_term(signum, frame):
-    """SIGTERM stops the holders, then the run exits with the conventional code for the signal (128 + its number)."""
+    """SIGTERM or SIGHUP stops the holders, then the run exits with the conventional code for the signal
+    (128 + its number)."""
     stop_holders()
     sys.exit(128 + signum)
 
 
 atexit.register(stop_holders)  # every exit that runs the interpreter's exit code
 signal.signal(signal.SIGTERM, _on_term)
+if hasattr(signal, "SIGHUP"):  # a closed terminal sends HUP; Windows has no SIGHUP
+    signal.signal(signal.SIGHUP, _on_term)
 load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
