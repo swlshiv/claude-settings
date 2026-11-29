@@ -2017,6 +2017,12 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("ci-wait-cap", families, "hooks/guard_ci_wait.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                "ci-wait-cap family, the family of its CI-wait cap mutants")
 
+    def test_guard_model_cap_has_a_row_that_names_the_model_cap_family(self):
+        """The model-cap family moved to hooks/guard_model_cap.py, so its mutants meet the model-cap and ask-alone sections from its own row."""
+        families = guard_table().get("hooks/guard_model_cap.py") or []
+        self.assertIn("model-cap", families, "hooks/guard_model_cap.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                             "model-cap family, the family of its agent-model cap write")
+
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
         self.assertIn("hooks/guard_kill.py", table, "GUARD_MODULE_FAMILIES has no row for hooks/guard_kill.py")
