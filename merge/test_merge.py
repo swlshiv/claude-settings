@@ -27,7 +27,7 @@ import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 from proc_fixture import stop_group, wait_for  # noqa: E402  the one home of the process helpers (testing/proc_fixture.py)
-from batch_history import expected_reason, folding_history, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
+from batch_history import expected_reason, folding_history, head_of, load_at, served_history  # noqa: E402  the batch-verdict fakes (testing/batch_history.py)
 sys.path.append(os.path.join(os.path.dirname(HERE), "skills", "roadmap"))  # append: no roadmap module shadows one this suite imports
 import test_build as roadmap  # noqa: E402  the roadmap fixture: STEP, session_row, BUCKET_* (one home: skills/roadmap/test_build.py)
 import fnmatch  # noqa: E402  the temp-file cases match merge-live names
@@ -18435,6 +18435,71 @@ class ReadyBatchHasNoProof(unittest.TestCase):
                          "with a lint PASS (8, act batch)" % (got,))
 
 
+class ReadyBatchReadsLint(Env):
+    """The lint state of a ready head decides whether it is in the batch set. merge.reviewed_read gives a head with no lane-lint comment, one whose
+    lint FAILED and one whose lint is unreadable the same act, `lane lint`, and ready_batch_numbers takes every such row. These cases run the real reader,
+    served by a PullsHost, so they hold whatever row the reader gives: the set is ready_batch_numbers on its rows, and the --build member set is
+    combine_train.batch_rows on the same reader. Every head here is ready: a passing review record, with the lint `verdicts` gives it."""
+
+    def host_for(self, verdicts):
+        """-> a PullsHost of ready heads: `verdicts` maps a pull request number to its lint, a verdict word (PASS, FAIL), "unknown" (a comment that names the
+        head with no Result line) or None (no lint comment). The head is head_of(number)."""
+        pulls, comments = [], []
+        for n, verdict in sorted(verdicts.items()):
+            head = head_of(n)
+            pulls.append(batch_pull(n, head))
+            comments.append(review_comment(900 + n, n, record_text(rounds=REVIEW_PASS, head=head, n=n)))
+            if verdict == "unknown":
+                body = "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}"]) + "\n"  # no Result line: lint_state reads it unknown
+                comments.append({**lint_comment(700 + n, head, n=n), "body": body})
+            elif verdict:
+                comments.append(lint_comment(500 + n, head, verdict, n=n))
+        host = PullsHost(pulls, {}, comments=comments)
+        host.cwd = self.co  # the clone the reader's git reads would use, never the checkout the test runs in
+        return host
+
+    def read(self, verdicts):
+        """-> (the reader's lines, its ledger rows, its pull list): merge.reviewed_read on host_for(verdicts)."""
+        rows, host = [], self.host_for(verdicts)
+        lines, pulls, _totals = merge.reviewed_read(host, None, ledger=rows)
+        return lines, rows, pulls
+
+    @staticmethod
+    def states(lines):
+        """-> {number: the state word the reader prints for it}, e.g. `lint fail`."""
+        got = {}
+        for line in lines:
+            m = re.match(r"#(\d+) \S+ \S+ ([^:]+):", line)
+            if m:
+                got[int(m.group(1))] = m.group(2)
+        return got
+
+    def test_a_lint_fail_and_an_unreadable_lint_are_no_member_of_the_set(self):
+        lines, rows, pulls = self.read({5: None, 7: "FAIL", 8: None, 9: "unknown", 10: None})
+        states = self.states(lines)
+        self.assertEqual(states, {5: "no lint", 7: "lint fail", 8: "no lint", 9: "lint unknown", 10: "no lint"},
+                         "scope: the reader's states are not the fixture's, so the set says nothing about lint: %r" % (states,))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 8, 10], "the set holds %r: want [5, 8, 10], the heads with no lint yet; #7 (lint FAIL) and #9 (lint unknown) are no member"
+                         % (got,))
+
+    def test_the_build_takes_no_head_whose_lint_failed_or_is_unreadable(self):
+        host = self.host_for({5: None, 7: "FAIL", 8: None, 9: "unknown", 10: None})
+        real = merge.reviewed_read
+
+        def served(_h, cfgrel=None, facts=None, ledger=None):  # batch_rows opens its own Host on the root; the reader is this case's
+            return real(host, cfgrel, facts, ledger=ledger)
+        with unittest.mock.patch.object(merge, "reviewed_read", served):
+            members, _heads = combine_train.batch_rows(self.co)
+        self.assertEqual(list(members), [8, 10], "--build takes %r: want [8, 10]; the front #5 is left out, and #7 (lint FAIL) and #9 (lint unknown) are "
+                         "no member" % (list(members),))
+
+    def test_heads_with_no_lint_yet_are_the_set_and_the_build_members(self):
+        lines, rows, pulls = self.read({5: None, 8: None, 10: None})
+        self.assertEqual(self.states(lines), {5: "no lint", 8: "no lint", 10: "no lint"}, "scope: the reader's states are not the fixture's: " + "\n".join(lines))
+        self.assertEqual(merge.ready_batch_numbers(rows, pulls), [5, 8, 10], "heads with no lint yet are no longer the set: %r" % (rows,))
+
+
 class ConfirmBatchHint(CloudSession):
     """The batch hint that `merge <pr> --confirm` and `merge <pr> --ready` print on a ready pull request: one read of the CI queue depth
     (Host.queued_runs), then one line. The queue depth gates only empty against not empty: an empty queue says the pull request goes alone and
@@ -18642,6 +18707,8 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(len(hint), 1, "an unmeasured history wants one hint line, got %d: %s" % (len(hint), text))
         self.assertNotIn("--build", hint[0], "an unmeasured history gave the build command, which a backlog with no measures must not get: " + hint[0])
         self.assertIn("alone", hint[0].lower(), "an unmeasured history does not say the set goes alone: " + hint[0])
+        self.assertRegex(hint[0], r"\b3\b", "the alone line does not give the queue depth, 3: " + hint[0])
+        self.assertRegex(hint[0], r"\b4\b", "the alone line does not give the ready count, 4: " + hint[0])
         reason = expected_reason(self, self.host, [7, 8, 9, 10])
         self.assertIn(reason, hint[0], "the line does not carry the verdict's reason %r: %s" % (reason, hint[0]))
 
