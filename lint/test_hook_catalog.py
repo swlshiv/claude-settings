@@ -2126,6 +2126,68 @@ class ConceptPage(unittest.TestCase):
         for n in range(40):
             self.line_with(lines, "Ruling %d." % n)
 
+    # The CLI cases run `hook_catalog.py --concepts` as a subprocess. Its store is a fixture repo whose own
+    # origin/roadmap ref holds the rulings, so no case reads the real origin/roadmap.
+    FIXTURE_PAGE = "docs/concepts/x.md"
+
+    def git(self, root, *args):
+        """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers."""
+        env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
+        subprocess.run(["git", "-C", root, "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
+                        "-c", "user.email=fixture@example.invalid", *args],
+                       check=True, env=env, capture_output=True, timeout=60)
+
+    def store_repo(self, files, rulings):
+        """A fixture repo with `files` in its working tree, and origin/roadmap a ref of its own that holds each ruling
+        as roadmap/rulings/<id>.json. The CLI reads that ref through lint/ruled_store.py."""
+        root = self.tree(files)
+        for entry in rulings:
+            put(root, "roadmap/rulings/%s.json" % entry["id"], json.dumps(entry))
+        self.git(root, "init", "-q")
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-q", "--no-verify", "-m", "store")
+        self.git(root, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
+        return root
+
+    def cli(self, root, *args):
+        """(exit code, stdout) of `hook_catalog.py --concepts` with `args`, run as a subprocess on the fixture repo `root`."""
+        code, out, _err = generator(root, "--concepts", *args)
+        return code, out
+
+    def test_concept_check_exits_1_and_names_a_stale_page(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])}, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        state = hook_catalog.ruled_store.read_store(root)[1]
+        self.assertEqual(state, "ok", "the fixture store must read ok, or the exit code says nothing about staleness (got %r)" % state)
+        before = read(path)
+        code, out = self.cli(root, "--check")
+        self.assertEqual(code, 1, "--concepts --check on a stale page should exit 1, got %d (stdout %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--concepts --check should name the stale page, got %r" % out)
+        self.assertEqual(read(path), before, "--concepts --check should leave the page's bytes alone")
+
+    def test_concept_check_exits_0_on_a_fresh_page(self):
+        block = concept_line("owner", AT, "Ruling one.", "store r-one", "no step") + "\n"
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block)},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.cli(root, "--check")
+        self.assertEqual(code, 0, "--concepts --check on a fresh page should exit 0, got %d (stdout %r)" % (code, out))
+
+    def test_concepts_rewrites_only_the_block(self):
+        tail = "Tail text the rewrite must keep.\n"
+        text = concept_page(["ruling: r-one"], block="STALE JUNK\n", tail=tail)
+        root = self.store_repo({self.FIXTURE_PAGE: text}, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should rewrite the block and exit 0, got %d (stdout %r)" % (code, out))
+        after = read(path)
+        self.assertTrue(after.startswith(text[:text.index(CONCEPT_BEGIN)] + CONCEPT_BEGIN), "the bytes before the begin marker changed")
+        self.assertTrue(after.endswith(text[text.index(CONCEPT_END):]), "the bytes from the end marker on changed")
+        self.assertNotIn("STALE JUNK", after, "the stale block should be replaced")
+        self.assertEqual(self.generated(after), [concept_line("owner", AT, "Ruling one.", "store r-one", "no step")],
+                         "the block should hold the regenerated line")
+        code, _out = self.cli(root, "--check")
+        self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d" % code)
+
 
 if __name__ == "__main__":
     unittest.main()
