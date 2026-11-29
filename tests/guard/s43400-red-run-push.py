@@ -553,6 +553,14 @@ rr_allow("add a test file, then a commit -- docs/x.md, a real pathspec with no t
          RR_ADD_TEST + VCS + ' commit -m "docs" -- docs/x.md' + RR_PUSH_FRESH, RR_CHAIN)
 rr_allow("add a docs file, then a commit -m with 2>&1 | tail -3, then a push of a fresh branch",
          VCS + " add docs/x.md && " + VCS + ' commit -m "docs" 2>&1 | tail -3' + RR_PUSH_FRESH, RR_CHAIN)
+# A spaced redirection puts its target in the next word: `>> log.txt` is an operator and a file, not one word. Each form
+# is refused; the control keeps the same fixture with a Red-run line, and is allowed.
+RR_SPACED_FORMS = (">> log.txt", ">| log.txt", "&>> log.txt", ">& log.txt", "2> log.txt", '>"run log.txt"')
+for spaced_form in RR_SPACED_FORMS:
+    rr_refuse("add a test file, then a commit -m with no Red-run line and %s, then a push of a fresh branch"
+              % spaced_form, RR_ADD_TEST + VCS + ' commit -m "add test" ' + spaced_form + RR_PUSH_FRESH, RR_CHAIN)
+rr_allow("add a test file, then a commit -m with a Red-run line and >> log.txt, then a push of a fresh branch",
+         RR_ADD_TEST + VCS + ' commit -m "add test" -m "%s" >> log.txt' % RR_RED_LINE + RR_PUSH_FRESH, RR_CHAIN)
 
 
 LOG_CHECKS = LOG_CHECKS + ((RR_BELOW_CONTROL_LABEL, rr_below_control_case), (RR_MERGE_TIP_LABEL, rr_merge_tip_remedy_case),

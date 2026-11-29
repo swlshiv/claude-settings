@@ -553,6 +553,10 @@ records_refuse("stage then commit: add . and commit with an edited page",
              VCS + " add . && " + VCS + " commit -m x", "unstaged")
 records_refuse("stage then commit: add of the page and commit with an edited page",
              VCS + " add docs/records.md && " + VCS + " commit -m x", "unstaged")
+# A shell redirection after the commit's args is no pathspec (`redirect_width`, read by `_commit_shape`): the commit
+# takes the index, so the staged page is judged and refused. A pathspec read here would let the page through.
+records_refuse("stage then commit: add of the page and commit -m x with 2>&1, an edited page",
+             VCS + " add docs/records.md && " + VCS + " commit -m x 2>&1", "unstaged")
 
 # 2. No staged change to the page: allowed, though the base's page moved after the lane was cut.
 records_allow("a commit that stages no page change, with the base's page moved on", VCS + " commit -m x",
