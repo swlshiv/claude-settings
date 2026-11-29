@@ -5060,9 +5060,6 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = verdict_pipe_hit(stripped)
     if matched:
         refuse(tool, "deny", "verdict-pipe", VERDICT_PIPE_REASON, matched)
-    matched = pipe_hides_git_failure_hit(stripped)
-    if matched:
-        refuse(tool, "deny", "pipe-hides-git-failure", PIPE_HIDES_GIT_FAILURE_REASON, matched)
     matched = check_tail_hit(stripped, background, cwd)
     if matched:
         refuse(tool, "deny", "check-tail", CHECK_TAIL_REASON, matched)
@@ -5293,6 +5290,12 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched, stale = octopus_push_hit(stripped, cwd, read_verb)
     if matched:
         refuse(tool, "deny", "octopus-push", OCTOPUS_PUSH_REASON.format(sha=matched) + (OCTOPUS_PUSH_STALE if stale else ""), matched)
+
+    # 6c4. A git write piped into another command with a later command after it (rule pipe-hides-git-failure). It is read
+    # after the push and commit rules, so a piped push that one of them refuses is named by that rule first. Parsing only.
+    matched = pipe_hides_git_failure_hit(stripped)
+    if matched:
+        refuse(tool, "deny", "pipe-hides-git-failure", PIPE_HIDES_GIT_FAILURE_REASON, matched)
 
     # 7. A frozen path. The command is read as a shell reads it: a script's own strings are text, and its
     # shell spots are lines of their own (`shell_write_hit`).
