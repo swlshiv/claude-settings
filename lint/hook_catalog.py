@@ -1008,7 +1008,8 @@ def run_concepts(check):
                     code = max(code, 1)
                     continue
                 if commit not in stores:
-                    stores[commit] = ruled_store.read_store(ROOT, commit) if ruled_store.store_commit(ROOT, commit) else ([], "absent")
+                    stores[commit] = ruled_store.read_store_at_commit(ROOT, commit)
+                    tip = tip or ruled_store.store_commit(ROOT)
                 entries, state = stores[commit]
                 if state != "ok":
                     emit("unknown: %s records store commit %s, which cannot be read here\n" % (rel, commit))

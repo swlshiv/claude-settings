@@ -36,7 +36,8 @@ Cost: this module keeps no process and no timer and writes no file. ruled_entrie
 `lands_in`. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
-gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included.
+gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included. read_store_at_commit adds, only when the recorded
+commit is missing, at most one `git fetch origin roadmap` per process (timeout GIT_TIMEOUT, output kept on stderr).
 
 An unchecked entry (`supersedes_none` starts with "unread": triage has not read what it supersedes) informs a session
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
@@ -73,6 +74,7 @@ SESSION_ENTRIES = 5  # entry lines after the header; with the header and the com
 RULING_CUT = 100
 REF_CUT = 80
 GIT_TIMEOUT = 30
+_fetched = False  # set once the process has run its one store fetch (_fetch_store_ref)
 # A git start must read REPO, never an outer repo that a hook or CI step points at through these.
 STRIPPED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE")
 _FAR_PAST = datetime.min.replace(tzinfo=timezone.utc)
@@ -194,6 +196,36 @@ def store_commit(repo_dir, ref=STORE_REF):
     code, out = _git(repo_dir, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"])
     found = out.decode("utf-8", "replace").strip()
     return found if code == 0 and re.fullmatch(r"[0-9a-f]{40}", found) else None
+
+
+def _fetch_store_ref(repo_dir):
+    """One `git fetch origin <store branch>` in repo_dir, no force, no other ref. Its output goes to stderr, never dropped.
+    Returns True when the fetch exited 0. At most one runs per process: a later call returns False."""
+    global _fetched
+    if _fetched:
+        return False
+    _fetched = True
+    remote, _, branch = STORE_REF.partition("/")
+    env = {key: value for key, value in os.environ.items() if key not in STRIPPED}
+    try:
+        done = _nowindow.run(["git", "-C", repo_dir, "fetch", remote, branch], capture_output=True, env=env, timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError, ValueError) as err:
+        sys.stderr.write("ruled_store: git fetch %s %s did not run: %s\n" % (remote, branch, err))
+        return False
+    sys.stderr.write((done.stdout + done.stderr).decode("utf-8", "replace"))
+    sys.stderr.flush()
+    return done.returncode == 0
+
+
+def read_store_at_commit(repo_dir, commit):
+    """(entries, state) of the store at a recorded `commit`. When repo_dir does not hold the commit, one fetch of the
+    store branch from origin runs and the read is tried again. A commit still missing, or a failed fetch, gives
+    ([], "absent"): the caller says unknown."""
+    if not store_commit(repo_dir, commit):
+        _fetch_store_ref(repo_dir)
+        if not store_commit(repo_dir, commit):
+            return [], "absent"
+    return read_store(repo_dir, commit)
 
 
 def read_store(repo_dir, ref=STORE_REF):
