@@ -869,7 +869,8 @@ def _pipe_covered(state: dict, joins: list, pipefail: bool = False) -> bool:
     command set for itself."""
     if not (pipefail or state["pipefail"]):
         return False
-    if all(join == "&&" for join in joins):
+    between = [join for join in joins if join != "|"]   # a pipe inside a later command is no join between commands
+    if all(join == "&&" for join in between):
         return True
     return state["errexit"] and joins[0] not in ("&&", "||")
 
@@ -894,10 +895,15 @@ def _piped_write_pipefail(text: str):
     return None
 
 
+# The placeholder `x` for a substitution, as guard_env leaves it: not inside a longer word such as `next` or `index.html`.
+_SUBSTITUTION_PLACEHOLDER = re.compile(r"(?<![\w.\-/])x(?![\w.\-/])")
+
+
 def _feeds_status(segment: str) -> bool:
-    """True when this segment is only variable assignments with a substitution (`x` in the text) in one."""
+    """True when this segment is only variable assignments, one of them holding a substitution placeholder."""
     tokens = segment_tokens(segment)
-    return bool(tokens) and all(ASSIGNMENT.match(token) for token in tokens) and any("x" in token.split("=", 1)[1] for token in tokens)
+    return bool(tokens) and all(ASSIGNMENT.match(token) for token in tokens) and any(
+        _SUBSTITUTION_PLACEHOLDER.search(token.split("=", 1)[1]) for token in tokens)
 
 
 def _pipe_hides_git_failure_in(text: str, subs=()) -> str:
