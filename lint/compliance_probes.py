@@ -144,6 +144,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 import layout  # noqa: E402  the one home of every kind's path
+import ruled_store  # noqa: E402  the one home of a git status read of named paths (uncommitted_paths)
 import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
@@ -1266,11 +1267,7 @@ def glossary_commit(root):
 
 def glossary_uncommitted(root, name):
     """True when the glossary file differs from HEAD in `root`, or is untracked. False when git cannot say."""
-    try:
-        done = _nowindow.run(["git", "-C", root, "status", "--porcelain", "--", name], capture_output=True)
-    except OSError:
-        return False
-    return done.returncode == 0 and bool(done.stdout.strip())
+    return bool(ruled_store.uncommitted_paths(root, [name]))
 
 
 def probe_slugs(root):
