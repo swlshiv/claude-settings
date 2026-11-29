@@ -1949,7 +1949,9 @@ def concept_page(members, purpose="Purpose: keep the merge pilot small.\n", bloc
 
 
 def concept_line(who, when, quote, home, state):
-    return '- %s, %s: "%s" %s %s, %s' % (who, when, quote, DASH, home, state)
+    """The generated line for a ruling whose quote holds no backtick: the quote is one code span, `"quote"`, so the
+    STE lint masks it. A quote with a backtick takes the longer fence, which no case here builds through this helper."""
+    return '- %s, %s: `"%s"` %s %s, %s' % (who, when, quote, DASH, home, state)
 
 
 def concept_decision(bullets=()):
