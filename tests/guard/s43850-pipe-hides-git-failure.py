@@ -4,8 +4,10 @@ FAMILY = "pipe-hides-git-failure"
 # git's exit status: the pipeline's status is the filter's. The incident (a switch that failed, then a merge on the
 # wrong branch) ran this way. Each DENY row is that form. Its refusal names the rule, says the pipe hides git's exit
 # status, and names `set -o pipefail` and running the git write alone. The refusal must not name `git switch` or
-# `git checkout`, which are forbidden fragments. Each ALLOW row is a form the rule passes: pipefail set earlier, the
-# piped write last in the call, a piped git read, a write that is not piped, and text that only mentions the form
+# `git checkout`, which are forbidden fragments. pipefail or set -e alone, set earlier and joined to the pipeline by `;`,
+# does not stop the later command, so it is refused. Each ALLOW row is a form the rule passes: pipefail set earlier
+# and joined by `&&`, both -e and pipefail set earlier and joined by `;`, the piped write last in the call, a piped git
+# read, a write that is not piped, and text that only mentions the form
 # (quoted, heredoc, multi-line, a comment opener inside a string).
 # The cwd is PUSHFEAT, a real checkout on `feat` with origin/HEAD naming main, so no verdict reads the real repo. The
 # subjects are switch, merge and the other write verbs, not push or commit, so force-push, red-run and conflict-markers
@@ -43,6 +45,13 @@ pipe_refuse("pipe-hides-git-failure: a lone apostrophe in earlier text does not 
 pipe_refuse("pipe-hides-git-failure: a comment opener in earlier quoted text does not end the scan",
           'echo "# note"; ' + SWITCH_PIPED + "; " + MERGE_MAIN)
 
+# DENY rows: an option set earlier is no cover for a later command joined by `;`. pipefail alone does not stop it, and
+# neither does -e alone: the pipeline's status is still the filter's when -e has no pipefail.
+pipe_refuse("pipe-hides-git-failure: pipefail set earlier, a piped switch then a merge after ;",
+          "set -o pipefail; " + SWITCH_PIPED + "; " + MERGE_MAIN)
+pipe_refuse("pipe-hides-git-failure: set -e alone set earlier, a piped switch then a merge after ;",
+          "set -e; " + SWITCH_PIPED + "; " + MERGE_MAIN)
+
 # DENY rows: the other git write verbs named in the rule. Each is piped, then a later command runs.
 for verb in ("rebase origin/main", "cherry-pick HEAD~1", "revert HEAD", "tag v9", "branch new-x", "checkout other"):
     pipe_refuse("pipe-hides-git-failure: git " + verb + " piped, then a later command",
@@ -51,9 +60,18 @@ for verb in ("rebase origin/main", "cherry-pick HEAD~1", "revert HEAD", "tag v9"
 # ALLOW rows: pipefail set earlier, so the pipeline's status is git's. The && joins the merge to it.
 pipe_allow("pipe-hides-git-failure: pipefail set earlier, the piped switch joined by &&",
            "set -o pipefail; " + SWITCH_PIPED + " && " + MERGE_MAIN)
+# ALLOW rows: -e and pipefail both set earlier, so a failed switch ends the shell before the merge runs. The three
+# spellings of the pair are the same option set.
+pipe_allow("pipe-hides-git-failure: set -euo pipefail earlier, the piped switch joined by ;",
+           "set -euo pipefail; " + SWITCH_PIPED + "; " + MERGE_MAIN)
+pipe_allow("pipe-hides-git-failure: set -e -o pipefail earlier, the piped switch joined by ;",
+           "set -e -o pipefail; " + SWITCH_PIPED + "; " + MERGE_MAIN)
+pipe_allow("pipe-hides-git-failure: set -o errexit -o pipefail earlier, the piped switch joined by ;",
+           "set -o errexit -o pipefail; " + SWITCH_PIPED + "; " + MERGE_MAIN)
 # ALLOW rows: the piped git write is the last thing in the call.
 pipe_allow("pipe-hides-git-failure: the piped merge is the last thing in the call",
            VCS + " merge origin/main 2>&1 | tail -3")
+pipe_allow("pipe-hides-git-failure: the piped switch is the last thing in the call", SWITCH_PIPED)
 # ALLOW rows: a git read piped, then a later command. A read's exit status is not the incident.
 pipe_allow("pipe-hides-git-failure: a piped git log, then a later command", VCS + " log --oneline -3 | head -3; echo done")
 pipe_allow("pipe-hides-git-failure: a piped git status, then a later command",
