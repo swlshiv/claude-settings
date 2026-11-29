@@ -1190,7 +1190,7 @@ class LintFamily(Job):
     OTHER = [step("other noise", "true")]
     TWO = (("checks-2", "ubuntu-latest", [step("two lint", "python3 lint/check_two.py")]),)
 
-    def stamp(self, merge):
+    def write_merge_config(self, merge):
         """The fixture's .github/stamp.json with `merge` as its merge block; no file when merge is None."""
         if merge is None:
             return
@@ -1204,18 +1204,18 @@ class LintFamily(Job):
         return by_step(lines), out
 
     def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
-        self.stamp({"lintJobs": ["checks", "checks-2"]})
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
         states, out = self.plan()
         self.assertIn("own noise", states, "scope: the plan names no step of checks, so it read no job: %s" % out)  # scope before the subject
         self.assertEqual(states.get("two lint"), "would run",
                          "merge.lintJobs names checks-2, but its lint step two lint is not planned by the checks run:\n" + out)
 
     def test_control_with_no_lint_jobs_a_lint_step_of_another_job_stays_out_of_the_plan(self):
-        """Control, green on main: with no lintJobs, the checks plan plans no step of checks-2, and a stamp with no lintJobs key plans
+        """Control: with no lintJobs, the checks plan plans no step of checks-2, and a merge block with no lintJobs key plans
         the same output as no stamp file."""
-        self.stamp(None)
+        self.write_merge_config(None)
         no_file_states, no_file_out = self.plan()
-        self.stamp({"method": "merge"})
+        self.write_merge_config({"method": "merge"})
         keyless_states, keyless_out = self.plan()
         self.assertIn("own noise", keyless_states, "scope: the plan names no step of checks, so it read no job: %s" % keyless_out)  # scope before the subject
         self.assertNotEqual(keyless_states.get("two lint"), "would run",
