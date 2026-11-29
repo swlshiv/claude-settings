@@ -12789,6 +12789,102 @@ class DerivedDataReapTests(unittest.TestCase):
                 self.assert_row(folder, "KEEP", report, cause)
                 self.assertTrue(os.path.isdir(folder), "%s was removed: %s" % (cause, folder))
 
+    # ---- the WorkspacePath shapes the one read cannot resolve, and the summary's unknown count
+
+    def test_a_workspace_through_a_dangling_link_is_kept_as_unknown(self):
+        """An ancestor of WorkspacePath is a link whose target is missing. The workspace may sit on a volume that
+        is not mounted, so the folder is unknown, never gone."""
+        ancestor = os.path.join(self.base, "Dev-%s" % uuid.uuid4().hex[:10])
+        missing = "/Volumes/no-such-%s" % uuid.uuid4().hex[:10]
+        require(temp_make_link(ancestor, missing, junction=sys.platform.startswith("win")) is None,
+                "could not make the dangling link %s" % ancestor)
+        dangling = self.derived_folder("Dangling", workspace=os.path.join(ancestor, "App.xcodeproj"))
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a workspace through a dangling link"):
+            reason = self.assert_row(dangling, "KEEP", report, "a workspace through a dangling link")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a workspace through a dangling link does not name unknown: %r"
+                          % reason)
+            self.assertTrue(os.path.isdir(dangling), "a folder under a dangling link was removed: %s" % dangling)
+
+    def test_a_workspace_path_with_a_nul_byte_is_kept_as_unknown_and_the_run_goes_on(self):
+        """os.stat raises ValueError on a NUL byte. The folder is unknown, and the same run still reaches its
+        summary and removes its control."""
+        nul = os.path.join(self.base, "nul-%s" % uuid.uuid4().hex[:10], "App.xcodeproj") + "\x00"
+        nul_folder = self.derived_folder("Nul", raw=plistlib.dumps({"WorkspacePath": nul}, fmt=plistlib.FMT_BINARY))
+        control = self.control()
+        proc = self.sweep_run(confirm=True)
+        report = self.judged(proc, "confirm run with a NUL byte in a WorkspacePath")
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a NUL byte in a WorkspacePath"):
+            reason = self.assert_row(nul_folder, "KEEP", report, "a WorkspacePath with a NUL byte")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a WorkspacePath with a NUL byte does not name unknown: %r" % reason)
+            self.assertTrue(os.path.isdir(nul_folder), "a folder with a NUL byte in WorkspacePath was removed: %s"
+                            % nul_folder)
+
+    def test_a_relative_empty_or_non_string_workspace_path_is_kept_as_unknown(self):
+        shapes = (("relative", "Dev/App.xcodeproj"), ("empty", ""), ("integer", 42), ("data", b"/Users/x/App.xcodeproj"))
+        planted = [(cause, self.derived_folder(cause.title(), raw=plistlib.dumps({"WorkspacePath": value})))
+                   for cause, value in shapes]
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        for cause, folder in planted:
+            with self.subTest(arm=cause):
+                reason = self.assert_row(folder, "KEEP", report, "a %s WorkspacePath" % cause)
+                self.assertIn("unknown", reason.lower(),
+                              "the KEEP reason for a %s WorkspacePath does not name unknown: %r" % (cause, reason))
+                self.assertTrue(os.path.isdir(folder), "a folder with a %s WorkspacePath was removed: %s"
+                                % (cause, folder))
+
+    def test_a_workspace_path_with_dot_dot_is_kept(self):
+        """The path climbs through an existing folder into a gone one. Its normal form is gone, but the path is not
+        a plain absolute path, so the folder is kept."""
+        live = self.live_workspace()  # <base>/live-x/App.xcodeproj: the folder <base>/live-x exists
+        gone = self.gone_workspace()  # <base>/gone-y/App.xcodeproj: the folder <base>/gone-y was removed
+        dotted = os.path.join(os.path.dirname(live), "..", os.path.basename(os.path.dirname(gone)), "App.xcodeproj")
+        dots = self.derived_folder("Dots", workspace=dotted)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a WorkspacePath with .."):
+            self.assert_row(dots, "KEEP", report, "a WorkspacePath with ..")
+            self.assertTrue(os.path.isdir(dots), "a folder whose WorkspacePath has .. was removed: %s" % dots)
+
+    def test_the_summary_counts_an_unmounted_volume_keep_as_unknown(self):
+        bare = self.derived_folder("Bare")  # no info.plist: already counted as unknown
+        unmounted = self.derived_folder("Unmounted",
+                                        workspace="/Volumes/no-such-volume-%s/x.xcodeproj" % uuid.uuid4().hex[:10])
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="the rows"):
+            self.assert_row(bare, "KEEP", report, "a folder with no info.plist")
+            self.assert_row(unmounted, "KEEP", report, "a workspace on an unmounted volume")
+        with self.subTest(arm="the summary count"):
+            found = re.search(r"(\d+) kept as unknown", report)
+            self.assertIsNotNone(found, "the summary has no kept-as-unknown count\n  report tail: %s" % report[-600:])
+            self.assertEqual(int(found.group(1)), 2,
+                             "the summary counts %s kept as unknown, want 2 (the folder with no info.plist, and the "
+                             "folder on an unmounted volume)\n  summary: %s" % (found.group(1), found.group(0)))
+
+    def test_a_link_inside_a_reaped_folder_is_removed_with_it_and_its_target_is_untouched(self):
+        folder = self.derived_folder("Holds", workspace=self.gone_workspace())
+        target = os.path.join(self.base, "outside-%s" % uuid.uuid4().hex[:10])
+        write(os.path.join(target, "keep.txt"), "outside the root\n")
+        link = os.path.join(folder, "Build", "outside")
+        require(temp_make_link(link, target, junction=sys.platform.startswith("win")) is None,
+                "could not make the link %s" % link)
+        derived_age(folder, DERIVED_IDLE_SECONDS, self.now)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="the reaped folder"):
+            self.assert_row(folder, "REAP", report, "a folder with a link inside")
+            self.assertFalse(os.path.lexists(folder), "--confirm kept the reaped folder %s\n%s"
+                             % (folder, self.tail(proc)))
+        with self.subTest(arm="the link's target"):
+            self.assertTrue(os.path.isfile(os.path.join(target, "keep.txt")),
+                            "removing a folder with a link inside it removed the link's target: %s" % target)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
