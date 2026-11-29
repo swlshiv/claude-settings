@@ -22,8 +22,11 @@ The LABEL is a fixed, generic string. It never names a worktree, a branch, or an
 identifies the agent by this label alone, and a label built from a path would make the same
 mistake the refusal above exists to prevent.
 
-This installer only WRITES the plist and prints how to load it. It never calls `launchctl`
-itself: loading a machine-wide daily job is a separate, later act, on the owner's own word.
+This installer only WRITES the plist and prints how to load it. It never changes a launchd job:
+loading a machine-wide daily job is a separate, later act, on the owner's own word. Its one
+`launchctl` call is a read-only `print` of its own job, once per install, so it can say when the
+loaded job is stale. The plist's PATH is there because launchd gives a job only
+/usr/bin:/bin:/usr/sbin:/sbin, so the sweep could not find Homebrew's `gh`.
 
 THE GENERATED PLIST CARRIES NO `--discover` ROOT. `janitor/sweep.py`, called with no ROOT and no
 `--discover`, already resolves its own roots at run time: `janitor.roots` from settings.json,
@@ -42,6 +45,7 @@ Testing overrides (never used by a real install): --repo-root, --library-dir.
 import argparse
 import os
 import plistlib
+import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +54,8 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import guard  # noqa: E402
 
 LABEL = "com.claude-settings.janitor.daily-sweep"
+# The same on every machine: it holds no user folder.
+JOB_PATH = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 def build_plist(repo_root: str, hour: int, minute: int, log_dir: str):
@@ -60,9 +66,21 @@ def build_plist(repo_root: str, hour: int, minute: int, log_dir: str):
         "ProgramArguments": [sys.executable, sweep_py, "--confirm"],
         "StartCalendarInterval": {"Hour": hour, "Minute": minute},
         "RunAtLoad": False,
+        "EnvironmentVariables": {"PATH": JOB_PATH},
         "StandardOutPath": os.path.join(log_dir, "launchd-sweep.log"),
         "StandardErrorPath": os.path.join(log_dir, "launchd-sweep.err.log"),
     }
+
+
+def job_is_loaded() -> bool:
+    """True when launchd knows this installer's job. A missing launchctl means not loaded."""
+    uid = os.getuid() if hasattr(os, "getuid") else 0
+    try:
+        done = subprocess.run(["launchctl", "print", "gui/%d/%s" % (uid, LABEL)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return False
+    return done.returncode == 0
 
 
 def main(argv=None) -> int:
@@ -99,12 +117,23 @@ def main(argv=None) -> int:
     launch_agents_dir = os.path.join(library_dir, "LaunchAgents")
     os.makedirs(launch_agents_dir, exist_ok=True)
     plist_path = os.path.join(launch_agents_dir, LABEL + ".plist")
+    try:
+        with open(plist_path, "rb") as handle:
+            before = handle.read()
+    except OSError:
+        before = None
     with open(plist_path, "wb") as handle:
         plistlib.dump(data, handle)
+    with open(plist_path, "rb") as handle:
+        after = handle.read()
+    stale = job_is_loaded() and before != after
 
     print("Wrote %s" % plist_path)
     print("Load it with:   launchctl load -w %s" % plist_path)
     print("Unload it with: launchctl unload %s" % plist_path)
+    if stale:
+        print("loaded job is stale, reload with: launchctl unload %s && launchctl load -w %s"
+              % (plist_path, plist_path))
     return 0
 
 
