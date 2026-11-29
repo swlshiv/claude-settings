@@ -20,7 +20,8 @@ _OTHER_SESSION = re.compile(
 # The one home of the session id shapes: a cloud `session_<id>` and a local desktop `local_<uuid>`. A `local_` word
 # with no uuid, such as a file name, is no id.
 _LOCAL_ID = r"local_[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![A-Za-z0-9])"
-_CREATED_ID = re.compile(r"session_[A-Za-z0-9_-]+|" + _LOCAL_ID)
+_SESSION_ID = re.compile(r"session_[A-Za-z0-9_-]+")
+_CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
 
 
