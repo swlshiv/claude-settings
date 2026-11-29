@@ -1180,3 +1180,21 @@ approved
 
 
 ```
+### 2026-11-29 16:49 CST (UTC-06:00)
+- fb-1649-1 [question] -> answered (is anything extremely close to landing: ranked the open PRs; PR 4104 is the closest)
+```
+Anything extremely close to landing or all else needing to land would take a while?
+```
+### 2026-11-29 16:51 CST (UTC-06:00)
+- fb-1651-1 [note] -> once:land PR 4104, the checks split ("approved to land this"; relayed to the lane worker 16:52; it lifts the usage stop for that one PR)
+- fb-1651-2 [note] -> once:after PR 4104 lands, verify the restart prompt restarts the four lanes and my handoff points at their restart files, then archive the four child lanes ("feel free to archive the children")
+- fb-1651-3 [note] -> noted (then give him the restart prompt in line in the chat)
+```
+<!-- reply 1 -->
+> PR 4104, the CI split. Review passed and its blocker cleared. Left: merge main in, one fix check, the ready pass, one CI run, merge. This is the closest, and the one whose landing shortens every later wait.
+
+approved to land this
+
+
+After landing PR 4104-- does your handoff prompt covers the ability to restart the sessions below you as well right? After verifying that's the case and ensuring you have the handoffs the sessions below you made as pointers in your own handoff (or resume prompt either works right?) feel free to archive the children. Then please provide the restart prompt in line here.
+```

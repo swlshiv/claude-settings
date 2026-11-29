@@ -18,9 +18,11 @@ Written 14:06 CST Nov 29, 2026, at the owner's 95% usage stop. For a fresh sessi
 
 ## Open work
 
-1. PR 4104, branch `checks-split`, draft at 2ada151a7f. It splits the `checks` CI job into `checks`, `checks-2` and `checks-3`, sets stamp `merge.lintJobs` to all three, and makes the rollup need all three. Round 1 review (haiku) passed, and its record is posted.
-   - Gate (decision config-lands-after-its-reader): `stable` must hold PR 4103's reader, merge d161a76ce6. Check with `git merge-base --is-ancestor d161a76ce6 origin/stable`.
-   - Next acts: merge main into checks-split with a plain merge (no rebase, no force push), so the branch takes PR 4103's final reader. A fix check (reviewer sonnet) on the merge's conflict edits only, then the record, a ready pass (`merge 4104 --ready`), the ready mark, CI, and `merge 4104 --confirm --head <sha>`.
+1. PR 4104, branch `checks-split`, DRAFT at 47dbc723ad, CI red. It splits the `checks` CI job into `checks`, `checks-2` and `checks-3`, sets stamp `merge.lintJobs` to all three, and makes the rollup need all three. Owner approved landing it (16:51 CST Nov 29). Done so far: main merged in (15271f2116); the six readyChecks steps moved back into `checks`, since the merge tool reads readyChecks from the base's stamp (47dbc723ad). Lane lint plans 147 steps, the same as main (67, 28, 52 per job). Records posted: round 1 haiku PASS, then two fix checks (sonnet) PASS. The ready pass passed.
+   - CI on 47dbc723ad: job `checks-3` failed two tests.
+     - lint/test_install_src_shards.py:188 `ShardPinsRunInChecksJob.test_checks_job_runs_this_file_in_one_step` expects its step in job `checks` (0 != 1). A stale pin: re-point it to the `merge.lintJobs` family (test-author).
+     - lint/test_ci_job.py:960 `HeadShaCarrier.test_an_unset_pushed_head_falls_back_to_head`: the step read "PASS (cached)" and wrote no seen.txt. Cause unknown. Find out whether a verdict cache from an earlier step in `checks-3` serves it, which would make it a split effect, or whether it is flaky. Check whether main's `checks` runs it green.
+   - Next acts: fix both (red then green), a fix check (sonnet), records, a ready pass, the ready mark, CI, and `merge 4104 --confirm --head <sha>`.
    - After it lands: measure the first 10 code-PR runs of the three jobs against the before figure (median 43.9 min, n=10 code runs, Nov 29), and report to Sim Manager.
 2. Notes owed from PR 4103's round 3 review, one file each in docs/notes/:
    - F7: three bin/ci-job error branches have no red test: a listed job the workflow lacks, a non-ubuntu family job, and an empty list.
