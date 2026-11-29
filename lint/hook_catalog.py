@@ -832,15 +832,40 @@ def _concept_store_lines(ids, entries, statuses):
     return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
 
 
+CONCEPT_RULING_HEAD = "## The ruling"
+CONCEPT_BOLD_BULLET = re.compile(r"^- \*\*(.+?)\*\*")
+
+
+def ruling_bullets(text):
+    """[(bold head, first date or "")] for each bullet of the `## The ruling` section of a record, in order. A bullet
+    is a list line that opens with a bold head, and runs to the next blank line, list line or heading; its date is the
+    first YYYY-MM-DD in it. A line inside a code fence is not read."""
+    bullets, inside, open_bullet = [], False, None
+    for line, fenced in _fenced_lines(text):
+        if fenced:
+            open_bullet = None
+            continue
+        if line.startswith("#"):
+            inside, open_bullet = line.strip() == CONCEPT_RULING_HEAD, None
+            continue
+        if not inside:
+            continue
+        found = CONCEPT_BOLD_BULLET.match(line)
+        if found:
+            open_bullet = [found.group(1), line]
+            bullets.append(open_bullet)
+        elif not line.strip() or line.startswith("- "):
+            open_bullet = None
+        elif open_bullet:
+            open_bullet[1] += "\n" + line
+    first = re.compile(r"\b20\d\d-\d\d-\d\d")
+    return [(head, first.search(body).group(0) if first.search(body) else "") for head, body in bullets]
+
+
 def _concept_record_lines(slugs, root):
-    """The lines of the `- record:` members: one per ruling sentence of the record, in the record's order, and an
-    `- unknown:` line for a slug that no listed record folder holds or that cannot be read."""
-    hooks = os.path.join(os.path.dirname(HERE), "hooks")
-    sys.path.insert(0, hooks)
-    try:
-        from question_form import owner_ruling_sentences  # the one home of "a sentence that states a ruling"
-    finally:
-        sys.path.remove(hooks)
+    """The lines of the `- record:` members: one per bold bullet of the record's `## The ruling` section, in the
+    record's order, with the bold head, the slug and the bullet's first date. A record with no such bullet gives one
+    `- unknown:` line, as does a slug that no listed record folder holds or that cannot be read."""
     lines = []
     for slug in slugs:
         paths = [os.path.join(root, *folder.split("/"), slug + ".md") for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind)]
@@ -854,9 +879,11 @@ def _concept_record_lines(slugs, root):
         except (OSError, UnicodeDecodeError):
             lines.append("- unknown: record %s cannot be read" % slug)
             continue
-        for sentence in owner_ruling_sentences(text):
-            dates = re.findall(r"\b20\d\d-\d\d-\d\d", sentence)
-            lines.append('- record, %s: "%s" %s %s, no step' % (min(dates) if dates else "undated", sentence, CONCEPT_DASH, slug))
+        bullets = ruling_bullets(text)
+        if not bullets:
+            lines.append("- unknown: record %s has no ruling bullets" % slug)
+        for head, date in bullets:
+            lines.append('- record, %s: "%s" %s %s, no step' % (date or "no date", head, CONCEPT_DASH, slug))
     return lines
 
 
@@ -864,7 +891,7 @@ def render_concept(page_text, repo_root, entries=None, steps=None):
     """The text of a concept page with its block regenerated: the lines between CONCEPT_BEGIN and CONCEPT_END. Each
     byte outside the markers stays. The members are the list lines under `## Members`. A `- ruling: <id>` member is
     one line from the ruled store entry that `entries` holds (the store read through lint/ruled_store.py when None);
-    a `- record: <slug>` member is one line per ruling sentence of that record, after the store lines. A member that
+    a `- record: <slug>` member is one line per bold bullet of that record's `## The ruling` section, after the store lines. A member that
     resolves to nothing is a `- unknown:` line. `steps` is {step slug: status}; None reads each step the entries
     name from the roadmap ref, the way ruled_store does. Raises ConceptError on a page without one marker pair, or
     on a store that cannot be read."""
