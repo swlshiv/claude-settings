@@ -828,6 +828,46 @@ def generated_page(cwd, head, paths, upstream="origin/main", tool=None):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def concept_regenerated(cwd, old, new, paths):
+    """The paths of `paths`, reversal findings, that are a concept page regenerated, not undone. A page counts only when
+    (1) the text outside the generator's block markers loses no line from `old` to `new`, so a dropped hand line, title
+    or heading is still a finding, and (2) `new` is the generator's own render of itself: its block is exactly what
+    render_concept writes at the store commit and records commit the page records, so a hand edit inside the block is
+    still a finding. The markers, the folder and the render come from lint/hook_catalog.py, never a copy. Each read that
+    cannot run (no marker pair on either side, a commit this clone lacks, a store that is not there, an import failure)
+    gives no exemption: a finding stays (decision ci-unknown-is-red). A failed git read still raises Unknown."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+        import hook_catalog as gen
+        import ruled_store
+    except Exception:  # an import that fails excuses nothing
+        return set()
+    spared = set()
+    for path in sorted(p for p in paths if gen.is_concept_page(p)):
+        old_text, new_text = blob(cwd, old, path), blob(cwd, new, path)
+        try:
+            outside = [t[:b] + t[e + len(gen.CONCEPT_END):] for t in (old_text, new_text) for b, e in [gen.concept_block_span(t)]]
+            if counts(outside[0]) - counts(outside[1]):
+                continue  # a line outside the block is lost
+            store, records = gen.recorded_commit(new_text), gen.recorded_records_commit(new_text)
+            members = gen.concept_members(new_text)
+            entries = []
+            if any(kind == "ruling" for kind, _ in members):
+                got, state = ruled_store.read_store(cwd, store) if store and ruled_store.store_commit(cwd, store) else ([], "absent")
+                if state != "ok":
+                    continue
+                entries = got
+            if records is None and any(kind == "record" for kind, _ in members):
+                continue  # such a page reads the live record files, which no commit pins
+            if gen.render_concept(new_text, cwd, entries=entries, commit=store, records_commit=records) == new_text:
+                spared.add(path)
+        except Unknown:
+            raise
+        except Exception:  # ConceptError, RecordsUnreadable, any other unreadable render: no exemption
+            continue
+    return spared
+
+
 def retire_excuses(cwd, upstream, head, pr_body, run_state, paths):
     """{debt path: reason} for deleted debts among `paths` whose `Retire-run` cite the debt-close check accepts (decision
     debt-close-runs-retire). Fails closed: no run reader, an unreadable debt read, or a missing check excuses nothing."""
@@ -876,7 +916,9 @@ def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=No
         base = fork.strip() if rc == 0 and fork.strip() else base
     n = int(git(cwd, "rev-list", "--count", "--first-parent", "%s..%s" % (base, upstream))[1]) + 1  # +1: the fork commit
     earlier = first_parent(cwd, upstream, n)
-    items += [(x[0], fmt_rev(*x)) for x in reversals(cwd, old, new, files, earlier)]
+    found = reversals(cwd, old, new, files, earlier)
+    regenerated = concept_regenerated(cwd, old, new, {x[0] for x in found if x[0] not in ok})
+    items += [(x[0], fmt_rev(*x)) for x in found if x[0] not in regenerated]
     page, same = generated_page(cwd, h, {p for p, _ in items if p not in ok}, upstream, tool)
     if same:
         ok = dict(ok, **{page: "the page is the generator's output for the head"})
