@@ -4934,11 +4934,10 @@ def desktop_wait(*app):
 
 
 @case
-def CI128_bind_of_this_pr_in_a_desktop_session_asks_no_timer():
-    """CI128. a desktop session whose app binds this PR (mcp__ccd_pr__bind_pr, no error) has the app watch it, so the
-    Stop asks for no timer and prints nothing. Control: the same desktop session with no watcher call blocks"""
-    problems = expect_silent(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))))
-    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+def CI128_bind_of_this_pr_alone_still_blocks():
+    """CI128. a desktop session whose app binds this PR (mcp__ccd_pr__bind_pr, no error) and turns nothing on has no
+    watcher: the bind's own result says Auto-fix needs set_monitor. So the Stop still blocks for this PR"""
+    return expect_block(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))), pr=CI_PR)
 
 
 @case
@@ -5031,6 +5030,66 @@ def CI137_open_wait_in_a_desktop_session_with_no_watcher_call_blocks():
     """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. This
     is the control for CI128 to CI131, and it passes on the code as it is"""
     return expect_block(desktop_wait())
+
+
+def monitor_off_text(ref):
+    """set_monitor's result when Auto-fix is turned off for a PR ref. No real sample was found in local transcripts, so
+    this wording is a fixture, unverified against the app."""
+    return "Auto-fix is off for %s; the app will not wake this session on CI or review events." % ref
+
+
+def state_reader(state, log):
+    """A pr_state stand-in that answers state and records each PR number it is asked for in log."""
+    def read(repo, number):
+        log.append(str(number))
+        return state
+    return read
+
+
+@case
+def CI138_set_monitor_turning_auto_fix_off_still_blocks():
+    """CI138. a desktop session whose set_monitor turns Auto-fix off for this PR leaves no watcher, so the Stop still
+    blocks for this PR. The off result's wording is a fixture (see monitor_off_text). The Auto-fix-on case is CI129"""
+    off = {"url": PR_URL, "auto_fix": False, "address_comments": False}
+    return expect_block(desktop_wait(*app_call("set_monitor", off, monitor_off_text(PR_REF))), pr=CI_PR)
+
+
+@case
+def CI139_errored_set_monitor_of_this_pr_still_blocks():
+    """CI139. a desktop session whose set_monitor of this PR returned an error did not turn the watcher on, so the Stop
+    still blocks for this PR"""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    rec = app_call("set_monitor", inp, "set_monitor failed: no access to %s" % PR_REF, is_error=True)
+    return expect_block(desktop_wait(*rec), pr=CI_PR)
+
+
+@case
+def CI140_pr_closed_by_hand_prints_no_cancel_line():
+    """CI140. the PR was closed by hand, so no close is in the transcript, and pr_state reads it closed. The owner's
+    rule is that a close prints no line (merge only), so the Stop prints nothing: no block and no cancel line.
+    Control: a closed PR with no check-in starts no read, and its block prints"""
+    recs, _ = cron_set(RET_A)
+    reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("closed", reads)})
+    problems = expect(out.strip() == "", f"a PR closed by hand printed output, want none: {out[:200]!r}")
+    bare_reads = []
+    _, bare_out, _, _ = stop_in_process(transcript([ready()]),
+                                        patch={"pr_state": state_reader("closed", bare_reads)})
+    problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
+    return problems + expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
+
+
+@case
+def CI141_gh_pr_close_and_return_to_draft_print_no_cancel_line():
+    """CI141. a gh pr close, or an MCP update_pull_request with draft true, closes or returns the PR while its CI wait
+    holds an unfired check-in, and prints no cancel line: the line is for a merge only (owner task, 11:15 CST Nov 25).
+    The merge that prints the line is CI121's case"""
+    recs, _ = cron_set(RET_A)
+    base = [ready()] + recs
+    problems = ["gh pr close: " + p
+                for p in expect_silent(base + [shell("gh pr close %s" % CI_PR)], path_first=gh_open_path())]
+    return problems + ["return to draft: " + p
+                       for p in expect_silent(base + [mcp_pr(MCP_READY, draft=True)], path_first=gh_open_path())]
 
 
 def paused_job(job_id, command):
