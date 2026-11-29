@@ -548,7 +548,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import sys
 import time
 
@@ -727,7 +726,7 @@ while True:
             BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
             background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
-            lint_start_hit, live_stream_hit, ln_descends_hit,
+            live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
         _loading = "guard_rm_var"
@@ -1169,7 +1168,7 @@ while True:
         import guard_rule9  # noqa: F401  its names come in by the from-import below
         from guard_rule9 import (
             SPAWN_TOOLS,
-            SESSION_TOOL,
+            SESSION_TOOL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AGENT_NO_REMOTE_REASON,
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
@@ -1237,7 +1236,7 @@ while True:
             LOAD_LANE_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             running_agent_hit,
             LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            lane_session_hit,
+            lane_session_hit,  # glossary-ok: the pinned name of an existing function
             load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AUDIT_CLEANUP_SWEEP_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1401,7 +1400,7 @@ def agent_owned_worktree(root: str):
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-from shared_names import opens_fence, LANE_TAG  # noqa: E402  the one home of the lane tag, shared with guard_merge
+from shared_names import opens_fence, LANE_TAG  # noqa: E402, F401  re-export: hooks/test_shared_names.py reads guard.LANE_TAG; the one home of the lane tag, shared with guard_merge
 
 
 def owner_names_model(payload, model, role=None) -> bool:
