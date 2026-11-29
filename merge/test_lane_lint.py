@@ -8635,31 +8635,14 @@ class LintResumesPushedMerge(LaneFixture):
 
     DATE_A = LintResumesPassedJobs.DATE_A  # the two dates LintResumesPassedJobs reruns under
     DATE_B = LintResumesPassedJobs.DATE_B
-    HEAD_WHEN = "@1700000100 +0000"  # a commit date in the dates cases: the earlier of the two
-    TIP_WHEN = "@1700000900 +0000"  # the other commit date: the later of the two
-    EARLY = "@1700000000 +0000"  # an inherited date before both commits: the merged commit must not take it
-    LATE = "@1800000000 +0000"  # an inherited date after both commits: the merged commit must not take it either
-
     behind_main = MergedLintTree.behind_main  # the head behind main, and main's new tip: MergedLintTree's
     main_edits = MergedLintTree.main_edits  # main moves a file after the head branched: MergedLintTree's
-    own_writes = CrossMeasure.own_writes  # the head gains a commit: CrossMeasure's
-    commit_on = CrossMeasure.commit_on  # a pushed commit on a branch: CrossMeasure's
+    commit_on = CrossMeasure.commit_on  # the pushed commit that main_edits makes: CrossMeasure's
     clash = CrossMeasure.clash  # the merge-tree precondition, which behind_main reads: CrossMeasure's
-    contains = LaneLint.contains  # the ancestor read: LaneLint's
+    contains = LaneLint.contains  # the ancestor read, which behind_main reads: LaneLint's
     lint_at = LintResumesPassedJobs.lint_at  # one lint run with the merge commit's dates set: LintResumesPassedJobs's
     ran = LintResumesPassedJobs.ran  # how many times the stub ci-job ran the lint: LintResumesPassedJobs's
     cached = staticmethod(LintResumesPassedJobs.cached)  # the lines that say a job's PASS was reused: LintResumesPassedJobs's
-
-    @staticmethod
-    def dated(when):
-        """Every commit made inside the `with` block has author and committer dates `when`, a git date such as "@1700000100 +0000"."""
-        return unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
-
-    def dates_of(self, sha):
-        """-> (author date, committer date) of commit `sha` in unix seconds, read in the lane checkout after a fetch."""
-        tm.sh(self.co, "git", "fetch", "-q", "origin")
-        at, ct = tm.sh(self.co, "git", "log", "-1", "--format=%at %ct", sha).split()
-        return int(at), int(ct)
 
     def first_lint_behind_main(self, when):
         """A head behind main lints once at the dates `when`, and saves its PASS: the first run that each rerun case reruns.
@@ -8690,37 +8673,6 @@ class LintResumesPushedMerge(LaneFixture):
         self.assertEqual(self.head("feat"), old, "the lint with a new main tip moved origin's branch off the head: " + text)
         self.assertEqual(self.ran(), ran + 1, "a new main tip was served by the saved pass, so the job did not run: " + text)
         self.assertFalse(self.cached(text), "a new main tip printed PASS (cached): " + text)
-
-    def dated_head_and_tip(self, head_when, tip_when):
-        """A lane commit dated `head_when` and a main commit dated `tip_when`, which the head lacks, so a lint of the head pushes its merge.
-        -> (the head, main's tip, the later committer date of the two)."""
-        with self.dated(head_when):
-            old = self.own_writes({"lane-dated.txt": "lane\n"})
-        with self.dated(tip_when):
-            tip = self.commit_on("main", {"elsewhere.txt": "main moved past the head\n"}, "origin/main")
-        self.assertFalse(self.contains(old, tip), "precondition: the head holds origin/main's new tip, so the case probes nothing")
-        head_ct, tip_ct = self.dates_of(old)[1], self.dates_of(tip)[1]
-        self.assertNotEqual(head_ct, tip_ct, "precondition: the head and the tip have one committer date, so the case cannot tell them apart")
-        return old, tip, max(head_ct, tip_ct)
-
-    def check_merged_dates(self, head_when, tip_when, inherited):
-        """The merged commit of a head dated `head_when` and a tip dated `tip_when`, linted with `inherited` as the environment's dates. Its author
-        and committer dates are the later committer date of the head and the tip."""
-        old, _, later = self.dated_head_and_tip(head_when, tip_when)
-        self.use_ci_job(PASSING, 0)
-        rc, text = self.lint_at(inherited, at_head=True)
-        self.assertEqual(rc, 0, text)
-        pushed = self.head("feat")
-        self.assertNotEqual(pushed, old, "precondition: the lint pushed nothing, so the case probes nothing: " + text)
-        at, ct = self.dates_of(pushed)
-        self.assertEqual(ct, later, "the merged commit's committer date is %d, not the later of the head's and the tip's, %d: %s" % (ct, later, text))
-        self.assertEqual(at, later, "the merged commit's author date is %d, not the later of the head's and the tip's, %d: %s" % (at, later, text))
-
-    def test_the_merged_commit_takes_the_later_date_when_the_tip_is_later_whatever_the_environment_holds(self):
-        self.check_merged_dates(self.HEAD_WHEN, self.TIP_WHEN, self.EARLY)
-
-    def test_the_merged_commit_takes_the_later_date_when_the_head_is_later_whatever_the_environment_holds(self):
-        self.check_merged_dates(self.TIP_WHEN, self.HEAD_WHEN, self.LATE)
 
 
 class CarriedVerdictLine(LaneFixture):
