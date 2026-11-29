@@ -58,6 +58,7 @@ import hashlib
 import json
 import math
 import os
+import plistlib
 import re
 import shutil
 import signal
@@ -2322,6 +2323,191 @@ def leftover_temp_pass(confirm: bool):
     return failures
 
 
+# Xcode writes one folder per project under DerivedData, named for the project and holding an info.plist whose
+# `WorkspacePath` is the project it built. Once that project is gone the folder is regenerable build output
+# (decision gone-workspace-derived-data). A read that cannot tell keeps the folder.
+DERIVED_DATA_ENV = "JANITOR_DERIVED_DATA"
+DERIVED_DATA_IDLE_SECONDS = 60 * 60
+
+
+def derived_data_root() -> str:
+    """The folder whose subfolders the pass judges: the env override, else Xcode's own."""
+    given = os.environ.get(DERIVED_DATA_ENV)
+    if given:
+        return given
+    return os.path.join(os.path.expanduser("~"), "Library", "Developer", "Xcode", "DerivedData")
+
+
+def _derived_workspace(folder: str):
+    """`(workspace_path, None)`, or `(None, reason)` when the folder's info.plist does not name one."""
+    plist = os.path.join(folder, "info.plist")
+    try:
+        info = os.lstat(plist)
+    except FileNotFoundError:
+        return None, "no info.plist, so its workspace is unknown"
+    except OSError as err:
+        return None, "info.plist unreadable (%s), so its workspace is unknown" % type(err).__name__
+    if not stat.S_ISREG(info.st_mode):
+        return None, "info.plist is not a plain file, so its workspace is unknown"
+    try:
+        with open(plist, "rb") as handle:
+            data = plistlib.load(handle)
+    except Exception as err:  # a malformed plist raises many types; every one means unknown
+        return None, "info.plist unreadable (%s), so its workspace is unknown" % type(err).__name__
+    path = data.get("WorkspacePath") if isinstance(data, dict) else None
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return None, "info.plist names no absolute WorkspacePath, so its workspace is unknown"
+    return path, None
+
+
+def _workspace_gone(path: str):
+    """`(gone, reason)`. Gone only when the path's first two components exist (an unmounted `/Volumes/X`
+    does not) and `stat` says the path is absent. Any other error is unknown."""
+    parts = [p for p in os.path.normpath(path).split(os.sep) if p]
+    anchor = os.sep + os.sep.join(parts[:2])
+    try:
+        os.stat(anchor)
+    except (FileNotFoundError, NotADirectoryError):
+        return False, "its volume %s is not mounted" % anchor
+    except OSError as err:
+        return False, "the volume read failed (%s), so its workspace is unknown" % type(err).__name__
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True, "its workspace is gone"
+    except OSError as err:
+        return False, "the workspace read failed (%s), so its workspace is unknown" % type(err).__name__
+    return False, "its workspace still exists"
+
+
+def _derived_judge(folder: str, now: float):
+    """`{"action": "keep"|None, "reason", "unknown"}` from the reads that cost one stat or one plist read.
+    None means every cheap check passed, and the session and process reads still decide."""
+    if is_link(folder):
+        return {"action": "keep", "reason": "a link; never followed", "unknown": False}
+    workspace, why = _derived_workspace(folder)
+    if workspace is None:
+        return {"action": "keep", "reason": why, "unknown": True}
+    gone, why = _workspace_gone(workspace)
+    if not gone:
+        return {"action": "keep", "reason": why, "unknown": "unknown" in why}
+    try:
+        newest = max(os.lstat(folder).st_mtime, os.lstat(os.path.join(folder, "info.plist")).st_mtime)
+    except OSError:
+        return {"action": "keep", "reason": "the idle read failed, so its age is unknown", "unknown": True}
+    idle = now - newest
+    if idle < DERIVED_DATA_IDLE_SECONDS:
+        return {"action": "keep", "reason": "idle %d min, under an hour" % (max(idle, 0) // 60), "unknown": False}
+    return {"action": None, "reason": "workspace gone, idle %d min" % (idle // 60), "unknown": False}
+
+
+def _tree_bytes(path: str) -> int:
+    """Disk bytes under PATH from one walk that follows no link. An entry the walk cannot read adds nothing."""
+    total = 0
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+        for name in dirnames + filenames:
+            try:
+                info = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            total += getattr(info, "st_blocks", 0) * 512 or info.st_size
+    return total
+
+
+def _human_bytes(count: float) -> str:
+    for unit in ("B", "KB", "MB"):
+        if count < 1024:
+            return "%d B" % count if unit == "B" else "%.1f %s" % (count, unit)
+        count /= 1024.0
+    return "%.1f GB" % count
+
+
+def find_derived_data(root: str, now: float):
+    """One decision per real subfolder of ROOT, or `None` when ROOT cannot be listed (a missing root is `[]`).
+    A file in ROOT is no folder and gets no row. One batch reads the processes inside the folders that pass
+    every cheap check."""
+    try:
+        names = sorted(os.listdir(root))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError:
+        return None
+    decisions = []
+    candidates = []
+    for name in names:
+        path = os.path.join(root, name)
+        if not is_link(path):
+            try:
+                if not stat.S_ISDIR(os.lstat(path).st_mode):
+                    continue
+            except OSError:
+                continue
+        decision = {"path": path, "name": name, **_derived_judge(path, now)}
+        decisions.append(decision)
+        if decision["action"] is None:
+            live = git_reads.worktree_live_session(path, absent_is_out=True)
+            if live is None:
+                decision.update(action="keep", reason="the session read failed, so its sessions are unknown",
+                                unknown=True)
+            elif live:
+                decision.update(action="keep", reason="a live session has its cwd inside")
+            else:
+                candidates.append(decision)
+    if candidates:
+        with fresh_process_reads(), shared_process_table():  # a removal rests on a read taken now
+            busy = _busy_reasons([d["path"] for d in candidates])
+        for decision in candidates:
+            why = busy[decision["path"]]
+            if why:
+                decision.update(action="keep", reason=why, unknown="could not be read" in why)
+            else:
+                decision["action"] = "reap"
+    return decisions
+
+
+def derived_data_pass(confirm: bool) -> int:
+    """The Xcode DerivedData step: removes each folder whose workspace is gone and that nothing uses (preview
+    without CONFIRM). Prints a row per folder and one summary line. Returns the number of folders it could not
+    remove."""
+    decisions = find_derived_data(derived_data_root(), time.time())
+    if decisions is None:
+        print("")
+        print("== Xcode DerivedData ==")
+        print("  derived-data  UNKNOWN -- the root could not be listed; nothing removed")
+        return 0
+    if not decisions:
+        return 0
+    print("")
+    print("== Xcode DerivedData ==")
+    failures = 0
+    reaped = 0
+    total = 0
+    for d in decisions:
+        if d["action"] != "reap":
+            print("  derived-data  KEEP  %s  %s" % (d["name"], d["reason"]))
+            continue
+        if confirm and _past_deadline():
+            print("  derived-data  KEEP  %s  not removed: deadline" % d["name"])
+            continue
+        size = _tree_bytes(d["path"])
+        line = "  derived-data  REAP  %s  %s, %s" % (d["name"], d["reason"], _human_bytes(size))
+        if confirm:
+            try:
+                shutil.rmtree(d["path"])  # never follows a link inside
+            except OSError as err:
+                failures += 1
+                print("%s  [ERROR: remove failed: %s]" % (line, err))
+                continue
+        print(line)
+        reaped += 1
+        total += size
+    unknown = sum(1 for d in decisions if d["action"] == "keep" and d["unknown"])
+    print("  derived-data: %d folder%s %s, %s; %d kept as unknown (no info.plist, or no workspace read)"
+          % (reaped, "" if reaped == 1 else "s", "reaped" if confirm else "to reap", _human_bytes(total),
+             unknown))
+    return failures
+
+
 # A Claude Code Bash call starts every command as `zsh -c 'source ~/.claude/shell-snapshots/...
 # && <command>'`, so that path sits in the argv of the process and stays there after the
 # session is gone. Measured on this machine: 10 live processes carry it, read in 0.03 s.
@@ -4091,6 +4277,8 @@ def _sweep_roots(args, roots, restore_log_path, mode):
     failed = 0
     if not session_end and not _past_deadline():  # machine-wide: the scheduled job and a person's run
         failed += leftover_temp_pass(args.confirm)
+    if not session_end and not _past_deadline():  # machine-wide, like the leftover temp step
+        failed += derived_data_pass(args.confirm)
     if not _past_deadline():
         failed += temp_pass(args.confirm)
     if not session_end and not _past_deadline():  # the daily job and a person's run, not the SessionEnd hook
