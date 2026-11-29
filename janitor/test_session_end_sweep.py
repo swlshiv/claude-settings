@@ -1585,6 +1585,14 @@ class SecretFileNameTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
 
+    def test_dirty_tree_archive_wider_names_are_true(self):
+        # The credential stores, keys, cloud keys and infra state that janitor/sweep.py keeps a dirty tree for.
+        for name in (".netrc", ".pypirc", ".git-credentials", "cert.p12", "cert.pfx", "trust.jks",
+                     "release.keystore", "server.key", "kubeconfig", "service-account.json",
+                     "gcp-service-account-prod.json", "id_ed25519", "id_ecdsa", "id_dsa", "terraform.tfstate"):
+            with self.subTest(name=name):
+                self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
+
     def test_other_names_are_false(self):
         for name in (".env.example", "README.md", "pem.txt"):
             with self.subTest(name=name):
