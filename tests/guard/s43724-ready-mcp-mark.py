@@ -65,6 +65,7 @@ RPM_BGF_UNREADABLE = os.path.join(RPM, "bgf-unreadable.jsonl")    # a background
 RPM_BGF_ECHO = os.path.join(RPM, "bgf-echo.jsonl")                # an unfinished background ready run, then an echo of a start line naming a passing file, then a Read of that file
 RPM_BGF_FOREIGN = os.path.join(RPM, "bgf-foreign.jsonl")          # an unfinished background ready run; a passing file that no start result of this session names is on disk
 RPM_BGF_FOREIGN_READ = os.path.join(RPM, "bgf-foreign-read.jsonl")  # the same, and the session reads that passing file
+RPM_FG_PATH = os.path.join(RPM, "fg-path-no-marker.jsonl")       # a foreground ready call whose result names an output file without the background-task marker, then a read of that file
 
 
 def _rpm_pass(sha):
@@ -225,6 +226,7 @@ def _build_readymark():
         "bgpartial": "merge: the ready checks (check invariants) are still running on %s." % current[:9],
         "bgecho": ready_out,
         "bgforeign": ready_out,
+        "fgpass": ready_out,
     }
     for job, text in outputs.items():
         with open(_rpm_bg_output(job), "w", encoding="utf-8") as handle:
@@ -282,6 +284,9 @@ def _build_readymark():
         RPM_BGF_FOREIGN: _rpm_bg_start("bgf-foreign-start", "bgpartial", MERGE_SHIM + " 12 --ready"),
         RPM_BGF_FOREIGN_READ: _rpm_bg_start("bgf-foreign-read-start", "bgpartial", MERGE_SHIM + " 12 --ready")
         + _rpm_bg_read("bgf-foreign-read", "bgforeign", outputs["bgforeign"]),
+        RPM_FG_PATH: [role_use("fg-path-start", "Bash", {"command": MERGE_SHIM + " 12 --ready"}),
+                      role_result("fg-path-start", "Output is being written to: %s" % _rpm_bg_output("fgpass"))]
+        + _rpm_bg_read("fg-path-read", "fgpass", outputs["fgpass"]),
     }
     for path, rows in lines.items():
         with open(path, "w", encoding="utf-8") as handle:
@@ -295,7 +300,7 @@ lazy_fixture([RPM_NO_PASS, RPM_OLD_PASS, RPM_PASS, RPM_CLAIM_PASS, RPM_CONFIRM_P
               RPM_OTHER_PR, RPM_SKIPPED_PASS, RPM_SKIPPED_OLD, RPM_VERDICT_PASS, RPM_VERDICT_ONLY,
               RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD,
               RPM_BGF_PASS, RPM_BGF_OTHER_PR, RPM_BGF_OLD, RPM_BGF_FAIL, RPM_BGF_UNFINISHED, RPM_BGF_MISSING, RPM_BGF_UNREADABLE,
-              RPM_BGF_ECHO, RPM_BGF_FOREIGN, RPM_BGF_FOREIGN_READ], _build_readymark)
+              RPM_BGF_ECHO, RPM_BGF_FOREIGN, RPM_BGF_FOREIGN_READ, RPM_FG_PATH], _build_readymark)
 
 
 def rpm_mcp(name, expected, transcript, fake=GHREADY_CURRENT, carries=(), lacks=(), cwd=RPR_REPO, **tool_input):
@@ -424,3 +429,8 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a passing file that another sessi
 # The same file, which this session reads by its path. A read alone is no start result, so the pass still stands for nothing.
 rpm_mcp("ready-mcp-mark: MCP draft false after a read of a passing file that another session's start named is refused", "deny",
         RPM_BGF_FOREIGN_READ, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# A foreground ready call (no run_in_background) whose result names an output file. Its start result lacks the background-task marker
+# ("Command running in background with ID:"), so the path it names is no start result of a background run, and a read of that file
+# does not count. The file on disk holds the pass for this head.
+rpm_mcp("ready-mcp-mark: MCP draft false after a read of an output file that a foreground ready result names, with no background marker, is refused",
+        "deny", RPM_FG_PATH, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
