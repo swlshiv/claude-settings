@@ -47,6 +47,21 @@ Text: `MODELS_REASON`, with two detail forms in its brackets.
 - For "no model named for <role>": name that role's model in the Done item.
 - For "'<role> <model>' matches no <role> spawn, which ran <models>": name a model that the spawn ran on.
 
+What the check reads (`done_models_problem`, `lint/report_guard.py`):
+
+- A spawn's model is its `model`, else its agent file's pin, else `CLAUDE_CODE_SUBAGENT_MODEL` (`spawn_models`). `''` means unresolved, not running: `spawn_models` keeps running spawns apart in `finished`. A `<plugin>:` prefix on a role is dropped first, so `cs-build:builder` counts as a builder.
+- The "no model named" check reads this turn's spawns (`spawned`, from `spawn_models(after)`). A role with a finished spawn this turn, or one Done mentions, must have a model named in Done.
+- A model Done names for a role must be one that role ran in the turn or anywhere in the transcript (`every`, a compaction included).
+- When every window spawn of a role has a model, at least one model Done names for that role must be one of them. The window is the spawns since the session's last report, else the whole transcript (`records_since_report`). A role with no window spawn skips this check. In a turn with a spawn, the transcript check still applies to it. In a turn with no spawn, Done's roles are first cut to those with a window spawn, so a role without one skips both checks.
+- An unresolved spawn never refuses a name. In the turn it lets any name pass for its role, in the window it skips that role's check, and earlier it is dropped.
+- A compaction is no cut: `read_transcript` in `lint/_transcript.py` reads the whole file, and `records_since_report` cuts only at a report that `_refused` does not mark.
+- A report the Stop hook refused does not cut the window. `_refused` in `lint/report_guard.py` walks forward. The first Stop feedback record (`is_stop_feedback` in `lint/_transcript.py`) means refused. The first assistant reply or incoming message (`is_incoming`) means not refused. It skips every other record. That includes a user record with `isMeta` and string content, which `is_incoming` would otherwise count.
+- After a wrong-name refusal, `main` writes `NAMES_MARKER` (`write_marker`), and `rewrite_problems` judges the correction for the wrong name alone (`WRONG_NAME_MARK`). After "no model named", no marker is written, so the correction is not judged for models.
+
+Mistake it stops: a Done item names a model no agent of that role ran, or names only an old run's model for work this window's agents did. Harm: the owner reads a wrong model for work he pays for.
+
+Limit: a transcript with only peer messages and no human record skips the model check. `main` takes its unlanded-turn branch when `last_human_idx` is None (`is_last_human` skips peer records), and that branch runs no model check. Note `done-models-peer-only-skip` holds the fixture.
+
 ### Unstarted guard (landed turns)
 
 Text: `UNSTARTED_REASON`. It applies when the turn ran a builder.
@@ -54,12 +69,41 @@ Text: `UNSTARTED_REASON`. It applies when the turn ran a builder.
 - Next holds an "Unstarted:" line. Name each queued item with every question answered that you left unstarted, with its reason.
 - If none, write "Unstarted: none".
 
-Text: `UNSTARTED_FILE_REASON`. It applies when an Unstarted item waits on another lane's merge, PR or landing and names no shared file.
+Text: `UNSTARTED_FILE_REASON`. It applies when an Unstarted item waits on another lane's merge, PR or landing and names neither a code need nor a measured conflict. A shared file alone is no reason to wait.
 
-- Name the file the two lanes share, like `lint/report_guard.py`, `bin/merge`, `.gitignore`, `docs/decisions` or `Makefile`, in the same item. A path with a slash, or a leading dot, counts.
-- Or say what the item waits on in other words, with no merge, PR, "#<n>", land, lands, landed or landing in it. A wait on the owner or the load brake also needs the file when it names a PR or merge.
-- "Unstarted: none" needs no file, even when it adds "all merged". "none" in bold or in parentheses, and "nothing", read the same way.
-- "e.g.", "i.e.", "and/or" and a number pair like "3679/3680" are not files. The item runs to the end of its wrapped lines and its sub-bullets. Bullets under a bare "Unstarted:" line are its items.
+- Start the lane now. It settles a conflict at its merge of main. This is the consultant's reading, not the owner's words (see Source below).
+- A bare "Unstarted:" line owns the bullets under it, and each top-level bullet is one item.
+- Otherwise the item is the rest of its "Unstarted:" line, its wrapped lines and its indented sub-bullets, up to a blank line, a bold report label or a sibling bullet.
+- Within an item, a comma, a semicolon or a sentence end starts a new item only when the clause has a waiting word, and one to three words before it, the first of which is not a pronoun (it, its, they, their, them, which, both, he, she, these, those).
+- A leading also, and, plus, then, that or this is skipped before that test.
+- Any other clause joins the item before it.
+- An item that begins with "none" or "nothing" takes no clause, so each later clause starts its own item.
+- The waiting words are wait and await (any ending), need or needs, blocked, block or blocks, until, till, after, once, when, behind, before, first, follow or follows, pending, depend, depends or dependent, hold, holds, holding or held, gated, stuck, "stacked on", "based on", and "start" or "starts" before at, on or with.
+- A PR is named by its number ("PR #<n>", "PR <n>", "pull request <n>" or "#<n>"), or by a definite noun: "the PR", "that PR", "the stamp lane's PR". "a PR" and "its own PR" name no PR.
+- The merge words are merge, merges, merged, merging, land, lands, landed and landing, each as a whole word that is no part of a name, and not followed by a noun such as tool, rules, queue, policy or page (the list is in `_MERGE_WORD_RE`).
+- A hyphen joins a word here, so "pr-reader" and "checkin-cancel-on-merge" hold no PR word.
+- A PR word is judged only beside a waiting word in the same clause. A clause ends at a comma, a semicolon or a line end.
+- An item with no PR word passes, whatever it waits on: the owner's grant or ruling, a test only the owner can run, the load brake, or a lane not briefed yet.
+- A PR word with no waiting word passes, unless the clause orders the item: "PR #<n> must merge", "PR #<n> blocks", or "first", "before", "ahead" or "prior" after the PR with no review word between, or "merges first" or "lands before". "PR #<n> awaits review" passes.
+- An item with a PR word and a waiting word passes only when the item holds one of the two accepted wordings. A code need covers only a wait on the PR it names. A wait that names no PR is covered by any code need. A code need that names no PR covers any wait.
+- An owner word (owner, grant, ruling, pick and the like) also passes when it is about a PR, as in "waits on the owner's grant on PR #<n>", or when it names a merge with no PR number, as in "waits on the owner's pick for the merge". No "and", "or", "then" or "plus" may stand between them. A PR already merged, with its time after it, passes too. The load brake does not exempt a wait on a PR. A test only the owner can run does, when a preposition such as "for" or "on" stands between "owner" and the PR: "waits on a test only the owner can run for PR #<n>" passes; "before PR #<n>" does not.
+- Accepted wording one: "needs PR #<n>'s code: `symbol`"; "needs PR #<n>'s" followed by a noun from the code's list (`_CODE_NEED_RE`) and then `symbol`; or "needs `symbol` from PR #<n>", where "in", "of" or "out of" may stand for "from". The symbol is in backticks.
+- No backtick or semicolon may stand between "needs" and the symbol.
+- The name is no symbol when it is a common word, a build file name such as Makefile, or a name with a source suffix from the code's short list (such as .py or .md).
+- Accepted wording two: "measured conflict in", "measured conflicts in", "measured a conflict in", "conflict measured in", "conflicts measured in" or "merge-tree shows a conflict in", then a file name in the same item.
+- No other phrasing of a measured conflict counts.
+- A code need with no symbol, a measured conflict with no file, and a wait that names only a shared file are refused.
+- "Unstarted: none" passes, even when it adds "all merged". "none" in bold or in parentheses, and "nothing", read the same way.
+- Open false alarms and holes in this check are the notes `unstarted-code-need-split`, `unstarted-code-need-bare-symbol`, `unstarted-review-wait-refused`, `unstarted-pr-wait-no-word-passes`, `unstarted-joined-wait-passes`, `unstarted-phrase-and-suffix-gaps` and `unstarted-file-alarms-misses`.
+- Source: owner, 2026-11-25 10:47 CST, "fix this", on the guard accepting a wait on PR N whenever an item named a shared file.
+- On 2026-11-23 11:40 CST the owner asked whether such waits went against the parallelism mandate. That was a question, not a ruling.
+- On 2026-11-24 10:30 CST the owner asked why only two check-in waits ran. (Reported, not quoted.)
+- Reading, not the owner's words (consultant, 2026-11-25): a lane starts at once and settles a conflict at its merge of main, and it waits on a PR only when it needs that PR's code or a measured conflict.
+- "A shared file blocks two writers" was the consultant's own summary.
+- Lanes bring main in only on conflict (decision `merge-needs-current-base`, rule d; owner, 2026-11-17 14:20 CST).
+- Mistake it stops: the consultant held about fifteen items behind open PRs for a day on a file-only wait that no owner ruling states.
+- Harm: lanes that could start did not.
+- Risk kind: named incident. A plan agent measured 18 to 22 percent of merges of main since 2026-11-18 as conflicted, on 2026-11-25 (reported, unchecked here).
 
 ### Answered guard (any reply)
 
@@ -104,6 +148,7 @@ Text: `OWNER_REFUSAL`. Owner ruling, 2026-11-01 23:31 CST.
 
 - Send the question to the page writer in the same turn it is asked.
 - The route: `send_message` to the page writer by its session id. The refusal names the writer's id when it is known. If the writer is unknown, the refusal names the waiting page: read it with `ArtifactData` get, then `send_message` the question to its writer.
+- A queued desktop send (result text `(delivery: queued;`) counts only when the same turn also sets a one-time check-in that did not fail, or a later record is a message from the writer. Ruling home: decision `questions-go-to-owner` (owner, 10:25 CST 2026-11-25). Set the check-in in the same turn, after the send. At the check-in, the session reads the writer's session to verify the message reached it: that verify is practice, and no check reads it. This line holds no list: the check-in tools (the constant `CI_CHECKIN_TOOLS`) and the failed-send cases are in that decision.
 - In a repo with no waiting page, this check does not refuse. The question box counts instead.
 
 ### Lane pick guard (lane sessions)
@@ -145,13 +190,13 @@ Text: `refusal_reason`. Decision `refusals-reach-the-owner` (a refused tool reac
 
 Text: `past_ruling_text` in `hooks/question_form.py`, wrapped by `RELAY_RULE_REASON` on the Stop path. Rule `past-ruling` (a question that a past ruling may decide).
 
-- The refusal never says a ruling settles a question. It gives the ruling id, its time (the ruling's own date from the listed line; `time unknown` when there is none), one quoted sentence of what the ruling decides (read by code from the listed line, cut at 240 characters; left out when the line has none), the words "may be stale", and the remedy line. None of the judge's words reach a past-ruling refusal that cites a listed ruling; the judge's reason is read only for the ids it cites. Debt `judge-dash-order-passes` holds the two paths that still carry them. Each question is judged on its own `Based on (ruling)` lines, so a question that names the cited ruling passes and its neighbours do not. The code labels the question units Q1, Q2, ... in the text the judge reads. The judge's answer lists the labels a ruling covers (`questions`) and the item it judges (`item`). A valid list narrows the refusal to the units it names; a unit a valid list omits passes, so the judge's recall decides which covered units are caught. A missing, empty or bad list narrows nothing (a bad list is one that is not a list, or holds a label that names no unit): every unit that lacks the ruling is refused, and the text says "one of the questions". With a list, the refusal names the one refused unit by its label and first eight words, as `Q2 ("first eight words...")`, or says "one of the questions" when more than one is refused. A reply with one question says "this question".
+- The refusal never says a ruling settles a question. It gives the ruling id, its time (the ruling's own date from the listed line; `time unknown` when there is none), one quoted sentence of what the ruling decides (read by code from the listed line, cut at 240 characters; left out when the line has none), the words "may be stale", and the remedy line. None of the judge's words reach a past-ruling refusal that cites a listed ruling; the judge's reason is read only for the ids it cites. A judge reply that is not JSON gives a code-written error with none of its words; an item-8 answer that names no listed ruling and marks item 8 (an `item` of 8, `"8"` or 8.0, or, with no `item` from 1 to 8, a reason that opens with `8.`, `8:`, `8)` or `Item 8`) gives a code-written refusal that tells the session to name the ruling or send the question again as it is. Debt `judge-dash-order-passes` holds the one path that still carries them. Each question is judged on its own `Based on (ruling)` lines, so a question that names the cited ruling passes and its neighbours do not. The code labels the question units Q1, Q2, ... in the text the judge reads. The judge's answer lists the labels a ruling covers (`questions`) and the item it judges (`item`). A valid list narrows the refusal to the units it names; a unit a valid list omits passes, so the judge's recall decides which covered units are caught. A missing, empty or bad list narrows nothing (a bad list is one that is not a list, or holds a label that names no unit): every unit that lacks the ruling is refused, and the text says "one of the questions". With a list, the refusal names the one refused unit by its label and first eight words, as `Q2 ("first eight words...")`, or says "one of the questions" when more than one is refused. A reply with one question says "this question".
 - The refusal never tells the session to take a pick or to drop the question.
 - A question passes when its `Based on (ruling): <id>` line names the ruling the refusal cites, by its full id or its bare slug (the id's last part, after the last `/` or after `ruled:`). A Based on (ruling) line passes only its own question, also when that question has no question mark. Code reads that line (`question_form.named_rulings`) on both paths: the Stop check (`lint/report_guard.py`) and the check before a question box or page write (`hooks/call_judge.py`). The model judges first; the code allow then overrides its refusal. The judge's list only narrows which unnamed units are refused; a unit whose own Based on (ruling) line names the ruling passes whatever the list says. A mention of the id anywhere else in the text does not pass.
 - The remedy line reads `Based on (ruling): <id> (<time>), may be stale: <why>`.
 - The Stop-path refusal appends one `guard.log` line, rule `past-ruling`, with the session id. Cost: at most one line per refusal, no new file, no process. Reader: the guard cull (the `guard_log_report` script in `lint/`).
 - Control: a question with no `Based on (ruling)` line that names the cited ruling is refused when the judge cites the ruling and its list is missing, empty, bad or names the question; a rewrite that keeps it is refused again.
-- Owner, 10:36 and 10:42 CST 2026-11-24: a hook that cites a past ruling must not stop a question that updates that ruling; it carries a "may be stale" note; "forbids is too strong a word".
+- Owner, 10:36 and 10:42 CST 2026-11-24, on the refusal's wording: "forbids is too strong a word". The refusal says the ruling may be stale, and gives the way to ask anyway: a `Based on (ruling)` line that names the ruling.
 - Incident, 22:31 CST 2026-11-24: a session dropped five owner questions after a refusal that gave only a ruling id.
 - Owner, 2026-11-25 10:02 CST, on the merged change that makes it refuse with "may be stale" and a remedy line: "perfect yes the goal was to get the model to just ponder for a moment longer this is great". The guard stays a refusal, and refuses again on a rewrite that keeps the question. The option "note only" is closed.
 

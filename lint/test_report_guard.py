@@ -183,6 +183,29 @@ def compact_summary():
             "message": {"role": "user", "content": "This session is being continued from a previous conversation."}}
 
 
+def data_flow_records():
+    """The data-flow-records record the session writes for its tool-event snapshot. Its keys are a real record's, with
+    the ids and names fixed. It is no system and no isMeta record, so a reader that skips only those reads it as text."""
+    return {"type": "data-flow-records", "v": 1, "sessionId": "fixture-session",
+            "records": [{"tool_name": "ModLoaded", "event_id": "event_fixture"}], "snapshot": True}
+
+
+def environment_attachment():
+    """The environment attachment the session writes for its working folder. Its keys are a real record's, with the
+    paths fixed. It is no system and no isMeta record."""
+    return {"type": "attachment", "isSidechain": False, "parentUuid": "fixture-parent",
+            "attachment": {"type": "environment", "snapshot": {"workingDirectory": "/fixture/work",
+                                                               "isWorktree": False, "isGitRepo": False,
+                                                               "platform": "darwin"}}}
+
+
+def queue_operation():
+    """The queue-operation record the harness writes when it enqueues a message. Its keys are a real record's, with the
+    text fixed. It is no system and no isMeta record."""
+    return {"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-01-01T00:00:00.000Z",
+            "sessionId": "fixture-session", "content": "fixture queued text"}
+
+
 def write_transcript(records, tmpdir, name="transcript.jsonl"):
     path = os.path.join(tmpdir, name)
     with open(path, "w", encoding="utf-8") as f:
@@ -1163,8 +1186,8 @@ class DoneNamesModelsTests(unittest.TestCase):
             [self.BUILDER, self.REVIEWER_R2]))
 
     def test_dm_green_owner_override_builder_opus(self):
-        # An owner-override run, not the normal path: only the owner's timed Opus override (`opus builders 2h`)
-        # lets this round-3 builder run on Opus. The report check reads the spawn that ran, not model policy, so a
+        # An owner-override run, not the normal path: only the owner's timed Opus hold (his typed `opus builders 2h`,
+        # judged by the model ask) lets this round-3 builder run on Opus. The report check reads the spawn that ran, not model policy, so a
         # Done line that names that Opus spawn passes.
         self.assertIsNone(self.verdict(
             "> **Done** BUILT the guard, PR #5 (builder opus)\n> **Next** Unstarted: none",
@@ -1213,7 +1236,7 @@ class DoneNamesModelsTests(unittest.TestCase):
     def check_unset_spawn_takes_file_pin(self, role):
         import report_guard  # noqa: E402  MODEL_FAMILIES, the names a Done item may give (one home)
         pin = self.file_pin(role)
-        self.assertEqual(pin, "haiku", "agents/%s.md pins %r, not the haiku this case expects" % (role, pin))
+        self.assertIn(pin, report_guard.MODEL_FAMILIES, "agents/%s.md pins %r, which is no model family" % (role, pin))
         wrong = next(f for f in report_guard.MODEL_FAMILIES if f != pin)
         spawn = {"subagent_type": role, "prompt": "Round 1 of 3"}
 
@@ -1227,11 +1250,13 @@ class DoneNamesModelsTests(unittest.TestCase):
                              % (role, pin, wrong))
         self.assertIn("'%s %s' matches no %s spawn, which ran %s" % (role, wrong, role, pin), out["reason"])
 
-    def test_dm_green_unset_reviewer_takes_file_pin(self):
-        self.check_unset_spawn_takes_file_pin("reviewer")
-
-    def test_dm_green_unset_test_author_takes_file_pin(self):
-        self.check_unset_spawn_takes_file_pin("test-author")
+    def test_dm_green_unset_spawn_takes_file_pin_for_every_named_role(self):
+        # Every role in NAMED_ROLES, read from the constant: an unset spawn runs its agent file's pin, which is
+        # sonnet for the builder and haiku for the other three.
+        import report_guard  # noqa: E402  NAMED_ROLES, the roles the check reads (one home)
+        for role in sorted(report_guard.NAMED_ROLES):
+            with self.subTest(role=role):
+                self.check_unset_spawn_takes_file_pin(role)
 
     def test_dm_false_alarm_running_reviewer_absent_from_done_passes(self):
         # A reviewer still running is not a finished claim: Done names the test-author and the builder only.
@@ -1308,16 +1333,22 @@ class DoneNamesModelsTests(unittest.TestCase):
     REVIEWER_R3 = {"subagent_type": "reviewer", "model": "sonnet", "prompt": "Round 3 of 3"}
     ROUND1_NO_MODEL = {"subagent_type": "reviewer", "prompt": "Round 1 of 3"}  # runs its file pin, haiku
 
-    def turn_records(self, earlier=(), window=()):
+    def turn_records(self, earlier=(), window=(), report=None, owner_after_report=False):
         """The turn's records: `earlier` spawns from before the owner's second message, then `window` spawns
         after it. Each spawn carries its tool_use id and a real result, as a finished spawn does. With no
-        earlier spawn there is no second message: the window is the whole transcript."""
+        earlier spawn there is no second message: the window is the whole transcript. `report`, when given,
+        is a report the session posted between the two groups, in place of the owner's second message, unless
+        `owner_after_report` keeps that message after the report too (a turn that ends with its report)."""
         records = [human("do the task")]
         n = 0
         for spawn in earlier:
             records += keyed_spawn(spawn, n)
             n += 1
-        if earlier:
+        if report is not None:
+            records.append(assistant_text(report))
+            if owner_after_report:
+                records.append(human("the owner's next message"))
+        elif earlier:
             records.append(human("the owner's next message"))
         for spawn in window:
             records += keyed_spawn(spawn, n)
@@ -1403,6 +1434,335 @@ class DoneNamesModelsTests(unittest.TestCase):
         out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none")
         self.assertIsNone(out, out and out["reason"])
 
+    def test_dm_green_no_report_between_earlier_reviewer_counts_passes(self):
+        # No report sits between the two spawns, so the window is since the start and the earlier sonnet reviewer
+        # counts: "reviewer sonnet" passes. A report between them drops it (the red cases above).
+        records = self.turn_records(earlier=[self.REVIEWER_SONNET_EARLY], window=[self.REVIEWER_HAIKU])
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_green_no_report_between_earlier_builder_counts_passes(self):
+        # As above: the earlier sonnet builder counts, since no report sits between it and the window's opus builder.
+        records = self.turn_records(earlier=[self.BUILDER_SONNET], window=[self.BUILDER_OPUS])
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    # The window after the session's previous report: a named model must match a spawn made since that report.
+    PRIOR_BUILDER_REPORT = "> **Done** BUILT the guard, PR #4 (builder sonnet)\n> **Next** Unstarted: none"
+    PRIOR_TEST_AUTHOR_REPORT = "> **Done** BUILT the cases, PR #4 (test-author sonnet)\n> **Next** Unstarted: none"
+    PRIOR_RECORD_WRITER_REPORT = ("> **Done** RECORDED the record, PR #4 (record-writer sonnet)\n"
+                                  "> **Next** Unstarted: none")
+    TEST_AUTHOR_EARLY_SONNET = {"subagent_type": "test-author", "model": "sonnet", "prompt": "write the cases"}
+    RECORD_WRITER_EARLY_SONNET = {"subagent_type": "record-writer", "model": "sonnet", "prompt": "write the record"}
+    # No model field: the spawn runs the record-writer agent file's pin, haiku.
+    RECORD_WRITER_WINDOW = {"subagent_type": "record-writer", "prompt": "write the record"}
+    BUILDER_HAIKU = {"subagent_type": "builder", "model": "haiku", "prompt": "Round 2 of 3"}
+    PREFIXED_TEST_AUTHOR = {"subagent_type": "cs-build:test-author", "model": "haiku", "prompt": "write the cases"}
+
+    @staticmethod
+    def window_models(records):
+        """The spawn models the guard reads from the records after the fixture's last report, else from all of them.
+        A window case asserts this scope before its Done line (P7): the subject is only judged within it."""
+        import report_guard  # noqa: E402  spawn_models, the one reader of spawns (one home)
+        texts = [i for i, rec in enumerate(records)
+                 if rec.get("type") == "assistant" and rec["message"]["content"][0].get("type") == "text"]
+        start = texts[-1] + 1 if texts else 0
+        return {role: sorted(models) for role, models in report_guard.spawn_models(records[start:]).items()}
+
+    def test_dm_red_test_author_sonnet_before_report_blocks(self):
+        # An early sonnet test-author sits before the session's report. The window after it ran haiku, so Done's
+        # "test-author sonnet" matches no spawn since the report: refused.
+        records = self.turn_records(earlier=[self.TEST_AUTHOR_EARLY_SONNET], window=[self.TEST_AUTHOR_HAIKU],
+                                    report=self.PRIOR_TEST_AUTHOR_REPORT)
+        self.assertEqual(self.window_models(records), {"test-author": ["haiku"]})
+        out = self.stop(records, "> **Done** BUILT the cases, PR #5 (test-author sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "Done named test-author sonnet, which no spawn since the report ran, and passed")
+        self.assertIn("'test-author sonnet' matches no test-author spawn, which ran haiku", out["reason"])
+
+    def test_dm_green_test_author_haiku_after_report_passes(self):
+        # Control for the case above: the same transcript, with Done naming the window's haiku test-author.
+        records = self.turn_records(earlier=[self.TEST_AUTHOR_EARLY_SONNET], window=[self.TEST_AUTHOR_HAIKU],
+                                    report=self.PRIOR_TEST_AUTHOR_REPORT)
+        out = self.stop(records, "> **Done** BUILT the cases, PR #5 (test-author haiku)\n> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_red_record_writer_sonnet_before_report_blocks(self):
+        # A record-writer with no model field runs its agent file's pin, haiku.
+        records = self.turn_records(earlier=[self.RECORD_WRITER_EARLY_SONNET], window=[self.RECORD_WRITER_WINDOW],
+                                    report=self.PRIOR_RECORD_WRITER_REPORT)
+        self.assertEqual(self.window_models(records), {"record-writer": ["haiku"]})
+        out = self.stop(records, "> **Done** RECORDED the record, PR #5 (record-writer sonnet)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "Done named record-writer sonnet, which no spawn since the report ran, and passed")
+        self.assertIn("'record-writer sonnet' matches no record-writer spawn, which ran haiku", out["reason"])
+
+    def test_dm_green_record_writer_haiku_after_report_passes(self):
+        # Control for the case above: the same transcript, with Done naming the window's haiku record-writer.
+        records = self.turn_records(earlier=[self.RECORD_WRITER_EARLY_SONNET], window=[self.RECORD_WRITER_WINDOW],
+                                    report=self.PRIOR_RECORD_WRITER_REPORT)
+        out = self.stop(records, "> **Done** RECORDED the record, PR #5 (record-writer haiku)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_green_two_window_builders_either_model_passes(self):
+        # Control: two builders in the window, on sonnet and opus. Either name matches a spawn since the report.
+        records = self.turn_records(window=[self.BUILDER_SONNET, self.BUILDER_OPUS], report=self.PRIOR_BUILDER_REPORT)
+        self.assertEqual(self.window_models(records), {"builder": ["opus", "sonnet"]})
+        for model in ("sonnet", "opus"):
+            with self.subTest(model=model):
+                out = self.stop(records,
+                                "> **Done** BUILT the guard, PR #5 (builder %s)\n> **Next** Unstarted: none" % model)
+                self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_green_unresolved_window_spawn_never_refuses_a_named_model(self):
+        # An unresolved window spawn ('') never refuses a named model, since it may have run the named model. Done's
+        # "builder sonnet", beside a resolved haiku builder in the window, passes.
+        folder = self.unpinned_agents()
+        self.assertEqual(self.file_pin("builder", folder), "", "fixture error: the builder fixture pins a model")
+        records = self.turn_records(window=[self.BUILDER_NO_MODEL, self.BUILDER_HAIKU])
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none",
+                        agent_model=None, agents_dir=folder)
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_green_unresolved_window_spawn_beside_haiku_names_haiku_passes(self):
+        # Control for the case above: the same fixture, with Done naming the resolved haiku builder.
+        folder = self.unpinned_agents()
+        records = self.turn_records(window=[self.BUILDER_NO_MODEL, self.BUILDER_HAIKU])
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder haiku)\n> **Next** Unstarted: none",
+                        agent_model=None, agents_dir=folder)
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_red_prefixed_role_names_wrong_model_blocks(self):
+        # A subagent_type with a plugin prefix is compared by its last part, so its haiku spawn is the test-author's.
+        records = self.turn_records(window=[self.PREFIXED_TEST_AUTHOR])
+        out = self.stop(records, "> **Done** BUILT the cases, PR #5 (test-author sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "Done named test-author sonnet against a prefixed haiku spawn, and passed")
+        self.assertIn("'test-author sonnet' matches no test-author spawn, which ran haiku", out["reason"])
+
+    def test_dm_green_prefixed_role_names_its_model_passes(self):
+        # Control for the case above: the same prefixed spawn, with Done naming its haiku model.
+        records = self.turn_records(window=[self.PREFIXED_TEST_AUTHOR])
+        out = self.stop(records, "> **Done** BUILT the cases, PR #5 (test-author haiku)\n> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    # The window after a report. Turn 1's builder ran opus and reported; the owner's next message starts turn 2.
+    PRIOR_BUILDER_OPUS_REPORT = "> **Done** BUILT the guard, PR #4 (builder opus)\n> **Next** Unstarted: none"
+    BOTH_ROLES_DONE = "> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer sonnet)\n> **Next** Unstarted: none"
+
+    def two_turn_records(self, window):
+        """Turn 1 ran a builder opus and reported; the owner's next message starts turn 2, whose spawns are `window`."""
+        return self.turn_records(earlier=[self.BUILDER_OPUS], window=window,
+                                 report=self.PRIOR_BUILDER_OPUS_REPORT, owner_after_report=True)
+
+    def test_dm_red_builder_idle_this_window_named_model_blocks(self):
+        # Turn 2's only spawn is a reviewer sonnet, so the window holds no builder. Done names builder sonnet, which no
+        # builder spawn in the transcript ran (turn 1's opus is the only one): refused.
+        records = self.two_turn_records([self.REVIEWER_R2])
+        self.assertEqual(self.window_models(records), {"reviewer": ["sonnet"]})
+        out = self.stop(records, self.BOTH_ROLES_DONE)
+        self.assertIsNotNone(out, "Done named builder sonnet, which no builder spawn in the transcript ran, and passed")
+        self.assertIn("'builder sonnet' matches no builder spawn, which ran opus", out["reason"])
+
+    def test_dm_green_window_reviewer_named_after_report_passes(self):
+        # Control for the case above: the same two turns, with Done naming the window's reviewer, sonnet, alone.
+        records = self.two_turn_records([self.REVIEWER_R2])
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (reviewer sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_green_window_builder_named_both_models_passes(self):
+        # Turn 1's builder ran opus; turn 2's ran sonnet. Done names both: each is a model the builder ran in the
+        # transcript, and sonnet is the window's, so the Done item is true and passes.
+        records = self.two_turn_records([self.BUILDER_SONNET])
+        self.assertEqual(self.window_models(records), {"builder": ["sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder opus, builder sonnet)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_red_window_builder_named_only_earlier_model_blocks(self):
+        # Control for the case above: Done names only the opus run, which no window spawn ran. The window holds
+        # sonnet alone, so the opus name is refused.
+        records = self.two_turn_records([self.BUILDER_SONNET])
+        self.assertEqual(self.window_models(records), {"builder": ["sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder opus)\n> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "Done named builder opus, which no window builder ran, and passed")
+        self.assertIn("'builder opus' matches no builder spawn, which ran sonnet", out["reason"])
+
+    def test_dm_red_builder_run_before_compaction_blocks(self):
+        # A builder ran sonnet, then the session compacted: the boundary and its summary come after it. Done names
+        # builder opus, which no builder spawn in the transcript ran: refused. The report carries the compaction's
+        # Recovered and Handoff lines, so the only refusal left is the model name.
+        records = [human("do the task")] + keyed_spawn(self.BUILDER_SONNET, 0) + [compact_boundary(), compact_summary()]
+        self.assertEqual(self.window_models(records), {"builder": ["sonnet"]})
+        reply = ("> **Done** BUILT the guard, PR #5 (builder opus)\n> **Deviations**\n> - Recovered: none\n"
+                 "> - Handoff gave: none\n> **Next** Unstarted: none")
+        out = self.stop(records, reply)
+        self.assertIsNotNone(out, "Done named builder opus, which no builder spawn ran, and passed after a compaction")
+        self.assertIn("'builder opus' matches no builder spawn, which ran sonnet", out["reason"])
+
+    def test_dm_red_builder_run_without_compaction_blocks(self):
+        # Control for the case above: the same builder and Done line, with no compaction between them.
+        records = [human("do the task")] + keyed_spawn(self.BUILDER_SONNET, 0)
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder opus)\n> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "Done named builder opus, which no builder spawn ran, and passed")
+        self.assertIn("'builder opus' matches no builder spawn, which ran sonnet", out["reason"])
+
+    # A lane's peer message can start a turn with no spawn of its own. Turn 1 ran a test-author haiku and reported; the
+    # owner's next message comes, then a lane's peer message. The turn holds no spawn, and the window holds none either.
+    PEER_BODY = "The lane's test-author ran sonnet and wrote the cases."
+    PRIOR_HAIKU_REPORT = "> **Done** BUILT the cases, PR #4 (test-author haiku)\n> **Next** Unstarted: none"
+
+    def peer_turn_records(self, window=()):
+        """Turn 1's test-author haiku and its report, then `window` (spawns made after that report, before the owner's
+        message), then the owner's next message and a lane's peer message."""
+        records = self.turn_records(earlier=[self.TEST_AUTHOR_HAIKU], report=self.PRIOR_HAIKU_REPORT, window=window)
+        return records + [human("the owner's next message"), peer_msg(self.PEER_BODY)]
+
+    def test_dm_peer_turn_with_no_spawn_passes_a_relayed_lane_model(self):
+        # Red today: the model check reads the whole transcript, where turn 1's haiku test-author ran, so Done's
+        # "test-author sonnet" matches no spawn and is refused. The lane ran the sonnet, and no spawn this session made
+        # since the report is a test-author, so the check judges no test-author: passes.
+        records = self.peer_turn_records()
+        self.assertEqual(RG.spawn_models(records[-2:]), {}, "a spawn sits in the owner's turn")
+        self.assertEqual(self.window_models(records), {}, "a spawn sits since turn 1's report")
+        out = self.stop(records, "> **Done** BUILT the cases, PR #5 (test-author sonnet)\n> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_control_peer_turn_builder_in_window_still_refused(self):
+        # Control for the case above: the same turn, with a builder sonnet made after turn 1's report. The builder sits
+        # in the window, so Done's "builder opus" matches no spawn of the window's builder, and is refused. The
+        # compaction case, test_dm_red_builder_run_before_compaction_blocks, is the other control for this check.
+        records = self.peer_turn_records(window=[self.BUILDER_SONNET])
+        self.assertEqual(RG.spawn_models(records[-2:]), {}, "a spawn sits in the owner's turn")
+        self.assertEqual(self.window_models(records), {"builder": ["sonnet"]}, "the window holds no builder sonnet")
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder opus)\n> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "Done named builder opus, which the window's builder did not run, and passed")
+        self.assertIn("'builder opus' matches no builder spawn, which ran sonnet", out["reason"])
+
+    # The window after a session's last report is read from the records after that report. A long transcript
+    # reads only its tail: a forward scan of the whole transcript reads every record before it.
+    GOOD_BUILDER_DONE = "> **Done** BUILT the guard, PR #5 (builder sonnet)\n> **Next** Unstarted: none"
+
+    def long_transcript(self):
+        """About three thousand tool records, with an accepted report every five hundred, then one more report, then
+        ten tool records. Returns the records and the index of that last report."""
+        records = [human("do the task")]
+        for n in range(1500):
+            records += [tool_use_msg("Bash", {"command": "ls"}), tool_result_msg()]
+            if n % 500 == 499:
+                records.append(assistant_text(self.PRIOR_BUILDER_REPORT))
+        last = len(records)
+        records.append(assistant_text(self.PRIOR_BUILDER_REPORT))
+        for _ in range(5):
+            records += [tool_use_msg("Bash", {"command": "ls"}), tool_result_msg()]
+        return records, last
+
+    def test_dm_window_control_is_the_records_after_the_last_report(self):
+        # Control for the cost case below: the window is the records after the last report, on this transcript.
+        records, last = self.long_transcript()
+        self.assertEqual(RG.records_since_report(records, self.GOOD_BUILDER_DONE), records[last + 1:])
+
+    def test_dm_cost_window_reads_no_record_before_the_last_report(self):
+        # Red today: records_since_report reads every record of the transcript to find its last report, so it touches
+        # index 0. It must touch no index before the last report, which sits at index `last`.
+        class Touched(list):
+            """A transcript that notes the lowest index a reader touches, by index, slice, iteration or reversal."""
+            low = None
+
+            def note(self, index):
+                self.low = index if self.low is None else min(self.low, index)
+
+            def __getitem__(self, key):
+                if isinstance(key, slice):
+                    span = range(*key.indices(len(self)))
+                    if len(span):
+                        self.note(min(span[0], span[-1]))
+                else:
+                    self.note(key % len(self))
+                return list.__getitem__(self, key)
+
+            def __iter__(self):
+                for index, item in enumerate(list.__iter__(self)):
+                    self.note(index)
+                    yield item
+
+            def __reversed__(self):
+                for index in range(len(self) - 1, -1, -1):
+                    self.note(index)
+                    yield list.__getitem__(self, index)
+
+        records, last = self.long_transcript()
+        counted = Touched(records)
+        RG.records_since_report(counted, self.GOOD_BUILDER_DONE)
+        self.assertGreaterEqual(counted.low, last,
+                                "records_since_report read record %s, before the last report at %d" % (counted.low, last))
+
+    # The phrases "fix check" and "fix verifier" name a reviewer: a model after either one is that reviewer's name, so
+    # the missing-role check sees it. The window check needs one named reviewer model that a window spawn ran, so Done
+    # naming the window's haiku passes; Done naming only a model no window spawn ran, such as an earlier run's haiku,
+    # is refused.
+    REVIEWER_HAIKU_ROUND1 = {"subagent_type": "reviewer", "model": "haiku", "prompt": "Round 1 of 3"}
+    # The marker's bare phrase is the input here. A string in a test file is a fixture, which the glossary lint does not read.
+    REVIEWER_FIX_VERIFIER_MARKER = {"subagent_type": "reviewer", "model": "sonnet", "prompt": "fix check"}
+    REVIEWER_FIX_VERIFIER = {"subagent_type": "reviewer", "model": "sonnet", "prompt": "fix verifier"}
+
+    def test_dm_green_fix_verifier_marker_sonnet_beside_window_haiku_passes(self):
+        # Control: the window's reviewers ran haiku and sonnet, the sonnet one named by the marker phrase. Done names both.
+        # The window's haiku matches a named model, so the reply is allowed. The marker form in Done keeps it allowed.
+        records = self.turn_records(window=[self.REVIEWER_HAIKU_ROUND1, self.REVIEWER_FIX_VERIFIER_MARKER])
+        self.assertEqual(self.window_models(records), {"reviewer": ["haiku", "sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (reviewer haiku round 1, fix check sonnet)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_green_fix_verifier_sonnet_beside_window_haiku_passes(self):
+        # Control: as above, with the sonnet reviewer named "fix verifier". The same phrase rule applies to it.
+        records = self.turn_records(window=[self.REVIEWER_HAIKU_ROUND1, self.REVIEWER_FIX_VERIFIER])
+        self.assertEqual(self.window_models(records), {"reviewer": ["haiku", "sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (reviewer haiku round 1, fix verifier sonnet)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_false_alarm_fix_verifier_marker_names_window_sonnet_passes(self):
+        # A reviewer ran haiku before the last report. The window's reviewer ran sonnet, named by the marker phrase,
+        # beside a builder. The phrase names a reviewer, so the window's sonnet is named. The haiku name passes: the
+        # haiku run is in the transcript, and the window's sonnet is one named reviewer model that a window spawn ran.
+        records = self.turn_records(earlier=[self.REVIEWER_HAIKU_ROUND1],
+                                    window=[self.BUILDER_SONNET, self.REVIEWER_FIX_VERIFIER_MARKER],
+                                    report=self.PRIOR_BUILDER_REPORT)
+        self.assertEqual(self.window_models(records), {"builder": ["sonnet"], "reviewer": ["sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer haiku, fix check sonnet)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_false_alarm_fix_verifier_names_window_sonnet_passes(self):
+        # As above, with the window's sonnet reviewer named "fix verifier". The phrase names a reviewer too, so the same
+        # check passes.
+        records = self.turn_records(earlier=[self.REVIEWER_HAIKU_ROUND1],
+                                    window=[self.BUILDER_SONNET, self.REVIEWER_FIX_VERIFIER],
+                                    report=self.PRIOR_BUILDER_REPORT)
+        self.assertEqual(self.window_models(records), {"builder": ["sonnet"], "reviewer": ["sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet, reviewer haiku, fix verifier sonnet)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_dm_red_fix_verifier_marker_haiku_against_window_sonnet_blocks(self):
+        # Control: the window's only reviewer ran sonnet, named by the marker phrase. Done names "fix check haiku", a model
+        # no reviewer ran. The refusal names the reviewer, whatever phrase the marker carries.
+        records = self.turn_records(window=[self.REVIEWER_FIX_VERIFIER_MARKER])
+        self.assertEqual(self.window_models(records), {"reviewer": ["sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (fix check haiku)\n> **Next** Unstarted: none")
+        self.assertIsNotNone(out, "Done named a fix check on haiku against a window reviewer that ran sonnet, and passed")
+        self.assertIn("reviewer", out["reason"])
+
+    def test_dm_green_fix_verifier_marker_sonnet_with_no_reviewer_spawn_passes(self):
+        # Control: no reviewer spawn anywhere in the transcript. The window's builder sonnet is the only spawn, so the
+        # check runs. Done names the marker form on sonnet, and no reviewer ran to name, so the reply is allowed.
+        records = self.turn_records(window=[self.BUILDER_SONNET])
+        self.assertEqual(self.window_models(records), {"builder": ["sonnet"]})
+        out = self.stop(records, "> **Done** BUILT the guard, PR #5 (builder sonnet, fix check sonnet)\n"
+                                 "> **Next** Unstarted: none")
+        self.assertIsNone(out, out and out["reason"])
+
 
 class UnstartedItemsTests(unittest.TestCase):
     """reports-name-unstarted-items, in report_guard.py's Stop hook."""
@@ -1441,6 +1801,15 @@ class UnstartedItemsTests(unittest.TestCase):
                 out = self.verdict(reply, [self.BUILDER])
                 self.assertEqual(out["decision"], "block")
                 self.assertIn("Unstarted guard", out["reason"])
+
+    def test_un_red_prefixed_builder_turn_without_line_blocks(self):
+        # A plugin-prefixed builder spawn is a builder spawn, so its turn needs the Unstarted line. Control: the plain
+        # builder in test_un_red_builder_turn_without_line_blocks, with the same reply.
+        prefixed = {"subagent_type": "cs-build:builder", "model": "sonnet", "prompt": "build it"}
+        out = self.verdict(self.DONE + "> **Next** merge the batch", [prefixed])
+        self.assertIsNotNone(out, "a cs-build:builder turn with no Unstarted line passed")
+        self.assertEqual(out["decision"], "block")
+        self.assertIn("Unstarted guard", out["reason"])
 
     def test_un_green_line_forms_pass(self):
         rows = [
@@ -1489,18 +1858,39 @@ class UnstartedItemsTests(unittest.TestCase):
              "the word file names no file"),
         ])
 
-    def test_un_green_shared_file_none_brake_and_owner_waits_pass(self):
-        rows = [
-            # Catches: the wait of the refused row passes once the reason names a file with a slash.
-            self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch lint/report_guard.py",
+    def test_un_red_shared_file_only_wait_blocks(self):
+        self.assert_refused_for_shared_file([
+            # Catches: a wait on a PR that names a file with a slash passes the turn. Naming the shared file is not a
+            # checkable wait: only a code need or a measured conflict on that file is.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch lint/report_guard.py",
+             "a shared file named by a path with a slash"),
             # Catches: a bare file name with an extension is a shared file too, so a slash-only match fails here.
-            self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch CLAUDE.md",
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch CLAUDE.md",
+             "a bare file name with an extension"),
+            # Catches: a Makefile named as the shared file has no extension, and the wait still passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch the Makefile",
+             "a Makefile named as the shared file"),
+            # Catches: an extension of seven letters is a shared file too, and the wait still passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch project.pbxproj",
+             "project.pbxproj named as the shared file"),
+            # Catches: the list form passes the same shared-file wait when the item is a bullet.
+            (self.DONE + "> **Next**\n> - merge the batch\n> - Unstarted: lint-stub waits on PR #3679, both touch "
+             "lint/report_guard.py",
+             "a list item waits on a PR and names only a shared file"),
+        ])
+
+    def test_un_green_none_brake_owner_and_unbriefed_waits_pass(self):
+        rows = [
             # Catches: "none" names no waiting item, so it needs no file and must pass.
             self.DONE + "> **Next** Unstarted: none",
             # Catches: a wait on the load brake names no merge or PR, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub, waits on the load brake",
             # Catches: a wait on the owner names no merge or PR, so it needs no file.
             self.DONE + "> **Next** Unstarted: lint-stub, waits on the owner's ruling",
+            # Catches: a lane not yet briefed names no merge or PR, so it needs no file.
+            self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet",
+            # Catches: a test only the owner can run names no merge or PR, so it needs no file.
+            self.DONE + "> **Next** Unstarted: lint-stub, waits on a test only the owner can run",
         ]
         for reply in rows:
             with self.subTest(reply=reply):
@@ -1535,21 +1925,65 @@ class UnstartedItemsTests(unittest.TestCase):
         out = self.verdict(reply, [self.BUILDER])
         self.assertIsNone(out, "an indented Unstarted: none sub-bullet is refused: %r" % (out,))
 
-    def test_un_green_none_with_merged_and_named_shared_files_pass(self):
+    def test_un_green_none_with_merged_passes(self):
         rows = [
             # Catches: "none" names no waiting item, so a "merged" after it must not refuse the line.
             (self.DONE + "> **Next** Unstarted: none, all merged", "Unstarted: none, all merged"),
-            # Catches: a Makefile named as the shared file has no extension, so the wait is refused.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch the Makefile",
-             "a Makefile named as the shared file"),
-            # Catches: an extension of seven letters is a shared file too, so the wait is refused.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch project.pbxproj",
-             "project.pbxproj named as the shared file"),
         ]
         for reply, cause in rows:
             with self.subTest(cause=cause):
                 out = self.verdict(reply, [self.BUILDER])
                 self.assertIsNone(out, "%s is refused: %r" % (cause, out))
+
+    def test_un_green_measured_conflict_names_its_file_and_passes(self):
+        # Catches: a measured conflict on a named file is checkable, so the wait passes, whichever file form is named.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in "
+             "lint/report_guard.py", "a measured conflict on a path with a slash"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; merge-tree shows a conflict in "
+             "CLAUDE.md", "a merge-tree conflict on a bare file name"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in the Makefile",
+             "a measured conflict on a Makefile"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in "
+             "project.pbxproj", "a measured conflict on a seven-letter extension"),
+        ])
+
+    def test_un_red_measured_word_without_a_file_blocks(self):
+        self.assert_refused_for_shared_file([
+            # Catches: the word measured with no file named passes the turn, so the conflict is not checkable.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured, no file named",
+             "measured with no file named"),
+            # Catches: "e.g." after the measured word is read as a file, so the wait passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict, e.g. after "
+             "the review", "e.g. after the measured word is read as a file"),
+        ])
+
+    def test_un_green_code_need_with_a_named_symbol_passes(self):
+        # Catches: a wait that needs the PR's code, and names the symbol it builds on, passes the turn.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `has_nested_git`",
+             "a need for PR code that names its symbol"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3916 to merge; it needs PR #3916's code: "
+             "`has_nested_git`", "a wait on the PR that also names the code it needs"),
+        ])
+
+    def test_un_red_code_need_without_a_symbol_or_with_only_a_file_blocks(self):
+        self.assert_refused_for_shared_file([
+            # Catches: a need for PR code that names no symbol passes the turn, so nothing checkable is named.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code",
+             "a need for PR code that names no symbol"),
+            # Catches: a file named beside a need for PR code, with no symbol, passes the turn.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code, both touch lint/report_guard.py",
+             "a need for PR code with only a shared file named"),
+        ])
+
+    def test_un_refusal_reason_names_no_pr_or_file(self):
+        # Control: the refusal's reason names neither the PR nor the file, so the remedy does not point at the target.
+        out = self.verdict(self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge", [self.BUILDER])
+        self.assertIsNotNone(out, "the turn passed")
+        self.assertEqual(out["decision"], "block", "%r" % (out,))
+        self.assertNotRegex(out["reason"], r"#\d|\b[\w-]+\.[A-Za-z]{1,9}\b|/",
+                            "the refusal names a PR or a file: %r" % (out["reason"],))
 
     def assert_passes_unstarted(self, rows):
         """Each (reply, cause) row must pass the Unstarted guard, with no refusal of any kind."""
@@ -1565,21 +1999,21 @@ class UnstartedItemsTests(unittest.TestCase):
              "control: a wait on a PR names no file"),
         ])
         self.assert_passes_unstarted([
-            # Catches: an extensionless file in a folder, bin/merge, is not read as a shared file.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch bin/merge",
+            # Catches: an extensionless file in a folder, bin/merge, is not read as the measured conflict's file.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in bin/merge",
              "an extensionless file in a folder, bin/merge"),
-            # Catches: an extensionless file in a folder, bin/verdict, is not read as a shared file.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch bin/verdict",
+            # Catches: an extensionless file in a folder, bin/verdict, is not read as the measured conflict's file.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in bin/verdict",
              "an extensionless file in a folder, bin/verdict"),
-            # Catches: a dotfile, .gitignore, is not read as a shared file.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch .gitignore",
+            # Catches: a dotfile, .gitignore, is not read as the measured conflict's file.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in .gitignore",
              "a dotfile, .gitignore"),
-            # Catches: a folder named with a trailing slash, lint/, is not read as a shared path.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch lint/",
+            # Catches: a folder named with a trailing slash, lint/, is not read as the measured conflict's path.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in lint/",
              "a folder with a trailing slash, lint/"),
-            # Catches: a folder path with a slash inside, docs/decisions, is not read as a shared path.
-            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch docs/decisions",
-             "a folder path, docs/decisions"),
+            # Catches: a folder path with a slash inside, docs/decisions, is not read as the measured conflict's path.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in "
+             "docs/decisions", "a folder path, docs/decisions"),
         ])
 
     def test_un_none_forms_name_no_waiting_item(self):
@@ -1630,6 +2064,455 @@ class UnstartedItemsTests(unittest.TestCase):
             # Catches: a wait once a lane has landed, named with "landed", passes the turn.
             (self.DONE + "> **Next** Unstarted: lint-stub waits once lane X has landed",
              "a wait once lane X has landed names no file"),
+        ])
+
+    def test_un_red_backticked_file_name_is_not_a_symbol(self):
+        # Catches: a backticked file name with a source suffix is read as the code need's symbol, so the wait passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `sweep.py`",
+             "a Python file name as the symbol"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `run.sh`",
+             "a shell file name as the symbol"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `ci.yml`",
+             "a YAML file name as the symbol"),
+        ])
+
+    def test_un_red_backticked_path_with_a_slash_stays_refused(self):
+        # Control: a backticked path with a slash is a file, so the need names no symbol and is refused today.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `lint/sweep.py`",
+             "control: a path with a slash"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `bin/merge`",
+             "control: an extensionless path with a slash"),
+        ])
+
+    def test_un_green_backticked_symbols_pass(self):
+        # Control: symbols with an underscore, a dot or parentheses pass today; a four-letter word passes as a symbol.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_nested_clone`",
+             "control: a symbol with an underscore"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `Host.merge`",
+             "control: a dotted symbol"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap()`",
+             "control: a call with parentheses"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap`",
+             "a four-letter word that is no stop word is a symbol"),
+        ])
+
+    def test_un_red_backticked_common_word_is_not_a_symbol(self):
+        # Catches: a backticked common word is read as the code need's symbol, so the wait passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `the`",
+             "a short stop word"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `code`",
+             "a four-letter stop word"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `it`",
+             "a pronoun"),
+        ])
+
+    def test_un_green_plural_measured_conflicts_pass(self):
+        # Control: the singular measured conflict passes today, and the plural names the same file.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in "
+             "lint/report_guard.py", "control: the singular measured conflict"),
+            # Catches: the plural "measured conflicts in" is not read as a measured conflict, so the wait is refused.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflicts in "
+             "lint/report_guard.py", "the plural measured conflicts"),
+        ])
+
+    def test_un_red_none_first_does_not_clear_the_items_after_it(self):
+        # Control: a bare none passes.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: none", "control: a bare none"),
+        ])
+        self.assert_refused_for_shared_file([
+            # Catches: a line that opens with "none" clears every item after it, so a wait that names no file passes.
+            (self.DONE + "> **Next** Unstarted: none; lint-stub waits on PR #3679 to merge",
+             "none first, then a wait that names no file"),
+        ])
+
+    def test_un_green_pr_named_for_context_with_no_wait_passes(self):
+        self.assert_passes_unstarted([
+            # Control: a lane not yet briefed names no PR, and passes today.
+            (self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet", "control: a lane not yet briefed"),
+            # Catches: a PR named for context, with no wait, is read as a wait, so the turn is refused.
+            (self.DONE + "> **Next** Unstarted: not briefed yet; PR 3916 merged",
+             "a PR named for context after a not-briefed item"),
+            (self.DONE + "> **Next** Unstarted: not briefed yet (PR 3916 merged at 10:35)",
+             "a PR and its merge time, named for context"),
+        ])
+
+    def test_un_red_measured_conflict_in_a_non_file_is_refused(self):
+        # Control: the same wait with a measured conflict in lint/report_guard.py passes
+        # (test_un_green_measured_conflict_names_its_file_and_passes).
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; measured conflict in CI/CD",
+             "CI/CD is not a file"),
+        ])
+
+    def test_un_red_item_is_judged_alone_beside_another_items_code_need(self):
+        # Control: "it needs" continues the wait before it, and passes (test_un_green_code_need_with_a_named_symbol_passes).
+        self.assert_refused_for_shared_file([
+            # Catches: a wait with no reason passes when an item after the ";" names a code need.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; bin-x needs PR #3916's code: "
+             "`reap_nested_clone`", "a wait with no reason beside another item's code need"),
+            # Catches: another lane's need for the same PR's code clears a wait on that PR, so the turn passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3916 to merge; bin-x needs PR #3916's code: "
+             "`reap_nested_clone`", "a wait on PR 3916 beside another lane's need for PR 3916's code"),
+        ])
+
+    def test_un_red_file_only_wait_beside_a_code_need_is_refused(self):
+        self.assert_refused_for_shared_file([
+            # Catches: a wait that names only a shared file passes when an item after the ";" names a code need.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch lint/report_guard.py; "
+             "bin-x needs PR #3916's code: `reap_nested_clone`",
+             "a file-only wait beside another item's code need"),
+        ])
+
+    def test_un_red_file_only_wait_beside_another_items_measured_phrase_is_refused(self):
+        self.assert_refused_for_shared_file([
+            # Catches: a file-only wait passes when an item after the ";" carries a measured conflict.
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, both touch lint/report_guard.py; "
+             "bin-x waits on PR #3680 to merge; measured conflict in lint/sweep.py",
+             "a file-only wait beside another item's measured conflict"),
+        ])
+
+    def test_un_red_bullet_is_judged_alone(self):
+        self.assert_refused_for_shared_file([
+            # Catches: the bullets under a bare Unstarted line form one item, so a need in a later bullet clears the wait.
+            (self.DONE + "> **Next**\n> Unstarted:\n> - lint-stub waits on PR #3679 to merge\n"
+             "> - bin-x needs PR #3916's code: `reap_nested_clone`",
+             "a wait bullet beside a code need bullet"),
+        ])
+
+    def test_un_green_each_item_with_its_own_reason_passes(self):
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_nested_clone`; "
+             "bin-x waits for the load brake", "a code need, then a wait on the load brake"),
+            (self.DONE + "> **Next**\n> Unstarted:\n> - lint-stub needs PR #3916's code: `reap_nested_clone`\n"
+             "> - bin-x waits for the load brake", "the same two items as bullets"),
+        ])
+
+    def test_un_green_brake_owner_and_qag_waits_pass(self):
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits for the load brake", "a wait on the load brake"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on your ruling on QAG", "a wait on the owner's ruling on QAG"),
+        ])
+
+    def test_un_green_sub_bullet_code_need_belongs_to_its_wait_item(self):
+        # Catches: a sub-bullet is judged as its own item, so the wait above it is refused. The item runs to its sub-bullets.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next**\n> - Unstarted: lint-stub waits on PR #3916\n"
+             ">   - needs PR #3916's code: `Sweep.reap_refs`",
+             "a sub-bullet that names the code need of a wait on PR #3916"),
+        ])
+
+    def test_un_green_sub_bullet_measured_conflict_belongs_to_its_wait_item(self):
+        # Catches: a sub-bullet that names a measured conflict is judged alone, so the wait above it is refused.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next**\n> - Unstarted: lint-stub waits on PR #3916\n"
+             ">   - measured conflict in lint/x.py",
+             "a sub-bullet that names a measured conflict in a file"),
+        ])
+
+    def test_un_red_comma_joined_clauses_are_not_one_unit(self):
+        self.assert_refused_for_shared_file([
+            # Catches: a comma joins a code need to a file-only wait, so the code need clears the wait beside it.
+            (self.DONE + "> **Next** Unstarted: lint-stub (needs PR #3916's code: `reap_refs`), bin-x (waits on PR #3680; "
+             "both edit lint/x.py)",
+             "a file-only wait joined by a comma to another item's code need"),
+            # Catches: a comma joins a wait on a PR to a code need, so the code need clears the wait beside it.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_refs`, bin-x waits on PR #3680 "
+             "to merge",
+             "a PR wait joined by a comma to another item's code need"),
+        ])
+
+    def test_un_red_also_clause_after_a_code_need_is_a_new_item(self):
+        self.assert_refused_for_shared_file([
+            # Catches: a clause led by "also" continues the code need before it, so the wait after it passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_refs`; also bin-x waits on PR #3680",
+             "a wait led by also after a code need"),
+        ])
+
+    def test_un_red_that_or_this_clause_after_a_code_need_is_a_new_item(self):
+        self.assert_refused_for_shared_file([
+            # Catches: a clause led by "that" continues the code need before it, so the wait after it passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_refs`; that bin-x waits on PR #3680 "
+             "to merge",
+             "a wait led by that after a code need"),
+            # Catches: a clause led by "this" continues the code need before it, so the wait after it passes.
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_refs`; this bin-x waits on PR #3680 "
+             "to merge",
+             "a wait led by this after a code need"),
+        ])
+
+    def test_un_red_none_then_comma_does_not_clear_the_wait_after_it(self):
+        self.assert_refused_for_shared_file([
+            # Catches: "none" before a comma clears the clause after it, so a wait on a PR passes the turn.
+            (self.DONE + "> **Next** Unstarted: none, lint-stub waits on PR #3679 to merge",
+             "none followed by a comma, then a wait on a PR"),
+        ])
+
+    def test_un_green_i_measured_conflict_after_a_wait_passes(self):
+        # Catches: "I measured a conflict in a file" after a PR wait is not read as the measured conflict, so it is refused.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; I measured a conflict in lint/x.py",
+             "a measured conflict in lint/x.py, after a wait on a PR"),
+        ])
+
+    def test_un_green_merge_tree_conflict_after_a_wait_passes(self):
+        # Catches: "git merge-tree shows a conflict in a file" after a PR wait is not read as a conflict, so it is refused.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; git merge-tree shows a conflict in "
+             "lint/x.py",
+             "a git merge-tree conflict in lint/x.py, after a wait on a PR"),
+        ])
+
+    def test_un_green_controls_for_the_wait_rules_pass(self):
+        # Controls: these pass on the branch head and must still pass after the fix.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3916 to merge; it needs PR #3916's code: "
+             "`Sweep.reap_refs`",
+             "a wait on a PR, then the code it needs by name"),
+            (self.DONE + "> **Next** Unstarted: docs lane, not briefed yet; PR #3916 merged",
+             "a lane not briefed yet, then a PR named for context"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `reap_refs`, which the sweep calls",
+             "a comma inside one item's reason"),
+            (self.DONE + "> **Next** Unstarted: none", "a bare none"),
+        ])
+
+    def test_un_control_top_level_sibling_bullet_is_its_own_item(self):
+        # Control: a sibling bullet at the same indent is its own item, so its code need does not clear the wait above it.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next**\n> - Unstarted: lint-stub waits on PR #3916\n"
+             "> - bin-x needs PR #3916's code: `Sweep.reap_refs`",
+             "a sibling bullet's code need does not clear the wait above it"),
+        ])
+
+    # Four right Unstarted lines that the wait check refuses. One line per case, one assert each.
+
+    def test_un_green_debt_checkin_cancel_on_merge_line_passes(self):
+        # Catches: "merge" in the lane name, beside "starts when", makes the line a PR wait with no checkable part.
+        line = ("checkin-cancel-on-merge: measured conflict in hooks/stall_watch.py with the stall-watch branch, "
+                "starts when that builder pushes; draft-against-draft line, pace reader from PR spans: not briefed yet")
+        out = self.verdict(self.DONE + "> **Next** Unstarted: " + line, [self.BUILDER])
+        self.assertIsNone(out, "the checkin-cancel-on-merge line is refused: %r" % (out,))
+
+    def test_un_green_debt_merge_tool_refactor_line_passes(self):
+        # Catches: "merge" in the lane name, beside "needs", makes an owner wait on a file a PR wait.
+        line = "merge-tool-refactor: needs the owner's pick (see bin/merge)"
+        out = self.verdict(self.DONE + "> **Next** Unstarted: " + line, [self.BUILDER])
+        self.assertIsNone(out, "the merge-tool-refactor line is refused: %r" % (out,))
+
+    def test_un_green_debt_pr_reader_line_passes(self):
+        # Catches: "pr" in the lane name, beside "starts when", makes a brief wait a PR wait with no checkable part.
+        line = "pr-reader (edits bin/pr.py): starts when the brief is ready"
+        out = self.verdict(self.DONE + "> **Next** Unstarted: " + line, [self.BUILDER])
+        self.assertIsNone(out, "the pr-reader line is refused: %r" % (out,))
+
+    def test_un_green_debt_none_then_pr_awaits_review_line_passes(self):
+        # Catches: a line that opens with "none" and then names a PR awaiting review, with no lane name, is refused.
+        line = "none; all lanes started, PR #3916 awaits review"
+        out = self.verdict(self.DONE + "> **Next** Unstarted: " + line, [self.BUILDER])
+        self.assertIsNone(out, "the none-then-PR-awaits-review line is refused: %r" % (out,))
+
+    def test_un_red_pr_wait_with_no_waiting_word_blocks(self):
+        # Catches: a PR wait with no waiting word passes the turn, since the check reads a PR word only beside one.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lane-x: dependent on PR #3916",
+             "dependent on PR #3916, with no waiting word"),
+            (self.DONE + "> **Next** Unstarted: lint-stub starts at PR #3916's merge",
+             "starts at PR #3916's merge, with no waiting word"),
+        ])
+
+    def test_un_red_pr_wait_joined_to_a_code_need_blocks(self):
+        # Catches: a code need for another PR, joined to a wait on this PR, clears the wait and the turn passes. A code
+        # need covers only a wait on its own PR, so each row waits on #3679 and needs #3916's code.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, and needs PR #3916's code: "
+             "`reap_refs`", "and joins a code need to a PR wait"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge, it needs PR #3916's code: "
+             "`reap_refs`", "a pronoun clause joins a code need to a PR wait"),
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge; the sweep reap stub needs "
+             "PR #3916's code: `reap_refs`", "a lane name of more than three words joins a code need to a PR wait"),
+        ])
+
+    def test_un_green_conflicts_measured_in_a_file_passes(self):
+        # Catches: "conflicts measured in" a file, the word order the measured-conflict phrase lacks, is refused.
+        line = "lint-stub waits on PR #3679 to merge; conflicts measured in lint/report_guard.py"
+        out = self.verdict(self.DONE + "> **Next** Unstarted: " + line, [self.BUILDER])
+        self.assertIsNone(out, "conflicts measured in a file is refused: %r" % (out,))
+
+    def test_un_red_backticked_template_and_build_names_are_not_symbols(self):
+        # Catches: a backticked name ending .tmpl, .cmd, .vue or .mod is read as the code need's symbol, so the wait passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `page.tmpl`",
+             "a template file name as the symbol"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `run.cmd`",
+             "a command file name as the symbol"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `page.vue`",
+             "a Vue file name as the symbol"),
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's code: `model.mod`",
+             "a mod file name as the symbol"),
+        ])
+
+    def test_un_control_wait_naming_only_a_shared_file_stays_refused(self):
+        # Control: a wait that names only a shared file is not checkable, so it stays refused.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits on PR #12 to merge, both touch lint/report_guard.py",
+             "control: a wait that names only a shared file"),
+        ])
+
+    def test_un_control_code_need_with_a_symbol_stays_green(self):
+        # Control: a code need that names its symbol is checkable, so it stays green.
+        out = self.verdict(self.DONE + "> **Next** Unstarted: lint-stub needs PR #12's code: `symbol`", [self.BUILDER])
+        self.assertIsNone(out, "control: a code need with a symbol is refused: %r" % (out,))
+
+    def test_un_control_measured_conflict_in_a_file_stays_green(self):
+        # Control: a measured conflict in a named file is checkable, so it stays green.
+        out = self.verdict(self.DONE + "> **Next** Unstarted: lint-stub waits on PR #12 to merge; "
+                           "measured conflict in lint/report_guard.py", [self.BUILDER])
+        self.assertIsNone(out, "control: a measured conflict in a file is refused: %r" % (out,))
+
+    def test_un_red_pr_wait_worded_must_first_or_before_blocks(self):
+        # Catches: a wait on a PR worded "must merge first", "must land first" or "must land before it starts" names
+        # no file or symbol, and the turn passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 must merge first", "PR #3916 must merge first"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, (PR #3916 must land first)", "(PR #3916 must land first)"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 must land before it starts",
+             "PR #3916 must land before it starts"),
+        ])
+
+    def test_un_red_pr_wait_worded_blocks_or_blocker_or_batch_first_blocks(self):
+        # Catches: a wait on a PR worded "blocks it" or "is the blocker", or on the batch worded "merges first", names
+        # no file or symbol, and the turn passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 blocks it", "PR #3916 blocks it"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 is the blocker", "PR #3916 is the blocker"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, the batch merges first", "the batch merges first"),
+        ])
+
+    def test_un_control_pr_waits_worded_on_or_blocked_by_stay_refused(self):
+        # Control: a wait on a PR, worded "waits on" or "blocked by", names no file, so it stays refused.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: lint-stub, waits on PR #3916 to merge",
+             "control: waits on PR #3916 to merge"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, blocked by PR #3916", "control: blocked by PR #3916"),
+        ])
+
+    def test_un_control_pr_context_owner_brake_and_file_waits_stay_green(self):
+        # Control: a PR named for context, a wait on the owner or the load brake, or a wait that names a file, stays
+        # green.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub, not briefed yet", "control: not briefed yet"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, waits for the owner's answer",
+             "control: waits for the owner's answer"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, waits on the load brake; PR #3916 merged",
+             "control: a brake wait with PR #3916 merged for context"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, PR #3916 awaits review", "control: PR #3916 awaits review"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, builds on the delete rule in docs/decisions/x.md, "
+             "which PR 3916 rewrites", "control: a named file, with PR 3916 for context"),
+        ])
+
+    def test_un_false_alarm_wait_on_merge_tool_or_owner_ruling_passes(self):
+        # Catches: "merge" in a wait on the merge tool's ruling, or on a decision about the merge rule, reads as
+        # a merge wait with no file, so the turn is refused.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub, waits for the merge tool's ruling",
+             "a wait on the merge tool's ruling"),
+            (self.DONE + "> **Next** Unstarted: lint-stub, waits on the owner's ruling about the merge rule",
+             "a wait on the owner's ruling about the merge rule"),
+        ])
+
+    def test_un_false_alarm_code_need_named_by_symbol_without_code_word_passes(self):
+        # Catches: a need for a PR's helper, named by its symbol with no "code:" before it, is refused, though the item
+        # names the symbol it builds on.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub needs PR #3916's helper `reap_refs`",
+             "a need for PR #3916's helper named by its symbol"),
+        ])
+
+    def test_un_false_alarm_owner_answer_on_a_pr_scope_passes(self):
+        # Catches: a wait for the owner's answer on a PR's scope reads as a wait on the PR, so the turn is refused.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: lint-stub waits for the owner's answer on PR #3916's scope",
+             "a wait for the owner's answer on a PR's scope"),
+        ])
+
+    def test_un_remedy_names_the_code_need_and_conflict_forms_and_no_real_pr_or_file(self):
+        # Catches: the refusal names neither form the writer may use, so the writer cannot tell what to add, or it names
+        # a real PR or file.
+        out = self.verdict(self.DONE + "> **Next** Unstarted: lint-stub waits on PR #3679 to merge", [self.BUILDER])
+        self.assertIsNotNone(out, "the turn passed")
+        self.assertEqual(out["decision"], "block", "%r" % (out,))
+        self.assertIn("needs PR #N's code: `symbol`", out["reason"],
+                      "the refusal does not name the code need form: %r" % (out["reason"],))
+        self.assertIn("measured conflict in <file>", out["reason"],
+                      "the refusal does not name the measured conflict form: %r" % (out["reason"],))
+        self.assertNotRegex(out["reason"], r"#\d|\b[\w-]+\.[A-Za-z]{1,9}\b|/",
+                            "the refusal names a real PR or file: %r" % (out["reason"],))
+
+    def test_un_red_passive_and_other_verb_pr_waits_block(self):
+        # Catches: a PR wait worded in the passive, or with a verb other than "merge", names no file, and the turn passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: PR #3916 must be merged first", "must be merged first"),
+            (self.DONE + "> **Next** Unstarted: PR #3916 should be merged before it", "should be merged before it"),
+            (self.DONE + "> **Next** Unstarted: PR #3916 has to go first", "has to go first"),
+            (self.DONE + "> **Next** Unstarted: PR #3916 goes in first", "goes in first"),
+            (self.DONE + "> **Next** Unstarted: PR #3916 is queued ahead", "is queued ahead"),
+            (self.DONE + "> **Next** Unstarted: PR #3916's merge must come first", "the merge must come first"),
+        ])
+
+    def test_un_red_pr_wait_with_no_pr_number_blocks(self):
+        # Catches: a wait on a PR named by its lane or role, with no number, names no file, and the turn passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: " + line, line) for line in (
+                "queued behind the stamp PR",
+                "blocked by the stamp PR",
+                "waits on the sweep PR",
+                "waits for the stamp lane's PR",
+                "queued behind the PR",
+            )
+        ])
+
+    def test_un_red_grant_words_do_not_exempt_a_pr_wait_block(self):
+        # Catches: an owner word in a wait on a PR's merge is read as an owner wait, so the turn passes.
+        self.assert_refused_for_shared_file([
+            (self.DONE + "> **Next** Unstarted: waits until the owner merges #3916",
+             "waits until the owner merges #3916"),
+            (self.DONE + "> **Next** Unstarted: waits for the owner to merge PR #3916",
+             "waits for the owner to merge PR #3916"),
+            (self.DONE + "> **Next** Unstarted: waits for the grant lane PR #3916",
+             "waits for the grant lane PR #3916"),
+            (self.DONE + "> **Next** Unstarted: waits until owner-page PR #3916 merges",
+             "waits until owner-page PR #3916 merges"),
+        ])
+
+    def test_un_green_pr_word_and_owner_controls_pass(self):
+        # Control: a `pr-reader` tool name with no wait word, a "none" after the PR word, and an owner's answer or
+        # ruling with no PR, name no waiting item, so they stay green.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: the `pr-reader` check runs on the report; ready now",
+             "control: pr-reader as a tool name with no wait word"),
+            (self.DONE + "> **Next** Unstarted: PRs merged today: none", "control: none after the PR word"),
+            (self.DONE + "> **Next** Unstarted: waits on the owner's answer to QAO",
+             "control: waits on the owner's answer to QAO"),
+            (self.DONE + "> **Next** Unstarted: waits on the owner's ruling", "control: waits on the owner's ruling"),
+        ])
+
+    def test_un_green_pr_forecast_brake_and_symbol_need_pass(self):
+        # Catches: a PR named for a forecast, a PR that blocks nothing, a brake wait with a merged PR in brackets, or a
+        # symbol need with the symbol before "from PR", is read as an unchecked PR wait, so the turn is refused.
+        self.assert_passes_unstarted([
+            (self.DONE + "> **Next** Unstarted: PR #3916 will merge today; next is the record",
+             "a PR that will merge today is a forecast, not a wait"),
+            (self.DONE + "> **Next** Unstarted: PR #3916 blocks nothing here; not briefed yet",
+             "a PR that blocks nothing here is no wait"),
+            (self.DONE + "> **Next** Unstarted: waits on the load brake (PR #3916 merged at 13:02)",
+             "a brake wait with a merged PR in brackets"),
+            (self.DONE + "> **Next** Unstarted: needs `merge_head` from PR #3916",
+             "a symbol need with the symbol before from PR #3916"),
         ])
 
 
@@ -1802,7 +2685,7 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
         self.assertIsNone(out, out and out["reason"])
 
     def test_rw_red_rewrite_keeps_an_unsourced_answered_line_is_refused_again(self):
-        # Red then pass. With the report marker set, the rewrite is judged again, so a line that says
+        # With the report marker set, the rewrite is judged again, so a line that says
         # "answered" with no source is refused again. Without the marker the same line stays quiet
         # (test_an_green_stop_hook_active_stays_quiet). A sourced line in the same rewrite passes.
         self.missing_report_block()
@@ -1841,8 +2724,232 @@ class RewriteAfterMissingReportTests(unittest.TestCase):
         out = self.run_hook(records, True)
         self.assertIn("Unstarted guard", out["reason"])
 
+    # reports-done-names-models: a report the Stop hook refused is followed by the harness's summary and the hook's
+    # feedback record. That feedback is no window cut, so the correction is judged against the spawns before the refusal.
+    TEST_AUTHOR = {"subagent_type": "test-author", "model": "haiku", "prompt": "write the cases"}
+    REFUSED_SONNET = "> **Done** BUILT the cases, PR #4 (test-author sonnet)\n> **Next** Unstarted: none"
+    SONNET_NAMED = "> **Done** BUILT the cases, PR #5 (test-author sonnet)\n> **Next** Unstarted: none"
+    HAIKU_NAMED = "> **Done** BUILT the cases, PR #5 (test-author haiku)\n> **Next** Unstarted: none"
+    WRONG_NAME = "'test-author sonnet' matches no test-author spawn, which ran haiku"
 
-REPORT_NO_LINE = "> **Done** BUILT abc123\n> **Deviations** none\n> **Next** ship it"
+    @staticmethod
+    def feedback_record():
+        """The Stop hook's feedback record, as hooks/test_stall_watch_stop.py's meta_wake writes it: a user record with
+        isMeta true whose text starts "Stop hook feedback:". No module constant holds that text, so the literal is here."""
+        return {"type": "user", "isSidechain": False, "isMeta": True,
+                "message": {"role": "user", "content": "Stop hook feedback: send the report now."}}
+
+    @staticmethod
+    def summary_record():
+        """The stop_hook_summary the harness writes after a refused Stop, just before the feedback record."""
+        return {"type": "system", "subtype": "stop_hook_summary", "hookErrors": ["Stop hook: send the report now."],
+                "hasOutput": True, "level": "suggestion"}
+
+    def refused_turn(self, reports, spawn=None, between=(), before=()):
+        """The turn's records: the `before` records after the human message, then a spawn (test-author haiku by default),
+        then each of `reports` (a report the Stop hook refused), each followed by the summary, the `between` records the
+        harness may write, and the feedback record. The caller appends the correction."""
+        records = [human("do the task"), *before, tool_use_msg("Agent", spawn or self.TEST_AUTHOR), tool_result_msg(),
+                   tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg()]
+        for report in reports:
+            records += [assistant_text(report), self.summary_record(), *between, self.feedback_record()]
+        return records
+
+    @staticmethod
+    def models_of(records):
+        """spawn_models' map of role to sorted models, read from `records`."""
+        import report_guard  # noqa: E402  spawn_models, the one reader of spawns (one home)
+        return {role: sorted(models) for role, models in report_guard.spawn_models(records).items()}
+
+    @classmethod
+    def window_of(cls, records, reply):
+        """The spawns the rewrite's window holds for `reply`, the last record of `records`."""
+        import report_guard  # noqa: E402  records_since_report, the window's one home
+        return cls.models_of(report_guard.records_since_report(records, reply))
+
+    def test_rw_after_refusal_feedback_is_no_window_cut_blocks(self):
+        # The refused report names test-author sonnet. Its feedback record is no window cut, so the correction sees
+        # the haiku spawn that came before the refused report, and naming sonnet is refused.
+        self.missing_report_block()
+        records = self.refused_turn([self.REFUSED_SONNET]) + [assistant_text(self.SONNET_NAMED)]
+        self.assertEqual(self.window_of(records, self.SONNET_NAMED), {"test-author": ["haiku"]},
+                         "the feedback record after a refused report cut the window, so its haiku spawn is out of it")
+        out = self.run_hook(records, True)
+        self.assertIsNotNone(out, "the correction named test-author sonnet, which no spawn in its window ran, and passed")
+        self.assertIn(self.WRONG_NAME, out["reason"])
+
+    def test_rw_after_refusal_feedback_names_window_haiku_passes(self):
+        # Control for the case above: the same refusal, with the correction naming the window's haiku test-author.
+        self.missing_report_block()
+        records = self.refused_turn([self.REFUSED_SONNET]) + [assistant_text(self.HAIKU_NAMED)]
+        self.assertEqual(self.models_of(records), {"test-author": ["haiku"]}, "the turn holds no haiku test-author spawn")
+        out = self.run_hook(records, True)
+        self.assertIsNone(out, out and out["reason"])
+
+    def owner_cut_records(self, correction):
+        """The turn's test-author haiku spawn and its report, then the owner's next message, then `correction`. The
+        message cuts the window, so no spawn lies in it; the haiku spawn sits in the transcript before the cut."""
+        return [human("do the task"), tool_use_msg("Agent", self.TEST_AUTHOR), tool_result_msg(),
+                tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg(),
+                assistant_text(self.HAIKU_NAMED), human("the owner's next message"), assistant_text(correction)]
+
+    def test_rw_after_refusal_owner_message_still_cuts_passes(self):
+        # Control: an owner message after a report cuts the window. The correction names haiku, which the transcript
+        # ran, so it passes. The twin below names sonnet, which the transcript never ran, and is refused.
+        self.missing_report_block()
+        records = self.owner_cut_records(self.HAIKU_NAMED)
+        self.assertEqual(self.models_of(records), {"test-author": ["haiku"]}, "the turn holds no haiku test-author spawn")
+        self.assertEqual(self.window_of(records, self.HAIKU_NAMED), {}, "a spawn sits after the owner's message")
+        out = self.run_hook(records, True)
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_rw_after_refusal_owner_message_never_run_model_is_refused(self):
+        # Red twin of the case above: the same cut, with the correction naming sonnet. No test-author spawn in the
+        # transcript ran sonnet, so the model-name check refuses it although the window is empty.
+        self.missing_report_block()
+        records = self.owner_cut_records(self.SONNET_NAMED)
+        self.assertEqual(self.window_of(records, self.SONNET_NAMED), {}, "a spawn sits after the owner's message")
+        out = self.run_hook(records, True)
+        self.assertIsNotNone(out, "the correction named test-author sonnet, which no test-author spawn in the transcript "
+                                  "ran, and passed")
+        self.assertIn(self.WRONG_NAME, out["reason"])
+
+    def test_rw_after_refusal_records_between_summary_and_feedback_still_refused(self):
+        # The data-flow, attachment and queue records the harness writes sit between the refused report's summary and
+        # its feedback. None is a system or isMeta record, so the refused report reads as unrefused, and the feedback
+        # cuts the window after it. Control: test_rw_after_refusal_feedback_is_no_window_cut_blocks, the same refusal
+        # with no record in between, is refused.
+        self.missing_report_block()
+        between = [data_flow_records(), environment_attachment(), queue_operation()]
+        records = self.refused_turn([self.REFUSED_SONNET], between=between) + [assistant_text(self.SONNET_NAMED)]
+        self.assertEqual(self.window_of(records, self.SONNET_NAMED), {"test-author": ["haiku"]},
+                         "a record between the refused report's summary and its feedback cut the window, so its "
+                         "haiku spawn is out of it")
+        out = self.run_hook(records, True)
+        self.assertIsNotNone(out, "the correction named test-author sonnet, which no spawn in its window ran, and passed")
+        self.assertIn(self.WRONG_NAME, out["reason"])
+
+    # An accepted report with an earlier sonnet test-author before it. It makes the sonnet name a spawn of the transcript
+    # but not of the correction's window, which starts after this report.
+    ACCEPTED_SONNET = "> **Done** BUILT the cases, PR #3 (test-author sonnet)\n> **Next** Unstarted: none"
+    EARLY_SONNET = {"subagent_type": "test-author", "model": "sonnet", "prompt": "write the cases"}
+    BEFORE_ACCEPTED = [*keyed_spawn(EARLY_SONNET, 0), assistant_text(ACCEPTED_SONNET)]
+
+    @staticmethod
+    def meta_record():
+        """A string-content isMeta user record, as the harness may write one between a refused report's summary and its
+        feedback. It is no owner message and no feedback, so it must not end the refusal of the report before it."""
+        return {"type": "user", "isSidechain": False, "isMeta": True,
+                "message": {"role": "user", "content": "Caveat: the harness wrote this record."}}
+
+    def test_rw_after_refusal_meta_record_before_feedback_still_refused(self):
+        # Red today: the isMeta record reads as an incoming message, so the refused report reads as unrefused and cuts
+        # the window, which then holds no haiku spawn. The sonnet correction passes. Control: the twin below, the same
+        # refusal with no record between the summary and the feedback.
+        self.missing_report_block()
+        records = self.refused_turn([self.REFUSED_SONNET], before=self.BEFORE_ACCEPTED,
+                                    between=[self.meta_record()]) + [assistant_text(self.SONNET_NAMED)]
+        self.assertEqual(self.window_of(records, self.SONNET_NAMED), {"test-author": ["haiku"]},
+                         "a string-content isMeta record between the refused report's summary and its feedback cut the "
+                         "window, so its haiku spawn is out of it")
+        out = self.run_hook(records, True)
+        self.assertIsNotNone(out, "the correction named test-author sonnet, which no spawn in its window ran, and passed")
+        self.assertIn(self.WRONG_NAME, out["reason"])
+
+    def test_rw_after_refusal_twin_without_meta_record_still_refused(self):
+        # Control for the case above: the same fixture with no record between the summary and the feedback.
+        self.missing_report_block()
+        records = self.refused_turn([self.REFUSED_SONNET], before=self.BEFORE_ACCEPTED) + [assistant_text(self.SONNET_NAMED)]
+        self.assertEqual(self.window_of(records, self.SONNET_NAMED), {"test-author": ["haiku"]},
+                         "the refused report cut no window, so its haiku spawn is in the correction's window")
+        out = self.run_hook(records, True)
+        self.assertIsNotNone(out, "the correction named test-author sonnet, which no spawn in its window ran, and passed")
+        self.assertIn(self.WRONG_NAME, out["reason"])
+
+    def test_rw_after_refusal_twice_wrong_name_blocks(self):
+        # Two refused reports, each followed by its feedback record: neither is a window cut, so the window still holds
+        # the haiku spawn, and the correction naming sonnet is refused.
+        self.missing_report_block()
+        records = self.refused_turn([self.REFUSED_SONNET, self.REFUSED_SONNET]) + [assistant_text(self.SONNET_NAMED)]
+        self.assertEqual(self.window_of(records, self.SONNET_NAMED), {"test-author": ["haiku"]},
+                         "a feedback record after a refused report cut the window, so its haiku spawn is out of it")
+        out = self.run_hook(records, True)
+        self.assertIsNotNone(out, "the correction named test-author sonnet after two refusals, which ran no sonnet, and passed")
+        self.assertIn(self.WRONG_NAME, out["reason"])
+
+    # reports-done-names-models, record-writer. A report refused for a wrong model name leaves no missing-report marker,
+    # so the correction's Stop is a rewrite that must still judge its model names against the refused report's window.
+    # Both Stops run through main() on one session and one transcript, as the harness sends them. No marker is planted.
+    RW_SPAWN = {"subagent_type": "record-writer", "model": "haiku", "prompt": "write the record"}
+    RW_SONNET = "> **Done** BUILT the record, PR #7 (record-writer sonnet)\n> **Next** Unstarted: none"
+    RW_HAIKU = "> **Done** BUILT the record, PR #7 (record-writer haiku)\n> **Next** Unstarted: none"
+    RW_WRONG = "'record-writer sonnet' matches no record-writer spawn, which ran haiku"
+    RW_WINDOW = {"record-writer": ["haiku"]}
+
+    def refuse_sonnet(self):
+        """Stop 1, not a rewrite: the turn's record-writer haiku spawn, then the report naming record-writer sonnet. That
+        Stop refuses for the wrong name, and the rewrite that follows reads the same session."""
+        out = self.run_hook(self.refused_turn([], spawn=self.RW_SPAWN) + [assistant_text(self.RW_SONNET)], False)
+        self.assertIsNotNone(out, "the report naming record-writer sonnet, which the turn never ran, was not refused")
+        self.assertEqual(out["decision"], "block")
+        self.assertIn(self.RW_WRONG, out["reason"])
+
+    def correction_records(self, correction):
+        """The transcript at Stop 2: the refused report, its summary and the feedback record, then the correction."""
+        return self.refused_turn([self.RW_SONNET], spawn=self.RW_SPAWN) + [assistant_text(correction)]
+
+    def test_rw_record_writer_sonnet_report_refused_control(self):
+        # Control: the first Stop refuses the wrong name, so the rewrite below has a refusal behind it.
+        self.refuse_sonnet()
+
+    def test_rw_record_writer_feedback_keeps_the_refused_window(self):
+        # Control: the refused report and its feedback record cut no window, so the correction is
+        # judged against the same spawns as the refused report.
+        refused = self.refused_turn([], spawn=self.RW_SPAWN) + [assistant_text(self.RW_SONNET)]
+        self.assertEqual(self.window_of(refused, self.RW_SONNET), self.RW_WINDOW)
+        self.assertEqual(self.window_of(self.correction_records(self.RW_HAIKU), self.RW_HAIKU), self.RW_WINDOW,
+                         "the feedback record after a refused report cut the window the correction is judged against")
+
+    def test_rw_record_writer_wrong_name_after_refusal_blocks(self):
+        # The refusal writes the report marker, so the rewrite is judged. Without the marker, the correction naming
+        # sonnet would pass.
+        self.refuse_sonnet()
+        records = self.correction_records(self.RW_SONNET)
+        self.assertEqual(self.window_of(records, self.RW_SONNET), self.RW_WINDOW,
+                         "the correction's window is not the refused report's window, so its spawn is judged against nothing")
+        out = self.run_hook(records, True)
+        self.assertIsNotNone(out, "the correction named record-writer sonnet, which no record-writer spawn in its window ran, "
+                                  "and passed: the refusal left no marker, so the rewrite was quiet")
+        self.assertEqual(out["decision"], "block")
+        self.assertIn(self.RW_WRONG, out["reason"])
+
+    def test_rw_record_writer_haiku_correction_after_refusal_passes(self):
+        # Control: the correction names the window's haiku record-writer, so the rewrite passes.
+        self.refuse_sonnet()
+        out = self.run_hook(self.correction_records(self.RW_HAIKU), True)
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_rw_record_writer_no_role_correction_after_refusal_passes(self):
+        # Control: the correction's Done line names no role at all, so no model name is judged.
+        self.refuse_sonnet()
+        reply = "> **Done** BUILT the record, PR #7\n> **Next** Unstarted: none"
+        out = self.run_hook(self.correction_records(reply), True)
+        self.assertIsNone(out, out and out["reason"])
+
+    def test_rw_real_owner_message_cuts_the_window_plain_passes(self):
+        # Control: a real owner message cuts the window and anchors the turn. The turn after it has
+        # no commit, so it is unlanded and its Done line is not judged for landing format, and the haiku spawn before the
+        # message is out of the window, so the sonnet name passes.
+        reply = "> **Done** the record, PR #7 (record-writer sonnet)\n> **Next** Unstarted: none"
+        records = [human("do the task"), tool_use_msg("Agent", self.RW_SPAWN), tool_result_msg(),
+                   tool_use_msg("Bash", {"command": "git commit -m x"}), tool_result_msg(),
+                   assistant_text(self.RW_HAIKU), human("the owner's next message"), assistant_text(reply)]
+        self.assertEqual(self.window_of(records, reply), {}, "a spawn sits after the owner's message")
+        out = self.run_hook(records, False)
+        self.assertIsNone(out, out and out["reason"])
+
+
+REPORT_NO_LINE ="> **Done** BUILT abc123\n> **Deviations** none\n> **Next** ship it"
 
 
 def report_lines(*deviations):
@@ -3166,15 +4273,58 @@ class QuestionReachesPageTests(SameTurnWriter, unittest.TestCase):
                 self.assert_blocked(out, "Pick guard")
 
     def test_qm_layout_writer_red_no_usable_key_still_says_not_known(self):
-        # Catches: a missing, null, empty or non-string key read as a writer id, so a send to any id passes.
-        for label, value in (("no key", self.NO_KEY), ("null", None), ("empty", ""), ("number", 5),
-                             ("list", [self.WRITER])):
+        # Catches: a missing, null, empty or non-string key read as a writer id, so a send to any id passes, and the
+        # string "null" (any case) read as one too. A question with no send under such a key is blocked as unknown.
+        for index, (label, value) in enumerate((("no key", self.NO_KEY), ("null", None), ("empty", ""), ("number", 5),
+                                                ("list", [self.WRITER]), ("null text", "null"), ("NULL text", "NULL"))):
             with self.subTest(key=label):
-                repo = self.make_repo("key_" + label.replace(" ", "_"), writer=value)
+                repo = self.make_repo("key_%d" % index, writer=value)  # an index: names differing in case collide on macOS
                 self.assertEqual(self.extras_key(repo), value, "scope: the repo's extras file does not hold the key as set")
-                out = self.stop([human("decide"), *self.send(session_id=self.WRITER), assistant_text(self.reply(self.PICK))],
-                                repo=repo)
-                self.assert_blocked(out, "Pick guard", "the page writer is not known to this session")
+                sent = [human("decide"), *self.send(session_id=self.WRITER), assistant_text(self.reply(self.PICK))]
+                unsent = [human("decide"), assistant_text(self.reply(self.PICK))]
+                for sends, records in (("send", sent), ("no send", unsent)):
+                    with self.subTest(sends=sends):
+                        out = self.stop(records, repo=repo)
+                        self.assert_blocked(out, "Pick guard", "the page writer is not known to this session")
+
+    def test_qm_layout_writer_green_na_key_passes_with_no_send(self):
+        # Catches: the page writer set to N/A read as a writer, so a question with no send is refused as "the page
+        # writer is session N/A", a session that does not exist. N/A names no writer, so the question owes no send to
+        # one: no block. The note that says so is pinned by the case beside it. The absent and null keys stay pinned above.
+        for index, value in enumerate(("none", "None", "N/A", "n/a")):
+            with self.subTest(key=value):
+                repo = self.make_repo("na_key_%d" % index, writer=value)
+                self.assertEqual(self.extras_key(repo), value, "scope: the repo's extras file does not hold the key as set")
+                out = self.stop([human("decide"), assistant_text(self.reply(self.PICK))], repo=repo)
+                self.assertNotEqual((out or {}).get("decision"), "block",
+                                    "a question with no send was blocked under the N/A page writer key %r: %s" % (value, out))
+
+    def test_qm_red_none_key_no_writer_note_says_no_page_writer(self):
+        # Catches: a none page-writer key returning no note at all, so a pick in the reply leaves no trace. With no page
+        # writer the check asks for no send and no item, and prints one note that says so.
+        repo = self.make_repo("na_note", writer="none")
+        self.assertEqual(self.extras_key(repo), "none", "scope: the repo's extras file does not hold the key as set")
+        out = self.stop([human("decide"), assistant_text(self.reply(self.PICK))], repo=repo)
+        self.assertIsNotNone(out, "no note printed: a question under the none page-writer key left no trace")
+        self.assertNotEqual(out.get("decision"), "block", out)
+        note = out.get("systemMessage", "")
+        self.assertIn("not sent", note, "the note does not say the question was not sent: %s" % note)
+        self.assertIn("no page writer", note, "the note does not name the repo's lack of a page writer: %s" % note)
+
+    def test_qm_green_real_writer_key_with_no_send_still_blocks(self):
+        # Catches: the none-key return widened to every key, so a question under a named page writer passes with no send.
+        repo = self.make_repo("keyed_block", writer=self.WRITER)
+        self.assertEqual(self.extras_key(repo), self.WRITER, "scope: the repo's extras file does not hold the key as set")
+        out = self.stop([human("decide"), assistant_text(self.reply(self.PICK))], repo=repo)
+        self.assert_blocked(out, "Pick guard", "the page writer is session " + self.WRITER)
+
+    def test_qm_green_lane_with_none_key_is_told_to_send_to_its_parent(self):
+        # Catches: the none-key return placed ahead of the lane check, so a lane under N/A passes its question with no
+        # send to its parent.
+        repo = self.make_repo("lane_na", writer="none")
+        self.assertEqual(self.extras_key(repo), "none", "scope: the repo's extras file does not hold the key as set")
+        out = self.lane(peer_msg("pick?"), assistant_text(self.reply(self.PICK)), repo=repo)
+        self.assert_blocked(out, "Lane pick guard", "its parent")
 
     def test_qm_layout_writer_transcript_read_wins_over_the_key(self):
         # Catches: the layout key taking the place of a meta/page read that names another writer.
@@ -4242,7 +5392,7 @@ class RewriteStampTests(unittest.TestCase):
             "rewrites": "RECORDED: rewrites decision `ci-job-caps` for the owner ruling of 2026-11-01 18:44 CST (PR #1001)",
             "rewrite of": "RECORDED: a rewrite of decision `ci-job-caps`, for the owner ruling of 2026-11-01 18:44 CST (PR #1001)",
             # Catches: a lone quote, a `//` and a `#` in one sentence hide the rewrite or the id.
-            "lone quote and URL": "RECORDED: rewrote decision `ci-job-caps` in place, for the owner's ruling of 2026-11-01 18:44 CST (PR #1001, https://github.com/shivinate7/claude-settings/pull/1001#issuecomment-2)",
+            "lone quote and URL": "RECORDED: rewrote decision `ci-job-caps` in place, for the owner's ruling of 2026-11-01 18:44 CST (PR #1001, https://github.com/swlshiv/claude-settings/pull/1001#issuecomment-2)",
         }
         for name, done in variants.items():
             with self.subTest(variant=name):
@@ -5323,6 +6473,22 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         out, _ = self.stop(self.decided, RELAY, answer=bogus)
         self.assertIn("Unvetted guard", self.reason(out), out)
 
+    # The relay's reply is not JSON, so the Unvetted refusal takes its why from code, never from the reply's words
+    # (debt judge-dash-order-passes, path 1). The stub's answer is tcj.JUDGE_REPLY, and no model runs.
+    def test_unreadable_reply_refusal_says_the_reply_could_not_be_read(self):
+        out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
+        self.assertIn(tcj.UNREADABLE_WHY, self.reason(out), out)
+
+    def test_unreadable_reply_refusal_holds_none_of_the_judge_order_words(self):
+        out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
+        self.assertIn("Unvetted guard", self.reason(out), out)
+        self.assertEqual(tcj.order_words_in(self.reason(out)), [], out)
+
+    def test_unreadable_reply_still_refuses_as_unvetted(self):
+        out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
+        self.assertIn("Unvetted guard", self.reason(out), out)
+        self.assertEqual(len(self.model_calls()), 1)
+
     # Two git starts: the one this claim already counted, and the ruled store's ls-tree (one start when the roadmap ref is absent).
     def test_a_relayed_question_costs_two_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
@@ -6027,7 +7193,7 @@ class AnsweredNeedsSourceTests(unittest.TestCase):
     def test_an_green_each_source_cites_the_word(self):
         rows = [
             # Catches: a URL is not read as a source.
-            "Answered at https://github.com/shivinate7/claude-settings/pull/1008 today.",
+            "Answered at https://github.com/swlshiv/claude-settings/pull/1008 today.",
             # Catches: a PR ref #<n> is not read as a source.
             "Answered on PR #1008.",
             # Catches: a commit hash is not read as a source.

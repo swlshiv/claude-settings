@@ -44,6 +44,7 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "lint"))
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
+import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 
@@ -558,7 +559,7 @@ GH_STEP = (  # a gh command left to the owner, with no switch in its block
     "> **Done**\n> Input Needed: a branch-protection change on claude-settings main needs admin.\n\n"
     "Run this in Git Bash:\n\n"
     "```bash\ncd ~/claude-settings\n"
-    "gh api -X PATCH repos/shivinate7/claude-settings/branches/main/protection/required_status_checks -f strict=true\n"
+    "gh api -X PATCH repos/swlshiv/claude-settings/branches/main/protection/required_status_checks -f strict=true\n"
     "```\n"
 )
 
@@ -2594,11 +2595,11 @@ def case_glossary_check_passes_on_reply_judge():
 
 
 # --------------------------------------------------------------------------- cost rank
-# measure-before-priority: a reply that ranks a cost (the biggest cost, the most expensive lane, most of the
+# style-measure-before-priority: a reply that ranks a cost (the biggest cost, the most expensive lane, most of the
 # spend) is judged off-sample, as a search total is. Code finds the ranking words (COST_RANK in reply_judge.py);
-# the model decides whether the ranking names its measure. COST_RULE is the test's pick, taken from the branch
-# slug. No ruling names the rule id yet, so the owner may rename it.
-COST_RULE = "measure-before-priority"
+# the model decides whether the ranking names its measure. COST_RULE is the rule's anchor id, the one
+# output-styles/shiv-stylisms.md carries and JUDGED_RULES names.
+COST_RULE = "style-measure-before-priority"
 COST_REPLY = "Done: the biggest cost is wakes, from the run."
 COST_FINDING = {"ok": False, "reason": COST_RULE + ": a cost ranking names no measure; give the figure with its unit "
                 "and a date, run id or sample count."}
@@ -2770,7 +2771,7 @@ def case_cost_rank_prompt_flags_no_measure_only_when_work_is_steered():
 def case_cost_rank_style_flags_no_measure_only_when_work_is_steered():
     with open(STYLE_FILE, encoding="utf-8") as f:
         bullet = rule_text_before(f.read(), STYLE_COST_ANCHOR).lower()
-    check("no measure cost rank style: the output style holds the measure-before-priority bullet (control)",
+    check("no measure cost rank style: the output style holds the style-measure-before-priority bullet (control)",
           bullet.strip() != "", "the anchor %s is absent" % STYLE_COST_ANCHOR)
     sentences = [s for s in bullet.split(".") if s.strip()]
     check("no measure cost rank style: one sentence flags a ranking with no measure only when the same reply "
@@ -3136,6 +3137,8 @@ class CostTests(unittest.TestCase):
 
 
 def main():
+    if case_runner_test.no_cases_exit(CASES, "test_reply_judge"):
+        return 1
     _write_stub()
     try:
         for case in CASES:

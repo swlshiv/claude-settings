@@ -165,8 +165,9 @@ except ImportError:  # without it a heredoc body may name a log: at worst a stal
     def strip_heredoc_bodies(cmd, shells_only=False) -> str:
         return cmd
 try:
-    from shared_names import TASK_NOTIFICATION_TAG  # the one home of the notice tag
-except ImportError:  # without the tag no notice can close a job, so Stop prints nothing
+    from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
+except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
+    CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
 try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
@@ -760,6 +761,9 @@ STOPPED = re.compile(r"\s*Successfully stopped task: (\S+)")
 RESTART_TASK = re.compile(r"\(task (\w+)\)")  # how a restart notice names each task it stopped
 RESTART_REMINDER = "are now stopped"  # the text before the list of tasks a container restart stopped
 TERMINAL = ("completed", "failed", "killed", "stopped")
+SUMMARY_OPEN, SUMMARY_CLOSE = "<summary>", "</summary>"
+# What follows a notice's own closing summary tag: the note, the result, or the end of the notice.
+SUMMARY_FOLLOWERS = ("<note>", "<result>") + (("</" + TASK_NOTIFICATION_TAG[1:],) if TASK_NOTIFICATION_TAG else ())
 
 
 def text_of(content):
@@ -799,7 +803,7 @@ def scan_jobs(transcript, keep_waiting=False):
     Stop run that this check ran in (see below); None when there is none or its timestamp is unreadable.
     A Stop that a hook blocked is followed by a run with stop_hook_active true, where stop() prints
     nothing: the summary of that run lists nothing, so it is not a Stop.
-    keep_waiting (the Stop check only) changes two things. A completed notice that carries the waiting text
+    keep_waiting (the Stop check only) changes two things. A completed notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) does not close its agent. Each job's tuple then ends with three more items: the
     agent's description, the check-in calls of the session as (time, input text) pairs (read by ci_events,
     the one reader of check-ins; a check-in whose result was an error is not in it), and whether the agent
@@ -905,11 +909,43 @@ def scan_jobs(transcript, keep_waiting=False):
              for k, v in jobs.items() if k not in done or (k in resumed and done[k] < resumed[k][0])}, prev_stop)
 
 
+def notice_summary(note):
+    """The notice's summary text, or None. It runs from the first <summary> to the first </summary> that is followed,
+    after white space, by a note, a result or the end of the notice, so a description that holds a literal summary or
+    result tag not followed so stays inside it, and a tag quoted later in the result cannot move the end. A description
+    that holds a closing tag followed by a note tag, a result tag or the notice end ends the summary early (known miss).
+    One find pass: a pattern that backtracks is quadratic on many unclosed openers."""
+    start = note.find(SUMMARY_OPEN)
+    if start < 0:
+        return None
+    start += len(SUMMARY_OPEN)
+    at = note.find(SUMMARY_CLOSE, start)
+    while at >= 0:
+        after = at + len(SUMMARY_CLOSE)
+        while after < len(note) and note[after].isspace():
+            after += 1
+        if after == len(note) or note.startswith(SUMMARY_FOLLOWERS, after):
+            return note[start:at]
+        at = note.find(SUMMARY_CLOSE, at + len(SUMMARY_CLOSE))
+    return None
+
+
+def says_waiting(note):
+    """True when the notice's own summary ends with the waiting text (AGENT_WAITING_TEXT). The result body after it
+    may quote the phrase or hold a <summary> string of its own, so only the summary (see notice_summary) counts; the
+    phrase must end it, since a description the summary carries may hold the phrase mid-line. The substring test
+    comes first because the scan runs on every tool call."""
+    if not AGENT_WAITING_TEXT or AGENT_WAITING_TEXT not in note:
+        return False
+    summary = notice_summary(note)
+    return summary is not None and summary.rstrip().endswith(AGENT_WAITING_TEXT)
+
+
 def closed_by_notice(text, keep_waiting=False):
     """The ids that text closes. A <task-notification> block with a terminal status closes its <task-id>.
     A terminal block with no <task-id> is a restart notice: it closes each '(task <id>)' it names. A
     reminder that says the background tasks 'are now stopped' closes each '(task <id>)' after that text.
-    A non-terminal status closes nothing. With keep_waiting, a terminal notice that carries the waiting text
+    A non-terminal status closes nothing. With keep_waiting, a terminal notice whose summary ends with the waiting text
     (AGENT_WAITING_TEXT) closes nothing: the agent ended its turn but its own background work runs. Each test is a substring check before any regex, because the
     scan runs on every tool call."""
     ids = []
@@ -920,7 +956,7 @@ def closed_by_notice(text, keep_waiting=False):
     for note in text.split(TASK_NOTIFICATION_TAG)[1:]:
         tid, st = TASK_ID.search(note), TASK_STATUS.search(note)
         if st and st.group(1).strip().lower() in TERMINAL:
-            if keep_waiting and AGENT_WAITING_TEXT and AGENT_WAITING_TEXT in note:
+            if keep_waiting and says_waiting(note):
                 continue
             if tid:
                 ids.append(tid.group(1).strip())
@@ -930,13 +966,13 @@ def closed_by_notice(text, keep_waiting=False):
 
 
 def waiting_ids(text):
-    """The ids of the agents whose terminal notice in text carries the waiting text (see closed_by_notice)."""
+    """The ids of the agents whose terminal notice in text has a summary that ends with the waiting text (see says_waiting)."""
     if not (TASK_NOTIFICATION_TAG and AGENT_WAITING_TEXT) or AGENT_WAITING_TEXT not in text:
         return []
     ids = []
     for note in text.split(TASK_NOTIFICATION_TAG)[1:]:
         tid, st = TASK_ID.search(note), TASK_STATUS.search(note)
-        if tid and st and st.group(1).strip().lower() in TERMINAL and AGENT_WAITING_TEXT in note:
+        if tid and st and st.group(1).strip().lower() in TERMINAL and says_waiting(note):
             ids.append(tid.group(1).strip())
     return ids
 
@@ -955,9 +991,8 @@ def stopped_ids(content):
 
 # "finished" is the word actions/ci-done-comment/comment.sh puts in its red line; test CI94 runs that script, so the pattern follows it.
 CI_VERDICT = re.compile(r"^CI (?:finished )?(green|red|cancelled|unknown|none) on \S", re.M)
-CI_KEYS = (b"ready", b"pull_request", b"merge", b"send_later", b"create_trigger", b"CronCreate",
-           b"ScheduleWakeup", b"CI ", b"close", b'"is_error":true', b'"is_error": true')
-CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
+CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_CHECKIN_TOOLS)
+           + (b"CI ", b"close", b'"is_error":true', b'"is_error": true'))
 # The bytes that mark a line as a possible check-in call or an error result, for scan_jobs's keep_waiting read.
 CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true')
 CI_SEGMENT = re.compile(r"[;&|\n]+")
@@ -1123,7 +1158,11 @@ def open_ci_wait(transcript):
     its PR the same way. A
     red verdict keeps it open and voids the check-ins before it. A check-in after the anchor
     covers it, unless its result was an error. A ready call that a PreToolUse hook refused
-    never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order."""
+    never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order.
+    With no check-in tool names (the shared_names import failed) no check-in can be seen, so it returns None and Stop
+    does not block every ready PR."""
+    if not CI_CHECKIN_TOOLS:
+        return None
     wait = None  # [pr, ids of the check-ins since the anchor]
     marks = []  # [call id, the wait before that ready call] for each ready call not yet answered
     with open(transcript, "rb") as f:
@@ -1308,7 +1347,7 @@ def stop():
             real = path
             if path and base:
                 real = os.path.join(base, re.split(r"[\\/]", path)[-1])
-            if agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
+            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
                 long_rows.append('Agent "%s" (%s) has run %d min and has not finished%s.' % (
                     desc or "no description", job, (now - began) // 60,
                     "; it " + AGENT_WAITING_TEXT if waiting and AGENT_WAITING_TEXT else ""))
