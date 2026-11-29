@@ -2,14 +2,19 @@
 
 One temp root for this repo, one run folder per test run named `<pid>-<UUID>`, and a sweep of
 sibling run folders: one whose pid is dead goes after an hour, and one whose pid is alive goes
-after a day. A folder that a live process holds stays, whatever its age: bin/red-run's copy is a
-run folder, and its test command runs inside it. hooks/test_guard.py keeps the same root and name,
-so each sweep also cleans the other's crashed runs.
+after a day. The sweep keeps a folder that a live process holds, whatever its age: bin/red-run's
+copy is a run folder, and its test command runs inside it. hooks/test_guard.py keeps the same root
+and name, so each sweep also cleans the other's crashed runs.
+
+run_folder also removes its folder when the process that made it exits. SIGKILL, os._exit and an
+unhandled SIGTERM run no exit step, so those folders stay the sweep's job, after the hour above.
 """
+import atexit
 import contextlib
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
 import uuid
@@ -85,11 +90,46 @@ def sweep(temp_root, own, now=None):
             shutil.rmtree(path, ignore_errors=True)
 
 
+def open_up(path):
+    """Give the owner full access to `path`, and say whether that worked. A symlink or a Windows junction is left alone and reads False:
+    a chmod or a walk would reach its target, outside the run folder."""
+    try:
+        info = os.lstat(path)
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0):
+            return False
+        os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IRWXU)
+    except OSError:
+        return False
+    return True
+
+
+def remove_at_exit(folder, pid):
+    """Remove `folder` if this is the process `pid` that made it: a forked child inherits the exit step while its parent still uses the folder.
+    It never raises, and what it cannot remove is left to the sweep. testing/tracked_tree.py rm_tree does not serve here: it fails on a
+    read-only subfolder on POSIX, and its chmod follows a symlink."""
+    if os.getpid() != pid:
+        return
+    try:
+        shutil.rmtree(folder, ignore_errors=True)
+        if not os.path.lexists(folder) or not open_up(folder):
+            return
+        for root, dirs, files in os.walk(folder):  # top down, so each folder is opened before the walk reads it
+            dirs[:] = [name for name in dirs if open_up(os.path.join(root, name))]
+            if os.name == "nt":  # only there does a read-only file block its delete; elsewhere a chmod could reach a hard link's other name
+                for name in files:
+                    open_up(os.path.join(root, name))
+        shutil.rmtree(folder, ignore_errors=True)
+    except Exception:  # an exit step that raises prints a traceback over the run's own result
+        pass
+
+
 def run_folder(temp_root=TEMP_ROOT):
-    """Make this run's folder, sweep old siblings, and return the folder. The caller removes it."""
+    """Make this run's folder, sweep old siblings, and return the folder. The folder goes when this process exits, so another process may
+    use it only while this one lives."""
     os.makedirs(temp_root, exist_ok=True)
     own = os.path.join(temp_root, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
     os.makedirs(own)
+    atexit.register(remove_at_exit, os.path.abspath(own), os.getpid())  # absolute: the process may change folder before it exits
     sweep(temp_root, own)
     return own
 

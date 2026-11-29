@@ -2025,6 +2025,12 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("ci-wait-cap", families, "hooks/guard_ci_wait.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                "ci-wait-cap family, the family of its CI-wait cap mutants")
 
+    def test_guard_simulator_has_a_row_that_names_the_simulator_family(self):
+        """The simulator family moved to hooks/guard_simulator.py, so its mutants meet the simulator section from its own row."""
+        families = guard_table().get("hooks/guard_simulator.py") or []
+        self.assertIn("simulator", families, "hooks/guard_simulator.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                             "simulator family, the family of its boot and hold mutants")
+
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
         self.assertIn("hooks/guard_kill.py", table, "GUARD_MODULE_FAMILIES has no row for hooks/guard_kill.py")

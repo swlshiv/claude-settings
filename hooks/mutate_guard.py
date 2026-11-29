@@ -4110,6 +4110,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_write.py": ["write"],
     # hooks/guard_impeccable.py holds the impeccable family moved out of guard.py. Its mutants meet the impeccable section.
     "hooks/guard_impeccable.py": ["impeccable"],
+    # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
+    "hooks/guard_simulator.py": ["simulator"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4140,7 +4142,6 @@ GUARD_MODULE_EXEMPT = {
     "hooks/guard_paths.py": EMPTY_MOVE_REASON,
     "hooks/guard_scratchpad_owner.py": EMPTY_MOVE_REASON,
     "hooks/guard_pages.py": EMPTY_MOVE_REASON,
-    "hooks/guard_simulator.py": EMPTY_MOVE_REASON,
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor

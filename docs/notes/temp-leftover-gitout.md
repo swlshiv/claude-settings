@@ -1,0 +1,1 @@
+- temp-leftover-gitout: 2026-11-28: 84 leftover temp folders, most empty. Likely cause: `gitOut`, under `materializeTree`, throws after `mkdtempSync`, and the caller catches the error without a removal. Seen: 2026-11-28 x1

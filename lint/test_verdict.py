@@ -2193,6 +2193,144 @@ class NoChecksReadyLines(unittest.TestCase):
         self.assertEqual(self.kept([self.DRAFT]), [], "verdict keeps a draft line that the merge guard does not read")
 
 
+# A run whose own summary names a failing test: unittest's `FAILED (...)` after `Ran N tests`, pytest's `N failed` summary, node's `# fail N` and `ℹ fail N`.
+UT_FAILED_ONE = "Ran 1 test in 0.001s\n\nFAILED (failures=1)\n"  # the tail of `python3 -m unittest` for one failing test
+UT_FAILED_ERRORS = "Ran 2 tests in 0.002s\n\nFAILED (errors=2)\n"
+UT_FAILED_FIVE = "Ran 5 tests in 0.002s\n\nFAILED (failures=1)\n"
+# The tail of the same one-test run under FORCE_COLOR=1 (python 3.15 unittest, captured): the result word sits between SGR codes
+UT_FAILED_COLOUR = ("----------------------------------------------------------------------\nRan 1 test in 0.001s\n\n"
+                    "\x1b[1;31mFAILED\x1b[0m (\x1b[1;31mfailures=1\x1b[0m)\n")
+UT_OK_FAILED_WORDS = ("test_FAILED_word_in_name (__main__.T.test_FAILED_word_in_name) ... ok\n"
+                      "retry: FAILED to reach the cache, using the fallback\n"
+                      "FAILED lookups are counted in the cache stats\n"  # a line that starts with the word, before the count: no summary
+                      "----------------------------------------------------------------------\n"
+                      "Ran 3 tests in 0.001s\n\nOK\n")
+PYTEST_FAILED = "".join([  # one list item per line: adjacent literals would join before a `* 30`, which repeats the text
+    "=" * 29 + " test session starts " + "=" * 30 + "\n",
+    "collected 3 items\n\n",
+    "test_x.py .FF" + " " * 60 + "[100%]\n\n",
+    "=" * 30 + " short test summary info " + "=" * 30 + "\n",
+    "FAILED test_x.py::test_b - assert 1 == 2\n",
+    "FAILED test_x.py::test_c - assert 1 == 2\n",
+    "=" * 30 + " 2 failed, 1 passed in 0.02s " + "=" * 30 + "\n"])  # the summary line the fix must read
+PYTEST_QUIET_FAILED = "FF.   [100%]\n2 failed, 1 passed in 0.02s\n"  # the `-q` form: no bars around the summary
+# Node's TAP reporter for one failing test, trimmed to the lines verdict reads (node 26 shape)
+NODE_TAP_FAILED = ("TAP version 13\n# Subtest: shelved\nnot ok 1 - shelved\n  ---\n  error: 'Expected values to be strictly equal'\n  ...\n"
+                   "1..1\n# tests 1\n# suites 0\n# pass 0\n# fail 1\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 100.643791\n")
+# Node's spec reporter for the same failing test: the summary counts, then the `✖ failing tests:` header the spec reporter prints
+NODE_SPEC_FAILED = ("✖ shelved (0.776958ms)\nℹ tests 1\nℹ suites 0\nℹ pass 0\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 119.9335\n\n"
+                    "✖ failing tests:\n\ntest at fail_node.test.mjs:3:1\n✖ shelved (0.776958ms)\n")
+NODE_TAP_OK = ("TAP version 13\nok 1 - a\nok 2 - b\nok 3 - c\n1..3\n"
+               "# tests 3\n# suites 0\n# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n# duration_ms 1.2\n")
+# Node's spec summary when colour is on: each count line is wrapped in SGR codes, so `fail 1` never starts its line
+NODE_SPEC_FAILED_COLOUR = ("\x1b[34mℹ\x1b[39m tests 1\n\x1b[34mℹ\x1b[39m pass 0\n\x1b[34mℹ\x1b[39m fail 1\n")
+# unittest's tail for a run that collected no test, with colour on: the OK sits between SGR codes
+UT_ZERO_COLOUR = "Ran 0 tests in 0.000s\n\n\x1b[32mOK\x1b[0m\n"
+
+class FailedSummary(unittest.TestCase):
+    """A run whose own summary names a failing test reads FAIL, whatever its exit code (slug verdict-reads-failed-summary).
+    The summaries read: unittest's `FAILED (...)` after `Ran N tests`, pytest's `N failed` (`===` bars and `-q`), and node's
+    `# fail N` (TAP) and `ℹ fail N` (spec). A run that names no failure stays PASS."""
+    pytest_case = CutStream.pytest_case  # one home for the fake pytest run (argv as typed)
+    assert_pass = Skips.assert_pass  # one home for the PASS check
+
+    def case(self, text, args=(), pytest=False, extra=None):
+        """Run `text` as one verdict run with its log in this run's folder. Returns the run and the log's text, so a
+        case shows its fixture reached the log before it reads the verdict."""
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
+            log = os.path.join(d, "v.log")
+            env = dict(UTF8, **(extra or {}))
+            if pytest: r = self.pytest_case(text, args=args, env=dict(env, VERDICT_LOG=log))  # the fake's own run keeps the log named here
+            else: r = run(printing(text), log, env, timeout=120)
+            with open(log, encoding="utf-8", errors="replace") as f: full = f.read()
+        return r, full
+
+    def assert_failed(self, r):
+        first = r.stdout.splitlines()[0] if r.stdout.strip() else ""
+        self.assertNotEqual(r.returncode, 0, (r.stdout[:300], r.stderr[-300:]))
+        self.assertEqual(first.split()[:1], ["FAIL"], r.stdout[:300])
+
+    def test_unittest_failed_summary_on_exit0_is_fail(self):
+        """A unittest run with one failure, `Ran 1 test` and `FAILED (failures=1)`, exits 0 under a wrapper: FAIL."""
+        r, full = self.case(UT_FAILED_ONE)
+        self.assertIn("FAILED (failures=1)", full, "the unittest summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_unittest_errors_summary_on_exit0_is_fail(self):
+        """`FAILED (errors=2)` after `Ran 2 tests`, exit 0: FAIL."""
+        r, full = self.case(UT_FAILED_ERRORS)
+        self.assertIn("FAILED (errors=2)", full, "the unittest summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_unittest_five_tests_failed_summary_on_exit0_is_fail(self):
+        """`FAILED (failures=1)` after `Ran 5 tests`, exit 0: FAIL for any count, not only zero."""
+        r, full = self.case(UT_FAILED_FIVE)
+        self.assertIn("Ran 5 tests", full, "the count of five never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_unittest_forced_colour_failed_summary_on_exit0_is_fail(self):
+        """Under FORCE_COLOR=1 the result word sits between SGR codes, and the summary is still a failure: FAIL."""
+        r, full = self.case(UT_FAILED_COLOUR, extra={"FORCE_COLOR": "1"})
+        self.assertIn("\x1b[1;31mFAILED", full, "the coloured summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_unittest_zero_tests_coloured_ok_on_exit0_is_fail_no_tests_ran(self):
+        """`Ran 0 tests` then an `OK` wrapped in colour codes, exit 0: FAIL, and the FAIL line says `no tests ran`."""
+        r, full = self.case(UT_ZERO_COLOUR)
+        self.assertIn("Ran 0 tests", full, "the zero count never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+        self.assertIn("no tests ran", r.stdout.splitlines()[0], r.stdout[:300])
+
+    def test_control_unittest_ok_with_failed_word_in_name_or_log_is_pass(self):
+        """Control: a passing run, `Ran 3 tests` then `OK`, with the word FAILED in a test name and in log lines that
+        start no summary, is PASS."""
+        r, full = self.case(UT_OK_FAILED_WORDS)
+        self.assertRegex(full, r"(?m)^Ran 3 tests in\b", "the passing count never reached the log, so this run proves nothing")
+        self.assertIn("test_FAILED_word_in_name", full, "the test name never reached the log, so this run proves nothing")
+        self.assert_pass(r)
+
+    def test_pytest_failed_summary_on_exit0_is_fail(self):
+        """pytest's `=== 2 failed, 1 passed in 0.02s ===` line, exit 0 through the fake pytest: FAIL."""
+        r, full = self.case(PYTEST_FAILED, pytest=True)
+        self.assertIn("2 failed, 1 passed", full, "the pytest summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_pytest_quiet_failed_summary_on_exit0_is_fail(self):
+        """pytest `-q` prints `2 failed, 1 passed in 0.02s` with no bars, exit 0: FAIL."""
+        r, full = self.case(PYTEST_QUIET_FAILED, args=("-q",), pytest=True)
+        self.assertIn("2 failed, 1 passed", full, "the pytest -q summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_control_pytest_passing_summary_is_pass(self):
+        """Control: pytest's `=== 3 passed in 0.02s ===` line, exit 0: PASS."""
+        r, full = self.case(PYTEST_ALL_PASS, pytest=True)
+        self.assertIn("3 passed", full, "the pytest summary never reached the log, so this run proves nothing")
+        self.assert_pass(r)
+
+    def test_node_tap_failed_summary_on_exit0_is_fail(self):
+        """node --test's TAP `# fail 1`, exit 0: FAIL."""
+        r, full = self.case(NODE_TAP_FAILED)
+        self.assertIn("# fail 1", full, "the node summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_node_spec_failed_summary_on_exit0_is_fail(self):
+        """node's spec reporter, `ℹ fail 1` beside its `✖ failing tests:` header, exit 0: FAIL."""
+        r, full = self.case(NODE_SPEC_FAILED)
+        self.assertIn("ℹ fail 1", full, "the node spec summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_node_spec_coloured_failed_summary_on_exit0_is_fail(self):
+        """node's spec summary with colour codes around each count, `\\x1b[34mℹ\\x1b[39m fail 1`, exit 0: FAIL."""
+        r, full = self.case(NODE_SPEC_FAILED_COLOUR)
+        self.assertIn("\x1b[34mℹ\x1b[39m fail 1", full, "the coloured node summary never reached the log, so this run proves nothing")
+        self.assert_failed(r)
+
+    def test_control_node_tap_passing_summary_is_pass(self):
+        """Control: node's TAP `# fail 0` with `# pass 3`, exit 0: PASS."""
+        r, full = self.case(NODE_TAP_OK)
+        self.assertIn("# fail 0", full, "the node summary never reached the log, so this run proves nothing")
+        self.assert_pass(r)
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 

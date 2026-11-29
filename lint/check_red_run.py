@@ -18,7 +18,7 @@ line) is not judged: its lines were judged once already. A test path is one that
 judges (the one home). The CLI reads it from the install of this script, never from the repo it reads. A commit
 that only deletes test lines needs no trailer. A merge is not judged; the commits it brings in are.
 
-The guard calls `gaps` before a `git push` (`_red_run_lines` in hooks/guard_merge.py, rule red-run). It passes the
+The guard calls `judge` before a `git push` (`_red_run_found` in hooks/guard_merge.py, rule red-run). It passes the
 pushed source ref as <head>, an `exclude` revision (the default base), so the push judges the lane's own commits
 only, its own `is_test_rel`, so this file loads no second guard there, and the commits of the same shell call that
 have not landed yet (`tip`, `pending`). It reads `REMEDY` for the refusal's text.

@@ -55,7 +55,7 @@ import sweep  # noqa: E402
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
 IDENT = ["-c", "user.email=janitor-cases@example.invalid", "-c", "user.name=janitor-cases"]
 
-ROOT = tempfile.mkdtemp(prefix="janitor_cases_")
+ROOT = tempfile.mkdtemp(prefix="janitor_cases_", dir=_test_temp.run_folder())  # the run folder, not the system temp dir
 CFG = os.path.join(ROOT, "cfg")  # stands in for the config directory (sessions live here)
 
 
