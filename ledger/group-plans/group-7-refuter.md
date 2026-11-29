@@ -1,0 +1,20 @@
+**Verdict: HOLDS WITH CHANGES (revise).** The plan reaches the group's outcome, but one premise fails, the plan omits a gap the 10:42 ruling creates, and Lane A carries an act it does not need.
+
+Extra parts in the brief: the launch message adds a verify target (origin/main 6ada05f809), a 30-line cap and the verdict words. These are format only. It holds no notes and no preferred option.
+
+**Premises**
+- P1 (the files are wider than queue:48), P3 (PR 3824 fixed the no-compaction alarm), P4 (PR 3840 fixed the partial read) and P5 (an unlanded turn skips report shape) all hold. P2 holds as the plan restates it: REST shows PRs 3691 closed unmerged, 3701 merged and 3752 merged. The cited code lines match main: local_time.py:238-252, precompact_handoff.py:1011-1048, report_guard.py:3745 and :3764, and _transcript.py:42-82.
+- **Fails: Lane D fix (a) treats the " (rule reports-order-of-labels)" suffix as a defect.** Decision `guard-remedy-not-to-owner` (how refusals are worded) requires that suffix on every refusal: docs/decisions/guard-remedy-not-to-owner.md:216. Changing it departs from a recorded decision. So (a) is an owner question under the stale-decision protocol. The other route is a reword that keeps the meaning, under the owner's 10:42 reword ruling (owner-decisions:88), checked by a fresh reviewer.
+- **Fails: plan:56 assumes guard.log holds the refusal counts.** The 10:42 loosening ruling (owner-decisions:87) lets a guard loosen only after counting refusals against real catches in guard.log. Otherwise only the refusal text may change. ~/.claude/guard.log has 0 lines for `reports-order-of-labels`, none for the stale-handoff stop check (`run_nudge`), and only 2 "outcome" lines for `owner-feedback-inbox`. Lanes A, C and D(b) loosen a guard, so each needs another count source, such as transcripts, or an owner question. Neither is in the plan.
+- Unknown: whether a CronCreate check-in carries `source`, as the plan says. The CronCreate case appears only in test comments (test_local_time.py:1710).
+
+**Simpler route and Lane A changes**
+- Plan:15 moves `OPUS_ASK_SOURCES` to shared_names.py as the "one home". That tuple is an allow-list, `(None, "user")` (override.py:127). Capture needs a skip list of named sources. Inverting the allow-list would also skip `sdk`, which plan:81 says must be saved. So the move and the override.py edit serve nothing. Drop them and add one skip-list constant in shared_names.py. Cost of dropping: the two lists stay separate, which is right because one fails closed and the other fails open.
+- Plan:51 stops Lane A if `source` is absent, and plan:80 calls that a dead end. Other check-in markers already exist and plan:19 should test them too. One is `FIRED_TASK`, the fired-task block (override.py:151). The others are the transcript markers in `_owner_ask`, the owner-prompt gates (override.py:492-512): `promptSource "system"` and `origin.kind`. Debt `inbox-saves-other-notices` (other notices reach the inbox) names the origin field as its Retire route. `<system-reminder>` is already in `MACHINE_TAGS` (shared_names.py:44). So a fire that starts with that block is skipped today, and the measurement should show where the fired-task block sits.
+
+**Gaps**
+- Plan:75 closes the partial-read gripe but leaves docs/decisions/precompact-handoff.md:81 as it is. That line still says "Today any Read of the handoff clears it". Rewrite it in place, like line 83.
+- Item 3's first act is to read the banchi refusal. guard.log has no report-guard Stop lines at 2026-11-23 10:0x, so only the session's transcript can answer. Name it as the only source.
+- Lanes A–D still touch separate files after these changes, so all four can run in parallel.
+
+Files: /Users/shivinate/Developer/claude-settings-group-plans/group-7-plan.md, /Users/shivinate/Developer/claude-settings/docs/decisions/guard-remedy-not-to-owner.md, /Users/shivinate/Developer/claude-settings/hooks/override.py, /Users/shivinate/Developer/claude-settings/docs/decisions/precompact-handoff.md, /Users/shivinate/Developer/claude-settings-gripes-owner-decisions.md, /Users/shivinate/.claude/guard.log

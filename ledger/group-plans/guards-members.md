@@ -1,0 +1,198 @@
+# guards: members
+
+Source: origin/main docs/decisions and origin/roadmap roadmap/rulings, 04:2x CST Nov 29 2026. Test used: the ruling's subject is a guard or check rule (what it refuses and why), how guards are built, false alarms, overrides, or culls.
+
+## Members
+
+- record: a-kill-by-pid-needs-an-owned-pid
+- record: an-agent-outside-its-home-tree-must-stop
+- record: archive-then-delete-join
+- record: ask-commands-run-alone
+- record: bare-merge-asks
+- record: builders-cannot-edit-tests
+- record: ci-wait-cap-guard
+- record: cite-by-id-refuses-unread-file
+- record: commit-hook-bypass-refused
+- record: commit-refuses-conflict-markers
+- record: cull-guard-wrong-refusals
+- record: cull-rules
+- record: detached-launch-refused
+- record: env-file-stays-unread
+- record: frozen-path-resolves-shell-vars
+- record: git-env-set-refused
+- record: guard-command-position
+- record: guard-guards-mistakes-only
+- record: guard-hooks-fail-closed
+- record: guard-linked-node-modules
+- record: guard-log-read-weekly
+- record: guard-reads-turn-guard-on
+- record: guard-reads-wrapped-commands
+- record: guard-remedy-not-to-owner
+- record: guard-split-by-family
+- record: guard-that-cries-wolf-is-spent
+- record: guards-never-ask
+- record: hold-unsafe-after-round-3
+- record: lanes-start-in-tool-worktrees
+- record: machine-load-brake
+- record: merge-confirm-repo
+- record: mistake-means-missing-guard
+- record: octopus-push-refused
+- record: owner-override
+- record: playwright-browsers-path
+- record: playwright-install-once
+- record: plain-push-asks
+- record: pointer-edit
+- record: predicate-is-the-act
+- record: process-args-guard
+- record: protected-path
+- record: question-form
+- record: ready-mcp-mark-guard
+- record: recovery-independent-of-state
+- record: refusals-reach-the-owner
+- record: refuse-git-after-missing-cd
+- record: rm-after-cd-names-absolute-path
+- record: rm-on-a-variable-needs-a-guard
+- record: rm-path-wrapper
+- record: section-number-clash-ready
+- record: sendmessage-session-id-refused
+- record: silent-undo-check-design
+- record: stale-safe-force-push
+- record: stash-stack-is-a-shared-subject
+- record: ste-guard-fixes-not-nags
+- record: verdict-pipe-refused
+- record: workflow-args-shape-check
+- record: wsl-allow-list
+- record: agent-worktree-discard-is-noted
+- record: brief-destructive-git
+- record: spawn-searches-existing-builds
+- record: scratchpad-owner
+- record: scratchpad-commit-msg-owner
+- record: two-worktrees-one-branch
+- record: agent-no-remote-tools
+- record: background-needs-end-note
+- record: background-check-through-verdict
+- record: brief-claim-has-probe
+- record: fg-bash-while-bg
+- record: agents-wait-with-monitor
+- record: render-browser-no-keychain
+- record: lane-by-slug
+- record: brief-ids-in-roster
+- record: no-merge-during-batch-ci
+- record: start-session-not-pretooluse
+- record: answered-needs-source
+- record: answered-claims-match-page
+- record: claims-carry-backing
+- record: rewrite-cite-predates-ruling
+- record: cant-claim-needs-probe
+- record: item-field-rendered
+- record: task-names-its-check
+- record: mockup-home
+- record: cross-repo-question-checked
+- ruling: ack-check-reads-briefs
+- ruling: answers-guard-delete-passes
+- ruling: any-filter-after-lane-lint
+- ruling: coord-782-a-drop-merge-roots-guard
+- ruling: coordinator-followup-1933-0828
+- ruling: coordinator-routes-1900-round3
+- ruling: drops-lines-body-411a
+- ruling: guard-imports-fail-closed
+- ruling: guard-pr-rounds-at-live-head
+- ruling: handed-in-push-fourth-way
+- ruling: keep-2886-spawn-check
+- ruling: narrated-tail-any-filter
+- ruling: no-guard-artifact-comment-tools
+- ruling: notes-fix-guard-itself
+- ruling: override-lastline-gates-pick
+- ruling: ow-15-q-max-past-rates-a
+- ruling: ow-20-q-max-past-rates-a
+- ruling: own-3484-a
+- ruling: own-476-c-refuse-cd-missing-folder
+- ruling: own-700-a-labels-then-count
+- ruling: own-715-c-guard-replay
+- ruling: own-716-b-keep-2156-glued-amp
+- ruling: own-777-a-lanes-stay-auto
+- ruling: own-778-a-reword-offer-for-lane
+- ruling: own-845-a-keep-3310-consultant-tag
+- ruling: own-896-897-glued-amp-b
+- ruling: own-brief-checks-lane-a
+- ruling: own-ci-wait-subscribe-guard
+- ruling: own-cry-wolf-gate-waived
+- ruling: own-goal-stale-guard-is-stale
+- ruling: own-goal-dont-wait-on-me
+- ruling: own-recovered-label-first-b
+- ruling: own-red-run-keep-refuse-a
+- ruling: own-rules-checked-line-a
+- ruling: own-spawn-model-below-role-pick
+- ruling: owner-haiku-word-no-floor
+- ruling: past-ruling-one-fix-445a
+- ruling: push-batch-held-is-a-refusal
+- ruling: push-cost-three-rev-parse
+- ruling: r12
+- ruling: r13
+- ruling: r14
+- ruling: r16
+- ruling: r20
+- ruling: r21
+- ruling: r24
+- ruling: r37
+- ruling: r5
+- ruling: r59
+- ruling: record-post-one-guard-1805
+- ruling: refusing-session-id-recheck
+- ruling: relative-write-skip-outside-cd
+- ruling: repoint-push-report-tests-0955
+- ruling: resume-rule-wording
+- ruling: review-record-drop-mcp-edit
+- ruling: roots-cover-guard-order
+- ruling: rule-audit-max-depth-stays-12
+- ruling: runner-repos-parallel-park
+- ruling: script-file-misses-to-own-lane
+- ruling: explore-veto-override
+- ruling: override-status-block-320
+- ruling: own-879-a-record-print-override
+- ruling: own-809-reopen-hook-card
+- ruling: own-825-rush-grant-line-fix
+- ruling: own-833-a-done-at-fix-check
+- ruling: freeze-is-lane-reading
+- ruling: round-1-sonnet-finding-labels
+- ruling: reviewer-brief-unread-299
+- ruling: coord-836-b-one-wait-per-ready-pr
+- ruling: own-853-a-keep-836-b-one-wait
+- ruling: own-766-b-field-now
+- ruling: own-812-a-judge-suite-runs
+- ruling: own-788-b-interim-review-later
+- ruling: own-819-b-slug-or-role
+
+## Left out
+
+- record install-hooks-whole: install-stable; whole-set copy, not a refusal rule (fail-closed half is in guard-hooks-fail-closed)
+- record stop-guardrail-became-a-command-hook: hook-plumbing; hook type choice
+- record claude-md-change-is-flagged: report-only line, refuses nothing; records-prose
+- record claude-md-shrink: records-prose; prose of enforced rules
+- record gh-api-budget: GitHub read budget in the merge tool; load-and-leases
+- record usage-brake: thresholds of a brake, owner open on where it lives; load-and-leases
+- record install-refuses-linked-tree: installer refusal; install-stable
+- record reply-judge-samples-never-refuses: reply judge design; hook-plumbing
+- record haiku-prompt-hooks: prompt-hook mechanics; hook-plumbing
+- record question-reviewer-agent-hook: question review hook; owner-questions
+- record stall-watch: reports, never stops; background-waits
+- record stale-cites-at-merge, child-cites-not-copies, zero-cases-fail, red-run-trailer-on-test-commits, standins-accept-callers-keywords, prompt-rule-ids-have-anchors, checks-share-the-clause-parser: lint or CI checks on files, prose or tests; records-prose and testing own them
+- record hang-stop, time-limit-is-a-hang-guard (ruling), timed-tests-hang-guard-ok (ruling): test and CI time limits; testing and ci
+- record idle-red-pr-returns-to-draft, no-merge-onto-red-main: merge-tool policy; merging
+- ruling blind-agent-opinion-629: text says only "ask a blind agent"; the guard it concerns (guard-line-after-dash) is not stated
+- ruling brief-write-debts-out-of-scope: process-only debt scoping
+- ruling ow-12-q-max-past-rates-a: mechanize-a-pick-check steps; not a guard ruling in its text
+- ruling ow-22-q-max-past-rates-a: settings allow flags; owner-grants
+- ruling r8: role table; agents (spawn guard only a consumer)
+- ruling load-def-shared-304a, load-def-memory-disk-309a, sims-load-brake-only, own-3381-a, r43: load brake inputs and uses; load-and-leases (the record machine-load-brake is the member)
+- ruling own-lane-lint-allow-b, own-lane-merge-allow-entry-a, own-consultant-relay-allow-a, own-reinstall-allow-a: allow entries for the classifier; merging or owner-grants
+- ruling own-664-a-retry-each-stop, own-665-a-cap-20, own-666-a-check-then-mark, r38: repeat judge batching; owner-feedback
+- ruling own-809-let-go: superseded by own-809-reopen-hook-card (member)
+- ruling own-stall-beat-and-cpu-b: stall watcher tuning; background-waits
+- ruling own-713-a-reply-page-item-plus-lines, own-ids-by-harness-roster: reply form and ids; owner-questions
+- ruling r3, r11, r39: time limits, hook catalog, challenge check; other concepts
+
+## Probes
+
+- ruling: r24 (every refusal names a way out that works)
+- ruling: own-red-run-keep-refuse-a (a refusal stays a refusal, not a warning)
