@@ -913,8 +913,8 @@ case10() {
 # SCRIPT_DIR/settings.json directly, the same detection case3 exercises, with no git
 # requirement on the files under hooks/.
 run_local_install() {
-  # $1 = checkout dir, $2 = HOME, $3 = CLAUDE_CONFIG_DIR
-  ( cd "$1" && env -i PATH="$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+  # $1 = checkout dir, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = optional dir of stubs put first on PATH
+  ( cd "$1" && env -i PATH="${4:+$4:}$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
 }
 
 prune_case1() {
@@ -7181,6 +7181,183 @@ routecopy1c() {
   rm -rf "$rc_h"
 }
 
+# ---- xcdd: install.sh's Xcode DerivedData step, macOS local --------------------------------------------
+# Stubs only. Each run's PATH starts at its stub dir, and xcdd_stub_first refuses a run whose `defaults` does not
+# resolve to that stub, so the real defaults never runs and no real preference is read or written.
+
+# xcdd_stubs DIR OS ACCT_HOME: writes the stubs into DIR. uname answers OS, dscl the account home, id the account
+# name. defaults logs each call to defaults-calls. A read answers from `current` (no such file: exit 1 with the
+# "does not exist" message, as macOS does for a missing key). `read-other-fail` makes a read fail another way.
+xcdd_stubs() {
+  mkdir -p "$1"
+  make_uname_stub "$1" "$2"
+  printf '%s\n' "$3" > "$1/acct-home"
+  printf '%s\n' '#!/bin/sh' 'echo "NFSHomeDirectory: $(cat "$(dirname "$0")/acct-home")"' > "$1/dscl"
+  printf '%s\n' '#!/bin/sh' 'echo tester' > "$1/id"
+  cat > "$1/defaults" <<'STUB'
+#!/bin/sh
+d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/defaults-calls"
+case "$1" in
+  read)
+    if [ -e "$d/read-other-fail" ]; then echo "defaults: could not read $2" >&2; exit 2; fi
+    if [ -e "$d/current" ]; then cat "$d/current"; exit 0; fi
+    echo "The domain/default pair of ($2, $3) does not exist." >&2; exit 1 ;;
+  write) exit 0 ;;
+  *) exit 2 ;;
+esac
+STUB
+  chmod +x "$1/dscl" "$1/id" "$1/defaults"
+}
+
+# xcdd_stub_first DIR: true when `defaults` resolves to DIR's stub under the PATH a run gets.
+xcdd_stub_first() { [ "$(env -i PATH="$1:$PATH" sh -c 'command -v defaults')" = "$1/defaults" ]; }
+
+# xcdd_checkout DIR: a checkout holding the install.sh under test.
+xcdd_checkout() { make_checkout "$1" "# xcdd checkout"; cp "$INSTALL_SH" "$1/install.sh"; }
+
+# xcdd_run CO HOME BIN: one local install with BIN's stubs first on PATH. Sets xd_out and xd_rc.
+xcdd_run() { xd_out=$(run_local_install "$1" "$2" "$2/.claude-cfg" "$3"); xd_rc=$?; }
+
+# xcdd_writes BIN: how many `defaults write` calls BIN's stub logged.
+xcdd_writes() { n=$(grep -c '^write ' "$1/defaults-calls" 2>/dev/null); printf '%s' "${n:-0}"; }
+
+# xcdd_control TAG: the control every no-write case runs first. Darwin, key absent, the account's own home: the
+# step must write the key once, or a no-write result would prove nothing. Prints the failure, or nothing.
+xcdd_control() {
+  xc_h=$(new_home); xc_co="$work/$1-control"; xc_bin="$work/$1-control-bin"
+  xcdd_checkout "$xc_co"; xcdd_stubs "$xc_bin" Darwin "$xc_h"
+  if ! xcdd_stub_first "$xc_bin"; then echo "control: defaults does not resolve to the stub, so no run"
+  else
+    xcdd_run "$xc_co" "$xc_h" "$xc_bin"
+    if [ "$(xcdd_writes "$xc_bin")" -ne 1 ]; then echo "control: a Darwin run with the key absent wrote $(xcdd_writes "$xc_bin") times, want 1"; fi
+  fi
+  rm -rf "$xc_h"
+}
+
+# xcdd_verdict NAME WHY: ok when WHY is empty, else one bad line naming WHY.
+xcdd_verdict() { if [ -n "$2" ]; then bad "$1" "$2"; else ok "$1"; fi; }
+
+# The first case: a Darwin run with the key absent writes it once, as the step names it.
+xcdd_absent() {
+  name="xcdd_absent: Darwin, key absent, own home: one write of IDECustomDerivedDataLocation to DerivedData"
+  h=$(new_home); co="$work/xcdd_absent-co"; bin="$work/xcdd_absent-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; why=""
+  xcdd_stub_first "$bin" || why="defaults does not resolve to the stub, so no run"
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 1 ]; then why="defaults wrote $(xcdd_writes "$bin") times, want 1"
+    elif ! grep -qxF 'write com.apple.dt.Xcode IDECustomDerivedDataLocation -string DerivedData' "$bin/defaults-calls"; then
+      why="the write is not the one the step names: $(grep '^write ' "$bin/defaults-calls")"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The key already holds DerivedData: no write, and the step says so.
+xcdd_same() {
+  name="xcdd_same: Darwin, key already DerivedData: no write, and the step logs that it is already set"
+  why=$(xcdd_control xcdd_same)
+  h=$(new_home); co="$work/xcdd_same-co"; bin="$work/xcdd_same-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; printf '%s\n' DerivedData > "$bin/current"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times over the value, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF 'Xcode IDECustomDerivedDataLocation is already DerivedData'; then
+      why="the step did not log that the key is already DerivedData"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The key holds another path, a value a person set: no write, and the step logs that it is left as it is.
+xcdd_other() {
+  name="xcdd_other: Darwin, key set to another path: no write, and the step logs that it is left as it is"
+  why=$(xcdd_control xcdd_other)
+  h=$(new_home); co="$work/xcdd_other-co"; bin="$work/xcdd_other-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; printf '%s\n' /Volumes/Build/DerivedData > "$bin/current"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times over another value, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF 'is already set to /Volumes/Build/DerivedData, so it is left as it is'; then
+      why="the step did not log that the other value is left as it is"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# A Linux uname: the step does not run, so no write.
+xcdd_linux() {
+  name="xcdd_linux: Linux, key absent: no write"
+  why=$(xcdd_control xcdd_linux)
+  h=$(new_home); co="$work/xcdd_linux-co"; bin="$work/xcdd_linux-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Linux "$h"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times under Linux, want 0"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# A cloud session (--cloud), Darwin, key absent: the step does not run, so no write.
+xcdd_cloud() {
+  name="xcdd_cloud: Darwin cloud session, key absent: no write"
+  why=$(xcdd_control xcdd_cloud)
+  h=$(new_home); bin="$work/xcdd_cloud-bin"; cwd="$work/xcdd_cloud-cwd"; mkdir -p "$cwd" "$work/xcdd_cloud-tr"
+  xcdd_stubs "$bin" Darwin "$h"; make_curl_stub "$bin"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    cloud_install "$h" "$cwd" "$bin" "" CLAUDE_SETTINGS_TEMP_ROOTS="$work/xcdd_cloud-tr"
+    if [ "$rc" -ne 0 ]; then why="cloud install exit $rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times in a cloud session, want 0"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# HOME is not the account's home (dscl names another): no write, and the step says it left the key alone.
+xcdd_foreign() {
+  name="xcdd_foreign: Darwin, key absent, HOME not the account's home: no write, and the step logs it"
+  why=$(xcdd_control xcdd_foreign)
+  h=$(new_home); co="$work/xcdd_foreign-co"; bin="$work/xcdd_foreign-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h/elsewhere"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times with a foreign HOME, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF "HOME is not this account's home"; then
+      why="the step did not log that HOME is not the account's home"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read fails another way (exit 2, not the missing-key exit 1): no write, and the install still finishes.
+xcdd_readfail() {
+  name="xcdd_readfail: Darwin, defaults read fails another way: no write, and the install does not abort"
+  why=$(xcdd_control xcdd_readfail)
+  h=$(new_home); co="$work/xcdd_readfail-co"; bin="$work/xcdd_readfail-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; : > "$bin/read-other-fail"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times after a failed read, want 0"
+    elif [ ! -e "$h/.claude-cfg/.claude-settings-installed" ]; then why="the install stopped before its last step"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
 # The runner's own HOME is a default home too, so a case that runs git without its own HOME (the
 # session_start.sh cases) gets the same redirect as every other case.
 default_home "$work/runner-home"; HOME="$work/runner-home"; export HOME
@@ -7405,6 +7582,13 @@ run cloud_stale2
 run cloud_stale3
 run routecopy1
 run routecopy1c
+run xcdd_absent
+run xcdd_same
+run xcdd_other
+run xcdd_linux
+run xcdd_cloud
+run xcdd_foreign
+run xcdd_readfail
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
