@@ -150,6 +150,8 @@ def step_env(d, scope, fail, **over):
                REF_NAME="topic", SCOPE=scope, FAIL=fail, PATHS_GLOB="**/*.md", EXCLUDE="",
                CHANGED_PATHS_GLOB="*.md", DECISIONS_DIR="", GITHUB_STEP_SUMMARY=os.path.join(d, "sum"))
     env.update(over)
+    if scope is None:  # SCOPE unset: the step's first read of it is a `set -u` abort, not a scope
+        del env["SCOPE"]
     return env
 
 
@@ -1932,5 +1934,11 @@ else:
               TREE_CITES="true", stubs={"stale": (STALE_PASS, STALE_FAIL)})
     temp_case("temp: linter exits 3 under set -e", 3, "ste_lint stub ran", "changed", change=default_change,
               stubs={"linter": LINT_EXIT3})
+    # SCOPE unset: `set -u` aborts the step after its first mktemp, so the exit trap must remove that folder and keep
+    # the status 1. On bash 3.2 (macOS, /bin/bash here) the trap reads status 0 after such an abort, so run.sh's FINISHED
+    # check in the trap is what turns it into exit 1. Without that check this case goes red on exit 0. bash 5 on Linux
+    # CI keeps the status 1 with or without the check, so CI cannot catch its removal: this case runs on macOS.
+    temp_case("temp: SCOPE unset, set -u abort, exit 1 and the trap removes the folder", 1, "SCOPE: unbound variable",
+              None, change=default_change)
 
 sys.exit(1 if failed else 0)
