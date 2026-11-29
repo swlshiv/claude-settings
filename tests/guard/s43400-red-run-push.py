@@ -543,16 +543,21 @@ def rr_shell_neutral_remedy_case():
 RR_ADD_TEST = VCS + " add " + RR_TEST + " && "         # the test file joins the commit in the same call
 RR_PUSH_FRESH = " && " + VCS + " push origin fresh"     # the push of RR_CHAIN's fresh branch
 RR_REDIRECT_FORMS = ("2>&1 | tail -3", ">out.txt", "2>err.txt", "&>out.txt", "<msg.txt")
+# pipe-hides-git-failure refuses a piped git write that a later command follows, unless pipefail is set before it and
+# joined by && (or -e and pipefail are both set before it). The allow controls for a pipe set both, so the red-run
+# verdict is what they test.
+RR_PIPE_COVER = "set -euo pipefail; "
 for redirect_form in RR_REDIRECT_FORMS:
     rr_refuse("add a test file, then a commit -m with no Red-run line and %s, then a push of a fresh branch"
               % redirect_form, RR_ADD_TEST + VCS + ' commit -m "add test" ' + redirect_form + RR_PUSH_FRESH, RR_CHAIN)
+    rr_cover = RR_PIPE_COVER if "|" in redirect_form else ""
     rr_allow("add a test file, then a commit -m with a Red-run line and %s, then a push of a fresh branch"
-             % redirect_form, RR_ADD_TEST + VCS + ' commit -m "add test" -m "%s" ' % RR_RED_LINE + redirect_form
+             % redirect_form, rr_cover + RR_ADD_TEST + VCS + ' commit -m "add test" -m "%s" ' % RR_RED_LINE + redirect_form
              + RR_PUSH_FRESH, RR_CHAIN)
 rr_allow("add a test file, then a commit -- docs/x.md, a real pathspec with no test path, then a push of a fresh branch",
          RR_ADD_TEST + VCS + ' commit -m "docs" -- docs/x.md' + RR_PUSH_FRESH, RR_CHAIN)
 rr_allow("add a docs file, then a commit -m with 2>&1 | tail -3, then a push of a fresh branch",
-         VCS + " add docs/x.md && " + VCS + ' commit -m "docs" 2>&1 | tail -3' + RR_PUSH_FRESH, RR_CHAIN)
+         RR_PIPE_COVER + VCS + " add docs/x.md && " + VCS + ' commit -m "docs" 2>&1 | tail -3' + RR_PUSH_FRESH, RR_CHAIN)
 # A spaced redirection puts its target in the next word: `>> log.txt` is an operator and a file, not one word. Each form
 # is refused; the control keeps the same fixture with a Red-run line, and is allowed.
 RR_SPACED_FORMS = (">> log.txt", ">| log.txt", "&>> log.txt", ">& log.txt", "2> log.txt", '>"run log.txt"')

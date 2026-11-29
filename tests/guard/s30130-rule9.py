@@ -1716,7 +1716,7 @@ def worktree_home_scratchpad_case():
         # a. Incident 2's shape, top-level. A leading variable names the own worktree, and the
         # branch, mkdir, cp, add and commit run inside it, then the shell returns to the primary.
         def incident_2(worktree):
-            return ('W=%s; cd "$W" && git branch --show-current && mkdir -p docs/plans/trial-briefs'
+            return ('W=%s; set -euo pipefail; cd "$W" && git branch --show-current && mkdir -p docs/plans/trial-briefs'
                     ' && cp %s docs/plans/trial-briefs/q.md && git add docs/plans/trial-briefs/q.md'
                     ' && git commit -m "x" 2>&1 | tail -2; git rev-parse --short HEAD; cd %s'
                     % (slash(worktree), slash(brief), slash(primary)))
