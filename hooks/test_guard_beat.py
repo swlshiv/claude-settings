@@ -246,13 +246,14 @@ class NoOwned:
         return 0
 
 
-def reap_namespace(pids, starts, cap=5.0):
+def reap_namespace(pids, starts, cap=5.0, on_signal=None):
     """hooks/test_guard.py's reap in a namespace of its own, over the holders `pids` with the start times `starts` they
     recorded. The os, subprocess and clock are real. The signal module is a stand-in, since the reap's TERM handling
-    would otherwise change this test process. HOLDER_WAIT is `cap`, a hang cap. The names the file has are run:
+    would otherwise change this test process. HOLDER_WAIT is `cap`, a hang cap. `on_signal`, when given, runs at each
+    signal call the reap makes, so a test can raise an interrupt at the call it names. The names the file has are run:
     stop_holders and holder_ended always, and the newer helpers when the file has them."""
     fake_signal = types.SimpleNamespace(SIGTERM=signal.SIGTERM, SIGINT=signal.SIGINT, SIG_IGN=signal.SIG_IGN,
-                                        signal=lambda *args: None)
+                                        signal=on_signal or (lambda *args: None))
     return Defs(["stop_holders", "holder_ended"],
                 optional=["reap_holders", "holder_start", "proc_fields", "ps_on_path"],
                 extra={"os": os, "subprocess": subprocess, "signal": fake_signal, "time": time,
@@ -888,6 +889,59 @@ class HoldersEndWhenInterruptedDuringTheReap(unittest.TestCase):
     def test_no_holder_is_alive_after_an_interrupt_during_the_reap(self):
         self.assertEqual(self.left, [], "%d holder(s) of the run are alive after a SIGINT during the reap: pids %s"
                          % (len(self.left), self.left))
+
+
+@unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+class HoldersEndWhenInterruptedInTheStopGap(unittest.TestCase):
+    """stop_holders sets its stop flag, then ignores TERM and INT. An INT that lands after the flag and before the ignore
+    must not skip the reap: the run's atexit call then finds the flag set and does nothing, and the holder is left. The
+    interrupt is raised at the reap's first signal call, the ignore of TERM, which is that gap. A real INT lands at a
+    bytecode boundary there; this names the same point without a clock or a race. The control raises nothing."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gap_raised, cls.gap_ended = cls.stop_with_interrupt(interrupt=True)
+        cls.control_raised, cls.control_ended = cls.stop_with_interrupt(interrupt=False)
+
+    @classmethod
+    def stop_with_interrupt(cls, interrupt):
+        """One holder, one stop_holders call that the interrupt may cut short, then the call atexit makes after it.
+        Returns (whether the interrupt was raised, whether the holder ended)."""
+        holder = subprocess.Popen(PY_SLEEP)
+        raised = []
+
+        def interrupt_first_signal_call(*args):
+            if interrupt and not raised:
+                raised.append(args)
+                raise KeyboardInterrupt  # the INT that lands after the flag is set, before the first ignore
+        try:
+            reap = reap_namespace([holder.pid], {holder.pid: start_time(holder.pid)}, cap=2.0,
+                                  on_signal=interrupt_first_signal_call)
+            try:
+                reap.call("stop_holders")  # the stop the interrupt cuts short
+            except KeyboardInterrupt:
+                pass  # the interrupt's exit: the run goes on to its exit, where atexit runs the stop again
+            reap.call("stop_holders")  # the call atexit makes after the interrupt
+            ended = holder.poll() is not None
+        finally:
+            holder.kill()
+            holder.wait()
+        return bool(raised), ended
+
+    @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+    def test_the_interrupt_was_raised_in_the_stop_gap(self):
+        self.assertTrue(self.gap_raised, "the interrupt was never raised at the first signal call, so the stop gap was "
+                        "not reached")
+
+    @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+    def test_the_control_reaps_the_holder_without_an_interrupt(self):
+        self.assertTrue(self.control_ended, "the stop with no interrupt did not end the holder, so the namespace proves "
+                        "nothing")
+
+    @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+    def test_the_holder_ends_after_an_interrupt_in_the_stop_gap(self):
+        self.assertTrue(self.gap_ended, "the holder is alive after an interrupt in the stop gap: the flag was set, so the "
+                        "stop after it reaped nothing")
 
 
 class StopHoldersChecksStartTime(unittest.TestCase):
