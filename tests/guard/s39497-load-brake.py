@@ -1095,7 +1095,7 @@ lb_add("cloud: an agent's Agent call, memory 97.2%: refused, names the memory (o
        "22:25 CST)",
        lb_decision_check("Agent", lb_reading(memory_pct=97.2), "deny", LB_MEM_FULL, agent=LB_AGENT, reads=None,
                          remote=LB_CLOUD))
-# A cloud reader takes the /proc/meminfo path on any reported platform (guard.py's _read_memory tests is_cloud() before
+# A cloud reader takes the /proc/meminfo path on any reported platform (guard_load_brake.py's _read_memory tests is_cloud() before
 # the darwin arm), so this host reads meminfo, not the darwin counter. The fake serves both sources the same 97.2%, so
 # this case does not show which source was read. It pins that a cloud start at memory over 95% is refused.
 lb_add("cloud: Agent, a host that reports darwin reads /proc/meminfo, memory 97.2%, run_in_background false: refused, "

@@ -4107,7 +4107,7 @@ MUTATE_LOAD_MAX_FACTOR = 4.0  # most a shard's cap grows under load: a stuck run
 
 def mutate_load_per_cpu():
     """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The brake's readings
-    (hooks/guard.py read_load) hold memory and disk only, and the brake never reads the load average; the cap stretch here is no brake, it
+    (hooks/guard_load_brake.py read_load) hold memory and disk only, and the brake never reads the load average; the cap stretch here is no brake, it
     refuses nothing. A shard's cap is a wall-clock time measured on an idle machine, so a loaded one needs the load average to size it."""
     try:
         return os.getloadavg()[1] / (os.cpu_count() or 1)
@@ -4383,7 +4383,7 @@ def run_safe_sweep(root):
 
 def refuse_full_disk(root):
     """Refuse a lane lint when a drive it writes to is under the guard's full disk floor, min(5% of the drive, 5 GiB) (decision machine-load-brake): the
-    drive of the home folder (the guard's reader called bare, hooks/guard.py _read_disk, which reads home in a cloud session too; only the guard's own cloud read, at an Agent or a lint start, reads "/") or the drive of the temp folder, where add_worktree makes the lint tree.
+    drive of the home folder (the guard's reader called bare, hooks/guard_load_brake.py _read_disk, which reads home in a cloud session too; only the guard's own cloud read, at an Agent or a lint start, reads "/") or the drive of the temp folder, where add_worktree makes the lint tree.
     A lint tree is a full checkout, and a full disk fails it half made. The floor is the guard's (load_full), fed the disk reading alone, so memory
     never refuses here. The floor holds in a cloud session too. A drive that cannot be read prints one line that says so; the other is still checked,
     and the lint goes ahead when none is full.

@@ -4129,6 +4129,8 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
     # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list.
     "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools"],
+    # hooks/guard_load_brake.py holds the load-brake family moved out of guard.py. Its mutants meet the load-brake section.
+    "hooks/guard_load_brake.py": ["load-brake"],
     # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
     "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
