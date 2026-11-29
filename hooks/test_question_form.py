@@ -3854,6 +3854,26 @@ def case_cross_repo_update_checked_with_needs_repo():
           {"repo": PAGE_REPO_NAME, "checked_with": CHECKED}, PAGE_REPO_NAME)
 
 
+# ------------------------------------------------------- checked_with is a session id, never a local desktop id
+#
+# A local desktop writer's id is `local_<uuid>`. The cross-repo check reads `checked_with` by the session shape only
+# (own_session's session id pattern, one home), so a bare local id is refused as main refuses it. The controls pass a
+# session-shaped id at both surfaces, so the refusal is the id's shape and not the decision.
+LOCAL_CHECKED = "local_0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"  # a made-up local desktop id, bare: no prefix, no suffix
+
+
+def case_cross_repo_checked_with_local_id_refused():
+    """(xxii) A bare local desktop id as `checked_with` is refused, and the reason names `checked_with`. The two
+    session-shaped controls pass on both surfaces, so the refusal comes from the id's shape alone."""
+    cross("(xxii) bare local id as checked_with", "set", ma144(checked=LOCAL_CHECKED), PAGE_REPO_NAME,
+          ("checked_with",))
+    at_page("(xxii) bare local id as checked_with", "set", ma144_write(checked=LOCAL_CHECKED),
+            tcj.origin_page_repo(), ("checked_with",))
+    cross("(xxii control) session-shaped checked_with passes", "set", ma144(checked=CHECKED), PAGE_REPO_NAME)
+    at_page("(xxii control) session-shaped checked_with passes", "set", ma144_write(checked=CHECKED),
+            tcj.origin_page_repo())
+
+
 # ------------------------------------------------------- judged_item_writes reads a file_path at the payload cwd
 #
 # An items write whose data is a file (`file_path`, no `data`) is read by _write_data against the cwd it is given. The
@@ -4747,6 +4767,7 @@ def main():
                  case_cross_repo_writer_session_is_not_the_checker, case_cross_repo_writer_session_controls,
                  case_cross_repo_writer_guard_path, case_cross_repo_writer_page_item_hit,
                  case_cross_repo_writer_call_judge, case_cross_repo_update_checked_with_needs_repo,
+                 case_cross_repo_checked_with_local_id_refused,
                  case_judged_relative_file_path_read_at_cwd, case_judged_absolute_and_empty_are_unchanged,
                  case_judged_mixed_writes_all_returned,
                  case_stops_names_each_entry_in_holds, case_stops_consistent_items_pass,
