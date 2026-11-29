@@ -3122,6 +3122,20 @@ class ConceptPage(unittest.TestCase):
         self.assertIn("shallow", out + err, "the reason should say the clone is shallow: %r" % (out + err))
         self.assertEqual(read(path), before, "--concepts in a shallow clone should write no page")
 
+    def test_concepts_in_a_shallow_clone_writes_a_ruling_only_page(self):
+        """A page set that lists no record member reads no record's last touch, so the shallow boundary does not matter:
+        --concepts exits 0 and writes the page."""
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        store = self.head(root)
+        clone = self.shallow_clone_of(root)
+        path = os.path.join(clone, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.git_out(clone, "rev-parse", "--is-shallow-repository"), "true", "scope: the clone must be shallow")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(clone), store, "scope: the clone must read the store tip, so the shallow case is what decides")
+        code, out = self.cli(clone)
+        self.assertEqual(code, 0, "--concepts in a shallow clone should exit 0 for a ruling-only page, got %d (stdout %r)" % (code, out))
+        self.assertIn("\n" + self.built_from(store) + "\n", read(path), "--concepts should write the ruling-only page in a shallow clone: %r" % read(path))
+
     def test_concepts_moves_a_records_line_to_the_edit_a_merge_of_main_brings_in(self):
         """The control: a merge of main that brings a member edit names that edit's commit, not the merge."""
         root, _built = self.records_repo()
@@ -3152,6 +3166,8 @@ class ConceptPage(unittest.TestCase):
         self.assertNotEqual(self.git_rc(root, "cat-file", "-e", "HEAD:" + self.RECORD), 0, "scope: the record must be gone at HEAD")
         code, out = self.cli_text(root)
         self.assertNotEqual(code, 0, "--concepts after a committed member delete should exit nonzero, got %d (output %r)" % (code, out))
+        self.assertIn("%s: member record concept-decision has no file" % self.FIXTURE_PAGE, out,
+                      "the message should name the page, then the deleted member's slug: %r" % out)
         self.assertNotIn("- unknown:", read(path), "--concepts should not write an unknown line for a deleted member: %r" % read(path))
 
 
