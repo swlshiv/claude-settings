@@ -26,7 +26,8 @@ nothing is taken and no store is touched.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
 a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run. The command is read as the outer guard
 reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time`), `sh -c` and `bash -c` strings with several commands, and
-`$(...)`; a comment or a quoted text boots nothing.
+`( ... )` and `$(...)`; a comment or a quoted text boots nothing. A command with no word `simctl` or `xcodebuild` is no boot, so a skip
+run (the no-op modes) loads no guard_simulator; the refusal still comes before the skip check.
 Disk: before a take, the brake's own disk floor (hooks/guard.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). An older bin/sim-lease, without the compile cells, reads as an unread store. A refused push and a slot that kept changing still refuse.
@@ -500,12 +501,21 @@ def tests_on_a_simulator(args):
     return action and any("platform=iOS Simulator" in value and not value.startswith("generic/") for value in destinations)
 
 
+def may_boot_a_simulator(cmd):
+    """The cheap first pass: False when no word of CMD holds `simctl` or `xcodebuild`, so the command boots nothing and a skip run
+    never loads guard_simulator. A substring test over the joined argv, so a word inside `sh -c` text counts."""
+    text = " ".join(cmd).lower()
+    return "simctl" in text or "xcodebuild" in text
+
+
 def boots_a_simulator(cmd):
     """True when a command in CMD boots a simulator: `simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator
-    destination (`xcrun xcodebuild` too). bin/sim-test is the one path that boots one (decision sim-test-is-the-one-boot-path)."""
+    destination (`xcrun xcodebuild` too). The command word is read as the outer guard reads it (guard_core.basename: a glued `(` or `$(`
+    goes, a path and the case go). bin/sim-test is the one path that boots one (decision sim-test-is-the-one-boot-path)."""
+    import guard_core
     import guard_simulator
     for command, rest in sim_commands(cmd):
-        word = os.path.basename(command)
+        word = guard_core.basename(command)
         if word == "xcrun" and "xcodebuild" in rest:
             word, rest = "xcodebuild", rest[rest.index("xcodebuild") + 1:]
         if guard_simulator._simctl_boot_args(word, rest) is not None or (word == "xcodebuild" and tests_on_a_simulator(rest)):
@@ -517,7 +527,7 @@ def cmd_run(args):
     cmd = args.cmd
     wait_s = args.wait if args.wait is not None else float(os.environ.get("COMPILE_QUEUE_WAIT_S") or DEFAULT_WAIT_S)
     held = os.environ.get("COMPILE_SLOT_HELD")
-    if os.environ.get(SIM_MARKER) != "1" and boots_a_simulator(cmd):
+    if os.environ.get(SIM_MARKER) != "1" and may_boot_a_simulator(cmd) and boots_a_simulator(cmd):
         say("refused: this command boots a simulator; run it with sim-test, the one path that boots one")
         write_log("", 0, "refused", 2)
         return 2
@@ -541,13 +551,17 @@ def cmd_run(args):
 
 
 def queued(args, cmd, wait_s):
-    host = host_hash()
-    nslots = slot_count(os.environ, cpu_count(os.environ))
-    store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
-             else SimLeaseStore())
-    start = sim_lease().start_time(os.getpid())
-    entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
-             "pid": os.getpid(), "start": start, "at": now_utc()}
+    try:
+        host = host_hash()
+        nslots = slot_count(os.environ, cpu_count(os.environ))
+        store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
+                 else SimLeaseStore())
+        start = sim_lease().start_time(os.getpid())
+        entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
+                 "pid": os.getpid(), "start": start, "at": now_utc()}
+    except Exception:  # a fault before the grant: logged as an error, never run as if granted; the traceback reaches stderr, exit 1
+        write_log("", 0, "error", 1)
+        raise
     slot, kind, code, waited, owned = None, None, 0, 0, False
     asked = time.monotonic()
     try:
