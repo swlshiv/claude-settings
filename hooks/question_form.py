@@ -79,7 +79,7 @@ def install_path(*parts):
 
 
 from precompact_handoff import PREMISE_KINDS  # noqa: E402  the one home of the premise kinds
-from own_session import _CREATED_ID as SESSION_ID  # noqa: E402  the one home of the session id shape
+from own_session import _SESSION_ID as SESSION_ID  # noqa: E402  cloud shape only: a local writer has no own id, so a local checked-with proves nothing
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_ORG, SETTINGS_REPO  # noqa: E402  the one home of the gh logins
 
 PASS = ("", "")
