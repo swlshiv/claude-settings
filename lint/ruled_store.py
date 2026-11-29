@@ -36,7 +36,7 @@ Cost: this module keeps no process and no timer and writes no file. ruled_entrie
 `lands_in`. check_store adds, only when the store has entries, one rev-parse (the shallow test) and one git log (oldest first, renames detected, same process), and,
 only when an open entry names a `step`, one more cat-file --batch; its listing, when it fails, costs one more
 rev-parse, to tell a missing ref from a lost commit or tree. A missing ref, a missing folder or a failed git start
-gives [], never an error.
+gives [], never an error. store_commit starts one rev-parse; read_store reads the store at any ref, a commit included.
 
 An unchecked entry (`supersedes_none` starts with "unread": triage has not read what it supersedes) informs a session
 and is marked "(unchecked, not law)" in the past-ruling search. It never governs a guard: ruling_for_guard and
@@ -187,6 +187,13 @@ def _load(repo_dir, ref, strict=False):
         return [e for e, _n in entries], "ok", bad, [n for _e, n in entries], ""
     except Exception:
         return [], "unreadable", [], [], CAUSE_ERROR
+
+
+def store_commit(repo_dir, ref=STORE_REF):
+    """The 40-hex commit that `ref` names in repo_dir, or None when it names no commit or git fails."""
+    code, out = _git(repo_dir, ["rev-parse", "--verify", "--quiet", ref + "^{commit}"])
+    found = out.decode("utf-8", "replace").strip()
+    return found if code == 0 and re.fullmatch(r"[0-9a-f]{40}", found) else None
 
 
 def read_store(repo_dir, ref=STORE_REF):
