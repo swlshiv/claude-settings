@@ -252,8 +252,9 @@ def reap_namespace(pids, starts, cap=5.0, on_signal=None):
     would otherwise change this test process. HOLDER_WAIT is `cap`, a hang cap. `on_signal`, when given, runs at each
     signal call the reap makes, so a test can raise an interrupt at the call it names. The names the file has are run:
     stop_holders and holder_ended always, and the newer helpers when the file has them."""
+    hup = {"SIGHUP": signal.SIGHUP} if hasattr(signal, "SIGHUP") else {}  # the reap ignores HUP only where the module has it
     fake_signal = types.SimpleNamespace(SIGTERM=signal.SIGTERM, SIGINT=signal.SIGINT, SIG_IGN=signal.SIG_IGN,
-                                        signal=on_signal or (lambda *args: None))
+                                        signal=on_signal or (lambda *args: None), **hup)
     return Defs(["stop_holders", "holder_ended"],
                 optional=["reap_holders", "holder_start", "proc_fields", "ps_on_path"],
                 extra={"os": os, "subprocess": subprocess, "signal": fake_signal, "time": time,
@@ -774,6 +775,12 @@ class HoldersEndOnTerm(unittest.TestCase):
 HANG_UP_CAP = 60.0  # seconds for a run to exit after SIGHUP: the reap's own cap is 10 s, so this is a hang cap, not a pause
 
 
+def hangup_at_start(disposition):
+    """A KillRun preexec: the runner starts with SIGHUP set to `disposition`. SIG_DFL is a shell's start; SIG_IGN is what
+    nohup and `trap '' HUP` leave."""
+    return lambda: signal.signal(signal.SIGHUP, disposition)
+
+
 @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
 class HoldersEndOnHangup(unittest.TestCase):
     """A closed terminal sends SIGHUP, the likeliest local exit. A run sent SIGHUP mid-run stops its holders and exits
@@ -782,9 +789,8 @@ class HoldersEndOnHangup(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        def default_hangup():
-            signal.signal(signal.SIGHUP, signal.SIG_DFL)  # a HUP ignored at start would leave the run up until the timeout
-        cls.kill_run = KillRun("sighup-mid-run", preexec=default_hangup)
+        # A HUP ignored at start would leave the run up until the timeout, so this run starts with the default disposition.
+        cls.kill_run = KillRun("sighup-mid-run", preexec=hangup_at_start(signal.SIG_DFL))
         cls.reached = cls.kill_run.wait_for_output(CASE_START, cap=300)
         cls.up_before = []
         cls.rc = None
@@ -811,6 +817,59 @@ class HoldersEndOnHangup(unittest.TestCase):
     def test_the_exit_code_is_the_signal_code(self):
         self.assertEqual(self.rc, 128 + signal.SIGHUP, "the run exited %r after SIGHUP, not %d"
                          % (self.rc, 128 + signal.SIGHUP))
+
+
+@unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+class HoldersEndNormallyWhenHangupIsIgnored(unittest.TestCase):
+    """A run that starts with SIGHUP ignored (nohup, or `trap '' HUP`) keeps that ignore, so a HUP mid-run does not stop
+    it. It runs to its own end, prints its summary and exits 0, and its holders are reaped by that end. The control is the
+    same run with no signal: it shows the family ends 0 here, so a red HUP run is the signal's doing. The two start together."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.hup_run = KillRun("hup-ignored", family=FAMILY, preexec=hangup_at_start(signal.SIG_IGN))
+        cls.control_run = KillRun("hup-ignored-control", family=FAMILY, preexec=hangup_at_start(signal.SIG_IGN))
+        cls.reached = cls.hup_run.wait_for_output(CASE_START, cap=TIMEOUT)
+        cls.up_before = []
+        cls.up_at_hangup = False
+        if cls.reached:
+            cls.up_before = cls.hup_run.holders_alive()
+            cls.up_at_hangup = cls.hup_run.child.poll() is None
+            os.kill(cls.hup_run.child.pid, signal.SIGHUP)  # the runner alone: its group is not signalled
+        cls.rc = cls.hup_run.wait_exit(TIMEOUT) if cls.reached else cls.hup_run.child.poll()
+        cls.output = cls.hup_run.output()
+        cls.left = cls.hup_run.finish()
+        cls.control_rc = cls.control_run.wait_exit(TIMEOUT)
+        cls.control_output = cls.control_run.output()
+        cls.control_run.finish()
+
+    def test_the_hangup_run_reached_a_case_before_the_signal(self):
+        self.assertTrue(self.reached, "the run printed no case line within %d s, so it was never sent SIGHUP mid-run" % TIMEOUT)
+
+    def test_the_holders_were_up_before_the_signal(self):
+        self.assertTrue(self.up_before, "no holder of the run was alive before SIGHUP, so the checks below prove nothing")
+
+    def test_the_run_was_up_when_the_hangup_came(self):
+        self.assertTrue(self.up_at_hangup, "the run had ended before SIGHUP was sent, so the signal did not come mid-run")
+
+    def test_the_run_prints_its_summary_after_the_hangup(self):
+        self.assertTrue(self.up_at_hangup, "the run had ended before SIGHUP was sent, so the checks below prove nothing")
+        self.assertTrue(SUMMARY in self.output, "the run printed no summary after SIGHUP, so it did not reach its normal end")
+
+    def test_the_run_exits_zero_after_the_hangup(self):
+        self.assertTrue(self.up_at_hangup, "the run had ended before SIGHUP was sent, so the checks below prove nothing")
+        self.assertEqual(self.rc, 0, "the run exited %r after SIGHUP, not 0, its normal exit" % (self.rc,))
+
+    def test_no_holder_is_alive_after_the_normal_end(self):
+        self.assertTrue(self.up_before, "no holder of the run was alive before SIGHUP, so the checks below prove nothing")
+        self.assertEqual(self.left, [], "%d holder(s) of the run are alive after its normal end: pids %s"
+                         % (len(self.left), self.left))
+
+    def test_control_the_run_with_no_signal_prints_its_summary(self):
+        self.assertTrue(SUMMARY in self.control_output, "the control run printed no summary, so the family does not end here")
+
+    def test_control_the_run_with_no_signal_exits_zero(self):
+        self.assertEqual(self.control_rc, 0, "the control run exited %r with no signal, not 0" % (self.control_rc,))
 
 
 @unittest.skipIf(os.name == "nt", "the holders are POSIX processes: a process group, and ps")
