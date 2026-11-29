@@ -18563,6 +18563,19 @@ class ConfirmBatchHint(CloudSession):
         reason = expected_reason(self, self.host, want)
         self.assertIn(reason, hint[0], "the hint does not carry the verdict's reason %r: %s" % (reason, hint[0]))
 
+    def test_a_broken_combine_train_leaves_the_confirm_working(self):
+        """The tool is a hint's, and merge.py reaches it only inside combine_hint. With the tool unloadable (its import raises), the hint prints one
+        line that says the ready PRs are unknown, and `merge 7 --confirm` goes on to the same first step as with the tool."""
+        with unittest.mock.patch.dict(sys.modules, {"combine_train": None}):  # an import of a module mapped to None raises ImportError
+            try:
+                rc, text, reads = self.hint_run("7", "--confirm", depth=3, ready=self.ready_pulls(4))
+            except Exception as e:  # the failure is an assert, named by its cause, not a crash of the run
+                self.fail("a broken combine_train raised out of `merge 7 --confirm` (%s): the hint must print its failure and stop nothing" % type(e).__name__)
+        self.assertEqual(rc, 0, "a broken combine_train stopped `merge 7 --confirm` (rc %s): %s" % (rc, text))
+        hint = batch_hint_lines(text)
+        self.assertEqual(len(hint), 1, "a broken combine_train wants one failure line in the hint, got %d: %s" % (len(hint), text))
+        self.assertIn("unknown", hint[0].lower(), "the hint does not say the read failed: " + hint[0])
+
     def test_a_measured_lane_backlog_is_handed_to_the_batch_runner_with_the_verdict_reason(self):
         self.put_role("lane", step="feat")
         self.host.repo = "swlshiv/claude-settings"  # ruling own-lanes-merge-claude-settings-prs: a lane merges its own pull request in this repo (LaneOwnMerge.setUp)

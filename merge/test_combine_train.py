@@ -589,9 +589,29 @@ class Controls(unittest.TestCase):
         self.assertEqual(rc, 1, "git merge-tree of two heads that edit one line must exit 1 (conflict): %s" % out.strip())
         self.assertIn("x.txt", out, "the conflict must name x.txt")
 
-    def test_control_merge_py_does_not_import_the_tool(self):
-        self.assertNotIn("combine_train", imported_names(MERGE_PY),
-                         "merge.py imports the tool, so the tool could alter a merge verdict")
+    def test_control_merge_py_imports_the_tool_only_inside_combine_hint(self):
+        """merge.py reaches the combine train only inside combine_hint, lazily. A merge decision never depends on the dry tool, so no import of it may
+        sit at module level or in another function. Read with ast: an import in any function but combine_hint, or at module level, is a failure."""
+        tree = ast.parse(read(MERGE_PY))
+        parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+        def owner(node):
+            while node in parent:
+                node = parent[node]
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    return node.name
+            return "<module>"
+
+        def names_tool(node):
+            if isinstance(node, ast.Import):
+                return any(a.name.split(".")[0] == "combine_train" for a in node.names)
+            return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "combine_train"
+
+        imports = [(node.lineno, owner(node)) for node in ast.walk(tree) if names_tool(node)]
+        self.assertIn("combine_hint", [where for _line, where in imports],
+                      "scope: merge.py imports the tool in no function but combine_hint, so this control reads the wrong place: %s" % imports)
+        outside = [(line, where) for line, where in imports if where != "combine_hint"]
+        self.assertEqual(outside, [], "merge.py imports the tool outside combine_hint, at (line, function): %s" % outside)
 
 
     def test_control_pass_reader_sees_the_tool_pass_word_ok(self):
@@ -601,6 +621,21 @@ class Controls(unittest.TestCase):
     def test_control_pass_reader_skips_not_ok(self):
         self.assertEqual(claims_pass("round 1, leading tip #3: fast checks not ok"), [],
                          "claims_pass reads 'not ok' as a pass claim")
+
+
+class ToolReadsTheFreezeThroughParse(unittest.TestCase):
+    """combine_train reads the Lane and Dropped lines of an integration PR through merge.parse_freeze, the one home of the freeze grammar. A copy of
+    the grammar in the tool drifts from the merge tool's reader, so integration_counts calls merge.parse_freeze and keeps no Lane or Dropped pattern."""
+
+    def test_integration_counts_reads_through_parse_freeze_and_keeps_no_pattern_of_its_own(self):
+        tree = ast.parse(read(TOOL))
+        found = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "integration_counts"]
+        self.assertEqual(len(found), 1, "scope: combine_train names no integration_counts reader, so this case reads nothing")
+        calls = [n for n in ast.walk(found[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "parse_freeze"
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "merge"]
+        self.assertTrue(calls, "integration_counts does not call merge.parse_freeze, so the freeze grammar has a second home in the tool")
+        own = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.startswith(("Lane:", "Dropped:"))]
+        self.assertEqual(own, [], "combine_train keeps a Lane or Dropped pattern of its own, at lines %s, so the freeze grammar has a second home" % own)
 
 
 class NoPushNoReadyNoMerge(unittest.TestCase):
