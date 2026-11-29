@@ -17,6 +17,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+sys.path.append(os.path.join(HERE, "..", "hooks"))
+import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
+import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
 
 RUN = os.path.realpath(_test_temp.run_folder())  # every temp repo of this run lives under it, removed at exit
 atexit.register(shutil.rmtree, RUN, True)
@@ -4191,6 +4194,226 @@ class DefaultBase(unittest.TestCase):
                         "no --upstream: the base is not origin/main, so the own copy was taken as the base. Output: %r" % text)
         self.assertTrue(self.undoes_main_revert(text),
                         "no --upstream: the revert of Q, undone by the local merge, was not caught. Output: %r" % text)
+
+
+# ------------------------------------------------------------------ lost quotes and Mistake/Harm lines
+
+
+def units(text):
+    """The units of a file as the lost-quote read takes them: paragraphs, split on blank lines."""
+    return [u.strip() for u in text.split("\n\n") if u.strip()]
+
+
+def owner_dated(unit):
+    """True when the imported owner-date regexes read `unit` as dated: the check's own readers, never a copy."""
+    return bool(QF._OWNER_DATE.search(unit) or AC.OWNER_CITE.search(unit))
+
+
+def record(title, home, *units_):
+    """A record file: its title, its Home: line, then each unit as a paragraph."""
+    return "\n\n".join(["# " + title, "Home: " + home] + list(units_)) + "\n"
+
+
+class LostQuote(unittest.TestCase):
+    """A range that deletes a record keeps the record's owner quotes and its Mistake/Harm lines, or the check is red
+    (decision silent-undo-check-design). Each case first reads the fixture's old record, so the unit it probes is reached."""
+
+    QUOTE = "Keep the ruled store whole across every merge."
+    OWNER = '- owner, 2026-11-20 14:46 CST: "%s"' % QUOTE
+    MISTAKE = "Mistake: the agent pushed a red commit to main."
+    HARM = "Harm: main stayed red for an hour."
+    KEEP = "docs/decisions/keep-store.md"
+    COPY = "docs/decisions/copy-keep.md"
+    CURLY = "docs/decisions/curly-keep.md"
+    SHORT = "docs/decisions/short-keep.md"
+    ECHO = "docs/decisions/echo-rule.md"
+    PLACEHOLDER = "docs/decisions/placeholder-rule.md"
+    RULE = "docs/decisions/rule-keep.md"
+    GUARD = "docs/decisions/guard-keep.md"
+    HOME = "hooks/keep_store.py"
+    GUARD_HOME = "hooks/guard_keep.py"
+
+    def setUp(self):
+        self.r = Repo(origin_head=True)
+        self.add_main({
+            self.KEEP: record("Keep the ruled store whole", self.HOME, self.OWNER),
+            self.HOME: '"""Keeps the ruled store whole."""\n\nKEEP = 1\n',
+            self.GUARD: record("Guard keeps main green", self.GUARD_HOME, self.MISTAKE, self.HARM),
+            self.GUARD_HOME: "GUARD = 1\n",
+            "CLAUDE.md": "# Rules\n\nSpeak plainly.\n",
+            "docs/decisions/older-rule.md": record("Older rule", "rule:speak-plainly",
+                                                   '- owner, 2026-11-01 09:00 CST: "Old text."'),
+            "docs/decisions/newer-rule.md": record("Newer rule", "rule:speak-plainly",
+                                                   '- owner, 2026-11-25 10:00 CST: "New text."'),
+        }, "base")
+
+    def add_main(self, files, msg):
+        """Commits `files` to main, then a filler commit, and pushes: the base the case's branch is cut from. The filler
+        is the fork commit, so the reversal read, which takes the fork commit, never reads the commit that added a record."""
+        for path, text in files.items():
+            self.r.put(path, text)
+        self.r.commit(msg)
+        self.r.put("fork.txt", msg + "\n")
+        self.base = self.r.commit("fork point after " + msg)
+        self.r.push()
+
+    def pr(self, delete=None, edits=None, msg="drop the record"):
+        """Branch pr1 from main: deletes `delete` (default: the lost-quote record), writes `edits`, commits `msg`."""
+        r = self.r
+        r.sh("checkout", "-q", "-b", "pr1")
+        for path in ((self.KEEP,) if delete is None else delete):
+            r.sh("rm", "-q", path)
+        for path, text in (edits or {}).items():
+            r.put(path, text)
+        r.commit(msg)
+
+    def excuse(self, slug, path=None):
+        """A commit message whose last paragraph excuses the deleted record with `superseded by <slug>`."""
+        return "drop the record\n\nDrops-lines: %s -- superseded by %s" % (path or self.KEEP, slug)
+
+    def reached(self, path, probe, dated=True):
+        """Scope before subject (P7): the range deletes `path`, and its old text holds `probe` in one unit. `dated`
+        True: that unit carries an owner date; False: it carries none; None: the case asserts no date."""
+        r = self.r
+        self.assertEqual(r.sh("diff", "--name-status", self.base, "HEAD", "--", path), "D\t" + path,
+                         "the range does not delete %s, so the case probes nothing" % path)
+        hit = [u for u in units(r.sh("show", "%s:%s" % (self.base, path))) if probe in u]
+        self.assertTrue(hit, "the old record of %s holds no unit with %r" % (path, probe))
+        if dated is not None:
+            self.assertEqual(owner_dated(hit[0]), dated, "the unit with %r has the wrong owner-date reading" % probe)
+
+    def flagged(self, path, got, cause):
+        self.assertTrue([p for p in got if p.startswith(path + ":")],
+                        "%s: the read let %s through, verdict %r" % (cause, path, got))
+
+    def clean(self, got, cause):
+        self.assertEqual(got, [], "%s: the read flagged a case its rule allows, verdict %r" % (cause, got))
+
+    # red: the range loses a protected unit
+
+    def test_a_lost_owner_quote_is_red(self):
+        self.pr()
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote is in no surviving file")
+
+    def test_a_quote_missing_from_the_home_file_is_red(self):
+        self.pr(edits={"hooks/other_keep.py": '# owner, 2026-11-20 14:46 CST: "%s"\n\nOTHER = 2\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote sits in a code file that is not the record's Home file")
+
+    def test_a_short_quote_with_no_matching_date_is_red(self):
+        self.add_main({self.SHORT: record("Short", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep it."')},
+                      "add a short record")
+        self.pr(delete=(self.SHORT,), edits={self.ECHO: record("Echo", self.HOME, '- owner, 2026-11-25 10:00 CST: "Keep it."')})
+        self.reached(self.SHORT, "Keep it.")
+        self.flagged(self.SHORT, self.r.verdict(), "a two-word quote survives only in a unit with another date")
+
+    def test_a_quote_surviving_only_in_the_records_index_is_red(self):
+        self.pr(edits={"docs/records.md": "# Records\n\n%s\n" % self.OWNER})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in docs/records.md, an index, not a record")
+
+    def test_a_quote_surviving_only_in_a_note_is_red(self):
+        self.pr(edits={"docs/notes/keep-note.md": '- keep-note: owner, 2026-11-20 14:46 CST: "%s"\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in a note, which is not a record")
+
+    def test_a_quote_surviving_only_in_a_test_is_red(self):
+        self.pr(edits={"lint/test_keep_store.py": 'QUOTE = "%s"\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in a test, which is not a record")
+
+    def test_a_quote_surviving_only_in_another_file_the_range_deletes_is_red(self):
+        self.add_main({self.COPY: record("Copy", self.HOME, self.OWNER)}, "add a copy")
+        self.pr(delete=(self.KEEP, self.COPY))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the only other copy of the quote is in a file the range deletes too")
+
+    def test_a_plain_drops_lines_reason_does_not_excuse_a_lost_quote_is_red(self):
+        self.pr(msg="drop the record\n\nDrops-lines: %s -- cleanup" % self.KEEP)
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "a plain Drops-lines reason excused a lost quote")
+
+    def test_a_guard_record_whose_mistake_line_is_not_in_its_home_is_red(self):
+        self.pr(delete=(self.GUARD,))
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.flagged(self.GUARD, self.r.verdict(), "a guard's Mistake line has no copy in its Home file")
+
+    def test_a_guard_record_whose_harm_line_is_not_in_its_home_is_red(self):
+        self.add_main({self.GUARD_HOME: '"""Guard.\n\n%s\n"""\n\nGUARD = 1\n' % self.MISTAKE}, "home keeps the mistake")
+        self.pr(delete=(self.GUARD,))
+        self.reached(self.GUARD, self.HARM, dated=None)
+        self.flagged(self.GUARD, self.r.verdict(), "a guard's Harm line has no copy in its Home file, though its Mistake line has one")
+
+    def test_a_superseded_by_excuse_naming_a_missing_record_is_red(self):
+        self.pr(msg=self.excuse("no-such-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the superseded-by excuse names a record that is not on the merged tree")
+
+    def test_a_superseded_by_excuse_naming_an_older_record_is_red(self):
+        self.pr(msg=self.excuse("older-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the superseded-by excuse names a record older than the one it excuses")
+
+    # green: the rule's own allowed cases
+
+    def test_a_quote_rewrapped_in_another_record_passes(self):
+        self.pr(edits={"docs/decisions/wrapped-rule.md": record(
+            "Wrapped", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep the ruled store whole\n  across every merge."')})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a quote rewrapped in a kept record")
+
+    def test_a_curly_quoted_span_surviving_with_straight_quotes_passes(self):
+        curly = "“%s”" % self.QUOTE
+        self.add_main({self.CURLY: record("Curly", self.HOME, "- owner, 2026-11-20 14:46 CST: " + curly)}, "add a curly record")
+        self.pr(delete=(self.CURLY,), edits={"docs/decisions/straight-rule.md": record("Straight", self.HOME, self.OWNER)})
+        self.reached(self.CURLY, curly)
+        self.clean(self.r.verdict(), "a curly-quoted span whose straight-quoted copy survives")
+
+    def test_a_quote_in_the_home_file_docstring_passes(self):
+        self.pr(edits={self.HOME: '"""Keeps the ruled store whole.\n\n%s\n"""\n\nKEEP = 1\n' % self.OWNER})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a quote in the Home file's docstring")
+
+    def test_the_challenger_placeholder_with_no_date_passes(self):
+        self.add_main({self.PLACEHOLDER: record("Placeholder", self.HOME, 'Use "Challenger" as the stand-in name in the example.')},
+                      "add a placeholder record")
+        self.pr(delete=(self.PLACEHOLDER,))
+        self.reached(self.PLACEHOLDER, '"Challenger"', dated=False)
+        self.clean(self.r.verdict(), "the Challenger placeholder, which carries no date, was read as an owner quote")
+
+    def test_a_valid_superseded_by_excuse_passes(self):
+        self.pr(msg=self.excuse("newer-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.assertIn("2026-11-25", self.r.sh("show", "HEAD:docs/decisions/newer-rule.md"),
+                      "the excused record lost its later owner date")
+        self.clean(self.r.verdict(), "a superseded-by excuse naming a later record")
+
+    def test_an_edit_with_no_file_deleted_passes(self):
+        self.pr(delete=(), edits={self.KEEP: record("Keep the store", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep the store."')})
+        self.assertEqual(self.r.sh("diff", "--name-status", self.base, "HEAD", "--", self.KEEP), "M\t" + self.KEEP,
+                         "the case edits no deletion, so it probes nothing")
+        self.assertIn(self.QUOTE, self.r.sh("show", "%s:%s" % (self.base, self.KEEP)), "the old record lost its quote")
+        self.clean(self.r.verdict(), "an edit that drops a quote from a kept file")
+
+    def test_a_mistake_line_moved_into_the_home_docstring_passes(self):
+        self.pr(delete=(self.GUARD,), edits={self.GUARD_HOME: '"""Guard keeps main green.\n\n%s\n\n%s\n"""\n\nGUARD = 1\n' % (self.MISTAKE, self.HARM)})
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.clean(self.r.verdict(), "a guard's Mistake and Harm lines moved into its Home file's docstring")
+
+    def test_a_home_rule_anchor_with_the_quote_in_claude_md_passes(self):
+        self.add_main({self.RULE: record("Rule keep", "rule:speak-plainly", self.OWNER)}, "add a rule-homed record")
+        self.pr(delete=(self.RULE,), edits={"CLAUDE.md": "# Rules\n\nSpeak plainly.\n\n%s\n" % self.OWNER})
+        self.reached(self.RULE, self.QUOTE)
+        self.assertIn("Home: rule:speak-plainly", self.r.sh("show", "%s:%s" % (self.base, self.RULE)),
+                      "the case's record is not homed on a rule anchor")
+        self.clean(self.r.verdict(), "a rule-anchored record whose quote survives in CLAUDE.md")
+
+    def test_a_short_quote_with_a_matching_date_passes(self):
+        self.add_main({self.SHORT: record("Short", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep it."')}, "add a short record")
+        self.pr(delete=(self.SHORT,), edits={self.ECHO: record("Echo", self.HOME, '- owner, 2026-11-20 09:30 CST: "Keep it."')})
+        self.reached(self.SHORT, "Keep it.")
+        self.clean(self.r.verdict(), "a short quote whose surviving unit shares its date")
 
 
 if __name__ == "__main__":
