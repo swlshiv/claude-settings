@@ -865,6 +865,9 @@ exec "$REAL_GIT" "$@"
 '''
 
 
+# PS_LOG_SHIM logs the parent pid of each ps start, so a case reads how many polls a waiting run has made, with no clock. A poll
+# of a run that waits on a live ticket starts ps for that ticket (hooks/compile_queue.py alive, bin/sim-lease is_live).
+PS_LOG_SHIM = '#!/bin/sh\necho "$PPID" >> "$PS_LOG"\nexec "$REAL_PS" "$@"\n'
 QUEUE_HOST = "host-fixture"  # COMPILE_QUEUE_HOST for a case that seeds a slot ref by name
 
 
@@ -965,6 +968,10 @@ class CompileCase(LeaseCase):
     def events_list(self):
         return read_text(self.events).split()
 
+    def ps_starts(self, proc):
+        """How many ps starts the queue run `proc` has made, from PS_LOG_SHIM's log (set by a case that prepends it)."""
+        return read_text(self.ps_log).split().count(str(proc.pid))
+
     def wait_for(self, event):
         self.wait_until(lambda: event in self.events_list(), "%s never happened: %s" % (event, self.events_list()))
 
@@ -1020,18 +1027,30 @@ class CompileSlotsTest(CompileCase):
 
 
     def test_the_queue_is_strict_fifo_an_earlier_waiter_gets_the_next_slot(self):
-        """One slot held by H. W1 starts waiting, then W2. When H ends, W1 starts; W2 starts only after W1's command ends."""
+        """One slot held by H. W1 files its ticket, then W2 files a later one. W1 is stopped, so it cannot poll. Once H has ended,
+        W2 polls (its ps starts count the polls) and must not take the slot: W1's earlier live ticket holds it. Then W1 starts,
+        and W2 starts only after W1's command has ended. Without the order, W2 takes the free slot on its first poll."""
         self.need_queue()
         self.slots(1)
+        self.ps_log = os.path.join(self.base, "ps.log")
+        os.environ["PS_LOG"] = self.ps_log
+        os.environ["REAL_PS"] = shutil.which("ps")
+        self.prepend_path("ps", PS_LOG_SHIM)
         holder = self.spawn("H", [], self.latch_cmd("H"))
         self.wait_for("H-start")
         first = self.spawn("W1", ["--wait", "60"], self.latch_cmd("W1"))
         self.wait_until(lambda: "waiting:" in self.text("W1"), "W1 never printed its waiting: line")
+        os.kill(first.pid, signal.SIGSTOP)  # W1 keeps its ticket, and cannot poll
         second = self.spawn("W2", ["--wait", "60"], self.latch_cmd("W2"))
         self.wait_until(lambda: "waiting:" in self.text("W2"), "W2 never printed its waiting: line")
         self.open_latch("H")
+        self.finish(holder)
+        polls = self.ps_starts(second)
+        self.wait_until(lambda: "W2-start" in self.events_list() or self.ps_starts(second) >= polls + 2,
+                        "W2 never polled the free slot twice: %s" % self.events_list())
+        self.assertNotIn("W2-start", self.events_list(), "W2 took the slot ahead of W1, the earlier waiter: %s" % self.events_list())
+        os.kill(first.pid, signal.SIGCONT)
         self.wait_for("W1-start")
-        self.assertNotIn("W2-start", self.events_list(), "W2 started before W1, the earlier waiter: %s" % self.events_list())
         self.open_latch("W1")
         self.wait_for("W2-start")
         self.open_latch("W2")
