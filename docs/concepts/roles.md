@@ -1,0 +1,197 @@
+# Concept: roles
+
+Roles covers the session roles: coordinator, triage, batch runner, consultant, lane, and the owner's own sessions. It says what each role may do and what it may not do, how a session picks its hats, who spawns whom, and how roles hand work and words to each other. Agent roles, such as builder and reviewer, are not on this page. Each ruling or record that governs those roles is a member below: a ruling by its id in the ruled store, a record by its slug. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: session-tiers
+- record: lanes-start-as-agents
+- record: runner-state-on-record
+- record: standing-merge-grant
+- record: lease
+- record: gripe-loop
+- record: brief-ids-in-roster
+- record: spawn-searches-existing-builds
+- ruling: r30
+- ruling: own-consultant-speaks-for-owner
+- ruling: own-consultant-builder-hat
+- ruling: own-consultant-relay-allow-a
+- ruling: own-845-a-keep-3310-consultant-tag
+- ruling: own-747-role-layout
+- ruling: r33
+- ruling: r52
+- ruling: own-batch-runner-scales
+- ruling: own-runner-workflow-optin
+- ruling: own-runner-handoff-resilient
+- ruling: own-runner-merges-plan-order
+- ruling: own-rolling-combine-train
+- ruling: own-never-idle-order-ranks
+- ruling: own-plan-is-the-one-queue
+- ruling: own-r12-standing-merge-authority
+- ruling: own-3474-any-standing-merge-c
+- ruling: own-everyone-merges
+- ruling: own-lanes-merge-claude-settings-prs
+- ruling: own-self-merge-and-combine
+- ruling: own-merge-or-hand-off-by-speed
+- ruling: own-806-d-handed-in-only
+- ruling: runner-merge-main-grant
+- ruling: own-overlaps-standing-grant
+- ruling: own-draft-rebase-lanes
+- ruling: lane-draft-pr-grant-owner
+- ruling: pr-close-by-batch-runner
+- ruling: own-triage-merges-page-prs
+- ruling: triage-builds-via-agents
+- ruling: own-subagents-allowed-triage
+- ruling: own-tiny-fixes-b
+- ruling: coordinator-spawns-refuter
+- ruling: drain-first-hold
+- ruling: lane-hold-new-lanes-384
+- ruling: lane-hold-owner-asks-387
+- ruling: lane-hold-gap-fixes-410
+- ruling: hold-lets-gap-fix-lanes-start
+- ruling: own-no-new-sessions-now
+- ruling: own-search-before-spawn
+- ruling: carry-base-pr-needing-lane
+- ruling: own-local-autonomy-like-cloud
+- ruling: r13
+- ruling: own-819-b-slug-or-role
+- ruling: own-ids-by-harness-roster
+- ruling: r22
+- ruling: r46
+- ruling: ow-06-archiving-step-han
+- ruling: ow-07-archiving-step-han
+- ruling: r54
+- ruling: r56
+- ruling: r51
+- ruling: ow-12-q-max-past-rates-a
+- ruling: r53
+- ruling: handoff-owner-waits-ask
+- ruling: audit-reads-main-every-role
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+- owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
+- owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
+- owner, 2026-11-16T01:44:04-06:00: `"triage is absolutely allowed to start subagents"` — store own-subagents-allowed-triage
+- owner, 2026-11-15T23:22:00-06:00: `"runner 12’s repos it has standing merge authority in just like any session anything can merge rn isnt that not a surprise"` — store own-r12-standing-merge-authority
+- owner, 2026-11-15T18:24:00-06:00: `"this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too"` — store own-merge-or-hand-off-by-speed, step lane-merges-own-pr-code
+- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds
+- owner, 2026-11-15T14:10:00-06:00: `"“The consultant role is written as “builds, merges and decides nothing”. Yet your 12:09 instruction has me land the GitHub plan myself with subagents. The records don’t show that the consultant can wear a builder hat when you say so.” we talked abt this and had agreed on a plan it exists and if u cant find it its in ur transcript, this is “critical” stuff and with the amount of decay we’ve had bt spawning sessions i want u to ensure u land this fix as subagents that u merge in urself"` — store own-consultant-builder-hat, step tiny-fixes-b
+- owner, 2026-11-15T14:10:00-06:00: `"for now probably in general stop spawning sessions/lanes for this stuff we are immediately currently identifying just do it via subagents here so u can ensure it sees it to main easier"` — store own-no-new-sessions-now, step tiny-fixes-b
+- owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
+- owner, 2026-11-15T11:37:01-06:00: `"Add the size bound and let any standing session merge, consultant and arbiter included"` — store own-3474-any-standing-merge-c, step merge-role-proof-follows-b
+- owner, 2026-11-15T11:29:00-06:00: `"a"` — store own-consultant-relay-allow-a, step allow-consultant-relayed-yes
+- owner, 2026-11-15T11:15:00-06:00: `"the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best"` — store own-self-merge-and-combine, step rewrite-merge-decisions-for-lane-merge
+- owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge
+- owner, 2026-11-15T02:38:00-06:00: `"runner 10 never idles while any PR reads done; an order only ranks, it never holds"` — store own-never-idle-order-ranks, step owner-accepts-held-negative
+- owner, 2026-11-15T00:50:00-06:00: `"owner 00:49 CST: "one reviewer before it merges thats still just another subagent within the same session tho? it doesnt need a spawn"; owner 00:50 CST: "so B"; owner 00:53 CST: "u can prob j drive this point to main and tell the sessions too and given i believe (pls confirm) that we’ve landed that all sessions claude-settings auto update as main updates with merges ... also do let me know if all the other repos i have keep this decision vs claude md gap and have child repo sessions fix it"; owner words as quoted by consultant 00:59 CST: "u shd be able to just send a subagent to make the edit and get it merged urself""` — store own-tiny-fixes-b, step role-sessions-fan-out
+- owner, 2026-11-14T23:40:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-draft-rebase-lanes
+- owner, 2026-11-14T20:24:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-consultant-speaks-for-owner
+- owner, 2026-11-14T18:31:00-06:00: `"i asked for the consultant role"` — store own-845-a-keep-3310-consultant-tag, step consultant-tag-owner-facing
+- owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
+- owner, 2026-11-13T23:41:00-06:00: `"D: No extra rule: the runner touches only a PR a lane has handed in, and a lane that pushes again says so first (my reading of your note)"` — store own-806-d-handed-in-only, step runner-merge-main-grant
+- owner, 2026-11-13T22:48:38-06:00: `"the batch runner seems like it had amnesia post compaction im a little confused shudnt its handoff be resillient to tbis"` — store own-runner-handoff-resilient, step runner-queue-on-record
+- owner, 2026-11-13T21:48:00-06:00: `"it should be sorta continuous tho, ie yes u do all this and atop it lane prs keep getting combined and batching and batching basically having u become a true scaling machine - if u find this idea sound relay it to retro and ask for it to be part of how a batch runner is briefed and or operates standingly shd this be sound thinking | 21:52 CST: "i think yes a batch can close but lets say theres batch 1 in ci, batch 2 waiting for the batch 1 to merge in so it can merge, batch 3 waiting for batch 2, batch 4 waiting for batch 3 — so forth, i do think theres a case that batch 3 and batch 4 also take the time to just combine too even if they did run their lints like fuck it combine again given theres time till ci finishes on main, maybe not batch 2 tho bc its next in line — does that make sense? how the scale can be super strong in a sense" | 21:54 CST: "and remember with thsse batches too theres sitll the basicer stuff like combining prs etc like theres levels to this and all should happen via batch runners sub agents like a well defined train / i think tbis will truly cure the drain issues and wait" | 22:02 CST: "i agree, it cna then re adjust after the tournament ends to the latest main, but theres no point in crashing the whole pyramid halfway just cuz main moved in the interim (tho maybe later batches should take in the assumption that the batch ahead of it will merge to main so its less complex ? or no? i figured that doesnt matter bc theres two things going on, one is just diffing one pr against the other to combine them which indont think matters against main right, its just the one that simulates merging tk main that part?""` — store own-rolling-combine-train, step batch-runner-rolling-train
+- owner, 2026-11-13T21:06:00-06:00: `"decision standing-merge-grant: "a batch runner runs every merge under the coordinator's grant" (owner, 2026-11-01 21:34 CST)"` — store own-runner-merges-plan-order, step runner-merges-plan-order-grant
+- owner, 2026-11-13T20:43:00-06:00: `"tell runner 10 it can use sonnet workflows within its session ie the workflow as a subagent concept if it helps batch a ton more faster like its inexcusable its lethargic pase"` — store own-runner-workflow-optin, step batch-runner-scales
+- owner, 2026-11-13T20:41:00-06:00: `"lift the drain hold/freeze main is green now everything can start as long as plans are well established in terms of what gets spawned, who tracks what, and how it reaches main — full accountsbility the whole way end to end is a must before infinite spawnings per se"` — store drain-first-hold, step backlog-drain
+- owner, 2026-11-13T20:39:00-06:00: `"and in general more should be batching the batch runner needs to be using more sub agents i think and eating more together it feels it needs to scale"` — store own-batch-runner-scales, step batch-runner-scales
+- owner, 2026-11-13T20:28:00-06:00: `"im never there on the computer either, local should have always been as autonomous as the cloud .. no wonder on local i get asked to create sessions and not in the cloud"` — store own-local-autonomy-like-cloud, step local-autonomy-equals-cloud
+- owner, 2026-11-13T14:17:00-06:00: `"you have a standing grant to act on overlaps by me, owner"` — store own-overlaps-standing-grant, step runner-merge-main-grant
+- owner, 2026-11-13T13:51:36-06:00: `"coordinator sonnet high, arbiter opus medium, consultant opus medium, triage sonnet high, lanes that change a guard or check: sonnet high, lanes that change product code or a design sonnet medium. docs lanes sonnet low, batch runner sonnet medium | 13:53 CST Nov 13: my answer on 747 are for the sessions and not the subagents that sessions can have; they follow the pre-existing rules"` — store own-747-role-layout, step role-gaps-from-ranking
+- owner, 2026-11-13T13:12:00-06:00: `"a"` — store runner-merge-main-grant, step runner-merge-main-grant
+- owner, 2026-11-13T11:19:00-06:00: `"i think any of the standing roles, so triage, batch runners, consultants, cordinators, etc all ought to have the check that coordinator has for compaction"` — store audit-reads-main-every-role, step handoff-audit-after-compact
+- owner, 2026-11-12T17:19:00-06:00: `"A for sure"` — store lane-draft-pr-grant-owner, step lane-draft-pr-grant
+- owner, 2026-11-12T13:45:00-06:00: `"maybe if there's steps clearly being waited on in the roadmap and a lane was spawned and we havent heard from them those get a targetted nudge?"` — store r56, step coordinator-session-board
+- owner, 2026-11-12T13:11:00-06:00: `"does the coordinator know to keep a running list of all the sesisons it spawns in its handoff or elsewhere until they're archived ...; i think a+b (and kept in sync) is best; i'm not sure i agree with taht strategy; this is good, it can be an active nudger / checker against coordinator too right"` — store r54, step coordinator-session-board
+- owner, 2026-11-12T13:07:00-06:00: `"i just changed the batch runner for child repos and us to sonnet 5.5 at medium effort if no issues arise form it that can be its default"` — store r52, step model-table-one-home
+- owner, 2026-11-12T12:58:00-06:00: `"id say open an issue too but who reads issues?; i think any ci / merge relaterd thing should be just an alert for batch runner to either then address or bring to coordinator right"` — store r53, step main-job-cap-alarm
+- owner, 2026-11-12T12:33:00-06:00: `"it's weird that ure making half-baked calls; sure approved; no ruling found: <search>"` — store r51, step pick-ack-past-ruling
+- owner, 2026-11-12T12:11:00-06:00: `"this needs to be mechanized; you also need to literally mechanize the verification that something was queued"` — store ow-12-q-max-past-rates-a, steps pick-reaches-page, msg-claims-vs-git
+- owner, 2026-11-12T09:41:00-06:00: `"should coordinator just be responsible for all with batch runner getting a subset?; on archivals option A is best; on archivals option A is best -- with not only the tag of archive ready but it should also kinda show where it's leaving its handoff so it's referenceable if needed right"` — store r46, step handoff-lands-tracked-first
+- owner, 2026-11-12T07:35:00-06:00: `"A base PR that no live lane holds is carried by the lane that needs it; that lane tells triage the step, and triage sets its lane field (07:35 CST)."` — store carry-base-pr-needing-lane, step backlog-drain
+- owner, 2026-11-11T11:09:00-06:00: `"i do think these roles that have defaults need to have decided models and why -- similarly maybe an evaluation of what else can be a first try haiku vs what needs to go higher and at what effort levels; separate sessions; i'd say all three stay on opus for now until 3.7"` — store r33, step model-table-one-home
+- owner, 2026-11-11T10:54:00-06:00: `"im able to spawn a retrospective or a consultant, basically someone like you who's literally a course correction vehicle for me to chat with from a more outsider lens -- or realistically should i be working wiht a coordinator for this; Add consultant role; advisor"` — store r30, step consultant-role-record
+- owner, 2026-11-10T19:19:00-06:00: `"its moreso that a session ended coordinwtor and all and a new coordinator and sessions respawned and somehow no one rewrote the session ids to now be the new ones; so keep no second copy in the repo"` — store r22, step roster-on-record-branch
+- owner, 2026-11-10T16:16:00-06:00: `"I need it to be that lanes that coordinator spawns are either A) banned from ever having any sort of popup / request that interrupts them, or B) in the artifact i get hyperlinks to those sessions that then show me their erequest and clear them -- I strongly lean towards A though; trying to make sure u dont misunderstand this into opening a large hole;  to the form. Outcome: a popup inside a lane is a stall the owner cannot see, which costs speed and buys no accuracy. Every popup becomes a refusal plus a routed question, never a silent allow, so safety stays the same or stricter. 1. A lane neve"` — store r13, step lane-no-popup
+- owner, 2026-11-10T14:29:00-06:00: `"batch runner archives superseded work"` — store pr-close-by-batch-runner, step bulk-close-needs-ledger
+- owner, 2026-11-10T11:26:00-06:00: `"sessions like triage are not being archived right? so it can be doing work via agents in its session/lane -- i just said no new spawns at this time"` — store triage-builds-via-agents, step open-asks-listed-at-wake
+- owner, 2026-11-09T13:09:33-06:00: `"a"` — store coordinator-spawns-refuter, step coordinator-refuter-spawn
+- owner, 2026-11-08T12:30:00-06:00: `"tbh coordinators should be required to keep in their handoff memory all the items that are waiting on me on the specific session like always allows or allow once etc yanno?"` — store handoff-owner-waits-ask, step handoff-keeps-owner-waits
+- owner, 2026-11-08T06:11:17-06:00: `"a"` — store hold-lets-gap-fix-lanes-start, step pr-backlog-clear
+- owner, 2026-11-08T06:11:00-06:00: `"a"` — store lane-hold-gap-fixes-410, step coordinator-pick-needs-record
+- owner, 2026-11-07T22:24:00-06:00: `"a"` — store lane-hold-owner-asks-387, step coordinator-pick-needs-record
+- owner, 2026-11-07T21:42:00-06:00: `"ill allow holding off on spawning new lanes but u shd still be able to spawn the lanes that will result in these fixes landing"` — store lane-hold-new-lanes-384, step coordinator-pick-needs-record
+- Coordinator message to triage 22:57 CST Nov 13 (relayed); filed by triage., 2026-11-13T22:59:00-06:00, store text: Owner 22:55 CST Nov 13 (relayed by the coordinator, from the consultant; triage did not see it): the wave-plan file on origin/roadmap is the one queue. It shows what is in CI, what is next in line, what is folding, and each lane row with its tracker and path. It is current at each merge. Runner 10 sends triage its fold state at each merge; triage updates the plan. — store own-plan-is-the-one-queue
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 7, 2026-11-12T09:47:00-06:00, store text: 09:47 CST: the lane also leaves its handoff where it can be found: it commits it to — store ow-07-archiving-step-han
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 6, 2026-11-12T09:42:00-06:00, store text: 09:42 CST, option a: whoever starts a session answers for archiving it. The batch runner archives PR lanes — store ow-06-archiving-step-han
+- record, 2026-11-02: "Child repos." — session-tiers, no step
+- record, 2026-11-10: "Session roles" — session-tiers, no step
+- record, 2026-11-10: "Plain names" — session-tiers, no step
+- record, 2026-11-10: "Rounds are numbered by the review they answer" — session-tiers, no step
+- record, 2026-11-10: "Roles are hats" — session-tiers, no step
+- record, 2026-10-30: "A coordinator in another repo" — session-tiers, no step
+- record, 2026-11-02: "Where a ruling lands." — session-tiers, no step
+- record, no date: "Who starts which session" — session-tiers, no step
+- record, 2026-10-29: "Compaction of standing sessions" — session-tiers, no step
+- record, no date: "No coordinator succession" — session-tiers, no step
+- record, no date: "Coordinator." — session-tiers, no step
+- record, 2026-11-24: "Triage." — session-tiers, no step
+- record, 2026-10-31: "A fork's own page and record branch" — session-tiers, no step
+- record, 2026-10-31: "First triage makes the page" — session-tiers, no step
+- record, 2026-11-03: "Lane." — session-tiers, no step
+- record, 2026-11-08: "Lane model" — session-tiers, no step
+- record, 2026-11-10: "Lane start and effort" — session-tiers, no step
+- record, 2026-11-25: "Overlapping files." — session-tiers, no step
+- record, 2026-11-07: "Batch runner." — session-tiers, no step
+- record, 2026-11-13: "Rolling combine train" — session-tiers, no step
+- record, 2026-11-20: "Merge alone or combine, by the situation" — session-tiers, no step
+- record, 2026-10-29: "Arbiter" — session-tiers, no step
+- record, 2026-10-29: "Merge grant" — session-tiers, no step
+- record, 2026-11-02: "Lane the owner starts." — session-tiers, no step
+- record, 2026-11-02: "Who started a session decides its merge path" — session-tiers, no step
+- record, 2026-11-02: "A coordinator starts lanes" — session-tiers, no step
+- record, 2026-11-12: "A lane's handoff" — session-tiers, no step
+- record, no date: "Wrong session." — session-tiers, no step
+- record, 2026-11-15: "Delegation duties" — session-tiers, no step
+- record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
+- record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
+- record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step
+- record, 2026-10-29: "Opus grants live on the roadmap step" — session-tiers, no step
+- record, 2026-10-29: "Coordinator or batch runner" — session-tiers, no step
+- record, 2026-10-30: "Trust card" — session-tiers, no step
+- record, 2026-11-02: "Lane closes after records" — session-tiers, no step
+- record, 2026-11-03: "Lane one topic" — session-tiers, no step
+- record, 2026-11-08: "Lane step dup" — session-tiers, no step
+- record, 2026-11-10: "Roles, the same on local and cloud" — lanes-start-as-agents, no step
+- record, no date: "A lane is the unit of work." — lanes-start-as-agents, no step
+- record, no date: "The coordinator starts each lane." — lanes-start-as-agents, no step
+- record, no date: "An agent is not a lane." — lanes-start-as-agents, no step
+- record, no date: "A keep-going follow-up." — lanes-start-as-agents, no step
+- record, no date: "A session starts another only on the owner's words." — lanes-start-as-agents, no step
+- record, no date: "A Mac start, until the probe answers." — lanes-start-as-agents, no step
+- record, no date: "The probe." — lanes-start-as-agents, no step
+- record, 2026-11-13: The batch runner's working state lives in one file on the record branch, sent by message to triage, ruling text: `` The batch runner's working state (merge queue order, folds and their members, gos, holds with their end events, archive pass) lives in one file, `plans/runner-s… `` — runner-state-on-record, no step
+- record, 2026-10-10: Standing merge grant, ruling text: `Owner rulings, 2026-10-10, 2026-10-29 16:47 CDT, 2026-10-29 20:33 CDT, 2026-10-30 15:06 CDT, 2026-11-01 17:37 CST, 2026-11-01 19:23 CST, 2026-11-02 14:02 CST, 2…` — standing-merge-grant, no step
+- record, no date: "One lease family" — lease, no step
+- record, no date: "Triage is a lease" — lease, no step
+- record, no date: "The triage lease has no expiry" — lease, no step
+- record, no date: "The roster lists local sessions too" — lease, no step
+- record, no date: "The owner lifts any lease" — lease, no step
+- record, no date: "The lease replaces the tier file" — lease, no step
+- record, no date: "Unknown reads refuse." — lease, no step
+- record, no date: "Cost." — lease, no step
+- record, no date: "One gripe at a time" — gripe-loop, no step
+- record, no date: "Build what it can settle" — gripe-loop, no step
+- record, no date: "Three in work at most" — gripe-loop, no step
+- record, no date: "Owner-needed gripes" — gripe-loop, no step
+- record, no date: "Gripe questions go only to that file" — gripe-loop, no step
+- record, no date: "Build on a clear decision" — gripe-loop, no step
+- record, no date: "Park a gripe it should not fix" — gripe-loop, no step
+- record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
+- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. `` — spawn-searches-existing-builds, no step
+<!-- concept-rulings:end -->
