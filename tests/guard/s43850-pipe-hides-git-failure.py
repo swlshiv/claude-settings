@@ -4,10 +4,12 @@ FAMILY = "pipe-hides-git-failure"
 # git's exit status: the pipeline's status is the filter's. The incident (a switch that failed, then a merge on the
 # wrong branch) ran this way. Each DENY row is that form. Its refusal names the rule, says the pipe hides git's exit
 # status, and names `set -o pipefail` and running the git write alone. The refusal must not name `git switch` or
-# `git checkout`, which are forbidden fragments. pipefail or set -e alone, set earlier and joined to the pipeline by `;`,
-# does not stop the later command, so it is refused. Each ALLOW row is a form the rule passes: pipefail set earlier
-# and joined by `&&`, both -e and pipefail set earlier and joined by `;`, the piped write last in the call, a piped git
-# read, a write that is not piped, and text that only mentions the form
+# `git checkout`, which are forbidden fragments.
+# The pipeline is covered in one of two ways. (a) pipefail is set earlier, and every join from the pipeline to the end
+# of the call is `&&`. (b) -e and pipefail are both set earlier, and nothing after the pipeline disarms -e: a `||` right
+# after the pipeline does. pipefail alone, or -e alone, joined by `;`, is no cover. A `git stash` is a write unless its
+# first argument is `list` or `show`. Each ALLOW row is a form the rule passes: a covered pipeline, the piped write last
+# in the call, a piped git read, a write that is not piped, and text that only mentions the form
 # (quoted, heredoc, multi-line, a comment opener inside a string).
 # The cwd is PUSHFEAT, a real checkout on `feat` with origin/HEAD naming main, so no verdict reads the real repo. The
 # subjects are switch, merge and the other write verbs, not push or commit, so force-push, red-run and conflict-markers
@@ -52,10 +54,24 @@ pipe_refuse("pipe-hides-git-failure: pipefail set earlier, a piped switch then a
 pipe_refuse("pipe-hides-git-failure: set -e alone set earlier, a piped switch then a merge after ;",
           "set -e; " + SWITCH_PIPED + "; " + MERGE_MAIN)
 
+# DENY rows: a cover that breaks before a later command. A `;` after the `&&` join ends the cover. A `||` right after
+# the pipeline disarms -e. A pipe inside `$( )` hides git's status from the `&&` after the assignment. A bare stash is a write.
+pipe_refuse("pipe-hides-git-failure: pipefail set earlier, the && join ends and a ; runs a later command",
+          "set -o pipefail; " + SWITCH_PIPED + " && echo ok; " + MERGE_MAIN)
+pipe_refuse("pipe-hides-git-failure: -e and pipefail set earlier, a || right after the pipeline disarms -e",
+          "set -euo pipefail; " + SWITCH_PIPED + " || true; " + MERGE_MAIN)
+pipe_refuse("pipe-hides-git-failure: a piped merge in a command substitution, then && runs a later command",
+          "X=$(" + VCS + " merge origin/main 2>&1 | tail -3) && " + VCS + " push origin HEAD")
+pipe_refuse("pipe-hides-git-failure: a bare git stash piped, then a later command",
+          VCS + " stash 2>&1 | tail -2; " + VCS + " pull; " + VCS + " stash pop")
+
 # DENY rows: the other git write verbs named in the rule. Each is piped, then a later command runs.
 for verb in ("rebase origin/main", "cherry-pick HEAD~1", "revert HEAD", "tag v9", "branch new-x", "checkout other"):
     pipe_refuse("pipe-hides-git-failure: git " + verb + " piped, then a later command",
               VCS + " " + verb + " 2>&1 | tail -3; echo done")
+# DENY row: a git option before the verb (`-C dir`) does not change the write.
+pipe_refuse("pipe-hides-git-failure: a git -C switch piped, then a merge after ;",
+          VCS + " -C . switch other 2>&1 | tail -3; " + MERGE_MAIN)
 
 # ALLOW rows: pipefail set earlier, so the pipeline's status is git's. The && joins the merge to it.
 pipe_allow("pipe-hides-git-failure: pipefail set earlier, the piped switch joined by &&",
@@ -87,3 +103,11 @@ pipe_allow("pipe-hides-git-failure: the form in a multi-line double-quoted strin
            'echo "start\n' + SWITCH_PIPED + "; " + MERGE_MAIN + '\nend"; echo done')
 pipe_allow("pipe-hides-git-failure: a comment opener inside quoted text that names the form",
            'echo "# ' + SWITCH_PIPED + '"; echo done')
+
+# ALLOW rows: a covered pipeline whose later joins are all &&, a piped stash list, and a substitution that pipes a read.
+pipe_allow("pipe-hides-git-failure: pipefail set earlier, the piped switch joined by && and then && to the merge",
+           "set -o pipefail; " + SWITCH_PIPED + " && echo ok && " + MERGE_MAIN)
+pipe_allow("pipe-hides-git-failure: a piped git stash list, then a later command",
+           VCS + " stash list | head -3; " + VCS + " status")
+pipe_allow("pipe-hides-git-failure: a command substitution that pipes a git log, then && echo",
+           "X=$(" + VCS + " log -1 --format=%h | cut -c1-7) && echo $X")
