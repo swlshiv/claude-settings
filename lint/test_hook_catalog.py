@@ -1953,11 +1953,14 @@ def concept_page(members, purpose="Purpose: keep the merge pilot small.\n", bloc
     return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n" + listed + "\n" + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + tail
 
 
-def concept_line(who, when, quote, home, step=None):
+def concept_line(who, when, quote, home, step=None, more=0):
     """The generated line for a ruling whose quote holds no backtick: the quote is one code span, `"quote"`, so the
     STE lint masks it. A quote with a backtick takes the longer fence, which no case here builds through this helper.
-    The line ends at its home, and takes `, step <id>` after it only when the ruling names a step. No state word."""
-    return '- %s, %s: `"%s"` %s %s%s' % (who, when, quote, DASH, home, ", step %s" % step if step else "")
+    The line ends at its home, and takes `, step <id>` after it only when the ruling names a step. `more` is the number
+    of quote lines after the first: ` (+N lines)` follows the span, and no line is cut silently."""
+    count = " (+%d lines)" % more if more else ""
+    tail = ", step %s" % step if step else ""
+    return '- %s, %s: `"%s"`%s %s %s%s' % (who, when, quote, count, DASH, home, tail)
 
 
 def concept_store_line(who, when, text, home, step=None):
@@ -2064,10 +2067,15 @@ class ConceptPage(unittest.TestCase):
         out = self.render(concept_page(["ruling: r-none"]), [entry], {})
         self.assertEqual(self.generated(out), [concept_line("owner", AT, "Keep the docs short.", "store r-none")])
 
-    def test_concept_quote_shows_only_its_first_line(self):
+    def test_concept_quote_shows_its_first_line_and_a_count_of_the_rest(self):
         entry = concept_entry("r-lines", AT, "Ruling text.", quote="First quote line.\nSecond quote line, must not show.")
         out = self.render(concept_page(["ruling: r-lines"]), [entry])
-        self.assertEqual(self.generated(out), [concept_line("owner", AT, "First quote line.", "store r-lines")])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "First quote line.", "store r-lines", more=1)])
+
+    def test_concept_quote_count_gives_every_line_after_the_first(self):
+        entry = concept_entry("r-three", AT, "Ruling text.", quote="Line A.\nLine B.\nLine C.")
+        out = self.render(concept_page(["ruling: r-three"]), [entry])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Line A.", "store r-three", more=2)])
 
     def test_concept_without_a_quote_is_store_text_on_a_plain_line(self):
         entry = concept_entry("r-plain", AT, "First ruling line.\nSecond ruling line, must not show.")
@@ -2082,20 +2090,53 @@ class ConceptPage(unittest.TestCase):
                          "the store text sits in a code span, so the reader sees a quote: %r" % line)
 
     def test_concept_owner_rulings_come_before_others_even_when_older(self):
-        entries = [concept_entry("r-triage", "2026-11-22T09:00:00-06:00", "Gate the merge.", source="triage", quote="Gate the merge."),
+        entries = [concept_entry("r-triage", "2026-11-22T09:00:00-06:00", "Gate the merge.", source="triage"),
                    concept_entry("r-owner", "2026-11-10T09:00:00-06:00", "Keep it small.", source="owner", quote="Keep it small.")]
         lines = self.generated(self.render(concept_page(["ruling: r-triage", "ruling: r-owner"]), entries))
         owner = self.line_with(lines, "Keep it small.")
         triage = self.line_with(lines, "Gate the merge.")
-        self.assertLess(lines.index(owner), lines.index(triage), "the older owner ruling should lead the newer triage ruling: %r" % lines)
+        self.assertLess(lines.index(owner), lines.index(triage), "the older quoted owner ruling should lead the newer unquoted one: %r" % lines)
 
-    def test_concept_owner_group_is_any_source_that_contains_owner(self):
+    def test_concept_quoted_ruling_leads_a_newer_unquoted_one(self):
         entries = [concept_entry("r-relay", "2026-11-10T09:00:00-06:00", "Relay it.", source="Relay for the Owner", quote="Relay it."),
-                   concept_entry("r-triage", "2026-11-22T09:00:00-06:00", "Gate it.", source="triage", quote="Gate it.")]
+                   concept_entry("r-triage", "2026-11-22T09:00:00-06:00", "Gate it.", source="triage")]
         lines = self.generated(self.render(concept_page(["ruling: r-relay", "ruling: r-triage"]), entries))
         relay = self.line_with(lines, "Relay it.")
         triage = self.line_with(lines, "Gate it.")
-        self.assertLess(lines.index(relay), lines.index(triage), "a source that contains Owner should lead the newer triage ruling: %r" % lines)
+        self.assertLess(lines.index(relay), lines.index(triage), "the older quoted ruling should lead the newer unquoted one: %r" % lines)
+
+    def test_concept_no_quote_source_prints_as_written_cut_at_40_with_no_owner_label(self):
+        source = "Owner, 14:12 CST, relayed by the consultant for the merge pilot"
+        entry = concept_entry("r-long", AT, "Keep docs short.", source=source)
+        lines = self.generated(self.render(concept_page(["ruling: r-long"]), [entry]))
+        self.assertEqual(lines, [concept_store_line(source[:40] + "…", AT, "Keep docs short.", "store r-long")],
+                         "a source with no quote should print as written, cut at 40 with the cut marker, with no owner label: %r" % lines)
+
+    def test_concept_quote_gives_the_owner_label_whatever_the_source(self):
+        entry = concept_entry("r-consult", AT, "Gate it.", source="Consultant's pick", quote="Gate the merge.")
+        lines = self.generated(self.render(concept_page(["ruling: r-consult"]), [entry]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Gate the merge.", "store r-consult")],
+                         "a ruling with a quote should carry the owner label whatever its source: %r" % lines)
+
+    def test_concept_no_quote_owner_source_is_not_in_the_owner_group(self):
+        entries = [concept_entry("r-quoted", "2026-11-10T09:00:00-06:00", "Keep it small.", source="Consultant's pick", quote="Keep it small."),
+                   concept_entry("r-new", "2026-11-22T09:00:00-06:00", "Gate it.", source="Owner, 14:12 CST")]
+        lines = self.generated(self.render(concept_page(["ruling: r-quoted", "ruling: r-new"]), entries))
+        quoted = self.line_with(lines, "Keep it small.")
+        plain = self.line_with(lines, "Gate it.")
+        self.assertLess(lines.index(quoted), lines.index(plain), "the owner group holds only quoted rulings, so the newer unquoted one must sort after: %r" % lines)
+        self.assertEqual(plain, concept_store_line("Owner, 14:12 CST", "2026-11-22T09:00:00-06:00", "Gate it.", "store r-new"),
+                         "an unquoted owner-looking source should print as written with no owner label: %r" % plain)
+
+    def test_concept_consultant_source_with_no_quote_is_not_owner(self):
+        entries = [concept_entry("r-quoted", "2026-11-10T09:00:00-06:00", "Keep it small.", source="owner", quote="Keep it small."),
+                   concept_entry("r-pick", "2026-11-22T09:00:00-06:00", "Gate it.", source="Consultant's pick, not owner-typed")]
+        lines = self.generated(self.render(concept_page(["ruling: r-quoted", "ruling: r-pick"]), entries))
+        quoted = self.line_with(lines, "Keep it small.")
+        pick = self.line_with(lines, "Gate it.")
+        self.assertLess(lines.index(quoted), lines.index(pick), "a consultant source with no quote is not owner, so it must sort after the quoted owner ruling: %r" % lines)
+        self.assertEqual(pick, concept_store_line("Consultant's pick, not owner-typed", "2026-11-22T09:00:00-06:00", "Gate it.", "store r-pick"),
+                         "a consultant source with no quote should print as written with no owner label: %r" % pick)
 
     def test_concept_newest_first_by_instant_within_a_group(self):
         # A is 05:00 UTC on 11-21 and B is 02:00 UTC on 11-21, so A is the newer. Sorting the text of `at` gets this wrong.
@@ -2230,6 +2271,30 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
         self.assertIn(sentence, record[0], "the first sentence was cut at 'e.g.': %r" % record[0])
 
+    def test_concept_four_backtick_fence_holding_a_three_backtick_line_does_not_end_the_section(self):
+        sentence = "Owner ruling, 2026-11-20: keep the pilot small."
+        text = ("# Merge pilot decision\n\n## Context\n\nBackground only.\n\n## The ruling\n\n"
+                "````\n```\n## Not a heading\n````\n\n" + sentence + "\n\n## Next\n\nPlain notes.\n")
+        record = self.record_lines(self.record_render(text), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertIn(sentence, record[0], "a four-backtick fence ended the ruling section, so the sentence after it is not shown: %r" % record[0])
+
+    def test_concept_summary_that_would_end_inside_a_quote_runs_to_the_quote_close(self):
+        sentence = 'Owner ruling, 2026-11-20: she wrote "Ship it. Now." and left.'
+        record = self.record_lines(self.record_render(concept_decision(sentence=sentence)), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertIn('"Ship it. Now."', record[0], "the summary ends inside an open double quote, so the quote's close is missing: %r" % record[0])
+        self.assertNotIn("and left", record[0], "the summary runs past the quote's close: %r" % record[0])
+
+    def test_concept_summary_past_160_inside_an_open_quote_ends_with_the_cut_and_no_open_quote(self):
+        sentence = 'Owner ruling, 2026-11-20: "' + "pilot " * 40 + 'end."'
+        self.assertGreater(len(sentence), 161, "scope: the fixture sentence is too short to reach the 160 cut")
+        record = self.record_lines(self.record_render(concept_decision(sentence=sentence)), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        summary = next((content for _whole, content in code_spans(record[0]) if "Owner ruling" in content), "")
+        self.assertTrue(summary.endswith("…"), "the summary cut past 160 characters has no cut marker: %r" % summary)
+        self.assertEqual(summary.count('"') % 2, 0, "the cut summary ends inside an open double quote: %r" % summary)
+
     def test_concept_summary_line_says_no_date_when_the_ruling_section_has_none(self):
         record = self.record_lines(self.record_render(concept_decision(heading="## Ruling", sentence="Keep the pilot to one page.")),
                                    "concept-decision")
@@ -2324,6 +2389,33 @@ class ConceptPage(unittest.TestCase):
         code, out, _err = generator(root, "--concepts", *args)
         return code, out
 
+    def cli_text(self, root, *args):
+        """(exit code, stdout and stderr together): for a case that does not say which stream carries the message."""
+        code, out, err = generator(root, "--concepts", *args)
+        return code, out + err
+
+    def git_out(self, root, *args):
+        """The stdout of one git start in the fixture repo `root`, run the way self.git runs it."""
+        env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
+        done = subprocess.run(["git", "-C", root, *args], check=True, env=env, capture_output=True, text=True, timeout=60)
+        return done.stdout.strip()
+
+    def head(self, root):
+        return self.git_out(root, "rev-parse", "HEAD")
+
+    def built_from(self, sha):
+        """The one generated line that records the store commit a page was built from."""
+        return "Built from store commit %s" % sha
+
+    def add_store_commit(self, root, rulings):
+        """One more commit on the fixture's origin/roadmap ref, holding `rulings`; returns its sha."""
+        for entry in rulings:
+            put(root, "roadmap/rulings/%s.json" % entry["id"], json.dumps(entry))
+        self.git(root, "add", "-A")
+        self.git(root, "commit", "-q", "--no-verify", "-m", "store")
+        self.git(root, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
+        return self.head(root)
+
     def test_concept_check_exits_1_and_names_a_stale_page(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])}, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
         path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
@@ -2336,9 +2428,11 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(read(path), before, "--concepts --check should leave the page's bytes alone")
 
     def test_concept_check_exits_0_on_a_fresh_page(self):
-        block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n"
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block)},
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        self.assertIn("\n" + self.built_from(self.head(root)) + "\n", read(path), "the written page does not record its store commit")
         code, out = self.cli(root, "--check")
         self.assertEqual(code, 0, "--concepts --check on a fresh page should exit 0, got %d (stdout %r)" % (code, out))
 
@@ -2357,6 +2451,52 @@ class ConceptPage(unittest.TestCase):
                          "the block should hold the regenerated line")
         code, _out = self.cli(root, "--check")
         self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d" % code)
+
+    def test_concept_check_fails_a_hand_edit_of_a_page_built_from_its_recorded_commit(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        sha = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        page = read(path)
+        self.assertIn("\n" + self.built_from(sha) + "\n", page, "the written page does not record the store commit it was built from")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page built from its recorded commit should check clean, got %d (output %r)" % (code, out))
+        edited = page.replace('"Ruling one."', '"Ruling one, edited by hand."')
+        self.assertNotEqual(edited, page, "scope: the hand edit changed nothing")
+        put(root, self.FIXTURE_PAGE, edited)
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "a hand edit should fail --check, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--check should name the edited page, got %r" % out)
+        self.assertEqual(read(path), edited, "--check should leave the page's bytes alone")
+
+    def test_concept_check_exits_0_with_a_note_when_the_store_tip_moved_past_the_recorded_commit(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one", "ruling: r-two"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        sha = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        self.assertIn("\n" + self.built_from(sha) + "\n", read(path), "the written page does not record the store commit it was built from")
+        self.add_store_commit(root, [concept_entry("r-two", AT, "Ruling two.", quote="Ruling two.")])
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page built from an older store commit should pass --check, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "the note should name the page: %r" % out)
+        self.assertIn("python3 lint/hook_catalog.py --concepts", out, "the note should name the regenerate command: %r" % out)
+
+    def test_concept_check_fails_a_page_with_no_recorded_store_commit(self):
+        block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n"
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block)},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "a page with no recorded store commit should fail --check, got %d (output %r)" % (code, out))
+
+    def test_concept_check_prints_unknown_and_fails_on_an_unreadable_recorded_commit(self):
+        block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n" + self.built_from("1" * 40) + "\n"
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block)},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "an unreadable recorded store commit should fail --check, got %d (output %r)" % (code, out))
+        self.assertIn("unknown", out, "--check should print unknown for an unreadable recorded store commit: %r" % out)
 
 
 if __name__ == "__main__":
