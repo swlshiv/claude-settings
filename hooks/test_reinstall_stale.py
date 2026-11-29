@@ -197,6 +197,15 @@ printf '%s\n' "$$" > "$STUB_REFRESH_COUNTER.pid"
 exec sleep 60
 '''
 
+# Stands in for a pin refresh that deletes the pin's HEAD file, then runs past its timeout. The hook reads the pin's head
+# after the run, so the timeout line finds no HEAD file.
+REFRESH_HEAD_GONE_HANG_STUB = r'''#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
+rm -f "$(git rev-parse --git-path HEAD)" || exit 1
+printf '%s\n' "$$" > "$STUB_REFRESH_COUNTER.pid"
+exec sleep 60
+'''
+
 # Stands in for a pin refresh that records, while it runs, whether the seen file exists, then exits 0. The fail variant
 # exits 1 after the record.
 REFRESH_PROBE_STUB = r'''#!/bin/sh
@@ -546,13 +555,18 @@ def commits_behind(line):
 
 def assert_timeout_pin_line(case, run, sha, count, name):
     """The one line a pin refresh that timed out prints. It keeps the timeout text, names the pin at its short sha, and
-    states how far the pin is behind `name` as last fetched. `count` None means the count cannot be read, so the line
-    says the lag is unknown and states no count. One home for these claims: each case names its own pin and count."""
+    states how far the pin is behind `name` as last fetched. `sha` None means the pin's sha cannot be read, so the line
+    says unknown sha. `count` None means the count cannot be read, so the line says the lag is unknown and states no
+    count. One home for these claims: each case names its own pin and count."""
     case.assertEqual(len(run.lines), 1, "a timed-out pin refresh printed %r, want one line; stderr: %s"
                      % (run.lines, run.tail()))
     line = run.lines[0]
     case.assertIn(PIN_TIMEOUT, line, "the line lost the timeout text: %r" % line)
-    case.assertIn(sha[:SHORT], line, "the line does not name the pin at %s: %r" % (sha[:SHORT], line))
+    if sha is None:
+        case.assertIn("pin at unknown sha", line, "the pin's sha cannot be read, yet the line does not say unknown sha: "
+                      "%r" % line)
+    else:
+        case.assertIn(sha[:SHORT], line, "the line does not name the pin at %s: %r" % (sha[:SHORT], line))
     if count is None:
         case.assertIsNone(commits_behind(line), "the count cannot be read, yet the line states one: %r" % line)
         case.assertIn("unknown", line, "the count cannot be read, and the line does not say unknown: %r" % line)
@@ -1724,6 +1738,130 @@ class LocalSession(unittest.TestCase):
         self.assertEqual(network_reads(fx), [], "a lock wait read origin: %r" % calls)
         self.assertEqual(len(calls), 5, "a timed-out lock wait made %d git reads, want the 5 today's path makes: %r"
                          % (len(calls), calls))
+
+
+def git_result(fx, *args):
+    """One git call in the fixture as (exit code, stdout). It does not raise, so a scope check fails as an assert."""
+    done = subprocess.run([REAL_GIT, *args], cwd=fx.root, env=fx.git_env(), capture_output=True, text=True)
+    return done.returncode, done.stdout.strip()
+
+
+def assert_no_hook_error(case, run):
+    """A file that will not read as UTF-8 gives unknown sha in the timeout line. The hook's own error line is the
+    failure this names: the head read raised, and the hook printed the error instead."""
+    case.assertNotIn("hook error", run.out, "the hook failed reading a file, so it printed an error line, not the "
+                     "timeout line: %r" % run.out)
+
+
+def read_bytes(path):
+    with open(path, "rb") as handle:
+        return handle.read()
+
+
+def write_bytes(path, data):
+    with open(path, "wb") as handle:
+        handle.write(data)
+
+
+class HeadShaByFile(unittest.TestCase):
+    """The pin's head sha, read from its .git files when a timed-out refresh names it (head_sha_by_file in
+    hooks/stale_install.py). A pin is refreshed only when its HEAD is detached, so the sha sits in the HEAD file, and a
+    linked worktree's .git pointer is followed to reach that file. A file that is missing, or holds bytes that are not
+    UTF-8, gives unknown sha in the line and no hook error. The symbolic-HEAD reads (a loose ref, packed-refs) are not
+    reached through the hook, so no case here names them."""
+
+    def _timed_out_moved_pin_names_head(self, fx, pin, old):
+        """The shared step for the pointer cases: the refresh moves the pin to origin's tip and runs past its timeout, so
+        the line names that tip with no lag. The pointer under test must already reach the pin's HEAD."""
+        install_refresh(fx, REFRESH_MOVE_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        self.assertEqual(git_result(fx, "-C", pin, "rev-parse", "HEAD"), (0, old),
+                         "scope: git does not follow the pin's .git to %s" % old[:SHORT])
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r; stderr: %s" % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertEqual(fx.sha(pin, "HEAD"), new, "scope: the refresh did not move the pin to %s" % new[:SHORT])
+        assert_timeout_pin_line(self, run, new, 0, "main")
+
+    def test_non_utf8_head_file_prints_unknown_sha_and_no_hook_error(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        # The sha, a space, then a byte that is not UTF-8: git reads the HEAD as the detached sha, and the hook reads
+        # the file as text.
+        write_bytes(os.path.join(fx.source, ".git", "HEAD"), old.encode("ascii") + b" \xe9\n")
+        self.assertEqual(git_result(fx, "-C", fx.source, "symbolic-ref", "-q", "HEAD")[0], 1,
+                         "scope: git does not read the HEAD as detached")
+        self.assertEqual(git_result(fx, "-C", fx.source, "rev-parse", "HEAD"), (0, old),
+                         "scope: git does not read the HEAD as %s" % old[:SHORT])
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r on a non-UTF-8 HEAD; stderr: %s"
+                         % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        assert_no_hook_error(self, run)
+        assert_timeout_pin_line(self, run, None, 1, "main")
+
+    def test_non_utf8_git_pointer_prints_unknown_sha_and_no_hook_error(self):
+        fx, old, pin = linked_pin(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        # The pointer's path ends at a NUL, which git stops at. The bytes after it are not UTF-8, and the hook reads the
+        # whole pointer file as text.
+        pointer = os.path.join(pin, ".git")
+        write_bytes(pointer, read_bytes(pointer).rstrip(b"\n") + b"\x00\xe9\n")
+        self.assertEqual(git_result(fx, "-C", fx.source, "rev-parse", "HEAD"), (0, old),
+                         "scope: git does not follow the pointer to %s" % old[:SHORT])
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r on a non-UTF-8 .git pointer; stderr: %s"
+                         % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        assert_no_hook_error(self, run)
+        assert_timeout_pin_line(self, run, None, 1, "main")
+
+    def test_relative_gitdir_pointer_names_the_head_the_moved_pin_was_left_at(self):
+        fx, old, pin = linked_pin(self._testMethodName, behind_by=1)
+        admin = os.path.join(fx.home, "claude-settings", ".git", "worktrees", os.path.basename(pin))
+        write_file(os.path.join(pin, ".git"), "gitdir: %s\n" % os.path.relpath(admin, pin))
+        self.assertTrue(read_text(os.path.join(pin, ".git")).startswith("gitdir: ../"),
+                        "scope: the pointer is not a relative gitdir: %r" % read_text(os.path.join(pin, ".git")))
+        self._timed_out_moved_pin_names_head(fx, pin, old)
+
+    def test_absolute_gitdir_pointer_with_commondir_names_the_head_the_moved_pin_was_left_at(self):
+        fx, old, pin = linked_pin(self._testMethodName, behind_by=1)
+        admin = os.path.join(fx.home, "claude-settings", ".git", "worktrees", os.path.basename(pin))
+        pointer = read_text(os.path.join(pin, ".git"))
+        self.assertTrue(pointer.startswith("gitdir: /"), "scope: the pointer is not an absolute gitdir: %r" % pointer)
+        self.assertTrue(os.path.isfile(os.path.join(admin, "commondir")), "scope: the worktree has no commondir file")
+        self._timed_out_moved_pin_names_head(fx, pin, old)
+
+    def test_missing_head_file_prints_unknown_sha_and_unknown_lag(self):
+        fx, old = detached(self._testMethodName, behind_by=1)
+        install_refresh(fx, REFRESH_HEAD_GONE_HANG_STUB)
+        fx.git("-C", fx.source, "fetch", "-q", "origin")
+        new = fx.origin_tip("main")
+        head = os.path.join(fx.source, ".git", "HEAD")
+        self.assertTrue(os.path.isfile(head), "scope: the pin has no HEAD file to remove")
+        run = fx.run_hook(cloud=False, reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(run.rc, 0, "the hook ended with exit %r; stderr: %s" % (run.rc, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertIsNotNone(read_pid(fx.refresh_counter + ".pid"), "scope: the refresh did not reach its wait")
+        self.assertFalse(os.path.exists(head), "scope: the refresh did not remove the HEAD file")
+        assert_timeout_pin_line(self, run, None, None, "main")
 
 
 class PosixOnlyStop(unittest.TestCase):
