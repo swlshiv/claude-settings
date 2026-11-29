@@ -12495,18 +12495,21 @@ class DraftIdlePassTests(unittest.TestCase):
 #
 # A dirty worktree the sweep would otherwise remove is archived first: its branch plus one commit of
 # its dirty state goes to `archive/<branch>` on that tree's own origin, the sweep reads the remote ref
-# back, and only a match lets the tree go. Visibility comes from `gh api repos/<o>/<r>`. A fake `gh`
-# first on PATH answers from a table the fixture writes, and a name missing from the table gets no
-# answer. A public origin archives only with `archiveDirtyPublic` in that repository's
-# `.claude/janitor.json`; `noArchive` there keeps every dirty tree of that repository.
+# back, and only a match lets the tree go. Every origin archives: public, internal, unknown, or not on
+# GitHub at all. The sweep never reads an origin's visibility, so `gh` is never called. A tree is kept
+# when it carries a `.no-archive` file, a secret-named file, a token shape, or an untracked file over
+# the scan limit, and a repository whose `.claude/janitor.json` sets `noArchive` keeps all its dirty
+# trees. A retired `archiveDirtyPublic` key is ignored.
 #
 # Each run holds a clean twin that the same run must remove, which proves the sweep reached the
-# repository. Each keep run also holds a dirty control on a private origin that must archive. On main
-# the controls are red, because main keeps every dirty tree.
+# repository. The fake `gh` writes its argv to `gh-calls.log` before it answers, so a read of
+# visibility shows up as a logged call.
 
 DTA_OWNER = "janitor-fixture"
 DTA_GH_STUB = '''import json, os, sys
 shim = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(shim, "gh-calls.log"), "a", encoding="utf-8") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
 with open(os.path.join(shim, "visibility.json"), encoding="utf-8") as handle:
     answers = json.load(handle)
 argv = sys.argv[1:]
@@ -12565,6 +12568,18 @@ class DirtyTreeArchiveTests(unittest.TestCase):
     def publish_table(self):
         write(os.path.join(self.shim, "visibility.json"), json.dumps(self.visibility))
 
+    def sweep_path(self):
+        """The PATH a sweep runs under: the fake gh first, then the caller's PATH."""
+        return self.shim + os.pathsep + os.environ.get("PATH", "")
+
+    def gh_calls(self):
+        """Each fake-gh call this case made, one argv line a call; [] when gh was never called."""
+        path = os.path.join(self.shim, "gh-calls.log")
+        if not os.path.exists(path):
+            return []
+        with open(path, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
     def repo(self, name, visibility="private", github=True, extra=None):
         """A repository whose main is pushed to its origin. VISIBILITY is what the fake gh answers
         for its GitHub name; None leaves that name with no answer. GITHUB False gives a local origin.
@@ -12621,7 +12636,7 @@ class DirtyTreeArchiveTests(unittest.TestCase):
             return report(*args, **kwargs)
 
         flags = ["--confirm"] if confirm else []
-        env = {"PATH": self.shim + os.pathsep + os.environ.get("PATH", ""),
+        env = {"PATH": self.sweep_path(),
                "JANITOR_RUN_LOG": self.run_log, "GIT_TERMINAL_PROMPT": "0"}
         with mock.patch.dict(os.environ, env), _machine_quiet(), _process_table({}), \
                 mock.patch("time.time", lambda: real() + 5 * 3600), \
@@ -12941,20 +12956,20 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         self.expect_kept(keep, off, "lane-c10-off", "noArchive in this repository")
         self.expect_archived(control, on, "lane-c10-on", "control: a repository without noArchive")
 
-    def test_11a_public_origin_keeps_its_tree_by_default(self):
+    def test_11a_public_origin_archives_then_removes_its_tree(self):
         pub = self.repo("c11-pub", visibility="public")
-        keep = self.tree(pub, "c11-pub")
-        self.dirty(keep)
+        tree = self.tree(pub, "c11-pub")
+        self.dirty(tree)
         twin = self.twin(pub, "c11-pub")
         priv = self.repo("c11-priv")
         control = self.tree(priv, "c11-priv")
         self.dirty(control)
         self.sweep([pub, priv])
         self.assertTwinRemoved(twin)
-        self.expect_kept(keep, pub, "lane-c11-pub", "public origin, no archiveDirtyPublic")
+        self.expect_archived(tree, pub, "lane-c11-pub", "public origin, no opt-out key")
         self.expect_archived(control, priv, "lane-c11-priv", "control: private origin")
 
-    def test_11b_archive_dirty_public_archives_a_public_origin(self):
+    def test_11b_public_origin_with_retired_archive_dirty_public_true_archives(self):
         pub = self.repo("c11b", visibility="public")
         write(os.path.join(pub, ".claude", "janitor.json"), '{"archiveDirtyPublic": true}\n')
         tree = self.tree(pub, "c11b")
@@ -12962,23 +12977,23 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         twin = self.twin(pub, "c11b")
         self.sweep([pub])
         self.assertTwinRemoved(twin)
-        self.expect_archived(tree, pub, "lane-c11b", "public origin with archiveDirtyPublic")
+        self.expect_archived(tree, pub, "lane-c11b", "public origin, retired archiveDirtyPublic true is ignored")
 
-    def test_12_unknown_visibility_and_a_non_github_origin_keep_their_trees(self):
+    def test_12_unknown_and_internal_visibility_archive_their_trees(self):
         unknown = self.repo("c12-unk", visibility=None)
-        keep_unknown = self.tree(unknown, "c12-unk")
-        self.dirty(keep_unknown)
+        tree_unknown = self.tree(unknown, "c12-unk")
+        self.dirty(tree_unknown)
         twin = self.twin(unknown, "c12-unk")
-        local = self.repo("c12-local", github=False)
-        keep_local = self.tree(local, "c12-local")
-        self.dirty(keep_local)
+        internal = self.repo("c12-int", visibility="internal")
+        tree_internal = self.tree(internal, "c12-int")
+        self.dirty(tree_internal)
         priv = self.repo("c12-priv")
         control = self.tree(priv, "c12-priv")
         self.dirty(control)
-        self.sweep([unknown, local, priv])
+        self.sweep([unknown, internal, priv])
         self.assertTwinRemoved(twin)
-        self.expect_kept(keep_unknown, unknown, "lane-c12-unk", "gh has no visibility answer")
-        self.expect_kept(keep_local, local, "lane-c12-local", "non-GitHub origin")
+        self.expect_archived(tree_unknown, unknown, "lane-c12-unk", "no visibility answer from gh, none is read")
+        self.expect_archived(tree_internal, internal, "lane-c12-int", "internal origin")
         self.expect_archived(control, priv, "lane-c12-priv", "control: private origin")
 
     def test_13_taken_archive_name_lands_at_suffix_one(self):
@@ -13077,26 +13092,20 @@ class DirtyTreeArchiveTests(unittest.TestCase):
             with self.subTest(shape=label):
                 self.expect_kept(path, repo, branch, "dirty tree holding a %s" % label)
 
-    def test_19_a_non_boolean_noArchive_or_archiveDirtyPublic_refuses_its_repo(self):
+    def test_19_a_non_boolean_noArchive_refuses_its_repo(self):
         bad_no = self.repo("c19-no")
         write(os.path.join(bad_no, ".claude", "janitor.json"), '{"noArchive": "true"}\n')
         keep_no = self.tree(bad_no, "c19-no")
         self.dirty(keep_no)
         twin_no = self.twin(bad_no, "c19-no")
-        bad_pub = self.repo("c19-pub", visibility="public")
-        write(os.path.join(bad_pub, ".claude", "janitor.json"), '{"archiveDirtyPublic": 1}\n')
-        keep_pub = self.tree(bad_pub, "c19-pub")
-        self.dirty(keep_pub)
-        twin_pub = self.twin(bad_pub, "c19-pub")
         good = self.repo("c19-ok")
         control = self.tree(good, "c19-ok")
         self.dirty(control)
         twin_ok = self.twin(good, "c19-ok")
-        out = self.sweep([bad_no, bad_pub, good])
+        out = self.sweep([bad_no, good])
         self.assertTwinRemoved(twin_ok)
         self.expect_archived(control, good, "lane-c19-ok", "control: a repository with no opt-out key")
-        for repo, twin, path, label in ((bad_no, twin_no, keep_no, "noArchive"),
-                                        (bad_pub, twin_pub, keep_pub, "archiveDirtyPublic")):
+        for repo, twin, path, label in ((bad_no, twin_no, keep_no, "noArchive"),):
             with self.subTest(key=label):
                 section = self.report_section(out, repo)
                 self.assertIn("REFUSED: unreadable-optout", section,
@@ -13226,6 +13235,94 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         self.assertTwinRemoved(twin)
         self.assertTrue(os.path.isdir(keep), "a file written after the judge was removed with its tree")
         self.expect_archived(control, repo, "lane-c23-ctl", "control: dirty private tree, nothing written late")
+
+    # ---- one behaviour for every origin: the keeps stay, and visibility is never read
+
+    def test_24_public_origin_token_shape_keeps_its_tree_with_no_push(self):
+        pub = self.repo("c24-pub", visibility="public")
+        keep = self.tree(pub, "c24-pub")
+        write(os.path.join(keep, "f.txt"), "token = ghp_" + "Ab3" * 12 + "\n")
+        twin = self.twin(pub, "c24-pub")
+        out = self.sweep([pub])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, pub, "lane-c24-pub", "public origin, token shape in the tracked diff")
+        self.assertEqual(self.archive_refs(pub), [], "a push reached origin for a token-shaped tree on a public origin")
+        line = self.row(out, keep) or ""
+        self.assertIn("shape in file f.txt", line, "the kept row does not name the token shape: %r" % line)
+
+    def test_25_public_origin_secret_named_file_keeps_its_tree(self):
+        pub = self.repo("c25-pub", visibility="public")
+        twin = self.twin(pub, "c25-pub")
+        kept = self.secret_named_trees(pub, "c25", DTA_SECRET_NAMES)
+        out = self.sweep([pub])
+        self.assertTwinRemoved(twin)
+        self.assert_secret_trees_kept(kept, pub, "c25")
+        self.assertEqual(self.archive_refs(pub), [], "a push reached origin for a secret-named file on a public origin")
+        for label, filename, path in kept:
+            with self.subTest(file=filename):
+                line = self.row(out, path) or ""
+                self.assertIn("secret-named file %s" % filename, line,
+                              "the kept row does not name the secret file: %r" % line)
+
+    def test_26_non_github_origin_archives_then_removes_its_tree(self):
+        local = self.repo("c26-local", github=False)
+        tree = self.tree(local, "c26-local")
+        self.dirty(tree)
+        twin = self.twin(local, "c26-local")
+        self.sweep([local])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(tree, local, "lane-c26-local", "non-GitHub origin, a local bare repository")
+
+    def test_27_the_dirty_archive_never_calls_gh(self):
+        pub = self.repo("c27-pub", visibility="public")
+        tree = self.tree(pub, "c27-pub")
+        self.dirty(tree)
+        twin = self.twin(pub, "c27-pub")
+        priv = self.repo("c27-priv")
+        other = self.tree(priv, "c27-priv")
+        self.dirty(other)
+        resolved = shutil.which("gh", path=self.sweep_path())
+        self.assertEqual(resolved, os.path.join(self.shim, "gh"),
+                         "scope: under the sweep's PATH, gh does not resolve to the fake: %r" % resolved)
+        self.sweep([pub, priv])
+        self.assertTwinRemoved(twin)
+        self.assertEqual(self.gh_calls(), [], "the sweep called gh, so it read an origin's visibility: %r"
+                         % self.gh_calls())
+        self.expect_archived(tree, pub, "lane-c27-pub", "public origin, gh never called")
+        self.expect_archived(other, priv, "lane-c27-priv", "control: private origin, gh never called")
+
+    def test_28_retired_archive_dirty_public_is_ignored_and_the_tree_archives(self):
+        """A public origin whose janitor.json still holds the retired key archives its tree. The key is
+        false (the old default that kept it) or a non-boolean, and neither refuses the repository."""
+        cases = (("false", "false"), ("odd", "1"))
+        rows = []
+        for label, value in cases:
+            repo = self.repo("c28-" + label, visibility="public")
+            write(os.path.join(repo, ".claude", "janitor.json"), '{"archiveDirtyPublic": %s}\n' % value)
+            tree = self.tree(repo, "c28-" + label)
+            self.dirty(tree)
+            rows.append((label, repo, tree, self.twin(repo, "c28-" + label)))
+        out = self.sweep([repo for _, repo, _, _ in rows])
+        for label, repo, tree, twin in rows:
+            with self.subTest(value=label):
+                self.assertNotIn("REFUSED", self.report_section(out, repo),
+                                 "a retired archiveDirtyPublic %s refused its repository" % label)
+                self.assertTwinRemoved(twin)
+                self.expect_archived(tree, repo, "lane-c28-" + label,
+                                     "retired archiveDirtyPublic %s is ignored" % label)
+
+    def test_29_public_origin_untracked_file_over_the_scan_limit_keeps_its_tree(self):
+        pub = self.repo("c29-pub", visibility="public")
+        keep = self.tree(pub, "c29-pub")
+        self.dirty(keep)
+        write(os.path.join(keep, "big.bin"), "x" * (sweep.ARCHIVE_SCAN_FILE_BYTES + 1))
+        twin = self.twin(pub, "c29-pub")
+        out = self.sweep([pub])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, pub, "lane-c29-pub", "public origin, untracked file over the scan limit")
+        self.assertEqual(self.archive_refs(pub), [], "a push reached origin for an oversized file on a public origin")
+        line = self.row(out, keep) or ""
+        self.assertIn("was not scanned", line, "the kept row does not name the unscanned file: %r" % line)
 
 
 if __name__ == "__main__":
