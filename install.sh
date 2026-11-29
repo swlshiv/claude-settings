@@ -1568,16 +1568,23 @@ if [ "$CLOUD" != 1 ] && [ "$(uname -s)" = Darwin ] && command -v defaults >/dev/
   XC_ACCT_HOME=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')
   if [ -z "$XC_ACCT_HOME" ] || [ "$XC_ACCT_HOME" != "$HOME" ]; then
     log "Xcode DerivedData: HOME is not this account's home (or the account home is unreadable), so $XC_KEY is left alone"
-  elif XC_CUR=$(defaults read "$XC_DOMAIN" "$XC_KEY" 2>/dev/null); then
-    if [ "$XC_CUR" = "$XC_WANT" ]; then
-      log "Xcode $XC_KEY is already $XC_WANT"
-    else
-      log "Xcode $XC_KEY is already set to $XC_CUR, so it is left as it is"
-    fi
-  elif defaults write "$XC_DOMAIN" "$XC_KEY" -string "$XC_WANT"; then
-    log "set Xcode $XC_KEY to $XC_WANT (Relative); a running Xcode picks it up after a restart"
   else
-    log "WARNING: could not set Xcode $XC_KEY; Xcode keeps its default DerivedData folder"
+    # macOS answers a missing key with exit 1 and "... does not exist."; any other failed read (a corrupt
+    # plist, an unreadable domain) says nothing about the key, so it is not a license to write.
+    XC_CUR=$(defaults read "$XC_DOMAIN" "$XC_KEY" 2>&1) && XC_RC=0 || XC_RC=$?
+    if [ "$XC_RC" -eq 0 ]; then
+      if [ "$XC_CUR" = "$XC_WANT" ]; then
+        log "Xcode $XC_KEY is already $XC_WANT"
+      else
+        log "Xcode $XC_KEY is already set to $XC_CUR, so it is left as it is"
+      fi
+    elif [ "$XC_RC" -ne 1 ] || ! printf '%s\n' "$XC_CUR" | grep -q 'does not exist'; then
+      log "WARNING: could not read Xcode $XC_KEY (defaults exit $XC_RC), so it is left alone"
+    elif defaults write "$XC_DOMAIN" "$XC_KEY" -string "$XC_WANT"; then
+      log "set Xcode $XC_KEY to $XC_WANT (Relative); a running Xcode picks it up after a restart"
+    else
+      log "WARNING: could not set Xcode $XC_KEY; Xcode keeps its default DerivedData folder"
+    fi
   fi
 fi
 
