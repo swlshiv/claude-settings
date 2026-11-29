@@ -795,7 +795,7 @@ def stop_holders():
     try:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second TERM or INT must not cut this reap short
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        if hasattr(signal, "SIGHUP"):  # a HUP during the reap must not cut it short either; Windows has no SIGHUP
+        if os.name != "nt":  # a HUP during the reap must not cut it short either; Windows has no SIGHUP
             signal.signal(signal.SIGHUP, signal.SIG_IGN)
     except (OSError, ValueError, KeyboardInterrupt):
         pass  # an interrupt that lands here ends the ignores early; the reap below still runs
@@ -868,8 +868,9 @@ def _on_term(signum, frame):
 
 atexit.register(stop_holders)  # every exit that runs the interpreter's exit code
 signal.signal(signal.SIGTERM, _on_term)
-if hasattr(signal, "SIGHUP") and signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore; Windows has no SIGHUP
-    signal.signal(signal.SIGHUP, _on_term)
+if os.name != "nt":  # Windows has no SIGHUP
+    if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore
+        signal.signal(signal.SIGHUP, _on_term)
 load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
