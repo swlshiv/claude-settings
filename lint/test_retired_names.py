@@ -14,6 +14,7 @@ RepoRetiredNamesTests scans each tracked text file for the names in RETIRED_PATT
 in any file. RepoGlossaryTests checks the real GLOSSARY.md. The ready check runs both, from this file.
 """
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -25,6 +26,7 @@ import unittest
 import _test_temp  # test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import check_glossary  # the check module: the real GLOSSARY.md cases read its rows() and words()
 from check_glossary import OPT_OUT  # the one home of the opt-out marker, a line that holds it is skipped
+from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR  # the one home of a concept page's markers and folder
 
 RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -95,14 +97,22 @@ def hits(repo, name):
                          capture_output=True, encoding="utf-8", errors="replace")
     if run.returncode not in (0, 1):  # 1 means no match; anything else is no reading
         return None
-    marks, found = {}, []
-    for line in run.stdout.splitlines():  # path:number:text
+    marks, blocks, found = {}, {}, []
+    for line in run.stdout.split("\n"):  # path:number:text; numbers count "\n" alone, as git grep does
+        if not line:
+            continue
         path, _, rest = line.partition(":")
         number = rest.partition(":")[0]
         if path in HISTORY.get(name, ()):
             if path not in marks:
                 marks[path] = marked_lines(os.path.join(repo, path))
             if number.isdigit() and int(number) in marks[path]:
+                continue
+        if is_concept_page(path) and number.isdigit():
+            if path not in blocks:
+                lines = read_lines(os.path.join(repo, path))
+                blocks[path] = None if lines is None else block_of(path, lines)
+            if blocks[path] is not None and int(number) in blocks[path]:
                 continue
         if path not in found:
             found.append(path)
@@ -263,17 +273,51 @@ def skipped(rel):
     return any(rel == entry or (entry.endswith("/") and rel.startswith(entry)) for entry in SKIP)
 
 
-def scanned_lines(rel, lines):
-    """(number, text) for each line the scan reads in a tracked file. In this file the lines from BLOCK_BEGIN to
-    BLOCK_END are data, and are left out. Each marker must stand alone once, begin before end; otherwise None, a hit,
-    so an unpaired marker cannot exempt the rest of the file."""
-    if rel != SELF:
-        return list(enumerate(lines, 1))
-    begin = [n for n, line in enumerate(lines, 1) if line.strip() == BLOCK_BEGIN]
-    end = [n for n, line in enumerate(lines, 1) if line.strip() == BLOCK_END]
-    if len(begin) != 1 or len(end) != 1 or end[0] < begin[0]:
+def read_lines(path):
+    """The lines of a file, split on "\\n" alone as git grep numbers them. None when the file cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read().split("\n")
+    except OSError:
         return None
-    return [(n, line) for n, line in enumerate(lines, 1) if not begin[0] <= n <= end[0]]
+
+
+def is_concept_page(rel):
+    """True for a .md file directly under the concept folder. Its rulings block is generated from the ruled store."""
+    return posixpath.dirname(rel) == CONCEPTS_DIR and rel.endswith(".md")
+
+
+def data_block(lines, begin, end, optional):
+    """The line numbers a scan leaves out for one data block: its two marker lines and the lines between. A marker
+    counts on its own line. Each marker stands once, begin before end. When optional, a file with neither marker has
+    an empty block. Any other count, or a reversed pair, gives None, a hit, so an unpaired, reversed or doubled marker
+    exempts nothing."""
+    begins = [n for n, line in enumerate(lines, 1) if line.strip() == begin]
+    ends = [n for n, line in enumerate(lines, 1) if line.strip() == end]
+    if optional and not begins and not ends:
+        return set()
+    if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
+        return None
+    return set(range(begins[0], ends[0] + 1))
+
+
+def block_of(rel, lines):
+    """The line numbers the scan leaves out of rel: this file's pattern block (markers required), or a concept page's
+    rulings block (markers optional). Every other file leaves out none. None when the markers are wrong."""
+    if rel == SELF:
+        return data_block(lines, BLOCK_BEGIN, BLOCK_END, optional=False)
+    if is_concept_page(rel):
+        return data_block(lines, CONCEPT_BEGIN, CONCEPT_END, optional=True)
+    return set()
+
+
+def scanned_lines(rel, lines):
+    """(number, text) for each line the scan reads in a tracked file, less the block_of lines. None when the markers
+    are wrong, a hit, so an unpaired marker cannot exempt the rest of the file."""
+    block = block_of(rel, lines)
+    if block is None:
+        return None
+    return [(n, line) for n, line in enumerate(lines, 1) if n not in block]
 
 
 def retired_hits(repo):
@@ -297,9 +341,10 @@ def retired_hits(repo):
         text = platform.sub("", text)
         if rel in STAYS:
             text = text.replace(STAYS[rel], "")
-        lines = scanned_lines(rel, text.splitlines())
+        lines = scanned_lines(rel, text.split("\n"))
         if lines is None:
-            found.append("%s: the pattern block markers are not one begin, then one end" % rel)
+            kind = "pattern block" if rel == SELF else "concept block"
+            found.append("%s: the %s markers are not one begin, then one end" % (rel, kind))
             continue
         for number, line in lines:
             hit = retired.search(line)
@@ -394,9 +439,9 @@ class ConceptBlock(unittest.TestCase):
     """The rulings block of a concept page (a docs/concepts/*.md file, between its two markers) is generated, so a
     retired name inside it is not a hit, by either scan. A name outside the block, an unpaired, reversed or doubled
     marker, and a block in another folder exempt nothing. Each case plants PLANTED in a scratch repo."""
-    BEGIN = "<!-- concept-rulings:begin -->"
-    END = "<!-- concept-rulings:end -->"
-    PAGE = "docs/concepts/merging.md"
+    BEGIN = CONCEPT_BEGIN
+    END = CONCEPT_END
+    PAGE = CONCEPTS_DIR + "/merging.md"
 
     def block(self, body):
         return "%s\n%s\n%s\n" % (self.BEGIN, body, self.END)
