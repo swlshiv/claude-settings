@@ -1038,18 +1038,18 @@ def listed_record_paths(pages):
 
 
 def run_concepts(check):
-    """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and from HEAD, which the page
-    records (the member records are read as HEAD holds them), or with `check` render each page from the commits it
-    records and compare. 1 on a stale page, a page that cannot render, a page with no recorded store commit, or
-    listed record files with uncommitted changes (write mode: HEAD would not hold what the write read), 2 when the ruled
-    store or HEAD cannot be read, EXIT_UNKNOWN when a recorded commit cannot be read. A page whose recorded commits are
-    behind the store's tip or the live records passes, with a note. A page with no records commit line reads the live
-    record files."""
+    """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and, per page, from the
+    newest commit on HEAD that touched one of that page's own `- record:` member files (a page with no record member
+    records none), or with `check` render each page from the commits it records and compare. 1 on a stale page, a page
+    that cannot render, a page with no recorded store commit, a page whose member record is gone from the working tree
+    since its recorded records commit (deleted or renamed), or listed record files with uncommitted changes (write
+    mode: HEAD would not hold what the write read), 2 when the ruled store or HEAD cannot be read, EXIT_UNKNOWN when a
+    recorded commit cannot be read. A page whose recorded commits are behind the store's tip or the live records
+    passes, with a note. A page with no records commit line reads the live record files."""
     pages = concept_pages()
     if not pages:
         return 0
     tip = ruled_store.store_commit(ROOT)
-    head = None
     if not check:
         entries, state = ruled_store.read_store(ROOT, tip) if tip else ([], "absent")
         if state != "ok":
@@ -1063,15 +1063,14 @@ def run_concepts(check):
             emit("hook_catalog: not writing the concept pages, since listed record files have uncommitted changes (%s): "
                  "commit the record edits first, so HEAD holds what the pages read\n" % ", ".join(dirty))
             return 1
-        head = ruled_store.store_commit(ROOT, "HEAD")
-        if head is None:
+        if ruled_store.store_commit(ROOT, "HEAD") is None:
             emit("hook_catalog: HEAD names no commit, so the pages cannot record their records commit\n")
             return 2
     code, stores = 0, {}
     for rel in pages:
         text = read(rel)
         try:
-            records_commit, note_records = head, False
+            records_commit, note_records = None, False
             if check:
                 commit = recorded_commit(text)
                 if commit is None:
@@ -1094,9 +1093,21 @@ def run_concepts(check):
                     continue
                 if records_commit:
                     slugs = list(dict.fromkeys(i for kind, i in concept_members(text) if kind == "record"))
+                    gone = [slug for slug in slugs if _record_text(slug, ROOT, records_commit)[0] and not _record_text(slug, ROOT, None)[0]]
+                    if gone:
+                        emit("%s: member record %s was in the records commit %s and is gone from the working tree (deleted or renamed): "
+                             "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(gone), records_commit, REGEN))
+                        code = max(code, 1)
+                        continue
                     note_records = _concept_record_lines(slugs, ROOT) != _concept_record_lines(slugs, ROOT, records_commit)
             else:
                 commit = tip
+                if listed_record_paths([rel]):
+                    records_commit, state = ruled_store.last_commit_touching(ROOT, "HEAD", listed_record_paths([rel]))
+                    if state != "ok":
+                        emit("unknown: git could not say which commit last touched the record files of %s\n" % rel)
+                        code = max(code, ruled_store.EXIT_UNKNOWN)
+                        continue
             page = render_concept(text, ROOT, entries=entries, commit=commit, records_commit=records_commit)
         except ConceptError as err:
             emit("%s: %s\n" % (rel, err))
