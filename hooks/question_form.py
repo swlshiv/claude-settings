@@ -2337,18 +2337,30 @@ def _units(section):
     return units
 
 
+def ruling_units(section, past=0) -> list:
+    """The units of `section` (see _units) that end past character `past` and carry a ruling word (RULING_WORDS), as
+    (text, newest date or "") pairs in document order. With the default `past` of 0 it is every ruling sentence."""
+    found, pos = [], 0
+    for unit in _units(section):
+        end = pos + len(unit)
+        pos = end + 1
+        if end > past and RULING_WORDS.search(unit):
+            dates = DATE_IN_TEXT.findall(unit)
+            found.append((unit, max(dates) if dates else ""))
+    return found
+
+
+def owner_ruling_sentences(text) -> list:
+    """Every sentence of `text` that carries a ruling word (RULING_WORDS), in document order."""
+    return [unit for unit, _stamp in ruling_units(text)]
+
+
 def _owner_sentences(section) -> str:
     """The units of `section` (see _units) that end past INDEX_CAP and carry a ruling word (RULING_WORDS), joined
     with a space, at most RULING_EXTRA_CAP characters in all, the space before them included. When they do not all
     fit, the one with the newest date comes first, then the rest in document order (a later ruling sits late
     in a long section); a unit that does not fit is skipped. The kept ones read in document order. "" when none."""
-    found, pos = [], 0
-    for unit in _units(section):
-        end = pos + len(unit)
-        pos = end + 1
-        if end > INDEX_CAP and RULING_WORDS.search(unit):
-            dates = DATE_IN_TEXT.findall(unit)
-            found.append((len(found), max(dates) if dates else "", unit))
+    found = [(index, stamp, unit) for index, (unit, stamp) in enumerate(ruling_units(section, INDEX_CAP))]
     picked, size = [], 1
     for index, _stamp, unit in sorted(found, key=lambda item: item[1], reverse=True):  # stable: ties keep order
         cost = len(unit) + bool(picked)

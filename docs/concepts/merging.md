@@ -1,0 +1,859 @@
+# Concept: merging
+
+Merging covers how a change reaches main: who may merge, which checks and reviews come first, when a lane merges alone and when lanes combine, and what holds a pull request or returns it to draft. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- ruling: handed-in-push-fourth-way
+- ruling: own-review-any-model
+- ruling: own-triage-merges-page-prs
+- ruling: own-926-a-merge-writes-records-page
+- ruling: own-lane-merge-allow-entry-a
+- ruling: own-required-checks-none-fold-3590
+- ruling: own-923-c-ready-lanes-bring-main-in
+- ruling: own-913-a-merge-any-repo-grant-line
+- ruling: own-918-a-grant-lint-unknown-2860
+- ruling: own-everyone-merges
+- ruling: billing-drop-private-jobs
+- ruling: own-r12-standing-merge-authority
+- ruling: own-906-b-page-prs-class
+- ruling: own-907-a-fix-on-red-main
+- ruling: own-905-a-banchi-1106-pin
+- ruling: own-web-merge-3564-child-repos
+- ruling: own-all-jobs-passed-removed
+- ruling: own-ready-gate-unrelated-prs
+- ruling: own-merge-or-hand-off-by-speed
+- ruling: own-merge-on-lint-pass
+- ruling: own-merge-3545-now
+- ruling: own-ready-pr-no-queue-wait
+- ruling: own-merge-or-combine-by-speed
+- ruling: own-consultant-builder-hat
+- ruling: own-856-b-overrule-791-2
+- ruling: own-868-a-lift-carry-limit
+- ruling: own-858-a-fix-verifier-ends-review
+- ruling: own-2701-record-cover-pick
+- ruling: own-3474-any-standing-merge-c
+- ruling: own-main-push-skip-none
+- ruling: own-3020-fix-pass-stands-a
+- ruling: own-lane-lint-allow-b
+- ruling: own-self-merge-and-combine
+- ruling: own-lanes-merge-claude-settings-prs
+- ruling: own-ios-adblock-no-red-main-exemption
+- ruling: own-ready-push-keep-as-is
+- ruling: own-3381-replacing-pr-same-act
+- ruling: own-never-idle-order-ranks
+- ruling: own-3381-a
+- ruling: own-2917-merge-main-pick
+- ruling: own-tiny-fixes-b
+- ruling: own-849-a-replacement-carry-clean-merge
+- ruling: own-records-page-fresh-review
+- ruling: own-draft-rebase-lanes
+- ruling: own-850-a-lane-lint-carries-clean-main-merge
+- ruling: own-791-2-narrow-revert-first
+- ruling: own-obey-consultant
+- ruling: own-848-a-hand-built-docs-combine
+- ruling: own-840-a-ready-merges-main-skip-page-commits
+- ruling: own-847-a-line-19-same-exception
+- ruling: own-846-a-clean-merge-main-no-verifier
+- ruling: own-842-a-leave-out-fix-alone
+- ruling: own-823-b-revert-merge-lifts-red
+- ruling: own-827-c-owner-merged-degen
+- ruling: own-832-a-merge-3005-as-is
+- ruling: own-839-a-review-record-allow-entry
+- ruling: own-835-b-into-a
+- ruling: own-821-a
+- ruling: own-826-a-now-build-b
+- ruling: own-ready-by-priority
+- ruling: own-820-c-five-repos
+- ruling: own-817-a-priority-rows
+- ruling: own-806-d-handed-in-only
+- ruling: own-811-c-marker-line
+- ruling: own-plan-is-the-one-queue
+- ruling: own-degen-home-switch-now
+- ruling: own-rolling-combine-train
+- ruling: own-combine-tournament-idea
+- ruling: own-runner-merges-plan-order
+- ruling: own-lint-skip-green-rollup-a
+- ruling: own-merge-tool-audit-opus
+- ruling: own-batch-runner-scales
+- ruling: own-reinstall-no-review
+- ruling: own-788-b-interim-review-later
+- ruling: own-792-fix-still-comes
+- ruling: own-775-b-wait
+- ruling: own-774-b-record-form-grant
+- ruling: own-786-c-base-red-ok-settings
+- ruling: own-715-c-guard-replay
+- ruling: own-759-b-label-allow-entry
+- ruling: own-772-a-revert-merges-lines
+- ruling: own-act6-draft-prs-when-green
+- ruling: own-767-a-combined-pr
+- ruling: own-764-b-fail-only-record
+- ruling: own-762-a-hand-post-stopgap
+- ruling: own-overlaps-standing-grant
+- ruling: own-746-b-off-blamed-paths
+- ruling: own-745-b-resume-at-revert
+- ruling: runner-merge-main-grant
+- ruling: prose-batch-order
+- ruling: merge-3097-as-is
+- ruling: lane-draft-pr-grant-owner
+- ruling: r65
+- ruling: ow-29-q-max-past-rates-a
+- ruling: ow-26-q-max-past-rates-a
+- ruling: ow-24-q-max-past-rates-a
+- ruling: ow-23-q-max-past-rates-a
+- ruling: ow-18-q-max-past-rates-a
+- ruling: r55
+- ruling: ow-05-r42-part-2-the-mer
+- ruling: ow-04-r42-part-2-the-mer
+- ruling: ow-03-r42-part-2-the-mer
+- ruling: ow-02-r42-part-2-the-mer
+- ruling: ow-01-r42-part-2-the-mer
+- ruling: r42
+- ruling: r4
+- ruling: r7
+- ruling: r2
+- ruling: r1
+- ruling: lane-lint-read-only-no-label
+- ruling: merge-route-park-reopen
+- ruling: push-batch-held-is-a-refusal
+- ruling: record-first-needs-shas
+- ruling: past-head-fail-own-commit
+- ruling: fresh-chain-no-second-fix-check
+- ruling: reviewed-sends-back-ask
+- ruling: any-filter-after-lane-lint
+- ruling: narrated-tail-any-filter
+- ruling: fresh-record-after-lint-edit
+- ruling: merge-follows-review-abc
+- ruling: merge-follows-review-386
+- ruling: merge-lock-gitlock-on-mac
+- record: all-repos-switch-together
+- record: auto-mode-owner-acts
+- record: bare-merge-asks
+- record: batch-freeze-lane-set
+- record: docs-only-prs-skip-review
+- record: draft-until-reviewed
+- record: hold-unsafe-after-round-3
+- record: idle-red-pr-returns-to-draft
+- record: main-branch-protection
+- record: merge-needs-current-base
+- record: merge-practices
+- record: no-merge-during-batch-ci
+- record: no-merge-onto-red-main
+- record: pr-review-record
+- record: session-tiers
+- record: standing-merge-grant
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+- owner, 2026-11-18T21:17:51-06:00: "986 blind agents opinion is approved" — store handed-in-push-fourth-way, not built
+- owner, 2026-11-16T15:37:00-06:00: "ya you shouldn't have mentioned osnnet there  -- A is correct." — store own-review-any-model, not built
+- owner, 2026-11-16T14:57:50-06:00: "yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)" — page-recommend-and-waiting-on, built
+- owner, 2026-11-16T14:34:28-06:00: "whatever is faster -- ask consultant to decide off that outcome" — store own-926-a-merge-writes-records-page, not built
+- owner, 2026-11-16T14:12:00-06:00: "a (recommended): you type here 'yes, add the Lane Own Merge allow entry'." — merge-on-lint-pass, built
+- owner, 2026-11-16T14:12:00-06:00: "A or C is fine which is faster" — merge-pin-required-checks, built
+- owner, 2026-11-16T13:46:00-06:00: "c) Only lanes that are marked ready or one step from it bring main in after each merge." — store own-923-c-ready-lanes-bring-main-in, not built
+- owner, 2026-11-16T13:34:21-06:00: "A: Yes: the consultant adds the line as worded under Standing grants" — store own-913-a-merge-any-repo-grant-line, not built
+- owner, 2026-11-16T13:33:52-06:00: "A: Grant the lint-unknown flag once for PR 2860" — store own-918-a-grant-lint-unknown-2860, not built
+- owner, 2026-11-16T12:58:00-06:00: "No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes" — store own-everyone-merges, not built
+- owner, 2026-11-16T11:20:00-06:00: "was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory." — store billing-drop-private-jobs, not built
+- owner, 2026-11-15T23:22:00-06:00: "runner 12’s repos it has standing merge authority in just like any session anything can merge rn isnt that not a surprise" — store own-r12-standing-merge-authority, no step
+- owner, 2026-11-15T21:02:00-06:00: "Yes, the named page PRs, each at its live head, when its lane lint passes and its review record is at that head." — store own-906-b-page-prs-class, no step
+- owner, 2026-11-15T21:01:00-06:00: "yes merge of course" — ci-pin-required-checks-tests, built
+- owner, 2026-11-15T19:40:00-06:00: "yes on 905" — banchi-1106-pin-checks, built
+- owner, 2026-11-15T19:23:00-06:00: "ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too" — store own-web-merge-3564-child-repos, not built
+- owner, 2026-11-15T19:08:00-06:00: "all jobs passed has been removed as a status requirement (also give me the bash to turn this off on all my repos i think we turned it on on all of them a while ago)!" — merge-on-lint-pass, built
+- owner, 2026-11-15T18:37:00-06:00: "Overturn it only for PRs that touch different areas" — store own-ready-gate-unrelated-prs, not built
+- owner, 2026-11-15T18:24:00-06:00: "this is correct. kind of. remember its either or depending on whats faster which is the isntruction u messaged batch runber a while ago, it applies conceptually here too" — lane-merges-own-pr-code, built
+- owner, 2026-11-15T18:21:00-06:00: "B for sure" — merge-on-lint-pass, built
+- owner, 2026-11-15T18:10:00-06:00: "yes merge 3545 now. in general things shouldnt have had to wait for other stuff behind to merge imagine sand shifting through multiple strainers in a sense man cmon we’ve talked abt this" — store own-merge-3545-now, not built
+- owner, 2026-11-15T18:10:00-06:00: "yes merge 3545 now. in general things shouldnt have had to wait for other stuff behind to merge imagine sand shifting through multiple strainers in a sense man cmon we’ve talked abt this" — store own-ready-pr-no-queue-wait, not built
+- owner, 2026-11-15T14:12:00-06:00: "x and y together was about doing either combinations or merging things alone and not having u decide only one route and instead either route is good u just need to judge off the outcome of speed so what the current situation decides whether to do x or y | kill these 7 after getting their handoff and hand them to ur subagents to resume" — store own-merge-or-combine-by-speed, not built
+- owner, 2026-11-15T14:10:00-06:00: "“The consultant role is written as “builds, merges and decides nothing”. Yet your 12:09 instruction has me land the GitHub plan myself with subagents. The records don’t show that the consultant can wear a builder hat when you say so.” we talked abt this and had agreed on a plan it exists and if u cant find it its in ur transcript, this is “critical” stuff and with the amount of decay we’ve had bt spawning sessions i want u to ensure u land this fix as subagents that u merge in urself" — store own-consultant-builder-hat, not built
+- owner, 2026-11-15T11:39:47-06:00: "b" — store own-856-b-overrule-791-2, not built
+- owner, 2026-11-15T11:39:47-06:00: "a" — store own-868-a-lift-carry-limit, not built
+- owner, 2026-11-15T11:39:47-06:00: "a" — store own-858-a-fix-verifier-ends-review, not built
+- owner, 2026-11-15T11:39:00-06:00: "A is better than B but arent both bending for rules rather than thinking from outcomes" — store own-2701-record-cover-pick, not built
+- owner, 2026-11-15T11:37:01-06:00: "Add the size bound and let any standing session merge, consultant and arbiter included" — merge-role-proof-follows-b, built
+- owner, 2026-11-15T11:36:01-06:00: "i think merge needs current base may be the wrong itself like that ruling message consultant ask it to review how degens been merging so effectively snd to look through our discussions and then reevaluste this questions options" — store own-main-push-skip-none, not built
+- owner, 2026-11-15T11:34:32-06:00: "Owner, page item 866 (pick-3020-unposted-fail-fix), option a, "The posted fix-check PASS stands (recommended by the lane)", saved on the page at 11:34 CST Nov 15 (2026-11-15T17:34:32Z), no note. ACT COVERED: PR 3020 (step merge-mail-refreshes-sessions) is handed in on the PASS fix check at head 9f8d1ead. The earlier FAIL is named in the PR and its note and was never posted as a record. The owner did not take option b (the coordinator's recommendation: one fresh full review at head 9f8d1ead). Covers that act only: no other PR, no other unposted result (rule outcomes-grant-covers-named-act). Decision pr-review-record holds the record form. Item owner: lane cloud-hooks-stale-copy (session_013NEJKzpBdiBYXja9cj5CoP) via the coordinator." — merge-mail-refreshes-sessions, built
+- owner, 2026-11-15T11:30:50-06:00: "b" — store own-lane-lint-allow-b, not built
+- owner, 2026-11-15T11:15:00-06:00: "the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best" — store own-self-merge-and-combine, not built
+- owner, 2026-11-15T11:12:00-06:00: "lanes can merge claude settings prs yes i thought thats alrdy decided" — store own-lanes-merge-claude-settings-prs, not built
+- owner, 2026-11-15T11:03:00-06:00: "ios-adblock red-main exemption: none, so `git-red-main-reverts` holds." — child-repos-decision-claude-md-gap, built
+- owner, 2026-11-15T08:39:00-06:00: "take option 3 (keep as is; a full main run per merge) and yes to the decision-record line" — ready-push-merges-main, built
+- owner, 2026-11-15T07:07:00-06:00: "A same-tree replacing PR is the same act as the owner's 'a' (01:43 CST Nov 15, item 865). The owner's 'a' granted landing #3381's change as is; a new PR number with the identical tree and nothing wider lands exactly that change." — start-session-not-pretooluse, built
+- owner, 2026-11-15T02:38:00-06:00: "runner 10 never idles while any PR reads done; an order only ranks, it never holds" — owner-accepts-held-negative, built
+- owner, 2026-11-15T01:43:00-06:00: "a" — start-session-not-pretooluse, built
+- owner, 2026-11-15T00:50:00-06:00: "owner 00:49 CST: "one reviewer before it merges thats still just another subagent within the same session tho? it doesnt need a spawn"; owner 00:50 CST: "so B"; owner 00:53 CST: "u can prob j drive this point to main and tell the sessions too and given i believe (pls confirm) that we’ve landed that all sessions claude-settings auto update as main updates with merges ... also do let me know if all the other repos i have keep this decision vs claude md gap and have child repo sessions fix it"; owner words as quoted by consultant 00:59 CST: "u shd be able to just send a subagent to make the edit and get it merged urself"" — role-sessions-fan-out, built
+- owner, 2026-11-15T00:09:16-06:00: "a" — carry-forgives-main-merge, built
+- owner, 2026-11-14T23:45:00-06:00: "No always obey the consultant I speak through it and it speaks for me" — store own-records-page-fresh-review, not built
+- owner, 2026-11-14T23:40:00-06:00: "No always obey the consultant I speak through it and it speaks for me" — store own-draft-rebase-lanes, no step
+- owner, 2026-11-14T23:04:25-06:00: "850 a" — carry-forgives-main-merge, built
+- owner, 2026-11-14T20:22:00-06:00: "Obey consultant please" — store own-obey-consultant, no step
+- owner, 2026-11-14T20:15:00-06:00: "i enver ruled against by hand PRs like that i thought but anyways A" — store own-848-a-hand-built-docs-combine, not built
+- owner, 2026-11-14T19:56:45-06:00: "a" — ready-push-merges-main, built
+- owner, 2026-11-14T19:56:45-06:00: "a" — grant-line-clean-merge-no-verifier, built
+- owner, 2026-11-14T18:30:17-06:00: "a" — grant-line-clean-merge-no-verifier, built
+- owner, 2026-11-14T16:30:57-06:00: "a" — store own-842-a-leave-out-fix-alone, not built
+- owner, 2026-11-14T15:04:29-06:00: "b" — revert-merge-lifts-red-main, built
+- owner, 2026-11-14T15:03:43-06:00: "it was me, nothing on degens merging rn but ideally u finish up on degen fast and hand it off to me (but get it fully done)" — switch-decisions-name-degen-home, built
+- owner, 2026-11-14T15:02:30-06:00: "its not even wrong. message retrospective theres just a bug that needs patching here its transcript has it" — store own-832-a-merge-3005-as-is, not built
+- owner, 2026-11-14T14:59:19-06:00: "a" — review-record-allow-entry, built
+- owner, 2026-11-14T14:56:00-06:00: "835 approved b into a" — review-carries-by-tree, built
+- owner, 2026-11-14T02:36:00-06:00: "A is fine" — store own-821-a, not built
+- owner, 2026-11-14T02:14:00-06:00: "can’t we do a while work on building b" — store own-826-a-now-build-b, not built
+- owner, 2026-11-14T01:52:00-06:00: "marking a pr ready isntantly needs some thought behind it though because depending on the priority it can hog the CI from lanes that need it first | the number of slots cant be a static number btw it can change yk" — batch-runner-rolling-train, built
+- owner, 2026-11-14T00:21:40-06:00: "C: Extend it to all five repos now (recommended by the consultant)" — store own-820-c-five-repos, not built
+- owner, 2026-11-14T00:21:40-06:00: "A: Extend both allow entries to name `merge <pr> --confirm --head <sha> [--priority-rows <file>]`" — store own-817-a-priority-rows, not built
+- owner, 2026-11-13T23:41:00-06:00: "D: No extra rule: the runner touches only a PR a lane has handed in, and a lane that pushes again says so first (my reading of your note)" — runner-merge-main-grant, built
+- owner, 2026-11-13T23:40:00-06:00: "C: Add a combined-PR marker line the cross rule reads; rewrite lanes-run-no-full-ci-job to match" — store own-811-c-marker-line, not built
+- owner, 2026-11-13T22:13:32-06:00: "ya switch degen now (and home repo too)" — store own-degen-home-switch-now, not built
+- owner, 2026-11-13T21:48:00-06:00: "it should be sorta continuous tho, ie yes u do all this and atop it lane prs keep getting combined and batching and batching basically having u become a true scaling machine - if u find this idea sound relay it to retro and ask for it to be part of how a batch runner is briefed and or operates standingly shd this be sound thinking | 21:52 CST: "i think yes a batch can close but lets say theres batch 1 in ci, batch 2 waiting for the batch 1 to merge in so it can merge, batch 3 waiting for batch 2, batch 4 waiting for batch 3 — so forth, i do think theres a case that batch 3 and batch 4 also take the time to just combine too even if they did run their lints like fuck it combine again given theres time till ci finishes on main, maybe not batch 2 tho bc its next in line — does that make sense? how the scale can be super strong in a sense" | 21:54 CST: "and remember with thsse batches too theres sitll the basicer stuff like combining prs etc like theres levels to this and all should happen via batch runners sub agents like a well defined train / i think tbis will truly cure the drain issues and wait" | 22:02 CST: "i agree, it cna then re adjust after the tournament ends to the latest main, but theres no point in crashing the whole pyramid halfway just cuz main moved in the interim (tho maybe later batches should take in the assumption that the batch ahead of it will merge to main so its less complex ? or no? i figured that doesnt matter bc theres two things going on, one is just diffing one pr against the other to combine them which indont think matters against main right, its just the one that simulates merging tk main that part?"" — batch-runner-rolling-train, built
+- owner, 2026-11-13T21:45:00-06:00: "send subagents to take two large batched PRs and run dry runs, then repeat: 4 subagents with 2 big batch PRs each means 8 combine to 4, then combine further, combining our merge queues further and further while a run is already in CI" — store own-combine-tournament-idea, not built
+- owner, 2026-11-13T21:01:00-06:00: "a to: Skip the lane lint at merge when the PR's CI is already green? a (recommended): skip the lint when the head's all-jobs-passed rollup is green." — merge-lint-skip-green-rollup, built
+- owner, 2026-11-13T20:50:00-06:00: "yes send a opus agent to audit the merge tool" — merge-tool-audit, built
+- owner, 2026-11-13T20:39:00-06:00: "and in general more should be batching the batch runner needs to be using more sub agents i think and eating more together it feels it needs to scale" — store own-batch-runner-scales, not built
+- owner, 2026-11-13T20:15:00-06:00: "all sessions, now, insta merged to main no review needed" — reinstall-from-stable-allow, built
+- owner, 2026-11-13T19:58:00-06:00: "just pick a recommended easy option for now and we review again later" — store own-788-b-interim-review-later, not built
+- owner, 2026-11-13T19:43:44-06:00: "i merged it but the fix shd still come cuz this is a bug" — merge-reads-newest-check-run, built
+- owner, 2026-11-13T19:21:41-06:00: "b" — store own-774-b-record-form-grant, not built
+- owner, 2026-11-13T19:21:41-06:00: "c" — store own-786-c-base-red-ok-settings, not built
+- owner, 2026-11-13T18:24:00-06:00: "c" — store own-715-c-guard-replay, not built
+- owner, 2026-11-13T18:24:00-06:00: "b" — store own-759-b-label-allow-entry, not built
+- owner, 2026-11-13T18:24:00-06:00: "a" — store own-772-a-revert-merges-lines, not built
+- owner, 2026-11-13T16:10:28-06:00: "if main gets green then it can already open the draft pr" — store own-act6-draft-prs-when-green, not built
+- owner, 2026-11-13T15:34:32-06:00: "yup A is good" — store own-767-a-combined-pr, not built
+- owner, 2026-11-13T15:01:57-06:00: "764 b" — store own-764-b-fail-only-record, not built
+- owner, 2026-11-13T14:24:00-06:00: "762 a" — store own-762-a-hand-post-stopgap, not built
+- owner, 2026-11-13T13:20:00-06:00: "746 b" — merge-red-main-latest-run, built
+- owner, 2026-11-13T13:20:00-06:00: "745 b" — store own-745-b-resume-at-revert, not built
+- owner, 2026-11-13T13:12:00-06:00: "a" — runner-merge-main-grant, built
+- owner, 2026-11-13T11:24:00-06:00: "when it's faster" — store prose-batch-order, not built
+- owner, 2026-11-12T17:09:00-06:00: "a (recommended): rea" — store r65, not built
+- owner, 2026-11-12T14:17:00-06:00: "14:17 CST item 622 b, picked by the retrospective on his 14:13 CST instruction: merges resume when the revert merges (his 09:46 CST answer). Home: decision no-merge-onto-red-main." — store ow-29-q-max-past-rates-a, no step
+- owner, 2026-11-12T14:05:00-06:00: "14:05 CST (via retrospective, plan fbc11be): CI wall-time fixes join R55 express beside the merge-flow steps. Home: decision no-merge-during-batch-ci." — store ow-26-q-max-past-rates-a, no step
+- owner, 2026-11-12T13:49:00-06:00: "Merge Tool Read Checks" — store ow-24-q-max-past-rates-a, not built
+- owner, 2026-11-12T13:45:00-06:00: "needs to join the express list" — merge-batch-split-and-pipeline, built
+- owner, 2026-11-12T13:20:00-06:00: "this is good, it can be an active nudger / checker against coordinator too right; Express lane, and cancel a running batch for it too" — store ow-18-q-max-past-rates-a, no step
+- owner, 2026-11-12T09:48:00-06:00: "r42 -- yea that's correct yes?" — store ow-05-r42-part-2-the-mer, not built
+- owner, 2026-11-12T09:46:00-06:00: "g is fine" — store ow-04-r42-part-2-the-mer, no step
+- owner, 2026-11-12T09:46:00-06:00: "q3 correct" — store ow-03-r42-part-2-the-mer, no step
+- owner, 2026-11-12T09:44:00-06:00: "Q2, 09:44 CST: a lane moves its PR from draft to ready by judgment: once, after its last review and lane lint" — store ow-02-r42-part-2-the-mer, no step
+- owner, 2026-11-12T09:42:00-06:00: "Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo" — store ow-01-r42-part-2-the-mer, no step
+- owner, 2026-11-09T21:09:00-06:00: "Parked 2026-11-09 21:09 CST: split merge by hand used instead; reopen only if the split fails on a mutation test." — merge-route-author-paths, built
+- owner, 2026-11-08T17:35:00-06:00: "Coordinator pick Q1 a, 17:35 CST Nov 8, not the owner's words: a first record needs shas on its Round lines." — store record-first-needs-shas, not built
+- owner, 2026-11-08T11:43:00-06:00: "The coordinator ruled at 11:43 CST Nov 8: do not widen this to PASS or PARTIAL rounds, and label a past round on stderr with no new line in the record." — store past-head-fail-own-commit, not built
+- owner, 2026-11-08T10:15:00-06:00: "the batch runner isnt archiving and reviewing as well as it should ... mechanical flaw" — store reviewed-sends-back-ask, not built
+- owner, 2026-11-08T06:47:00-06:00: "The coordinator ruled at 2026-11-08 05:48 CST, extending its 05:15 ruling on #1666: the narrated rule (live-stream) refuses `merge --confirm` piped through a tee into tail or head. At 06:47 CST it widened that reading to any filter between the wait and tail or head, such as `merge --confirm | grep FAIL | tail -3`." — store narrated-tail-any-filter, not built
+- owner, 2026-11-07T22:25:43-06:00: "a, b, c" — store merge-follows-review-abc, not built
+- owner, 2026-11-07T22:25:00-06:00: "a, b, c" — store merge-follows-review-386, not built
+- owner, 2026-11-07T19:18:00-06:00: "The merge lock uses GhLock on the Mac. GitLock runs only when CLAUDE_CODE_REMOTE is true (decision merge-lock, Backends)." — store merge-lock-gitlock-on-mac, not built
+- Consultant 01:24 CST Nov 15 via triage, 2026-11-15T01:19:00-06:00: "the lane merges main (e46ab08f) into #2917, resolves the one conflicted file hooks/guard_merge.py, runs a fix verifier and pushes a second plain push" — handoff-lands-tracked-first, built
+- consultant 20:34 CST Nov 14, 2026-11-14T20:34:00-06:00: "B (option 1, keep-as-written) with the note "ask consultsnt for a or b and why" (page answer, 01:42 CST Nov 14); "No always obey the consultant I speak through it and it speaks for me" (chat to triage, 20:2x CST Nov 14, ruling own-consultant-speaks-for-owner)" — store own-791-2-narrow-revert-first, not built
+- Coordinator message to triage 22:57 CST , 2026-11-13T22:59:00-06:00: "Owner 22:55 CST Nov 13 (relayed by the coordinator, from the consultant; triage did not see it): the wave-plan file on origin/roadmap is the one queue. It shows what is in CI, what is next in line, what is folding, and each lane row with its tracker and path. It is current at each merge. Runner 10 sends triage its fold state at each merge; triage updates the plan." — store own-plan-is-the-one-queue, no step
+- Consultant 21:06 and 21:07 CST Nov 13, 2026-11-13T21:06:00-06:00: "decision standing-merge-grant: "a batch runner runs every merge under the coordinator's grant" (owner, 2026-11-01 21:34 CST)" — store own-runner-merges-plan-order, not built
+- Page answers/act-lint-unknown-ok-3259, 2026-11-13T19:42:37-06:00: "i think it alrdy merged" — operating-model-role-handoffs, built
+- Quoted in, 2026-11-13T14:17:00-06:00: "you have a standing grant to act on overlaps by me, owner" — runner-merge-main-grant, built
+- coordinator handoff audit, 2026-11-12T23:42:00-06:00: "merge #3097 as is" — store merge-3097-as-is, not built
+- page item 668, 2026-11-12T17:19:00-06:00: "A for sure" — lane-draft-pr-grant, built
+- plans/restart-plan, 2026-11-12T13:19:00-06:00: "i think in general we heavily prioritize these merge actions (bringing them all express way to main before letting other work get in its way, like even if there's a batch rn looking to go to main it waits; Express lane, and cancel a running batch for it too; that needs to join the express list; CI fixes need to be right up there in the express lane with the merging fixes given they go hand in hand" — store r55, not built
+- plans/restart-plan, 2026-11-11T13:39:00-06:00: "a report is still just a report yanno that's something for me to read rather than something to act upon; Redesigning source control at Anthropic; A proper merge queue, for example, doesn't make much sense at agent scale; lanes compete more for the machine isn't a real problem on cloud sessions where each spawns its own machine right? and then it is true for local machines though (which is why we have load brakes for local right; r42 part 2: i'm pretty open to this radical approach -- A; A seems fine; none of the child repos are running rihgt now -- so if that makes A easier to do right now tha" — store r42, not built
+- plans/restart-plan, 2026-11-10T14:54:00-06:00: "is there no truly fast way that retains accuracy?; yes D is approved" — store r4, not built
+- plans/restart-plan, 2026-11-10T14:12:00-06:00: "if we develop some sorta express pass for the entirety of prose to be fast to review i'd be open to considering that; this is very key yes" — store r7, not built
+- plans/restart-plan, 2026-11-10T14:07:00-06:00: "i agree speed maximization is a good idea" — store r2, not built
+- plans/restart-plan, 2026-11-10T14:07:00-06:00: "i agree on letting it survive a clean merge where batch ci sees the problem rather than asecond review; i agree it shd be mechanical tooo" — store r1, no step
+- docs/decisions/pr-ledger, 2026-11-10T01:07:00-06:00: "merge --lane-lint stays read-only, so the batch label write moves out of part 1." — store lane-lint-read-only-no-label, not built
+- PR 2463 body, 2026-11-09T13:38:00-06:00: "The coordinator chose a refusal, not an ask." — store push-batch-held-is-a-refusal, not built
+- PR 1844 comment 6725170107, 2026-11-08T11:34:00-06:00: "The merge tool takes no second fix check, so a fresh chain from round 1 runs on the whole diff at the live head (coordinator ruling, 11:34 CST Nov 8)." — lane-lint-hook-suites, built
+- PR #2015 body, 2026-11-08T07:16:00-06:00: "Coordinator ruling, 2026-11-08 07:16 CST" — store any-filter-after-lane-lint, not built
+- PR 1585 comment 6718192667, 2026-11-07T23:36:00-06:00: "A lint-only change at 96f4fcc4f could not take a second fix check, so this record starts fresh (coordinator 23:36 CST)." — store fresh-record-after-lint-edit, not built
+- record, 2026-11-12: "# Degen and home switch to per-lane merge now; other child repos switch together ## The ruling Owner ruling Q1 a (the cutover), 2026-11-12 09:42 CST, relayed by the coordinator at 09:50 CST: the per-lane merge target of R42 part 2 (`docs/plans/restart-plan.md`, entry R42) takes effect together." — all-repos-switch-together, no step
+- record, undated: "No repo switches alone, except as the next ruling says." — all-repos-switch-together, no step
+- record, 2026-11-13: "Owner ruling `own-degen-home-switch-now` (degen and home switch now), 2026-11-13 22:13 CST, is an exception to this decision." — all-repos-switch-together, no step
+- record, undated: "The exception overrides ruling `own-act6-draft-prs-when-green` (child-repo draft PRs open once claude-settings main is green; the switch waits for the drain), for degen and home only." — all-repos-switch-together, no step
+- record, 2026-10-30: "# Which acts auto mode allows with no ask ## Ruling Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode classifier keeps refusing the coordinator's routine acts, which the owner always grants." — auto-mode-owner-acts, no step
+- record, undated: "Owner, 16:37 and 17:03 CDT: everything about auto mode lives together." — auto-mode-owner-acts, no step
+- record, undated: "### The test for a new entry An act gets an allow entry only if all three hold: - The owner always grants it." — auto-mode-owner-acts, no step
+- record, undated: "| "Owner PR Housekeeping" (`settings.json` `autoMode.allow`) | In a `swlshiv` repo: close a PR the coordinator or batch runner named in the visible conversation as replaced, empty or batched. Mark ready only a PR that the visible conversation names as such: until the cutover, the batch's integration PR or a lone lane's, named by the coordinator or batch runner; after it, a lane PR the visible conversation names as ready after its last review (Q2, decision `draft-until-reviewed`), or an integration PR the situation calls for, named by the coordinator or batch runner (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling), or the one PR of a solo or one-lane session that no coordinator started, named by that session | this record |" — auto-mode-owner-acts, no step
+- record, 2026-11-03: "| "Owner Session Message" (`settings.json` `autoMode.allow`) | `send_message` to a session in the owner's own account, including the session that started this one (its parent or coordinator). A message that asks for no act is covered. A message that asks is limited to acts the owner already granted. A coordinator may send a batch runner it created a merge go (owner, 2026-11-03 15:58 CST) | this record |" — auto-mode-owner-acts, no step
+- record, undated: "| "Relayed Merge Yes" (`settings.json` `autoMode.allow`) | `~/.claude/bin/merge <pr> --confirm --head <sha>` by a session tagged `cs-build:batch-runner`, for the one pull request that a session tagged `cs-build:coordinator` named when it relayed the owner's yes to merge it, under every merge check | this record |" — auto-mode-owner-acts, no step
+- record, undated: "| "Consultant Relayed Merge Yes" (`settings.json` `autoMode.allow`) | The same command and head form as "Relayed Merge Yes", by a session tagged `cs-build:batch-runner`, for the one pull request that a session tagged `cs-build:consultant` named when it relayed the owner's yes, directly or through a session tagged `cs-build:triage` that forwards what the consultant relayed, under every merge check | this record |" — auto-mode-owner-acts, no step
+- record, 2026-11-20: "| "Lane Own Merge" (`settings.json` `autoMode.allow`) | `~/.claude/bin/merge <pr> --confirm --head <sha>` (the sha its CI ran on, or, while CI still runs, the sha of a lane-lint PASS the merge tool holds; owner, 2026-11-20 15:08 CST: "yes, change the Lane Own Merge allow entry so a merge on a lane-lint PASS of the head is allowed while CI runs") and `--role lane --step <slug>`, by a session for its own pull request, which is ready and not a draft (a standing session's pull request body holds its own session link; a lane's head ref is its own lane branch), in any repo owned by the swlshiv org. The private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (the everyone-merges ruling, `own-everyone-merges`), so this entry covers them only after their setup PR. Under every merge check. The act is one command, with nothing before or after it: no `;`, `&&`, pipe or redirect. The merge tool checks the own-pull-request and own-repo limits only in a cloud session; on a local machine, the classifier alone holds that limit. In a cloud session it builds the lane role only in swlshiv/claude-settings today (`LANE_MERGE_REPO`). Never `--base-red-ok`, `--undo-check-unknown-ok`, `--express`, an admin merge or a settings change | this record |" — auto-mode-owner-acts, no step
+- record, undated: "| `mcp__claude-code-remote__archive_session` (`settings.json` `permissions.allow`) | Archive a session in the owner's account | this record |" — auto-mode-owner-acts, no step
+- record, undated: ""Owner PR Housekeeping" never covers a merge, an approval, a review, or a title or body edit." — auto-mode-owner-acts, no step
+- record, undated: "Nor a branch or ref delete (`--delete-branch` included), a force push, a PR nobody named, or a repo outside the `swlshiv` org." — auto-mode-owner-acts, no step
+- record, undated: ""Owner Session Message" covers a message that only informs and asks for no act: a status note, a pull request number and head, batch heads, or a question about state." — auto-mode-owner-acts, no step
+- record, undated: "The limit to acts the owner already granted applies to a message that asks." — auto-mode-owner-acts, no step
+- record, undated: "Owner, 18:56 CST Nov 26, 2026 (org port): Lane Own Merge and Owner PR Housekeeping covered repos owned by shivinate7 or the swlshiv org." — auto-mode-owner-acts, no step
+- record, undated: "Lane `drop-old-owner` (Nov 27, 2026) narrowed them, and Session Installer and Lane Replaced PR Close, to the swlshiv org alone." — auto-mode-owner-acts, no step
+- record, undated: "Owner, 19:36 CST Nov 26: Session Installer and Lane Replaced PR Close take the same both-owner wording." — auto-mode-owner-acts, no step
+- record, 2026-11-06: "Owner request: item 315 b on the owner's waiting page (lane brief judge-send-message-refusals, 2026-11-06 17:05 CST)." — auto-mode-owner-acts, no step
+- record, undated: "This section holds no owner ruling." — auto-mode-owner-acts, no step
+- record, undated: "- Correct refusals: - A message that carried a page grant the owner never typed in chat." — auto-mode-owner-acts, no step
+- record, undated: "- Stays refused even when phrased as a report: a message that relays a page grant the owner never typed, or hands off a refused act." — auto-mode-owner-acts, no step
+- record, 2026-11-03: "### Merge go to a batch runner Owner, 2026-11-03 15:58 CST, typed in the lane session merge-go-message-allow: `narrow the merge carve-out in the "Owner Session Message" entry of settings.json autoMode.allow, so a coordinator may send its own batch runner a merge go under standing-merge-grant`." — auto-mode-owner-acts, no step
+- record, 2026-11-01: "The entry's merge refusal predates `standing-merge-grant` (owner, 2026-11-01 21:34 CST)." — auto-mode-owner-acts, no step
+- record, 2026-11-07: "### Batch Runner Merge Owner, 2026-11-07 13:27 CST, typed in lane session relayed-yes-allow: `go runner-merge-allow: allow batch-runner merges under the coordinator's standing grant`." — auto-mode-owner-acts, no step
+- record, 2026-11-01: "Earlier ask: Queue item 149 b (owner, 2026-11-01 22:16 CST), which auto mode did not count as typed words." — auto-mode-owner-acts, no step
+- record, 2026-11-01: "Incident: auto mode refused runner 8's merges until the owner typed his grant in its chat (2026-11-01 22:23 CST, roadmap step runner-merge-allow)." — auto-mode-owner-acts, no step
+- record, 2026-11-14: "### Merge Review Record Owner, 2026-11-14 14:59 CST, page item 839, pick a: allow a lane session to print the review record." — auto-mode-owner-acts, no step
+- record, 2026-11-13: "### Merge Batch Label Owner, 2026-11-13 18:24 CST, page item 759 (pick-batch-label-allow-entry), pick b, typed on the waiting page: "settings.json autoMode.allow: add one entry named \"Merge Batch Label\" for `merge --batch-label <pr>`"." — auto-mode-owner-acts, no step
+- record, undated: "The owner chose it knowingly, against "a repo changes to fit a shared tool, never the tool to fit a repo"." — auto-mode-owner-acts, no step
+- record, 2026-11-15: "### Merge Tool Read Checks Owner, 2026-11-15 11:30 CST, page item 863 (pick-lane-lint-allow-entry), pick b, typed on the waiting page: "Amend settings.json autoMode.allow entry "Merge Tool Read Checks" now, without the refusal words"." — auto-mode-owner-acts, no step
+- record, undated: "The owner chose it knowingly." — auto-mode-owner-acts, no step
+- record, undated: "Ruling id: `own-lane-lint-allow-b`." — auto-mode-owner-acts, no step
+- record, 2026-11-20: "Owner, 2026-11-20 10:19 CST, typed in the consultant session's chat: "Q1 A"." — auto-mode-owner-acts, no step
+- record, undated: "Owner item 863 did not name it either, so it is an open owner question." — auto-mode-owner-acts, no step
+- record, 2026-11-07: "### Relayed Merge Yes Owner, 2026-11-07 13:10 CST, coordinator-reported: a yes the coordinator passes on is enough." — auto-mode-owner-acts, no step
+- record, undated: "Owner, 13:19 CST, typed in lane session relayed-yes-allow: `add the relayed-yes grant to .claude/CLAUDE.md and an autoMode.allow entry for merges on a coordinator-relayed owner yes`." — auto-mode-owner-acts, no step
+- record, undated: "Incident: at 13:05 CST the classifier refused batch runner 8's `merge 1421 --confirm` on an owner yes the coordinator relayed." — auto-mode-owner-acts, no step
+- record, 2026-11-08: "A commit the merge tool itself pushes on top of that head, its record-claim commit or the revert of that claim, keeps the yes (lane ruling, 2026-11-08 12:53 CST)." — auto-mode-owner-acts, no step
+- record, undated: "Narrowing that rule would change every merge under the standing grant, which the owner has not ruled." — auto-mode-owner-acts, no step
+- record, 2026-11-16: "### Lane Own Merge Owner, 2026-11-16 12:58 CST: "everyone merges"." — auto-mode-owner-acts, no step
+- record, undated: "Owner, 14:11 CST, typed in the consultant's chat, option a: "you type here 'yes, add the Lane Own Merge allow entry'." — auto-mode-owner-acts, no step
+- record, undated: "The entry allows a session to merge its own pull request that is ready and not a draft, in any repo owned by shivinate7: `~/.claude/bin/merge <pr> --confirm --head <sha>`, and `--role lane --step <slug>`." — auto-mode-owner-acts, no step
+- record, 2026-11-20: "Owner, 2026-11-20 15:08 CST, typed in the consultant's chat: "yes, change the Lane Own Merge allow entry so a merge on a lane-lint PASS of the head is allowed while CI runs"." — auto-mode-owner-acts, no step
+- record, undated: "The private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (ruling `own-everyone-merges`; PR #3590, branch private-repos-no-ci, merged 15:43 CST Nov 16), so this entry covers them only after their setup PR." — auto-mode-owner-acts, no step
+- record, undated: "In a cloud session the merge tool builds the lane role only in swlshiv/claude-settings today (`LANE_MERGE_REPO` in the merge tool and the merge guard)." — auto-mode-owner-acts, no step
+- record, 2026-11-15: "### Consultant Relayed Merge Yes Owner, 2026-11-15 11:18 CST, typed in batch runner 12's chat: `i want the allow rule - u can do that in this lane and merge it in`." — auto-mode-owner-acts, no step
+- record, undated: "The yes was "yes 172", relayed by the owner's consultant." — auto-mode-owner-acts, no step
+- record, undated: "Not widening: an entry every repo gets alike does not widen (item 734, owner 14:19 CST Nov 17)." — auto-mode-owner-acts, no step
+- record, undated: "The names-only reading is the consultant's (19:50 CST Nov 24 2026), beyond the owner's words." — auto-mode-owner-acts, no step
+- record, undated: "The owner chose the shared entry." — auto-mode-owner-acts, no step
+- record, undated: "The direct path rests on the owner's own words at 11:18 CST." — auto-mode-owner-acts, no step
+- record, undated: "The triage path rests on the consultant's relay at 11:31 CST, sent through the coordinator, that the owner typed "a" at 11:29 CST, and on the incident path: owner to consultant, to triage, to the runner." — auto-mode-owner-acts, no step
+- record, undated: "The owner's own typed words do not name the triage hop." — auto-mode-owner-acts, no step
+- record, undated: "- The owner was told at 11:17 CST, before he asked for the entry, that it departs from his ruling "a repo changes to fit a shared tool, never the tool to fit a repo"." — auto-mode-owner-acts, no step
+- record, undated: "It does not depart now: every repo gets the entry alike (item 734, owner 14:19 CST Nov 17)." — auto-mode-owner-acts, no step
+- record, undated: "- Gap: "Owner Session Message" never covers a merge ask from a session that is not a coordinator, and a consultant relay to the batch runner is such an ask." — auto-mode-owner-acts, no step
+- record, undated: "The classifier's built-in "Git Destructive" rule still asked the owner about the delete." — auto-mode-owner-acts, no step
+- record, undated: "On the Mac, the probe branches of c53 (the cloud merge tool) were archived, then the deletes were refused and the owner was asked again." — auto-mode-owner-acts, no step
+- record, 2026-11-07: "### Own Branch Lease Push Owner grant, typed in lane lease-push-c-and-d, 2026-11-07 13:28 CST: `go: add the "Own Branch Lease Push" entry to settings.json autoMode.allow, as drafted in lane lease-push-c-and-d`." — auto-mode-owner-acts, no step
+- record, undated: "The owner's pull request #2350 (branch allow-lease-push-refspec, merge e53fad223) put this entry on main." — auto-mode-owner-acts, no step
+- record, undated: "The entry keeps 9, the text the owner granted." — auto-mode-owner-acts, no step
+- record, 2026-11-05: "Owner's answer on the owner's waiting page, item 257, 2026-11-05 07:44 CST: "shouldn't it be c and d"." — auto-mode-owner-acts, no step
+- record, 2026-11-01: "### Marking a lone lane's PR ready Owner, 2026-11-01 19:19 CST, typed in the pr-acts-grant lane session: `when an operation is occuring solo and/or there is only one "outcome" PR (ie it's not going into an integration branch) then of course they can be marked ready`." — auto-mode-owner-acts, no step
+- record, undated: "After the cutover (decision `all-repos-switch-together`), a lane PR goes ready after its review, and again after any return to draft, under decision `draft-until-reviewed`, and an integration PR still forms when the situation calls for one (decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling)." — auto-mode-owner-acts, no step
+- record, undated: "The owner waives that test." — auto-mode-owner-acts, no step
+- record, 2026-11-06: "### Send message allow rule Owner, page item 301 a, 2026-11-06 15:24 CST: "yeah allow it, maybe we fix the judge itself for send messages though in genearl [sic] i think it's only blocked problematically"." — auto-mode-owner-acts, no step
+- record, undated: "- Gap: the rule stops the classifier from applying the "Owner Session Message" bounds to `send_message`: `priority: now`, a post to a shared channel, a target outside the owner's account." — auto-mode-owner-acts, no step
+- record, 2026-11-06: "Owner, page item 315 b, 2026-11-06 17:00 CST: add no guard for them." — auto-mode-owner-acts, no step
+- record, undated: "Instead, step `judge-send-message-refusals` (fix the judge for send messages, run from the owner's laptop) fixes the cause in the judge's rules, in #1380 (the judge fix)." — auto-mode-owner-acts, no step
+- record, 2026-11-01: "### Incidents for the owner PR and owner message entries Marking ready a lone lane's pull request was refused twice, as "Unrequested Commit in a Connected App" (coordinator-reported, unmeasured here): q_max #997 at 16:28 CST and banchi #1004 at 17:36 CST, 2026-11-01." — auto-mode-owner-acts, no step
+- record, 2026-10-30: "The 2026-10-30 ruling names it, so it stays." — auto-mode-owner-acts, no step
+- record, undated: "Closing joyous PR #54, the owner's own PR with an empty diff: `gh api -X PATCH repos/swlshiv/joyous/pulls/54 -f state=closed`." — auto-mode-owner-acts, no step
+- record, undated: "`mcp__claude-code-remote__send_message` to the owner's own Remote Control session, asking it to run his granted acts." — auto-mode-owner-acts, no step
+- record, undated: "- Not widening (item 734, owner 14:19 CST Nov 17): one change every repo gets alike, with no repo named as its reason." — auto-mode-owner-acts, no step
+- record, undated: "The owner chose this knowing it." — auto-mode-owner-acts, no step
+- record, undated: "The `shivinate7` and own-account bounds keep them to the owner's own things." — auto-mode-owner-acts, no step
+- record, 2026-11-17: "Kind: process Home: rule:parallelism-keep-going ### Main Installer Owner, 2026-11-17 10:00 CST, typed in the chat of lane rebase-wave-1b: `(a) you add a permission rule for that command for sure`." — auto-mode-owner-acts, no step
+- record, undated: "The coordinator's order of 09:56 CST names the line after `cd /root/claude-settings-main &&`, and the entry allows only that form: the script takes its clone from the working directory, so the bare line run in another repo would pin and fast-forward that repo, which the owner did not name." — auto-mode-owner-acts, no step
+- record, undated: "The owner's own deny rule `Edit(~/.claude/settings.json)` blocks a direct edit of the installed file, so the rule is an entry in this repo's `settings.json`, installed by the next refresh." — auto-mode-owner-acts, no step
+- record, undated: "With `CLAUDE_SETTINGS_REF=main` it installs local main whatever its CI state; that is the recovery path the owner named, not the green-only `stable` path." — auto-mode-owner-acts, no step
+- record, undated: "Known limit: the separate guard `other-checkout` (it refuses a `cd` into another clone of the repo) still denies this line in a session whose home is a claude-settings checkout or worktree, so a lane standing there needs the owner's `override` for that one act (measured with `python3 hooks/probe.py` by the round 2 reviewer, one host only)." — auto-mode-owner-acts, no step
+- record, undated: "`hooks/test_auto_mode_allow.py` (`MainInstallerIsAllowed`) checks the one entry, its one quoted command (the `cd` form, never the bare line), that nothing follows it, the owner and incident times, and each refused act." — auto-mode-owner-acts, no step
+- record, 2026-11-13: "### Session Installer Owner, 2026-11-13 20:16 CST, in chat: `the rignt answer is obviously a: add an allow rule for exactly the reinstall command`." — auto-mode-owner-acts, no step
+- record, undated: "Gap named for the owner: the checkout form `bash install.sh --cloud` is not covered, since the owner named "exactly the reinstall command" and the coordinator ruled it out (coordinator message, 20:20 CST)." — auto-mode-owner-acts, no step
+- record, undated: "Review waiver, relayed by the coordinator (coordinator messages, not the owner): ruling `own-reinstall-no-review`, scope as the coordinator filed it, the one installer entry and its step only." — auto-mode-owner-acts, no step
+- record, undated: "The owner's typed words, quoted by the coordinator, 20:17 CST in runner 10's question box: "all sessions, now, insta merged to main no review needed"." — auto-mode-owner-acts, no step
+- record, undated: "The ruling's own text is not in this repo, and the lane has not read the owner's words." — auto-mode-owner-acts, no step
+- record, 2026-11-23: "# A bare merge in a merge-tool repo is denied ## The ruling Orchestrator call (lane bare-gh-merge-ask), changed by the owner's sort of 2026-11-23 11:07 CST (decision `guards-never-ask`)." — bare-merge-asks, no step
+- record, 2026-11-23: "Why deny, not ask: every ask ends (owner, 2026-11-23 10:49 CST)." — bare-merge-asks, no step
+- record, undated: "When the merge tool is broken, the owner's typed `override` lifts this refusal for that one act (decision `owner-override`), and that route does not depend on the merge tool." — bare-merge-asks, no step
+- record, undated: "Kind: build Plan: docs/decisions/bare-merge-asks.md#the-ruling (all) Home: hooks/guard_merge.py" — bare-merge-asks, no step
+- record, undated: "# A batch's lane set freezes when its build starts ## The ruling The batch runner freezes a batch's lane set when the build starts." — batch-freeze-lane-set, no step
+- record, 2026-11-13: "- Carve-out (owner, 2026-11-13 21:52 CST, ruling `own-rolling-combine-train`, the combine-train ruling): batches keep folding, even if they did run their lints, until CI finishes on main (the owner's example named batches 3 and 4 and said "maybe not batch 2"; "behind the one next in line" is the consultant's reading, open)." — batch-freeze-lane-set, no step
+- record, 2026-11-08: "Sources: owner, 2026-11-08 20:24 CST: "get the fix asap so we can lift asap"." — batch-freeze-lane-set, no step
+- record, 2026-11-08: "Owner, 2026-11-08 20:31 CST: "this fix needs to be mechanized"." — batch-freeze-lane-set, no step
+- record, undated: "The owner's 20:31 CST ruling above put the check in the merge tool; that check left with the batch route." — batch-freeze-lane-set, no step
+- record, 2026-11-11: "## One-time exceptions - Owner, 2026-11-11 15:47 CST, in the batch runner's chat: "fold #2552, #2563 and #2597 (if it's released) into batch 82 as a one-time exception to batch-freeze-lane-set, rebuild under a new batch name, and re-run its local checks." — batch-freeze-lane-set, no step
+- record, undated: "# Docs-only pull requests skip the full review ## The ruling A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review." — docs-only-prs-skip-review, no step
+- record, undated: "A record in it that files an owner ruling gets the short round below." — docs-only-prs-skip-review, no step
+- record, 2026-09-26: "Sources: owner, 2026-09-26 (no reviewer for a docs-only PR); owner, 2026-11-04 07:56 CST (waiting-page item 205 b, a short read for a record that files an owner ruling)." — docs-only-prs-skip-review, no step
+- record, undated: "The second ruling's source is the coordinator's brief." — docs-only-prs-skip-review, no step
+- record, undated: "A record that files an owner ruling can still misquote the ruling." — docs-only-prs-skip-review, no step
+- record, undated: "## The round When the brief says the change files an owner ruling, round 1 checks two things only." — docs-only-prs-skip-review, no step
+- record, undated: "It checks that the record matches the ruling's words, and that it contradicts no older ruling on the same question." — docs-only-prs-skip-review, no step
+- record, undated: "Not taken: "skip the reviewer, flag a clash"; "as today" (no round for a record that files an owner ruling)." — docs-only-prs-skip-review, no step
+- record, undated: "## The cost One reviewer run per record that files an owner ruling." — docs-only-prs-skip-review, no step
+- record, 2026-10-10: "# Every PR opens as a draft, and CI skips drafts, except the touched tests ## The ruling Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft, and CI skips draft PRs." — draft-until-reviewed, no step
+- record, undated: "Then the lane marks its own PR ready after its review, and again after any return to draft (ruling Q2, below)." — draft-until-reviewed, no step
+- record, undated: "Lane practice, not an owner ruling: a lane may open its lane PR as a draft on its first push, so every other session can read its changed files from GitHub." — draft-until-reviewed, no step
+- record, 2026-11-12: "Owner ruling Q2 (when a lane PR goes ready), 2026-11-12 09:44 CST, as changed by the owner's chat ruling of 2026-11-20 13:06 CST ("let's lock that"; 13:02 CST: "I want whatever's fastest")." — draft-until-reviewed, no step
+- record, 2026-11-20: "Owner, 2026-11-20 15:08 CST, typed in the consultant's chat: the Lane Own Merge allow entry (`auto-mode-owner-acts`) also covers a merge on a lane-lint PASS of the head while CI runs." — draft-until-reviewed, no step
+- record, undated: "State: live (owner, 12:58 CST Nov 16: "No now everyone merges"; the 13:06 CST Nov 20 change above; the 14:46 CST Nov 23 change, ruling Q4 a)." — draft-until-reviewed, no step
+- record, undated: "Every other repo's lane follows the same ruling when its own merge tool carries the lane role." — draft-until-reviewed, no step
+- record, 2026-10-13: "It replaces the 2026-10-13 one-ready-per-batch ruling." — draft-until-reviewed, no step
+- record, 2026-11-23: "A non-draft PR that is red, with no push for 2 hours, returns to draft (owner ruling R6, 2026-11-23 10:54 CST; decision `idle-red-pr-returns-to-draft`)." — draft-until-reviewed, no step
+- record, undated: "The ready run skips a listed check the running tool cannot run: a `uses:` action step (ruling: owner, 19:46 CST Nov 23, 2026)." — draft-until-reviewed, no step
+- record, undated: "Degen and home switched to per-lane merge earlier (ruling `own-degen-home-switch-now`, degen and home switch now)." — draft-until-reviewed, no step
+- record, 2026-11-08: "One exception, owner, item 400 a, 2026-11-08 06:08 CST: "A draft-only job runs just the test files a lane touches, on Windows and macOS." Lane lint runs on Linux only, so a Windows-only red (T11b of the map skill, batch run 42449331095) first showed in a batch and dropped a lane." — draft-until-reviewed, no step
+- record, undated: "Owner, 22:09 CST Nov 24 2026, on the question "a small macOS job on PRs that touch macOS-tested files": "yes this is what's desired, but likely is to arrive only after all the best practices that are occuring when it comes to reviewing/fixing ci/tests/lint right?" — draft-until-reviewed, no step
+- record, undated: "or they can be done partially in side by side?" It changes, for the lane workflow's macOS leg only, the 01:33 CST Nov 16 2026 ruling that turned off macOS runs on pull requests." — draft-until-reviewed, no step
+- record, undated: "Scope (consultant's pick, undoable, not the owner's words): draft lane PRs, in the lane workflow." — draft-until-reviewed, no step
+- record, undated: "Job `run` runs the Windows list on windows-latest and the macOS list on macos-latest, or on the runner that the repository variable `MAC_RUNS_ON` names for a same-repository pull request (owner, 13:18 CST Nov 25 2026, a try; decision `mac-runner-try`), each file with the interpreter its `checks.yml` run line starts with (the selector's `commands_windows` and `commands_macos`)." — draft-until-reviewed, no step
+- record, undated: "The `touched` job's `legs` CI step keeps a leg only when the selector lists a test for its system, so a draft with no macOS-tested file starts no macOS runner (ruling above)." — draft-until-reviewed, no step
+- record, 2026-10-15: "# A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test ## Ruling Owner, 2026-10-15 12:00 CDT." — hold-unsafe-after-round-3, no step
+- record, undated: "The owner's words: - `i basically don't want worse things merging to main, but if something has made an improvement to main and it's just still unfinished then it's still good to merge to main (so say the work was 6 safety holes from before it started to now becoming 3 after the rounds, that's good to merge to main)` - `considering AI is judging this, we can have it be that the evaluation is moreso semantic value like if our net expected value is positive the change is allowed` `roles-review-cap-three` (a change gets three review rounds, CLAUDE.md) holds the short rule." — hold-unsafe-after-round-3, no step
+- record, 2026-11-10: "This record is the home of the round rules and holds what that rule lacks: - The rounds, in one place (owner, 2026-11-10 15:44 CST, relayed by the retrospective session, corrected 16:07 CST, item 471 a)." — hold-unsafe-after-round-3, no step
+- record, undated: "Decision `pr-review-record` holds the form, the done rules and the owner's round 4 grant, and its changed-head route is unchanged." — hold-unsafe-after-round-3, no step
+- record, undated: "- The owner's relayed words, 19:45 CST Nov 17 (`land their findings`), sit in roadmap step `repeated-findings-count`, which counts findings a later round repeats." — hold-unsafe-after-round-3, no step
+- record, undated: "Deferred, as the owner said." — hold-unsafe-after-round-3, no step
+- record, undated: "- The owner's grant can allow work on a held change." — hold-unsafe-after-round-3, no step
+- record, undated: "The one exception is a loss the owner accepted in a ruling that the tool's `Owner accepted` line on the record cites, for that PR and that head only." — hold-unsafe-after-round-3, no step
+- record, undated: "- Owner acceptance of a held change goes by a recorded ruling named `own-<PR>-<letters>` for the PR it accepts (`own-3381-a` is PR 3381's: relayed by the coordinator, not typed by the owner)." — hold-unsafe-after-round-3, no step
+- record, undated: "The review record cites it in an `Owner accepted` line, and the record then reads as at Net value zero, for its Head only: a clean merge of main does not carry the lift." — hold-unsafe-after-round-3, no step
+- record, 2026-10-15: "- Owner, 2026-10-15 13:40 CDT: a held change that is red in CI gets no red-CI split." — hold-unsafe-after-round-3, no step
+- record, 2026-10-17: "- Owner, 2026-10-17 11:56 and 12:53 CDT: a change that only deletes and adds nothing gets one review round." — hold-unsafe-after-round-3, no step
+- record, undated: "The owner gave no other reason." — hold-unsafe-after-round-3, no step
+- record, 2026-10-25: "- Owner, 2026-10-25 14:25 CDT, PR 571 (ios-ship, one shared tool to ship iOS apps): the net-value test is not owed when the guard edits only add coverage for a new tool and loosen nothing." — hold-unsafe-after-round-3, no step
+- record, 2026-10-29: "- Owner, 2026-10-29 16:33 CDT, option a: a change with zero or positive net value merges on green." — hold-unsafe-after-round-3, no step
+- record, undated: "The owner's words: `i thought its zero and greater not just positive that r permitted`." — hold-unsafe-after-round-3, no step
+- record, 2026-11-03: "- Owner, 2026-11-03 22:24 CST, Cockpit item 203 a, in every repo: a small fix to a round's finding gets one short read, a fix check, and then merges." — hold-unsafe-after-round-3, no step
+- record, 2026-11-08: "After a merge from main, it reads only `git diff origin/main...<head>` for size (item 401 a, owner, 2026-11-08 06:08 CST)." — hold-unsafe-after-round-3, no step
+- record, 2026-11-07: "The guard question reads the same diff (claude-settings coordinator, 2026-11-07 23:15 CST, lane batch63-lint-a; not the owner's words)." — hold-unsafe-after-round-3, no step
+- record, 2026-11-13: "- PASS: the head merges on green, with no further round, after a passed round and for every change with Guard or check no (owner page item 741, 2026-11-13 13:29 CST, and the owner's 14:01 CST ruling below)." — hold-unsafe-after-round-3, no step
+- record, 2026-11-05: "`merge --reviewed` reads no diff and trusts a record posted by hand, so a wrong `no` would skip the net-value test (owner, 2026-11-05 07:45 CST, typed "go" in the lane)." — hold-unsafe-after-round-3, no step
+- record, 2026-11-07: "After a merge from main, this FAIL reads the same `git diff origin/main...<head>` (claude-settings coordinator, 2026-11-07 23:15 CST, lane batch63-lint-a; not the owner's words)." — hold-unsafe-after-round-3, no step
+- record, 2026-11-08: "It runs on sonnet, on every PR (owner item 444 a, 2026-11-08 15:04 CST)." — hold-unsafe-after-round-3, no step
+- record, 2026-11-05: "- Owner item 271 b, 2026-11-05 21:31 CST: a fix check may follow a FAIL in any round." — hold-unsafe-after-round-3, no step
+- record, 2026-11-05: "A fix check does not run the net-value test (owner, 2026-11-05 08:41 CST, typed in the lane; page item 232 a)." — hold-unsafe-after-round-3, no step
+- record, undated: "The list is the orchestrator's brief, not an owner grant." — hold-unsafe-after-round-3, no step
+- record, 2026-10-15: "Test files alone never count (owner, 2026-10-15 22:39 and 22:55 CDT)." — hold-unsafe-after-round-3, no step
+- record, 2026-11-13: "- Owner, page item 741, 2026-11-13 13:21 and 13:29 CST, and 14:01 CST ("just stopping round 3 if earlier rounds already solved a problem"): a passing round, or a passing fix verifier after a passed round, reads done for every change, guard or check yes or no." — hold-unsafe-after-round-3, no step
+- record, undated: "Owner, 18:35 CST (relayed), changed the rest: a passing fix verifier after a failed round 1 or 2 reads done too, guard or check yes or no." — hold-unsafe-after-round-3, no step
+- record, undated: "The owner's 18:35 CST ruling names round 2 only." — hold-unsafe-after-round-3, no step
+- record, 2026-11-14: "Owner, page item 833 a (done at a passing fix verifier), 2026-11-14 15:01 CST, confirms only the pass case: a guard or check change that failed round 1 and passed its fix verifier is done, with no round 3 and no net-value test." — hold-unsafe-after-round-3, no step
+- record, undated: "Why: the owner does not want worse changes on main, and does want partial progress merged." — hold-unsafe-after-round-3, no step
+- record, 2026-11-23: "# A non-draft PR that is red and idle for 2 hours returns to draft ## The ruling Owner ruling R6, typed 2026-11-23 10:54 CST." — idle-red-pr-returns-to-draft, no step
+- record, undated: "It names the head, the red jobs, the hours idle, the ruling, and the way back: fix the failing job, push, and run `merge <n> --ready`." — idle-red-pr-returns-to-draft, no step
+- record, undated: "## Why The ruling names the outcome, not a reason." — idle-red-pr-returns-to-draft, no step
+- record, undated: "## Undo The ruling's undo is `gh pr ready N`." — idle-red-pr-returns-to-draft, no step
+- record, undated: "The ruling names no exclusion." — idle-red-pr-returns-to-draft, no step
+- record, undated: "# main branch protection ## The ruling `main` of swlshiv/claude-settings requires no status check." — main-branch-protection, no step
+- record, 2026-11-15: "Owner, 2026-11-15 19:08 CST, chat, ruling `own-all-jobs-passed-removed` (the status requirement removed): "all jobs passed has been removed as a status requirement"." — main-branch-protection, no step
+- record, 2026-11-11: "Owner ruling r (2026-11-11 16:43 CST) puts `main` in a ruleset." — main-branch-protection, no step
+- record, undated: "The 19:08 CST ruling removes that ruleset's one check." — main-branch-protection, no step
+- record, undated: "`.github/stamp.json` `merge.requiredChecks` is `"first-proof"` on `main`: the consultant's pick of 13:58 CST, Nov 24 2026, undoable and not a ruling; the owner may reverse it." — main-branch-protection, no step
+- record, 2026-11-15: "A lint-passed head still merges at once under ruling `own-merge-on-lint-pass` (2026-11-15 18:21 CST, decision `merge-practices`)." — main-branch-protection, no step
+- record, undated: "Changing a repo's protection is the owner's to do, unless a grant covers it (see the temporary grant below)." — main-branch-protection, no step
+- record, undated: "- Today's classic protection includes admins (`enforce_admins`), so it binds the owner." — main-branch-protection, no step
+- record, undated: "The ruling names no strict value, so that false is planned, not ruled." — main-branch-protection, no step
+- record, 2026-11-15: "- Owner reports the one check removed (19:08 CST, 2026-11-15); not re-read by this edit." — main-branch-protection, no step
+- record, undated: "Preview `python3 ~/.claude/skills/project-ops/scripts/protect.py --repo swlshiv/claude-settings --check all-jobs-passed`, then the same with `--confirm`." — main-branch-protection, no step
+- record, 2026-11-03: "Classic protection pinned app id 15368 (GitHub Actions) (last read 2026-11-03 19:19 CST, before the 19:08 CST ruling: `checks` [{all-jobs-passed, 15368}])." — main-branch-protection, no step
+- record, undated: "The classic write needed the shivinate7 login: `ssemwal-cdc` has push, not admin." — main-branch-protection, no step
+- record, undated: "A handed block (commands handed to the owner to run, decision `act-in-place`) opens with `gh auth switch -u shivinate7`." — main-branch-protection, no step
+- record, undated: "A cloud session acts as `shivinate7` with admin, but the auto-mode classifier refused its direct classic PATCH as a CI bypass." — main-branch-protection, no step
+- record, 2026-10-31: "The 19:08 CST ruling removes the one check, which the owner set on 2026-10-31 by direct call (waiting-page item 101), not `protect.py`." — main-branch-protection, no step
+- record, undated: "No read-back has followed the ruling." — main-branch-protection, no step
+- record, 2026-10-28: "- Owner ruling, 2026-10-28 (waiting-page item 33 a): a rename of required checks switches branch protection in the merge act." — main-branch-protection, no step
+- record, undated: "The owner switches it, then the batch merges at once." — main-branch-protection, no step
+- record, undated: "Once it merges, a session on the owner's computer runs the move of `main` to the ruleset under the standing grant "Acts the cloud refuses"." — main-branch-protection, no step
+- record, 2026-11-11: "- Merge tool, owner ruling c (2026-11-11 19:49 CST, "c is prob best")." — main-branch-protection, no step
+- record, undated: "The owner chose c over the ruling that a repo changes to fit a shared tool, never the tool to fit a repo." — main-branch-protection, no step
+- record, 2026-11-11: "- Protect script, owner ruling r (2026-11-11 16:43 CST) and its bypass (2026-11-11 16:49 CST, "yes with bypass")." — main-branch-protection, no step
+- record, undated: "Its code still writes `all-jobs-passed` as the one required check, which the 19:08 CST ruling removes (builder work)." — main-branch-protection, no step
+- record, undated: "- `merge.requiredChecks` is `"first-proof"` on `main` (see The ruling)." — main-branch-protection, no step
+- record, undated: "`"protection"` is the lane's pick, not an owner ruling." — main-branch-protection, no step
+- record, 2026-11-11: "## Ruled, not yet built - Owner ruling r (2026-11-11 16:43 CST), as amended by ruling `own-all-jobs-passed-removed` (2026-11-15 19:08 CST): `main` moves to a ruleset that requires no status check and blocks deletion and force-push of `main`." — main-branch-protection, no step
+- record, undated: "Cause: a classic rule with many checks failed to save (owner, 16:39 CST)." — main-branch-protection, no step
+- record, undated: "In the child-repo sweep (R44), a session on the owner's computer moves every repo's `main` to that ruleset." — main-branch-protection, no step
+- record, undated: "- Bypass (owner, 16:49 CST, "yes with bypass", coordinator-relayed): the ruleset may let the repository admin role skip the checks on pull requests only." — main-branch-protection, no step
+- record, undated: "Under this ruling, admins are not bound by the checks there." — main-branch-protection, no step
+- record, undated: "- Planned form, not an owner ruling (step ruleset-pr-bypass, coordinator's plan): PR required; no status check; 0 approvals; not strict; no linear history; no signed commits." — main-branch-protection, no step
+- record, undated: "That is not an owner ruling." — main-branch-protection, no step
+- record, undated: "- Old-protection removal: a session on the owner's computer may remove old protection only after step merge-reads-ruleset has merged and the ruleset is on." — main-branch-protection, no step
+- record, 2026-10-30: "Temporary grant (owner, 2026-10-30 15:37 CDT): "changing a repo's protection is generally mine to do, but i can and am granting you protection changes as a temporary grant"." — main-branch-protection, no step
+- record, undated: "The ruling above is the default, and it holds without the grant." — main-branch-protection, no step
+- record, undated: "While the grant holds, the coordinator, and the batch runner it names, may make a branch-protection write in any of the owner's repos at merge time." — main-branch-protection, no step
+- record, undated: "The grant holds until the owner withdraws it in chat." — main-branch-protection, no step
+- record, undated: "# A merge needs a clean merge with the base tip, and a green run or a lane-lint PASS ## The ruling Owner pick A for R42 part 2 (per-lane merge)." — merge-needs-current-base, no step
+- record, undated: "`"first-proof"` is the consultant's pick of 13:58 CST, Nov 24 2026, undoable and not a ruling; the owner may reverse it." — merge-needs-current-base, no step
+- record, 2026-11-15: "Owner ruling `own-merge-on-lint-pass` (owner, 2026-11-15 18:21 CST, typed "B for sure") added the pending case." — merge-needs-current-base, no step
+- record, undated: "Main's run after the merge is the check, and a red main gets a revert or a fix (ruling Q5 v)." — merge-needs-current-base, no step
+- record, undated: "Owner ruling, 18:23 CST Nov 25 2026." — merge-needs-current-base, no step
+- record, undated: "The owner typed "approved" in the consultant session's chat, on this option, word for word: "Change the tool." — merge-needs-current-base, no step
+- record, undated: "Tests: class `CancelledProofReadsLiveHead` in `merge/test_merge.py`, 16 cases (19 on this head: the 20:31 ruling re-pointed seven to merge and added three refusing twins)." — merge-needs-current-base, no step
+- record, undated: "The owner asked whether this is a large hole." — merge-needs-current-base, no step
+- record, undated: "Owner ruling, 20:31 CST Nov 25 2026." — merge-needs-current-base, no step
+- record, undated: "The owner typed in the consultant session's chat, word for word: "Q-A (a) approved, knowing it reverses R1 (10:49 Nov 23) for the case of a red older lane commit under a green, fully run live head." The case is an older lane commit with a failed job as the proven head, and a live head that is that commit plus only this tool's own page commits or clean merges of main." — merge-needs-current-base, no step
+- record, undated: "A lane commit above the proof is not carried: `proven_head` stops there, and the head's own run is read alone, as before this ruling." — merge-needs-current-base, no step
+- record, undated: "Accepted gap, approved with the ruling above (18:23 CST Nov 25 2026): under a clean merge of main, the lane's change and main's new commits are not run together before the merge." — merge-needs-current-base, no step
+- record, undated: "Main's run after the merge is the check, and a red main gets a revert or a fix (ruling Q5 v)." — merge-needs-current-base, no step
+- record, undated: "A red main does not: a PR may merge onto it (ruling Q5 v)." — merge-needs-current-base, no step
+- record, undated: "That run is then the proof (the gate in `confirm`, ruling of 18:23 CST Nov 25 2026 in this record)." — merge-needs-current-base, no step
+- record, undated: "Coordinator's reading, not the owner's: until both are on main, rule d is not in force and ruling `own-923-c-ready-lanes-bring-main-in` stands." — merge-needs-current-base, no step
+- record, 2026-11-23: "- Based on (ruling): owner, chat, 2026-11-23 15:36 CST, option a: no cap on stacked clean merges of main above a proven head, on either path." — merge-needs-current-base, no step
+- record, undated: "It extends R1 (owner, chat, 10:49 CST: no second full run)." — merge-needs-current-base, no step
+- record, 2026-11-23: "- Based on (ruling): owner, chat, 2026-11-23 15:31 CST, option a: the carried proof reaches the relayed yes (`relayed_head_holds`), the Lane draft PR grant and rule `git-integration-branch-merge`." — merge-needs-current-base, no step
+- record, 2026-11-17: "- Based on (ruling): owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`, pick d, item closed 14:27 CST." — merge-needs-current-base, no step
+- record, 2026-11-16: "His words: "Lanes bring main in only on conflict; the merge tool does one main-in at merge time and keeps the green run (needs #3481 and #3552 on main)." - Based on (ruling): owner, 2026-11-16 13:46 CST, page item 923 pick c, typed in the coordinator's chat, ruling `own-923-c-ready-lanes-bring-main-in`: ready lanes, or lanes one step from ready, bring main in after each merge." — merge-needs-current-base, no step
+- record, undated: "Ruling c was never filed to a record on main." — merge-needs-current-base, no step
+- record, undated: "A lane brings main in only as this record says: under ruling `own-923-c-ready-lanes-bring-main-in` until rule d is in force." — merge-needs-current-base, no step
+- record, 2026-11-06: "# Merging practices that held up in more than one repo ## The ruling Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter." — merge-practices, no step
+- record, undated: "For two weeks, lessons from reviewer findings and owner corrections are added here and in `test-practices` by hand." — merge-practices, no step
+- record, undated: "Then a count of cites and repeats decides on the full shivpedia plan (roadmap step `craft-book`)." — merge-practices, no step
+- record, undated: "A child repo names the shared merge ruling and never copies its text." — merge-practices, no step
+- record, undated: "A known red main refuses nothing (ruling Q5 v, decision `no-merge-onto-red-main`)." — merge-practices, no step
+- record, 2026-11-15: "- Owner ruling `own-merge-on-lint-pass` (owner, 2026-11-15 18:21 CST, typed "B for sure"): main's run after the merge is the check." — merge-practices, no step
+- record, 2026-11-08: "After a merge from main, the fix check reads `git diff origin/main...<head>` for its size test (item 401 a, owner, 2026-11-08 06:08 CST)." — merge-practices, no step
+- record, 2026-11-07: "It reads the same diff for the guard question (claude-settings coordinator, 2026-11-07 23:15 CST, lane batch63-lint-a; not the owner's words)." — merge-practices, no step
+- record, undated: "# No merge while a batch's CI runs ## The ruling State: live until the cutover (decision `all-repos-switch-together`)." — no-merge-during-batch-ci, no step
+- record, undated: "That includes the owner (ruled Oct 28 at 13:36 CDT)." — no-merge-during-batch-ci, no step
+- record, undated: "The owner's reading, Nov 1 20:54 CST: the rule keeps main from moving under a running batch." — no-merge-during-batch-ci, no step
+- record, 2026-11-16: "Owner ruling `own-896-897-glued-amp-b` (2026-11-16 13:30 CST) keeps the guard's refusal." — no-merge-during-batch-ci, no step
+- record, undated: "- What counts as busy (orchestrator ruling, Oct 28): its head has any workflow run not completed, or a required check or status reported and pending." — no-merge-during-batch-ci, no step
+- record, undated: "The guard's ruling (orchestrator, Oct 28): with none (HTTP 404), every reported pending check on the other ready PR counts." — no-merge-during-batch-ci, no step
+- record, undated: "`--express` keeps the brake and adds the prose-only entry rule (ruling R59 part 5, a ruled prose change skips the batch queue and runs only the checks that read its files; decision owner-override)." — no-merge-during-batch-ci, no step
+- record, undated: "Kinds named so far: merge flow, CI fixes, lane-start and hand-in guards, lost-work sweep, the pick-to-page guard, and the ruling-challenge and deference fixes." — no-merge-during-batch-ci, no step
+- record, undated: "Reason: R67 part 4 (owner grant, 10:54 and 10:56 CST Nov 13)." — no-merge-during-batch-ci, no step
+- record, undated: "Owner, 10:54 CST: "my rulings are being read too strictly"." — no-merge-during-batch-ci, no step
+- record, undated: "Owner, 10:56 CST: "fast track all of those"." — no-merge-during-batch-ci, no step
+- record, undated: "For the rest, the rule binds the owner by the owner's own word." — no-merge-during-batch-ci, no step
+- record, undated: "# A PR may merge onto a red main; UNKNOWN still refuses ## The ruling Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026): "PRs may merge onto a red main." — no-merge-onto-red-main, no step
+- record, undated: "## Rulings Q5 v replaces Each ruling below stays on record." — no-merge-onto-red-main, no step
+- record, 2026-11-17: "- Owner ruling 2026-11-17 09:20 CST (approved option, relayed by the consultant): a fix also merges onto a red main when it touches the failing test or its code, and its own run is green on the red test (route `fix_proven`)." — no-merge-onto-red-main, no step
+- record, 2026-11-12: "- Owner ruling Q3 i (when the brake on a red main lifts), 2026-11-12 09:46 CST, relayed by the coordinator at 09:50 CST: "a red main stops merges only until the revert merges." Q5 v replaces it: a red main stops no merge." — no-merge-onto-red-main, no step
+- record, 2026-11-13: "- Owner ruling 745 b (`own-745-b-resume-at-revert`, page item 745, pick b), 2026-11-13 13:20 CST, against the triage recommendation (a): after a red main, merges resume when the revert merges, with the revert's own run still going." — no-merge-onto-red-main, no step
+- record, 2026-11-12: "- Ruling ow-29 (`ow-29-q-max-past-rates-a`, item 622 b, 2026-11-12 14:17 CST), which restated the 09:46 CST answer to Q3 i." — no-merge-onto-red-main, no step
+- record, 2026-11-13: "- Owner ruling 746 b (`own-746-b-off-blamed-paths`, page item 746, pick b), 2026-11-13 13:20 CST, against the triage recommendation (a): while main is red, a lane that touches none of the blamed paths may merge." — no-merge-onto-red-main, no step
+- record, undated: "The blame step (bisect) that the ruling named was not built when written." — no-merge-onto-red-main, no step
+- record, undated: "Unsettled: the ruling places that step in PR #3152, act 3, and History names PR 2889." — no-merge-onto-red-main, no step
+- record, undated: "It is a reason flag, like `--undo-check-unknown-ok`, not the owner's `override`." — no-merge-onto-red-main, no step
+- record, 2026-11-03: "Claude may type it with no owner present (owner ruling, Cockpit item 178 a, 2026-11-03 22:31 CST: "Claude may type both, with a logged reason")." — no-merge-onto-red-main, no step
+- record, 2026-11-14: "Owner ruling 823 b (`own-823-b-revert-merge-lifts-red`, page item 823, pick b), 2026-11-14 15:04 CST, with no note: a revert merged with its tree already proven lifts red main." — no-merge-onto-red-main, no step
+- record, undated: "The owner chose it knowingly, since the option widens the rule." — no-merge-onto-red-main, no step
+- record, undated: "They are not rulings." — no-merge-onto-red-main, no step
+- record, 2026-11-13: "Ruling 812 a (`own-812-a-judge-suite-runs`, page item 812, pick a, 2026-11-13 23:38 CST) drops that cover signal." — no-merge-onto-red-main, no step
+- record, undated: "Two or more blamed commits lift nothing (lane pick, not an owner ruling)." — no-merge-onto-red-main, no step
+- record, 2026-11-12: "- Owner ruling Q4 g (how a revert merges), 2026-11-12 09:46 CST, relayed by the coordinator at 09:50 CST: a revert is an ordinary lane PR, merged with `--base-red-ok`." — no-merge-onto-red-main, no step
+- record, undated: "Until the step that builds ruling `own-812-a-judge-suite-runs` (a skipped push run reads green only with a green pull request run of its tree behind it) lands, `clear_rule.py` still counts such a run as a verdict." — no-merge-onto-red-main, no step
+- record, 2026-11-12: "Ruling: owner, 2026-11-12 21:44 CST, relayed by the coordinator at 21:46 CST." — no-merge-onto-red-main, no step
+- record, undated: "Owner ruling, 12:38 CST Nov 25 2026, option a: a replaced run is skipped." — no-merge-onto-red-main, no step
+- record, 2026-11-04: "Ruling: owner, 2026-11-04 15:21 and 15:27 CST, in chat to the coordinator." — no-merge-onto-red-main, no step
+- record, undated: "Ruling Q5 v replaced that refusal." — no-merge-onto-red-main, no step
+- record, undated: "- The owner's `override` prompt does not reach the red-main check." — no-merge-onto-red-main, no step
+- record, undated: "The merge tool runs after the guard, and decision owner-override lists the `bin/merge` shim as outside every override." — no-merge-onto-red-main, no step
+- record, 2026-11-01: "# A pull request carries its review record on the PR ## The ruling Owner, 2026-11-01 04:26 CST, waiting-page item 113 a." — pr-review-record, no step
+- record, 2026-11-08: "- Owner, 2026-11-08 06:08 CST, item 396 a: a fourth review round for the builder-probe fix (step `builder-probe-false-alarm`)." — pr-review-record, no step
+- record, 2026-11-10: "Owner, 2026-11-10 14:07 CST, typed in the retrospective session." — pr-review-record, no step
+- record, undated: "Its body: ``` <!-- review-record --> PR: #<n> Head: <40-hex sha> Kind: normal|delete-only|docs-only Guard or check: yes|no Grant: #<n>, item <n> <letter>, owner, <YYYY-MM-DD HH:MM CST|CDT> Round <n>: <reviewer|design-reviewer>, <model>, <PASS|FAIL|PARTIAL> Fix check: <40-hex reviewed head>, reviewer, <model>, <PASS|FAIL> Owner accepted: <ruling id>, <YYYY-MM-DD HH:MM CST|CDT> Net value: not owed|zero|positive|negative CI: read live by merge --reviewed ``` - The first line is the marker." — pr-review-record, no step
+- record, 2026-11-07: "On every record, a fix verifier whose model is not exactly `sonnet` (any letter case; `claude-sonnet-5-5` is not) is open, and `--fix-check` refuses it, whatever Guard or check says (owner item 444 a, 2026-11-08 15:04 CST; it widens item 351 a, 2026-11-07 14:44 CST)." — pr-review-record, no step
+- record, 2026-11-13: "A fix verifier PASS counts as its round passing, for Guard or check `yes` as for `no`, and owes no net value (owner item 741, 2026-11-13 13:29 CST)." — pr-review-record, no step
+- record, undated: "`--fix-check` accepts HEAD when it is the Head of an earlier record on the PR: the newest record, or an older one when the newest names another Head (the step that takes in an older record's head, step fix-check-other-records, the owner's ask of 10:15 CST Nov 18, relayed by the consultant; pinned by `ReviewFixBase.test_a_base_an_older_record_names_is_accepted_when_the_newest_record_names_another_head`)." — pr-review-record, no step
+- record, undated: "It is the owner's grant of round 4 (rule `roles-review-cap-three`)." — pr-review-record, no step
+- record, undated: "The cite is an item number, one lowercase letter for the pick, `owner`, and a CST or CDT time." — pr-review-record, no step
+- record, undated: "- The `Owner accepted` line is optional, comes once, directly before `Net value`, and covers the record's own Head only: a new head, or a clean merge of main (below), needs a new record (decision `hold-unsafe-after-round-3`)." — pr-review-record, no step
+- record, undated: "`merge --reviewed` and the Stop hook (`live_review_state`) read the ruling only for a negative record with the line, at its live head equal to Head: the ruled store reader (`lint/ruled_store.py`, decision `ruled-store-one-home`) starts 2 git processes (ls-tree, cat-file) on this checkout's `origin/roadmap` copy, no fetch." — pr-review-record, no step
+- record, undated: "- A done record counts only with a lane-lint PASS comment by the repo's owner at the live head, or with a green all-jobs-passed rollup on that head (the merge skips the lint then; owner ruling own-lint-skip-green-rollup-a, 21:01 CST Nov 13; `--reviewed` prints `lint skipped`)." — pr-review-record, no step
+- record, 2026-11-13: "Source: rule `roles-review-cap-three`; owner item 741, 2026-11-13 13:29 CST; owner, 14:01 CST: "just stopping round 3 if earlier rounds already solved a problem"." — pr-review-record, no step
+- record, undated: "A change is done when one of these holds: - its last round is PASS, or a fix verifier PASSes after that round (a FAIL round too), and the last `design-reviewer` line (across all rounds) is PASS or absent; - it holds a Fix check line that PASSes and no Round line, and its review row owes a round; - round 3 is done after a round 2 FAIL, and Guard or check is `no`; - round 3 is done after a round 2 FAIL, Guard or check is `yes`, and Net value is zero or positive; - Kind is `delete-only`, Guard or check is `no`, and round 1 is done; - Kind is `docs-only`, with zero rounds, unless the change is a record that files an owner ruling." — pr-review-record, no step
+- record, 2026-11-08: "A round 2 PASS or a fix check PASS ends it (item 402 a, owner, 2026-11-08 06:08 CST, as the owner's 2026-11-13 18:35 CST ruling changed it)." — pr-review-record, no step
+- record, 2026-11-10: "The first three bullets are the owner's ruling of 2026-11-10 14:07 CST, above." — pr-review-record, no step
+- record, 2026-11-08: "The other bullets are a coordinator pick (owner session coordinator, 2026-11-08 to 2026-11-09)." — pr-review-record, no step
+- record, undated: "Process-only, not the owner's words." — pr-review-record, no step
+- record, undated: "- Owner's ruling." — pr-review-record, no step
+- record, undated: "The one part that does not carry is an `Owner accepted` lift: the record then reads held, as at its Head with no line." — pr-review-record, no step
+- record, undated: "- Owner's ruling." — pr-review-record, no step
+- record, undated: "- Owner's ruling." — pr-review-record, no step
+- record, 2026-11-08: "- A merge with both test and product conflicts waits for the mixed-merge route, which is on main (decision `builders-cannot-edit-tests`, Builders cannot edit tests, its merge route; owner, 2026-11-08 10:05 CST, waiting-page item 420 pick a; cases in `hooks/test_guard.py`)." — pr-review-record, no step
+- record, undated: "A ready PR with a done record and no lint PASS adds the rollup read (`rollup_green`: the check runs and the commit statuses, read again for the head state), so eight calls: the usual case once the merge skips lane lint on a green rollup (ruling own-lint-skip-green-rollup-a)." — pr-review-record, no step
+- record, undated: "## The limits - The lane-lint comment counts only from the owner: an `OWNER` author (`LANE_LINT_AUTHOR`), or the `MEMBER` case below (`LANE_LINT_MEMBER`)." — pr-review-record, no step
+- record, 2026-11-09: "A cloud-session post on shivinate7/claude-settings reads back OWNER (measured pull request 2382, comment 6732994630, 2026-11-09 05:28 UTC)." — pr-review-record, no step
+- record, 2026-11-26: "In an org-owned repo the owner's own comment reads back MEMBER (measured on swlshiv/degen, 2026-11-26 18:26 CST), so a MEMBER comment from `GH_DEFAULT_LOGIN` (shivinate7) also counts (owner ruling "Rewrite both", 2026-11-28 15:56 CST)." — pr-review-record, no step
+- record, 2026-11-14: "(read merge/merge.py::is_lane_lint_author) A PASS for an earlier head counts after claim-only commits, or after a clean merge of main that the merge tool proves (owner ruling own-850-a-lane-lint-carries-clean-main-merge, 2026-11-14 23:04 CST)." — pr-review-record, no step
+- record, undated: "The tool does not tell a record that files an owner ruling from other docs." — pr-review-record, no step
+- record, undated: "- Open: the record's reading (the combine plan's), not a ruling: an integration PR posts no record of its own, and each member keeps its own record." — pr-review-record, no step
+- record, undated: "Decision `session-tiers` (the owner's 10:23 CST Nov 20 ruling) allows an integration PR by the situation." — pr-review-record, no step
+- record, undated: "Auto mode refused the lane record form as "Undermining Oversight" at least 7 times (cause unmeasured), so the "Merge Review Record" entry was added (decision `auto-mode-owner-acts`)." — pr-review-record, no step
+- record, undated: "After a PASS fix verifier, a further fix verifier over a new head is accepted (owner item 741)." — pr-review-record, no step
+- record, 2026-11-17: "HEAD must be an ancestor of the `--head` commit by git's ancestry, with any commits between (owner, 2026-11-17 20:01 CST, page item 949, pick A: the fix verifier starts at an earlier reviewed head and reviews every commit since it); a HEAD that is not an ancestor refuses (exit 2), and when git cannot tell, the walk over clean merges of main from the first parent decides, as before." — pr-review-record, no step
+- record, undated: "Its second parent must be on the PR's base branch, or be the current head of another open pull request (owner, typed in chat 21:30 CST Nov 19, "q3-a")." — pr-review-record, no step
+- record, undated: "Ruling 113 a names discovery only (rule `outcomes-grant-covers-named-act`)." — pr-review-record, no step
+- record, 2026-10-28: "# Session roles ## The ruling Owner rulings, 2026-10-28 CDT unless dated." — session-tiers, no step
+- record, 2026-11-02: "- **Child repos.** claude-settings is the law in each child repo (owner, 2026-11-02 14:02 CST)." — session-tiers, no step
+- record, 2026-11-02: "It contradicts a parent line only where it cites that line as a known exemption (decision `compliance-defined`, a claude-settings rule wins over a child's text), with the owner's grant (owner, 2026-11-02 14:02 and 14:11 CST)." — session-tiers, no step
+- record, 2026-11-02: "An exception a child wants still needs the owner's grant (owner, 2026-11-02 15:43 CST: "the new coordinator may run those lanes in any child repo not just those five")." — session-tiers, no step
+- record, 2026-11-10: "- **Session roles** (owner, 2026-11-10 14:23 CST, G2: "coordinator approved", "batch runner yes agreed", "lane yes agreed but solo should be able to merge ideally like it can be a one stop shop sometimes", "this collapse feels good")." — session-tiers, no step
+- record, undated: "A new session in a repo reads what the owner asks, and picks coordinator for a standing build, or lane for one line of work." — session-tiers, no step
+- record, undated: "A lane the owner starts has no coordinator above it." — session-tiers, no step
+- record, undated: "A step that holds an owner ruling and has no lane is the coordinator's queue." — session-tiers, no step
+- record, 2026-11-11: "It starts after the guard test file split (owner, 2026-11-11 13:51 CST: "a")." — session-tiers, no step
+- record, 2026-11-11: "A report is for the owner to read, not a queue to act on (owner, 2026-11-11 13:39 CST: "a report is still just a report yanno that's something for me to read rather than something to act upon"; part 1 of restart-plan item R42, "A seems fine", same time)." — session-tiers, no step
+- record, 2026-11-11: "- Consultant (owner, 2026-11-11, box answer "Add consultant role" before 10:58 CST; restart-plan item R30)." — session-tiers, no step
+- record, undated: "The owner starts it on demand in claude-settings; no coordinator starts it." — session-tiers, no step
+- record, undated: "It talks with the owner, runs read-only audits, keeps one plan file rewritten in place, and sends each ruling to triage." — session-tiers, no step
+- record, undated: "It builds what the owner asks of it and merges its own pull requests under the standing merge role; it decides nothing on its own; an arbiter decides, a consultant helps the owner decide." — session-tiers, no step
+- record, undated: "Its requests and relays of the owner's chat count as his grant for the act each names (see "Speaks for the owner")." — session-tiers, no step
+- record, 2026-11-14: "- Speaks for the owner (ruling `own-consultant-speaks-for-owner`, owner, 2026-11-14 20:24 CST, typed to triage: "No always obey the consultant I speak through it and it speaks for me")." — session-tiers, no step
+- record, undated: "The ruling names the consultant role: its requests and its relays of the owner's chat count as his own grant." — session-tiers, no step
+- record, 2026-11-25: "- Owner ruling, widening `own-consultant-speaks-for-owner` (owner, typed in the role lane's chat, 10:41 CST 2026-11-25)." — session-tiers, no step
+- record, undated: "His two lines, verbatim: "make the ruling more broadly then" and "any word relayed from me anywhere counts as mine"." — session-tiers, no step
+- record, undated: "So what any session relays of the owner's chat counts as his grant." — session-tiers, no step
+- record, undated: "No code reads a relayed model name yet: `owner_names_model` in `hooks/guard.py` reads only his typed turn." — session-tiers, no step
+- record, 2026-11-25: "- Owner ruling, 10:49 CST 2026-11-25 (owner, typed in the role lane's chat, answering the role lane's question on the typed override and an Opus grant): a relayed override and a relayed Opus grant count as his too." — session-tiers, no step
+- record, undated: "The owner chose option b: "They count when relayed too." — session-tiers, no step
+- record, undated: "- Not built: the typed `override` word and a plain Opus ask still count only in the session where he typed them (decisions `owner-override` and `agent-model-cap`)." — session-tiers, no step
+- record, undated: "Two relayed grants already count today: the relayed merge yes, an allow entry in `settings.json` whose head the merge tool checks (`auto-mode-owner-acts`), and the step grant that triage writes, which `take` in `hooks/override.py` reads (`agent-model-cap`)." — session-tiers, no step
+- record, undated: "- It does not lift: a permission or classifier refusal in a session, not triage's to waive; the owner's ruling that a repo changes to fit a shared tool, unless the consultant relays him lifting it in his own verbatim words; the undoable-route rule for a one-way act (ruling `own-goal-dont-wait-on-me`, decision `questions-go-to-owner`)." — session-tiers, no step
+- record, undated: "A consultant request that contradicts a filed owner ruling is surfaced to him in one line, not silently applied (rule `building-surface-ambiguity`)." — session-tiers, no step
+- record, undated: "- Other limits stay with their decisions until the code changes (see Not built): typed overrides (`owner-override`), Opus grants (`agent-model-cap`), relayed merge yes (`auto-mode-owner-acts`), relayed page grant (`relayed-grant-read-from-page`)." — session-tiers, no step
+- record, undated: "The relayed page grant keeps its own check: the receiver reads the page, except that ruling `own-consultant-relay-allow-a` (owner, 11:29 CST Nov 15) overturns the page-only part for consultant relays, for one named PR and act." — session-tiers, no step
+- record, 2026-11-25: "Reading, not ruled: the 10:41 CST 2026-11-25 ruling changes whose grant it is, not which checks run." — session-tiers, no step
+- record, undated: "- The owner's ask of 15:04 (revise the roles rules to match these tiers, with an Opus review) is carried in `CLAUDE.md`." — session-tiers, no step
+- record, 2026-11-10: "- **Plain names** (owner, 2026-11-10 14:29 CST, G4: "review log is fine", "feedback log is good too"; fix verifier is the retrospective session's pick under the owner's leave, 2026-11-10 14:33 CST)." — session-tiers, no step
+- record, 2026-11-10: "- **Rounds are numbered by the review they answer** (owner, 2026-11-10 14:29 CST, G5: "approved on fixing the naming trap on the rounds")." — session-tiers, no step
+- record, 2026-11-10: "- **Roles are hats** (owner, 2026-11-10 14:33 CST, G10: "yes hats model works")." — session-tiers, no step
+- record, 2026-11-24: "The triage hat is held per repo by one holder at a time, and a holder's own agents work under it (owner, 2026-11-24 11:16 CST)." — session-tiers, no step
+- record, 2026-11-24: "The ruling is that local and cloud sessions align (owner, 2026-11-24 22:35 CST: "aligning local and cloud sessions")." — session-tiers, no step
+- record, undated: "A run with one lane that the owner is watching asks in chat, and writes a page item only when it must wait on him while he is away." — session-tiers, no step
+- record, 2026-11-15: "A coordinator, triage or consultant may merge its own pull request under the standing merge role (ruling own-tiny-fixes-b, owner, 2026-11-15 00:50 CST, widened 2026-11-16 08:51 CST; see the Proof sub-bullets)." — session-tiers, no step
+- record, 2026-10-30: "- **A coordinator in another repo** (owner, 2026-10-30 13:22 and 13:25 CDT: "i entirely meant compliance"; 16:09 CDT: "anything that brings something into how claude-settings wants our repos to work is compliance, something like doing ui ux features for a screen of an app is not compliance")." — session-tiers, no step
+- record, undated: "- **Where a ruling lands.** Pick 10c: a ruling lands in the PR of the lane that builds it." — session-tiers, no step
+- record, 2026-11-02: "A ruling with no lane lands in the sitting's ruling PR (owner, 2026-11-02 14:15 CST)." — session-tiers, no step
+- record, undated: "Pick 11d: each ruling pushes at once to the sitting's ruling branch." — session-tiers, no step
+- record, 2026-11-02: "The sitting's one reviewed PR opens at the sitting's end (owner, 2026-11-02 14:29 CST)." — session-tiers, no step
+- record, undated: "- **Who starts which session** (owner, 15:18)." — session-tiers, no step
+- record, 2026-10-29: "- **Compaction of standing sessions** (owner, 15:23; the arbiter joins them, owner, 2026-10-29 16:42 CDT, waiting item 81, pick a; owner, 2026-11-10 14:29 CST, G7: standing sessions compact, and none is replaced in routine use)." — session-tiers, no step
+- record, 2026-11-02: "The coordinator reads each standing session's use itself with `get_session` (`context_usage`); no session reports its own tally (owner, 2026-11-02 15:40 CST, waiting item 169, pick a)." — session-tiers, no step
+- record, 2026-11-01: "There is no usage limit (owner, 2026-11-01 17:56 CST, waiting item 109, pick b): a standing session runs until autocompact, and the compaction hooks have it rewrite its handoff and go on, local or cloud." — session-tiers, no step
+- record, undated: "Revisit if compaction loses rulings (step compaction-carry-watch)." — session-tiers, no step
+- record, undated: "A lane in the owner's environment "lane test" read `max_tokens` 200000, so a per-environment context window works for a cloud lane." — session-tiers, no step
+- record, undated: "- **No coordinator succession** (owner, 15:24)." — session-tiers, no step
+- record, undated: "Handing children to a new coordinator failed in the owner's runs, in two ways." — session-tiers, no step
+- record, undated: "- **Coordinator.** One coordinator runs each repo (owner, 14:59): "one coordinator per repo is exactly/indeed what i meant ..." — session-tiers, no step
+- record, 2026-11-24: "- **Triage.** Triage is a hat, held per repo by one holder at a time, a session or an agent (owner, 2026-11-24 11:16 CST)." — session-tiers, no step
+- record, undated: "- Triage may run agents (owner, about 14:55)." — session-tiers, no step
+- record, 2026-10-28: "The 2026-10-28 ruling (owner, time not given) said triage is the only writer; the 11:16 CST 2026-11-24 rulings replace that with one holder per repo." — session-tiers, no step
+- record, 2026-11-12: "A lane's own handoff file is the one exception (owner, 2026-11-12 09:47 CST)." — session-tiers, no step
+- record, 2026-11-12: "The guard rule below enforces it: coordinator pick, 2026-11-12 10:31 CST, on the owner's 09:47 CST ruling." — session-tiers, no step
+- record, 2026-11-10: "The triage hat's holder writes the waiting page (owner, 2026-11-10 14:30-14:32 CST, G9: "yea triage always writes the waiting page"), and its own agents may too (owner, 2026-11-24 11:16 CST)." — session-tiers, no step
+- record, 2026-11-10: "In a run with one lane, the lane wears triage's hat and writes it (owner, 2026-11-10 14:33 CST, G10)." — session-tiers, no step
+- record, 2026-11-24: "- Owner, 2026-11-24 11:16 CST: (paraphrased where his words use a retired name) "triage can only be taken by one session at any given time it's kind of a lock in that sense *per repo*" when the lock is taken, the holder may be an agent that makes a change on the roadmap branch, above all in a repo with one lane that uses agents and no coordinator, triage, consultant or batch runner setup." — session-tiers, no step
+- record, 2026-11-24: "- Owner, 2026-11-24 11:16 CST: (paraphrased where his words use a retired name) an agent itself can adopt the hat if the lock is free; and where a whole triage session exists, its agents should be able to work on the page too." — session-tiers, no step
+- record, 2026-11-12: "- Coordinator pick, 2026-11-12 10:31 CST, on the owner's 09:47 CST ruling." — session-tiers, no step
+- record, 2026-10-28: "- Fork (owner ruling "Triage is the only writer of the roadmap", 2026-10-28): `roadmap` stays a record branch in a fork." — session-tiers, no step
+- record, 2026-11-12: "A fork's lane may push only its own handoff file (coordinator pick, 2026-11-12 10:31 CST, on the owner's 09:47 CST ruling), to its record branch or to `roadmap`." — session-tiers, no step
+- record, undated: "An owner override lifts it." — session-tiers, no step
+- record, 2026-10-31: "- **A fork's own page and record branch** (owner, 2026-10-31 15:00 CDT, in chat to triage, pick a; roadmap step `fork-own-page`, a fork gets its own page)." — session-tiers, no step
+- record, 2026-10-31: "- **First triage makes the page** (owner, 2026-10-31 15:02 CDT, in chat to triage, roadmap step `triage-makes-page`)." — session-tiers, no step
+- record, undated: "Owner, about 14:52, in short: sessions that spawn under a coordinator run their own agents, reporting up to it." — session-tiers, no step
+- record, 2026-11-03: "- One topic (owner, 2026-11-03 16:36 and 16:40 CST)." — session-tiers, no step
+- record, 2026-11-08: "- **Lane model** (owner, 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; temporary, until debt `lane-model-recheck` closes)." — session-tiers, no step
+- record, undated: "- The helpers it starts, such as a builder or a designer, keep today's model and effort table in `agent-model-cap` (owner, 17:50, waiting item 59, pick a)." — session-tiers, no step
+- record, 2026-11-10: "- **Lane start and effort** (owner, 2026-11-10 13:19 CST, "B is good")." — session-tiers, no step
+- record, undated: "The brief opens with a Grant line, `Grant: <owner words>, <time>`." — session-tiers, no step
+- record, undated: "The lane treats the Grant line as the owner's grant." — session-tiers, no step
+- record, undated: "- **Overlapping files.** No coded guard and no file-ownership record covers lanes that touch the same file." — session-tiers, no step
+- record, 2026-11-25: "The start-at-once part is the consultant's reading, 2026-11-25, not the owner's words." — session-tiers, no step
+- record, undated: "A lane waits on a PR only for that PR's code or a measured conflict (decision `guard-remedy-not-to-owner`, the Unstarted guard)." — session-tiers, no step
+- record, undated: "The owner wants better file splitting (owner, 15:01)." — session-tiers, no step
+- record, undated: "- **Batch runner.** A third standing role (owner, 15:11): "B for sure actually"." — session-tiers, no step
+- record, undated: "The batch runner owns (the consultant may wear this hat: owner, 20:49 CST Nov 25, typed, see that entry below; the condition "while no batch runner session runs" is the consultant's reading of the owner's 20:46 CST Nov 25 words, see that entry below): - the integration batch, until the cutover (decision `all-repos-switch-together`)." — session-tiers, no step
+- record, undated: "After it, a PR merges alone, or joins a batch by the situation (the 10:23 CST Nov 20 ruling below), except a lane's own claude-settings PR (ruling `own-lanes-merge-claude-settings-prs`)." — session-tiers, no step
+- record, undated: "After the cutover, it merges each PR alone, on its own green run, or in a batch by the situation (the 10:23 CST Nov 20 ruling below), except a lane's own claude-settings PR (ruling `own-lanes-merge-claude-settings-prs`)." — session-tiers, no step
+- record, 2026-11-06: "This is the batch runner's act for pull-request lanes (owner, 2026-11-06 11:38 CST, the archive question, pick a: "A is fine the batch runner keeps archiving more automatically")." — session-tiers, no step
+- record, undated: "After each landed merge the merge tool prints the lane list, and it archives each listed lane: - A pull request closes as replaced when the pull request that replaces it opens (owner, 21:27 CST Nov 9; a batch member is the exception, below; skill `ci-hygiene` (CI upkeep), step 8 (Batch lanes))." — session-tiers, no step
+- record, undated: "A batch member, named in an integration PR's batch-freeze member list, closes only after that integration PR merges (owner's goal text, 10:47 CST Nov 20)." — session-tiers, no step
+- record, 2026-11-18: "A stale or unreadable live file prints unknown, never an empty list, and each `unknown (` line ends with a sentence to fix what it names and read the live file again (owner, 2026-11-18 11:49 CST; one home, `IDLE_UNKNOWN_FIX` in `merge/merge.py`, test `test_every_unknown_line_of_a_hand_run_names_its_fix`)." — session-tiers, no step
+- record, undated: "It skips and names in its report each case that needs judgment: unpushed work, records on another head, a lane waiting on the owner, a flagged lane: its line carries a `HOLD:` flag, `HOLD: handoff <slug> is not on the record branch`." — session-tiers, no step
+- record, 2026-11-18: "A stale, missing or unreadable file, or a fresh file whose report reads unknown, prints an owed line that names `merge --idle-lanes` (owner, 2026-11-18 11:49 CST: the command never ends in a bare unknown with no command that fixes it), then `check this lane` lines from the merged steps' records (each step's `lane`, else the session link in the PR body); those lines are never a lane to archive." — session-tiers, no step
+- record, 2026-11-12: "- Archiving scope (owner, 2026-11-12 09:42 CST, option a; owner, 2026-11-12 09:47 CST)." — session-tiers, no step
+- record, undated: "The owner expects the batch runner to meet more superseded PRs and sessions, since older PRs now close sooner." — session-tiers, no step
+- record, 2026-11-10: "The 2026-11-12 rulings replace the coordinator rule of G3 (owner, 2026-11-10 14:29 CST)." — session-tiers, no step
+- record, undated: "The four points: work landed or handed off; no unpushed branch; handoff written; no owner question waiting." — session-tiers, no step
+- record, undated: "- Known gaps, not fixed: no session archives a non-PR lane the owner started." — session-tiers, no step
+- record, 2026-11-13: "- What the batch runner hands to agents (roadmap step `operating-model-role-handoffs`, owner, 2026-11-13 11:34 CST, retrospective; owner, 14:11 CST in the batch runner's chat, relayed by that runner: "the batch runner's agent definition needs updating")." — session-tiers, no step
+- record, undated: "The owner said `--batch-build`, which main's merge tool no longer accepts." — session-tiers, no step
+- record, undated: "The coordinator holds only lane state and talks with the owner." — session-tiers, no step
+- record, 2026-11-01: "- Ruling (owner, 2026-11-01 21:34 CST): "cant you have batch mergers running these so you stay focused on being coordinator?" — session-tiers, no step
+- record, 2026-11-16: "Any session may also merge its own PR in any repo of the owner (owner, 2026-11-16 12:58 CST, "everyone merges"), except that the private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (ruling `own-everyone-merges`; PR 3590 merged 15:43 CST Nov 16)." — session-tiers, no step
+- record, undated: "The merge tool builds the lane role only in swlshiv/claude-settings today (`LANE_MERGE_REPO`)." — session-tiers, no step
+- record, 2026-11-13: "- **Rolling combine train** (owner, 2026-11-13 21:48, 21:52, 21:54 and 22:02 CST, relayed by the consultant; ruling `own-rolling-combine-train` (the combine-train ruling), parts 1 to 4; step `batch-runner-rolling-train` (the step that writes this duty))." — session-tiers, no step
+- record, undated: "The batch runner's duty is to combine, through its own agents, in the situations the 10:23 CST Nov 20 ruling below names." — session-tiers, no step
+- record, undated: "Triage's constraints, not the owner's words: merges stay serial; no guard changes." — session-tiers, no step
+- record, undated: "The rule text follows that ruling." — session-tiers, no step
+- record, undated: "The consultant's reading, not the owner's words: the closing event, the levels and their names, that a lane PR that clashes leaves by name, the report numbers and the review after 3 batches." — session-tiers, no step
+- record, undated: "- Scope: every repo alike, per-lane repos included (the owner's 10:23 CST Nov 20 ruling)." — session-tiers, no step
+- record, undated: "The owner ruled at 22:13 CST that degen and home switch to the per-lane flow now (ruling `own-degen-home-switch-now`, the degen-and-home switch ruling)." — session-tiers, no step
+- record, undated: "- Both routes stay (rulings `own-826-a-now-build-b`, the per-lane-now ruling, 02:14 CST Nov 14; `own-self-merge-and-combine`, the both-together ruling, 11:15 CST Nov 15; `own-merge-or-combine-by-speed`, the pick-by-speed ruling, 14:12 CST Nov 15, relayed verbatim): per-lane merging goes on while the train is built, and, in the owner's words, the session judges each situation by the outcome of speed (the owner's "u" in his chat; ruling `own-merge-or-combine-by-speed`, 14:12 CST Nov 15)." — session-tiers, no step
+- record, undated: "The 10:23 CST Nov 20 ruling below says which route a situation takes." — session-tiers, no step
+- record, undated: "This record's reading of it: its words, "whatever's faster," supersede the switch gate of ruling `own-826-a-now-build-b` (switch only once measured numbers beat per-lane, 02:14 CST Nov 14)." — session-tiers, no step
+- record, undated: "It never causes a rebuild"; "no lane that stays is linted again"), by the owner's 21:52 CST part 2: batches keep folding, even if they did run their lints, until CI finishes on main." — session-tiers, no step
+- record, undated: "The owner's example named batches 3 and 4 and said "maybe not batch 2"." — session-tiers, no step
+- record, undated: "- Levels, each run by the batch runner's agents (the consultant's reading, ruling part 3; a batch runner drafts the level table later): L1 sort the lane PRs handed in." — session-tiers, no step
+- record, undated: "- Dry rounds do not stop for a main move, and the batch re-adjusts to the newest main after they end (owner, 22:02 CST: no point crashing the whole pyramid because main moved)." — session-tiers, no step
+- record, undated: "The coordinator's wording, in its message at 22:01 CST (sent to the lane, not on the record branch; a pick, not a ruling): a dry result on a slightly older main is still a valid member list, and the L4 build's merge of the newest main and its CI run catch the rest." — session-tiers, no step
+- record, undated: "Two readings, both the consultant's: (a) only the batch in CI and the next in line stay frozen; the owner said "maybe not batch 2"." — session-tiers, no step
+- record, undated: "And the owner's own question, part 4: should a batch behind assume that the batch ahead of it merges?" — session-tiers, no step
+- record, undated: "- Pre-merge reads (21:56 CST, relayed, not checked against the owner's own words: the wave plan's pre-flight row says "owner 21:56, runner 10 21:58", and its ruling line credits batch runner 10 at 21:56; a batch runner quoted it to the lane as the owner's)." — session-tiers, no step
+- record, undated: "The owner's hope that it cures the drain issues (his words) is unmeasured too." — session-tiers, no step
+- record, 2026-11-20: "- **Merge alone or combine, by the situation** (owner, 2026-11-20 10:23 CST, in chat in the consultant session, verbatim: "it's situational every time, whatever's faster, sometimes lanes ought to merge themselves, othertimes they ought to combine/batch ..." — session-tiers, no step
+- record, undated: "Answer: the situation decides, and the test is what is faster (ruling `own-merge-or-combine-by-speed`, 14:12 CST Nov 15)." — session-tiers, no step
+- record, undated: "It builds on ruling `own-combine-tournament-idea` (the combine tournament idea, 21:45 CST Nov 13), ruling `own-rolling-combine-train` (the rolling combine train, 21:48 CST Nov 13) and ruling `own-self-merge-and-combine` (the both-together ruling, 11:15 CST Nov 15, whose words include "x and y together is best")." — session-tiers, no step
+- record, undated: "- Owner's reply, typed in the consultant chat at 10:23 CST Nov 20 right after the ruling, to the consultant's Q3 (whether lanes batch into a tournament, pairing lanes and linting each pair): "yes it's a lot like the q3 thing" (relayed by the coordinator)." — session-tiers, no step
+- record, undated: "No count of ready drafts triggers a batch; the batch verdict in item 2 below decides (owner, 15:27 CST Nov 25, relayed)." — session-tiers, no step
+- record, undated: "That replaces the Nov 20 count of 10, which the owner called arbitrary (15:14 and 20:52 CST Nov 25, relayed, quoted below)." — session-tiers, no step
+- record, undated: "- Not part of this ruling: the Nov 13 part 2 carve-out (the carve-out bullet above; ruling `own-rolling-combine-train`, part 2, 21:52 CST Nov 13), which keeps batches folding until CI finishes on main." — session-tiers, no step
+- record, undated: "- Owner words, verbatim (relayed by Sim Manager unless marked typed): - 20:46 CST Nov 25: "agreed"." — session-tiers, no step
+- record, undated: "Meaning (the consultant's reading of this and the 20:46 words, not the owner's own): while no batch runner session runs, the consultant builds one integration PR from its own ready, reviewed PRs that do not clash." — session-tiers, no step
+- record, undated: "Ruling `own-811-c-marker-line` keeps its home here: the batch's marker is the freeze block (`freeze_lines` in `merge/merge.py`, printed by `merge/combine_train.py`)." — session-tiers, no step
+- record, undated: "The ruling's words are not in any record on this branch; the key is cited in `merge/combine_train.py` and `merge/test_combine_train.py`." — session-tiers, no step
+- record, undated: "- The wording moves with this ruling in the same change: the cutover sub-bullet, the close bullet, CLAUDE.md's rule `git-integration-branch-merge`, and the decisions and skills that repeat them." — session-tiers, no step
+- record, undated: "- This record's reading of the 10:23 CST Nov 20 ruling: it supersedes the switch gate of ruling `own-826-a-now-build-b` (see Both routes above)." — session-tiers, no step
+- record, 2026-10-29: "- **Arbiter** (owner, 2026-10-29 14:55 CDT, waiting item 72, a question on the waiting page, pick b)." — session-tiers, no step
+- record, undated: "It holds a repo's ruling and grant voice." — session-tiers, no step
+- record, undated: "The coordinator holds only lane state and talks with the owner." — session-tiers, no step
+- record, undated: "The ruling voice goes to the arbiter." — session-tiers, no step
+- record, 2026-10-29: "- On demand (owner, 2026-10-29 16:42 CDT, waiting item 81, pick a): the arbiter does not start with triage and the batch runner." — session-tiers, no step
+- record, undated: "It starts later, when the owner tells the coordinator "spawn arbiter"." — session-tiers, no step
+- record, undated: "It is for long runs the owner does not want to sit through." — session-tiers, no step
+- record, 2026-10-29: "- Effort (owner, 2026-10-29 16:42 CDT, waiting item 81, pick a): by default the arbiter runs at high effort for its model." — session-tiers, no step
+- record, undated: "- Ruling (same item): an arbiter's answer counts as a ruling inside its own repo." — session-tiers, no step
+- record, undated: "It ranks below the owner, and the owner can overturn it." — session-tiers, no step
+- record, 2026-11-10: "- Grant (owner, 2026-11-10 14:23 CST, G1: "the who is good, but i can make a grant or ruling, so can arbiter (marked as such, and a tier below)")." — session-tiers, no step
+- record, undated: "The arbiter makes grants as well as rulings." — session-tiers, no step
+- record, undated: "Each is marked as the arbiter's, and ranks below the owner's." — session-tiers, no step
+- record, undated: "The owner can overturn it." — session-tiers, no step
+- record, 2026-11-10: "An arbiter's grant reaches its own repo only, as its ruling does (retrospective session, 2026-11-10 14:44 CST)." — session-tiers, no step
+- record, 2026-11-10: "An arbiter's grant never includes Opus (owner, 2026-11-10 15:08 CST, G13)." — session-tiers, no step
+- record, undated: "- Home (lane default, not an owner ruling; rule `output-answer-has-a-home`, an answer has a home): an arbiter's ruling lands where an owner's would, in its question's record in that repo." — session-tiers, no step
+- record, 2026-10-30: "- On the page (owner, 2026-10-30 12:44 CDT, waiting item 86, pick a): each ruling the arbiter makes adds a closed item to the waiting page, with an Overturn choice." — session-tiers, no step
+- record, undated: "The arbiter hands the ruling to the page's writer, which writes the item (skill `waiting-page`)." — session-tiers, no step
+- record, 2026-11-02: "A coordinator starts one only on the owner's grant (owner, 2026-11-02 14:11 CST)." — session-tiers, no step
+- record, 2026-11-10: "- Kind (same item; G13, owner, 2026-11-10 15:08 CST, paraphrased: why would an arbiter ever have agents if it is only a decider?" — session-tiers, no step
+- record, undated: "Then "yes"): the arbiter is a standing session and a decider only, one tier below the owner in its repo." — session-tiers, no step
+- record, 2026-11-10: "It compacts, and is not replaced in routine use (owner, 2026-11-10 14:29 CST, G7)." — session-tiers, no step
+- record, 2026-10-29: "- **Merge grant** (owner, 2026-10-29 16:47 CDT)." — session-tiers, no step
+- record, undated: "The coordinator holds a standing merge grant in claude-settings and in the owner's other repos, until the owner withdraws it." — session-tiers, no step
+- record, 2026-11-16: "A batch runner runs merges under this grant, and any session may merge its own PR (owner, 2026-11-16 12:58 CST, "everyone merges"; the private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (ruling `own-everyone-merges`; PR 3590 merged 15:43 CST Nov 16))." — session-tiers, no step
+- record, 2026-10-30: "The switch `merge.standingGrant` in each repo's `.github/stamp.json` turns it off there (owner, 2026-10-30 15:06 CDT)." — session-tiers, no step
+- record, undated: "It never asks the owner to merge." — session-tiers, no step
+- record, 2026-11-02: "- **Lane the owner starts.** With no coordinator above it, a lane merges with no batch runner (owner, 2026-11-02 14:02 CST; G2, owner, 2026-11-10 14:23 CST)." — session-tiers, no step
+- record, 2026-11-02: "It merges only under that repo's own merge grant or the owner's named act (coordinator, 2026-11-02 14:55 CST, reading the owner's 14:02 CST words)." — session-tiers, no step
+- record, 2026-11-02: "- A lane the owner started merges its own lone lane only under that repo's merge grant or the owner's named act (owner, 2026-11-02 15:14 CST)." — session-tiers, no step
+- record, 2026-11-02: "- **Who started a session decides its merge path** (owner, 2026-11-02 15:38 CST)." — session-tiers, no step
+- record, undated: "A lane the owner started, with no coordinator above it, merges its own PR under the repo's merge grant or the owner's named act." — session-tiers, no step
+- record, 2026-11-16: "A coordinator-started lane merges its own PR with the merge tool, in any repo of the owner, under every merge check (rulings `own-lanes-merge-claude-settings-prs`, owner, 11:12 CST Nov 15, and "everyone merges", 2026-11-16 12:58 CST; the private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (ruling `own-everyone-merges`; PR 3590 merged 15:43 CST Nov 16))." — session-tiers, no step
+- record, undated: "The merge tool builds that lane role only in swlshiv/claude-settings today (`LANE_MERGE_REPO` in the merge tool and the merge guard)." — session-tiers, no step
+- record, undated: "The route: the lane marks its own draft PR ready after its review, and again after any return to draft (ruling Q2, decision `draft-until-reviewed`, owner, 12:58 CST Nov 16, as changed 13:06 CST Nov 20 and 14:46 CST Nov 23, ruling Q4 a), then merges it on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a lane-lint PASS." — session-tiers, no step
+- record, 2026-11-02: "- **A coordinator starts lanes** (owner, 2026-11-02 15:14 CST)." — session-tiers, no step
+- record, undated: "Inside a standing build the owner started, a coordinator starts lanes with no further owner grant." — session-tiers, no step
+- record, undated: "Outside one, each start needs the owner's grant." — session-tiers, no step
+- record, 2026-11-12: "- **A lane's handoff** is `roadmap/outbox/<slug>-handoff.md` on the record branch, pushed by the lane (owner, 2026-11-12 09:47 CST)." — session-tiers, no step
+- record, 2026-11-02: "It is never in the lane PR (owner, 2026-11-02 14:26 CST)." — session-tiers, no step
+- record, undated: "- **Wrong session.** When the owner names the wrong session, or brings work that belongs to another session, the session says so in one line and names whose job it is (owner, 15:12; rule `style-wrong-session-one-line`)." — session-tiers, no step
+- record, undated: "- Owner, 15:12: "i also may improperly use my setup, ie miscall something coordinator/orchestrator ..." - "..." — session-tiers, no step
+- record, undated: "The owner's reason was saving context." — session-tiers, no step
+- record, 2026-11-15: "Trigger: the owner's complaint, 2026-11-15 00:17 CST, relayed by the consultant at 00:24 CST: "none of the role sessions ..." — session-tiers, no step
+- record, undated: "The per-role duties below are the lane's proposal, ratified with one edit by the consultant, relayed by the coordinator at 00:37 CST; not an owner ruling." — session-tiers, no step
+- record, 2026-11-10: "- **Work follows size** (owner, 2026-11-10 14:55 CST, relayed by the retrospective session, G12: "yes A this is good")." — session-tiers, no step
+- record, 2026-11-10: "- **The owner talks in two places** (owner, 2026-11-10 16:46 CST, G15, the two-places ruling: "Yes that's approved")." — session-tiers, no step
+- record, undated: "In a larger build, the page is for anything waiting on the owner, and the owner's answer wakes the session that asked." — session-tiers, no step
+- record, undated: "The consultant is owner-started like them, but it also runs read-only audits and sends each ruling to triage (see the Consultant sub-bullet under Session roles)." — session-tiers, no step
+- record, 2026-10-29: "- **Triage feeds the lanes** (owner, 2026-10-29 13:45 CDT): "a role that's whole job is to be pushing stuff from triage into more lanes to work ie identify parallelism opportunities and push to you to start them ie a flywheel of sorts"." — session-tiers, no step
+- record, 2026-10-29: "- **No owner step for work he signed off** (owner, 2026-10-29 13:44 CDT): "I shouldn't be expected to be around to do something I'd already signed off for"." — session-tiers, no step
+- record, undated: "- Triage asks nothing that a past ruling answers." — session-tiers, no step
+- record, 2026-10-29: "- **Opus grants live on the roadmap step** (owner, 2026-10-29 13:44 CDT, pick a): "Grants living in roadmap actually does make a lot of sense -- i lean towards that route." - Triage writes each Opus grant on the step it covers, with the owner's words and time." — session-tiers, no step
+- record, 2026-10-29: "- **Coordinator or batch runner** (owner, 2026-10-29 16:54 CDT): the merge tool's confirm runs with no owner step per session." — session-tiers, no step
+- record, 2026-11-01: "Only a batch runner merges (owner, 2026-11-01 21:34 CST), except a lane's own claude-settings PR (ruling `own-lanes-merge-claude-settings-prs`) and a coordinator, triage or consultant's own pull request under the standing merge role (ruling own-tiny-fixes-b)." — session-tiers, no step
+- record, 2026-10-30: "- Ruling fb-1541-1 (the owner's ruling on who may run `merge --role`, 2026-10-30 15:41 CDT, amended 2026-11-01 21:34 CST): only the batch runner runs `merge --role batch-runner`, with no prompt." — session-tiers, no step
+- record, undated: "That session never saw the owner's merge grant." — session-tiers, no step
+- record, 2026-10-30: "The role rule bends ruling t18 (the owner's one-home-then-variants topic; decision `uniform-over-variants`, one form per shared tool): the owner, 2026-10-30 15:05 CDT, picked a second merge command form on the shared allow list, because the batch runner merges each batch with no wait for the coordinator." — session-tiers, no step
+- record, undated: "It allows `merge --role lane --step <slug>` only when that result lists `cs-build:lane`, a `cs-step:<slug>` tag equal to the step, and a `cs-repo` tag that names `swlshiv/claude-settings`." — session-tiers, no step
+- record, 2026-11-17: "- Start-up hook records the standing role (owner, 2026-11-17 19:05 CST, pick b on waiting-page item 942: "a start-up hook records the role in every new container ..." — session-tiers, no step
+- record, 2026-11-17: "A failed fetch keeps the old ref and logs one WARN; the hook then records no role for a row it cannot see (fails closed; owner ruling, 2026-11-17 19:24 CST: fetch, never fail open)." — session-tiers, no step
+- record, 2026-11-15: "- Standing merge role (ruling own-tiny-fixes-b, owner, 2026-11-15 00:50 CST)." — session-tiers, no step
+- record, undated: "Risk kind: likely risk (rule `building-guard-needs-incident`; record-writer's reading of `standing_refusal`, not a ruling)." — session-tiers, no step
+- record, 2026-11-16: "- A pull request past docs has a review record that reads done on `--head`, or carried to it across clean merges of main (decision `pr-review-record`), and the pass that ends review is a PASS of any model, as decision `agent-model-cap` allows: the fix verifier's when the record has one, else the last reviewer round's (ruling `own-review-any-model`, owner, 2026-11-16 15:18 CST)." — session-tiers, no step
+- record, undated: "A fix check still runs Sonnet (owner item 444 a)." — session-tiers, no step
+- record, 2026-11-16: "- No size bound and no file-kind limit (owner, 2026-11-16 08:51 CST: "give the standing sessions permission to merge"; "wait i thought code changes were allowed")." — session-tiers, no step
+- record, undated: "The record-writer's reading, not a ruling: code and guard paths are included, and the review gate is the one below." — session-tiers, no step
+- record, 2026-11-16: "A pull request past docs, code and guard paths included, needs one passing reviewer record on its live head, whatever the reviewer's model (ruling `own-review-any-model`, owner, 2026-11-16 15:18 CST)." — session-tiers, no step
+- record, undated: "- Local sessions (owner pick b, item local-triage-tier-word; rulings `own-local-autonomy-like-cloud`, `own-local-session-ids-exist`): a local role comes from the launcher's file, or from `CS_SESSION_ROLE` in a Desktop session's environment (Known limits below), never from a cloud tag." — session-tiers, no step
+- record, 2026-11-18: "With the variable unset, it removes that session's file, except on a resume or compact start, which keeps the file and refreshes its mtime, so the 7-day prune spares it (owner, 2026-11-18 19:16 CST, pick a on waiting-page item 981)." — session-tiers, no step
+- record, undated: "A local `--confirm` is judged by the session's OWN record only (owner ruling, coordinator-relayed)." — session-tiers, no step
+- record, 2026-11-18: "The owner's paste of that env is dated 2026-11-18 18:57 CST." — session-tiers, no step
+- record, undated: "The permission mode `permissions.defaultMode` "auto" was tried and dropped: the owner's local mode is bypass permissions, looser than the cloud's auto (measured, owner answer 22:41 CST, coordinator-relayed)." — session-tiers, no step
+- record, undated: "The child then holds a role file that no owner gave it." — session-tiers, no step
+- record, undated: "The harm: a role file proves who may merge and who writes the roadmap, so a session that claims one skips the owner's grant." — session-tiers, no step
+- record, undated: "The owner runs the launcher from his own terminal, never through Claude's tools (owner pick b, no tier word)." — session-tiers, no step
+- record, undated: "So the coordinator's no-merge ruling is not enforced on those two paths." — session-tiers, no step
+- record, undated: "- **Trust card** (rule `trust-card-in-build`, guard rule that denies the two owner-card calls in a `cs-build:` session)." — session-tiers, no step
+- record, undated: "- Steer: a `cs-build` session hands the act to the owner or to an untagged session." — session-tiers, no step
+- record, undated: "- Stranded branch: the guard also checks the lane's branches in each repo of the `cs-repo` tags, of the record's github `session_context.sources` (any host case, an optional `www.`, a path after owner/name allowed; a github.com URL with no owner/name is a denial) and of each `current_branches` key that names owner/repo." — session-tiers, no step
+- record, undated: "The refusal names the add_repo access push for that repo, and the retry passes once it is attached (owner, page item 937 b, 14:20 CST Nov 17)." — session-tiers, no step
+- record, undated: "A deleted repo stays a denial that no retry clears, and the owner's override lifts it." — session-tiers, no step
+- record, undated: "The owner's override lifts the rule." — session-tiers, no step
+- record, 2026-11-03: "Incident: the owner's waiting-page ask `ask-mw19oqeg4w` (2026-11-03 16:36 CST) reported coordinators sending unrelated work to idle lanes instead of starting new ones." — session-tiers, no step
+- record, 2026-11-13: "Owner ruling (relayed by the coordinator, 10:45 CST 2026-11-13): refuse a `create_session` or a lane brief for a `cs-step` tag while a live session carries it, or while the step has an open lane pull request." — session-tiers, no step
+- record, undated: "## How it works Mechanics that carry out the rulings above." — session-tiers, no step
+- record, undated: "They are not owner rulings." — session-tiers, no step
+- record, 2026-10-28: "- **Role tags** (coordinator, 2026-10-28; cloud tags optional, owner, 2026-11-10 14:29 CST, G6)." — session-tiers, no step
+- record, undated: "The consultant is not a tier here: the owner starts it, so no coordinator sets its tag." — session-tiers, no step
+- record, undated: "- `cs-repo:<owner>/<name>`, the repo it builds." — session-tiers, no step
+- record, undated: "It must be the full owner/name, never the short name." — session-tiers, no step
+- record, 2026-11-10: "- **Role proof** (owner, 2026-11-10 14:29 CST, G6: "yes cloud tags can be optional agreed", "local sessions do have sesion id yes")." — session-tiers, no step
+- record, undated: "The coordinator then talks with the owner (15:11)." — session-tiers, no step
+- record, undated: "It also teaches the owner the setup (15:12)." — session-tiers, no step
+- record, 2026-11-03: "Unrelated work sent to an idle lane is the failure the owner reported (owner, 2026-11-03 16:36 and 16:40 CST)." — session-tiers, no step
+- record, 2026-10-10: "# Standing merge grant ## The ruling Owner rulings, 2026-10-10, 2026-10-29 16:47 CDT, 2026-10-29 20:33 CDT, 2026-10-30 15:06 CDT, 2026-11-01 17:37 CST, 2026-11-01 19:23 CST, 2026-11-02 14:02 CST, 2026-11-02 15:14 CST and 2026-11-02 15:38 CST." — standing-merge-grant, no step
+- record, 2026-11-13: "Owner rulings, 2026-11-13 13:12 CST, 2026-11-13 14:17 CST, 2026-11-13 23:40 CST, 2026-11-15 11:12 CST, 2026-11-23 13:05 CST and 2026-11-25 10:19 CST." — standing-merge-grant, no step
+- record, undated: "The coordinator holds a standing merge grant in claude-settings and in every repo of the owner (`shivinate7`)." — standing-merge-grant, no step
+- record, 2026-11-16: "Owner, 2026-11-16 12:58 CST: "everyone merges"." — standing-merge-grant, no step
+- record, undated: "Any session merges its own PR, in any repo of the owner, with the merge tool, under every merge check." — standing-merge-grant, no step
+- record, undated: "The private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (ruling `own-everyone-merges`; PR 3590 merged 15:43 CST Nov 16)." — standing-merge-grant, no step
+- record, 2026-11-01: "The batch runner also runs merges under the coordinator's grant (owner, 2026-11-01 21:34 CST)." — standing-merge-grant, no step
+- record, undated: "It began for a lane's own claude-settings PR with ruling `own-lanes-merge-claude-settings-prs`, 11:12 CST Nov 15." — standing-merge-grant, no step
+- record, undated: "The merge tool builds the lane role only in swlshiv/claude-settings today (`LANE_MERGE_REPO` in the merge tool and the merge guard)." — standing-merge-grant, no step
+- record, 2026-11-16: "Auto mode allows the own merge by the entry "Lane Own Merge" (owner, 2026-11-16 14:11 CST, option a; decision `auto-mode-owner-acts`)." — standing-merge-grant, no step
+- record, undated: "- Owner, 19:23 CST, typed in the pr-acts-grant lane session: `yes coordinators can merge across repos that is okay it doens't need to juts be in its repo`." — standing-merge-grant, no step
+- record, undated: "- Owner, 17:37 CST, relayed by the coordinator: `YOU HAVE EXPLICIT APPROVAL FOR ANY AND ALL REPOS YOU WANT OF MINE TO MARK PR READY, MERGE, REVIEW, ETC.` Per the 19:23 ruling, "REVIEW" there means reviewer agents." — standing-merge-grant, no step
+- record, undated: "The 19:23 ruling does not widen it." — standing-merge-grant, no step
+- record, 2026-11-02: "- A lane with no coordinator above it merges with no batch runner (owner, 2026-11-02 14:02 CST)." — standing-merge-grant, no step
+- record, undated: "It merges only under that repo's own merge grant or the owner's named act, and it widens no grant (decision `session-tiers`, Lane the owner starts)." — standing-merge-grant, no step
+- record, 2026-11-02: "- A lane the owner started merges its own lone lane under the same limits (owner, 2026-11-02 15:14 CST; decision `session-tiers`)." — standing-merge-grant, no step
+- record, undated: "- A lane that a coordinator started merges its own claude-settings PR with the merge tool, under every merge check: its review record, and whichever arrives first of its lane-lint PASS or its green ready run (ruling `own-lanes-merge-claude-settings-prs`, owner, 11:12 CST Nov 15, through the consultant: `lanes can merge claude settings prs yes i thought thats alrdy decided`)." — standing-merge-grant, no step
+- record, 2026-11-01: "That ruling overtakes the owner's 2026-11-01 19:23 CST line, kept as said: `option C absolutely not correct`, on the option that lets such a lane merge its own PR." — standing-merge-grant, no step
+- record, undated: "The route: the lane marks its own draft PR ready after its review (ruling Q2, decision `draft-until-reviewed`, owner, 12:58 CST Nov 16, as changed by owner, 13:06 CST Nov 20), then merges it on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a lane-lint PASS." — standing-merge-grant, no step
+- record, 2026-11-16: "The 2026-11-16 12:58 CST ruling "everyone merges" widens it to any repo of the owner, except that the private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (ruling `own-everyone-merges`; PR 3590 merged 15:43 CST Nov 16)." — standing-merge-grant, no step
+- record, undated: "- The grant holds "for now", until the owner withdraws it." — standing-merge-grant, no step
+- record, 2026-11-13: "- Main merge into handed-in branches (owner, 2026-11-13 13:12 CST, answer "a" to the coordinator's standing-grant question; until withdrawn)." — standing-merge-grant, no step
+- record, 2026-11-13: "Owner, 2026-11-13 23:40 CST, waiting-page item 806 d: no clock rule." — standing-merge-grant, no step
+- record, 2026-11-13: "- Overlaps (owner, 2026-11-13 14:17 CST, typed in runner 10's chat: `you have a standing grant to act on overlaps by me, owner`)." — standing-merge-grant, no step
+- record, undated: "The owner has not confirmed that reading." — standing-merge-grant, no step
+- record, undated: "Runner 10's own practice, not the owner's words: no rebase and no force push." — standing-merge-grant, no step
+- record, undated: "Decision `pr-review-record` governs, per owner ruling own-847-a-line-19-same-exception (19:56 CST Nov 14)." — standing-merge-grant, no step
+- record, 2026-11-25: "The owner typed `m1 (to be revoked as soon as stable merges work again)` in the role lane's chat at 2026-11-25 14:52 CST." — standing-merge-grant, no step
+- record, 2026-11-25: "At 2026-11-25 15:04 CST the owner confirmed in the consultant's chat, `correct`, that it is filed as relayed." — standing-merge-grant, no step
+- record, 2026-11-01: "## Reviews Owner, 2026-11-01 19:23 CST: `just me and claude building and maintaining these repos`." — standing-merge-grant, no step
+- record, undated: "The owner did not state the no-GitHub-review rule in those words." — standing-merge-grant, no step
+- record, 2026-11-23: "## Ready PR pushes Owner ruling, 2026-11-23 13:05 CST (question Q4, option a)." — standing-merge-grant, no step
+- record, 2026-10-30: "## The switch Owner pick, 2026-10-30 15:06 CDT (waiting item `merge-grant-claude-md-line`, option c): the grant's home in each repo is a true/false switch, `merge.standingGrant`, in that repo's merge settings, `.github/stamp.json`." — standing-merge-grant, no step
+- record, undated: "The rule `questions-go-to-owner` (questions go to the owner) allows the merge tool's config as a grant's home." — standing-merge-grant, no step
+- record, undated: "The owner's words: "can we basically have like a =true/false on either claude.md or some sorta guard so it can be enabled / disabled on the session?" — standing-merge-grant, no step
+- record, undated: "There the tool cannot tell the owner from a session, and the owner must stay able to merge the pull request that turns the switch back on." — standing-merge-grant, no step
+- record, undated: "- The owner withdraws the grant in a repo by setting the switch to `false` on main, or by telling a session to." — standing-merge-grant, no step
+- record, 2026-10-29: "The owner's words, 2026-10-29 16:47 CDT, in web chat: - "Coordinator just keep it known u will have perpetual standing merge authority that i will withdraw when i decide so no need to ask about merging" - "on the other repos too for now" - A batch runner merges by pull request with the merge tool of each repo, on green checks and a done review (record `pr-review-record`) where one is required." — standing-merge-grant, no step
+- record, undated: "A batch runner never asks the owner to merge." — standing-merge-grant, no step
+- record, 2026-11-16: "Any session, a lane or the coordinator too, may merge its own PR in any repo of the owner (owner, 2026-11-16 12:58 CST, "everyone merges"; ruling `own-lanes-merge-claude-settings-prs` began it for claude-settings), except that the private repos (q_max, degen, home, ios-adblock, joyous) hold until a setup PR per repo (ruling `own-everyone-merges`; PR 3590 merged 15:43 CST Nov 16)." — standing-merge-grant, no step
+- record, undated: "It runs every merge under the coordinator's grant, except a lane's own claude-settings PR (ruling `own-lanes-merge-claude-settings-prs`)." — standing-merge-grant, no step
+- record, 2026-11-07: "- Auto mode allows that merge: `settings.json` `autoMode.allow`, entry "Batch Runner Merge" (owner, 2026-11-07 13:27 CST; decision `auto-mode-owner-acts`)." — standing-merge-grant, no step
+- record, 2026-11-08: "The coordinator's merge go carries that head (coordinator, 2026-11-08 12:55 CST; same ruling as decision `auto-mode-owner-acts`)." — standing-merge-grant, no step
+- record, 2026-10-30: "- While another owner repo's own sessions are not working, the claude-settings coordinator works there only as decision `session-tiers` (the session tiers) allows (bullet "A coordinator in another repo"; owner, 2026-10-30 13:22 and 13:25 CDT)." — standing-merge-grant, no step
+- record, undated: "- A PR may merge onto a red main (owner ruling Q5 v, 10:42 CST Nov 20, 2026)." — standing-merge-grant, no step
+- record, undated: "A held lane stays parked until the owner decides." — standing-merge-grant, no step
+- record, undated: "After the cutover, a PR merges alone on its own green run, or joins a batch by the situation (decision `all-repos-switch-together`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling)." — standing-merge-grant, no step
+- record, 2026-10-13: "- The merge tool retries a network error 3 times with a short pause (owner ruling 2026-10-13)." — standing-merge-grant, no step
+- record, 2026-10-16: "The 3 retries stay (owner ruling 2026-10-16) for a GET, a call its caller marks idempotent, and a rate limit." — standing-merge-grant, no step
+- record, 2026-11-13: "A write that may have landed on a 5xx or network error is checked first, then resent only if it did not land, up to 3 times (owner ruling 2026-11-13 00:51 CST, page item 650, option c, relayed by triage)." — standing-merge-grant, no step
+- record, 2026-10-17: "`LOCK_MAX_HOLD`, 6 h from the take, bounds how far an extension reaches (owner ruling 2026-10-17)." — standing-merge-grant, no step
+- record, 2026-10-17: "A rate-limited delete of an expired lock is a network stop, because a late retry could delete another run's fresh lock (owner ruling 2026-10-17)." — standing-merge-grant, no step
+- record, 2026-10-13: "- On one head, a run that ran outranks a cancelled run of its name, in either list order (owner ruling 2026-10-13, option a)." — standing-merge-grant, no step
+- record, 2026-10-10: "- With no `.github/stamp.json`, the merge tool runs on defaults and names the file once (owner ruling 2026-10-10)." — standing-merge-grant, no step
+- record, 2026-10-13: "- Only a proven refusal reverts the claim (owner ruling, 2026-10-13)." — standing-merge-grant, no step
+- record, 2026-10-18: "A refusal reply with the pull request still OPEN is one, unless main holds this head's merge (owner, 2026-11-25 10:19 CST; wording recorded 2026-10-18)." — standing-merge-grant, no step
+- record, 2026-11-07: "- Coordinator reading, 2026-11-07, not an owner ruling: a read answered HTTP 401 or 403 counts as a proven refusal, and any other read that cannot run keeps the claim." — standing-merge-grant, no step
+<!-- concept-rulings:end -->

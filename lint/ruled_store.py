@@ -422,6 +422,20 @@ def _steps_of(entry):
     return [s for s in raw if isinstance(s, str) and STEP_SLUG.match(s)]
 
 
+def step_statuses(repo_dir, slugs):
+    """{slug: status} for each roadmap step in `slugs` whose file on STORE_REF reads. A step with no file, or a file
+    that is not a JSON object, is absent from the answer; so is every step when git fails."""
+    specs = sorted({"%s:%s%s.json" % (STORE_REF, STEP_DIR, slug) for slug in slugs})
+    blobs = _batch_blobs(repo_dir, specs)
+    found = {}
+    for slug in slugs:
+        try:
+            found[slug] = json.loads(blobs["%s:%s%s.json" % (STORE_REF, STEP_DIR, slug)].decode("utf-8")).get("status")
+        except (KeyError, ValueError, AttributeError):
+            continue
+    return found
+
+
 def _apply_commit(recent, tokens):
     """Update `recent`, the set of paths in scope, with one commit's `--name-status -z` tokens. The tokens run status,
     path; a rename or copy (R or C) carries the old path, then the new one. A deleted file leaves the set. A pure
@@ -545,15 +559,10 @@ def _check_state(repo_dir):
         if len(ids) > 1:
             problems.append("entries %s both supersede %s" % (_joined(ids), name))
     stepped = [(e, _steps_of(e)) for e in opened]
-    specs = sorted({"%s:%s%s.json" % (STORE_REF, STEP_DIR, slug) for _e, slugs in stepped for slug in slugs})
-    blobs = _batch_blobs(repo_dir, specs)
+    statuses = step_statuses(repo_dir, {slug for _e, slugs in stepped for slug in slugs})
 
     def is_done(slug):
-        spec = "%s:%s%s.json" % (STORE_REF, STEP_DIR, slug)
-        try:
-            return json.loads(blobs[spec].decode("utf-8")).get("status") == "done"
-        except (KeyError, ValueError, AttributeError):
-            return False
+        return statuses.get(slug) == "done"
 
     for entry, slugs in stepped:
         if slugs and all(is_done(slug) for slug in slugs):

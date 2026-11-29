@@ -66,6 +66,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
+import ruled_store  # noqa: E402  the one home of the ruled store's reader and the roadmap steps' status
 
 ROOT = os.path.abspath(os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
 PAGE = "docs/catalog.md"
@@ -688,9 +689,10 @@ def decision_section(text):
     return {frozenset(["process"]): "Rulings", frozenset(["build"]): "Build designs"}.get(frozenset(kinds), "Unsorted decisions")
 
 
-def listed_folders():
-    """(kind, folder) for each kind the records page lists, in layout order."""
-    return [(kind, layout.path(ROOT, kind)) for kind, found in layout.kinds(ROOT).items() if found.get("listed")]
+def listed_folders(root=None):
+    """(kind, folder) for each kind the records page lists, in layout order. `root` defaults to the generator's root."""
+    root = root or ROOT
+    return [(kind, layout.path(root, kind)) for kind, found in layout.kinds(root).items() if found.get("listed")]
 
 
 def collect_records():
@@ -749,6 +751,182 @@ def render_records():
     return page.rstrip("\n") + "\n", problems
 
 
+CONCEPT_BEGIN = "<!-- concept-rulings:begin -->"
+CONCEPT_END = "<!-- concept-rulings:end -->"
+CONCEPTS_DIR = "docs/concepts"
+CONCEPT_DASH = "—"
+CONCEPT_MEMBER = re.compile(r"^-\s+(ruling|record):\s*(\S+)\s*$")
+SOURCE_LABEL = 40  # the longest short name a non-owner source gets on a concept line
+
+
+class ConceptError(Exception):
+    """A concept page cannot be rendered: its markers are wrong, or the ruled store cannot be read."""
+
+
+def _fenced_lines(text):
+    """(line, inside a code fence) for each line of text, the fence lines themselves counted as inside."""
+    inside = False
+    for line in text.split("\n"):
+        if line.lstrip().startswith(("```", "~~~")):
+            inside = not inside
+            yield line, True
+        else:
+            yield line, inside
+
+
+def concept_members(page_text):
+    """[(kind, id or the unread line)] for each list line between the `## Members` heading and the block's begin
+    marker, the next `## ` heading or the end. A line `- ruling: <id>` or `- record: <slug>` is a member; any other
+    list line has kind "other". A heading or list line inside a code fence is not read."""
+    members, inside_members = [], False
+    for line, fenced in _fenced_lines(page_text):
+        if fenced:
+            continue
+        if line.startswith("## "):
+            inside_members = line.strip() == "## Members"
+        elif CONCEPT_BEGIN in line:
+            inside_members = False
+        elif inside_members and line.startswith("- "):
+            found = CONCEPT_MEMBER.match(line)
+            members.append((found.group(1), found.group(2)) if found else ("other", line[2:].strip()))
+    return members
+
+
+def _first_line(text):
+    for line in str(text).splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def _is_owner(source):
+    return "owner" in str(source).lower()
+
+
+def _who(entry):
+    source = str(entry.get("source", "")).strip()
+    if _is_owner(source):
+        return "owner" if len(source) > SOURCE_LABEL else source
+    return re.split(r"[.;,(]", source, maxsplit=1)[0].strip()[:SOURCE_LABEL] or "unknown source"
+
+
+def _concept_store_lines(ids, entries, statuses):
+    """The lines of the `- ruling:` members found in `entries`: owner sources first, newest instant first in each
+    group (a tie keeps the member order), then an `- unknown:` line for each id no entry carries."""
+    by_id = {}
+    for entry in entries:
+        by_id.setdefault(entry.get("id"), entry)
+    found = [by_id[i] for i in ids if i in by_id]
+    found.sort(key=lambda e: (not _is_owner(e.get("source", "")), -ruled_store.entry_instant(e).timestamp()))
+    lines = []
+    for entry in found:
+        slugs = ruled_store._steps_of(entry)
+        if not slugs:
+            home, state = "store %s" % entry["id"], "no step"
+        elif all(statuses.get(slug) == "done" for slug in slugs):
+            home, state = slugs[0], "built"
+        else:
+            home, state = "store %s" % entry["id"], "not built"
+        quote = _first_line(entry.get("quote") or entry.get("ruling") or "")
+        lines.append('- %s, %s: "%s" %s %s, %s' % (_who(entry), entry.get("at", "undated"), quote, CONCEPT_DASH, home, state))
+    return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
+
+
+def _concept_record_lines(slugs, root):
+    """The lines of the `- record:` members: one per ruling sentence of the record, in the record's order, and an
+    `- unknown:` line for a slug that no listed record folder holds or that cannot be read."""
+    hooks = os.path.join(os.path.dirname(HERE), "hooks")
+    sys.path.insert(0, hooks)
+    try:
+        from question_form import owner_ruling_sentences  # the one home of "a sentence that states a ruling"
+    finally:
+        sys.path.remove(hooks)
+    lines = []
+    for slug in slugs:
+        paths = [os.path.join(root, *folder.split("/"), slug + ".md") for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind)]
+        path = next((p for p in paths if os.path.isfile(p)), None)
+        if path is None:
+            lines.append("- unknown: record %s has no file in a listed record folder" % slug)
+            continue
+        try:
+            with open(path, encoding="utf-8-sig") as handle:
+                text = handle.read().replace("\r\n", "\n")
+        except (OSError, UnicodeDecodeError):
+            lines.append("- unknown: record %s cannot be read" % slug)
+            continue
+        for sentence in owner_ruling_sentences(text):
+            dates = re.findall(r"\b20\d\d-\d\d-\d\d", sentence)
+            lines.append('- record, %s: "%s" %s %s, no step' % (min(dates) if dates else "undated", sentence, CONCEPT_DASH, slug))
+    return lines
+
+
+def render_concept(page_text, repo_root, entries=None, steps=None):
+    """The text of a concept page with its block regenerated: the lines between CONCEPT_BEGIN and CONCEPT_END. Each
+    byte outside the markers stays. The members are the list lines under `## Members`. A `- ruling: <id>` member is
+    one line from the ruled store entry that `entries` holds (the store read through lint/ruled_store.py when None);
+    a `- record: <slug>` member is one line per ruling sentence of that record, after the store lines. A member that
+    resolves to nothing is a `- unknown:` line. `steps` is {step slug: status}; None reads each step the entries
+    name from the roadmap ref, the way ruled_store does. Raises ConceptError on a page without one marker pair, or
+    on a store that cannot be read."""
+    begin, end = page_text.find(CONCEPT_BEGIN), page_text.find(CONCEPT_END)
+    if page_text.count(CONCEPT_BEGIN) != 1 or page_text.count(CONCEPT_END) != 1 or begin > end:
+        raise ConceptError("the page needs one %s, then one %s" % (CONCEPT_BEGIN, CONCEPT_END))
+    members = concept_members(page_text)
+    ruling_ids = list(dict.fromkeys(i for kind, i in members if kind == "ruling"))
+    record_slugs = list(dict.fromkeys(i for kind, i in members if kind == "record"))
+    if entries is None:
+        entries, state = ruled_store.read_store(repo_root)
+        if state != "ok":
+            raise ConceptError("the ruled store at %s is %s" % (ruled_store.STORE_REF, state))
+    if steps is None:
+        named = {slug for entry in entries if entry.get("id") in ruling_ids for slug in ruled_store._steps_of(entry)}
+        steps = ruled_store.step_statuses(repo_root, named) if named else {}
+    lines = _concept_store_lines(ruling_ids, entries, steps) + _concept_record_lines(record_slugs, repo_root)
+    lines.sort(key=lambda line: line.startswith("- unknown:"))  # stable: the unknown lines go last
+    lines += ["- unknown: member %s is not a ruling or a record" % text for kind, text in members if kind == "other"]
+    return page_text[:begin + len(CONCEPT_BEGIN)] + "\n" + "".join(line + "\n" for line in lines) + page_text[end:]
+
+
+def concept_pages():
+    """The concept pages under the root, as relative paths: each .md file of docs/concepts except README.md."""
+    base = os.path.join(ROOT, *CONCEPTS_DIR.split("/"))
+    try:
+        names = sorted(os.listdir(base)) if os.path.isdir(base) else []
+    except OSError as err:
+        raise Unreadable(CONCEPTS_DIR) from err
+    return ["%s/%s" % (CONCEPTS_DIR, n) for n in names if n.endswith(".md") and n != "README.md"]
+
+
+def run_concepts(check):
+    """The exit code of `--concepts`: rewrite each concept page, or with `check` only compare. 1 on a stale page or a
+    page that cannot render, 2 when the ruled store cannot be read."""
+    pages = concept_pages()
+    if not pages:
+        return 0
+    entries, state = ruled_store.read_store(ROOT)
+    if state != "ok":
+        emit("hook_catalog: the ruled store at %s is %s\n" % (ruled_store.STORE_REF, state))
+        return 2
+    code = 0
+    for rel in pages:
+        try:
+            page = render_concept(read(rel), ROOT, entries=entries)
+        except ConceptError as err:
+            emit("%s: %s\n" % (rel, err))
+            code = 1
+            continue
+        if read(rel) == page:
+            continue
+        if check:
+            emit("%s is stale: run %s --concepts\n" % (rel, REGEN))
+            code = 1
+        else:
+            with open(os.path.join(ROOT, *rel.split("/")), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(page)
+            emit("wrote %s\n" % rel)
+    return code
+
+
 def pull_request_run():
     """True on a pull request run in Actions, as the stamp engine reads it (onDefaultBranch), or on a dispatched
     run of any branch other than main. A lane's dispatched run needs the waiver for its retire run."""
@@ -775,13 +953,18 @@ def main(argv):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print", action="store_true", dest="show", help="write the catalog page to stdout, exit 1 on a problem")
     mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text")
+    parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
     args = parser.parse_args(argv)
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
+    if args.concepts and (args.show or args.records_only):
+        parser.error("--concepts writes the concept pages alone, so it cannot go with --print or --records-only")
     ROOT = os.path.abspath(args.root or os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
     try:
+        if args.concepts:
+            return run_concepts(args.check)
         pages, problems = {}, []
         if has_catalog_parts() and not args.records_only:
             pages[PAGE], problems = render()
