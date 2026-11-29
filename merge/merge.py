@@ -113,8 +113,8 @@
                           Same reader as the rows above; the ledger reuses the run's one fetch and adds three git reads per row, no gh call.
   merge --reviewed --json
                           in place of the lines, one JSON object: {readAt, rows}. readAt is the time the read began (ISO, UTC); each open pull request
-                          has one row {number, act, owner, ageHours, red, blockedOn, lint}, the act, owner, age and RED of its line (the blocked-on red
-                          fix-up included), blockedOn the number it is blocked on or null, and lint the lint state (none, fail, unknown) of a done record held for its lint, else null. The roadmap's publisher puts it whole under the live
+                          has one row {number, act, owner, ageHours, red, blockedOn, lint, lintHead}, the act, owner, age and RED of its line (the blocked-on red
+                          fix-up included), blockedOn the number it is blocked on or null, lint the lint state (none, fail, unknown) of a done record held for its lint, else null (a reviewed draft's row also says pass), and lintHead the head a draft's PASS names, else null. The roadmap's publisher puts it whole under the live
                           file's `ledger` key. Stands alone: no --root, --live or --ledger. Cost: that of one --reviewed; no new call, process, file or timer.
   merge --reviewed --root DIR [--root DIR ...]
                           the same list for each repo checkout DIR, in the order given, one block each: `repo OWNER/NAME:`, then that repo's lines.
@@ -3364,21 +3364,36 @@ def other_lane_lint_pids(root):
     return pids
 
 
+def integration_carriers(pulls):
+    """-> {lane number: the lowest open integration PR whose freeze block carries it and has not dropped it}, read from the bodies of `pulls` alone (no call). The one home: reviewed_read
+    gives a ready head `in #N` by it, and ready_batch_numbers keeps a carried draft out of the set by it."""
+    carried = {}
+    for d in sorted(pulls, key=lambda d: d["number"]):
+        ref = (d.get("head") or {}).get("ref")  # a pull list with no head ref (a hint's stand-in) carries nothing
+        if ref and is_integration_pr({"branch": ref, "body": d.get("body") or ""}):
+            block = parse_freeze(d.get("body") or "")
+            for lane in block["lanes"]:
+                if lane not in block["dropped"] and lane != d["number"]:
+                    carried.setdefault(lane, d["number"])
+    return carried
+
+
 def ready_batch_numbers(rows, pulls):
     """-> the numbers, in order, of the heads `combine_train.py --build` takes with no queue file, on a pull whose base ref is main (a stacked row would carry its base branch into main; a row
     with no pull stays). Two kinds are members (decision session-tiers, item 2). A ready head with no proof yet: act `lane lint`, whose lint is not yet run (a row's `lint` is none or
     absent: a lint FAIL is no member, and an unreadable lint is unknown, so it goes alone). A reviewed draft whose row shows a lint PASS (lint `pass`, with the head that PASS names, `lintHead`):
     reviewed_read gives a draft that row only for a PASS that holds for its current head, read by lint_state or carried to it by lint_carried, so a draft with no PASS, a FAIL,
     an unreadable lint or a PASS on an older head that does not carry is no member. A ready head with a proof, act `batch` (a lane-lint PASS or a green rollup), merges alone (stamp first-proof, decision
-    merge-needs-current-base), so it is no member. The lowest number is the front PR, which merges alone: the caller drops it. The one home: combine_hint and combine_train.batch_rows read it."""
+    merge-needs-current-base), so it is no member. A draft that an open integration PR carries (integration_carriers) is no member either, as a ready head it carries reads `in #N`. The lowest number is the front PR, which merges alone: the caller drops it. The one home: combine_hint and combine_train.batch_rows read it."""
     stacked = {d["number"] for d in pulls if d["base"]["ref"] != "main"}
     drafts = {d["number"] for d in pulls if d.get("draft")}
+    carried = integration_carriers(pulls)
     def member(r):
         if r["number"] in stacked:
             return False
         if r["act"] == "lane lint":
             return r.get("lint") in (None, "none")
-        return r["number"] in drafts and r.get("lint") == "pass" and bool(r.get("lintHead"))
+        return r["number"] in drafts and r["number"] not in carried and r.get("lint") == "pass" and bool(r.get("lintHead"))
     return sorted(r["number"] for r in rows if member(r))
 
 
@@ -3429,6 +3444,10 @@ def combine_hint(root, host, trigger=None, exclude=None):
         rows, left_out = [], []
         _lines, pulls, _totals = reviewed_read(host, None, ledger=rows)
         every = ready_batch_numbers(rows, pulls)
+        lane_lints = {r["number"] for r in rows if r["act"] == "lane lint"}  # the members that hold no proof yet; a reviewed draft in the set holds its lint PASS
+
+        def proof_members(numbers):
+            return [{"number": n, "proof": n not in lane_lints} for n in numbers]
         ready = every[1:]
         if os.path.isfile(tool):
             sys.modules.setdefault("merge", sys.modules[__name__])  # run as a script, combine_train's `import merge` must find this module, not load a second copy
@@ -3439,10 +3458,10 @@ def combine_hint(root, host, trigger=None, exclude=None):
                 verdict = combine_train.BatchVerdict(False, f"{len(ready)} ready heads with no proof yet, fewer than two, so there is no train to build")
             else:
                 measures = combine_train.read_measures(host)
-                verdict = combine_train.batch_verdict([{"number": n, "proof": False} for n in ready], measures)  # a `lane lint` row holds no proof yet
+                verdict = combine_train.batch_verdict(proof_members(ready), measures)
             if verdict.fold:  # under a fold no run is read; the build drops a member by the same call
                 ready, left_out = host.batch_member_runs(ready, {d["number"]: d["head"]["sha"] for d in pulls})
-                verdict = combine_train.batch_verdict([{"number": n, "proof": False} for n in ready], measures)
+                verdict = combine_train.batch_verdict(proof_members(ready), measures)
         clashes, unknown, why = clashing_members(root, pulls, [m for m in every if m != exclude["number"]], exclude["head"]) if exclude else ([], [], "")
     except Exception as e:  # a hint is never a verdict: an unreadable list is reported as unknown
         say(f"merge: {who}. The ready PRs with passing records are unknown: the read failed ({type(e).__name__}), so no combine hint. Run `merge --reviewed`.")
@@ -7116,7 +7135,12 @@ def rollup_green(h, n, head):
     return bool(rows) and all(bucket == "pass" for (bucket, _), i in zip(rows, ids) if decides(bucket, i))
 
 def lint_carried(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
-    """True when a lane-lint PASS on one of the heads `passed` holds for the live head `live` of pull request `n`. Three forms carry it. Claim chain: every commit after the
+    """True when a lane-lint PASS on one of the heads `passed` holds for the live head `live` of pull request `n`: lint_carrying_head names a head."""
+    return lint_carrying_head(root, cfgrel, base, n, passed, live, h, source_passed) is not None
+
+def lint_carrying_head(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
+    """-> the first head of `passed` (else of `source_passed`) whose lane-lint PASS holds for the live head `live` of pull request `n`, None when none does; lint_carried is its yes or no, and a reviewed draft's row
+    names the head (reviewed_read). Three forms carry it. Claim chain: every commit after the
     PASS is a claim or a records-page commit the generator proves (claim_only, against `base`). Clean merge of main (a lane-lint PASS carries across one, since a clean merge adds no lane change to lint):
     every commit after the PASS, up to `live`, is a clean merge of main, read by clean_merges_after with `merges_only`, through `h`: two parents, the second on main, and git's
     own merge of the parents as the tree. A claim or a page commit after a merge, a merge with any other change, a conflict-resolved merge, a tree that differs from git's own
@@ -7135,7 +7159,7 @@ def lint_carried(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
         for x in passed:
             try:
                 if claim_only(root, cfgrel, base, x, live):
-                    return True
+                    return x
             except (Stop, subprocess.TimeoutExpired, OSError):  # claim_only raises Stop when the generator cannot prove a page commit: no carry by this form, and the others below still read
                 pass
             if h is None or main_failed:
@@ -7147,16 +7171,16 @@ def lint_carried(root, cfgrel, base, n, passed, live, h=None, source_passed=()):
                 continue
             try:
                 if clean_merges_after(h, x, live, main, root=root, merges_only=True):
-                    return True
+                    return x
             except (Stop, subprocess.TimeoutExpired, OSError):  # a read that cannot run proves no carry
                 pass
     for x in source_passed if h is not None else ():
         try:
             if same_tree(h, x, live):
-                return True
+                return x
         except (Stop, subprocess.TimeoutExpired, OSError):
-            return False
-    return False
+            return None
+    return None
 
 def source_lint_passed(h, n, body):
     """-> (source, passed): the source number that the body of pull request `n` names (replaces_source) and the heads that carry a lane-lint PASS on
@@ -7169,17 +7193,6 @@ def source_lint_passed(h, n, body):
         return m, lint_passed(h.source_comments(m)[1].get(m, []))
     except (Stop, subprocess.TimeoutExpired, OSError):
         return m, []
-
-def lint_pass_head(root, cfgrel, base, n, passed, live, h, source_passed=()):
-    """-> the head whose lane-lint PASS holds for the live head `live` of pull request `n` when none names `live` itself: the first head of `passed` that lint_carried carries to it, else the first
-    of `source_passed` it carries by equal tree; None when none carries. The row of a reviewed draft names it (reviewed_read). Cost: one lint_carried read for each head tried, only for a draft."""
-    for x in passed:
-        if lint_carried(root, cfgrel, base, n, [x], live, h):
-            return x
-    for x in source_passed:
-        if lint_carried(root, cfgrel, base, n, [], live, h, [x]):
-            return x
-    return None
 
 def lint_check(h, n, info, root, cfgrel):
     """A join needs a lane-lint PASS at the live head unless CI proved the head (decision lanes-run-no-full-ci-job): read from the repo's comment list, the one read the
@@ -7341,14 +7354,9 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
     records = {n: [r[0] for r in rs] for n, rs in rows.items()}  # reviewed_read needs the bodies only
     posted = {n: gh_epoch(rs[-1][1]) for n, rs in rows.items()}  # when each newest record was posted
     heads = {}  # head branch -> the open pull requests that hold it, so a pull request whose base ref is one of them is stacked on it
-    carried = {}  # lane number -> the lowest open integration PR whose freeze block carries it and has not dropped it (read from the bodies in hand: no call)
+    carried = integration_carriers(pulls)  # lane number -> the lowest open integration PR that carries it (read from the bodies in hand: no call)
     for d in sorted(pulls, key=lambda d: d["number"]):
         heads.setdefault(d["head"]["ref"], []).append(d["number"])
-        if is_integration_pr({"branch": d["head"]["ref"], "body": d.get("body") or ""}):
-            block = parse_freeze(d.get("body") or "")
-            for lane in block["lanes"]:
-                if lane not in block["dropped"] and lane != d["number"]:
-                    carried.setdefault(lane, d["number"])
     lines, bare, acts, longest, lint_words, lint_heads_named = [], [], {}, 0.0, {}, {}
     for d in sorted(pulls, key=lambda d: d["number"]):
         n, sha, bodies = d["number"], d["head"]["sha"], records.get(d["number"])
@@ -7373,17 +7381,18 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
             state, why, ci = "no record", "no review record comment", "draft, no run" if d.get("draft") else "not read"
         else:
             if source and state in PR_RECORD_STATES:  # an unread source reads unknown above and holds no record rule, so only a read carry is read again
-                carried = h.source_comments(source)[0].get(source) or []  # cached by live_review_state's carry read
-                rec = parse_review(carried[-1][0]) if carried else None
+                source_log = h.source_comments(source)[0].get(source) or []  # cached by live_review_state's carry read
+                rec = parse_review(source_log[-1][0]) if source_log else None
             row["state"], row["fix"] = state, rec and rec.get("fix")
             if state == "open":
                 row["next_round"] = pr_next_round(rec) if rec else 1
             log_state = state  # the log's own state, kept before a missing lane-lint turns the line's state into a lint state; lost_work_rows judges the log
             if state == "done":
                 lint, lint_head = lint_state(lints.get(n, []), sha), sha
-                if lint == "none" and lint_carried(root, cfgrel, d["base"]["ref"], n, lint_passed(lints.get(n, [])), sha, h, source_lint_passed(h, n, d.get("body"))[1]):
-                    lint = "pass"
-                    lint_head = lint_pass_head(root, cfgrel, d["base"]["ref"], n, lint_passed(lints.get(n, [])), sha, h, source_lint_passed(h, n, d.get("body"))[1]) if d.get("draft") else None
+                if lint == "none":
+                    carrying = lint_carrying_head(root, cfgrel, d["base"]["ref"], n, lint_passed(lints.get(n, [])), sha, h, source_lint_passed(h, n, d.get("body"))[1])
+                    if carrying:
+                        lint, lint_head = "pass", carrying
                 if d.get("draft"):
                     lint_words[n] = lint  # a reviewed draft's row carries its lint state, so ready_batch_numbers can take a PASS on its current head (decision session-tiers, item 2)
                     if lint == "pass":
