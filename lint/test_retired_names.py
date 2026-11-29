@@ -13,6 +13,7 @@ prose ("the test will pass") is a reviewer's call, not this test's. The widened 
 RepoRetiredNamesTests scans each tracked text file for the names in RETIRED_PATTERN, so a retired name cannot return
 in any file. RepoGlossaryTests checks the real GLOSSARY.md. The ready check runs both, from this file.
 """
+import hashlib
 import json
 import os
 import re
@@ -583,12 +584,23 @@ class ConceptBlock(unittest.TestCase):
                          "an old word in the hand-written purpose is not a retired hit")
 
 
-def store_entry(ident):
+def store_entry(ident, ruling="fixture"):
     """One ruled-store entry: a JSON object with the id and the fields the store requires."""
-    return {"id": ident, "at": "2026-11-16T01:44:04-06:00", "ruling": "fixture", "source": "owner"}
+    return {"id": ident, "at": "2026-11-16T01:44:04-06:00", "ruling": ruling, "source": "owner"}
 
 
-def store_commit_of(repo, ids, parent=None):
+def store_bytes(ident, ruling="fixture"):
+    """The bytes git stores for store_entry(ident, ruling): the blob's content."""
+    return json.dumps(store_entry(ident, ruling)).encode("utf-8")
+
+
+def loose_object(repo, data):
+    """The path of the loose object git keeps for blob `data` in repo, by its name (the SHA-1 of its header and bytes)."""
+    name = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    return os.path.join(repo, ".git", "objects", name[:2], name[2:])
+
+
+def store_commit_of(repo, ids, parent=None, ruling="fixture"):
     """A commit of the ruled store in repo, one entry per id under roadmap/rulings/. Git plumbing makes it, so no store
     file joins repo's index. Returns the commit's name."""
     env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
@@ -597,7 +609,7 @@ def store_commit_of(repo, ids, parent=None):
         done = subprocess.run(["git", "-C", repo, *args], input=data, capture_output=True, check=True, env=env)
         return done.stdout.decode("utf-8").strip()
 
-    rows = "".join("100644 blob %s\t%s.json\n" % (git("hash-object", "-w", "--stdin", data=json.dumps(store_entry(i)).encode()), i)
+    rows = "".join("100644 blob %s\t%s.json\n" % (git("hash-object", "-w", "--stdin", data=store_bytes(i, ruling)), i)
                    for i in ids)
     rulings = git("mktree", data=rows.encode())
     roadmap = git("mktree", data=("040000 tree %s\trulings\n" % rulings).encode())
@@ -667,8 +679,12 @@ class ConceptMemberIds(unittest.TestCase):
         decision = "docs/decisions/%s.md" % self.RECORD
         repo = make_repo({self.PAGE: concept_page(["- record: %s" % self.RECORD]), decision: "# Lanes\n"})
         self.assertIn(decision, tracked(repo), "scope: the decision file is not tracked")
-        page_hits = [h for h in retired_hits(repo) if h.startswith(self.PAGE + ":")]
+        hits = retired_hits(repo)
+        page_hits = [h for h in hits if h.startswith(self.PAGE + ":")]
         self.assertEqual(page_hits, [], "a record id with a decision file is a hit on its member line")
+        # The exemption covers the id on the member line only: the decision file's own name is still a path hit.
+        self.assertEqual([h for h in hits if h.startswith(decision)], ["%s: the path" % decision],
+                         "the decision file's own path is not reported as a path hit")
 
     def test_made_up_id_on_member_line_is_a_hit(self):
         member = "- ruling: %s" % self.MADE_UP
@@ -691,6 +707,46 @@ class ConceptMemberIds(unittest.TestCase):
         text = concept_page([member], commit=older)
         self.assertEqual(retired_hits(repo), ["%s:%d: %s" % (self.PAGE, line_of(text, member), OLD_WORD)],
                          "an id that the recorded store commit lacks is not read as the id")
+
+    def test_real_id_is_a_hit_when_the_recorded_store_commit_is_missing(self):
+        """The page records a commit this repo does not hold. The live store holds the id, but a recorded commit that is
+        missing is never replaced by the live store: the id is not known, so it is a hit."""
+        missing = "f" * 40
+        member = "- ruling: %s" % self.REAL
+        text = concept_page([member], commit=missing)
+        repo = make_repo({self.PAGE: text})
+        point_store(repo, store_commit_of(repo, [self.REAL]))
+        self.assertIsNone(ruled_store.store_commit(repo, missing), "scope: the repo holds the recorded commit")
+        self.assertIn(self.REAL, ids_of(repo, None), "scope: the live store lacks %s" % self.REAL)
+        self.assertEqual(retired_hits(repo), ["%s:%d: %s" % (self.PAGE, line_of(text, member), OLD_WORD)],
+                         "an id on a member line whose recorded store commit is missing is not a hit")
+
+    def test_real_id_is_a_hit_when_the_recorded_store_commit_is_unreadable(self):
+        """The page records a commit whose store file is gone from the object store, so the store reads unreadable. The
+        live store holds the id, a different entry for it, and an unreadable recorded store still exempts nothing."""
+        member = "- ruling: %s" % self.REAL
+        repo = make_repo({self.PAGE: concept_page([member])})
+        recorded = store_commit_of(repo, [self.REAL], ruling="lost")
+        point_store(repo, store_commit_of(repo, [self.REAL]))
+        text = concept_page([member], commit=recorded)
+        write(repo, self.PAGE, text)
+        lost = loose_object(repo, store_bytes(self.REAL, ruling="lost"))
+        self.assertTrue(os.path.isfile(lost), "scope: the recorded store's file is not a loose object")
+        os.remove(lost)
+        self.assertEqual(ruled_store.read_store(repo, recorded)[1], "unreadable", "scope: the recorded store reads ok")
+        self.assertIn(self.REAL, ids_of(repo, None), "scope: the live store lacks %s" % self.REAL)
+        self.assertEqual(retired_hits(repo), ["%s:%d: %s" % (self.PAGE, line_of(text, member), OLD_WORD)],
+                         "an id on a member line whose recorded store commit is unreadable is not a hit")
+
+    def test_fenced_ruling_line_in_members_is_scanned(self):
+        """A `- ruling:` line inside a code fence in the Members list is not a member, so its id is read as prose."""
+        member = "- ruling: %s" % self.REAL
+        text = concept_page(["```", member, "```"])
+        repo = make_repo({self.PAGE: text})
+        point_store(repo, store_commit_of(repo, [self.REAL]))
+        self.assertIn(self.REAL, ids_of(repo, None), "scope: the live store lacks %s" % self.REAL)
+        self.assertEqual(retired_hits(repo), ["%s:%d: %s" % (self.PAGE, line_of(text, member), OLD_WORD)],
+                         "a fenced ruling line in Members is not read as a member")
 
     def test_retired_word_in_concept_prose_is_a_hit(self):
         head = "The %s note sits above the members." % OLD_WORD
