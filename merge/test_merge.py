@@ -18491,8 +18491,9 @@ class ConfirmBatchHint(CloudSession):
     def test_a_measured_backlog_of_four_gives_the_build_line_and_the_verdict_reason(self):
         """No count of ten: four ready pull requests beside the front one fold on the measures of the integration history, so the line gives the
         build command, names the set the build takes, and carries the verdict's reason (decision session-tiers, item 2)."""
+        self.put_role("batch-runner")  # decision session-tiers, item 3: the build line goes to the batch runner, which a lane is not handed
         others = 4
-        rc, text, reads = self.hint_run("7", "--confirm", depth=3, ready=self.ready_pulls(others), history=folding_history())
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=self.ready_pulls(others), cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)

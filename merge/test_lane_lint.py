@@ -48,7 +48,7 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "hooks"))  # append: the pin
 sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import _test_temp  # noqa: E402  test-temp-standard: this run's folder (lint/_test_temp.py)
 sys.path.append(os.path.join(HERE, "..", "testing"))  # noqa: E402  testing/batch_history.py: the batch-verdict fakes, one home
-from batch_history import expected_reason, folding_history, load_at, served_history, served_on_host_class  # noqa: E402
+from batch_history import expected_reason, folding_history, load_at, served_history  # noqa: E402
 import test_merge as tm  # noqa: E402  the git half's fixture and fakes; importing it runs none of its cases
 import test_idle_prs as idle  # noqa: E402  the idle-red fake host (IdleHost) and its runs (one home: test_idle_prs.py); importing it runs none of its cases
 from test_merge import LANE_LINT_MARKER, NOT_OWNER, lint_comment  # noqa: E402  the lint comment's one form, in test_merge.py (decision lanes-run-no-full-ci-job)
@@ -9057,7 +9057,8 @@ class CombineHint(LaneFixture):
         """No count of ten: a backlog of four ready batch rows folds on the measures of an integration PR history, so the hint names the build
         command, the ready PRs but not the front one, and the verdict's reason (decision session-tiers, item 2)."""
         self.lock_lint_tree(self.live_pid())
-        with served_on_host_class(*folding_history()), load_at(1.0):
+        served_history(self.host, *folding_history())  # the lane's own fake host serves the history: the lint's run holds it, not merge.Host
+        with load_at(1.0):
             rc, text = self.hint_run(ReviewedRead(batch=range(101, 106)), "--lane-lint", "7")
         hint = hint_lines(text)
         self.assertEqual(len(hint), 1, "no one hint line: " + text)
@@ -9066,20 +9067,28 @@ class CombineHint(LaneFixture):
         self.assertNotIn("#101", line, "the front PR, which merges alone, is named as ready: " + line)
         for n in range(102, 106):
             self.assertIn("#%d" % n, line, "ready PR #%d is not named: %s" % (n, line))
-        reason = expected_reason(self, served_history(merge.Host(cwd=self.co), *folding_history()), range(102, 106))
+        reason = expected_reason(self, self.host, range(102, 106))
         self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_a_batch_row_on_a_stacked_base_is_not_listed_as_ready(self):
+        """The ready set is what main holds behind the front: 101 is the front, 105 sits on a stacked base. The measured history folds that set, so the
+        line names the build and the verdict's reason, and the size of the set is the set's own (no fixed count)."""
         self.lock_lint_tree(self.live_pid())
-        rc, text = self.hint_run(ReviewedRead(batch=range(101, 113), stacked=(105,)), "--lane-lint", "7")  # 101 is the front; 105 sits on a stacked base
+        ready = (102, 103, 104, 106, 107, 108, 109, 110, 111, 112)
+        served_history(self.host, *folding_history())
+        with load_at(1.0):
+            rc, text = self.hint_run(ReviewedRead(batch=range(101, 113), stacked=(105,)), "--lane-lint", "7")
         hint = hint_lines(text)
         self.assertEqual(len(hint), 1, "no one hint line: " + text)
         line = hint[0]
         self.assertNotIn("#105", line, "a batch row on a stacked base is listed as ready: " + line)
         self.assertNotIn("#101", line, "the front PR is listed as ready: " + line)
-        self.assertIn("Combine the 10 ready PRs", line, "the count is not the ten ready PRs on main behind the front: " + line)
-        for n in (102, 103, 104, 106, 107, 108, 109, 110, 111, 112):
+        self.assertRegex(line, r"--build\b", "the measured set folds, so the line gives no build command: " + line)
+        self.assertIn("%d ready PRs" % len(ready), line, "the line does not count the ready PRs on main behind the front, %d: %s" % (len(ready), line))
+        for n in ready:
             self.assertIn("#%d" % n, line, "ready PR #%d on main is not named: %s" % (n, line))
+        reason = expected_reason(self, self.host, ready)
+        self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_a_live_lock_with_no_ready_pr_says_none_and_merge_alone(self):  # the empty state: no `batch` row at all
         self.lock_lint_tree(self.live_pid())
@@ -9090,17 +9099,22 @@ class CombineHint(LaneFixture):
         self.assertIn("merge alone", hint[0], "an empty backlog is not said to merge alone: " + hint[0])
         self.assertNotIn("--build", hint[0], "a command that builds a train is printed for an empty backlog: " + hint[0])
 
-    def test_ten_batch_rows_leave_nine_ready_prs_and_say_merge_alone(self):
+    def test_nine_ready_prs_on_a_measured_backlog_fold_with_the_verdict_reason(self):
+        """No count decides: nine ready PRs fold on the measures, where a count below ten would merge them alone. The line names the build
+        and the verdict's reason, and not the front PR."""
         self.lock_lint_tree(self.live_pid())
-        rc, text = self.hint_run(ReviewedRead(batch=range(101, 111)), "--lane-lint", "7")
+        served_history(self.host, *folding_history())
+        with load_at(1.0):
+            rc, text = self.hint_run(ReviewedRead(batch=range(101, 111)), "--lane-lint", "7")
         hint = hint_lines(text)
         self.assertEqual(len(hint), 1, "no one hint line: " + text)
         line = hint[0]
-        self.assertIn("merge alone", line, "nine ready PRs under the backlog of ten are not said to merge alone: " + line)
-        self.assertNotIn("--build", line, "a command that builds a train is printed under the backlog: " + line)
+        self.assertRegex(line, r"--build\b", "nine measured ready PRs fold, so the line gives no build command: " + line)
         self.assertNotIn("#101", line, "the front PR, which merges alone, is named as ready: " + line)
         for n in range(102, 111):
             self.assertIn("#%d" % n, line, "ready PR #%d is not named: %s" % (n, line))
+        reason = expected_reason(self, self.host, range(102, 111))
+        self.assertIn(reason, line, "the line does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_a_failed_read_says_unknown_and_the_lint_goes_on(self):
         self.lock_lint_tree(self.live_pid())
