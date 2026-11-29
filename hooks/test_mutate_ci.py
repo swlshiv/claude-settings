@@ -2039,6 +2039,14 @@ class GuardModuleFamilyTests(unittest.TestCase):
                 self.assertIn(family, families, "hooks/guard_paths.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                 "%s family, the family of one of its mutants" % family)
 
+    def test_guard_rule9_has_a_row_that_names_the_rule9_families(self):
+        """The rule 9 family moved to hooks/guard_rule9.py, so its mutants meet the rule9 and agent-no-mcp-tools sections from its own row."""
+        families = guard_table().get("hooks/guard_rule9.py") or []
+        for family in ("rule9", "agent-no-mcp-tools"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_rule9.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
     def test_guard_scratchpad_owner_has_a_row_that_names_the_scratchpad_owner_family(self):
         """The scratchpad-owner family moved to hooks/guard_scratchpad_owner.py, so its mutants meet that section from its own row."""
         families = guard_table().get("hooks/guard_scratchpad_owner.py") or []
