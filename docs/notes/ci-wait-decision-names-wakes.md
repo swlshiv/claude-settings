@@ -1,0 +1,1 @@
+- ci-wait-decision-names-wakes: PR 4067 (CI wait part 2), finding F7 (nit): decision `ci-wait-reads-run-status` (line 39) names the CI wake hook's notice and the Auto-fix comment wake without a measure. The Auto-fix comment wake uses a separate address_comments flag. Seen: 2026-11-29 x1

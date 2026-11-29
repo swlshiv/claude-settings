@@ -1,0 +1,1 @@
+- chain-with-and-not-semicolon: A command chained with `;` posted review findings as a stray comment on PR 4075 (comment 7256943868) after a failed `--review-record`. Chain with `&&`. Seen: 2026-11-29 x1
