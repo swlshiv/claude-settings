@@ -4600,7 +4600,7 @@ class ChecksShardCases(unittest.TestCase):
         self.assertFalse(wrong, "%s is set wrongly in %d cases, first: %s" % (DEBT_PROOF_VAR, len(wrong), wrong[:1]))
 
     def test_g4_the_run_condition_check_refuses_each_wrong_if(self):
-        """g2 is a real check: each wrong run condition for checks fails it, and the form the design uses passes."""
+        """g4 is a real check: each wrong run condition for the Debt retire job's needs fails it, and the form the design uses passes."""
         needs = sorted(DEBT_NEEDS)
         for label, expr in (
             ("always() runs checks when scope is skipped or failed", "${{ always() }}"),
@@ -4787,6 +4787,15 @@ class DebtRetireJob(unittest.TestCase):
                              ("the needs of ci-done", job_needs_of(self.text, "ci-done"))):
             with self.subTest(home=label):
                 self.assertIn(CHECKS_DEBT_JOB, names, "%s does not name %s" % (label, CHECKS_DEBT_JOB))
+
+    def test_d_the_debt_retire_job_has_checks_job_level_if_word_for_word(self):
+        # checks' if is the run condition, with the comment delta clause. A comment-only run sets records_only_skip and
+        # skip_comment_delta both; checks runs then, so the Debt retire check must run then too (its if is read from checks here).
+        self.assertIsNotNone(job_block(self.text, CHECKS_DEBT_JOB), "checks.yml has no %s job" % CHECKS_DEBT_JOB)
+        want = job_if_of(self.text, CHECKS_JOB)
+        self.assertIsNotNone(want, "checks.yml: checks has no job-level if to copy")
+        got = job_if_of(self.text, CHECKS_DEBT_JOB)
+        self.assertEqual(got, want, "%s if differs from checks' if, so a comment-only run skips the Debt retire check: %s" % (CHECKS_DEBT_JOB, got))
 
 
 class FixturelessFamilyJob(unittest.TestCase):
