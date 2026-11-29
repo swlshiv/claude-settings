@@ -25,7 +25,7 @@ The contract these cases read (the tool's own output; the labels are exact):
   exit: 0 ok, 1 something left out or a failed check, 2 unknown or cannot run.
   --build (roadmap step combine-train-build): with --name NAME, the members fold into the local branch
     merge.integration_branch(NAME), built from the newest origin/main: one `git merge --no-ff` per member, in queue order.
-    The members are merge.reviewed_read's rows whose act is batch, the front PR (the first such row) left out. A run with no
+    The members are merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet; a `batch` row holds a lint PASS and merges alone), the front PR (the first such row) left out. A run with no
     --queue reads them.
     A member's live head is the ref GitHub serves a pull head at, refs/pull/N/head on origin. A member whose live head is not
     its queued head, or that clashes with the newest main, leaves by name (`left out #N: ...`, with its paths); no conflict is
@@ -1337,7 +1337,7 @@ class BlockNamesEachDrop(unittest.TestCase):
 
 
 class BatchVerdictByMinutes(unittest.TestCase):
-    """Not-built reds on main: combine_train.batch_verdict does not exist yet, so each case fails by assert, and the count of 10 still decides."""
+    """The minutes rule of combine_train.batch_verdict: each case pins one input of the rule, or the proof and unknown rules that hold beside it."""
 
     def test_slow_lints_fold_into_one_batch(self):
         # k=4: 4 * 550 = 2200 s, against 550 + 0.1 * 600 = 610 s
@@ -1381,11 +1381,28 @@ class BatchVerdictByMinutes(unittest.TestCase):
         control = verdict_of(self, [member(1), member(2), member(3)], values)
         self.assertTrue(control.fold, "control: three members without proof fold at these minutes, so the proof is what decides the case above: %s" % control.reason)
 
+    def test_a_zero_clash_rate_needs_no_rebuild_time_and_folds_at_two(self):
+        # clash 0 times any rebuild is 0: two lints of 550 s (1100 s) against one lint (550 s) and no rebuild
+        two = verdict_of(self, [member(1), member(2)], measures(lint=550.0, clash=0.0, rebuild=None, load=1.0))
+        self.assertTrue(two.fold, "a clean history (clash 0) with no rebuild time must fold two lints of 550 s, since the rebuild term is 0: %s" % two.reason)
+
+    def test_one_member_on_a_clean_history_goes_alone(self):
+        # control: one lint is never a backlog, with or without a rebuild time
+        one = verdict_of(self, [member(1)], measures(lint=550.0, clash=0.0, rebuild=None, load=1.0))
+        self.assertFalse(one.fold, "one member folded on a clean history, but one lint is never a backlog: %s" % one.reason)
+
+    def test_the_reason_says_the_lint_time_is_a_floor(self):
+        # LINT_SECONDS is the least one lint takes, so the reason must say a reader's lint time is a floor, not the time
+        v = verdict_of(self, [member(n) for n in range(1, 5)], measures(lint=550.0, clash=0.1, rebuild=600.0, load=1.0))
+        reason = v.reason.lower()
+        self.assertTrue("at least" in reason or "floor" in reason,
+                        "the reason does not say the lint time is a floor (at least that long), so it reads as the time of a lint: %s" % v.reason)
+
 
 class MeasuresFromIntegrationPRs(unittest.TestCase):
-    """Not-built reds on main: combine_train.read_measures(host) does not exist yet. Its inputs come from the host passed in, and the load from the
-    one load reader (merge.mutate_load_per_cpu, patched here so no case reads the real machine). Reads: the closed pull list (one call), then the
-    runs of the three newest integration PRs that were rebuilt (a drop in the freeze block), so at most four host reads."""
+    """combine_train.read_measures(host): its inputs come from the host passed in, and the load from the one load reader (merge.mutate_load_per_cpu,
+    patched here so no case reads the real machine). Reads: the closed pull list (one call), then the runs of the three newest integration PRs
+    that were rebuilt (a drop in the freeze block), so at most four host reads."""
 
     def read(self, host):
         import combine_train  # imported in the case, so a missing tool fails these cases alone
@@ -1394,16 +1411,28 @@ class MeasuresFromIntegrationPRs(unittest.TestCase):
         with unittest.mock.patch.object(merge, "mutate_load_per_cpu", lambda: 2.5):
             return reader(host)
 
-    def test_measured_drops_and_run_times_fold_the_backlog(self):
+    def test_lint_seconds_is_a_floor_and_measured_drops_fold_the_backlog(self):
+        import combine_train  # imported in the case, so a missing tool fails these cases alone
         pr = integration_pr(3001, "measured", lanes=[3101, 3102, 3103, 3104], dropped=[3105])  # five members, one dropped
         host = RecordedHost(pulls=[pr], runs={head_of(3001): [checks_run(3001, 1200), checks_run(3001, 180, name="lane-touched-tests")]})
         got = self.read(host)
         self.assertAlmostEqual(got["clash_rate"], 0.2, msg="one drop of five members is 1/5, got %r" % (got["clash_rate"],))
         self.assertEqual(got["rebuild_seconds"], 1200, "the checks run of the rebuilt head took 1200 s, got %r" % (got["rebuild_seconds"],))
-        self.assertIsNotNone(got["lint_seconds"], "lint_seconds is unknown with no lane lint run to read, so it must take the measured fallback")
+        self.assertGreaterEqual(got["lint_seconds"], combine_train.LINT_SECONDS,
+                                "lint_seconds is a floor: it is at least LINT_SECONDS (%r), got %r" % (combine_train.LINT_SECONDS, got["lint_seconds"]))
         verdict = verdict_of(self, [member(n) for n in (3101, 3102, 3103, 3104)], got)
         self.assertTrue(verdict.fold, "the measured backlog must fold: %s" % verdict.reason)
         self.assertTrue(all(host.handles(c) for c in host.calls), "the reader read a route the fake does not serve: %s" % host.calls)
+
+    def test_two_clean_integration_prs_read_zero_clash_and_fold_the_backlog(self):
+        # no dropped member on either PR: the clash rate is measured at 0, and no run is read, so no rebuild time is measured
+        prs = [integration_pr(3401, "clean-a", lanes=[3411, 3412, 3413]), integration_pr(3402, "clean-b", lanes=[3421, 3422, 3423])]
+        host = RecordedHost(pulls=prs, runs={})
+        got = self.read(host)
+        self.assertEqual(got["clash_rate"], 0.0, "two integration PRs with no dropped member give clash 0.0, got %r" % (got["clash_rate"],))
+        verdict = verdict_of(self, [member(n) for n in (3411, 3412)], got)
+        self.assertTrue(verdict.fold, "two lanes on a clean history fold: one lint each (2 x 550 s) against one lint with clash 0 (its rebuild term is 0): %s"
+                        % verdict.reason)
 
     def test_no_integration_pr_gives_none_and_the_backlog_goes_alone(self):
         ordinary = {"number": 3200, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "A lane", "body": "no freeze block here",

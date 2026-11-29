@@ -9,6 +9,7 @@ The fake answers two routes: the closed pull list (a route with `pulls` and `sta
 """
 import contextlib
 import datetime
+import json
 import re
 import unittest.mock
 
@@ -36,14 +37,15 @@ def checks_run(head_number, seconds, name="checks"):
 
 def folding_history():
     """The integration history the hint cases serve: one closed PR of four kept members and one dropped, with a 1200 s checks run on its head.
-    With the load at 1.0 per CPU, a backlog of four or more members folds on it (k * 550 against 550 + 0.2 * 1200)."""
+    With the load at 1.0 per CPU, a backlog of two or more members folds on it (k * 550 against 550 + 0.2 * 1200)."""
     pr = integration_pr(3001, "measured", lanes=[3101, 3102, 3103, 3104], dropped=[3105])
     return [pr], {head_of(3001): [checks_run(3001, 1200), checks_run(3001, 180, name="lane-touched-tests")]}
 
 
 class RecordedHost:
     """A fake of the two REST reads a host gives: pages(rel) for a list and api(rel) for one object (merge.Host.pages, merge.Host.api). It serves
-    the closed pull list and the runs of a head it holds. `handles` says whether a route is one of them; `calls` keeps every route it answered."""
+    the closed pull list and the runs of a head it holds. `handles` says whether a route is one of them; `calls` keeps every route it answered.
+    api answers (code, text) as merge.Host.api does, so the reader's host_json takes the tuple branch the real host takes."""
 
     def __init__(self, pulls=(), runs=None):
         self.pulls, self.runs, self.calls = list(pulls), dict(runs or {}), []
@@ -66,7 +68,7 @@ class RecordedHost:
         return self.answer(rel, wrap=False)
 
     def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True):
-        return self.answer(rel, wrap=True)
+        return 0, json.dumps(self.answer(rel, wrap=True))
 
 
 def served_history(host, prs, runs):
@@ -85,7 +87,7 @@ def served_history(host, prs, runs):
 
     def api(rel, *a, **k):
         if fake.handles(rel):
-            return fake.answer(rel, wrap=True)
+            return fake.api(rel, *a, **k)
         return (real_api or (lambda r, *x, **y: unserved(r)))(rel, *a, **k)
 
     host.pages, host.api = pages, api
@@ -102,7 +104,7 @@ def served_on_host_class(prs, runs):
         return fake.answer(rel, wrap=False) if fake.handles(rel) else real_pages(self, rel, *a, **k)
 
     def api(self, rel, *a, **k):
-        return fake.answer(rel, wrap=True) if fake.handles(rel) else real_api(self, rel, *a, **k)
+        return fake.api(rel, *a, **k) if fake.handles(rel) else real_api(self, rel, *a, **k)
 
     with unittest.mock.patch.object(merge.Host, "pages", pages), unittest.mock.patch.object(merge.Host, "api", api):
         yield fake
