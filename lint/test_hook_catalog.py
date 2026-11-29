@@ -2442,11 +2442,17 @@ class ConceptPage(unittest.TestCase):
         path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
         state = hook_catalog.ruled_store.read_store(root)[1]
         self.assertEqual(state, "ok", "the fixture store must read ok, or the exit code says nothing about staleness (got %r)" % state)
-        before = read(path)
+        sha = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        page = read(path)
+        self.assertIn("\n" + self.built_from(sha) + "\n", page, "the written page does not record the store commit it was built from")
+        edited = page.replace('"Ruling one."', '"Ruling one, edited by hand."')
+        self.assertNotEqual(edited, page, "scope: the hand edit changed nothing")
+        put(root, self.FIXTURE_PAGE, edited)
         code, out, err = generator(root, "--check")
-        self.assertEqual(code, 1, "plain --check on a stale concept page should exit 1, got %d (output %r)" % (code, out + err))
+        self.assertEqual(code, 1, "plain --check on a page whose block is stale should exit 1, got %d (output %r)" % (code, out + err))
         self.assertIn(self.FIXTURE_PAGE, out + err, "plain --check should name the stale concept page, got %r" % (out + err))
-        self.assertEqual(read(path), before, "plain --check should leave the page's bytes alone")
+        self.assertEqual(read(path), edited, "plain --check should leave the page's bytes alone")
 
     def test_plain_check_exits_0_on_a_fresh_concept_page(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
