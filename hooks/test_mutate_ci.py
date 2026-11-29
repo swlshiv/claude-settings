@@ -2025,11 +2025,26 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("ci-wait-cap", families, "hooks/guard_ci_wait.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                "ci-wait-cap family, the family of its CI-wait cap mutants")
 
+    def test_guard_model_cap_has_a_row_that_names_the_model_cap_family(self):
+        """The model-cap family moved to hooks/guard_model_cap.py, so its mutants meet the model-cap and ask-alone sections from its own row."""
+        families = guard_table().get("hooks/guard_model_cap.py") or []
+        self.assertIn("model-cap", families, "hooks/guard_model_cap.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                             "model-cap family, the family of its agent-model cap write")
+
     def test_guard_simulator_has_a_row_that_names_the_simulator_family(self):
         """The simulator family moved to hooks/guard_simulator.py, so its mutants meet the simulator section from its own row."""
         families = guard_table().get("hooks/guard_simulator.py") or []
         self.assertIn("simulator", families, "hooks/guard_simulator.py needs a GUARD_MODULE_FAMILIES row that names the "
                                              "simulator family, the family of its boot and hold mutants")
+
+    def test_guard_handoff_has_a_row_that_names_the_handoff_families(self):
+        """The handoff rules moved to hooks/guard_handoff.py, so its mutants meet the compaction-audit, handoff-too-big and
+        scratchpad-owner sections from its own row. The other three handoff families have no mutant in that module."""
+        families = guard_table().get("hooks/guard_handoff.py") or []
+        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_handoff.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
 
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()

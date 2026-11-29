@@ -196,9 +196,9 @@ jobs:
 
   checks:
     runs-on: ubuntu-latest
-    # Waits for every guard shard so the Debt retire step can read their results. A shard that fails must not skip this job's lint suites, so the job
-    # runs on the scope result alone; a scope that did not succeed skips it, since a job whose steps all skip reads success.
-    needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
+    # Waits for scope alone, so a guard shard that is slow or red holds back none of this job's lint suites. The Debt retire check, which reads
+    # the shards' results, runs in checks-debt-retire. A scope that did not succeed skips this job, since a job whose steps all skip reads success.
+    needs: [scope]
     # A comment-only delta (.github/scripts/ci-scope.sh) sets records_only_skip, and every suite step below reads it. The job still
     # starts on such a run, since its lint steps read the changed text.
     if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') }}
@@ -582,6 +582,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_hook_catalog.py
 
+      # The check also renders each concept page's rulings block from the ruled store on origin/roadmap. The check runs one `git fetch origin roadmap`, and only when a page's recorded commit is missing from the checkout. This job's checkout is full-depth (fetch-depth 0), which fetches every branch, so that commit is already here and CI never fetches.
       - name: Hook catalog check
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
@@ -747,40 +748,6 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 lint/check_silent_undo.py --upstream "origin/$BASE_REF" --head "$HEAD_SHA" --strict
-
-      # A shard's success proves the PR head only when the shards checked out the tree this job holds: the merge commit's tree must equal the PR head's.
-      # Any read that fails reads as not equal, so the Debt retire check then runs the guard suite itself.
-      - name: Compare the merge commit's tree with the PR head's
-        id: debt_proof_tree
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          merge_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || merge_tree=""
-          head_tree="$(git rev-parse "$HEAD_SHA^{tree}" 2>/dev/null)" || head_tree=""
-          echo "tree=$merge_tree" >> "$GITHUB_OUTPUT"
-          if [ -n "$merge_tree" ] && [ "$merge_tree" = "$head_tree" ]; then
-            echo "equal=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "equal=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Debt retire check
-        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
-          # The guard suite's path when all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree; else empty, and the check runs it.
-          DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}
-        # Main's copy of the classifier and the modules it imports (lint/, hooks/) runs, so a PR cannot rewrite the check that judges its own close.
-        # The run is more than one lint command, so `ci-job checks --lint` (lane lint, the small base move) never runs it: it reads the PR body, which only CI has (decision debt-close-runs-retire).
-        run: |
-          [ -z "$GITHUB_REPOSITORY" ] || export GH_REPO="$GITHUB_REPOSITORY"  # gh finds the repository from the checkout, and the CLI runs from a scratch folder
-          scratch="$(mktemp -d)"
-          trap 'rm -rf "$scratch"' EXIT
-          git archive "origin/$BASE_REF" $(git ls-tree --name-only "origin/$BASE_REF" lint hooks) | tar -x -C "$scratch"
-          (cd "$scratch" && python3 lint/check_debt_retire.py --repo "$OLDPWD" --upstream "origin/$BASE_REF" --head "$HEAD_SHA")
 
       - name: Stable readers fixture suite
         if: ${{ !cancelled() && needs.scope.outputs.records_only_skip != 'true' }}
@@ -953,6 +920,73 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks
+
+  # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
+  # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
+  # leaves the proof empty, so the check runs the guard suite itself. A comment-only run still starts it. lint/test_windows_split.py DebtRetireJob pins the needs and the if.
+  # The check runs on a pull request only, so the checkout and setup skip on any other event, as the shards' do on a scope flag.
+  checks-debt-retire:
+    runs-on: ubuntu-latest
+    needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
+    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') }}
+    # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs. The unproven path runs the whole guard suite itself, and checks-guard's unsplit run measured slowest 27.2 min.
+    timeout-minutes: 60 # provisional
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ github.event_name == 'pull_request' }}
+        with:
+          python-version: "3.15"
+
+      # A shard's success proves the PR head only when the shards checked out the tree this job holds: the merge commit's tree must equal the PR head's.
+      # Any read that fails reads as not equal, so the Debt retire check then runs the guard suite itself.
+      - name: Compare the merge commit's tree with the PR head's
+        id: debt_proof_tree
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          merge_tree="$(git rev-parse 'HEAD^{tree}' 2>/dev/null)" || merge_tree=""
+          head_tree="$(git rev-parse "$HEAD_SHA^{tree}" 2>/dev/null)" || head_tree=""
+          echo "tree=$merge_tree" >> "$GITHUB_OUTPUT"
+          if [ -n "$merge_tree" ] && [ "$merge_tree" = "$head_tree" ]; then
+            echo "equal=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "equal=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Debt retire check
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+          # The guard suite's path when all four guard shards succeeded, the scope flag says they ran (a shard whose steps all skip reads success), and every shard's tested tree equals the debt step's tree; else empty, and the check runs it.
+          DEBT_RETIRE_SHARD_PROVEN: ${{ needs.checks-guard.result == 'success' && needs.checks-guard-2.result == 'success' && needs.checks-guard-3.result == 'success' && needs.checks-guard-4.result == 'success' && needs.scope.outputs.checks_guard == 'true' && steps.debt_proof_tree.outputs.equal == 'true' && steps.debt_proof_tree.outputs.tree != '' && needs.checks-guard.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-2.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-3.outputs.tree == steps.debt_proof_tree.outputs.tree && needs.checks-guard-4.outputs.tree == steps.debt_proof_tree.outputs.tree && 'hooks/test_guard.py' || '' }}
+        # Main's copy of the classifier and the modules it imports (lint/, hooks/) runs, so a PR cannot rewrite the check that judges its own close.
+        # The run is more than one lint command, so `ci-job checks --lint` (lane lint, the small base move) never runs it: it reads the PR body, which only CI has (decision debt-close-runs-retire).
+        run: |
+          [ -z "$GITHUB_REPOSITORY" ] || export GH_REPO="$GITHUB_REPOSITORY"  # gh finds the repository from the checkout, and the CLI runs from a scratch folder
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          git archive "origin/$BASE_REF" $(git ls-tree --name-only "origin/$BASE_REF" lint hooks) | tar -x -C "$scratch"
+          (cd "$scratch" && python3 lint/check_debt_retire.py --repo "$OLDPWD" --upstream "origin/$BASE_REF" --head "$HEAD_SHA")
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ !cancelled() && failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-debt-retire
 
   # The `checks` job split by test family, for wall time: it took 35.1 min over 161 serial steps in run 43234925158 (batch 103),
   # and no one suite dominated. `checks` keeps every step that `bin/ci-job checks --lint` runs (merge.py's lane lint reads
@@ -2633,12 +2667,12 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # The progress beat of hooks/test_guard.py (decision stall-watch). Runs in this job, not in the guard suite, which runs in the
-      # sibling shards (checks-guard is split in four, decision ci-job-caps); this job is projected at about 16 min, 21% of its 75 min cap, and this step adds 101 s locally (16 tests, about 1.7 min,
-      # so about 24%, under the 70% warn line of the merge tool; unmeasured in CI).
-      # Same `guard` scope flag as the guard mutation test above. Own 5 min cap (3x the local time), so a hang reads red here.
+      # sibling shards (checks-guard is split in four, decision ci-job-caps). Measured in CI over 10 runs: 69 tests, 188-306 s per run;
+      # the largest clean run took 285 s (run 46239822223) and the slowest, 306 s (run 46241395599), hit the old 5 min cap.
+      # Same `guard` scope flag as the guard mutation test above. Own 8 min cap (1.5x the largest CI run), so a hang reads red here.
       - name: Guard progress beat suite
         if: ${{ needs.scope.outputs.guard == 'true' }}
-        timeout-minutes: 5 # provisional: no CI run yet; 101 s measured locally
+        timeout-minutes: 8 # 10 CI runs, 188-306 s each; max 306 s on run 46241395599, which hit the old 5 min cap. 1.5x max is 7.7 min, rounded up.
         run: python3 hooks/test_guard_beat.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
@@ -3730,6 +3764,7 @@ jobs:
       - checks-guard-2
       - checks-guard-3
       - checks-guard-4
+      - checks-debt-retire
       - checks-fixtureless
       - checks-shoot
       - checks-waiting-page
@@ -3779,6 +3814,7 @@ jobs:
       - checks-guard-2
       - checks-guard-3
       - checks-guard-4
+      - checks-debt-retire
       - checks-fixtureless
       - checks-shoot
       - checks-waiting-page

@@ -1933,11 +1933,12 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                       any(f"outputs.{flag}" in (job_block(text, job) or "") for flag in flags))
 
     # Named failure: a suite job starts on a comment-only run. The jobs that read the two lints that read changed text are
-    # left out here, and the case below checks that they start.
+    # left out here, and the case below checks that they start. The Debt retire job keeps checks' own if (its run on a comment
+    # delta is the one checks has), so it starts beside checks; the control below checks a real suite job stays off.
     def test_a_comment_only_run_starts_no_suite_job(self):
         text = self.workflow()
         readers = self.readers_of(text, ("lint_comment_narration", "lint_red_run"))
-        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers}
+        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers, split.CHECKS_DEBT_JOB}
         for event in self.EVENTS:
             with self.subTest(event=event):
                 facts = {}
@@ -1947,6 +1948,25 @@ class RecordsOnlyEveryJob(unittest.TestCase):
                 for job in job_names(text):
                     if job in skip:
                         continue
+                    with self.subTest(job=job):
+                        expr = job_if(text, job)
+                        self.assertFalse(job_runs(expr, got, event),
+                                         f"{job} starts on a comment-only {event} run; its job-level if is {expr or 'absent'}")
+
+    # Control: a real suite job stays off on a comment-only run. The skip above names checks and the Debt retire job, so a suite
+    # job left in the skip set would pass unseen; this case reads the suite jobs it does not skip, and each must stay off.
+    def test_a_comment_only_run_keeps_a_real_suite_job_off(self):
+        text = self.workflow()
+        readers = self.readers_of(text, ("lint_comment_narration", "lint_red_run"))
+        skip = {*self.DECISION_JOBS, *self.ROLLUP_JOBS, *readers, split.CHECKS_DEBT_JOB}
+        suites = [job for job in split.CHECKS_SUITE_JOBS if job not in skip and job in job_names(text)]
+        self.assertTrue(suites, f"scope: no suite job is outside the skip set, so this control reads none: {sorted(skip)}")
+        for event in self.EVENTS:
+            with self.subTest(event=event):
+                facts = {}
+                got = edit_run(*COMMENT_EDIT, event, facts)
+                self.assertEqual(facts.get("delta"), [PY_PATH], f"scope: the delta from GREEN_HEAD is not the one .py file: {facts}")
+                for job in suites:
                     with self.subTest(job=job):
                         expr = job_if(text, job)
                         self.assertFalse(job_runs(expr, got, event),
