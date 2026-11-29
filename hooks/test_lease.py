@@ -1325,7 +1325,7 @@ class CompileRecordTest(CompileCase):
         caller = self.clone("zz-caller")
         held = self.spawn("R", ["--repo-dir", caller, "--remote", self.remote], self.latch_cmd("R"))
         self.wait_for("R-start")
-        refs = git(self.remote, "for-each-ref", "--format=%(refname)", "refs/heads/lease/compile-").stdout.split()
+        refs = git(self.remote, "for-each-ref", "--format=%(refname)", "refs/heads/lease/compile-*").stdout.split()
         self.assertEqual(len(refs), 1, "no compile slot record on the remote while the slot is held: %s" % refs)
         message = git(self.remote, "log", "-1", "--format=%B", refs[0]).stdout
         for word, what in ((socket.gethostname(), "hostname"), (getpass.getuser(), "user name"), (caller, "repo path"),
