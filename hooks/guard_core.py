@@ -1402,16 +1402,19 @@ def strip_redirections(segment: str) -> str:
     return "".join(out)
 
 
-def redirect_width(tokens, index: int) -> int:
-    """How many tokens the redirection that starts at `tokens[index]` takes, else 0. A whole redirection is one token
-    (`2>&1`, `>out`, `&>out`, `<in`); a bare operator (`>`, `2>`, `<`) takes the next token as its file. REDIRECTION and
-    _REDIRECT_OPERATOR are the one read of the shapes."""
-    token = tokens[index]
-    if REDIRECTION.fullmatch(token):
-        return 1
-    if _REDIRECT_OPERATOR.fullmatch(token):
-        return 2 if index + 1 < len(tokens) else 1
-    return 0
+# A redirect word the shell strips before a command runs: `2>&1`, `2>/dev/null`, `>file`, `>>file`, `>|file`, `<file`, `&>file`.
+# Group 1 is what follows the operator: empty for a bare operator (`>`, `2>`, `>>`, `>|`, `&>>`, `>&`), whose target is the next word.
+# Tokens come from segment_tokens, which unquotes, so a quoted target (`>"run log.txt"`) is one word with its operator.
+REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>|<<<|<<|>&|<&|>\||>|<|&>>|&>)(.*)$")
+
+
+def redirect_width(tokens, at: int) -> int:
+    """How many words the redirect at `at` takes (1 for `2>&1` or `>out`, 2 for a bare `>` and its target), 0 when
+    the word at `at` is no redirect. The one home: guard_stream's script-operand reader and `_commit_shape` read it."""
+    redirect = REDIRECT_WORD.match(tokens[at])
+    if not redirect:
+        return 0
+    return 1 if redirect.group(1) else 2
 
 
 def _git_subcommand_index(tokens, index: int) -> int:
