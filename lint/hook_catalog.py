@@ -1017,17 +1017,19 @@ def concept_pages():
     return [rel for rel in ("%s/%s" % (CONCEPTS_DIR, n) for n in names) if is_concept_page(rel)]
 
 
-def record_paths():
-    """The listed record folders of the root that exist, each with its layout alternatives, as repo-relative paths."""
-    found = [folder for kind, _folder in listed_folders(ROOT) for folder in layout.candidates(ROOT, kind)]
-    return list(dict.fromkeys(folder for folder in found if os.path.isdir(os.path.join(ROOT, *folder.split("/")))))
+def listed_record_paths(pages):
+    """The repo-relative path of each record file that a page in `pages` lists as a `- record:` member, in each listed
+    record folder that could hold it (a path with no file is still named, so a deleted record counts)."""
+    slugs = dict.fromkeys(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record")
+    folders = dict.fromkeys(folder for kind, _folder in listed_folders(ROOT) for folder in layout.candidates(ROOT, kind))
+    return ["%s/%s.md" % (folder, slug) for slug in slugs for folder in folders]
 
 
 def run_concepts(check):
     """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and from HEAD, which the page
     records (the member records are read as HEAD holds them), or with `check` render each page from the commits it
     records and compare. 1 on a stale page, a page that cannot render, a page with no recorded store commit, or
-    record folders with uncommitted changes (write mode: HEAD would not hold what the write read), 2 when the ruled
+    listed record files with uncommitted changes (write mode: HEAD would not hold what the write read), 2 when the ruled
     store or HEAD cannot be read, EXIT_UNKNOWN when a recorded commit cannot be read. A page whose recorded commits are
     behind the store's tip or the live records passes, with a note. A page with no records commit line reads the live
     record files."""
@@ -1041,12 +1043,12 @@ def run_concepts(check):
         if state != "ok":
             emit("hook_catalog: the ruled store at %s is %s\n" % (ruled_store.STORE_REF, state))
             return 2
-        dirty = ruled_store.uncommitted_paths(ROOT, record_paths())
+        dirty = ruled_store.uncommitted_paths(ROOT, listed_record_paths(pages))
         if dirty is None:
-            emit("unknown: git could not say whether the record folders have uncommitted changes\n")
+            emit("unknown: git could not say whether the listed record files have uncommitted changes\n")
             return ruled_store.EXIT_UNKNOWN
         if dirty:
-            emit("hook_catalog: not writing the concept pages, since the record folders have uncommitted changes (%s): "
+            emit("hook_catalog: not writing the concept pages, since listed record files have uncommitted changes (%s): "
                  "commit the record edits first, so HEAD holds what the pages read\n" % ", ".join(dirty))
             return 1
         head = ruled_store.store_commit(ROOT, "HEAD")
