@@ -18460,6 +18460,11 @@ class ConfirmBatchHint(CloudSession):
         """-> the set of pull request numbers a hint line names, as #N tokens."""
         return {int(n) for n in re.findall(r"#(\d+)\b", line)}
 
+    @staticmethod
+    def lane_lint(ready):
+        """-> the acts of `ready` as lane-lint rows: each head holds no proof yet, so it is a member of the set (F2: the verdict and the build read these)."""
+        return {n: "lane lint" for n in ready}
+
     def hint_run(self, *argv, depth=0, ready=(), heads=None, error=None, cloud=False, history=None, acts=None):
         """One first step of `merge <argv>` with the queue at `depth` and merge.reviewed_read as a ReadyList of `ready` (their acts `acts`). The pull request's
         head is feat's; the others' are origin/main's unless `heads` says otherwise. -> (rc, stdout and stderr together, the ReadyList)."""
@@ -18492,12 +18497,13 @@ class ConfirmBatchHint(CloudSession):
 
     def test_deep_queue_names_the_build_set(self):
         ready = self.ready_pulls(2)  # #5, #7, #8 ready, under the threshold: the line names the build's set anyway, #7 and #8, the front #5 left out
-        rc, text, reads = self.hint_run("7", "--confirm", depth=5, ready=ready)  # the queue depth gates only empty against not empty
+        acts = self.lane_lint(ready)  # lane-lint rows: no proof, so they are the set's members
+        rc, text, reads = self.hint_run("7", "--confirm", depth=5, ready=ready, acts=acts)  # the queue depth gates only empty against not empty
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a deep queue wants one hint line, got %d: %s" % (len(hint), text))
-        want = self.build_set(ready)
+        want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 2, "scope: the build takes %d members of these rows, want 2: %s" % (len(want), sorted(want)))
         self.assertEqual(self.hint_names(hint[0]), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(hint[0])), sorted(want), hint[0]))
@@ -18507,14 +18513,16 @@ class ConfirmBatchHint(CloudSession):
         build command, names the set the build takes, and carries the verdict's reason (decision session-tiers, item 2)."""
         self.put_role("batch-runner")  # decision session-tiers, item 3: the build line goes to the batch runner, which a lane is not handed
         others = 4
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=self.ready_pulls(others), cloud=True, history=folding_history())
+        ready = self.ready_pulls(others)
+        acts = self.lane_lint(ready)  # lane-lint rows: four heads with no proof beside the front #5
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
         self.assertRegex(line, r"--build\b", "a measured backlog of %d folds, so the line gives no build command: %s" % (others, line))
-        want = self.build_set(self.ready_pulls(others))
+        want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), others, "scope: the build takes %d members of these rows, want %d" % (len(want), others))
         self.assertEqual(self.hint_names(line), want, "the queue hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(line)), sorted(want), line))
@@ -18523,15 +18531,16 @@ class ConfirmBatchHint(CloudSession):
 
     def test_a_measured_batch_runner_backlog_names_the_build_set_and_the_verdict_reason(self):
         self.put_role("batch-runner")
-        ready = self.ready_pulls(4)  # #5 (the front PR) and #7 with 8 to 10: #7 is a batch row, so the build takes it
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, cloud=True, history=folding_history())
+        ready = self.ready_pulls(4)  # #5 (the front PR) and #7 with 8 to 10: #7 is a lane-lint row, no proof, so the build takes it
+        acts = self.lane_lint(ready)
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a batch runner with a measured backlog wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
         self.assertRegex(line, r"--build\b", "a batch runner with a measured backlog got no build command: " + line)
-        want = self.build_set(ready)
+        want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 4, "scope: the build takes %d members of these rows, want 4: %s" % (len(want), sorted(want)))
         self.assertEqual(self.hint_names(line), want, "the build hint names a set other than the build's members: %s, the build takes %s: %s"
                          % (sorted(self.hint_names(line)), sorted(want), line))
@@ -18539,18 +18548,19 @@ class ConfirmBatchHint(CloudSession):
         self.assertIn(reason, line, "the build hint does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_batch_runner_build_set_when_n_is_no_batch_row(self):
-        """#7 is no batch row, so the build takes the batch rows but the front #5: three. The measured backlog folds, so the hint must name those three
+        """#7 is no lane-lint row, so the build takes the lane-lint rows but the front #5: three. The measured backlog folds, so the hint must name those three
         and the build command, and must not name #7."""
         self.put_role("batch-runner")
-        ready = (5, 8, 9, 10)  # the front #5 and three more batch rows; #7 is not among them
-        self.assertNotIn(7, ready, "scope: #7 is a batch row here, so this case tests the other shape")
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, cloud=True, history=folding_history())
+        ready = (5, 8, 9, 10)  # the front #5 and three more lane-lint rows; #7 is not among them
+        acts = self.lane_lint(ready)
+        self.assertNotIn(7, ready, "scope: #7 is a lane-lint row here, so this case tests the other shape")
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "a batch runner with three members wants one hint line, got %d: %s" % (len(hint), text))
         line = hint[0]
-        want = self.build_set(ready)
+        want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 3, "scope: the build takes %d members of these rows, want 3: %s" % (len(want), sorted(want)))
         self.assertRegex(line, r"--build\b", "a batch runner with a measured backlog of three got no build command: " + line)
         self.assertEqual(self.hint_names(line), want, "the hint names a set other than the build's members: %s, the build takes %s: %s"
@@ -18559,17 +18569,18 @@ class ConfirmBatchHint(CloudSession):
         self.assertIn(reason, line, "the hint does not carry the verdict's reason %r: %s" % (reason, line))
 
     def test_when_n_is_the_front_pr_hint_and_build_set_agree(self):
-        """#7 is the lowest batch row, the front PR the build leaves out, so the hint's set and the build's set agree, and the measured backlog of
+        """#7 is the lowest lane-lint row, the front PR the build leaves out, so the hint's set and the build's set agree, and the measured backlog of
         four folds with the verdict's reason on the line."""
         self.put_role("batch-runner")
-        ready = (7, 8, 9, 10, 11)  # #7 the front, then four batch rows
-        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, cloud=True, history=folding_history())
+        ready = (7, 8, 9, 10, 11)  # #7 the front, then four lane-lint rows
+        acts = self.lane_lint(ready)
+        rc, text, reads = self.hint_run("7", "--confirm", "--head", self.head(), depth=3, ready=ready, acts=acts, cloud=True, history=folding_history())
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
         self.assertEqual(rc, 0, text)
         hint = batch_hint_lines(text)
         self.assertEqual(len(hint), 1, "the control wants one hint line, got %d: %s" % (len(hint), text))
         self.assertRegex(hint[0], r"--build\b", "the measured backlog folds, so the control gives no build command: " + hint[0])
-        want = self.build_set(ready)
+        want = self.build_set(ready, acts=acts)
         self.assertEqual(len(want), 4, "scope: the build takes %d members of these rows, want 4" % len(want))
         self.assertNotIn(7, want, "scope: the build keeps #7, which is the front PR here")
         self.assertEqual(self.hint_names(hint[0]), want, "the hint names a set other than the build's members: %s, the build takes %s: %s"
