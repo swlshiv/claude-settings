@@ -10,6 +10,7 @@ network. Roster removal is not built.
 """
 import contextlib
 import getpass
+import hashlib
 import importlib.util
 import io
 import os
@@ -854,13 +855,22 @@ case " $* " in
   *" push "*|*" fetch "*)
     tree=$("$REAL_GIT" --git-dir="$MOVE_REMOTE" mktree < /dev/null)
     commit=$("$REAL_GIT" --git-dir="$MOVE_REMOTE" -c user.name=shim -c user.email=shim@localhost commit-tree "$tree" -m "moved $$")
-    for ref in $("$REAL_GIT" --git-dir="$MOVE_REMOTE" for-each-ref --format='%(refname)' refs/heads/lease/compile-); do
+    for ref in $("$REAL_GIT" --git-dir="$MOVE_REMOTE" for-each-ref --format='%(refname)' 'refs/heads/lease/compile-*'); do
       "$REAL_GIT" --git-dir="$MOVE_REMOTE" update-ref "$ref" "$commit"
     done
     ;;
 esac
 exec "$REAL_GIT" "$@"
 '''
+
+
+QUEUE_HOST = "host-fixture"  # COMPILE_QUEUE_HOST for a case that seeds a slot ref by name
+
+
+def slot_name(host, n):
+    """The slot ref name the queue reads for `host`: compile-<first 8 hex of sha256(host id)>-<n>. The queue's stub has no host_hash,
+    so the name is written here, as hooks/compile_queue.py host_hash and cell_name give it."""
+    return "compile-%s-%d" % (hashlib.sha256(host.encode("utf-8")).hexdigest()[:8], n)
 
 
 def queue_path():
@@ -1275,13 +1285,15 @@ class CompileUnreadTest(CompileCase):
         self.assertFalse(os.path.exists(self.mark("P")), "the command ran after a refused push")
 
     def test_a_ref_that_keeps_changing_exits_2_and_the_command_does_not_run(self):
-        """The slot's ref is a released record (expires: 0, as hooks/lease.py writes it); every fetch and push moves it."""
+        """The slot's ref is a released record (expires: 0, as hooks/lease.py writes it); every fetch and push moves it. The run
+        names QUEUE_HOST, so the slot the queue reads is the one seeded here."""
         self.need_queue()
         self.slots(1)
         sha = self.make_record("holder: fixture\nexpires: 0")  # pushed to the remote, so the ref can name it
-        git(self.remote, "update-ref", "refs/heads/lease/compile-fixture-1", sha)
+        git(self.remote, "update-ref", "refs/heads/lease/" + slot_name(QUEUE_HOST, 1), sha)
         shim = self.shim_env(MOVING_SHIM, MOVE_REMOTE=self.remote)
-        run = self.spawn("K", ["--repo-dir", self.repo, "--remote", self.remote, "--wait", "5"], self.touch_cmd("K"), env=shim)
+        run = self.spawn("K", ["--repo-dir", self.repo, "--remote", self.remote, "--wait", "5"], self.touch_cmd("K"),
+                         env=dict(shim, COMPILE_QUEUE_HOST=QUEUE_HOST))
         rc = self.finish(run)
         self.assertEqual(rc, 2, "a ref that kept changing did not exit 2: rc=%s %s" % (rc, self.text("K")))
         self.assertFalse(os.path.exists(self.mark("K")), "the command ran while the ref kept changing")
