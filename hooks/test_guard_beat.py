@@ -246,13 +246,15 @@ class NoOwned:
         return 0
 
 
-def reap_namespace(pids, starts, cap=5.0):
+def reap_namespace(pids, starts, cap=5.0, on_signal=None):
     """hooks/test_guard.py's reap in a namespace of its own, over the holders `pids` with the start times `starts` they
     recorded. The os, subprocess and clock are real. The signal module is a stand-in, since the reap's TERM handling
-    would otherwise change this test process. HOLDER_WAIT is `cap`, a hang cap. The names the file has are run:
+    would otherwise change this test process. HOLDER_WAIT is `cap`, a hang cap. `on_signal`, when given, runs at each
+    signal call the reap makes, so a test can raise an interrupt at the call it names. The names the file has are run:
     stop_holders and holder_ended always, and the newer helpers when the file has them."""
+    hup = {"SIGHUP": signal.SIGHUP} if hasattr(signal, "SIGHUP") else {}  # the reap ignores HUP only where the module has it
     fake_signal = types.SimpleNamespace(SIGTERM=signal.SIGTERM, SIGINT=signal.SIGINT, SIG_IGN=signal.SIG_IGN,
-                                        signal=lambda *args: None)
+                                        signal=on_signal or (lambda *args: None), **hup)
     return Defs(["stop_holders", "holder_ended"],
                 optional=["reap_holders", "holder_start", "proc_fields", "ps_on_path"],
                 extra={"os": os, "subprocess": subprocess, "signal": fake_signal, "time": time,
@@ -279,7 +281,7 @@ class KillRun:
     """One runner child, in its own session, its own cwd and its own record file. The holders it starts inherit that cwd,
     so finish() can find them when the runner's own reap cannot be trusted to have run."""
 
-    def __init__(self, name, family="kill", tests=None, section_dir=None, record=None):
+    def __init__(self, name, family="kill", tests=None, section_dir=None, record=None, preexec=None):
         self.cwd = os.path.join(RUN_FOLDER, name + "-cwd")
         os.makedirs(self.cwd, exist_ok=True)
         self.record = record or os.path.join(RUN_FOLDER, name + "-holders.txt")
@@ -292,9 +294,9 @@ class KillRun:
             env["GUARD_TESTS"] = tests
         if section_dir:
             env["GUARD_SECTION_DIR"] = section_dir
-        with open(self.out_path, "wb") as out:
+        with open(self.out_path, "wb") as out:  # preexec runs in the child before the runner starts (POSIX only)
             self.child = subprocess.Popen(SUITE_CMD, stdout=out, stderr=subprocess.STDOUT, env=env, cwd=self.cwd,
-                                          start_new_session=True)
+                                          start_new_session=True, preexec_fn=preexec)
 
     def output(self):
         with open(self.out_path, encoding="utf-8", errors="replace") as f:
@@ -770,6 +772,106 @@ class HoldersEndOnTerm(unittest.TestCase):
                          % (self.rc, 128 + signal.SIGTERM))
 
 
+HANG_UP_CAP = 60.0  # seconds for a run to exit after SIGHUP: the reap's own cap is 10 s, so this is a hang cap, not a pause
+
+
+def hangup_at_start(disposition):
+    """A KillRun preexec: the runner starts with SIGHUP set to `disposition`. SIG_DFL is a shell's start; SIG_IGN is what
+    nohup and `trap '' HUP` leave."""
+    return lambda: signal.signal(signal.SIGHUP, disposition)
+
+
+@unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+class HoldersEndOnHangup(unittest.TestCase):
+    """A closed terminal sends SIGHUP, the likeliest local exit. A run sent SIGHUP mid-run stops its holders and exits
+    with the code for the signal (128 + 1), as it does for SIGTERM. The holders start at import, so they are up before
+    the first case line; the run is then sent the signal."""
+
+    @classmethod
+    def setUpClass(cls):
+        # A HUP ignored at start would leave the run up until the timeout, so this run starts with the default disposition.
+        cls.kill_run = KillRun("sighup-mid-run", preexec=hangup_at_start(signal.SIG_DFL))
+        cls.reached = cls.kill_run.wait_for_output(CASE_START, cap=300)
+        cls.up_before = []
+        cls.rc = None
+        if cls.reached:
+            cls.up_before = cls.kill_run.holders_alive()
+            os.kill(cls.kill_run.child.pid, signal.SIGHUP)  # the runner alone: its group is not signalled
+            cls.rc = cls.kill_run.wait_exit(HANG_UP_CAP)
+        cls.left = cls.kill_run.finish()
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_the_run_reached_a_case_before_the_signal(self):
+        self.assertTrue(self.reached, "the run printed no case line within 300 s, so it was never sent SIGHUP mid-run")
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_the_holders_were_up_before_the_signal(self):
+        self.assertTrue(self.up_before, "no holder of the run was alive before SIGHUP, so the checks below prove nothing")
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_no_holder_is_alive_after_sighup(self):
+        self.assertEqual(self.left, [], "%d holder(s) of the run are alive after SIGHUP: pids %s"
+                         % (len(self.left), self.left))
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_the_exit_code_is_the_signal_code(self):
+        self.assertEqual(self.rc, 128 + signal.SIGHUP, "the run exited %r after SIGHUP, not %d"
+                         % (self.rc, 128 + signal.SIGHUP))
+
+
+@unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+class HoldersEndNormallyWhenHangupIsIgnored(unittest.TestCase):
+    """A run that starts with SIGHUP ignored (nohup, or `trap '' HUP`) keeps that ignore, so a HUP mid-run does not stop
+    it. It runs to its own end, prints its summary and exits 0, and its holders are reaped by that end. The control is the
+    same run with no signal: it shows the family ends 0 here, so a red HUP run is the signal's doing. The two start together."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.hup_run = KillRun("hup-ignored", family=FAMILY, preexec=hangup_at_start(signal.SIG_IGN))
+        cls.control_run = KillRun("hup-ignored-control", family=FAMILY, preexec=hangup_at_start(signal.SIG_IGN))
+        cls.reached = cls.hup_run.wait_for_output(CASE_START, cap=TIMEOUT)
+        cls.up_before = []
+        cls.up_at_hangup = False
+        if cls.reached:
+            cls.up_before = cls.hup_run.holders_alive()
+            cls.up_at_hangup = cls.hup_run.child.poll() is None
+            os.kill(cls.hup_run.child.pid, signal.SIGHUP)  # the runner alone: its group is not signalled
+        cls.rc = cls.hup_run.wait_exit(TIMEOUT) if cls.reached else cls.hup_run.child.poll()
+        cls.output = cls.hup_run.output()
+        cls.left = cls.hup_run.finish()
+        cls.control_rc = cls.control_run.wait_exit(TIMEOUT)
+        cls.control_output = cls.control_run.output()
+        cls.control_run.finish()
+
+    def test_the_hangup_run_reached_a_case_before_the_signal(self):
+        self.assertTrue(self.reached, "the run printed no case line within %d s, so it was never sent SIGHUP mid-run" % TIMEOUT)
+
+    def test_the_holders_were_up_before_the_signal(self):
+        self.assertTrue(self.up_before, "no holder of the run was alive before SIGHUP, so the checks below prove nothing")
+
+    def test_the_run_was_up_when_the_hangup_came(self):
+        self.assertTrue(self.up_at_hangup, "the run had ended before SIGHUP was sent, so the signal did not come mid-run")
+
+    def test_the_run_prints_its_summary_after_the_hangup(self):
+        self.assertTrue(self.up_at_hangup, "the run had ended before SIGHUP was sent, so the checks below prove nothing")
+        self.assertTrue(SUMMARY in self.output, "the run printed no summary after SIGHUP, so it did not reach its normal end")
+
+    def test_the_run_exits_zero_after_the_hangup(self):
+        self.assertTrue(self.up_at_hangup, "the run had ended before SIGHUP was sent, so the checks below prove nothing")
+        self.assertEqual(self.rc, 0, "the run exited %r after SIGHUP, not 0, its normal exit" % (self.rc,))
+
+    def test_no_holder_is_alive_after_the_normal_end(self):
+        self.assertTrue(self.up_before, "no holder of the run was alive before SIGHUP, so the checks below prove nothing")
+        self.assertEqual(self.left, [], "%d holder(s) of the run are alive after its normal end: pids %s"
+                         % (len(self.left), self.left))
+
+    def test_control_the_run_with_no_signal_prints_its_summary(self):
+        self.assertTrue(SUMMARY in self.control_output, "the control run printed no summary, so the family does not end here")
+
+    def test_control_the_run_with_no_signal_exits_zero(self):
+        self.assertEqual(self.control_rc, 0, "the control run exited %r with no signal, not 0" % (self.control_rc,))
+
+
 @unittest.skipIf(os.name == "nt", "the holders are POSIX processes: a process group, and ps")
 class HoldersEndWhenTheRecordCannotBeWritten(unittest.TestCase):
     """GUARD_HOLDER_RECORD names a directory, so the reap cannot write the record. The reap reports that on stderr and
@@ -848,6 +950,59 @@ class HoldersEndWhenInterruptedDuringTheReap(unittest.TestCase):
                          % (len(self.left), self.left))
 
 
+@unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+class HoldersEndWhenInterruptedInTheStopGap(unittest.TestCase):
+    """stop_holders sets its stop flag, then ignores TERM and INT. An INT that lands after the flag and before the ignore
+    must not skip the reap: the run's atexit call then finds the flag set and does nothing, and the holder is left. The
+    interrupt is raised at the reap's first signal call, the ignore of TERM, which is that gap. A real INT lands at a
+    bytecode boundary there; this names the same point without a clock or a race. The control raises nothing."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gap_raised, cls.gap_ended = cls.stop_with_interrupt(interrupt=True)
+        cls.control_raised, cls.control_ended = cls.stop_with_interrupt(interrupt=False)
+
+    @classmethod
+    def stop_with_interrupt(cls, interrupt):
+        """One holder, one stop_holders call that the interrupt may cut short, then the call atexit makes after it.
+        Returns (whether the interrupt was raised, whether the holder ended)."""
+        holder = subprocess.Popen(PY_SLEEP)
+        raised = []
+
+        def interrupt_first_signal_call(*args):
+            if interrupt and not raised:
+                raised.append(args)
+                raise KeyboardInterrupt  # the INT that lands after the flag is set, before the first ignore
+        try:
+            reap = reap_namespace([holder.pid], {holder.pid: start_time(holder.pid)}, cap=2.0,
+                                  on_signal=interrupt_first_signal_call)
+            try:
+                reap.call("stop_holders")  # the stop the interrupt cuts short
+            except KeyboardInterrupt:
+                pass  # the interrupt's exit: the run goes on to its exit, where atexit runs the stop again
+            reap.call("stop_holders")  # the call atexit makes after the interrupt
+            ended = holder.poll() is not None
+        finally:
+            holder.kill()
+            holder.wait()
+        return bool(raised), ended
+
+    @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+    def test_the_interrupt_was_raised_in_the_stop_gap(self):
+        self.assertTrue(self.gap_raised, "the interrupt was never raised at the first signal call, so the stop gap was "
+                        "not reached")
+
+    @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+    def test_the_control_reaps_the_holder_without_an_interrupt(self):
+        self.assertTrue(self.control_ended, "the stop with no interrupt did not end the holder, so the namespace proves "
+                        "nothing")
+
+    @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+    def test_the_holder_ends_after_an_interrupt_in_the_stop_gap(self):
+        self.assertTrue(self.gap_ended, "the holder is alive after an interrupt in the stop gap: the flag was set, so the "
+                        "stop after it reaped nothing")
+
+
 class StopHoldersChecksStartTime(unittest.TestCase):
     """The reap signals a holder only while ps still gives the start time recorded when it started. A pid that a later
     process took has another start time, so the reap leaves it alone. Real sleeps, in the reap's own namespace."""
@@ -924,6 +1079,7 @@ class StopHoldersWithoutPs(unittest.TestCase):
             shutil.rmtree(no_ps, ignore_errors=True)
 
 
+@unittest.skipIf(os.name == "nt", "the helpers read the process table with ps, and os.getpgrp, which Windows does not have")
 class PsMissingReadsAsUnknown(unittest.TestCase):
     """With no ps on PATH the beat's process helpers cannot read the process table. Each must say so in an error whose
     message names "ps missing", and never return an answer that reads as no process. The control runs the same helpers
