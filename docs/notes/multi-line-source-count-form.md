@@ -1,0 +1,1 @@
+- multi-line-source-count-form: PR 4053 (hook catalog), finding F3 (nit): the " (+N lines)" form for a multi-line source is the builder's choice. No store entry hits it. Seen: 2026-11-29 x1
