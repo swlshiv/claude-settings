@@ -1,5 +1,7 @@
 # Concept: merging
 
+<!-- ste-disable-file: the generated rulings quote the owner's words as filed, and a quote is never edited -->
+
 Merging covers how a change reaches main: who may merge, which checks and reviews come first, when a lane merges alone and when lanes combine, and what holds a pull request or returns it to draft. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
 
 ## Members

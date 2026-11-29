@@ -2352,7 +2352,7 @@ def ruling_units(section, past=0) -> list:
 
 def owner_ruling_sentences(text) -> list:
     """Every sentence of `text` that carries a ruling word (RULING_WORDS), in document order."""
-    return [unit for unit, _stamp in ruling_units(text)]
+    return [unit for unit, _newest in ruling_units(text)]
 
 
 def _owner_sentences(section) -> str:
@@ -2360,9 +2360,9 @@ def _owner_sentences(section) -> str:
     with a space, at most RULING_EXTRA_CAP characters in all, the space before them included. When they do not all
     fit, the one with the newest date comes first, then the rest in document order (a later ruling sits late
     in a long section); a unit that does not fit is skipped. The kept ones read in document order. "" when none."""
-    found = [(index, stamp, unit) for index, (unit, stamp) in enumerate(ruling_units(section, INDEX_CAP))]
+    found = [(index, newest, unit) for index, (unit, newest) in enumerate(ruling_units(section, INDEX_CAP))]
     picked, size = [], 1
-    for index, _stamp, unit in sorted(found, key=lambda item: item[1], reverse=True):  # stable: ties keep order
+    for index, _newest, unit in sorted(found, key=lambda item: item[1], reverse=True):  # stable: ties keep order
         cost = len(unit) + bool(picked)
         if size + cost <= RULING_EXTRA_CAP:
             size += cost
