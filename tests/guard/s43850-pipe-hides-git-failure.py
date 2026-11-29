@@ -12,8 +12,8 @@ FAMILY = "pipe-hides-git-failure"
 # in the call, a piped git read, a write that is not piped, and text that only mentions the form
 # (quoted, heredoc, multi-line, a comment opener inside a string).
 # The cwd is PUSHFEAT, a real checkout on `feat` with origin/HEAD naming main, so no verdict reads the real repo. The
-# subjects are switch, merge and the other write verbs, not push or commit, so force-push, red-run and conflict-markers
-# cannot answer first.
+# subjects are switch, merge and the other write verbs, so force-push, red-run and conflict-markers cannot answer first.
+# The last allow rows use push and commit; no other rule may refuse them.
 PIPE_RULE = "pipe-hides-git-failure"
 PIPE_CWD = PUSHFEAT
 PIPE_REMEDY = ("pipefail", "exit status", ALONE)
@@ -111,3 +111,17 @@ pipe_allow("pipe-hides-git-failure: a piped git stash list, then a later command
            VCS + " stash list | head -3; " + VCS + " status")
 pipe_allow("pipe-hides-git-failure: a command substitution that pipes a git log, then && echo",
            "X=$(" + VCS + " log -1 --format=%h | cut -c1-7) && echo $X")
+
+# ALLOW rows: a covered pipeline whose later joins are && and whose later command is a piped read, and an assignment
+# whose substitution pipes the write last. The rule refused both forms, so each is a false alarm.
+pipe_allow("pipe-hides-git-failure: pipefail set earlier, a piped push joined by && to a piped log read",
+           "set -o pipefail; " + VCS + " push origin HEAD 2>&1 | tail -3 && " + VCS + " log -1 | head -1")
+pipe_allow("pipe-hides-git-failure: pipefail set earlier, a piped commit joined by && to a piped status, then echo",
+           "set -o pipefail; " + VCS + " commit -m x 2>&1 | tail -2 && " + VCS + " status --short | head -5 && echo done")
+pipe_allow("pipe-hides-git-failure: an assignment, then a substitution whose piped push is the last command",
+           "BR=next; OUT=$(" + VCS + " push origin $BR 2>&1 | tail -3)")
+pipe_allow("pipe-hides-git-failure: an assignment, pipefail, then a substitution with a piped push joined by && to echo",
+           'FILE=index.html; set -o pipefail; OUT=$(' + VCS + ' push origin HEAD 2>&1 | tail -3) && echo "$OUT"')
+# DENY control: the piped push sits in a substitution, and ; runs a later command, so it stays refused.
+pipe_refuse("pipe-hides-git-failure: a piped push in a substitution, then ; echo runs a later command",
+            'OUT=$(' + VCS + ' push origin HEAD 2>&1 | tail -3); echo "$OUT"')
