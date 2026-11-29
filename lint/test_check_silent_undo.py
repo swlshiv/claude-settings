@@ -2827,6 +2827,247 @@ class RecordsPage(unittest.TestCase):
         self.assertTrue(any("docs/records.md" in p for p in got), (got, notes))
 
 
+class ConceptBlock(unittest.TestCase):
+    """A concept page holds hand-written lines (title, purpose, `## Members`) and a generated block between the
+    generator's markers. Regenerating the block is no undo: the check renders it from the commits the page records.
+    Dropping a hand line that main wrote is an undo, and so is a block that is no longer that render. A page whose
+    markers are not one pair gets no exemption. The markers, the folder and the block's text come from
+    lint/hook_catalog.py, never from a copy here."""
+
+    HAND = (("title", "# Concept: merging\n\n"), ("purpose", "Purpose: keep the merge pilot small.\n\n"),
+            ("members", "## Members\n\n"))
+    R_ONE = {"id": "r-one", "at": "2026-11-10T09:00:00-06:00", "ruling": "Keep the pilot small.", "source": "owner"}
+    R_ONE_OLD = dict(R_ONE, ruling="Keep the pilot.")  # the wording the older store commit holds
+    R_TWO = {"id": "r-two", "at": "2026-11-20T09:00:00-06:00", "ruling": "Gate the merge.", "source": "owner"}
+    MEMBERS = ("ruling: r-one", "ruling: r-two")
+
+    def setUp(self):
+        import hook_catalog as gen  # the one home of the markers, the folder and render_concept
+        self.gen = gen
+        self.path = "%s/merging.md" % gen.CONCEPTS_DIR
+
+    def page(self, root, drop=None, store=None, records=None, members=()):
+        """The page with its hand lines but `drop`, its `members` listed under the heading, and its block from the
+        generator's render for the commits `store` and `records` (None: no built line). The rulings of `members` are
+        read from the store at `store`, as the ruled store holds that commit. The block is always a render."""
+        hand = "".join(text for name, text in self.HAND if name != drop)
+        listed = "".join("- %s\n" % m for m in members) + ("\n" if members else "")
+        bare = hand + listed + self.gen.CONCEPT_BEGIN + "\n" + self.gen.CONCEPT_END + "\n"
+        entries = self.gen.ruled_store.read_store(root, store)[0] if store and members else []
+        return self.gen.render_concept(bare, root, entries=entries, commit=store, records_commit=records)
+
+    def git_in(self, r, *args, text=None):
+        return subprocess.run(["git", "-C", r.dir, *args], input=text, capture_output=True, text=True, check=True).stdout.strip()
+
+    def store_commit(self, r, rulings, parent=None):
+        """A commit whose tree holds each ruling as a file in the ruled store's folder. Built with plumbing, so the working
+        tree and main keep their own files. Returns its sha, which a concept page records as its store commit."""
+        tree = self.git_in(r, "mktree", text="".join("100644 blob %s\t%s.json\n" % (
+            self.git_in(r, "hash-object", "-w", "--stdin", text=json.dumps(e)), e["id"]) for e in rulings))
+        for name in reversed(self.gen.ruled_store.STORE_DIR.strip("/").split("/")):
+            tree = self.git_in(r, "mktree", text="040000 tree %s\t%s\n" % (tree, name))
+        return self.git_in(r, "commit-tree", tree, "-m", "store", *(["-p", parent] if parent else []))
+
+    def land(self, r, msg, text):
+        """Commit the page to main and push it. Returns main's tip."""
+        r.commit(msg, **{self.path: text})
+        r.push()
+        return r.sh("rev-parse", "HEAD")
+
+    def main_regenerates(self, r, base):
+        """The base page with its block empty, then main's regeneration of it: the built lines main wrote. Returns main's
+        tip. A branch cut from there is the case under test."""
+        self.land(r, "concept page", self.page(r.dir))
+        return self.land(r, "main regenerates the block", self.page(r.dir, store=base, records=base))
+
+    def test_a_regenerated_block_that_drops_the_records_line_main_wrote_is_not_an_undo(self):
+        """The branch regenerates the block from its own store commit and records no records commit: the page is an
+        old-form page, so the check renders it with no records line too. Main's records line goes, and that is the
+        generator's own output for the page, not an undo."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        main_text = r.sh("show", "%s:%s" % (tip, self.path))
+        self.assertIsNotNone(self.gen.CONCEPT_BUILT_RECORDS.search(main_text))  # premise: main's page holds the records line
+        head = self.page(r.dir, store=tip)
+        self.assertIsNone(self.gen.CONCEPT_BUILT_RECORDS.search(head))  # premise: the branch's page has none
+        r.commit("regenerate the block from the branch's store commit", **{self.path: head})
+        got = r.verdict()
+        self.assertEqual(got, [], (got, r.notes))
+
+    def test_a_regenerated_block_that_swaps_both_built_lines_is_not_an_undo(self):
+        """Control: the branch regenerates both built lines with new commits. The same-shape swap reads as a rewrite,
+        not an undo, so the check must stay clean on it."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate both built lines from the branch's own commits", **{self.path: self.page(r.dir, store=tip, records=tip)})
+        got = r.verdict()
+        self.assertEqual(got, [], (got, r.notes))
+
+    def main_adds_then_branch_drops(self, drop):
+        """Main inserts the hand line `drop` into the page. A branch cut from there regenerates the block, which is fine,
+        and leaves that line out, which is an undo: the finding names main's commit that the branch undoes."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        self.land(r, "concept page", self.page(r.dir, drop=drop, store=base, records=base))
+        tip = self.land(r, "main adds the hand line", self.page(r.dir, store=base, records=base))
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate the block and leave the hand line out",
+                 **{self.path: self.page(r.dir, drop=drop, store=tip, records=tip)})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p and "main adds the hand line" in p for p in got), (got, r.notes))
+
+    def test_dropping_a_title_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("title")
+
+    def test_dropping_a_purpose_paragraph_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("purpose")
+
+    def test_dropping_a_members_heading_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("members")
+
+    def malformed_regen(self, broken):
+        """The twin of the first case with its markers broken. `broken` turns that regeneration into a page whose
+        markers are not one pair, which gets no exemption."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        page = broken(self.page(r.dir, store=tip))
+        with self.assertRaises(self.gen.ConceptError):  # the premise: the markers are not one pair
+            self.gen.concept_block_span(page)
+        r.commit("regenerate the block, with its markers broken", **{self.path: page})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def test_a_page_with_a_second_begin_marker_gets_no_exemption(self):
+        self.malformed_regen(lambda text: text + self.gen.CONCEPT_BEGIN + "\n")
+
+    def test_a_page_with_a_second_end_marker_gets_no_exemption(self):
+        self.malformed_regen(lambda text: text + self.gen.CONCEPT_END + "\n")
+
+    def test_a_hand_edited_block_that_drops_the_records_line_main_wrote_is_still_an_undo(self):
+        """The block no longer equals the render: a line typed into it, on top of the regeneration above. Only the
+        render is exempt, so the check refuses it. An edit that loses no main line is not this check's; --check owns it."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        fresh = self.page(r.dir, store=tip)
+        typed = fresh.replace(self.gen.CONCEPT_BEGIN + "\n", self.gen.CONCEPT_BEGIN + "\nTyped by hand.\n", 1)
+        self.assertNotEqual(typed, fresh)  # the premise: the block no longer equals the render
+        r.commit("hand-edit the block after regenerating it", **{self.path: typed})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def commit_files(self, r, msg, files):
+        """Commit each path in `files` (path -> text) as it is, with no key mangling. Returns the tip."""
+        for path, text in files.items():
+            r.put(path, text)
+        r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", msg)
+        r.push()
+        return r.sh("rev-parse", "HEAD")
+
+    def test_a_page_regenerated_from_an_older_store_commit_still_drops_the_rulings_main_wrote(self):
+        """Main's page records the newer store commit, which adds the second ruling. The branch's page records the older
+        commit, which lacks it, so its block drops the line main wrote. The page is its own exact render, so only the
+        undo check can refuse it."""
+        r = base_repo()
+        old = self.store_commit(r, [self.R_ONE])
+        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
+        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
+        tip = self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
+        self.assertIn(self.R_TWO["ruling"], r.sh("show", "%s:%s" % (tip, self.path)))  # premise: main's page holds the second line
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate from the older store commit", **{self.path: self.page(r.dir, store=old, members=self.MEMBERS)})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def test_a_page_regenerated_from_an_older_records_commit_still_drops_the_record_lines_main_wrote(self):
+        """Main's page records the newer records commit, where the record has a second ruling bullet. The branch's page
+        records the older commit, where it has one bullet, so its block drops the line main wrote. Only the undo check
+        can refuse it."""
+        r = base_repo()
+        path = "%s/rec-x.md" % self.gen.layout.layout()["kinds"]["decisions"]["path"]
+
+        def record(*bullets):
+            return "# Rec X\n\n## The ruling\n\n" + "".join("- **%s.** Keep the pilot small. %s\n" % b for b in bullets)
+
+        older = self.commit_files(r, "a record with one ruling", {path: record(("First head", "2026-11-10"))})
+        self.land(r, "concept page", self.page(r.dir, records=older, members=("record: rec-x",)))
+        newer = self.commit_files(r, "the record gains a second ruling",
+                                  {path: record(("First head", "2026-11-10"), ("Second head", "2026-11-20"))})
+        tip = self.land(r, "main regenerates from the newer records", self.page(r.dir, records=newer, members=("record: rec-x",)))
+        self.assertIn("Second head", r.sh("show", "%s:%s" % (tip, self.path)))  # premise: main's page holds the second bullet
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate from the older records commit", **{self.path: self.page(r.dir, records=older, members=("record: rec-x",))})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def head_drops_rulings(self, r, members, store, records=None):
+        """The head edits the generator so render_concept writes no ruling lines, regenerates the page with that generator
+        at `store` and `records`, and commits both. The rulings of `members` are read from `store`."""
+        import importlib.util
+        source = os.path.join(r.dir, "lint", "hook_catalog.py")
+        with open(source, encoding="utf-8") as f:
+            text = f.read()
+        writes_rulings = "_concept_store_lines(ruling_ids, entries) + "
+        self.assertEqual(text.count(writes_rulings), 1)  # premise: the one expression that writes the ruling lines
+        r.put("lint/hook_catalog.py", text.replace(writes_rulings, ""))
+        spec = importlib.util.spec_from_file_location("head_hook_catalog", source)
+        head_gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(head_gen)
+        entries = self.gen.ruled_store.read_store(r.dir, store)[0]
+        head = head_gen.render_concept(self.page(r.dir, members=members), r.dir, entries=entries, commit=store, records_commit=records)
+        self.assertNotIn(self.R_TWO["ruling"], head)  # premise: the head's own render drops the rulings
+        r.put(self.path, head)
+        r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", "drop the rulings in the generator, and regenerate the page with it")
+
+    def check_cli(self, r):
+        """(exit code, output) of the checker run as a script in the fixture, as CI runs the head's checkout."""
+        run = subprocess.run([sys.executable, os.path.join(r.dir, "lint", "check_silent_undo.py"), "--repo", r.dir],
+                             cwd=r.dir, capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        return run.returncode, run.stdout + run.stderr
+
+    def test_a_head_generator_that_drops_the_rulings_does_not_excuse_its_own_render(self):
+        """The head edits the generator so render_concept drops the ruling lines, regenerates the page with it, and commits
+        both. Its store commit is an older one than main's, so the ancestry rule refuses it first. The exemption must
+        still render with upstream's generator, which writes the lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        old = self.store_commit(r, [self.R_ONE])
+        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
+        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
+        self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, old)
+        code, out = self.check_cli(r)
+        self.assertNotIn("UNKNOWN", out, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.path, out, out)
+
+    def test_a_head_generator_that_drops_the_rulings_still_fails_at_the_same_commits_as_main(self):
+        """The head's page records the same store and records commits as main's page, so the ancestry rule passes it.
+        Only the render with upstream's generator can refuse it: its own generator writes no ruling lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        store = self.store_commit(r, [self.R_ONE, self.R_TWO])
+        records = self.git_in(r, "rev-parse", "HEAD")
+        self.land(r, "concept page", self.page(r.dir, store=store, records=records, members=("ruling: r-one",)))
+        self.land(r, "main adds the second ruling", self.page(r.dir, store=store, records=records, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, store, records)
+        code, out = self.check_cli(r)
+        self.assertNotIn("UNKNOWN", out, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.path, out, out)
+
+
 NO_EXCUSE = "check() takes no run_state: a Retire-run cite cannot excuse a debt close (decision debt-close-runs-retire)"
 
 
