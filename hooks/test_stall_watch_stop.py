@@ -5092,6 +5092,64 @@ def CI141_gh_pr_close_and_return_to_draft_print_no_cancel_line():
                        for p in expect_silent(base + [mcp_pr(MCP_READY, draft=True)], path_first=gh_open_path())]
 
 
+@case
+def CI142_fired_checkin_prints_no_cancel_line_and_no_gh_read():
+    """CI142. a check-in whose fire time has passed (FIRED_AHEAD) is no timer still to delete: a live wait that holds
+    it reads the PR's state for nothing and prints nothing, and a merge that closes that wait prints no cancel line
+    for it. Control: the same live wait with an unfired check-in reads the state once and prints the cancel line"""
+    problems = []
+    recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
+    reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)})
+    problems += expect(out.strip() == "", f"a fired check-in printed output on a live wait, want none: {out[:200]!r}")
+    problems += expect(reads == [], f"a fired check-in read the PR state on a live wait: {reads!r}")
+    merged_reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs + [gh_merge()]),
+                                   patch={"pr_state": state_reader("merged", merged_reads)})
+    problems += expect(out.strip() == "", f"a merge closed a wait with a fired check-in and printed: {out[:200]!r}")
+    problems += expect(merged_reads == [], f"a merge with a fired check-in read the PR state: {merged_reads!r}")
+    recs, call_id = cron_set(RET_A)
+    reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)})
+    problems += ["control, unfired check-in: " + p
+                 for p in cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])]
+    return problems + expect(reads == [CI_PR], f"control: the PR state was read {reads!r}, want one read of PR {CI_PR}")
+
+
+@case
+def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_this_one():
+    """CI143. a desktop session whose app watches another repo's PR with the same number (set_monitor or get_status
+    of other-org/other-repo#<this PR's number>, auto_fix on) does not watch this repo's PR, so the Stop still blocks
+    for this PR. Control: the same set_monitor for this repo's PR is silent"""
+    other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
+    other_ref = "other-org/other-repo#%s" % CI_PR
+    inp = {"url": other_url, "auto_fix": True, "address_comments": True}
+    problems = ["set_monitor: " + p
+                for p in expect_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))), pr=CI_PR)]
+    status = json.dumps({"bound": True, "pr": {"number": int(CI_PR), "url": other_url, "repo": "other-org/other-repo",
+                                               "host": "github.com", "state": "open", "draft": False},
+                         "monitor": {"auto_fix": True, "address_comments": True, "auto_merge": False,
+                                     "auto_archive_on_close": False}}, indent=2)
+    problems += ["get_status: " + p
+                 for p in expect_block(desktop_wait(*app_call("get_status", {}, status)), pr=CI_PR)]
+    own = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    return problems + ["control, this repo's PR: " + p
+                       for p in expect_silent(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF))))]
+
+
+@case
+def CI144_cron_delete_after_the_merge_ends_the_cancel_line():
+    """CI144. after a merge prints the cancel line for an unfired CronCreate check-in, a CronDelete of that id ends
+    it: the next Stop prints nothing. Control: the Stop before the CronDelete prints the line"""
+    recs, call_id = cron_set(RET_A)
+    base = [ready()] + recs + [gh_merge()]
+    problems = cancel_line(base, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])
+    delete = tool_call("CronDelete", {"id": RET_A})
+    result = tool_result(delete["message"]["content"][0]["id"], "Cancelled scheduled task %s." % RET_A)
+    return problems + ["after CronDelete: " + p
+                       for p in expect_silent(base + [delete, result], path_first=gh_open_path())]
+
+
 def paused_job(job_id, command):
     """A Bash call started with run_in_background that runs `command`, and its result."""
     cid = "toolu_" + job_id
