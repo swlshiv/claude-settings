@@ -159,6 +159,8 @@ sys.path.insert(0, HERE)
 from test_settings_matcher import SETTINGS, JUDGE_TYPES, judge_hooks  # noqa: E402  one home for settings.json, the judge walk and its hook types
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
 from hook_catalog import pull_request_run  # noqa: E402  one home for the records waiver: the generator's own rule for a waived run
+import hook_catalog  # noqa: E402  the generator; render_concept is looked up by name (ConceptPage.render)
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 
 
 def read(path, encoding="utf-8-sig"):
@@ -1908,6 +1910,221 @@ class RealCellCap(unittest.TestCase):
         cut = [(len(u["What it does"]), u["Key"]) for c, u in zip(capped, full) if c["What it does"] != u["What it does"]]
         self.assertFalse(cut, "%d cells cut at the cap of %d; the longest cell is %d chars, so the cap must be at least that: %s" % (
             len(cut), saved[0], max(len(u["What it does"]) for u in full), "; ".join("%s %d chars" % (k, n) for n, k in sorted(cut, reverse=True))))
+
+
+# ---- the concept page: render_concept regenerates one block from the ruled store and the records -----------
+# Contract (lint/hook_catalog.py): render_concept(page_text, repo_root, entries=None, steps=None). Only the block
+# between the two markers is regenerated; every byte outside it stays. Each case passes entries and steps, so no
+# case reads origin/roadmap. While the generator has no render_concept, ConceptPage.render returns "", and each
+# case fails on the line or the bytes it claims, never on the missing name (P3).
+
+CONCEPT_BEGIN = "<!-- concept-rulings:begin -->"
+CONCEPT_END = "<!-- concept-rulings:end -->"
+DASH = "—"
+AT = "2026-11-20T09:00:00-06:00"
+OWNER_ONE = "Owner ruling, 2026-11-20: keep the pilot to one page."
+OWNER_TWO = "Owner ruling, 2026-11-21: merge it only after the page is green."
+PLAIN_SENTENCE = "Build notes say the table layout is final."
+# The filler puts the owner rulings past the character where the owner-sentence home starts reading. No case pins that limit.
+FILLER = "The pilot keeps each page short and plain. " * 20
+
+
+def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None):
+    entry = {"id": entry_id, "at": at, "ruling": ruling, "source": source}
+    if quote is not None:
+        entry["quote"] = quote
+    if step is not None:
+        entry["step"] = step
+    if lands_in is not None:
+        entry["lands_in"] = lands_in
+    return entry
+
+
+def concept_page(members, purpose="Purpose: keep the merge pilot small.\n", block="STALE JUNK the regeneration must replace\n", tail=""):
+    listed = "".join("- %s\n" % member for member in members)
+    return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n" + listed + "\n" + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + tail
+
+
+def concept_line(who, when, quote, home, state):
+    return '- %s, %s: "%s" %s %s, %s' % (who, when, quote, DASH, home, state)
+
+
+def concept_decision():
+    return "# Merge pilot decision\n\n## The ruling\n\n" + FILLER.strip() + "\n\n" + OWNER_ONE + "\n\n" + OWNER_TWO + "\n\n" + PLAIN_SENTENCE + "\n"
+
+
+def owner_sentences_of(text):
+    """The owner-sentence home in hooks/question_form.py, imported the way test_the_guards_records_header imports guard_merge."""
+    hooks = os.path.join(ROOT, "hooks")
+    sys.path.insert(0, hooks)
+    try:
+        from question_form import _owner_sentences
+    finally:
+        sys.path.remove(hooks)
+    return _owner_sentences(text)
+
+
+class ConceptPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.run_dir = _test_temp.run_folder()  # the shared home of the run folder; its sweep is proven in lint/test_test_temp.py
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.run_dir, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
+
+    def tree(self, files):
+        root = tempfile.mkdtemp(prefix="concept_", dir=self.run_dir)
+        for rel, text in files.items():
+            put(root, rel, text)
+        return root
+
+    def render(self, page, entries=(), steps=None, files=None):
+        """render_concept's text for `page`, or "" while the generator has no such name."""
+        generate = getattr(hook_catalog, "render_concept", None)
+        if generate is None:
+            return ""
+        return generate(page, self.tree(files or {}), entries=list(entries), steps=dict(steps or {}))
+
+    def block(self, text):
+        """The lines between the markers. A render without both markers fails here, by name."""
+        self.assertTrue(CONCEPT_BEGIN in text and CONCEPT_END in text, "the render has no concept block (got %r)" % text[:60])
+        return text[text.index(CONCEPT_BEGIN) + len(CONCEPT_BEGIN):text.index(CONCEPT_END)].splitlines()
+
+    def generated(self, text):
+        return [line for line in self.block(text) if line.startswith("- ")]
+
+    def line_with(self, lines, text):
+        hits = [line for line in lines if text in line]
+        self.assertEqual(len(hits), 1, "want one line with %r, got %r" % (text, lines))
+        return hits[0]
+
+    def test_concept_line_is_who_when_quote_home_and_state(self):
+        entry = concept_entry("r-built", AT, "Ship the pilot.", quote="Ship the pilot merge.", step="merge-pilot",
+                              lands_in={"path": "docs/decisions/merge-pilot.md", "contains": "pilot"})
+        out = self.render(concept_page(["ruling: r-built"]), [entry], {"merge-pilot": "done"})
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Ship the pilot merge.", "merge-pilot", "built")])
+
+    def test_concept_state_is_not_built_when_its_step_is_not_done(self):
+        entry = concept_entry("r-gate", AT, "Gate it.", quote="Gate the merge.", step="gate-step")
+        out = self.render(concept_page(["ruling: r-gate"]), [entry], {"gate-step": "open"})
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Gate the merge.", "store r-gate", "not built")])
+
+    def test_concept_state_is_no_step_when_the_ruling_names_none(self):
+        entry = concept_entry("r-none", AT, "Keep docs short.", quote="Keep the docs short.")
+        out = self.render(concept_page(["ruling: r-none"]), [entry], {})
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Keep the docs short.", "store r-none", "no step")])
+
+    def test_concept_quote_shows_only_its_first_line(self):
+        entry = concept_entry("r-lines", AT, "Ruling text.", quote="First quote line.\nSecond quote line, must not show.")
+        out = self.render(concept_page(["ruling: r-lines"]), [entry])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "First quote line.", "store r-lines", "no step")])
+
+    def test_concept_without_a_quote_shows_the_first_line_of_the_ruling(self):
+        entry = concept_entry("r-plain", AT, "First ruling line.\nSecond ruling line, must not show.")
+        out = self.render(concept_page(["ruling: r-plain"]), [entry])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "First ruling line.", "store r-plain", "no step")])
+
+    def test_concept_owner_rulings_come_before_others_even_when_older(self):
+        entries = [concept_entry("r-triage", "2026-11-22T09:00:00-06:00", "Gate the merge.", source="triage", quote="Gate the merge."),
+                   concept_entry("r-owner", "2026-11-10T09:00:00-06:00", "Keep it small.", source="owner", quote="Keep it small.")]
+        lines = self.generated(self.render(concept_page(["ruling: r-triage", "ruling: r-owner"]), entries))
+        owner = self.line_with(lines, "Keep it small.")
+        triage = self.line_with(lines, "Gate the merge.")
+        self.assertLess(lines.index(owner), lines.index(triage), "the older owner ruling should lead the newer triage ruling: %r" % lines)
+
+    def test_concept_owner_group_is_any_source_that_contains_owner(self):
+        entries = [concept_entry("r-relay", "2026-11-10T09:00:00-06:00", "Relay it.", source="Relay for the Owner", quote="Relay it."),
+                   concept_entry("r-triage", "2026-11-22T09:00:00-06:00", "Gate it.", source="triage", quote="Gate it.")]
+        lines = self.generated(self.render(concept_page(["ruling: r-relay", "ruling: r-triage"]), entries))
+        relay = self.line_with(lines, "Relay it.")
+        triage = self.line_with(lines, "Gate it.")
+        self.assertLess(lines.index(relay), lines.index(triage), "a source that contains Owner should lead the newer triage ruling: %r" % lines)
+
+    def test_concept_newest_first_by_instant_within_a_group(self):
+        # A is 05:00 UTC on 11-21 and B is 02:00 UTC on 11-21, so A is the newer. Sorting the text of `at` gets this wrong.
+        entries = [concept_entry("r-a", "2026-11-20T23:00:00-06:00", "Newest ruling A.", quote="Newest ruling A."),
+                   concept_entry("r-b", "2026-11-21T02:00:00+00:00", "Second ruling B.", quote="Second ruling B."),
+                   concept_entry("r-c", "2026-11-10T09:00:00-06:00", "Oldest ruling C.", quote="Oldest ruling C.")]
+        lines = self.generated(self.render(concept_page(["ruling: r-a", "ruling: r-b", "ruling: r-c"]), entries))
+        positions = [lines.index(self.line_with(lines, text)) for text in ("Newest ruling A.", "Second ruling B.", "Oldest ruling C.")]
+        self.assertEqual(positions, sorted(positions), "want newest first by instant, got lines %r" % lines)
+
+    def test_concept_record_lines_come_after_the_store_lines(self):
+        files = {"docs/decisions/concept-decision.md": concept_decision()}
+        page = concept_page(["record: concept-decision", "ruling: r-one"])
+        lines = self.generated(self.render(page, [concept_entry("r-one", AT, "One.", quote="Ruling one.")], files=files))
+        store = lines.index(self.line_with(lines, "Ruling one."))
+        record = [lines.index(line) for line in lines if OWNER_ONE in line or OWNER_TWO in line]
+        self.assertTrue(record, "no record line for the owner rulings: %r" % lines)
+        self.assertGreater(min(record), store, "a record line comes before the store line: %r" % lines)
+
+    def test_concept_only_members_render(self):
+        entries = [concept_entry("r-in", AT, "In.", quote="Member ruling."), concept_entry("r-out", AT, "Out.", quote="Stranger ruling.")]
+        lines = self.generated(self.render(concept_page(["ruling: r-in"]), entries))
+        self.assertEqual(lines, [concept_line("owner", AT, "Member ruling.", "store r-in", "no step")])
+
+    def test_concept_unknown_ruling_id_prints_an_unknown_line(self):
+        lines = self.generated(self.render(concept_page(["ruling: r-missing"])))
+        unknown = [line for line in lines if line.startswith("- unknown:")]
+        self.assertTrue(any("r-missing" in line for line in unknown), "no '- unknown:' line names r-missing: %r" % lines)
+
+    def test_concept_missing_record_prints_an_unknown_line(self):
+        lines = self.generated(self.render(concept_page(["record: no-such-decision"])))
+        unknown = [line for line in lines if line.startswith("- unknown:")]
+        self.assertTrue(any("no-such-decision" in line for line in unknown), "no '- unknown:' line names no-such-decision: %r" % lines)
+
+    def test_concept_record_member_expands_to_each_owner_sentence(self):
+        found = owner_sentences_of(concept_decision())
+        self.assertIn(OWNER_ONE, found, "scope: the owner-sentence home does not return the first fixture ruling")
+        self.assertIn(OWNER_TWO, found, "scope: the owner-sentence home does not return the second fixture ruling")
+        files = {"docs/decisions/concept-decision.md": concept_decision()}
+        lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
+        for sentence in (OWNER_ONE, OWNER_TWO):
+            hits = [line for line in lines if sentence in line]
+            self.assertEqual(len(hits), 1, "want one line for %r, got %r" % (sentence, lines))
+            self.assertTrue(hits[0].endswith(", no step"), "want state 'no step' on the record line %r" % hits[0])
+        self.assertFalse([line for line in lines if PLAIN_SENTENCE in line], "a sentence with no ruling word got a line: %r" % lines)
+
+    def test_concept_control_owner_sentences_reads_the_record_fixture(self):
+        found = owner_sentences_of(concept_decision())
+        self.assertIn(OWNER_ONE, found)
+        self.assertIn(OWNER_TWO, found)
+        self.assertNotIn(PLAIN_SENTENCE, found)
+
+    def test_concept_regenerates_only_the_block_and_keeps_every_byte_outside_it(self):
+        purpose = ("Purpose: it's a pilot, the café way.\n"
+                   "Use `<!--` to open a comment, and keep a ` mark alone.\n\n"
+                   "```\n- ruling: ghost-id\n```\n")
+        page = concept_page(["ruling: r-one", "ruling: r-two"], purpose=purpose, block="STALE JUNK\n",
+                            tail="Notes: ünïcode, last line.\n")
+        entries = [concept_entry("r-one", AT, "One.", quote="Ruling one."),
+                   concept_entry("r-two", "2026-11-21T09:00:00-06:00", "Two.", quote="Ruling two.")]
+        out = self.render(page, entries)
+        self.assertCountEqual(self.generated(out), [concept_line("owner", AT, "Ruling one.", "store r-one", "no step"),
+                                                    concept_line("owner", "2026-11-21T09:00:00-06:00", "Ruling two.", "store r-two", "no step")])
+        self.assertTrue(out.startswith(page[:page.index(CONCEPT_BEGIN)]), "bytes before the block changed")
+        self.assertTrue(out.endswith(page[page.index(CONCEPT_END) + len(CONCEPT_END):]), "bytes after the block changed")
+        self.assertNotIn("STALE JUNK", out, "the old block text survived")
+
+    def test_concept_second_render_of_its_own_output_is_the_same_text(self):
+        entries = [concept_entry("r-one", AT, "One.", quote="Ruling one.")]
+        first = self.render(concept_page(["ruling: r-one"]), entries)
+        self.assertEqual(self.generated(first), [concept_line("owner", AT, "Ruling one.", "store r-one", "no step")])
+        self.assertEqual(self.render(first, entries), first, "a second render changed the text")
+
+    def test_concept_no_members_leave_an_empty_block(self):
+        out = self.render(concept_page([]))
+        self.assertEqual([line for line in self.block(out) if line.strip()], [], "an empty Members list left block lines")
+        self.assertNotIn("STALE JUNK", out, "the old block text survived")
+
+    def test_concept_forty_rulings_get_forty_lines(self):
+        entries = [concept_entry("r-%02d" % n, "2026-11-01T09:%02d:00-06:00" % n, "Ruling %d." % n, quote="Ruling %d." % n)
+                   for n in range(40)]
+        lines = self.generated(self.render(concept_page(["ruling: r-%02d" % n for n in range(40)]), entries))
+        self.assertEqual(len(lines), 40, "want one line per ruling, got %d: %r" % (len(lines), lines))
+        for n in range(40):
+            self.line_with(lines, "Ruling %d." % n)
 
 
 if __name__ == "__main__":
