@@ -4236,6 +4236,11 @@ class LostQuote(unittest.TestCase):
     STRAY = "docs/decisions/stray-quote.md"
     DESK = "docs/decisions/desk-note.md"
     FENCED = "docs/decisions/fence-open.md"
+    NESTED = "docs/decisions/nested-quote.md"
+    KEPT_ENTRY = "docs/decisions/kept-entry.md"
+    HEADED = "docs/decisions/heading-quote.md"
+    OPENER = "docs/decisions/stray-opener.md"
+    KEPT_QUOTE = "docs/decisions/kept-quote.md"
 
     def setUp(self):
         self.r = Repo(origin_head=True)
@@ -4480,6 +4485,60 @@ class LostQuote(unittest.TestCase):
         self.pr(delete=(self.FENCED,))
         self.reached(self.FENCED, quote)
         self.flagged(self.FENCED, self.r.verdict(), "an unclosed code fence hid the owner quote after it")
+
+    def test_a_nested_quote_loses_its_outer_span_is_red(self):
+        # the form of docs/decisions/auto-mode-owner-acts.md: an outer quote with an inner pair of marks; the inner entry name survives
+        outer = 'Amend settings.json autoMode.allow entry "Merge Tool Read Checks" now, without the refusal words'
+        self.add_main({
+            self.NESTED: record("Nested quote", self.HOME, '- owner, 2026-11-15 11:30 CST: "%s"' % outer),
+            self.KEPT_ENTRY: record("Kept entry", self.HOME, 'The entry "Merge Tool Read Checks" stays.'),
+        }, "add a nested-quote record")
+        self.pr(delete=(self.NESTED,))
+        self.reached(self.NESTED, outer)
+        self.flagged(self.NESTED, self.r.verdict(), "a nested quote lost its outer span, and only the inner span was read")
+
+    def guard_mistake_case(self, unit, cause):
+        self.guard_form_case(unit, cause, unit)
+
+    def test_a_mistake_with_a_date_label_loss_is_red(self):
+        unit = "Mistake, 2026-11-20: the agent pushed a red commit to main."
+        self.guard_mistake_case(unit, "a guard's `Mistake, <date>:` unit is in no surviving place")
+
+    def test_a_mistake_reported_label_loss_is_red(self):
+        unit = "Mistake, reported: the agent pushed a red commit to main."
+        self.guard_mistake_case(unit, "a guard's `Mistake, reported:` unit is in no surviving place")
+
+    def test_a_mistake_dated_in_words_loss_is_red(self):
+        # the form of docs/decisions/gh-api-budget.md, line 19
+        unit = "Mistake, Nov 24, 2026: every merge-tool PR read read unknown."
+        self.guard_mistake_case(unit, "a guard's `Mistake, <date in words>:` unit is in no surviving place")
+
+    def test_a_heading_directly_above_an_owner_quote_loss_is_red(self):
+        # the owner line is a paragraph, not a list item: only the heading's own unit keeps it from being hidden under the heading
+        quote = "Keep the desk lamp off during reviews."
+        self.add_main({self.HEADED: "# Heading case\n\nHome: %s\n\n## Keep the store\nowner, 2026-11-20 14:46 CST: \"%s\"\n"
+                                    % (self.HOME, quote)}, "add a heading-above-quote record")
+        self.pr(delete=(self.HEADED,))
+        self.reached(self.HEADED, quote)
+        self.flagged(self.HEADED, self.r.verdict(), "a heading directly above an owner quote hid the quote")
+
+    def test_a_stray_opener_before_a_real_quote_loss_is_red(self):
+        quote = "Keep the hall light on until nine."
+        self.add_main({self.OPENER: record("Stray opener", self.HOME, '- owner, 2026-11-20 14:46 CST: a "stray "%s"' % quote)},
+                      "add a stray-opener record")
+        self.pr(delete=(self.OPENER,))
+        self.reached(self.OPENER, quote)
+        self.flagged(self.OPENER, self.r.verdict(), "a stray opener before a real quote hid the quote")
+
+    def test_a_stray_opener_before_a_real_quote_that_survives_passes(self):
+        quote = "Keep the hall light on until nine."
+        self.add_main({
+            self.OPENER: record("Stray opener", self.HOME, '- owner, 2026-11-20 14:46 CST: a "stray "%s"' % quote),
+            self.KEPT_QUOTE: record("Kept quote", self.HOME, "The hall rule stands: %s" % quote),
+        }, "add a stray-opener record and a kept copy of its quote")
+        self.pr(delete=(self.OPENER,))
+        self.reached(self.OPENER, quote)
+        self.clean(self.r.verdict(), "a stray opener before a real quote that a kept record holds")
 
 
 if __name__ == "__main__":
