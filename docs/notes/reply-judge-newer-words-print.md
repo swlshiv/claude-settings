@@ -1,0 +1,1 @@
+- reply-judge-newer-words-print: on the older prompt, hooks/reply_judge.py (~:475-476) prints a note unless the reason names a newer rule id. A reason that words a newer rule's finding without its id still prints; only the prompt text prevents it (found in PR 3967 round 3). Seen: 2026-11-28 x1
