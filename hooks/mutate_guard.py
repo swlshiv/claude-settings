@@ -763,6 +763,9 @@ MUTATIONS = [
      '        reach = tokens if at is None else tokens[:_skip_uv_run(tokens, at) + 1]',
      '        reach = tokens[at:] if at is not None else tokens',
      "guard", "verdict-pipe: a timeout ahead of verdict, piped to tail"),
+    ("pipe-hides-git-failure: the finder never reports a hit, so no piped git write is refused",
+     '(hit := _pipe_hides_git_failure_in(text))', '(hit := "")', "guard",
+     "pipe-hides-git-failure: the incident form, a piped switch then a merge after"),
     ("detached-launch: the clause is never called, so the whole rule is gone",
      '    matched = detached_launch_hit(stripped)\n    if matched:\n'
      '        refuse(tool, "deny", "detached-launch", DETACHED_LAUNCH_REASON, matched)',
