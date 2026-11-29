@@ -20,11 +20,27 @@ def head_of(number):
     return "%040x" % (0xabc000 + number)
 
 
-def integration_pr(number, name, lanes, dropped=()):
-    """A closed integration PR as the pulls list gives it. Its body is the freeze block merge.freeze_lines writes, the one home of the block."""
-    body = "\n".join(merge.freeze_lines(name, {n: head_of(n) for n in lanes}, dropped=dropped, base="%040x" % 1))
+NONE_DROPPED = "Dropped: none"  # the line every build prints when it drops no member; a body with no Dropped line at all is old data
+
+
+def closed_pr(number, name, body):
+    """A closed integration PR as the pulls list gives it, its body the text `body`."""
     return {"number": number, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "Batch %s" % name, "body": body,
             "head": {"ref": merge.integration_branch(name), "sha": head_of(number)}, "base": {"ref": "main"}}
+
+
+def integration_pr(number, name, lanes, dropped=()):
+    """A closed integration PR as the pulls list gives it. Its body is the freeze block merge.freeze_lines writes, the one home of the block."""
+    return closed_pr(number, name, "\n".join(merge.freeze_lines(name, {n: head_of(n) for n in lanes}, dropped=dropped, base="%040x" % 1)))
+
+
+def block_pr(number, name, lanes, dropped=None):
+    """A closed integration PR whose body is the freeze block written out line by line, so a case states the form it reads: a `Dropped: #N` line for
+    each dropped member, NONE_DROPPED when nothing dropped. `dropped` None is old data: a block with no Dropped line at all."""
+    lines = [merge.BATCH_BEGIN, f"Batch: {name}", "Base: %040x" % 1, *(f"Lane: #{n} {head_of(n)}" for n in sorted(lanes))]
+    if dropped is not None:
+        lines += [f"Dropped: #{n}" for n in dropped] or [NONE_DROPPED]
+    return closed_pr(number, name, "\n".join([*lines, merge.BATCH_END]))
 
 
 def checks_run(head_number, seconds, name="checks"):

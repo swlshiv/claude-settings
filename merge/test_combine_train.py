@@ -29,8 +29,7 @@ The contract these cases read (the tool's own output; the labels are exact):
     --queue reads them.
     A member's live head is the ref GitHub serves a pull head at, refs/pull/N/head on origin. A member whose live head is not
     its queued head, or that clashes with the newest main, leaves by name (`left out #N: ...`, with its paths); no conflict is
-    fixed by hand. Under 10 ready members (ruling 10:23 CST Nov 20: a backlog of 10 or more combines) the run prints
-    `merge alone`, builds nothing, and exits 3. The run prints the integration PR's freeze block, from merge.BATCH_BEGIN to
+    fixed by hand. With fewer than two members left, the run prints `merge alone`, builds nothing, and exits 3. The run prints the integration PR's freeze block, from merge.BATCH_BEGIN to
     merge.BATCH_END: the body the PR carries (ruling own-811-c-marker-line, the combined PR's marker line). It pushes nothing
     and makes no gh pr create, ready or merge call.
   A member whose live head has a run with a failed job leaves by name with that job; one whose runs cannot be read leaves, named unknown.
@@ -58,7 +57,7 @@ sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no te
 import _test_git  # noqa: E402,F401  test-run signing opt-out for the fixture commits (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 import merge  # noqa: E402  merge.CI_JOB is the one home of a ci-job run; these cases point it at a fake
-from batch_history import (RecordedHost, checks_run, folding_history, head_of, integration_pr, member, measures,  # noqa: E402
+from batch_history import (RecordedHost, block_pr, checks_run, folding_history, head_of, integration_pr, member, measures,  # noqa: E402
                            served_history, verdict_of)  # the one home of the batch-verdict fakes (testing/batch_history.py)
 
 TOOL = os.path.join(HERE, "combine_train.py")
@@ -393,7 +392,7 @@ def run_build(root, queue, shims=None):
 
 
 FRONT = 101  # the first batch row: the front PR, which merges alone and is no member (ruling 10:23 CST Nov 20)
-MEMBERS = list(range(102, 112))  # ten batch rows behind the front: the backlog at the threshold, counted without the front
+MEMBERS = list(range(102, 112))  # ten batch rows behind the front, counted without the front
 BATCH_ROWS = [(n, "lane lint") for n in [FRONT] + MEMBERS]  # eleven lane lint rows (heads with no proof yet), so the build runs under either reading of the count
 OTHER_ROWS = [(112, "batch"), (113, "none"), (114, "blocked on #111")]  # rows whose act is not lane lint: a batch row holds a lint PASS and merges alone; each has a real head, so one folded in shows as a second parent
 STACKED_BASE = "pr-99"  # a base ref that no open fixture PR holds as its head: a stacked PR on it reads act lane lint, not blocked on #N
@@ -1042,7 +1041,7 @@ class BuildChain(unittest.TestCase):
 
 class BuildOfAnySize(unittest.TestCase):
     """The build is explicit: a runner or the owner who asks for --build gets one, of any size. The count is ruled out and the verdict gates only the
-    hints, so no build prints 'merge alone' from a count (decision session-tiers, item 2). Re-pointed from the threshold of ten."""
+    hints, so no build prints 'merge alone' from a count (decision session-tiers, item 2)."""
 
     def build_of(self, count):
         root = make_repo({"README.md": "x\n"}, checks=READY)
@@ -1154,6 +1153,17 @@ class BuildPrintsFreezeBlock(unittest.TestCase):
         self.assertEqual(block["lanes"], dict(heads), "parse_freeze reads the lanes as %r, not the 12 member heads" % (block["lanes"],))
         branch = merge.integration_branch(BUILD_NAME)
         self.assertTrue(merge.is_integration_pr({"branch": branch, "body": body}), "is_integration_pr says the printed body is not an integration PR of %s" % branch)
+
+    def test_a_clean_build_prints_dropped_none(self):
+        """A build that drops no member prints `Dropped: none` in its block. A block with no Dropped line is old data, so the marker is what tells a clean
+        history from one whose drops are unread."""
+        root = make_repo({"README.md": "x\n"}, checks=READY)
+        heads = add_members(root, TWELVE)
+        queue = build_queue(root, heads)
+        rc, out, err, _ci = run_build(root, queue)
+        _begins, _ends, body = printed_block(out)
+        self.assertIsNotNone(body, "the printed freeze block does not run from its begin marker to its end marker: %s" % shown(out, err))
+        self.assertIn("Dropped: none", body.split("\n"), "the clean build printed no `Dropped: none` line, so its block reads as old data: %s" % body)
 
 
 class BuildReadsReviewedRows(unittest.TestCase):
@@ -1423,14 +1433,32 @@ class MeasuresFromIntegrationPRs(unittest.TestCase):
         self.assertTrue(all(host.handles(c) for c in host.calls), "the reader read a route the fake does not serve: %s" % host.calls)
 
     def test_two_clean_integration_prs_read_zero_clash_and_fold_the_backlog(self):
-        # no dropped member on either PR: the clash rate is measured at 0, and no run is read, so no rebuild time is measured
-        prs = [integration_pr(3401, "clean-a", lanes=[3411, 3412, 3413]), integration_pr(3402, "clean-b", lanes=[3421, 3422, 3423])]
+        # `Dropped: none` on either PR: nothing dropped, so the clash rate is measured at 0, and no run is read, so no rebuild time is measured
+        prs = [block_pr(3401, "clean-a", lanes=[3411, 3412, 3413], dropped=()), block_pr(3402, "clean-b", lanes=[3421, 3422, 3423], dropped=())]
         host = RecordedHost(pulls=prs, runs={})
         got = self.read(host)
-        self.assertEqual(got["clash_rate"], 0.0, "two integration PRs with no dropped member give clash 0.0, got %r" % (got["clash_rate"],))
+        self.assertEqual(got["clash_rate"], 0.0, "two integration PRs with `Dropped: none` give clash 0.0, got %r" % (got["clash_rate"],))
         verdict = verdict_of(self, [member(n) for n in (3411, 3412)], got)
         self.assertTrue(verdict.fold, "two lanes on a clean history fold: one lint each (2 x 550 s) against one lint with clash 0 (its rebuild term is 0): %s"
                         % verdict.reason)
+
+    def test_a_history_of_old_data_only_reads_clash_unknown_and_goes_alone(self):
+        """Old data is a body with no Dropped line. Its drops are unread, so the clash rate is unknown (None), and the verdict goes alone and names the clash rate."""
+        prs = [block_pr(3501, "old-a", lanes=[3511, 3512, 3513], dropped=None), block_pr(3502, "old-b", lanes=[3521, 3522, 3523], dropped=None)]
+        got = self.read(RecordedHost(pulls=prs, runs={}))
+        self.assertIsNone(got["clash_rate"], "two integration PRs with no Dropped line (old data) give clash %r, want unknown (None)" % (got["clash_rate"],))
+        verdict = verdict_of(self, [member(n) for n in (3511, 3512, 3513, 3521, 3522, 3523)], got)
+        self.assertFalse(verdict.fold, "an unread clash rate folded the backlog: %s" % verdict.reason)
+        self.assertTrue(names_measure(verdict.reason, "clash_rate"), "the reason does not name the unknown clash rate: %s" % verdict.reason)
+
+    def test_a_mix_counts_only_the_prs_whose_block_has_a_dropped_line(self):
+        """The clash rate is the drops over the members of the PRs that have a Dropped line, `Dropped: none` included. Old data beside them counts for nothing."""
+        prs = [block_pr(3601, "old", lanes=[3611, 3612, 3613], dropped=None), block_pr(3602, "none", lanes=[3621, 3622], dropped=()),
+               block_pr(3603, "drop", lanes=[3631, 3632, 3633, 3634], dropped=[3635])]
+        got = self.read(RecordedHost(pulls=prs, runs={head_of(3603): [checks_run(3603, 600)]}))
+        self.assertIsNotNone(got["clash_rate"], "the mix gives clash None: the PRs with a Dropped line are unread")
+        self.assertAlmostEqual(got["clash_rate"], 1 / 7, places=6,
+                               msg="clash %r, want 1/7: one drop over the seven members of the two PRs with a Dropped line (old data counts for nothing)" % (got["clash_rate"],))
 
     def test_no_integration_pr_gives_none_and_the_backlog_goes_alone(self):
         ordinary = {"number": 3200, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "A lane", "body": "no freeze block here",
