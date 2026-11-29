@@ -66,6 +66,8 @@ def make_repo(where, branch="main"):
 
 def run_installer(args, cfg_dir=None, env_extra=None):
     env = dict(os.environ)
+    # Every run gets the fake launchctl first on PATH, so no case reaches the real launchd.
+    env.update(launchctl_env(os.path.join(ROOT, "launchctl_calls.txt"), ""))
     if cfg_dir:
         env["CLAUDE_CONFIG_DIR"] = cfg_dir
     if env_extra:
@@ -225,7 +227,7 @@ exit 0
 """
 # Each verb here changes launchd state. The installer may read whether its job is loaded and never run one of these.
 LAUNCHCTL_CHANGE_VERBS = {"bootout", "bootstrap", "load", "unload", "enable", "disable", "kickstart", "remove", "kill"}
-STALE_PREFIX = "loaded job is stale, reload with:"
+PREDATE_PREFIX = "loaded job may predate this plist; reload with:"
 
 
 def launchd_target():
@@ -268,9 +270,9 @@ def launchctl_calls(log_path):
 )
 class ReportsAStaleLoadedJob(unittest.TestCase):
     """The installer asks launchd one read-only question: is its own job loaded (`print`, read by exit code).
-    A loaded job, with plist bytes that the run just changed or first wrote, gets one stale line naming the exact
-    reload command. The installer changes no job: no change verb may appear in the fake's log. This suite never
-    touches the real launchd."""
+    A loaded job gets one line naming the reload command, whatever the plist bytes: a rerun after an ignored
+    line must say it again. The installer changes no job: no change verb may appear in the fake's log. This suite
+    never touches the real launchd."""
 
     @classmethod
     def setUpClass(cls):
@@ -302,38 +304,36 @@ class ReportsAStaleLoadedJob(unittest.TestCase):
         self.assertEqual(changed, [],
                          "the installer called launchctl to change a job; the fake logged %r" % changed)
 
-    def assert_reports_stale(self, result, plist_path, calls):
+    def assert_reports_line(self, result, plist_path, calls):
         self.assert_no_change(calls)
-        reload_line = "%s launchctl unload %s && launchctl load -w %s" % (STALE_PREFIX, plist_path, plist_path)
-        stale = [line for line in result.stdout.splitlines() if line.startswith(STALE_PREFIX)]
-        self.assertEqual(stale, [reload_line],
-                         "no stale line: a job is loaded and the plist bytes changed, and the installer "
-                         "did not say so")
+        reload_line = "%s launchctl unload %s && launchctl load -w %s" % (PREDATE_PREFIX, plist_path, plist_path)
+        lines = [line for line in result.stdout.splitlines() if line.startswith(PREDATE_PREFIX)]
+        self.assertEqual(lines, [reload_line],
+                         "no reload line: a job is loaded, and the installer did not say it may predate the plist")
 
-    def assert_no_stale(self, result, calls):
+    def assert_no_line(self, result, calls):
         self.assert_no_change(calls)
-        stale = [line for line in result.stdout.splitlines() if line.startswith(STALE_PREFIX)]
-        self.assertEqual(stale, [],
-                         "a stale line printed although no job is loaded or the plist bytes did not change")
+        lines = [line for line in result.stdout.splitlines() if line.startswith(PREDATE_PREFIX)]
+        self.assertEqual(lines, [], "a reload line printed although no job is loaded")
 
-    def test_loaded_job_and_changed_plist_print_the_reload_line(self):
+    def test_loaded_job_with_changed_plist_prints_the_line(self):
         self.install("changed", loaded=False)
         result, plist_path, calls = self.install("changed", loaded=True, hour=5)
-        self.assert_reports_stale(result, plist_path, calls)
+        self.assert_reports_line(result, plist_path, calls)
 
-    def test_loaded_job_with_no_plist_before_prints_the_reload_line(self):
+    def test_loaded_job_with_no_plist_before_prints_the_line(self):
         result, plist_path, calls = self.install("fresh", loaded=True)
-        self.assert_reports_stale(result, plist_path, calls)
+        self.assert_reports_line(result, plist_path, calls)
 
-    def test_no_loaded_job_prints_no_stale_line(self):
+    def test_loaded_job_on_a_rerun_with_unchanged_plist_prints_the_line(self):
+        self.install("rerun", loaded=False)
+        result, plist_path, calls = self.install("rerun", loaded=True)
+        self.assert_reports_line(result, plist_path, calls)
+
+    def test_no_loaded_job_prints_no_line(self):
         self.install("unloaded", loaded=False)
         result, _, calls = self.install("unloaded", loaded=False, hour=5)
-        self.assert_no_stale(result, calls)
-
-    def test_loaded_job_with_unchanged_plist_prints_no_stale_line(self):
-        self.install("same", loaded=False)
-        result, _, calls = self.install("same", loaded=True)
-        self.assert_no_stale(result, calls)
+        self.assert_no_line(result, calls)
 
 
 class RefusesALinkedWorktree(unittest.TestCase):
@@ -383,7 +383,8 @@ class RefusesWhenWorktreeStatusIsUnreadable(unittest.TestCase):
         blind_bin = os.path.join(ROOT, "blind_bin_install")
         make_blind_git(blind_bin)
         env = dict(os.environ)
-        env["PATH"] = blind_bin + os.pathsep + env.get("PATH", "")
+        env.update(launchctl_env(os.path.join(ROOT, "launchctl_calls.txt"), ""))
+        env["PATH"] = blind_bin + os.pathsep + env["PATH"]
         lib_dir = os.path.join(ROOT, "lib_unreadable")
         result = subprocess.run(
             [sys.executable, INSTALLER, "--repo-root", repo, "--library-dir", lib_dir],
@@ -420,10 +421,15 @@ class CostTests(unittest.TestCase):
         case = tempfile.mkdtemp(dir=self.base)
         checkout, library, config = (os.path.join(case, name) for name in ("checkout", "library", "config"))
         make_repo(checkout)
-        env = dict(launchctl_env(os.path.join(case, "launchctl_calls.txt"), ""), CLAUDE_CONFIG_DIR=config)
+        if os.path.exists(self.calls_path()):
+            os.remove(self.calls_path())  # the fake's log holds this install's calls only
+        env = dict(launchctl_env(self.calls_path(), ""), CLAUDE_CONFIG_DIR=config)
         with mock.patch.dict(os.environ, env), cost_probe.children() as log:
             code = install_launchd.main(["--repo-root", checkout, "--library-dir", library])
         return code, log, library, config
+
+    def calls_path(self):
+        return os.path.join(self.base, "launchctl_calls.txt")
 
     def test_one_job_file_is_written_and_no_scheduler_is_started(self):
         code, log, library, config = self.install()
@@ -445,6 +451,8 @@ class CostTests(unittest.TestCase):
                          "got %r" % log.argvs)
         self.assertEqual(log.argvs[2][1:], ["print", launchd_target()],
                          "the one launchctl start must be `print` of the installer's own job; got %r" % log.argvs[2])
+        self.assertEqual(launchctl_calls(self.calls_path()), [["print", launchd_target()]],
+                         "the fake on PATH saw that one print, so the call reached the fake, not the real launchd")
 
     def test_the_job_fires_once_a_day_and_never_repeats(self):
         code, log, library, config = self.install()
