@@ -1,0 +1,1 @@
+- kill-reap-run-folder-left: An import-time exit reaps through atexit but leaves the run folder. The folder is created at s00442-misc.py:31 and removed only at :1274. Seen: 2026-11-29 x1
