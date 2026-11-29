@@ -28,7 +28,7 @@ from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the o
 # its job more, so the job still skips on the records-only skip alone. Any other clause, or another order, fails the job-level rules.
 COMMENT_DELTA_CLAUSE = "needs.scope.outputs.skip_comment_delta == 'true'"
 DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,),
-                 "checks-2": (COMMENT_DELTA_CLAUSE,), "checks-3": (COMMENT_DELTA_CLAUSE,)}  # the lint family jobs carry the checks job-level if word for word
+                 "checks-2": (), "checks-3": (COMMENT_DELTA_CLAUSE,)}  # checks-3 carries the checks job-level if word for word; checks-2 holds no comment lint, so it has no clause and skips on the records-only skip alone (the key keeps it among the run-condition jobs off_problems reads)
 
 ALL_JOBS_PASSED_USES = "$/actions/all-jobs-passed"
 ALL_JOBS_PASSED_IF = "${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"
