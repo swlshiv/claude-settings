@@ -261,9 +261,10 @@ def _optout_fields(data):
 
 def read_optout(root: str):
     """The one reader of `.claude/janitor.json`: its keys as a dict ({} when the file is absent),
-    or None when the file is unreadable or a key it holds is mis-shaped (`sweep`, `noArchive` or
-    `archiveDirtyPublic` not a boolean, `protectedPrefixes`, `huskNames` or `buildDirs` not a list of strings). `load_optout` and `find_husks`
-    both read through this."""
+    or None when the file is unreadable or a key it holds is mis-shaped (`sweep` or `noArchive` not a
+    boolean, `protectedPrefixes`, `huskNames` or `buildDirs` not a list of strings). The retired
+    `archiveDirtyPublic` key is not read, whatever it holds: every repository archives a dirty tree.
+    `load_optout` and `find_husks` both read through this."""
     path = os.path.join(root, OPTOUT_FILENAME)
     if not os.path.isfile(path):
         return {}
@@ -274,9 +275,8 @@ def read_optout(root: str):
         return None
     if not isinstance(data, dict):
         return None
-    for key in ("noArchive", "archiveDirtyPublic"):
-        if key in data and not isinstance(data[key], bool):
-            return None
+    if "noArchive" in data and not isinstance(data["noArchive"], bool):
+        return None
     if "sweep" in data and not isinstance(data["sweep"], bool):
         return None
     for key in ("protectedPrefixes", "huskNames", "buildDirs"):
@@ -3024,14 +3024,11 @@ NO_ARCHIVE_MARKER = ".no-archive"
 ARCHIVE_REF_PREFIX = "refs/heads/archive/"
 ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix hooks/guard_push_delete.py ARCHIVE_COPY_SUFFIX reads
 ARCHIVE_GIT_SECONDS = 120  # an add of a big tree and a push outlast git_reads._git's 10 s
-ARCHIVE_GH_SECONDS = 20
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
 ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
 ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janitor@localhost.invalid",
                  "GIT_COMMITTER_NAME": "janitor sweep", "GIT_COMMITTER_EMAIL": "janitor@localhost.invalid"}
-_GITHUB_URL_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?github\.com(?::\d+)?[:/]", re.I)
-_VISIBILITY = None  # a dict while `main` runs: one `gh api` per repository per run
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
 
 
@@ -3174,45 +3171,6 @@ def _names_secret_file(name: str):
         return None
 
 
-def _read_visibility(root: str):
-    """`(visibility, why)` of the repository at ROOT: its origin's visibility as `gh api` answers it
-    ('private', 'public', 'internal'), or None and why. The origin URL is read raw, not through
-    `insteadOf`, and must be on github.com."""
-    url = git_reads._git(root, "config", "--get", "remote.origin.url")
-    if url is None or url.returncode != 0 or not url.stdout.strip():
-        return None, "no origin URL"
-    url = url.stdout.strip()
-    if not _GITHUB_URL_RE.match(url):
-        return None, "origin is not on github.com"
-    pushurl = git_reads._git(root, "config", "--get-all", "remote.origin.pushurl")
-    if pushurl is None or pushurl.returncode not in (0, 1) or pushurl.stdout.strip():
-        return None, "origin has its own push URL"
-    slug = git_reads.origin_slug(url)
-    if slug is None:
-        return None, "origin URL names no repository"
-    try:
-        answer = _nowindow.run(
-            ["gh", "api", "repos/" + slug, "--jq", ".visibility"], capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=ARCHIVE_GH_SECONDS,
-            env={**os.environ, "GH_PROMPT_DISABLED": "1"})
-    except Exception:
-        return None, "gh did not answer"
-    seen = answer.stdout.strip().lower()
-    if answer.returncode != 0 or not seen:
-        return None, "gh could not read the visibility of the origin"
-    return seen, None
-
-
-def _origin_visibility(root: str):
-    """`_read_visibility`, once per repository per run (threads share the cache)."""
-    if _VISIBILITY is None:
-        return _read_visibility(root)
-    with _RUN_LOCK:
-        if root not in _VISIBILITY:
-            _VISIBILITY[root] = _read_visibility(root)
-        return _VISIBILITY[root]
-
-
 def _build_excludes(path: str, optout):
     """The folders the archive leaves out, as paths under PATH with `/`: every build folder and trash
     folder `scan_worktree` finds for `build_dir_names`, git-ignored or not. A folder that holds a file
@@ -3287,7 +3245,7 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     """DECISION, a reap that held for a dirty tree, becomes a keep (`dirty: <why>`) or carries its plan:
     `dirty_plan` "archive" (with `archive_branch`) or "none" (only build output is dirty), and `force_dirty`,
     which `remove_worktree` turns into one --force. Every read here is repeated by `archive_dirty_tree` just
-    before the act. The checks run cheapest first, so the one `gh api` read is the last."""
+    before the act. The checks run cheapest first. No origin is read: every repository archives."""
     def keep(why):
         return {"path": path, "action": "keep", "reason": "dirty: " + why}
 
@@ -3318,11 +3276,6 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
         return unreadable
     if code:
         return keep(why)
-    visibility, why = _origin_visibility(where)
-    if visibility is None:
-        return keep("origin visibility unknown (%s)" % why)
-    if visibility != "private" and not (visibility == "public" and optout.get("archiveDirtyPublic") is True):
-        return keep("origin is %s" % visibility + ("; archiveDirtyPublic is off" if visibility == "public" else ""))
     decision.update(dirty_plan="archive", archive_branch=branch, force_dirty=True,
                     reason="removable: dirty tree, archive/%s first, then removed" % branch)
     return decision
@@ -4459,11 +4412,10 @@ def main(argv=None) -> int:
 
     mode = ("tier1" if args.tier1 else "branches" if args.branches
             else "fast" if args.fast else "full")
-    global _LIVE_HEADS, _DEADLINE, _FETCH_FAILED, _VISIBILITY
+    global _LIVE_HEADS, _DEADLINE, _FETCH_FAILED
     undo = _begin_preview_cache() if not args.confirm and mode != "tier1" else (lambda: None)
     _LIVE_HEADS = {}
     _FETCH_FAILED = set()
-    _VISIBILITY = {}
     # Only a run given `--deadline-seconds N` has a deadline: the SessionEnd run. The scheduled
     # job and a person's run judge everything. A NaN is no
     # time left, never no deadline: it compares false against every clock reading.
@@ -4474,7 +4426,7 @@ def main(argv=None) -> int:
         with shared_process_table():  # the whole run reads the cwd table once
             return _sweep_roots(args, roots, restore_log_path, mode)
     finally:
-        _LIVE_HEADS = _DEADLINE = _FETCH_FAILED = _VISIBILITY = None
+        _LIVE_HEADS = _DEADLINE = _FETCH_FAILED = None
         undo()
 
 
