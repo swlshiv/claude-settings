@@ -1926,9 +1926,9 @@ AT = "2026-11-20T09:00:00-06:00"
 MERGE_HEAD = "Merge alone or combine, by the situation"
 MERGE_BODY = "a PR merges alone, or combines reviewed lanes when the situation calls for it."
 MERGE_BULLET = "- **%s** Owner ruling, 2026-11-20: %s" % (MERGE_HEAD, MERGE_BODY)
-GATE_HEAD = "Gate the merge on green"
-GATE_BODY = "merge it only after the page is green."
-GATE_BULLET = "- **%s** Owner ruling, 2026-11-21: %s" % (GATE_HEAD, GATE_BODY)
+GREEN_HEAD = "Gate the merge on green"
+GREEN_BODY = "merge it only after the page is green."
+GREEN_BULLET = "- **%s** Owner ruling, 2026-11-21: %s" % (GREEN_HEAD, GREEN_BODY)
 PLAIN_SENTENCE = "Build notes say the table layout is final."
 
 
@@ -2058,7 +2058,7 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(positions, sorted(positions), "want newest first by instant, got lines %r" % lines)
 
     def test_concept_record_lines_come_after_the_store_lines(self):
-        files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET, GATE_BULLET])}
+        files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET, GREEN_BULLET])}
         page = concept_page(["record: concept-decision", "ruling: r-one"])
         lines = self.generated(self.render(page, [concept_entry("r-one", AT, "One.", quote="Ruling one.")], files=files))
         record = self.record_lines(lines, "concept-decision")
@@ -2082,19 +2082,19 @@ class ConceptPage(unittest.TestCase):
         self.assertTrue(any("no-such-decision" in line for line in unknown), "no '- unknown:' line names no-such-decision: %r" % lines)
 
     def test_concept_record_member_gives_one_line_per_bold_ruling_bullet(self):
-        files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET, GATE_BULLET])}
+        files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET, GREEN_BULLET])}
         lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
         record = self.record_lines(lines, "concept-decision")
         self.assertEqual(len(record), 2, "want one record line per bold ruling bullet, got %r" % record)
         self.line_with(record, MERGE_HEAD)
-        self.line_with(record, GATE_HEAD)
+        self.line_with(record, GREEN_HEAD)
         self.assertFalse([line for line in lines if PLAIN_SENTENCE in line], "a plain sentence in the ruling section got a line: %r" % lines)
 
     def test_concept_control_record_fixture_has_its_bullets_under_the_ruling_heading(self):
-        text = concept_decision([MERGE_BULLET, GATE_BULLET])
+        text = concept_decision([MERGE_BULLET, GREEN_BULLET])
         ruling = text[text.index("## The ruling"):text.index("## Next")]
         self.assertIn(MERGE_BULLET, ruling, "scope: the first bullet is not under ## The ruling")
-        self.assertIn(GATE_BULLET, ruling, "scope: the second bullet is not under ## The ruling")
+        self.assertIn(GREEN_BULLET, ruling, "scope: the second bullet is not under ## The ruling")
 
     def test_concept_bold_bullet_gives_a_head_line_with_the_bold_head_only(self):
         files = {"docs/decisions/concept-decision.md": concept_decision([MERGE_BULLET])}
