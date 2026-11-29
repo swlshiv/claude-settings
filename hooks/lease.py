@@ -25,8 +25,10 @@ Exit codes: 0 done (take: taken or own; give: given or free; lift: lifted or fre
 2 UNKNOWN (a read or push that failed or ran past its time) or a bad argument. A read that fails is UNKNOWN, never free.
 Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once more when that fetch fails) and one `log` on a sha not
 seen before in this process; a sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
-ref's own sha is never cached. The fetch stores the tip in the repo's own ref refs/lease-read/NAME and writes no remote-tracking ref, and the
-`log` reads the record from that ref, so a record is always the tip the fetch got, never an older sha the `ls-remote` saw. A push (take, give back or lift) starts git six times: `remote get-url`,
+ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
+no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the record at that sha, so a record
+is always the tip the fetch got, never an older sha the `ls-remote` saw. A git without `--porcelain` (older than 2.41) fetches into a ref of the
+read's own, refs/lease-read/NAME.PID.TOKEN, and one more `update-ref -d` deletes it. A push (take, give back or lift) starts git six times: `remote get-url`,
 `for-each-ref` (before), `mktree`, `commit-tree`, `push` and `for-each-ref` (after), plus one `update-ref -d` per new tracking ref; a take also starts `config` once. The push
 goes to the remote's URL, and a second remote of the same URL rides on the push command (`-c`, never written to config). A push by URL writes no
 remote-tracking ref. A push by remote name (the fallback, when the push URL cannot be read) makes git write one: the clean-up deletes a new ref
@@ -50,7 +52,8 @@ READ_BUDGET_S = 10  # all the git calls of one read, together: a read past it is
 PUSH_TIMEOUT_S = 30
 REF_PREFIX = "refs/heads/lease/"
 LOCAL_ENV = "CLAUDE_CODE_SESSION_ID"
-READ_REF_PREFIX = "refs/lease-read/"
+READ_REF_PREFIX = "refs/lease-read/"  # the dry-run fetch names a ref it never writes; the old-git fallback writes and deletes one
+GIT_USAGE_EXIT = 129  # git exits 129 for an option it does not know
 NO_TRACK_REMOTE = "remote.lease-no-track"  # the -c key prefix of the second remote a push carries (see _push_record)
 FETCH_TRIES = 2  # a read's fetch and its one retry
 HOLDER_MAX = 200
@@ -64,6 +67,10 @@ Given = namedtuple("Given", "status output")  # status: given, not-holder or fre
 
 class Unknown(Exception):
     """A read or push that failed, ran past its time, or returned what this module cannot read. It refuses; it never reads as free."""
+
+
+class Refused(Unknown):
+    """A push the remote refused with the ref unmoved, or a ref that kept changing under it. The read worked: only the write failed."""
 
 
 _records = {}  # (repo, sha) -> the record's message: a commit never changes
@@ -117,32 +124,85 @@ def _parse(sha, message):
     return Record(sha, fields, fields.get("expires") == "0")
 
 
+def _fetched_tip(repo, remote, name, deadline):
+    """The sha the ref held when the fetch got it, with that commit's objects in the repo. Writes no ref: a dry-run fetch
+    prints the tip it got, so two reads in one clone share no ref lock. An old git with no --porcelain fetches into a ref of
+    this read's own: it returns that ref's name, and `_record_at` reads the record there, then deletes the ref."""
+    ref = ref_of(name)
+    own = "%s%s.%d.%s" % (READ_REF_PREFIX, name, os.getpid(), os.urandom(4).hex())
+    for _ in range(FETCH_TRIES):  # one lost race must not read as Unknown: fetch once more, within the read's budget
+        code, out, err = _git(repo, ["fetch", "--dry-run", "--porcelain", "--no-write-fetch-head", "--refmap=", remote,
+                                     "+%s:%s" % (ref, own)], deadline - time.monotonic())
+        if code == GIT_USAGE_EXIT:
+            break
+        if not code:
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) == 4 and parts[3] == own:
+                    return parts[2], ""
+            raise Unknown("cannot read the tip of %s that the fetch from %s got: %s" % (ref, remote, out))
+    else:
+        raise Unknown("cannot fetch %s from %s: %s" % (ref, remote, err or out))
+    for _ in range(FETCH_TRIES):  # git older than 2.41: no --porcelain
+        code, out, err = _git(repo, ["fetch", "-q", "--no-write-fetch-head", "--refmap=", remote, "+%s:%s" % (ref, own)],
+                              deadline - time.monotonic())
+        if not code:
+            return "", own
+    raise Unknown("cannot fetch %s from %s: %s" % (ref, remote, err or out))
+
+
+def _record_at(repo, remote, name, sha, deadline):
+    """-> (sha, message) of the record the fetch of lease NAME got. `sha` is what the ls-remote saw; a ref that moved since reads
+    as the sha the fetch got. Cached by (repo, sha): a commit never changes."""
+    key = (os.path.realpath(repo), sha)
+    if key not in _records:
+        fetched, own = _fetched_tip(repo, remote, name, deadline)
+        try:
+            code, out, err = _git(repo, ["log", "-1", "--format=%H%n%B", own or fetched], deadline - time.monotonic())
+        finally:
+            if own:
+                try:
+                    _git(repo, ["update-ref", "-d", own], PUSH_TIMEOUT_S)
+                except Unknown:
+                    pass  # a leftover read ref is harmless; the read's own result stands
+        if code:
+            raise Unknown("cannot read the fetched lease %s: %s" % (ref_of(name), err or out))
+        fetched, _, message = out.partition("\n")
+        if fetched != sha:  # the ref moved between the ls-remote and the fetch: the record is the one the fetch got
+            sha = fetched
+            key = (key[0], sha)
+        _records[key] = message
+    return key[1], _records[key]
+
+
 def read(repo, remote, name, budget_s=READ_BUDGET_S):
     """The lease's Record(sha, fields, released), or None when the ref is absent. Raises Unknown when the read fails or runs past budget_s."""
     deadline = time.monotonic() + budget_s
     sha = _tip(repo, remote, name, deadline)
     if not sha:
         return None
-    key = (os.path.realpath(repo), sha)
-    if key not in _records:
-        ref = ref_of(name)
-        local = READ_REF_PREFIX + name
-        for _ in range(FETCH_TRIES):  # one lost ref-lock race must not read as Unknown: fetch once more, within the read's budget
-            code, out, err = _git(repo, ["fetch", "-q", "--no-write-fetch-head", "--refmap=", remote, "+%s:%s" % (ref, local)],
-                                  deadline - time.monotonic())
-            if not code:
-                break
-        if code:
-            raise Unknown("cannot fetch %s from %s: %s" % (ref, remote, err or out))
-        code, out, err = _git(repo, ["log", "-1", "--format=%H%n%B", local], deadline - time.monotonic())
-        if code:
-            raise Unknown("cannot read the fetched lease %s: %s" % (ref, err or out))
-        fetched, _, message = out.partition("\n")
-        if fetched != sha:  # the ref moved between the ls-remote and the fetch: the record is the one the fetch got
-            sha = fetched
-            key = (key[0], sha)
-        _records[key] = message
-    return _parse(sha, _records[key])
+    sha, message = _record_at(repo, remote, name, sha, deadline)
+    return _parse(sha, message)
+
+
+def tips(repo, remote, prefix, budget_s=READ_BUDGET_S):
+    """{lease name: sha} of every lease whose name starts with `prefix`, from one `ls-remote`. Raises Unknown when the read fails."""
+    deadline = time.monotonic() + budget_s
+    code, out, err = _git(repo, ["ls-remote", remote, REF_PREFIX + prefix + "*"], deadline - time.monotonic())
+    if code:
+        raise Unknown("cannot list %s on %s: %s" % (REF_PREFIX + prefix + "*", remote, err or out))
+    found = {}
+    for line in out.splitlines():
+        sha, _, ref = line.partition("\t")
+        if ref.startswith(REF_PREFIX + prefix):
+            found[ref[len(REF_PREFIX):]] = sha
+    return found
+
+
+def record_of(repo, remote, name, sha, budget_s=READ_BUDGET_S):
+    """The Record of lease NAME for a sha that `tips` listed: the same fetch and cache as `read`, with no second `ls-remote`."""
+    got, message = _record_at(repo, remote, name, sha, time.monotonic() + budget_s)
+    return _parse(got, message)
 
 
 def holds(repo, remote, name, holder, budget_s=READ_BUDGET_S):
@@ -246,6 +306,28 @@ def take(repo, remote, name, holder, roster=None):
         if (now.sha if now else "") == (record.sha if record else ""):
             raise Unknown("the remote refused the push that takes lease %s: %s" % (name, out))
     raise Unknown("lease %s kept changing while it was taken" % name)
+
+
+def put(repo, remote, name, expected, message):
+    """Push `message` as the record of lease NAME when the ref still holds `expected` (the sha a read saw; '' for an absent ref): one
+    force-with-lease push, as `take` makes it, for a caller that builds its own record. -> the sha of the record that landed (a push
+    whose reply was lost counts), or None when the ref moved first, so another writer won. Raises Refused when the push failed with the
+    ref unmoved, and Unknown when the read that tells the two apart fails."""
+    code, out, sent = _push_record(repo, remote, name, expected, message)
+    if not code:
+        return sent
+    now = read(repo, remote, name)
+    if now is not None and now.sha == sent:
+        return sent
+    if (now.sha if now else "") != expected:
+        return None
+    raise Refused("the remote refused the push that writes lease %s: %s" % (name, out))
+
+
+def release(repo, remote, name, expected, how="give"):
+    """Release lease NAME with the released record, when the ref still holds `expected` (the sha `put` returned): the give back of a
+    caller that knows its own record and so needs no read first. -> True when it landed, False when the ref had moved. Raises as `put` does."""
+    return put(repo, remote, name, expected, _released_message(name, how)) is not None
 
 
 def give_result(repo, remote, name, holder):
