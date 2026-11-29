@@ -980,10 +980,12 @@ while True:
             WORKFLOW_STEP_START,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_KEY_LINE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_INTERPRETERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_PYTEST_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_DISABLE_STEP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             is_workflow_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             workflow_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_script_index,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_WRAPPERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_RUN_SUBCOMMAND,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             workflow_unwrap,  # noqa: F401  re-export: guard.<name> and its cites keep binding
