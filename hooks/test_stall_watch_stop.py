@@ -4615,6 +4615,75 @@ def CI110_two_refused_ready_calls_in_one_message_restore_the_earlier_wait():
     return expect_block(items, pr=CI_EARLIER_PR, not_named=[CI_PR, CI_OTHER_PR])
 
 
+def wrapped_closer(wrapped, other, plain, label):
+    """closer_pair for a merge form with a wrapper in front (verdict, env, cd). wrapped names the waited PR and
+    closes the wait; other names another PR and blocks. plain is the same merge with the wrapper left out: it must
+    be silent, so the red is the wrapper alone. label names the form in each problem."""
+    return closer_pair(wrapped, other, label) + [
+        "%s without the wrapper (control): %s" % (label, p) for p in expect_silent([ready(), plain])]
+
+
+@case
+def CI111_verdict_wrapper_merge_closes_the_wait_only_for_its_own_pr():
+    """CI111. verdict merge N --confirm closes the wait only when it names the waited PR, as the merge tool does
+    without the wrapper. Another PR's merge blocks, and the reason names only the waited PR. Controls: merge N
+    --confirm without the wrapper is silent; verdict merge N --ready and verdict merge N --lane-lint are not
+    merges, and echo merge N --confirm is text: each blocks"""
+    problems = wrapped_closer(merge_bin(CI_PR, cmd="verdict merge"), merge_bin(CI_OTHER_PR, cmd="verdict merge"),
+                              merge_bin(CI_PR, cmd="merge"), "verdict merge")
+    for command in ("verdict merge %s --ready" % CI_PR, "verdict merge %s --lane-lint" % CI_PR,
+                    "echo merge %s --confirm" % CI_PR):
+        problems += ["%s: %s" % (command, p) for p in expect_block([ready(), shell(command)])]
+    return problems
+
+
+@case
+def CI112_absolute_path_verdict_and_merge_close_the_wait_only_for_its_own_pr():
+    """CI112. /Users/x/.claude/bin/verdict /Users/x/.claude/bin/merge N --confirm, with made-up absolute paths,
+    closes the wait only when it names the waited PR. Another PR's merge blocks, and the reason names only the
+    waited PR. Control: /Users/x/.claude/bin/merge N --confirm without the verdict wrapper is silent"""
+    both = "/Users/x/.claude/bin/verdict /Users/x/.claude/bin/merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=both), merge_bin(CI_OTHER_PR, cmd=both),
+                          merge_bin(CI_PR, cmd="/Users/x/.claude/bin/merge"), "absolute-path verdict merge")
+
+
+@case
+def CI113_env_unset_then_verdict_merge_closes_the_wait_only_for_its_own_pr():
+    """CI113. env -u AI_AGENT -u CLAUDECODE verdict merge N --confirm, the form of the Nov 28 incident, closes the
+    wait only when it names the waited PR. Another PR's merge blocks, and the reason names only the waited PR.
+    Control: merge N --confirm without the wrapper is silent"""
+    form = "env -u AI_AGENT -u CLAUDECODE verdict merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=form), merge_bin(CI_OTHER_PR, cmd=form),
+                          merge_bin(CI_PR, cmd="merge"), "env -u verdict merge")
+
+
+@case
+def CI114_env_unset_then_bare_merge_closes_the_wait_only_for_its_own_pr():
+    """CI114. env -u A merge N --confirm closes the wait only when it names the waited PR. Another PR's merge
+    blocks, and the reason names only the waited PR. Control: merge N --confirm without the env wrapper is silent"""
+    form = "env -u A merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=form), merge_bin(CI_OTHER_PR, cmd=form),
+                          merge_bin(CI_PR, cmd="merge"), "env -u merge")
+
+
+@case
+def CI115_cd_then_verdict_merge_closes_the_wait_only_for_its_own_pr():
+    """CI115. cd /tmp/x && verdict merge N --confirm closes the wait only when it names the waited PR. Another PR's
+    merge blocks, and the reason names only the waited PR. Control: cd /tmp/x && merge N --confirm without the
+    verdict wrapper is silent"""
+    form = "cd /tmp/x && verdict merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=form), merge_bin(CI_OTHER_PR, cmd=form),
+                          merge_bin(CI_PR, cmd="cd /tmp/x && merge"), "cd then verdict merge")
+
+
+@case
+def CI116_env_then_gh_pr_merge_closes_the_wait_only_for_its_own_pr():
+    """CI116. env gh pr merge N closes the wait only when it names the waited PR. Another PR's merge blocks, and the
+    reason names only the waited PR. Control: gh pr merge N without the env wrapper is silent"""
+    return wrapped_closer(shell("env gh pr merge %s" % CI_PR), shell("env gh pr merge %s" % CI_OTHER_PR),
+                          shell("gh pr merge %s" % CI_PR), "env gh pr merge")
+
+
 def paused_job(job_id, command):
     """A Bash call started with run_in_background that runs `command`, and its result."""
     cid = "toolu_" + job_id
