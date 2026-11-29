@@ -3008,18 +3008,10 @@ class ConceptBlock(unittest.TestCase):
         got = r.verdict()
         self.assertTrue(any(self.path in p for p in got), (got, r.notes))
 
-    def test_a_head_generator_that_drops_the_rulings_does_not_excuse_its_own_render(self):
-        """The head edits the generator so render_concept drops the ruling lines, regenerates the page with it, and commits
-        both. The exemption must render with upstream's generator, which writes the lines, so the page is not its render
-        and the dropped rulings stay a finding. The CLI runs in the fixture, as CI runs the head's checkout."""
+    def head_drops_rulings(self, r, members, store, records=None):
+        """The head edits the generator so render_concept writes no ruling lines, regenerates the page with that generator
+        at `store` and `records`, and commits both. The rulings of `members` are read from `store`."""
         import importlib.util
-        r = base_repo()
-        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
-        old = self.store_commit(r, [self.R_ONE])
-        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
-        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
-        self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
-        r.sh("checkout", "-q", "-b", "oops")
         source = os.path.join(r.dir, "lint", "hook_catalog.py")
         with open(source, encoding="utf-8") as f:
             text = f.read()
@@ -3029,17 +3021,50 @@ class ConceptBlock(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("head_hook_catalog", source)
         head_gen = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(head_gen)
-        entries = self.gen.ruled_store.read_store(r.dir, old)[0]
-        head = head_gen.render_concept(self.page(r.dir, members=self.MEMBERS), r.dir, entries=entries, commit=old)
+        entries = self.gen.ruled_store.read_store(r.dir, store)[0]
+        head = head_gen.render_concept(self.page(r.dir, members=members), r.dir, entries=entries, commit=store, records_commit=records)
         self.assertNotIn(self.R_TWO["ruling"], head)  # premise: the head's own render drops the rulings
         r.put(self.path, head)
         r.sh("add", "-A")
         r.sh("commit", "-q", "-m", "drop the rulings in the generator, and regenerate the page with it")
+
+    def check_cli(self, r):
+        """(exit code, output) of the checker run as a script in the fixture, as CI runs the head's checkout."""
         run = subprocess.run([sys.executable, os.path.join(r.dir, "lint", "check_silent_undo.py"), "--repo", r.dir],
                              cwd=r.dir, capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
-        out = run.stdout + run.stderr
+        return run.returncode, run.stdout + run.stderr
+
+    def test_a_head_generator_that_drops_the_rulings_does_not_excuse_its_own_render(self):
+        """The head edits the generator so render_concept drops the ruling lines, regenerates the page with it, and commits
+        both. Its store commit is an older one than main's, so the ancestry rule refuses it first. The exemption must
+        still render with upstream's generator, which writes the lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        old = self.store_commit(r, [self.R_ONE])
+        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
+        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
+        self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, old)
+        code, out = self.check_cli(r)
         self.assertNotIn("UNKNOWN", out, out)
-        self.assertEqual(run.returncode, 1, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.path, out, out)
+
+    def test_a_head_generator_that_drops_the_rulings_still_fails_at_the_same_commits_as_main(self):
+        """The head's page records the same store and records commits as main's page, so the ancestry rule passes it.
+        Only the render with upstream's generator can refuse it: its own generator writes no ruling lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        store = self.store_commit(r, [self.R_ONE, self.R_TWO])
+        records = self.git_in(r, "rev-parse", "HEAD")
+        self.land(r, "concept page", self.page(r.dir, store=store, records=records, members=("ruling: r-one",)))
+        self.land(r, "main adds the second ruling", self.page(r.dir, store=store, records=records, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, store, records)
+        code, out = self.check_cli(r)
+        self.assertNotIn("UNKNOWN", out, out)
+        self.assertEqual(code, 1, out)
         self.assertIn(self.path, out, out)
 
 
