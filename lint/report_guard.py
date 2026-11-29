@@ -1953,9 +1953,9 @@ def question_problem(records, turn, text, hook):
         if writer:
             acks[writer] = {writer}
             uses, sends = _turn_acts(records, turn, acks)
-            # Only the cloud body {"status":"delivered"} counts; the local SendMessage success shape is not measured.
-            # A send that failed with session_inactive also meets the duty: no live writer exists to take it, and
-            # the report names the failed send. Any other failure, and no send at all, still refuse.
+            # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
+            # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
+            # it, and the report names the failed send. Any other failure, and no send at all, still refuse.
             queued, confirmed = _queued_to(records, uses, sends, writer)
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
@@ -1971,7 +1971,8 @@ def question_problem(records, turn, text, hook):
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)
     who = ("the page writer is session " + writer) if writer else (
-        "the page writer is not known to this session; the waiting page is " + page)
+        "the page writer is not known to this session: the %s key in %s holds no usable session id; "
+        "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), page))
     return OWNER_REFUSAL % (who + "; " + QUEUED_FACT if queued else who), ""
 
 
