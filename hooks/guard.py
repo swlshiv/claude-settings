@@ -654,13 +654,11 @@ while True:
             _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
             _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
             command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
-            inner_commands, norm,
-            _segment_cd_target, _RUNNER,
-            path_is_inside, primary_checkout, record, refuse, resolve_command,
+            norm,
+            _segment_cd_target, path_is_inside, primary_checkout, record, refuse, resolve_command,
             resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
-            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, walk_quotes,
-            layout_module as _layout_module,
+            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, layout_module as _layout_module,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -673,7 +671,6 @@ while True:
             PUSH_DENY_REASON, STACK_DENY_REASON, TREE_DENY_REASON, TREE_WORKTREE_REFUSE_REASON,  # glossary-ok: the pinned names of existing reasons
             checkout_conflict_resolve, names_only_files, one_place, session_id_of, shared_tree_match,
             in_any_session_scratchpad, stash_takes_the_stack, subject_state, under_session_scratchpad,
-            scratchpad_clear_writer, scratchpad_folder_writer, scratchpad_record_writer, scratchpad_writer_of,
         )
         _loading = "guard_pointer"
         from guard_pointer import (
@@ -704,14 +701,13 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, _resolve_vars, _shell_write_hit,
-            interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
         _loading = "guard_env"
         from guard_env import (
-            ENV_ADVICE, ENV_RUNNER_VALUE_FLAGS, ENV_TOOL_REASON, _substitutions, env_heredoc_refusal, env_refusal,
+            ENV_ADVICE, ENV_TOOL_REASON, _substitutions, env_heredoc_refusal, env_refusal,
             is_env, substitution_commands,
         )
         _loading = "guard_kill"
@@ -726,7 +722,7 @@ while True:
         _loading = "guard_stream"
         from guard_stream import (
             BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
-            NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, UV_VALUE_FLAGS, VERDICT_PIPE_REASON, WAITER_REASON,
+            NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
             background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
             lint_start_hit, live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, verdict_pipe_hit, waiter_verdict,
@@ -948,8 +944,6 @@ while True:
             handoff_shell_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             handoff_shell_judge,
             SCRATCHPAD_REDIRECT_WORD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            scratchpad_copies,
-            scratchpad_command_words,
             AUDIT_SPAWN_PASSED,
             audit_flag_clear_after_allow,
         )
@@ -986,15 +980,10 @@ while True:
             WORKFLOW_STEP_START,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_KEY_LINE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_INTERPRETERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            WORKFLOW_VALUE_FLAGS,
             WORKFLOW_PYTEST_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            WORKFLOW_NO_PATH_FLAGS,
-            WORKFLOW_RUNNER_VERBS,
-            WORKFLOW_RUNNER_MODULES,
             WORKFLOW_DISABLE_STEP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             is_workflow_rel,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             workflow_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            workflow_script_index,
             WORKFLOW_WRAPPERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             WORKFLOW_RUN_SUBCOMMAND,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             workflow_unwrap,  # noqa: F401  re-export: guard.<name> and its cites keep binding
