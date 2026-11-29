@@ -156,11 +156,11 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    PASS fix verifier, a merge whose second parent is not on main. The first fix verifier on a log with
    no Fix check line meets no merge-shape test, so the verifier's read is the check there. The lane never works around the refusal. A FAIL starts a
    new lane at round 1.
-   **Lanes bring main in only on conflict; the merge tool does one main-in at merge time and keeps the green run
-   (needs #3481 and #3552 on main)** (owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`,
-   pick d; rule d, decision `merge-needs-current-base`).
-   Coordinator's reading, not the owner's: until both are on main, rule d is not in force and ruling
-   `own-923-c-ready-lanes-bring-main-in` stands.
+   **The lint step pushes no merge of main into a lane's branch** (owner, 23:31 CST Nov 28, 2026, question 20,
+   option 20a, "approved"; rule d, decision `merge-needs-current-base`). It lints the merged tree and a conflict
+   still stops it. The `--ready` step's own merge of main stays (ruling `own-840-a-ready-merges-main-skip-page-commits`).
+   Coordinator's reading, not the owner's: rule d is not in force, and ruling
+   `own-923-c-ready-lanes-bring-main-in` stands: ready lanes bring main in after each merge.
    Until the cutover, every repo except degen and home batches across sessions too (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
    notice. Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
