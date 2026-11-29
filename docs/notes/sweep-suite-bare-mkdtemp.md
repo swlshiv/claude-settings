@@ -1,1 +1,1 @@
-- sweep-suite-bare-mkdtemp: the janitor sweep suite still makes some temp roots with a bare `mkdtemp`, outside the run folder (decision `test-temp-standard`). One run on 2026-11-28 left nothing outside the test temp root.
+- sweep-suite-bare-mkdtemp: the janitor sweep suite still makes some temp roots with a bare `mkdtemp`, outside the run folder (decision `test-temp-standard`). One run on 2026-11-28 left nothing outside the test temp root. Seen: 2026-11-28 x1
