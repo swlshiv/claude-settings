@@ -821,7 +821,7 @@ class LeaseCommandTest(LeaseCase):
 # command. Exit: CMD's code (a signal N ends as 128+N), 1 when a wait passes --wait (stderr names each holder's pid and its slot,
 # compile-<hosthash>-<n>), 2 when the run is refused (a refused push, a ref that keeps changing, a full disk, bad usage).
 # Store: the folder COMPILE_QUEUE_HOME names; a home that is a remote is a bare repo in that folder. Log: $CLAUDE_CONFIG_DIR/state/
-# compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|cloud> exit=<code>`.
+# compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`.
 # Env: COMPILE_SLOTS (a positive integer; the count is floored at 3 and never above the CPU count), COMPILE_SLOT_HELD (set by a run
 # for its CMD), COMPILE_QUEUE_HOST (the host id the queue hashes; the test seam for a second host), COMPILE_QUEUE_CPUS (the CPU count
 # the queue reads in place of os.cpu_count(); the test seam for a small count), CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE (cloud),
