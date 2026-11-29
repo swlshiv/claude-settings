@@ -28,7 +28,7 @@ from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, D
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
                                    scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
-from test_windows_split import STAMP  # noqa: E402  the one home of the stamp path (.github/stamp.json)
+from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
@@ -811,7 +811,7 @@ class LintJobsNeeded(unittest.TestCase):
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
             self.text = f.read()
-        with open(STAMP, encoding="utf-8") as f:
+        with open(MERGE_CONFIG, encoding="utf-8") as f:
             self.merge = json.load(f).get("merge", {})
 
     def family(self):

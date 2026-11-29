@@ -78,6 +78,7 @@ from workflow_steps import job_block, run_body, step_blocks, step_env, step_key,
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, and of the debt job's name
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
+from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 RUN_FOLDER = _test_temp.run_folder()
 CHECKOUT = os.path.abspath(os.path.join(HERE, ".."))
 CI_JOB = os.path.join(HERE, "..", "bin", "ci-job")
@@ -1190,7 +1191,7 @@ class LintFamily(Job):
     OTHER = [step("other noise", "true")]
     TWO = (("checks-2", "ubuntu-latest", [step("two lint", "python3 lint/check_two.py")]),)
 
-    def stamp(self, merge):
+    def write_merge_config(self, merge):
         """The fixture's .github/stamp.json with `merge` as its merge block; no file when merge is None."""
         if merge is None:
             return
@@ -1204,18 +1205,18 @@ class LintFamily(Job):
         return by_step(lines), out
 
     def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
-        self.stamp({"lintJobs": ["checks", "checks-2"]})
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
         states, out = self.plan()
         self.assertIn("own noise", states, "scope: the plan names no step of checks, so it read no job: %s" % out)  # scope before the subject
         self.assertEqual(states.get("two lint"), "would run",
                          "merge.lintJobs names checks-2, but its lint step two lint is not planned by the checks run:\n" + out)
 
     def test_control_with_no_lint_jobs_a_lint_step_of_another_job_stays_out_of_the_plan(self):
-        """Control, green on main: with no lintJobs, the checks plan plans no step of checks-2, and a stamp with no lintJobs key plans
+        """Control: with no lintJobs, the checks plan plans no step of checks-2, and a merge block with no lintJobs key plans
         the same output as no stamp file."""
-        self.stamp(None)
+        self.write_merge_config(None)
         no_file_states, no_file_out = self.plan()
-        self.stamp({"method": "merge"})
+        self.write_merge_config({"method": "merge"})
         keyless_states, keyless_out = self.plan()
         self.assertIn("own noise", keyless_states, "scope: the plan names no step of checks, so it read no job: %s" % keyless_out)  # scope before the subject
         self.assertNotEqual(keyless_states.get("two lint"), "would run",
@@ -1348,7 +1349,8 @@ class LintMode(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "-b", "main", self.root], check=True, env=ENV)
 
     def test_lint_mode_lists_exactly_the_lint_steps_of_checks(self):
-        # The checks job's lint steps, read from checks.yml. Each single-line run: command is matched by a pattern written here.
+        # The lint family's lint steps (merge.lintJobs: checks and the jobs it names), read from checks.yml, since `checks --lint`
+        # plans every family job. Each single-line run: command is matched by a pattern written here.
         # Each uses: step is matched by bin/ci-job's KNOWN_ACTION and LOCAL_ACTION, the patterns it plans lint steps from,
         # so no action name is copied here.
         ci_job = load_ci_job()
@@ -1357,7 +1359,7 @@ class LintMode(unittest.TestCase):
         with open(CHECKS, encoding="utf-8") as f:
             for line in f:
                 if re.match(r"^  [\w-]+:\s*$", line):
-                    inside = line.strip() == "checks:"
+                    inside = line.strip().rstrip(":") in LINT_FAMILY
                 if not inside:
                     continue
                 m = re.match(r"^      - name: (.*?)\s*$", line)
