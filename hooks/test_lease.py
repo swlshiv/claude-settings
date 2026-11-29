@@ -830,14 +830,16 @@ class LeaseCommandTest(LeaseCase):
 # when its wait starts. The queue is strict FIFO. Liveness of a holder: its pid is alive and `ps -o lstart=` gives the start time its
 # record holds (bin/sim-lease start_time and is_live are the home to reuse). Module hooks/compile_queue.py: slot_count(env, cpus) ->
 # int, and main(argv) -> int, which reads the brake's disk floor as guard.read_load()["disk_free_gb"].
+# A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination exits 2 with one stderr line that names sim-test,
+# unless COMPILE_QUEUE_FROM_SIM_TEST=1: bin/sim-test sets that marker on the queue run it starts, and no other caller does.
 # The cases that pass --repo-dir and --remote are remote-only (drop them when the home is not the remote).
-ROOT = os.path.dirname(HERE)
+ROOT =os.path.dirname(HERE)
 QUEUE_CMD = os.path.join(ROOT, "bin", "compile-queue")
 QUEUE_MODULE = os.path.join(ROOT, "hooks", "compile_queue.py")
 STAND_IN = None  # the __main__ block sets it from --stand-in PATH (a path from the repo root); the caller's environment is never read
 QUEUE_MISSING = "hooks/compile_queue.py is missing: the compile queue does not exist yet"
 COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_HOME",
-                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "CI", "GITHUB_ACTIONS")
+                "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 UNAME_DARWIN = "#!/bin/sh\necho Darwin\n"  # every queue case runs as on a Mac (uname -s); the skip case swaps in another name
 PS_OTHER_START = "#!/bin/sh\necho 'Thu Jan  1 00:00:00 1970'\n"  # a `ps -o lstart=` that names no holder's start time: a reused pid
@@ -868,6 +870,8 @@ exec "$REAL_GIT" "$@"
 # PS_LOG_SHIM logs the parent pid of each ps start, so a case reads how many polls a waiting run has made, with no clock. A poll
 # of a run that waits on a live ticket starts ps for that ticket (hooks/compile_queue.py alive, bin/sim-lease is_live).
 PS_LOG_SHIM = '#!/bin/sh\necho "$PPID" >> "$PS_LOG"\nexec "$REAL_PS" "$@"\n'
+# RAN_SHIM is a stand-in tool (xcrun, xcodebuild, swift): it leaves the file named by $RAN_MARK behind, so a case reads whether the command ran.
+RAN_SHIM = '#!/bin/sh\ntouch "$RAN_MARK"\n'
 QUEUE_HOST = "host-fixture"  # COMPILE_QUEUE_HOST for a case that seeds a slot ref by name
 
 
@@ -1317,6 +1321,69 @@ class CompileUnreadTest(CompileCase):
         rc = self.finish(run)
         self.assertEqual(rc, 2, "a ref that kept changing did not exit 2: rc=%s %s" % (rc, self.text("K")))
         self.assertFalse(os.path.exists(self.mark("K")), "the command ran while the ref kept changing")
+
+class CompileSimBootTest(CompileCase):
+    """A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination is refused unless bin/sim-test started the
+    run: exit 2, one stderr line that names sim-test, and the command never runs. The marker is COMPILE_QUEUE_FROM_SIM_TEST=1, set
+    on the queue run that bin/sim-test starts; with it, the same commands run. build-for-testing, swift test, a generic iOS
+    destination and a device destination are not refused. Each stand-in tool leaves its RAN_MARK file behind when it runs."""
+    SIM_MARKER = "COMPILE_QUEUE_FROM_SIM_TEST"
+    SIM_DEST = "platform=iOS Simulator,name=iPhone 16"
+
+    def setUp(self):
+        super().setUp()
+        self.slots(3)
+        for name in ("xcrun", "xcodebuild", "swift"):
+            self.prepend_path(name, RAN_SHIM)
+
+    def run_marked(self, label, cmd, marked=False):
+        """Run `cmd` through the queue, with RAN_MARK naming this label's file; `marked` sets the sim-test marker. -> the exit code."""
+        self.need_queue()
+        env = {"RAN_MARK": self.mark(label)}
+        if marked:
+            env[self.SIM_MARKER] = "1"
+        return self.finish(self.spawn(label, [], cmd, env=env))
+
+    def assert_refused(self, label, cmd):
+        rc = self.run_marked(label, cmd)
+        err = self.text(label)
+        self.assertEqual(rc, 2, "a simulator command that bin/sim-test did not start was not refused with exit 2: rc=%s %s" % (rc, err))
+        lines = [line for line in err.splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, "the refusal is not one stderr line: %s" % lines)
+        self.assertIn("sim-test", lines[0], "the refusal does not name sim-test: " + lines[0])
+        self.assertFalse(os.path.exists(self.mark(label)), "the command ran although the queue refused it")
+
+    def test_simctl_boot_outside_sim_test_is_refused(self):
+        self.assert_refused("boot", ["xcrun", "simctl", "boot", "X"])
+
+    def test_xcodebuild_test_on_an_ios_simulator_destination_is_refused(self):
+        self.assert_refused("test", ["xcodebuild", "test", "-scheme", "App", "-destination", self.SIM_DEST])
+
+    def test_the_test_action_last_on_an_ios_simulator_destination_is_refused(self):
+        self.assert_refused("last", ["xcodebuild", "-scheme", "App", "-destination", self.SIM_DEST, "test"])
+
+    def test_the_marker_from_sim_test_lets_its_own_boot_and_test_run(self):
+        """Control: with COMPILE_QUEUE_FROM_SIM_TEST=1, as bin/sim-test sets it, both commands run and exit 0."""
+        cases = (("mboot", ["xcrun", "simctl", "boot", "X"]),
+                 ("mtest", ["xcodebuild", "test", "-scheme", "App", "-destination", self.SIM_DEST]))
+        for label, cmd in cases:
+            with self.subTest(command=label):
+                rc = self.run_marked(label, cmd, marked=True)
+                self.assertEqual(rc, 0, "the marked %s was refused or failed: rc=%s %s" % (label, rc, self.text(label)))
+                self.assertTrue(os.path.exists(self.mark(label)), "the marked %s did not run" % label)
+
+    def test_build_for_testing_swift_test_and_a_generic_or_device_destination_still_run(self):
+        """Control: none of these boots a simulator or tests on an iOS Simulator destination, so each runs and exits 0 with no marker."""
+        cases = (("bft", ["xcodebuild", "build-for-testing", "-scheme", "App", "-destination", self.SIM_DEST]),
+                 ("swift", ["swift", "test"]),
+                 ("generic", ["xcodebuild", "test", "-scheme", "App", "-destination", "generic/platform=iOS"]),
+                 ("device", ["xcodebuild", "test", "-scheme", "App", "-destination", "platform=iOS,id=00008110-000A1B2C3D4E5F60"]))
+        for label, cmd in cases:
+            with self.subTest(command=label):
+                rc = self.run_marked(label, cmd)
+                self.assertEqual(rc, 0, "%s was refused or failed: rc=%s %s" % (label, rc, self.text(label)))
+                self.assertTrue(os.path.exists(self.mark(label)), "%s did not run" % label)
+
 
 class CompileSkipTest(CompileCase):
     """A no-op off a Mac, in CI, in GITHUB_ACTIONS, and in a cloud session: CMD runs at once, nothing is taken, the store stays
