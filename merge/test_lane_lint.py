@@ -642,22 +642,6 @@ class LaneFixture(CiJobStub, tm.CloudSession):
         self.assertEqual(tm.sh(repo, "git", "rev-parse", lint_head + "^{tree}"), merged,
                          "the lint commit does not hold the merge of the head and origin/%s: %s" % (base, text))
 
-    def assert_pushed_lint(self, lint_head, head, base, repo=None, tip=None, text=""):
-        """A head that lacks origin/<base>'s tip is linted on L, a commit whose first parent is the base tip and whose second is M: the merge
-        commit of the head (first parent) and the tip (second), which a pass pushes. L and M hold the same tree. `tip` is the base tip the merge
-        read, origin/<base> when not given. -> M."""
-        repo = repo or self.co
-        tip = tip or self.head(base)
-        parents = merge_parents(repo, lint_head)
-        self.assertEqual(len(parents), 2, "the lint commit %s is not a merge commit: %s" % (lint_head[:9], text))
-        self.assertEqual(parents[0], tip, "the lint commit's first parent is not origin/%s: %s" % (base, text))
-        m = parents[1]
-        self.assertEqual(merge_parents(repo, m), [head, tip],
-                         "the lint commit's second parent %s is not the merge of the head %s and origin/%s: %s" % (m[:9], head[:9], base, text))
-        self.assertEqual(tm.sh(repo, "git", "rev-parse", lint_head + "^{tree}"), tm.sh(repo, "git", "rev-parse", m + "^{tree}"),
-                         "the lint commit and the merge commit %s hold different trees: %s" % (m[:9], text))
-        return m
-
     def forget_saved_passes(self, checkout=None):
         """Delete the saved PASS folder under the clone's git dir of `checkout` (default: the lane checkout), so the next lint runs its job. A lint
         saves its PASS there (merge.saved_pass_write), so a case that lints one head twice calls this before its second lint."""
@@ -3686,7 +3670,7 @@ class TouchedTests(LaneFixture):
         self.assertEqual(self.host.posted, [], "the refused PR posted a lane-lint comment: " + text)
         runs = self.lint_calls()
         self.assertEqual(len(runs), 1, "the lint ran %d times, want once: %s" % (len(runs), text))
-        self.assert_pushed_lint(runs[0]["head"], old, "main", text=text)
+        self.assert_lint_tree_merges(runs[0]["head"], old, "main", text=text)
 
     def test_a_touched_test_unknown_and_lifted_behind_main_pushes_nothing(self):
         old = self.push_lane({"lint/test_budget.py": logged_test(self.touched_log, "lint/test_budget.py", BUDGET)})
@@ -3712,7 +3696,7 @@ class TouchedTests(LaneFixture):
         self.assertEqual(self.head("feat"), old, "a lifted unknown touched test moved origin's branch: " + text)
         self.assertEqual(self.host.posted, [], "a lifted unknown touched test posted a lane-lint comment: " + text)
         self.assertEqual(len(self.lint_calls()), 1, "a lifted unknown touched test did not run the lint once: " + text)
-        self.assert_pushed_lint(self.lint_calls()[0]["head"], old, "main", tip=tip, text=text)
+        self.assert_lint_tree_merges(self.lint_calls()[0]["head"], old, "main", tip=tip, text=text)
 
 
 def real_ci_steps(names=BATCH_CI_STEPS):
