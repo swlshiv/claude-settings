@@ -37,6 +37,8 @@
 # ponytail: this lock code copies install.sh's, because install.sh runs on load and cannot be
 # sourced; one shared lock file is the one home. A shared lock script is the upgrade.
 # Every pinned worktree is locked, so the janitor sweep never removes it.
+# A run from a clone other than the one the live settings.json link names is refused before the lock; a dangling or
+# missing link does not refuse.
 fail() { [ -z "$saved_keys" ] || report_saved_settings; echo "install not run: $1" >&2; exit 1; }
 
 clone=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
@@ -299,6 +301,21 @@ sync_main() {
   fi
 }
 
+# Refuses a run from a clone the live install does not name (a scratchpad clone must not repoint ~/.claude). Runs before
+# take_lock, so nothing moves. A link whose pin is gone never refuses, so a reinstall recovers; no link is a first install,
+# and install.ps1 may write settings.json as a copy on Windows, which is no link, so neither refuses.
+refuse_other_clone() {
+  live="$CLAUDE_DIR/settings.json"
+  [ -L "$live" ] || return 0
+  t=$(readlink "$live") && [ -n "$t" ] || return 0
+  case "$t" in /*) ;; *) t="$CLAUDE_DIR/$t" ;; esac
+  n=$(canon "${t%/*}"); [ -n "$n" ] || return 0
+  parent=$(canon "${clone%/*}"); base="${pin##*/}"; cbase="${clone##*/}"
+  [ "${n%/*}" != "$parent" ] || case "${n##*/}" in "$base"|"$base"-*|"$cbase") return 0 ;; esac
+  fail "the live install ($live) names another clone's pin, so this run would repoint it; nothing was moved. Run merge/install_from_main.sh from the clone that install names"
+}
+
+refuse_other_clone
 take_lock
 sync_main
 # Said after sync_main, so a refusal (which exits inside it) stays the one line it prints.
