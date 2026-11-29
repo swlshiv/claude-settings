@@ -168,19 +168,16 @@ def batch_verdict(members, measures):
                         f"(clash rate {measures['clash_rate']:.2f}, rebuild {minutes(measures['rebuild_seconds'])} min)")
 
 
-FREEZE_BATCH = re.compile(r"Batch: ([a-z0-9-]{1,32})\r?")
-FREEZE_LANE = re.compile(r"Lane: #\d+ [0-9a-f]{40}\r?")
-FREEZE_DROPPED = re.compile(r"Dropped: #\d+\r?")
-
-
 def integration_counts(pull):
-    """-> (kept, dropped): the `Lane:` and `Dropped:` lines of the closed PR `pull`, when it is an integration PR (one `Batch:` line, and its head ref is
-    merge.integration_branch of that name); else None. The grammar mirrors merge.parse_freeze, which this tool may not reach (test_combine_train GIT_WRAPPERS)."""
-    lines = (pull.get("body") or "").split("\n")
-    names = [m.group(1) for line in lines if (m := FREEZE_BATCH.fullmatch(line))]
-    if len(names) != 1 or pull["head"]["ref"] != merge.integration_branch(names[0]):
+    """-> (kept, dropped): the lanes and dropped members of the freeze block of the closed PR `pull`, read through merge.parse_freeze, the one home of the
+    grammar; None when it is no integration PR (no block, a body parse_freeze cannot read, or a head ref that is not merge.integration_branch of the block's name)."""
+    try:
+        block = merge.parse_freeze(pull.get("body") or "")
+    except Exception:  # merge.Stop on an unreadable block: the PR is read as a lane PR, as merge.is_integration_pr does
         return None
-    return sum(1 for line in lines if FREEZE_LANE.fullmatch(line)), sum(1 for line in lines if FREEZE_DROPPED.fullmatch(line))
+    if not block or pull["head"]["ref"] != merge.integration_branch(block["name"]):
+        return None
+    return len(block["lanes"]), len(block["dropped"])
 
 
 def host_json(result):
