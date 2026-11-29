@@ -258,7 +258,6 @@ DOC_STEPS = {
     'Prompt rule-id fixture suite': ("any",),
     'Hook catalog fixture suite': ("any",),
     'Hook catalog check': ("any",),
-    'Concept pages check': ("any",),  # the same condition as the Hook catalog check: code or doc_any
     'Stale prose check fixture suite': ("any",),
     'Compliance probes fixture suite': ("any",),
     'Now-central helper fixture suite': ("any",),
@@ -467,7 +466,6 @@ MAIN_STEPS = [
     'Mod version fixture suite',
     'Hook catalog fixture suite',
     'Hook catalog check',
-    'Concept pages check',
     'Hook stub check',
     'Hook dup-name check',
     'Record slug length',
