@@ -130,9 +130,9 @@
   merge --audit-prs --labels [-C PATH]
                           a dry run of the type labels (type:docs, type:screens, type:plumbing): one line per PR in any state with the types of its diff, read
                           with git from the PR's own base and head commits. A closed PR that is not merged ends `state: replaced by #N` (a pointer comment says so) or
-                          `state: no ruling`. GETs and git reads only; it writes no label and leaves the work tree unchanged.
+                          `state: no ruling`. GitHub is read with GETs only; it writes no label. The git fetches write refs and objects in the clone; the work tree is unchanged.
                           Cost: one call per 100 PRs, one per page of repo comments since the pointer marker's first commit (only when a closed PR is unmerged),
-                          one git fetch and one git process per PR; no write, no file, no new process or timer.
+                          one git fetch of the pull heads, one git fetch for each base or head commit the clone lacks, and one git process per PR; no label write, no file, no new process or timer.
   merge --review-tally --since ISO [--split ISO]
                           counts review outcomes from the review records: one list read of the repo's issue comments from --since (ISO is
                           `YYYY-MM-DDTHH:MM:SSZ`). A pull request counts from its first record that holds a reviewer line for the first round. Each round counts
@@ -6048,11 +6048,10 @@ def sync_type_labels(host, n, info):
     """The label sync of `merge --ready` and `merge --confirm`: make the type labels of pull request `n` (info["labels"], from the read the run already holds) match
     its diff's types, diff only. One write adds the missing ones, one write removes each stale one; no write when they match. It reads the diff's paths
     (host.pr_paths, one paged read of pulls/<n>/files) and touches no label outside TYPE_LABELS. A failed read or write prints one UNKNOWN line and the run goes on:
-    a label is never a reason to stop a ready mark or a merge. A write clears Host's GET memo, so a caller runs it after its last memoised read.
-    The fake host of the merge tests has no pr_paths: its pr_files paths stand in."""
+    a label is never a reason to stop a ready mark or a merge. A write clears Host's GET memo, so a caller runs it after its last memoised read."""
     try:
         changed = info.get("changed_files")
-        paths = host.pr_paths(n, changed) if hasattr(host, "pr_paths") else [p for p, _, _ in host.pr_files(n, changed)]
+        paths = host.pr_paths(n, changed)
         want, have = pr_types(paths), set(info.get("labels") or [])
         add = [x for x in TYPE_LABELS if x in want and x not in have]
         if add:
@@ -7498,8 +7497,8 @@ def audit_type_labels(h):
     STATE is open, draft, merged or closed. A closed pull request that is not merged ends `; state: replaced by #m` when a REPLACED_MARKER pointer comment says so
     (replaced_by), else `; state: no ruling`: no label is chosen for it. The types come from one fetch of the pull heads (fetch_pull_heads) and one
     `git diff base.sha...head.sha` per pull request, never the base branch's name and never pulls/N/files; a diff git cannot read prints `types: unknown (why)`.
-    GETs and git reads only, so the checkout's work tree and index never change. Cost: the pulls list (one call per 100), the repo's comments since REPLACED_SINCE
-    when any closed pull request is unmerged, one `git fetch`, one git process per pull request. A list row with no merged_at is read singly (pulls/N). The reads are
+    GitHub is read with GETs only. The git fetches write refs and objects in the clone, never its work tree or index. Cost: the pulls list (one call per 100), the repo's comments since REPLACED_SINCE
+    when any closed pull request is unmerged, one `git fetch` of the pull heads, one `git fetch` for each base or head commit the clone lacks, one git process per pull request. A list row with no merged_at is read singly (pulls/N). The reads are
     bulk reads: a budget under a tenth is a Stop."""
     root = h.cwd or "."
     with bulk_reads(h):
@@ -7514,7 +7513,7 @@ def audit_type_labels(h):
         n, base, head = d["number"], d["base"]["sha"], d["head"]["sha"]
         diff = None
         for _ in range(2):  # a second read after the fetch of a commit the clone lacks
-            c, out = git(root, "diff", "--name-only", "--no-renames", "-z", f"{base}...{head}")
+            c, out = git(root, "diff", "--name-only", "-z", f"{base}...{head}")
             if not c:
                 diff = out
                 break
@@ -8774,7 +8773,7 @@ def build_parser():
     p.add_argument("--since", type=iso_arg, default=None, metavar="ISO", help="with --review-tally: read the issue comments updated from this UTC time, YYYY-MM-DDTHH:MM:SSZ")
     p.add_argument("--split", type=iso_arg, default=None, metavar="ISO", help="with --review-tally: tally the pull requests whose starting record was posted before this time apart from those after it")
     p.add_argument("--audit-prs", action="store_true", help="one line per open pull request (head, draft, review verdict, lint state) from two bulk reads, then the gh calls of each route; takes no lock, writes nothing")
-    p.add_argument("--labels", action="store_true", help="with --audit-prs: a dry run of the type labels, one line per pull request in any state with the types of its diff (and, for a closed unmerged one, replaced or no ruling); GETs and git reads only")
+    p.add_argument("--labels", action="store_true", help="with --audit-prs: a dry run of the type labels, one line per pull request in any state with the types of its diff (and, for a closed unmerged one, replaced or no ruling); GitHub GETs only; the git fetches write refs and objects in the clone, not the work tree")
     p.add_argument("--root", action="append", default=[], metavar="DIR", help="with --reviewed: a repo checkout to list, in place of the working directory's; repeat it for each repo")
     p.add_argument("--release-check", nargs="+", action="extend", type=pr_arg, metavar="N", help="one line per pull request: PASS, or FAIL and the reasons (open, review record done at the live head and unedited, lint verdict, clean merge, stack); a missing line is a FAIL; takes no lock, merges nothing")
     p.add_argument("--lint", action="append", type=lint_arg, default=[], metavar="N@SHA:VERDICT", help="with --release-check: the lint verdict of pull request N on head SHA (full lowercase 40-hex; PASS, FAIL or UNKNOWN-AT-CAP); a SHA that is not the live head FAILs, and a number with none FAILs")
