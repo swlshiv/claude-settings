@@ -2518,6 +2518,7 @@ def _ready_pass_shas(transcript: str, merge):
     except Exception:
         return None
     ready_calls = set()
+    background_calls = set()  # ready calls made with run_in_background: only their start result names an output file
     read_calls = set()
     outputs = set()  # output files of the background ready runs seen so far
     shas = set()
@@ -2530,6 +2531,8 @@ def _ready_pass_shas(transcript: str, merge):
             shell = use.get("name") in ("Bash", "PowerShell") and isinstance(command, str)
             if shell and any(flag in command for flag in READY_RUN_FLAGS):
                 ready_calls.add(use["id"])
+                if tool_input.get("run_in_background") is True:
+                    background_calls.add(use["id"])
             elif use.get("name") == "Read" and tool_input.get("file_path") in outputs:
                 read_calls.add(use["id"])
             elif shell and any(path in command for path in outputs):
@@ -2542,7 +2545,7 @@ def _ready_pass_shas(transcript: str, merge):
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
                 shas |= _ready_stood_shas(text, merge)
-                started = result_path.search(text)
+                started = result_path.search(text) if result.get("tool_use_id") in background_calls else None
                 if started:
                     outputs.add(started.group(1))
     return shas
