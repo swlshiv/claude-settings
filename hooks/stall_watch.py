@@ -1437,7 +1437,8 @@ def cancel_line(cancels, now):
         if has_fired(fire, now):
             continue
         if rid:
-            parts.append("PR %s: delete the %s check-in %s%s" % (pr, tool, rid, " with CronDelete" if tool == "CronCreate" else ""))
+            by = " with %sDelete" % tool[:-len("Create")] if str(tool).endswith("Create") else ""  # CronCreate is deleted by CronDelete
+            parts.append("PR %s: delete the %s check-in %s%s" % (pr, tool, rid, by))
         else:
             parts.append("PR %s: the %s check-in cannot be deleted by id; when it wakes this session, say the PR is done and stop"
                          % (pr, tool))
