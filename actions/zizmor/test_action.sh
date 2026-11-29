@@ -24,6 +24,7 @@ root="$(cd "$here/../.." && pwd)"
 # One run folder per test run (test-temp-standard): lint/_test_temp.py makes it under the repo's one temp root.
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$root/lint") || work=""
 [ -n "$work" ] || { echo "FAIL - run folder: lint/_test_temp.py made no run folder"; exit 1; }
+mkdir -p "$work" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }  # the python step above may have removed it at its exit
 trap 'rm -rf "$work"' EXIT
 
 RUN_SH="$here/run.sh"
