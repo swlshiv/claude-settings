@@ -216,6 +216,26 @@ def files_at_commit(repo_dir, commit, paths):
     return found, "ok"
 
 
+def is_shallow(repo_dir):
+    """True when repo_dir is a shallow clone, False when it is not, None when git cannot say. A shallow log ends at the
+    boundary commit, so it names the boundary, not the true last touch of a path."""
+    code, out = _git(repo_dir, ["rev-parse", "--is-shallow-repository"])
+    if code != 0:
+        return None
+    return {b"true": True, b"false": False}.get(out.strip())
+
+
+def last_commit_touching(repo_dir, ref, paths):
+    """(commit, state) for the newest commit reachable from `ref` that touched one of `paths` in repo_dir. The commit is
+    the 40-hex sha, or None when no commit touched any of them. The state is "unreadable" when git cannot answer. Each
+    path is literal: a `*` in it is no glob. A path that was deleted counts: the deleting commit touched it."""
+    code, out = _git(repo_dir, ["--literal-pathspecs", "log", "-1", "--format=%H", ref, "--"] + list(paths))
+    if code != 0:
+        return None, "unreadable"
+    found = out.decode("utf-8", "replace").strip()
+    return (found if re.fullmatch(r"[0-9a-f]{40}", found) else None), "ok"
+
+
 def uncommitted_paths(repo_dir, paths):
     """The paths git status lists as changed under `paths` in repo_dir (staged, unstaged or untracked, each file named),
     [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob."""
@@ -305,6 +325,18 @@ def open_entries(entries, repo_dir, main_ref=MAIN_REF):
 def _supersedes(entry):
     items = entry.get("supersedes")
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def superseder_of(entry, entries):
+    """The newest entry in `entries` that supersedes the ruling `entry`, or None. A superseder has status "open", is
+    not unchecked (is_unchecked), has a later `at` than `entry`, and holds a "ruling" ref whose first token is
+    `entry`'s id (_ref_key, as check_store reads it). A closed entry may only have landed on main, an unchecked one
+    names refs triage has not read, and a ref may only clarify, so none of them says the ruling is out of force."""
+    rid, moment = entry.get("id"), entry_instant(entry)
+    named = [e for e in entries if e is not entry and e.get("status") == "open" and not is_unchecked(e)
+             and entry_instant(e) > moment
+             and any(i.get("kind") == "ruling" and _ref_key(i) == rid for i in _supersedes(e))]
+    return max(named, key=entry_instant) if named else None
 
 
 def guard_rule_id(ref):

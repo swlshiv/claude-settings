@@ -428,7 +428,7 @@ SPO_HELPERS = ("scratchpad_agent", "scratchpad_writes", "scratchpad_owner_write"
 # counts while a helper is on the stack, so the count holds whichever module imported the helper.
 SPO_COUNTING_GUARD = '''import atexit, builtins, json, os, runpy, sys, tempfile
 HELPERS = frozenset(os.environ["SPO_HELPERS"].split(","))
-FILES = ("guard.py", "guard_shared_tree.py")
+FILES = ("guard.py", "guard_shared_tree.py", "guard_scratchpad_owner.py")
 COUNTS = {"os.path.realpath": 0, "open": 0, "tempfile.gettempdir": 0}
 
 

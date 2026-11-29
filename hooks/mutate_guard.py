@@ -763,6 +763,9 @@ MUTATIONS = [
      '        reach = tokens if at is None else tokens[:_skip_uv_run(tokens, at) + 1]',
      '        reach = tokens[at:] if at is not None else tokens',
      "guard", "verdict-pipe: a timeout ahead of verdict, piped to tail"),
+    ("pipe-hides-git-failure: the finder never reports a hit, so no piped git write is refused",
+     '(hit := _pipe_hides_git_failure_in(text))', '(hit := "")', "guard",
+     "pipe-hides-git-failure: the incident form, a piped switch then a merge after"),
     ("detached-launch: the clause is never called, so the whole rule is gone",
      '    matched = detached_launch_hit(stripped)\n    if matched:\n'
      '        refuse(tool, "deny", "detached-launch", DETACHED_LAUNCH_REASON, matched)',
@@ -4120,6 +4123,14 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_cite.py": ["cite", "scratchpad-message"],
     # hooks/guard_model_cap.py holds the model-cap family moved out of guard.py. Its mutants meet the model-cap and ask-alone sections.
     "hooks/guard_model_cap.py": ["model-cap", "ask-alone"],
+    # hooks/guard_paths.py holds the paths and diff rules moved out of guard.py, with builder-refuse. Its mutants meet
+    # those three family sections.
+    "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
+    # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
+    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list.
+    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools"],
+    # hooks/guard_scratchpad_owner.py holds the scratchpad-owner family moved out of guard.py. Its mutants meet that family's sections.
+    "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
@@ -4136,8 +4147,6 @@ EMPTY_MOVE_REASON = ("empty in the write-family move (decision guard-split-by-fa
                      "move, and the module takes its row with its first rule")
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
-    "hooks/guard_paths.py": EMPTY_MOVE_REASON,
-    "hooks/guard_scratchpad_owner.py": EMPTY_MOVE_REASON,
     "hooks/guard_pages.py": EMPTY_MOVE_REASON,
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is

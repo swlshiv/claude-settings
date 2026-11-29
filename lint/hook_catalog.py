@@ -820,7 +820,10 @@ def _code_span(text):
 def _concept_store_lines(ids, entries):
     """The lines of the `- ruling:` members found in `entries`: entries with a quote first, newest instant first in each
     group (a tie keeps the member order), then an `- unknown:` line for each id no entry carries. A line ends at its
-    store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step."""
+    store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step.
+    A line ends with ` — newer ruling: <id>` when ruled_store.superseder_of finds an open, checked, newer entry in
+    `entries` that names the ruling. The pointer says where a newer ruling is; the page claims nothing about force,
+    so a closed entry gets no mark."""
     by_id = {}
     for entry in entries:
         by_id.setdefault(entry.get("id"), entry)
@@ -831,12 +834,14 @@ def _concept_store_lines(ids, entries):
         slugs = ruled_store.steps_of(entry)
         home = "store %s" % entry["id"] + (", %s %s" % ("step" if len(slugs) == 1 else "steps", ", ".join(slugs)) if slugs else "")
         who, when = _who(entry), entry.get("at", "undated")
+        newer = ruled_store.superseder_of(entry, entries)
+        pointer = " %s newer ruling: %s" % (CONCEPT_DASH, newer.get("id", "?")) if newer else ""
         if _quoted(entry):
             quote = _text_lines(entry["quote"])
             more = " (+%d lines)" % (len(quote) - 1) if len(quote) > 1 else ""
-            lines.append("- %s, %s: %s%s %s %s" % (who, when, _code_span('"%s"' % quote[0]), more, CONCEPT_DASH, home))
+            lines.append("- %s, %s: %s%s %s %s%s" % (who, when, _code_span('"%s"' % quote[0]), more, CONCEPT_DASH, home, pointer))
         else:  # the store holds no owner quote, so the ruling text is the store's own, and is not shown as a quote
-            lines.append("- %s, %s, store text: %s %s %s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home))
+            lines.append("- %s, %s, store text: %s %s %s%s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home, pointer))
     return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
 
 
@@ -991,7 +996,8 @@ def render_concept(page_text, repo_root, entries=None, steps=None, commit=None, 
     resolves to nothing is a `- unknown:` line. With `commit`, the block opens with its `Built from store commit` line. With `records_commit`, the record members are read from
     that commit (git show), and a `Built from records commit` line follows the store line; without it they are read from the working tree.
     `steps` is accepted and not read: the render does not depend on step status, so a ruling that lands changes no
-    line. Raises ConceptError on a page without one marker pair, or on a store that cannot be read."""
+    line. A ruling line does depend on the store: a newer open, checked entry that supersedes the ruling adds a
+    pointer to it (see _concept_store_lines). The page claims nothing about whether a ruling is in force. Raises ConceptError on a page without one marker pair, or on a store that cannot be read."""
     begin, end = concept_block_span(page_text)
     members = concept_members(page_text)
     ruling_ids = list(dict.fromkeys(i for kind, i in members if kind == "ruling"))
@@ -1026,24 +1032,39 @@ def concept_pages():
 def listed_record_paths(pages):
     """The repo-relative path of each record file that a page in `pages` lists as a `- record:` member, in each listed
     record folder that could hold it (a path with no file is still named, so a deleted record counts)."""
-    slugs = dict.fromkeys(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record")
+    return record_paths_of(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record")
+
+
+def record_paths_of(slugs):
+    """The repo-relative path of each record file that could hold one of `slugs`, in each listed record folder."""
     folders = dict.fromkeys(folder for kind, _folder in listed_folders(ROOT) for folder in layout.candidates(ROOT, kind))
-    return ["%s/%s.md" % (folder, slug) for slug in slugs for folder in folders]
+    return ["%s/%s.md" % (folder, slug) for slug in dict.fromkeys(slugs) for folder in folders]
+
+
+def _deleted_members(page_text):
+    """The `- record:` slugs of a page with no file in the working tree that a commit on HEAD once touched: a member
+    deleted or renamed, not a slug that never named a record. A glob or a typo has no touching commit, so it stays an
+    `- unknown:` line. A git log that fails counts the slug as not deleted; run_concepts has already read that log."""
+    slugs = dict.fromkeys(i for kind, i in concept_members(page_text) if kind == "record")
+    gone = [slug for slug in slugs if not _record_text(slug, ROOT, None)[0]]
+    return [slug for slug in gone
+            if ruled_store.last_commit_touching(ROOT, "HEAD", record_paths_of([slug]))[0]]
 
 
 def run_concepts(check):
-    """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and from HEAD, which the page
-    records (the member records are read as HEAD holds them), or with `check` render each page from the commits it
-    records and compare. 1 on a stale page, a page that cannot render, a page with no recorded store commit, or
-    listed record files with uncommitted changes (write mode: HEAD would not hold what the write read), 2 when the ruled
-    store or HEAD cannot be read, EXIT_UNKNOWN when a recorded commit cannot be read. A page whose recorded commits are
-    behind the store's tip or the live records passes, with a note. A page with no records commit line reads the live
-    record files."""
+    """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and, per page, from the
+    newest commit on HEAD that touched one of that page's own `- record:` member files (a page with no record member
+    records none), or with `check` render each page from the commits it records and compare. 1 on a stale page, a page
+    that cannot render, a page with no recorded store commit, a page whose member record is gone from the working tree
+    since its recorded records commit (deleted or renamed), or listed record files with uncommitted changes (write
+    mode: HEAD would not hold what the write read), 2 when the ruled store or HEAD cannot be read, EXIT_UNKNOWN when a
+    recorded commit cannot be read, and, in write mode, when the clone is shallow and a page lists records (git log
+    would name the boundary commit, not the last toucher) or when a page's git log of its member files fails. A page whose recorded commits are behind the store's tip or the live records
+    passes, with a note. A page with no records commit line reads the live record files."""
     pages = concept_pages()
     if not pages:
         return 0
     tip = ruled_store.store_commit(ROOT)
-    head = None
     if not check:
         entries, state = ruled_store.read_store(ROOT, tip) if tip else ([], "absent")
         if state != "ok":
@@ -1057,15 +1078,23 @@ def run_concepts(check):
             emit("hook_catalog: not writing the concept pages, since listed record files have uncommitted changes (%s): "
                  "commit the record edits first, so HEAD holds what the pages read\n" % ", ".join(dirty))
             return 1
-        head = ruled_store.store_commit(ROOT, "HEAD")
-        if head is None:
+        if ruled_store.store_commit(ROOT, "HEAD") is None:
             emit("hook_catalog: HEAD names no commit, so the pages cannot record their records commit\n")
             return 2
+        if listed_record_paths(pages):
+            shallow = ruled_store.is_shallow(ROOT)
+            if shallow is None:
+                emit("unknown: git could not say whether this clone is shallow\n")
+                return ruled_store.EXIT_UNKNOWN
+            if shallow:
+                emit("unknown: this clone is shallow, so git log names its boundary commit, not the commit that last touched a "
+                     "member record: not writing the concept pages; fetch the full history first\n")
+                return ruled_store.EXIT_UNKNOWN
     code, stores = 0, {}
     for rel in pages:
         text = read(rel)
         try:
-            records_commit, note_records = head, False
+            records_commit, note_records = None, False
             if check:
                 commit = recorded_commit(text)
                 if commit is None:
@@ -1088,9 +1117,28 @@ def run_concepts(check):
                     continue
                 if records_commit:
                     slugs = list(dict.fromkeys(i for kind, i in concept_members(text) if kind == "record"))
+                    gone = [slug for slug in slugs if _record_text(slug, ROOT, records_commit)[0] and not _record_text(slug, ROOT, None)[0]]
+                    if gone:
+                        emit("%s: member record %s was in the records commit %s and is gone from the working tree (deleted or renamed): "
+                             "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(gone), records_commit, REGEN))
+                        code = max(code, 1)
+                        continue
                     note_records = _concept_record_lines(slugs, ROOT) != _concept_record_lines(slugs, ROOT, records_commit)
             else:
                 commit = tip
+                paths = listed_record_paths([rel])
+                if paths:  # a page with no record member records none: no record bytes depend on any commit
+                    records_commit, state = ruled_store.last_commit_touching(ROOT, "HEAD", paths)
+                    if state != "ok":
+                        emit("unknown: git could not say which commit last touched the record files of %s\n" % rel)
+                        code = max(code, ruled_store.EXIT_UNKNOWN)
+                        continue
+                    deleted = _deleted_members(text)
+                    if deleted:
+                        emit("%s: member record %s has no file in the working tree, though a commit touched it (deleted or renamed): "
+                             "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(deleted), REGEN))
+                        code = max(code, 1)
+                        continue
             page = render_concept(text, ROOT, entries=entries, commit=commit, records_commit=records_commit)
         except ConceptError as err:
             emit("%s: %s\n" % (rel, err))

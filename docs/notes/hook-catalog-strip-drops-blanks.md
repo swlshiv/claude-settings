@@ -1,0 +1,1 @@
+- hook-catalog-strip-drops-blanks: PR 4053 (hook catalog), finding F2 (nit): `_text_lines` in lint/hook_catalog.py (lines 786-789) strips each line and drops blank ones. No store entry hits it. Seen: 2026-11-29 x1

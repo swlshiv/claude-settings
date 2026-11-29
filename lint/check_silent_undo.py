@@ -64,6 +64,7 @@ A read that cannot run prints UNKNOWN. Exit 0 locally, exit 1 when env CI is set
 import argparse
 import collections
 import difflib
+import json
 import os
 import re
 import shutil
@@ -793,6 +794,13 @@ def default_base(cwd, head):
     return up, "the branch's tracked upstream"
 
 
+def oracle_of(base, tool):
+    """The generator that decides what a generated page must be: upstream's own lint/hook_catalog.py in the checkout
+    `base`, never the head's. When upstream has none, `tool`, the merge tool's own copy, if given."""
+    oracle = os.path.join(base, "lint", "hook_catalog.py")
+    return oracle if os.path.isfile(oracle) or not tool else tool
+
+
 def generated_page(cwd, head, paths, upstream="origin/main", tool=None):
     """(page path, True when head's copy equals what the generator writes for head's tree).
     The generator is the upstream's own lint/hook_catalog.py, never the head's: a head that edits the generator and
@@ -813,9 +821,7 @@ def generated_page(cwd, head, paths, upstream="origin/main", tool=None):
         out = os.path.join(wt, *gen.RECORDS_PAGE.split("/"))
         if os.path.exists(out):
             os.remove(out)  # the generator writes nothing for a repo with no records: a stale copy must not stand in
-        oracle = os.path.join(base, "lint", "hook_catalog.py")
-        if not os.path.isfile(oracle) and tool:
-            oracle = tool  # upstream has no generator: the merge tool's own, never the head's
+        oracle = oracle_of(base, tool)
         run = _nowindow.run([sys.executable, "-B", oracle, "--records-only", "--root", wt],
                              cwd=wt, capture_output=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
         if run.returncode != 0 or not os.path.isfile(out):
@@ -826,6 +832,98 @@ def generated_page(cwd, head, paths, upstream="origin/main", tool=None):
         for d in (base, wt):
             git(cwd, "worktree", "remove", "--force", d, ok=(0, 128))
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+CONCEPT_PROBE = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import hook_catalog as gen
+root = sys.argv[2]
+answers = {}
+for item in json.load(sys.stdin):
+    try:
+        if not gen.is_concept_page(item["path"]):
+            raise ValueError("not a concept page")
+        old, new = item["old"], item["new"]
+        outside = []
+        for text in (old, new):
+            begin, end = gen.concept_block_span(text)
+            outside.append(text[:begin] + text[end + len(gen.CONCEPT_END):])
+        store, records = gen.recorded_commit(new), gen.recorded_records_commit(new)
+        members = gen.concept_members(new)
+        entries = []
+        if any(kind == "ruling" for kind, _ in members):
+            if not (store and gen.ruled_store.store_commit(root, store)):
+                raise ValueError("the store commit is not here")
+            entries, state = gen.ruled_store.read_store(root, store)
+            if state != "ok":
+                raise ValueError("the store is " + state)
+        if records is None and any(kind == "record" for kind, _ in members):
+            raise ValueError("no records commit pins the record lines")
+        answers[item["path"]] = {
+            "outside": outside, "store": [gen.recorded_commit(old), store],
+            "records": [gen.recorded_records_commit(old), records],
+            "same": gen.render_concept(new, root, entries=entries, commit=store, records_commit=records) == new}
+    except Exception:
+        answers[item["path"]] = None
+print(json.dumps(answers))
+"""
+
+
+def descends(cwd, older, newer):
+    """True when `newer` is `older` or a descendant of it. A commit this clone lacks, or any answer git cannot give, is False."""
+    return older == newer or git(cwd, "merge-base", "--is-ancestor", older, newer, ok=(0, 1, 128))[0] == 0
+
+
+def concept_regenerated(cwd, upstream, old, new, paths, tool=None):
+    """The paths of `paths`, reversal findings, that are a concept page regenerated, not undone. A page counts only when
+    (1) the text outside the generator's block markers loses no line from `old` to `new`, so a dropped hand line is still
+    a finding, (2) the store commit and the records commit it records are each the commit `old`'s page records or a
+    descendant of it, so a refresh from an older commit is still a finding, and (3) `new` is the render of itself: its
+    block is exactly what render_concept writes at those commits, so a hand edit inside the block is still a finding.
+    The markers, the folder and the render are upstream's own lint/hook_catalog.py, run as one subprocess in a checkout
+    of upstream for all pages: a head that edits the generator must not pass on its own say (the rule of generated_page).
+    `tool` is the fallback generator when upstream has none, and with neither the check's own sibling stands in. Each
+    read that cannot run gives no exemption: a finding stays (decision ci-unknown-is-red). A failed git read still
+    raises Unknown."""
+    try:
+        sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+        import hook_catalog as gen
+        pages = sorted(p for p in paths if gen.is_concept_page(p))  # a cheap gate: the probe asks upstream's generator again
+    except Exception:  # an import that fails excuses nothing
+        return set()
+    if not pages:
+        return set()
+    asked = [{"path": p, "old": blob(cwd, old, p), "new": blob(cwd, new, p)} for p in pages]
+    tmp = tempfile.mkdtemp(prefix="undo-concept-")
+    base = os.path.join(tmp, "base")
+    try:
+        git(cwd, "worktree", "add", "-q", "--detach", base, resolve_upstream(cwd, upstream))
+        oracle = oracle_of(base, tool)
+        if not os.path.isfile(oracle):
+            oracle = os.path.realpath(gen.__file__)
+        run = _nowindow.run([sys.executable, "-B", "-c", CONCEPT_PROBE, os.path.dirname(oracle), cwd], cwd=base,
+                             input=json.dumps(asked), capture_output=True, text=True, encoding="utf-8",
+                             env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        try:
+            answers = json.loads(run.stdout) if run.returncode == 0 else {}
+        except ValueError:
+            answers = {}
+    finally:
+        git(cwd, "worktree", "remove", "--force", base, ok=(0, 128))
+        shutil.rmtree(tmp, ignore_errors=True)
+    spared = set()
+    for path in pages:
+        row = answers.get(path)
+        if not row or not row["same"] or counts(row["outside"][0]) - counts(row["outside"][1]):
+            continue  # unreadable, not its own render, or a line outside the block is lost
+        (old_store, store), (old_records, records) = row["store"], row["records"]
+        if old_store and not (store and descends(cwd, old_store, store)):
+            continue
+        if old_records and records and not descends(cwd, old_records, records):
+            continue
+        spared.add(path)
+    return spared
 
 
 def retire_excuses(cwd, upstream, head, pr_body, run_state, paths):
@@ -876,7 +974,9 @@ def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=No
         base = fork.strip() if rc == 0 and fork.strip() else base
     n = int(git(cwd, "rev-list", "--count", "--first-parent", "%s..%s" % (base, upstream))[1]) + 1  # +1: the fork commit
     earlier = first_parent(cwd, upstream, n)
-    items += [(x[0], fmt_rev(*x)) for x in reversals(cwd, old, new, files, earlier)]
+    found = reversals(cwd, old, new, files, earlier)
+    regenerated = concept_regenerated(cwd, upstream, old, new, {x[0] for x in found if x[0] not in ok}, tool)
+    items += [(x[0], fmt_rev(*x)) for x in found if x[0] not in regenerated]
     page, same = generated_page(cwd, h, {p for p, _ in items if p not in ok}, upstream, tool)
     if same:
         ok = dict(ok, **{page: "the page is the generator's output for the head"})

@@ -2031,6 +2031,28 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("model-cap", families, "hooks/guard_model_cap.py needs a GUARD_MODULE_FAMILIES row that names the "
                                              "model-cap family, the family of its agent-model cap write")
 
+    def test_guard_paths_has_a_row_that_names_the_paths_families(self):
+        """The paths and diff rules moved to hooks/guard_paths.py, with builder-refuse, so its mutants meet those three sections from its own row."""
+        families = guard_table().get("hooks/guard_paths.py") or []
+        for family in ("paths", "diff", "builder-refuse"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_paths.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
+    def test_guard_rule9_has_a_row_that_names_the_rule9_families(self):
+        """The rule 9 family moved to hooks/guard_rule9.py, so its mutants meet the rule9 and agent-no-mcp-tools sections from its own row."""
+        families = guard_table().get("hooks/guard_rule9.py") or []
+        for family in ("rule9", "agent-no-mcp-tools"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_rule9.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
+    def test_guard_scratchpad_owner_has_a_row_that_names_the_scratchpad_owner_family(self):
+        """The scratchpad-owner family moved to hooks/guard_scratchpad_owner.py, so its mutants meet that section from its own row."""
+        families = guard_table().get("hooks/guard_scratchpad_owner.py") or []
+        self.assertIn("scratchpad-owner", families, "hooks/guard_scratchpad_owner.py needs a GUARD_MODULE_FAMILIES row that "
+                                                    "names the scratchpad-owner family, the family of its mutants")
+
     def test_guard_simulator_has_a_row_that_names_the_simulator_family(self):
         """The simulator family moved to hooks/guard_simulator.py, so its mutants meet the simulator section from its own row."""
         families = guard_table().get("hooks/guard_simulator.py") or []

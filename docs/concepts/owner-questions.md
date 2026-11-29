@@ -1,0 +1,163 @@
+# Concept: owner-questions
+
+Owner-questions covers questions to the owner, their form, and the waiting page. A ruling or record belongs here when it governs whether, where and in what form a session asks the owner, how a question is vetted, or how the waiting page shows, stores, wakes on and reads back items and answers. Picks that stand in for a question belong too. Each ruling or record that does is a member below: a ruling by its id in the ruled store, a record by its slug. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: questions-go-to-owner
+- record: question-form
+- record: question-reviewer-agent-hook
+- record: owner-judge-test
+- record: decisions-reach-a-clickable-pick
+- record: cross-repo-question-checked
+- record: option-keys-are-letters
+- record: item-field-rendered
+- record: page-item-design
+- record: page-check-at-export
+- record: page-never-preselects
+- record: page-stale-publish
+- record: rework-leaves-page
+- record: task-names-its-check
+- record: act-in-place
+- record: answered-claims-match-page
+- record: answered-needs-source
+- record: waiting-data-in-repo
+- record: relayed-grant-read-from-page
+- record: guard-remedy-not-to-owner
+- record: port-keeps-behaviour
+- record: uniform-over-variants
+- record: mockup-home
+- ruling: r13
+- ruling: r18
+- ruling: r21
+- ruling: r39
+- ruling: r51
+- ruling: r60
+- ruling: ow-10-q-max-past-rates-a
+- ruling: ow-12-q-max-past-rates-a
+- ruling: ow-13-q-max-past-rates-a
+- ruling: ow-14-q-max-past-rates-a
+- ruling: answers-guard-delete-passes
+- ruling: asks-wake-wired
+- ruling: challenger-page-case-against
+- ruling: challenger-places-284
+- ruling: handoff-owner-waits-ask
+- ruling: mac-db-unknown-artifact-id
+- ruling: own-565-a-poll-30s
+- ruling: own-566-a-sort-stopped
+- ruling: own-713-a-reply-page-item-plus-lines
+- ruling: own-742-a-cut-extra-sentence
+- ruling: own-743-a-writer-third-option
+- ruling: own-757-a-send-exports
+- ruling: own-766-b-field-now
+- ruling: own-773-a-machine-flag-field
+- ruling: own-archive-off-page
+- ruling: own-export-receipts-list-a
+- ruling: own-goal-dont-wait-on-me
+- ruling: own-label-pick-taken-by-label
+- ruling: own-no-receipt-for-chat-answer
+- ruling: own-3476-successor-a
+- ruling: page-answer-session-367a
+- ruling: page-checks-full-fix-revived
+- ruling: page-git-is-home
+- ruling: page-newest-first
+- ruling: page-no-preselected-pick
+- ruling: page-pics-grow-phone
+- ruling: page-rows-depart-520
+- ruling: past-ruling-one-fix-445a
+- ruling: press-row-narrow-reflow
+- ruling: reply-form-close-first
+- ruling: widening-guideline-278
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+Built from records commit 0bb893d29f9a8ba87b5704f3263030964d243872
+
+- owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
+- owner, 2026-11-15T02:48:00-06:00: `"(b). No reader, no record: delete the six writer-written receipts, close #3486 with a one-line pointer, lastAnswer is the record for chat answers. My (b)/(a) at 02:44-02:45 are withdrawn. Keep step writer-never-writes-receipts."` — store own-no-receipt-for-chat-answer, step writer-never-writes-receipts
+- owner, 2026-11-15T01:00:00-06:00: `"A second five-name list would duplicate the constant (rule: an allow list points at the constant)."` — store own-export-receipts-list-a, step status-page-size-cap
+- owner, 2026-11-15T00:26:00-06:00: `"In item 251 that is option b, since a is 100 rows only. I wrote this on the item and left the pick for you."` — store own-label-pick-taken-by-label, step option-keys-match-chat
+- owner, 2026-11-15T00:15:00-06:00: `"data thats been saved and no longer needed on the page doesnt need to be stored on the page it can just be an archival area committed ot the roadmap branch and not loaded to the page???"` — store own-archive-off-page, step status-page-size-cap
+- owner, 2026-11-14T20:18:00-06:00: `"Nothing can’t be undone don’t wait on me"` — store own-goal-dont-wait-on-me
+- owner, 2026-11-13T19:21:41-06:00: `"a"` — store own-773-a-machine-flag-field, step close-writes-receipt-answer-gone
+- owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-742-a-cut-extra-sentence, step widens-card-plain-words
+- owner, 2026-11-13T16:09:24-06:00: `"B but fix it in the same go"` — store own-766-b-field-now, step close-writes-receipt-answer-gone
+- owner, 2026-11-13T14:24:00-06:00: `"757 a"` — store own-757-a-send-exports, step page-one-store-fixes
+- owner, 2026-11-13T13:21:00-06:00: `"743 a"` — store own-743-a-writer-third-option, step option-tradeoff-pushback
+- owner, 2026-11-13T13:20:00-06:00: `"565 a"` — store own-565-a-poll-30s, step page-data-one-store
+- owner, 2026-11-13T13:20:00-06:00: `"566 a"` — store own-566-a-sort-stopped, step tier-items-sorted
+- owner, 2026-11-13T13:04:25-06:00: `"in general on this artifact can pick stand's not be preselected answers please"` — store page-no-preselected-pick, step page-no-preselected-pick
+- owner, 2026-11-12T21:37:00-06:00: `"sort the artifact by time so i can quickly answer thr newest ones"` — store page-newest-first, step page-sort-newest-first
+- owner, 2026-11-12T15:07:00-06:00: `"in general if sessions create options triage should hold those letters the same (or they shd be referenced by IDs each option rather than A B which can be arbitrarily swapped)"` — store r60, step option-keys-match-chat
+- owner, 2026-11-12T12:40:00-06:00: `"the artifact is never operated upon by two accounts at the same time ... so as long as the artifact/data gets exported in a timely enough matter (not real time) it's morerso okay ... if ... the setup with all the lanes + triage is causing some sorta internal lag, then we should still be open to the switchr otue"` — store ow-13-q-max-past-rates-a, step page-data-one-store
+- owner, 2026-11-12T12:35:00-06:00: `"it's weird that ure making half-baked calls; sure approved; A pick reads its ruling before it is sent; no ruling found: <search>"` — store ow-14-q-max-past-rates-a
+- owner, 2026-11-12T12:33:00-06:00: `"it's weird that ure making half-baked calls; sure approved; no ruling found: <search>"` — store r51, step pick-ack-past-ruling
+- owner, 2026-11-12T12:11:00-06:00: `"this needs to be mechanized; you also need to literally mechanize the verification that something was queued"` — store ow-12-q-max-past-rates-a, steps pick-reaches-page, msg-claims-vs-git
+- owner, 2026-11-12T12:10:00-06:00: `"Custom connectors are not allowed -- so we can do route B"` — store ow-10-q-max-past-rates-a
+- owner, 2026-11-12T10:54:00-06:00: `"Coordinator ruling, 2026-11-12 10:54 CST"` — store asks-wake-wired, step open-asks-listed-at-wake
+- owner, 2026-11-11T13:10:00-06:00: `"yes on r39; my rules are to be challenged/questioned and never read as absolutes given im imperfect; how can we fix the defference in claude.md or whever it is taht's causing it; the owner is never asked twice; a re-ask the ruling allows; maybe the judge hooks that run on our sesisons should identify it frankly just like how it identifies when shared mistakes and other stuff happens"` — store r39, step ruling-challenge-passes
+- owner, 2026-11-10T19:01:00-06:00: `"ive found repos in cloud sessions of triage of repos requesting for me to permit this when it should just always be allowed this needs to be fixed too; Allow Claude to use db write (claude-artifacts)?; even this artifact write needed my permission; only allow once for these; always allow; so the triage session pulled it off [agents] which sskrf for permission on every repopulate and instead did it in batches of like hundred each but each batch still need my approvsl; thats still not optimal; claude also added new artifact commands that start with db (surf the web) that im guessing we need to a"` — store r21, step page-write-no-card
+- owner, 2026-11-10T16:46:00-06:00: `"I do think the process of what's being woken, and how to pass words along / relays needs to be vastly improved as the current process is broken/flawed; too many sessions seem too tapped in to the artifact like they'll be woken for any change to the artifact not just an update to their specific question; relayed grants need to come in more easily and more intuitively ... we never protect against maliciousness only carelessness/negligence; agreed yes -- but it should also be known by sessions how to carry my grant so that way it's not like problematic or a cause of pain; on the page, item N; <ex"` — store r18, step page-wakes-and-relays
+- owner, 2026-11-10T16:16:00-06:00: `"I need it to be that lanes that coordinator spawns are either A) banned from ever having any sort of popup / request that interrupts them, or B) in the artifact i get hyperlinks to those sessions that then show me their erequest and clear them -- I strongly lean towards A though; trying to make sure u dont misunderstand this into opening a large hole;  to the form. Outcome: a popup inside a lane is a stall the owner cannot see, which costs speed and buys no accuracy. Every popup becomes a refusal plus a routed question, never a silent allow, so safety stays the same or stricter. 1. A lane neve"` — store r13, step lane-no-popup
+- owner, 2026-11-10T04:54:00-06:00: `"Coordinator choice (04:54 CST Nov 10): a Mac db_* call with no recognised id counts as a waiting-page write and gets the full item checks. It fails safe."` — store mac-db-unknown-artifact-id, step artifact-guard-matcher-names
+- owner, 2026-11-09T23:26:00-06:00: `"Coordinator 2026-11-09 23:26 CST, option (a): rows depart from main's 520 px rule at 521-637 wide. This fixes design finding 5 on main."` — store page-rows-depart-520, step notes-fix-page
+- owner, 2026-11-09T21:26:00-06:00: `"the images are so small in the artifact cockpit."` — store page-pics-grow-phone, step page-pics-fill-card
+- owner, 2026-11-09T13:09:33-06:00: `"a"` — store reply-form-close-first, step notes-fix-page
+- owner, 2026-11-08T18:39:13-06:00: `"a"` — store press-row-narrow-reflow, step notes-fix-page
+- owner, 2026-11-08T15:04:00-06:00: `"a"` — store past-ruling-one-fix-445a, step past-ruling-s1-block
+- owner, 2026-11-08T12:30:00-06:00: `"tbh coordinators should be required to keep in their handoff memory all the items that are waiting on me on the specific session like always allows or allow once etc yanno?"` — store handoff-owner-waits-ask, step handoff-keeps-owner-waits
+- owner, 2026-11-07T15:01:00-06:00: `"a"` — store page-answer-session-367a, step page-answer-session-field
+- owner, 2026-11-06T13:08:48-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-page-case-against, step challenger-page-against
+- owner, 2026-11-06T13:08:00-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-places-284, step check-line-reader
+- owner, 2026-11-06T12:41:00-06:00: `"the word "never" does too much firm heavy lifting, it should be moreso guindeliney-- a repo should change to fit the shared tool than the other way around etc"` — store widening-guideline-278, step widening-rule-guideline
+- owner, 2026-11-02T14:58:00-06:00: `"Git is each artifact's home. The claude.ai link is one account's view of it."` — store page-git-is-home, step page-data-one-store
+- waiting/answers/drain-3006-reply-form.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice a, optionId page-and-lines, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 713 (drain-3006-reply-form), option a "Page item plus option lines", saved 11:57:48 CST Nov 15: when a reply to the owner holds options, chat keeps `Page item: <id>` plus the `a) <label>` lines, as main's guard option-labels-match-chat enforces; PR #3006 is rebuilt to match, not main changed to match it. This narrows R18's "chat holds one line, on the page, item N" for a reply that holds options only; a reply with no options keeps one line. Cost accepted: about one line per option (15 to 30 words each, unmeasured per reply). Covers the act a names, no variant. — store own-713-a-reply-page-item-plus-lines, step option-keys-match-chat
+- waiting/answers/answers-guard-allows-delete.json; outbox old line 969, 2026-11-12T15:46:25-06:00, store text: Owner page save, 15:46 CST Nov 12, item 635 (answers-guard-allows-delete), pick a: allow a delete. The guard refuses set, update and str_replace on the answers files; a delete passes. This is the widening option, which the owner picked over his earlier shared-tool ruling. PR 2971 still waits on item 636. — store answers-guard-delete-passes, step answers-session-write-guard
+- waiting/answers/pick-page-checks-narrow.json; outbox old line 953, 2026-11-12T15:26:23-06:00, store text: Owner page save, 15:26 CST Nov 12, item 616 (pick-page-checks-narrow), pick b: the owner overruled the narrow fix. The lane revives PR 1533's full fix, brings it up to date with main and sends it to review. Branch page-checks-reach-triage-narrow is dropped. — store page-checks-full-fix-revived, step page-checks-reach-triage
+- record, 2026-11-25: "A queued send counts only with a check-in or a reply" — questions-go-to-owner, no step
+- record, 2026-11-10: "Queued sends: built, and what checks them" — questions-go-to-owner, no step
+- record, 2026-11-14: "Owner ruling `own-goal-dont-wait-on-me`" — questions-go-to-owner, no step
+- record, no date: "Limits that still wait for the owner." — questions-go-to-owner, no step
+- record, 2026-10-27: "Take a pick that can be undone" — questions-go-to-owner, no step
+- record, 2026-10-27: "A picture in each option" — questions-go-to-owner, no step
+- record, 2026-10-27: "Read standing grants first" — questions-go-to-owner, no step
+- record, 2026-11-01: "Every question is vetted, with no route around it" — questions-go-to-owner, no step
+- record, 2026-11-09: "A ruling with no record is invisible to the check" — questions-go-to-owner, no step
+- record, no date: "No outside advisor." — questions-go-to-owner, no step
+- record, no date: "The built-in advisor." — questions-go-to-owner, no step
+- record, 2026-10-26: "The waiting page" — questions-go-to-owner, no step
+- record, 2026-11-01: "Same turn to the page" — questions-go-to-owner, no step
+- record, 2026-10-26: "No box while work runs" — questions-go-to-owner, no step
+- record, no date: "A lane never writes the waiting page, unless it wears triage's hat in a run with one lane." — questions-go-to-owner, no step
+- record, 2026-11-10: "Each page has one writer, and the writer ranks." — questions-go-to-owner, no step
+- record, 2026-10-29: "The page runs main's code" — questions-go-to-owner, no step
+- record, 2026-10-28: "Answer on the page, not in a comment thread" — questions-go-to-owner, no step
+- record, 2026-10-26: "Owners read their own answers" — questions-go-to-owner, no step
+- record, no date: "The report." — questions-go-to-owner, no step
+- record, no date: "The message check." — questions-go-to-owner, no step
+- record, 2026-10-30: One question form, one guard, for the chat box and the waiting page, ruling text: `` Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one guard, for the chat question box (`AskUserQuestion`) and for a waiting-page item… `` — question-form, no step
+- record, 2026-10-22: Code, then one Opus call, reviews each question before the owner sees it, ruling text: `Owner rulings, 2026-10-22 10:18 CDT:` — question-reviewer-agent-hook, no step
+- record, 2026-10-29: A waiting-page decision reaches the owner only when he can judge it, ruling text: `A session asks the owner a decision only when he can judge it from what he already knows.` — owner-judge-test, no step
+- record, 2026-10-27: A decision always reaches a pick you can click, ruling text: `` Roadmap step c118, 2026-10-27, rewritten under owner ruling 2026-11-01 23:31 CST (decision `questions-go-to-owner`, "Same turn to the page"). `` — decisions-reach-a-clickable-pick, no step
+- record, no date: A question on another repo is checked with that repo, ruling text: `An open decision or task on a repo's waiting page names the repo it is about.` — cross-repo-question-checked, no step
+- record, 2026-10-30: A waiting-page option's key is the letter the page shows, ruling text: `` The waiting page shows an option by its position, as a letter: the first option is A, the second B (`skills/waiting-page/page.html`, symbol `letterOf`). `` — option-keys-are-letters, no step
+- record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
+- record, 2026-11-01: A design picture is checked when the item is written, ruling text: `An item write whose picture the page would refuse, or would draw as a thin strip, is refused at write, with the page's own sentence.` — page-item-design, no step
+- record, 2026-11-08: A waiting item's picture is checked at export and before a republish, ruling text: `` Owner ruling, item 298 (14:17 CST Nov 6 2026): build both the check at export and the `--check` mode. `` — page-check-at-export, no step
+- record, 2026-11-13: The waiting page never preselects an answer, ruling text: `Owner, 2026-11-13 13:04 CST, typed to triage: the waiting page never preselects an answer, and nothing is sent unless the owner presses.` — page-never-preselects, no step
+- record, 2026-11-02: A waiting page behind main is not published, ruling text: `` Every republish of a waiting page is main's `skills/waiting-page/page.html` with the live `designData` and roadmap blocks kept, never the live page's own code (… `` — page-stale-publish, no step
+- record, 2026-11-01: A waiting-page item that is being reworked leaves the page, ruling text: `An open item on the waiting page is one the owner can answer now.` — rework-leaves-page, no step
+- record, 2026-10-29: A waiting-page task names the check that shows only the owner can do it, ruling text: `A session never hands the owner an act that a session can do.` — task-names-its-check, no step
+- record, 2026-10-28: The owner acts where he reads; he never hunts for what he must act on, ruling text: `Owner, 2026-10-28 13:01 CDT (waiting-page gripe on item 47): when an item asks the owner to act, everything he needs sits on the item.` — act-in-place, no step
+- record, 2026-11-15: A claim that a waiting-page item is answered matches the page, ruling text: `The answered-claim check refuses a sent message or brief that says a waiting-page item is answered, when the page's data in git holds no owner answer for that i…` — answered-claims-match-page, no step
+- record, 2026-11-02: A reply line that says "answered" cites its source, ruling text: `` The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answered-needs-source`), refuses a reply when a line of it says "answered" and cites n… `` — answered-needs-source, no step
+- record, 2026-11-02: Git is each artifact's home, ruling text: `Git is each artifact's home.` — waiting-data-in-repo, no step
+- record, 2026-11-05: A relayed grant counts only when the receiver reads it from the page, ruling text: `Owner ask ask-mw3lqb8bwx, 2026-11-05 07:49 CST, verbatim:…` — relayed-grant-read-from-page, no step
+- record, 2026-11-07: A Stop refusal's steps live in this record, not in chat, ruling text: `Question: where does a Stop refusal's remedy live when the owner sees the refusal in chat?` — guard-remedy-not-to-owner, no step
+- record, 2026-10-27: A port keeps the existing app's behaviour, ruling text: `Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions.` — port-keeps-behaviour, no step
+- record, 2026-10-27: A repo matches a shared format; the shared tool never grows a second form, ruling text: `Owner, 2026-10-27 12:51 CDT, topic t18 (one home, then variants): when a repo differs from a shared format, the repo changes to match it.` — uniform-over-variants, no step
+- record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
+<!-- concept-rulings:end -->

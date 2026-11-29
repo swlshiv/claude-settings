@@ -1,0 +1,1 @@
+- delete-case-asserts-nonzero: PR 4075 (concept records stable), finding F5 (nit): the committed-delete case asserts a nonzero exit only. The page and the slug in its message are untested. Seen: 2026-11-29 x1

@@ -1,0 +1,1 @@
+- monitor-url-without-scheme: PR 4067 (CI wait part 2), finding F8 (nit): a `set_monitor` URL with no scheme no longer matches. It fails closed. Seen: 2026-11-29 x1
