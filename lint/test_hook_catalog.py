@@ -2417,13 +2417,17 @@ class ConceptPage(unittest.TestCase):
         """The one generated line that records the store commit a page was built from."""
         return "Built from store commit %s" % sha
 
-    def add_store_commit(self, root, rulings):
-        """One more commit on the fixture's origin/roadmap ref, holding `rulings`; returns its sha."""
+    def add_store_commit(self, root, rulings, files=None, move_store=True):
+        """One more commit on the fixture's HEAD, holding `rulings` and `files` (path -> text). origin/roadmap moves to it
+        unless move_store is False. Returns the new HEAD's sha."""
         for entry in rulings:
             put(root, "roadmap/rulings/%s.json" % entry["id"], json.dumps(entry))
+        for rel, text in (files or {}).items():
+            put(root, rel, text)
         self.git(root, "add", "-A")
         self.git(root, "commit", "-q", "--no-verify", "-m", "store")
-        self.git(root, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
+        if move_store:
+            self.git(root, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
         return self.head(root)
 
     def test_concept_check_exits_1_and_names_a_stale_page(self):
@@ -2609,6 +2613,103 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 1, "scope: --records-only --check should fail on the missing records page, got %d (output %r)" % (code, out + err))
         code, out, err = generator(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "plain --check should exit unknown, not the catalog's 1, got %d (output %r)" % (code, out + err))
+
+    # The records commit: a page's second built line, beside the store line. It names the commit the member records were
+    # read from, so an edit to a record after the build does not turn the page red. The line's text is pinned here, not
+    # read from hook_catalog, so a generator without the line fails an assert, never an AttributeError.
+    RECORD = "docs/decisions/concept-decision.md"
+    RECORD_TEXT = concept_decision(bullets=(MERGE_BULLET,))
+    RECORD_LINE = '- record, 2026-11-20: "%s" %s concept-decision, no step' % (MERGE_HEAD, DASH)
+
+    def built_records(self, sha):
+        return "Built from records commit %s" % sha
+
+    def header(self, store_sha, records_sha):
+        """The built lines of a block as a generated block holds them: the store line, a blank line, the records line, a blank line."""
+        return self.built_from(store_sha) + "\n\n" + self.built_records(records_sha) + "\n\n"
+
+    def hand_page(self, store_sha, records_sha, line=RECORD_LINE):
+        """A page whose block holds both built lines and one record line, written by the case rather than by --concepts."""
+        return concept_page(["record: concept-decision"], block=self.header(store_sha, records_sha) + line + "\n")
+
+    def records_repo(self, page=None, record=RECORD_TEXT):
+        """(root, sha): a fixture repo whose HEAD holds the page and the record, with origin/roadmap at that HEAD."""
+        files = {self.FIXTURE_PAGE: concept_page(["record: concept-decision"]) if page is None else page, self.RECORD: record}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        return root, self.head(root)
+
+    def test_concepts_writes_the_records_commit_beside_the_store_commit(self):
+        root, store = self.records_repo()
+        records = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        self.assertNotEqual(records, store, "scope: the record files must sit in a later commit than the store commit")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), store, "scope: the store ref must stay at its first commit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should write the page, got %d (stdout %r)" % (code, out))
+        page = read(os.path.join(root, *self.FIXTURE_PAGE.split("/")))
+        self.assertIn("\n" + self.built_from(store) + "\n", page, "the page does not record the store commit: %r" % page)
+        self.assertIn("\n" + self.built_records(records) + "\n", page,
+                      "the page does not record the commit its record files were read from (%s): %r" % (records, page))
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d (output %r)" % (code, out))
+
+    def test_concept_check_keeps_a_page_green_when_a_member_record_is_edited_after_the_build(self):
+        root, sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        put(root, self.FIXTURE_PAGE, self.hand_page(sha, sha))
+        before = read(path)
+        self.assertIn("\n" + self.built_records(sha) + "\n", before, "scope: the page must carry its records commit line")
+        edited = self.RECORD_TEXT.replace(MERGE_HEAD, "Merge alone, edited on the working tree after the build")
+        self.assertNotEqual(edited, self.RECORD_TEXT, "scope: the record edit changed nothing")
+        put(root, self.RECORD, edited)
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), sha, "scope: the store tip did not move, so any note is the records note")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "an uncommitted edit to a member record should only note the move, not turn the page red: got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "the note should name the page: %r" % out)
+        self.assertIn("records", out, "the note should say the records moved: %r" % out)
+        self.assertIn("python3 lint/hook_catalog.py --concepts", out, "the note should name the regenerate command: %r" % out)
+        self.assertEqual(read(path), before, "--check should leave the page's bytes alone")
+
+    def test_concept_check_fails_a_hand_edit_of_a_record_line_under_a_held_records_commit(self):
+        root, sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        page = self.hand_page(sha, sha)
+        put(root, self.FIXTURE_PAGE, page)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page built from its records commit should check clean before any edit, got %d (output %r)" % (code, out))
+        edited = page.replace(MERGE_HEAD, "Hand-edited head")
+        self.assertNotEqual(edited, page, "scope: the hand edit changed nothing")
+        put(root, self.FIXTURE_PAGE, edited)
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "a hand edit of a record line should fail --check under a held records commit, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--check should name the edited page, got %r" % out)
+        self.assertEqual(read(path), edited, "--check should leave the page's bytes alone")
+
+    def test_concept_check_exits_unknown_when_the_recorded_records_commit_is_missing(self):
+        root, sha = self.records_repo()
+        missing = "1" * 40
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root, sha), sha, "scope: the store commit must read, so the records commit is what fails")
+        self.assertIsNone(hook_catalog.ruled_store.store_commit(root, missing), "scope: the records commit must be missing from the fixture repo")
+        put(root, self.FIXTURE_PAGE, self.hand_page(sha, missing))
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a records commit git cannot read should exit unknown (%d), got %d (output %r)" % (self.EXIT_UNKNOWN, code, out))
+        self.assertIn("unknown", out, "--check should print unknown for the records commit: %r" % out)
+        self.assertIn(missing, out, "the unknown line should name the records commit %s: %r" % (missing, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "the unknown line should name the page: %r" % out)
+
+    def test_concept_check_of_an_old_form_page_with_no_records_line_reads_the_live_records(self):
+        """The control: a page with no records line checks against the live files, as it did before the line existed."""
+        root, sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        old = read(path).replace(self.built_records(sha) + "\n\n", "")
+        self.assertNotIn(self.built_records(sha), old, "scope: the old form must carry no records line")
+        put(root, self.FIXTURE_PAGE, old)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "an old-form page with no records line should check clean against the live records, got %d (output %r)" % (code, out))
+        put(root, self.RECORD, self.RECORD_TEXT.replace(MERGE_HEAD, "Live edit to the record"))
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 1, "an old-form page should go stale on a live record edit, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--check should name the stale page: %r" % out)
 
 
 if __name__ == "__main__":
