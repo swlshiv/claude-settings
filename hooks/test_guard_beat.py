@@ -892,6 +892,30 @@ class StopHoldersNamesAHolderLeftAlive(unittest.TestCase):
             holder.stdout.close()
 
 
+class StopHoldersWithoutPs(unittest.TestCase):
+    """With no ps on PATH the reap cannot read a holder's start time or state. It must not read that silence as the
+    holder having ended: it ends the holder by /proc, or names the reason on stderr as "ps missing". The control is
+    StopHoldersChecksStartTime.test_a_pid_whose_start_time_matches_is_signalled, the same reap with ps on PATH. The
+    recorded start time here is a placeholder: the reap never gets as far as comparing it, so this runs with or without ps."""
+
+    @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
+    def test_a_holder_is_not_left_unexplained_when_ps_is_missing(self):
+        holder = subprocess.Popen(PY_SLEEP)
+        no_ps = tempfile.mkdtemp(dir=RUN_FOLDER)  # a PATH folder with no ps in it
+        try:
+            reap = reap_namespace([holder.pid], {holder.pid: "recorded at the holder's start"}, cap=2.0)
+            with mock.patch.dict(os.environ, {"PATH": no_ps}):
+                reap.call("stop_holders")
+            ended = holder.poll() is not None
+            reasons = [line for line in reap.printed if "ps missing" in line]
+            self.assertTrue(ended or reasons, "with ps missing from PATH, the reap left holder pid %d alive and printed no "
+                            "'ps missing' reason: %r" % (holder.pid, reap.printed[:3]))
+        finally:
+            holder.kill()
+            holder.wait()
+            shutil.rmtree(no_ps, ignore_errors=True)
+
+
 class NoteHolderReadsTheStartTimeFirst(unittest.TestCase):
     """A holder is recorded only with its start time. An interrupt during the start-time read must leave no pid in the
     record with no start time, since the reap then cannot tell that holder from a reused pid."""
