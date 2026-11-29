@@ -9028,12 +9028,20 @@ class ConfigFile(Env):
         self.assertIn("lintJobs", merge.MERGE_FIELDS)
 
     def test_a_bad_lintJobs_is_refused_at_preview_naming_it(self):
-        """A list of job names. A value that is no list stops at preview with one line that names merge.lintJobs, before any lock,
-        claim or merge."""
-        for value in ("checks", True, None):
+        """A list of job names. A value that is no list, an empty list, or a list with a blank or non-string name stops at preview
+        with one line that names merge.lintJobs, before any lock, claim or merge."""
+        for value in ("checks", True, None, [], [""], [1]):
             with self.subTest(value=value):
                 self.setUp()
                 self.refused_at_preview(self.config_text({"lintJobs": value}), "merge.lintJobs")
+
+    def test_a_lintJobs_list_without_checks_is_refused_at_preview_naming_it(self):
+        """The lint family must name `checks`, the job lane lint runs: a list without it stops at preview, naming merge.lintJobs,
+        before any lock, claim or merge."""
+        for names in (["checks-2"], ["checks-2", "checks-3"]):
+            with self.subTest(names=names):
+                self.setUp()
+                self.refused_at_preview(self.config_text({"lintJobs": names}), "merge.lintJobs")
 
     def test_a_valid_lintJobs_list_is_accepted_at_preview(self):
         for names in (["checks", "checks-2", "checks-3"],):  # the family the split checks job makes
