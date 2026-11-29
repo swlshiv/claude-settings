@@ -582,7 +582,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_hook_catalog.py
 
-      # The check also renders each concept page's rulings block from the ruled store on origin/roadmap. This job's checkout is full-depth (fetch-depth 0), which fetches every branch, so that ref is already here and the check fetches nothing. The checkout keeps no credentials, so a fetch here would fail anyway.
+      # The check also renders each concept page's rulings block from the ruled store on origin/roadmap. The check runs one `git fetch origin roadmap`, and only when a page's recorded commit is missing from the checkout. This job's checkout is full-depth (fetch-depth 0), which fetches every branch, so that commit is already here and CI never fetches.
       - name: Hook catalog check
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
@@ -2667,12 +2667,12 @@ jobs:
           key: mutate-verdicts-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # The progress beat of hooks/test_guard.py (decision stall-watch). Runs in this job, not in the guard suite, which runs in the
-      # sibling shards (checks-guard is split in four, decision ci-job-caps); this job is projected at about 16 min, 21% of its 75 min cap, and this step adds 101 s locally (16 tests, about 1.7 min,
-      # so about 24%, under the 70% warn line of the merge tool; unmeasured in CI).
-      # Same `guard` scope flag as the guard mutation test above. Own 5 min cap (3x the local time), so a hang reads red here.
+      # sibling shards (checks-guard is split in four, decision ci-job-caps). Measured in CI over 10 runs: 69 tests, 188-306 s per run;
+      # the largest clean run took 285 s (run 46239822223) and the slowest, 306 s (run 46241395599), hit the old 5 min cap.
+      # Same `guard` scope flag as the guard mutation test above. Own 8 min cap (1.5x the largest CI run), so a hang reads red here.
       - name: Guard progress beat suite
         if: ${{ needs.scope.outputs.guard == 'true' }}
-        timeout-minutes: 5 # provisional: no CI run yet; 101 s measured locally
+        timeout-minutes: 8 # 10 CI runs, 188-306 s each; max 306 s on run 46241395599, which hit the old 5 min cap. 1.5x max is 7.7 min, rounded up.
         run: python3 hooks/test_guard_beat.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.

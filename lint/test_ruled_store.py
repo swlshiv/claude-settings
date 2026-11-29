@@ -1355,6 +1355,51 @@ class CostAndCliTests(RepoCase):
                          "check on an absent store printed an unknown line: %r" % proc.stdout)
 
 
+class ReadStoreAtCommitTests(RepoCase):
+    """read_store_at_commit's fetch: none when the repo holds the recorded commit, and at most one per process when it
+    does not. Each fetch is counted at the git start: the stub records each argv that holds "fetch", refuses it without
+    running it (no origin is touched), and passes every other start to the real run. _fetched is reset in each case."""
+
+    MISSING = ("1" * 40, "2" * 40)  # two commits that nothing in a repo holds, so each read takes the missing path
+
+    def fetch_stub(self):
+        """(fetches, stub): stub stands in for ruled_store._nowindow.run; fetches lists the argv of each fetch it sees."""
+        real = ruled_store._nowindow.run  # captured before any patch, so every other git start is the real one
+        fetches = []
+
+        def stub(argv, *args, **kwargs):
+            if "fetch" in argv:
+                fetches.append(list(argv))
+                return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"stub: fetch refused\n")
+            return real(argv, *args, **kwargs)
+
+        return fetches, stub
+
+    def test_a_commit_the_repo_holds_starts_no_fetch(self):
+        repo = self.make_repo("held", store=fixture.ruling_files({"o1": fixture.entry("o1")}))
+        commit = ruled_store.store_commit(repo)
+        self.assertEqual(ruled_store.store_commit(repo, commit), commit, "scope: the fixture repo does not hold its store commit")
+        fetches, stub = self.fetch_stub()
+        with mock.patch.object(ruled_store, "_fetched", False), mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            entries, state = ruled_store.read_store_at_commit(repo, commit)
+        self.assertEqual(fetches, [], "a fetch ran for a commit the repo holds: %r" % fetches)
+        self.assertEqual(state, "ok", "the store at a held commit did not read as ok: %r" % state)
+        self.assertEqual(ids(entries), ["o1"], "the store at a held commit lost its ruling: %r" % ids(entries))
+
+    def test_two_missing_commits_on_two_pages_start_at_most_one_fetch(self):
+        repo = self.make_repo("missing")
+        first, second = self.MISSING
+        fetches, stub = self.fetch_stub()
+        with mock.patch.object(ruled_store, "_fetched", False), mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            self.assertEqual(ruled_store.read_store_at_commit(repo, first), ([], "absent"),
+                             "scope: a commit nothing holds did not read as absent")
+            self.assertEqual(len(fetches), 1, "scope: the first missing commit started %d fetches, want 1: %r" % (len(fetches), fetches))
+            self.assertEqual(ruled_store.read_store_at_commit(repo, second), ([], "absent"),
+                             "scope: the second missing commit did not read as absent")
+        self.assertLessEqual(len(fetches), 1, "two missing commits on two pages started %d fetches, want at most 1: %r"
+                             % (len(fetches), fetches))
+
+
 def tearDownModule():
     for folder in _RUN:
         shutil.rmtree(folder, ignore_errors=True)  # test-temp-standard: teardown removes the run folder

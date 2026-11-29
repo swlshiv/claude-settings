@@ -757,7 +757,6 @@ CONCEPT_END = "<!-- concept-rulings:end -->"
 CONCEPTS_DIR = "docs/concepts"
 CONCEPT_DASH = "—"
 CONCEPT_MEMBER = re.compile(r"^-\s+(ruling|record):\s*(\S+)\s*$")
-SOURCE_LABEL = 40  # the longest source a line prints without a quote, in characters, before the cut marker
 CONCEPT_CUT = "\u2026"  # the cut marker
 CONCEPT_BUILT = re.compile(r"^Built from store commit ([0-9a-f]{40})$", re.M)
 
@@ -799,11 +798,14 @@ def _quoted(entry):
 
 
 def _who(entry):
-    """`owner` for an entry with a quote. Any other entry prints its source as written: its first line, cut at SOURCE_LABEL characters."""
+    """`owner` for an entry with a quote. Any other entry prints its source whole: its first line, then ` (+N lines)`
+    for the N lines after it. Nothing is cut."""
     if _quoted(entry):
         return "owner"
-    source = _first_line(entry.get("source", ""))
-    return source[:SOURCE_LABEL] + CONCEPT_CUT if len(source) > SOURCE_LABEL else source or "unknown source"
+    lines = _text_lines(entry.get("source") or "")
+    if not lines:
+        return "unknown source"
+    return lines[0] + (" (+%d lines)" % (len(lines) - 1) if len(lines) > 1 else "")
 
 
 def _code_span(text):
