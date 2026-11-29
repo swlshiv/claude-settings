@@ -328,21 +328,22 @@ def case_cli_no_tz_database():
 
 
 # THE TURN-START CWD CHECK (lane cwd-gone-tells-session). A session whose working folder was removed under it is told,
-# at its next prompt, to make a new worktree. The hook prints ONE line that names the gone folder and carries guard.py's
-# SESSION_HOME_REASON verbatim. The constant is read from guard.py with the ast, never run and never copied here: a copy
+# at its next prompt, to make a new worktree. The hook prints ONE line that names the gone folder and carries the
+# session-home rule's SESSION_HOME_REASON verbatim. The constant is read from guard_checkout.py with the ast, never run and never copied here: a copy
 # of its text would pass a hook that made the same copy. The folder is the payload's cwd. A cwd that cannot be statted
 # prints nothing, and so does a payload with no cwd. These cases run the hook as a child, as Claude Code does.
 CWD_SESSION = "cwd-gone-session-0001"
 CWD_NOW = "2026-11-24T22:17:00-06:00"  # the synthetic clock: the time line reads 22:17 CST
 CWD_PROMPT = "fix the parser and run the tests"  # no override word and no Opus word: no model call, no child
-GUARD_PATH = os.path.join(HERE, "guard.py")
+# The constant lives in guard_checkout.py, the checkout family; guard.py re-exports it to local_time.py.
+SESSION_HOME_PATH = os.path.join(HERE, "guard_checkout.py")
 
 
 def session_home_reason():
-    """guard.py's SESSION_HOME_REASON string, read with the ast (guard.py is not run), or None when it has none."""
+    """guard_checkout.py's SESSION_HOME_REASON string, read with the ast (the module is not run), or None when it has none."""
     try:
-        with open(GUARD_PATH, encoding="utf-8") as handle:
-            tree = ast.parse(handle.read(), GUARD_PATH)
+        with open(SESSION_HOME_PATH, encoding="utf-8") as handle:
+            tree = ast.parse(handle.read(), SESSION_HOME_PATH)
     except (OSError, SyntaxError, ValueError):
         return None
     for node in tree.body:
@@ -356,7 +357,7 @@ def session_home_reason():
 
 
 def remedy_sentences(reason):
-    """The sentences of guard.py's remedy: the constant's sentences from the one that starts `Remedy:` to its end, split
+    """The sentences of the session-home remedy: the constant's sentences from the one that starts `Remedy:` to its end, split
     at each sentence end. The split is of the constant itself, so the cases hold the output to its own words. [] when
     the constant has no such sentence."""
     if not reason:
@@ -367,10 +368,10 @@ def remedy_sentences(reason):
 
 
 def constant_checked(label, reason):
-    """Fails `label` when guard.py's SESSION_HOME_REASON cannot be read. remedy_lines() matches nothing without it, so a
+    """Fails `label` when guard_checkout.py's SESSION_HOME_REASON cannot be read. remedy_lines() matches nothing without it, so a
     case that expects no remedy line would pass on nothing."""
-    check("%s: guard.py has SESSION_HOME_REASON as a string" % label, reason is not None,
-          "no string constant SESSION_HOME_REASON in %s" % GUARD_PATH)
+    check("%s: guard_checkout.py has SESSION_HOME_REASON as a string" % label, reason is not None,
+          "no string constant SESSION_HOME_REASON in %s" % SESSION_HOME_PATH)
 
 
 def remedy_lines(out, reason):
@@ -436,7 +437,7 @@ def check_exit_and_other_output(label, run, why, baseline, reason):
 
 
 def case_cwd_gone_prints_one_remedy_line():
-    """The session's folder was removed under it: one line names the folder and carries guard.py's remedy text."""
+    """The session's folder was removed under it: one line names the folder and carries the session-home remedy text."""
     reason = session_home_reason()
     folder = tempfile.mkdtemp(dir=ROOT)
     gone = os.path.join(folder, "lane-gone")
@@ -547,7 +548,7 @@ def case_cwd_absent_from_payload_prints_nothing():
 
 def case_cwd_gone_guard_unimportable_prints_one_sentence():
     """RED. The folder was removed and guard.py cannot be imported, so the hook prints its own fallback line. That line
-    names the folder and says it is gone, in one sentence. It holds no remedy sentence: the remedy is guard.py's
+    names the folder and says it is gone, in one sentence. It holds no remedy sentence: the remedy is guard_checkout.py's
     SESSION_HOME_REASON, and a copy of it in the hook would drift from the constant."""
     reason = session_home_reason()
     folder = tempfile.mkdtemp(dir=ROOT)
@@ -562,7 +563,7 @@ def case_cwd_gone_guard_unimportable_prints_one_sentence():
           "rc=%d stderr=%s" % (proc.returncode, proc.stderr.strip()[-300:]))
     constant_checked("cwd gone, guard unimportable", reason)
     remedy = remedy_sentences(reason)
-    check("cwd gone, guard unimportable: guard.py's remedy has a sentence that starts Remedy:", remedy != [],
+    check("cwd gone, guard unimportable: the session-home remedy has a sentence that starts Remedy:", remedy != [],
           "no such sentence in %r" % reason)
     named = [ln for ln in proc.stdout.splitlines() if gone in ln]
     check("cwd gone, guard unimportable: exactly one line names the gone folder", len(named) == 1,
@@ -575,7 +576,7 @@ def case_cwd_gone_guard_unimportable_prints_one_sentence():
         check("cwd gone, guard unimportable: that line is one sentence, with no remedy sentence of its own",
               len(sentences) == 1, "line=%r" % line)
     leaked = [s for s in remedy if s in proc.stdout]
-    check("cwd gone, guard unimportable: no sentence of guard.py's remedy appears in the output", not leaked,
+    check("cwd gone, guard unimportable: no sentence of the session-home remedy appears in the output", not leaked,
           "leaked %r" % leaked)
 
 

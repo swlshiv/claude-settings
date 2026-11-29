@@ -52,6 +52,7 @@ realpwd() { ( cd "$1" 2>/dev/null && pwd -P ); }
 # root and sweeps sibling run folders older than a day. Every temp path in this file sits under it.
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$REPO_ROOT/lint") || work=""
 [ -n "$work" ] || { echo "FAIL - run folder: lint/_test_temp.py made no run folder"; exit 1; }
+mkdir -p "$work" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }  # the python step above may have removed it at its exit
 work=$(realpwd "$work")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
@@ -96,9 +97,9 @@ payload_files() {
   done < "$1/landed-dirs.txt"
 }
 
-# Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers) or payload
-# (the real install.sh and its manifest). autocrlf is off: this host sets it on, and that
-# would turn the scripts into CRLF.
+# Fake clone at $1 on branch main, with one commit. $2 is stub (marker installers), link (marker installers that
+# also link the config dir's settings.json, cases 68 to 70) or payload (the real install.sh and its manifest).
+# autocrlf is off: this host sets it on, and that would turn the scripts into CRLF.
 live_clone() {
   mkdir -p "$1"
   git -C "$1" init -q -b main
@@ -108,11 +109,34 @@ live_clone() {
   if [ "$2" = payload ]; then
     payload_files "$1"
     git -C "$1" remote add origin https://github.com/swlshiv/claude-settings.git
+  elif [ "$2" = link ]; then
+    stub_installers "$1"
+    link_installer "$1"
+    printf '{}\n' > "$1/settings.json"
   else
     stub_installers "$1"
   fi
   git -C "$1" add -A
   git -C "$1" commit -q -m init
+}
+
+# The marker installer for link: it also links the config dir's settings.json to its own folder, the act install.sh
+# makes (its ln -sfn to $SRC/settings.json). A stub stands in for install.sh because payload_files reads this repo's
+# git archive, and the copy red-run makes has no .git.
+link_installer() {
+  cat > "$1/install.sh" <<'EOF'
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+printf ran > "$here/ran-sh.txt"
+ln -sfn "$here/settings.json" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+EOF
+}
+
+# Prints the folder the link $1 names, canonical, or its raw target when that folder is gone. Prints nothing when $1 is no link.
+link_dir() {
+  [ -L "$1" ] || return 0
+  ld_t=$(readlink "$1")
+  realpwd "${ld_t%/*}" || printf '%s' "$ld_t"
 }
 
 # pin_at_main CLONE: a pinned checkout at CLONE-live, detached at main's commit.
@@ -2090,7 +2114,166 @@ case67() {
   if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67"
+# ---- Case 68: a run from a clone the live link does not name is refused; the link and the disk stay ----
+# The live link names clone A's pin, as A's first install left it. A run from clone B must not move the link:
+# it must exit non-zero and run no install.
+case68() {
+  name="case68: a run from a clone the live link does not name is refused, the link still names that clone, and no install runs"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case68"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" link
+  live_clone "$d/cloneb" link
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
+    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  fi
+  rm -f "$d/clonea-live/ran-sh.txt"
+  run_live "$d/cloneb"
+
+  if [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
+    bad "$name" "a run from a temp clone repoints the live install: the link now names $(link_dir "$cfg/settings.json")"
+  elif [ "$rc" -eq 0 ]; then
+    bad "$name" "the run from clone B was not refused: it exited 0: $out"
+  elif [ -e "$d/clonea-live/ran-sh.txt" ] || [ -e "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "an install ran although the run from clone B was refused"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 69: a run from the clone the live link names still installs from its pin ----
+# The control for case 68. The run comes from clone A's root and from a linked worktree of A, as a lane's run does.
+case69() {
+  name="case69: a run from the clone the live link names, from its root or from a linked worktree of it, still installs from its pin"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case69"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" link
+  git -C "$d/clonea" worktree add -q -b lane "$d/linked"
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
+    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  fi
+  why=""
+  for from in "$d/clonea" "$d/linked"; do
+    rm -f "$d/clonea-live/ran-sh.txt"
+    run_live "$from"
+    if [ "$rc" -ne 0 ]; then why="a run from $from exited $rc: $out"; break
+    elif [ ! -f "$d/clonea-live/ran-sh.txt" ]; then why="a run from $from did not install from clone A's pin"; break
+    elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then why="a run from $from moved the live link off clone A's pin"; break
+    fi
+  done
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "$why"; fi
+}
+
+# ---- Case 70: with no live link yet, a first run from a clone proceeds and makes the link ----
+# The control for case 68. Nothing names a clone yet, so the first install may come from any clone.
+case70() {
+  name="case70: with no live link yet, a first run from a clone installs from its pin and makes the live link name that pin"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case70"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/cloneb" link
+  if [ -e "$cfg/settings.json" ] || [ -L "$cfg/settings.json" ]; then
+    bad "$name" "setup: a live link exists before the first run"; return
+  fi
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a first run from clone B exited $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "the first run did not install from clone B's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/cloneb-live")" ]; then
+    bad "$name" "the first run did not make the live link name clone B's pin: the link names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 71: a live link whose pin is gone does not refuse a run from another clone ----
+# The control for case 68. A link that names a pin that is gone is dead, so a run from clone B must not be refused:
+# it installs from B's pin and points the link there.
+case71() {
+  name="case71: a live link whose pin is gone does not refuse a run from another clone: the install runs from its pin and the link names it"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case71"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" link
+  live_clone "$d/cloneb" link
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/clonea-live")" ]; then
+    bad "$name" "setup: the first install from clone A did not leave the live link at A's pin (exit $rc): $out"; return
+  fi
+  rm_err=$(git -C "$d/clonea" worktree remove -f -f "$d/clonea-live" 2>&1)
+  rm -rf "$d/clonea-live"
+  if [ ! -L "$cfg/settings.json" ] || [ -e "$cfg/settings.json" ]; then
+    bad "$name" "setup: the live link does not dangle once A's pin is removed: $rm_err"; return
+  fi
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from clone B was refused although the live link's pin is gone: exit $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from clone B's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/cloneb-live")" ]; then
+    bad "$name" "the link does not name clone B's pin after the run: it names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 72: a live link through the cloud generation names no clone, so a run from a clone proceeds ----
+# On a cloud install settings.json links through .cs-current to installs/<id>, which is no git checkout. That link
+# names no clone's pin, so a run from a clone must not be refused for it.
+case72() {
+  name="case72: a live link through the cloud generation (.cs-current to installs/<id>, no git checkout) does not refuse a run from a clone"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case72"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$cfg/installs/abc"; SHIM="$d/shim"; make_shim "$SHIM"
+  printf '{}\n' > "$cfg/installs/abc/settings.json"
+  ln -s installs/abc "$cfg/.cs-current"
+  ln -s "$cfg/.cs-current/settings.json" "$cfg/settings.json"
+  if [ ! -L "$cfg/.cs-current" ] || [ ! -f "$cfg/settings.json" ]; then
+    bad "$name" "setup: the cloud generation does not resolve to a settings.json in installs/abc"; return
+  fi
+  live_clone "$d/cloneb" link
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from clone B was refused although the live link runs through the cloud generation: exit $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from clone B's pin: $out"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 73: a clone moved since its install still runs, and its pin takes the live link ----
+# Install from clone R, then move R to S2. R-live stays on disk, but its git link to R is broken, so it is no working
+# checkout of this clone. A run from S2 must install from S2's pin and repoint the link there.
+case73() {
+  name="case73: a run from a clone moved since its install proceeds, installs from its new pin and repoints the live link there"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case73"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/r" link
+  run_live "$d/r"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/r-live")" ]; then
+    bad "$name" "setup: the first install from clone R did not leave the live link at R's pin (exit $rc): $out"; return
+  fi
+  mv "$d/r" "$d/s2"
+  if git -C "$d/r-live" rev-parse --git-dir >/dev/null 2>&1; then
+    bad "$name" "setup: R-live still reads as a git checkout after R moved, so the moved clone does not hold its scope"; return
+  fi
+  run_live "$d/s2"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from the moved clone was refused: exit $rc: $out"
+  elif [ ! -f "$d/s2-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from the moved clone's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/s2-live")" ]; then
+    bad "$name" "the live link does not name the moved clone's pin after the run: it names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }

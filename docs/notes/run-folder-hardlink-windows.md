@@ -1,0 +1,1 @@
+- run-folder-hardlink-windows: (#4040 review) on Windows the exit removal clears the read-only flag of a hard-linked file, which NTFS shares with the outside file. Not run on Windows. Seen: 2026-11-28 x1

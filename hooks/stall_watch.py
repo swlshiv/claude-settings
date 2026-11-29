@@ -144,6 +144,10 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import own_session  # the one home of the agent transcript folder
 try:
+    import merge_options  # the one home of the merge tool's option names and no-merge modes; tiny, standard library only (merge.py is 9000 lines and is never imported here)
+except ImportError:  # without it only --ready and --lane-lint read as no-merge and no flag reads as unknown: a wait may close on a check call, never stay open on a merge
+    merge_options = types.SimpleNamespace(MERGE_OPTIONS=None, MERGE_CHECK_MODES=("--ready", "--lane-lint"))
+try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = types.SimpleNamespace(run=subprocess.run, run_text=lambda args, timeout=5: "(%s did not answer: ImportError)\n" % args[0],
@@ -165,8 +169,14 @@ except ImportError:  # without it a heredoc body may name a log: at worst a stal
     def strip_heredoc_bodies(cmd, shells_only=False) -> str:
         return cmd
 try:
-    from shared_names import TASK_NOTIFICATION_TAG  # the one home of the notice tag
-except ImportError:  # without the tag no notice can close a job, so Stop prints nothing
+    from guard_core import resolve_command  # the one unwrapper: env, verdict, sudo and the rest carry a command, they are not it
+except ImportError:  # without it a wrapped merge reads as the wrapper and closes nothing: the wait stays open, and Stop asks for a check-in the merge made needless (a false block, never a missed one)
+    def resolve_command(tokens):
+        return 0 if tokens else None
+try:
+    from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
+except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
+    CI_CHECKIN_TOOLS = ()
     TASK_NOTIFICATION_TAG = None
 try:
     from shared_names import AGENT_WAITING_TEXT  # the one home of the waiting notice's text
@@ -990,9 +1000,8 @@ def stopped_ids(content):
 
 # "finished" is the word actions/ci-done-comment/comment.sh puts in its red line; test CI94 runs that script, so the pattern follows it.
 CI_VERDICT = re.compile(r"^CI (?:finished )?(green|red|cancelled|unknown|none) on \S", re.M)
-CI_KEYS = (b"ready", b"pull_request", b"merge", b"send_later", b"create_trigger", b"CronCreate",
-           b"ScheduleWakeup", b"CI ", b"close", b'"is_error":true', b'"is_error": true')
-CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
+CI_KEYS = ((b"ready", b"pull_request", b"merge") + tuple(t.encode() for t in CI_CHECKIN_TOOLS)
+           + (b"CI ", b"close", b'"is_error":true', b'"is_error": true'))
 # The bytes that mark a line as a possible check-in call or an error result, for scan_jobs's keep_waiting read.
 CHECKIN_KEYS = tuple(t.encode() for t in CI_CHECKIN_TOOLS) + (b'"is_error":true', b'"is_error": true')
 CI_SEGMENT = re.compile(r"[;&|\n]+")
@@ -1052,6 +1061,32 @@ def pr_ref(words):
         if m:
             return m.group(1)
     return next((w for w in words if not w.startswith(("$", "'", '"'))), "")
+
+
+def merge_can_merge(args):
+    """True when a merge-tool call with these words after `merge` can merge a pull request. A check mode
+    (merge_options.MERGE_CHECK_MODES) merges nothing, and an unknown flag makes the tool error: merge.py builds its
+    parser with allow_abbrev off, so a prefix such as `--read` is unknown too. Flags are read from the tool's own
+    option names, merge_options.MERGE_OPTIONS (a test ties that list to build_parser()); -C and -h are its short ones."""
+    for w in args:
+        if not w.startswith("-") or w == "-":
+            continue
+        if w.startswith("--"):
+            name = w.partition("=")[0]
+            if name in merge_options.MERGE_CHECK_MODES or (merge_options.MERGE_OPTIONS is not None and name not in merge_options.MERGE_OPTIONS):
+                return False
+        elif merge_options.MERGE_OPTIONS is not None and (w == "-h" or not w.startswith("-C")):
+            return False
+    return True
+
+
+def lookup_prefix(prefix):
+    """True when the words before the merge word make the call a lookup that runs nothing: `command -v merge 5` or
+    `command -V ...` (a flag cluster holding v or V)."""
+    for i, w in enumerate(prefix):
+        if w.replace("\\", "/").rsplit("/", 1)[-1] == "command":
+            return any(f.startswith("-") and not f.startswith("--") and ("v" in f or "V" in f) for f in prefix[i + 1:])
+    return False
 
 
 def flag_free(words):
@@ -1133,7 +1168,11 @@ def ci_events(rec):
         elif tool == "update_pull_request" and inp.get("draft") is True:
             events.append(("undo", str(inp.get("pullNumber") or "")))
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
-            for words in shell_calls(inp["command"]):
+            for shell_words in shell_calls(inp["command"]):
+                start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
+                if start is None:
+                    continue
+                words = shell_words[start:]
                 gh = gh_pr_call(words)
                 if gh and gh[0] == "ready":
                     events.append(("undo", pr_ref(gh[1])) if "--undo" in gh[1] else ("ready", pr_ref(gh[1]), b.get("id")))
@@ -1143,6 +1182,8 @@ def ci_events(rec):
                         pr = pr_ref(gh[1])
                         events.append(("merge", pr) if pr else ("mergeany",))
                 elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
+                    if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
+                        continue
                     pr = pr_ref(words[1:])
                     if pr:
                         events.append(("merge", pr))
@@ -1158,7 +1199,11 @@ def open_ci_wait(transcript):
     its PR the same way. A
     red verdict keeps it open and voids the check-ins before it. A check-in after the anchor
     covers it, unless its result was an error. A ready call that a PreToolUse hook refused
-    never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order."""
+    never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order.
+    With no check-in tool names (the shared_names import failed) no check-in can be seen, so it returns None and Stop
+    does not block every ready PR."""
+    if not CI_CHECKIN_TOOLS:
+        return None
     wait = None  # [pr, ids of the check-ins since the anchor]
     marks = []  # [call id, the wait before that ready call] for each ready call not yet answered
     with open(transcript, "rb") as f:
@@ -1343,7 +1388,7 @@ def stop():
             real = path
             if path and base:
                 real = os.path.join(base, re.split(r"[\\/]", path)[-1])
-            if agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
+            if CI_CHECKIN_TOOLS and agent and began is not None and now - began >= long_age and not checked_in(job, began + long_age, sent):
                 long_rows.append('Agent "%s" (%s) has run %d min and has not finished%s.' % (
                     desc or "no description", job, (now - began) // 60,
                     "; it " + AGENT_WAITING_TEXT if waiting and AGENT_WAITING_TEXT else ""))

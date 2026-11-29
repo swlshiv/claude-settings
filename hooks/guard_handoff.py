@@ -618,7 +618,7 @@ def handoff_shell_judge(tool, raw, cwd, transcript, session_id=""):
         judge_handoff_write(tool, {}, path, cwd, transcript, result)
 
 
-REDIRECT_WORD = re.compile(r"(?:\d*[<>]+&?|&>>?)")
+SCRATCHPAD_REDIRECT_WORD = re.compile(r"(?:\d*[<>]+&?|&>>?)")
 
 
 def scratchpad_copies(command: str, cwd: str, verbs=("cp", "mv")):
@@ -657,8 +657,8 @@ def scratchpad_copies(command: str, cwd: str, verbs=("cp", "mv")):
                     take = True
                 elif target_flag and arg.startswith("--target-directory="):
                     target = arg.split("=", 1)[1]
-                elif REDIRECT_WORD.match(arg):
-                    skip = bool(REDIRECT_WORD.fullmatch(arg))   # `2> f` names its file in the next word
+                elif SCRATCHPAD_REDIRECT_WORD.match(arg):
+                    skip = bool(SCRATCHPAD_REDIRECT_WORD.fullmatch(arg))   # `2> f` names its file in the next word
                 elif not arg.startswith("-") or arg == "-":
                     plain.append(arg)
             dest, sources = (target, plain) if target else ((plain[-1], plain[:-1]) if len(plain) > 1 else ("", []))
