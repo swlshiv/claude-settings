@@ -2,17 +2,16 @@
 
 ## The ruling
 
-Owner, 2026-10-12 and 2026-10-13:
+- **One flat module per rule family; guard.py stays the entry point.** Owner, 2026-10-12 and 2026-10-13:
+  - Use flat files beside `guard.py`: `guard_core.py` and one `guard_<family>.py` for each family in `hooks/test_guard.py` `FAMILIES`. Why: the installers copy files, not folders.
+  - `guard.py` stays the only entry point. Every name another file imports from `guard` keeps resolving through it.
+  - Each split PR is proven by the full suite and the mutation test in CI. The case list and the kill count must not drop.
 
-- Use flat files beside `guard.py`: `guard_core.py` and one `guard_<family>.py` for each family in `hooks/test_guard.py` `FAMILIES`. Why: the installers copy files, not folders.
-- `guard.py` stays the only entry point. Every name another file imports from `guard` keeps resolving through it.
-- Each split PR is proven by the full suite and the mutation test in CI. The case list and the kill count must not drop.
+- **Family moves should be mechanizable, not one-time.** Owner, 2026-11-25 19:06 CST, relayed by the coordinating session (Sim Manager), on moving families out of `guard.py`: "is a great idea, and should be mechanizable rather than just a one time thing (also prob deduplication of guards?)"
 
-Owner, 2026-11-25 19:06 CST, relayed by the coordinating session (Sim Manager), on moving families out of `guard.py`: "is a great idea, and should be mechanizable rather than just a one time thing (also prob deduplication of guards?)"
+- **Owner refused a size budget and a growth check.** Owner, 2026-11-25 19:09 CST, same relay, refusing a size budget and a growth check: "if we're principled then we should just never see this kind of bloat, the gap/miss here was good practices ... the guards should've just been better split files"
 
-Owner, 2026-11-25 19:09 CST, same relay, refusing a size budget and a growth check: "if we're principled then we should just never see this kind of bloat, the gap/miss here was good practices ... the guards should've just been better split files"
-
-Owner, 2026-11-25 20:53 CST, relayed by the coordinating session (Sim Manager), on merging four pairs of overlapping rules (records-page-ready into ready-mcp-mark-guard, verdict-pipe into check-tail, push-main into force-push, ask-alone into agent-model-cap): "Approved"
+- **Owner approved merging four overlapping rule pairs.** Owner, 2026-11-25 20:53 CST, relayed by the coordinating session (Sim Manager), on merging four pairs of overlapping rules (records-page-ready into ready-mcp-mark-guard, verdict-pipe into check-tail, push-main into force-push, ask-alone into agent-model-cap): "Approved"
 
 ## What it means
 
