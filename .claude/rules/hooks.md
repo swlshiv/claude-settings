@@ -15,7 +15,7 @@ Each exception has one status:
 - **Ruled:** named by ruling `stall-watch-exceptions-180a`, with a stated cost and a cost test.
 - **Unmeasured:** the cost is stated, but no test or measure shows it, or the saving is not measured.
 
-- **Stall watcher.** One watcher process per background shell call (decision `stall-watch`, the stall watch). Status: ruled. The watcher lives as long as its job.
+- **Stall watcher.** One watcher process per background shell call, except a worktree agent's call (decision `stall-watch`, the stall watch; section "Worktree agents are skipped"). Status: ruled. The watcher lives as long as its job.
 - **CI wake.** One `hooks/ci_wake.py` watch per `gh pr ready` (decision `ci-wait-reads-run-status`, CI waits read the run status). Status: ruled. The watch lives up to its 3300 s budget.
 - **Daily job.** One scheduled sweep a day (decision `the-janitor-is-one-machine-wide-sweep`, the janitor). Status: ruled. Its saving is unmeasured, so the rule's timer condition is not shown.
 
