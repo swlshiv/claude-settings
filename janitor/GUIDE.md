@@ -369,7 +369,7 @@ Neither one runs that job itself.
 
 `janitor/install_launchd.py` writes a `launchd` `.plist` under
 `~/Library/LaunchAgents`, for macOS. It prints the `launchctl load` command
-that actually turns the job on.
+that actually turns the job on. If the job is already loaded and the plist changed, it also prints a stale-job reload line.
 
 `janitor/install_schtasks.py` writes a Windows Task Scheduler XML task
 definition, under the Claude config directory by default. It prints the
