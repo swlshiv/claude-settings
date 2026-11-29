@@ -806,6 +806,99 @@ VERDICT_PIPE_REASON = (
 )
 
 
+# A PIPE OUT OF A GIT WRITE. A pipeline's exit is its last stage's, so `git switch x 2>&1 | tail -3; git merge y`
+# reads the filter's exit 0 when the switch failed, and the merge runs on the wrong checkout (incident 2026-11-28).
+# It counts only when a later command runs after the pipeline. The pipeline is covered when `pipefail` is set
+# earlier and `&&` joins it to what follows (a failed git stops the list), or when `-e` and `pipefail` are both
+# set earlier (a failed git ends the shell). `-e` alone or `pipefail` alone, joined by `;`, is no cover. Each command
+# text is read by itself, as verdict_pipe_hit reads it, and a shell's script (`bash -c`) starts with no option set.
+GIT_WRITE_VERBS = ("switch", "checkout", "merge", "commit", "push", "pull", "rebase", "reset", "cherry-pick",
+                   "revert", "tag", "branch", "stash", "worktree")
+# Forms of `branch` and `tag` that only list: a piped listing is no incident.
+_GIT_LIST_FLAGS = {
+    "branch": ("-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
+               "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"),
+    "tag": ("-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"),
+}
+
+
+def _git_write_verb(segment: str) -> str:
+    """The write verb of the git call this segment runs as its command, else ''."""
+    tokens = segment_tokens(segment)
+    if not tokens:
+        return ""
+    at = resolve_command(tokens)
+    if at is None or basename(tokens[at].lstrip("(")) not in ("git", "git.exe"):
+        return ""
+    calls = git_calls(segment)
+    if not calls or calls[0][0] not in GIT_WRITE_VERBS:
+        return ""
+    verb, args = calls[0]
+    if verb == "stash":
+        return verb if args and args[0] not in ("list", "show") else ""
+    if verb == "worktree":
+        return verb if args and args[0] in ("add", "remove") else ""
+    if verb in _GIT_LIST_FLAGS and (not args or any(arg in _GIT_LIST_FLAGS[verb] for arg in args)):
+        return ""
+    return verb
+
+
+def _set_options(segment: str, state: dict) -> None:
+    """Fold a `set` segment into `state`: its `-e`, `-o errexit` and `-o pipefail`, and their `+` forms."""
+    tokens = segment_tokens(segment)
+    at = resolve_command(tokens) if tokens else None
+    if at is None or tokens[at] != "set":
+        return
+    args = tokens[at + 1:]
+    for number, arg in enumerate(args):
+        if len(arg) < 2 or arg[0] not in "-+" or arg.startswith("--"):
+            continue
+        on = arg[0] == "-"
+        if "e" in arg[1:]:
+            state["errexit"] = on
+        if arg.endswith("o") and number + 1 < len(args) and args[number + 1] in ("errexit", "pipefail"):
+            state[args[number + 1]] = on
+
+
+def _pipe_hides_git_failure_in(text: str) -> str:
+    """One command text, no substitution left in it: the `git <verb> |` match, else ''."""
+    ends = []
+    segments = split_segments(text, ends)
+    state = {"errexit": False, "pipefail": False}
+    index = 0
+    while index < len(segments):
+        close = index
+        while close < len(segments) - 1 and ends[close] == "|":
+            close += 1
+        verb = next((v for v in map(_git_write_verb, segments[index:close]) if v), "")
+        if verb and any(segment_tokens(s) for s in segments[close + 1:]):
+            covered = state["pipefail"] and (ends[close] == "&&" or state["errexit"])
+            if not covered:
+                return "git " + verb + " |"
+        for segment in segments[index:close + 1]:
+            _set_options(segment, state)
+        index = close + 1
+    scripts = [inner for segment in segments for inner in inner_commands(segment_tokens(segment) or [])]
+    return next((hit for inner in scripts if (hit := pipe_hides_git_failure_hit(inner))), "")
+
+
+def pipe_hides_git_failure_hit(stripped: str) -> str:
+    """The matched text when a git write is piped into another command and a later command runs after that
+    pipeline, with no pipefail cover, else ''. Each command substitution is its own text (guard_env)."""
+    texts, too_deep = _substitutions(stripped, powershell=is_powershell(stripped))
+    if too_deep:   # the env layer refuses a nest this deep; read the command as it stands
+        texts = [(stripped, False)]
+    return next((hit for text, _in_message in texts if (hit := _pipe_hides_git_failure_in(text))), "")
+
+
+PIPE_HIDES_GIT_FAILURE_REASON = (
+    "a git write's output is piped, so the pipe's exit status is the filter's: the next command runs even when git "
+    "failed, on the wrong branch or tree (decision pipe-hides-git-failure, rule git-never-discard-output). "
+    "Remedy: run the git write alone, then the next command. To keep the pipe, set -o pipefail first "
+    "and join the next command with &&."
+)
+
+
 # ------------------------------------------------------------------ a waiter loop
 #
 # Rule 9, approved by the owner: a shell segment whose command word is a sleep-and-poll turns

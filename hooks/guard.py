@@ -107,6 +107,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   live-stream, waiter  deny. A command that follows a stream with no end, or polls with sleep.
   verdict-pipe         deny. A `verdict` stage piped into another command: the exit is the last
                        stage's, and a filter can cut verdict's FAIL line.
+  pipe-hides-git-failure  deny. A git write piped into another command with a later command after the
+                       pipeline, unless pipefail is set earlier and && joins them, or -e and pipefail
+                       are both set earlier. (pipe-hides-git-failure)
   background-end       deny. A background command with no end note. (background-needs-end-note)
   check-tail           deny. A named check piped into any filter after the run, or a lint piped into
                        any later command with a commit or push later in the call.
@@ -725,10 +728,10 @@ while True:
         _loading = "guard_stream"
         from guard_stream import (
             BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
-            NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, UV_VALUE_FLAGS, VERDICT_PIPE_REASON, WAITER_REASON,
+            NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, UV_VALUE_FLAGS, VERDICT_PIPE_REASON, WAITER_REASON,
             background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
             lint_start_hit, live_stream_hit, ln_descends_hit,
-            loop_condition_polls_a_pattern, narrated_tail_hit, verdict_pipe_hit, waiter_verdict,
+            loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
         _loading = "guard_rm_var"
         from guard_rm_var import (
@@ -5057,6 +5060,9 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = verdict_pipe_hit(stripped)
     if matched:
         refuse(tool, "deny", "verdict-pipe", VERDICT_PIPE_REASON, matched)
+    matched = pipe_hides_git_failure_hit(stripped)
+    if matched:
+        refuse(tool, "deny", "pipe-hides-git-failure", PIPE_HIDES_GIT_FAILURE_REASON, matched)
     matched = check_tail_hit(stripped, background, cwd)
     if matched:
         refuse(tool, "deny", "check-tail", CHECK_TAIL_REASON, matched)
