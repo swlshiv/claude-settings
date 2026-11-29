@@ -8462,7 +8462,7 @@ class CloseReplaced(Env):
         self.assertTrue(oid.startswith(m.group(1)), f"the comment on #{n} names {m.group(1)}, and the merge commit is {oid}:\n{posted[0]}")
 
     def test_a_landed_confirm_closes_each_open_member_with_a_merged_pointer(self):  # owner goal, 10:47 CST Nov 20: members close only after it merges
-        members = list(range(3301, 3311))  # ten open members: the backlog size that combines
+        members = list(range(3301, 3311))  # ten open members
         rc, out = self.confirm_integration(members)
         self.assertEqual(rc, 0, out)
         self.assertIn(MERGE_CALL, self.calls(), "precondition: the integration PR did not merge, so no member can close after it:\n" + out)
@@ -8508,7 +8508,7 @@ class CloseReplaced(Env):
                 self.assert_not_closed(n, out)
 
     def test_a_rerun_after_a_lost_merge_reply_closes_each_open_member(self):  # the lost reply stops the first run before any member; the rerun reads the merged PR and closes them
-        members = list(range(3301, 3311))  # ten open members: the backlog size that combines
+        members = list(range(3301, 3311))  # ten open members
         rc, out = self.confirm_integration(members, merge_replies=[[NET_TLS, True], [NET_TLS, False]], state_read_fail=NOT_FOUND)  # the merge lands, its reply is lost, and the state read after it fails
         self.assertEqual(self.calls().count(MERGE_CALL), 1, f"precondition: the merge call was not sent once, so the lost reply is not the one under test:\n{out}")
         self.assertNotIn("reverted on", out, f"precondition: the first run reverted the merge, so the rerun is not the one under test:\n{out}")
@@ -18563,7 +18563,7 @@ class ConfirmBatchHint(CloudSession):
         self.assertEqual(reads.calls, 0, "an empty queue read the ready list %d times, want none" % reads.calls)
 
     def test_deep_queue_names_the_build_set(self):
-        ready = self.ready_pulls(2)  # #5, #7, #8 ready, under the threshold: the line names the build's set anyway, #7 and #8, the front #5 left out
+        ready = self.ready_pulls(2)  # #5, #7, #8 ready: the line names the build's set anyway, #7 and #8, the front #5 left out
         acts = self.lane_lint(ready)  # lane-lint rows: no proof, so they are the set's members
         rc, text, reads = self.hint_run("7", "--confirm", depth=5, ready=ready, acts=acts)  # the queue depth gates only empty against not empty
         self.assertEqual(reads.calls, 1, "scope: the ready list was read %d times, want once: %s" % (reads.calls, text))
