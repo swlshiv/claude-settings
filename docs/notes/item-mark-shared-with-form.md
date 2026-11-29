@@ -1,0 +1,1 @@
+- item-mark-shared-with-form: `item_mark` (hooks/call_judge.py ~:405) is shared with `form_refusal` (~:418), so a string or float form mark ("2", 2.0) now counts as a form item: a stricter refusal only. No case pins it (found in PR 3920 round 2). Seen: 2026-11-28 x1
