@@ -1935,9 +1935,14 @@ PLAIN_SENTENCE = "Build notes say the table layout is final."
 SUMMARY_FIRST = "Owner ruling, 2026-11-20: don't gate the pilot on a # label."
 SUMMARY_LATER = "Second sentence must not show."
 LONG_SENTENCE = "Owner ruling, 2026-11-20: " + "pilot " * 40 + "end."  # 270 characters, so the 160 cut falls inside it
+# A newer ruling is dated after AT, an older one before it. UNREAD is the supersedes_none reason of an unchecked entry.
+NEWER_AT = "2026-11-21T09:00:00-06:00"
+OLDER_AT = "2026-11-10T09:00:00-06:00"
+UNREAD = "unread: triage has not read what this entry supersedes"
 
 
-def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None, status=None, supersedes=None):
+def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None, status=None, supersedes=None,
+                  supersedes_none=None):
     entry = {"id": entry_id, "at": at, "ruling": ruling, "source": source}
     if quote is not None:
         entry["quote"] = quote
@@ -1949,6 +1954,8 @@ def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, l
         entry["status"] = status
     if supersedes is not None:
         entry["supersedes"] = supersedes
+    if supersedes_none is not None:
+        entry["supersedes_none"] = supersedes_none
     return entry
 
 
@@ -1957,24 +1964,29 @@ def concept_page(members, purpose="Purpose: keep the merge pilot small.\n", bloc
     return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n" + listed + "\n" + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + tail
 
 
-def concept_line(who, when, quote, home, step=None, more=0, mark=""):
+def concept_line(who, when, quote, home, step=None, more=0, newer=None):
     """The generated line for a ruling whose quote holds no backtick: the quote is one code span, `"quote"`, so the
     STE lint masks it. A quote with a backtick takes the longer fence, which no case here builds through this helper.
     The line ends at its home, and takes `, step <id>` after it only when the ruling names a step. `more` is the number
-    of quote lines after the first: ` (+N lines)` follows the span, and no line is cut silently. `mark` is the text
-    that opens the line after its dash, such as `Superseded by r-new: `; the rest of the line does not change."""
+    of quote lines after the first: ` (+N lines)` follows the span, and no line is cut silently. `newer` is the id of a
+    newer ruling that supersedes this one: the line then ends with the pointer ` — newer ruling: <id>`."""
     count = " (+%d lines)" % more if more else ""
     tail = ", step %s" % step if step else ""
-    return '- %s%s, %s: `"%s"`%s %s %s%s' % (mark, who, when, quote, count, DASH, home, tail)
+    return '- %s, %s: `"%s"`%s %s %s%s%s' % (who, when, quote, count, DASH, home, tail, newer_pointer(newer))
 
 
-def concept_store_line(who, when, text, home, step=None, more=0, mark=""):
+def concept_store_line(who, when, text, home, step=None, more=0, newer=None):
     """The generated line for a ruling with no `quote` key: its first ruling line, plain and unquoted, marked as the
     store's text. It ends at its home, with `, step <id>` after it when the ruling names a step. `more` is the number
-    of source lines after the first: ` (+N lines)` follows the source label, before `, <at>`. `mark` opens the line
-    after its dash, as in concept_line."""
+    of source lines after the first: ` (+N lines)` follows the source label, before `, <at>`. `newer` ends the line
+    with the pointer, as in concept_line."""
     label = who + (" (+%d lines)" % more if more else "")
-    return "- %s%s, %s, store text: %s %s %s%s" % (mark, label, when, text, DASH, home, ", step %s" % step if step else "")
+    return "- %s, %s, store text: %s %s %s%s%s" % (label, when, text, DASH, home, ", step %s" % step if step else "", newer_pointer(newer))
+
+
+def newer_pointer(newer):
+    """The pointer that ends a ruling line whose newer ruling is `newer` (an id), or "" when there is none."""
+    return " %s newer ruling: %s" % (DASH, newer) if newer else ""
 
 
 def concept_decision(bullets=(), heading="## The ruling", sentence=PLAIN_SENTENCE):
@@ -2177,24 +2189,53 @@ class ConceptPage(unittest.TestCase):
         lines = self.generated(self.render(concept_page(["ruling: r-in"]), entries))
         self.assertEqual(lines, [concept_line("owner", AT, "Member ruling.", "store r-in")])
 
-    # Supersession and closure mark a member's line; the line keeps its text. "Superseded" opens the marker, a word
-    # lint/hook_catalog.py OPENS_HISTORY reads as history. "Closed" fits no OPENS_HISTORY word: an entry closes when
-    # main takes its ruling in, so a closed ruling may still be in force.
-    def test_concept_member_superseded_by_a_newer_entry_is_marked_with_the_newer_id(self):
-        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.")
-        new = concept_entry("r-new", "2026-11-21T09:00:00-06:00", "New ruling.", quote="New ruling.",
+    # A newer ruling that supersedes a member ends the member's line with a neutral pointer, " — newer ruling: <id>".
+    # Only an open, checked ruling newer than the member gives one. "Closed" can mean landed on main or a duplicate, so
+    # a closed member gets no mark, and a closed ruling gives no pointer.
+    def test_concept_open_checked_newer_superseder_adds_a_newer_ruling_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
                             supersedes=[{"kind": "ruling", "ref": "r-old"}])
         self.assertGreater(hook_catalog.ruled_store.entry_instant(new), hook_catalog.ruled_store.entry_instant(old),
                            "scope: the superseding entry must be the newer one")
+        self.assertFalse(hook_catalog.ruled_store.is_unchecked(new), "scope: the superseding entry must be checked")
         lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
-        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old", mark="Superseded by r-new: ")],
-                         "a member a newer entry supersedes should print its line marked with the newer id: %r" % lines)
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old", newer="r-new")],
+                         "an open, checked, newer superseder should end the member's line with its pointer: %r" % lines)
 
-    def test_concept_member_whose_entry_is_closed_is_marked_closed(self):
+    def test_concept_closed_superseder_adds_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="closed",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertEqual(new["status"], "closed", "scope: the superseding entry must be closed")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a closed superseder should add no pointer to the member's line: %r" % lines)
+
+    def test_concept_unchecked_superseder_adds_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}], supersedes_none=UNREAD)
+        self.assertTrue(hook_catalog.ruled_store.is_unchecked(new), "scope: the superseding entry must be unchecked")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "an unchecked superseder should add no pointer to the member's line: %r" % lines)
+
+    def test_concept_older_superseder_adds_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        older = concept_entry("r-older", OLDER_AT, "Older ruling.", quote="Older ruling.", status="open",
+                              supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertLess(hook_catalog.ruled_store.entry_instant(older), hook_catalog.ruled_store.entry_instant(old),
+                        "scope: the superseding entry must be the older one")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, older]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "an older superseder should add no pointer to the member's line: %r" % lines)
+
+    def test_concept_closed_member_gets_no_mark(self):
         shut = concept_entry("r-shut", AT, "Shut ruling.", status="closed")
         lines = self.generated(self.render(concept_page(["ruling: r-shut"]), [shut]))
-        self.assertEqual(lines, [concept_store_line("owner", AT, "Shut ruling.", "store r-shut", mark="Closed: ")],
-                         "a member whose entry is closed should print its line marked Closed: %r" % lines)
+        self.assertEqual(lines, [concept_store_line("owner", AT, "Shut ruling.", "store r-shut")],
+                         "a closed member should print as it does today, with no mark: %r" % lines)
 
     def test_concept_open_member_nothing_supersedes_prints_with_no_mark(self):
         open_entry = concept_entry("r-open", AT, "Open ruling.", quote="Open ruling.", status="open")
@@ -2213,7 +2254,7 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
         before = read(path)
         self.assertIn("\n" + self.built_from(recorded) + "\n", before, "the written page does not record its store commit")
-        tip = self.add_store_commit(root, [concept_entry("r-new", "2026-11-21T09:00:00-06:00", "New ruling.", quote="New ruling.",
+        tip = self.add_store_commit(root, [concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
                                                          supersedes=[{"kind": "ruling", "ref": "r-old"}])])
         self.assertIn("r-new", [e.get("id") for e in hook_catalog.ruled_store.read_store(root, tip)[0]],
                       "scope: the superseding entry must be in the tip store")
@@ -2224,8 +2265,8 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(read(path), before, "--check should leave the page's bytes alone")
         self.assertEqual(self.cli(root)[0], 0, "--concepts should rewrite the page from the tip")
         marked = self.generated(read(path))
-        self.assertEqual(marked, [concept_line("owner", AT, "Old ruling.", "store r-old", mark="Superseded by r-new: ")],
-                         "rewritten from the tip, where the superseder is stored, the member should be marked with its id: %r" % marked)
+        self.assertEqual(marked, [concept_line("owner", AT, "Old ruling.", "store r-old", newer="r-new")],
+                         "rewritten from the tip, where the open, checked, newer superseder is stored, the member should end with its pointer: %r" % marked)
 
     def test_concept_unknown_ruling_id_prints_an_unknown_line(self):
         lines = self.generated(self.render(concept_page(["ruling: r-missing"])))
