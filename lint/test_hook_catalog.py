@@ -1930,6 +1930,11 @@ GREEN_HEAD = "Gate the merge on green"
 GREEN_BODY = "merge it only after the page is green."
 GREEN_BULLET = "- **%s** Owner ruling, 2026-11-21: %s" % (GREEN_HEAD, GREEN_BODY)
 PLAIN_SENTENCE = "Build notes say the table layout is final."
+# A ruling section with no bold bullet gives one summary line from its first sentence. The first sentence holds a lone
+# apostrophe and a mid-sentence "#"; the second sentence must not show.
+SUMMARY_FIRST = "Owner ruling, 2026-11-20: don't gate the pilot on a # label."
+SUMMARY_LATER = "Second sentence must not show."
+LONG_SENTENCE = "Owner ruling, 2026-11-20: " + "pilot " * 40 + "end."  # 270 characters, so the 160 cut falls inside it
 
 
 def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None):
@@ -1960,10 +1965,10 @@ def concept_store_line(who, when, text, home, state):
     return "- %s, %s, store text: %s %s %s, %s" % (who, when, text, DASH, home, state)
 
 
-def concept_decision(bullets=()):
-    """A decision record: a Context section with no ruling bullet, then `## The ruling` holding a plain sentence and
-    `bullets`, then a Next section."""
-    return ("# Merge pilot decision\n\n## Context\n\nBackground only.\n\n## The ruling\n\n" + PLAIN_SENTENCE + "\n\n"
+def concept_decision(bullets=(), heading="## The ruling", sentence=PLAIN_SENTENCE):
+    """A decision record: a Context section with no ruling bullet, then `heading` holding `sentence` and `bullets`,
+    then a Next section."""
+    return ("# Merge pilot decision\n\n## Context\n\nBackground only.\n\n" + heading + "\n\n" + sentence + "\n\n"
             + "".join(bullet + "\n\n" for bullet in bullets) + "## Next\n\nPlain notes.\n")
 
 
@@ -2029,13 +2034,10 @@ class ConceptPage(unittest.TestCase):
         """The lines that name record `slug`."""
         return [line for line in lines if slug in line]
 
-    def no_bullets_case(self, text):
-        """A record that holds no bold ruling bullet gives one line that names it and says so."""
+    def record_render(self, text):
+        """The generated lines of one record member, concept-decision, whose file holds `text`."""
         files = {"docs/decisions/concept-decision.md": text}
-        lines = self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
-        record = self.record_lines(lines, "concept-decision")
-        self.assertEqual(len(record), 1, "want one line naming the record, got %r" % record)
-        self.assertIn("no ruling bullets", record[0], "the record line does not say 'no ruling bullets': %r" % record[0])
+        return self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
 
     def test_concept_line_is_who_when_quote_home_and_state(self):
         entry = concept_entry("r-built", AT, "Ship the pilot.", quote="Ship the pilot merge.", step="merge-pilot",
@@ -2167,11 +2169,47 @@ class ConceptPage(unittest.TestCase):
         self.assertFalse([line for line in lines if "Stray head" in line or "stray text" in line],
                          "a bullet outside ## The ruling got a line: %r" % lines)
 
-    def test_concept_record_without_a_ruling_section_says_no_ruling_bullets(self):
-        self.no_bullets_case("# Merge pilot decision\n\n## Context\n\nOwner ruling, 2026-11-20: keep the pilot to one page.\n")
+    def test_concept_record_without_a_ruling_section_gives_an_unknown_line(self):
+        lines = self.record_render("# Merge pilot decision\n\n## Context\n\nOwner ruling, 2026-11-20: keep the pilot to one page.\n")
+        self.assertEqual(lines, ["- unknown: record concept-decision has no ruling section"],
+                         "a record with neither ## The ruling nor ## Ruling should give one unknown line, got %r" % lines)
 
-    def test_concept_record_with_no_bold_bullet_says_no_ruling_bullets(self):
-        self.no_bullets_case("# Merge pilot decision\n\n## The ruling\n\nOwner ruling, 2026-11-20: keep the pilot to one page.\n")
+    def test_concept_ruling_heading_alone_is_a_ruling_section(self):
+        record = self.record_lines(self.record_render(concept_decision([MERGE_BULLET, GREEN_BULLET], heading="## Ruling")), "concept-decision")
+        self.assertEqual(len(record), 2, "a ## Ruling section should give one record line per bold bullet, got %r" % record)
+        self.line_with(record, MERGE_HEAD)
+        self.line_with(record, GREEN_HEAD)
+
+    def test_concept_ruling_section_with_no_bold_bullet_gives_one_summary_line(self):
+        for heading in ("## The ruling", "## Ruling"):
+            with self.subTest(heading=heading):
+                lines = self.record_render(concept_decision(heading=heading, sentence=SUMMARY_FIRST))
+                self.assertEqual(len(lines), 1, "want one line for the record, got %r" % lines)
+                line = lines[0]
+                self.assertFalse(line.startswith("- unknown:"), "a record with a ruling section gave an unknown line: %r" % line)
+                self.assertIn("Merge pilot decision", line, "the summary line does not name the record's title: %r" % line)
+                self.assertIn("concept-decision", line, "the summary line does not name the record slug: %r" % line)
+                self.assertIn("2026-11-20", line, "the summary line does not carry the ruling section's first date: %r" % line)
+                self.assertIn("don't gate the pilot on a # label", line, "the summary line lacks the first sentence: %r" % line)
+
+    def test_concept_summary_line_has_the_first_sentence_only(self):
+        record = self.record_lines(self.record_render(concept_decision(sentence=SUMMARY_FIRST + " " + SUMMARY_LATER)), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertIn("don't gate the pilot on a # label", record[0], "the summary line lacks the first sentence: %r" % record[0])
+        self.assertNotIn(SUMMARY_LATER, record[0], "the summary line carries a sentence after the first: %r" % record[0])
+
+    def test_concept_summary_line_cuts_the_first_sentence_at_160_characters(self):
+        self.assertGreater(len(LONG_SENTENCE), 161, "scope: the fixture sentence is too short to reach the 160 cut")
+        record = self.record_lines(self.record_render(concept_decision(sentence=LONG_SENTENCE)), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertIn(LONG_SENTENCE[:160], record[0], "the summary line does not hold the first 160 characters: %r" % record[0])
+        self.assertNotIn(LONG_SENTENCE[:161], record[0], "the summary line holds more than 160 characters of the sentence: %r" % record[0])
+
+    def test_concept_summary_line_says_no_date_when_the_ruling_section_has_none(self):
+        record = self.record_lines(self.record_render(concept_decision(heading="## Ruling", sentence="Keep the pilot to one page.")),
+                                   "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertIn("no date", record[0], "a ruling section with no date should give 'no date': %r" % record[0])
 
     def test_concept_regenerates_only_the_block_and_keeps_every_byte_outside_it(self):
         purpose = ("Purpose: it's a pilot, the café way.\n"
