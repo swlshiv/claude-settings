@@ -15,6 +15,7 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 - ruling: r30
 - ruling: own-consultant-speaks-for-owner
 - ruling: own-consultant-builder-hat
+- ruling: own-obey-consultant
 - ruling: own-consultant-relay-allow-a
 - ruling: own-845-a-keep-3310-consultant-tag
 - ruling: own-747-role-layout
@@ -92,6 +93,7 @@ Built from records commit 4622ffe798d702aeb0aed52fdfd16cf5802a5e10
 - owner, 2026-11-15T00:50:00-06:00: `"owner 00:49 CST: "one reviewer before it merges thats still just another subagent within the same session tho? it doesnt need a spawn"; owner 00:50 CST: "so B"; owner 00:53 CST: "u can prob j drive this point to main and tell the sessions too and given i believe (pls confirm) that we’ve landed that all sessions claude-settings auto update as main updates with merges ... also do let me know if all the other repos i have keep this decision vs claude md gap and have child repo sessions fix it"; owner words as quoted by consultant 00:59 CST: "u shd be able to just send a subagent to make the edit and get it merged urself""` — store own-tiny-fixes-b, step role-sessions-fan-out
 - owner, 2026-11-14T23:40:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-draft-rebase-lanes
 - owner, 2026-11-14T20:24:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-consultant-speaks-for-owner
+- owner, 2026-11-14T20:22:00-06:00: `"Obey consultant please"` — store own-obey-consultant
 - owner, 2026-11-14T18:31:00-06:00: `"i asked for the consultant role"` — store own-845-a-keep-3310-consultant-tag, step consultant-tag-owner-facing
 - owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
 - owner, 2026-11-13T23:41:00-06:00: `"D: No extra rule: the runner touches only a PR a lane has handed in, and a lane that pushes again says so first (my reading of your note)"` — store own-806-d-handed-in-only, step runner-merge-main-grant

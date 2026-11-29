@@ -1,0 +1,1 @@
+- merge-ready-load-no-cap: Five concurrent `merge --ready` runs drove the load to 182 on 15 CPUs at 09:13 CST Nov 29. The ready route has no cap of its own. Seen: 2026-11-29 x1

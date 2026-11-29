@@ -953,7 +953,7 @@ UNREADABLE_SRC = "\n".join([
 ])
 
 
-# The guard's load brake reads the free space of the home drive (hooks/guard.py _read_disk). On a nearly full drive
+# The guard's load brake reads the free space of the home drive (hooks/guard_load_brake.py _read_disk). On a nearly full drive
 # it refuses every Agent call, which stops these cases before the compaction-audit step they pin. The brake has its
 # own cases (tests/guard/s39497-load-brake.py), so the guard runs here with the drive read as roomy. The launcher runs
 # the guard as __main__ with its own folder first on sys.path, as `python guard.py` does.
@@ -1211,7 +1211,7 @@ QUOTED_SPAWN = {"description": "look", "subagent_type": "Explore", "model": "son
 BLANK_SPAWN = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
                "prompt": "\n\n   Audit: check after blank lines\nTranscript: " + SESSION_TRANSCRIPT}
 PATHLESS_BLANK = dict(BLANK_SPAWN, prompt="\n\n   Audit: check after blank lines\nmore text")
-# An Explore may run Haiku (HAIKU_ROLES in hooks/guard.py), so an Explore spawn on Haiku passes every rule.
+# An Explore may run Haiku (HAIKU_ROLES in hooks/guard_rule9.py), so an Explore spawn on Haiku passes every rule.
 # A general-purpose spawn on Haiku is refused by agent-model-floor, a rule that runs after compaction-audit.
 HAIKU_AUDIT_SPAWN = {"description": "audit", "subagent_type": "general-purpose", "model": "haiku",
                      "prompt": "Audit: check the handoff against the repo. Transcript: " + SESSION_TRANSCRIPT}

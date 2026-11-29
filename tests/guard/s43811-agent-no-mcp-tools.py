@@ -63,7 +63,7 @@ add("agent-no-mcp-tools: %s from a designer agent is refused, a lookalike server
 add("agent-no-mcp-tools: %s from the session itself gets no verdict from this rule" % LOOKALIKE_MCP_CALL[0],
     "allow", raw=mcp_call(LOOKALIKE_MCP_CALL[0], LOOKALIKE_MCP_CALL[1]), silent=True)
 
-# settings.json that yields no allow list covers nothing (hooks/guard.py mcp_allow_entries). Each guard copy below is a whole
+# settings.json that yields no allow list covers nothing (hooks/guard_rule9.py mcp_allow_entries). Each guard copy below is a whole
 # guard family in its own folder, with its settings.json beside its hooks folder. The config folder's settings.json is "{}"
 # (s00442-misc), so the second read finds no list either. The control copy reads the same call as allowed, so the refusal
 # comes from the file and not from the copy.

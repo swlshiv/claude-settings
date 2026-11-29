@@ -51,9 +51,9 @@
 # Cost: one read of .github/stamp.json per lint run; with a list, one load of merge/merge.py (about 0.25 s), plus the listed steps the change reaches (each
 # a bin/verdict and a shell, run serially, after the lint pool's steps are queued, and cached as any step is).
 # A repo may split its lint job over several jobs and name them, in .github/stamp.json merge.lintJobs (the lint family; default ["checks"]). A --lint run
-# of the first job in the list also plans and runs every lint CI step of each other job in it, each as a pass over that job (a family pass: the sibling pass's
-# reads, keeping the job's lint steps), after the first job's own steps. The passes share the one selector pick and ran_suites, write to the first pass's
-# log, and a family job is left out of the sibling pass. A run of any other job lints that job alone. A lintJobs name the workflow lacks is one FAIL line;
+# of any job in the list also plans and runs every lint CI step of each other job in it, each as a pass over that job (a family pass: the sibling pass's
+# reads, keeping the job's lint steps), after the run's own job's steps. The passes share the one selector pick and ran_suites, write to the first pass's
+# log, and a family job is left out of the sibling pass. A family pass skips a picked suite another pass ran. A run of a job outside the list lints that job alone. A lintJobs name the workflow lacks is one FAIL line;
 # one on a runner that is not ubuntu-* is one unknown line; a value that is no list of names is one unknown line and the default. No file, no key, changes nothing.
 # Cost: per family job, one pass: one scope-script run, one unshallow check and one shell per step it runs (no new selector, no new log).
 # An install CI step is a run: whose every line is one install command (INSTALL_CMD: a lockfile install, or type
@@ -1493,7 +1493,7 @@ def lint_suites(top):
 
 
 def lint_jobs(top):
-    """([job names], why): merge.lintJobs of the repo's .github/stamp.json, the lint family: `ci-job <first name> --lint` plans and runs the lint CI steps of
+    """([job names], why): merge.lintJobs of the repo's .github/stamp.json, the lint family: `ci-job <a listed name> --lint` plans and runs the lint CI steps of
     every job listed. No file, no key, or a file that cannot be read (lint_suites tells that one) gives LINT_JOBS_DEFAULT. A list that is not a non-empty list of
     non-blank names gives the default and a why."""
     block, _ = stamp_merge(top)
@@ -1720,12 +1720,12 @@ def main(argv, sibling=False, ran_suites=None, family=None):
         os.close(fd)
     tally = {"FAIL": 0, "unknown": int(no_base)}
     fam_jobs, fam_state, fam_code = [], None, 0  # the lint family's other jobs (merge.lintJobs), the state their passes share, and their exit code
-    if lint and not sibling:  # the family is read from its first job, so `ci-job checks-2 --lint` lints checks-2 alone
+    if lint and not sibling:  # a job of the list plans the other jobs of it, whatever their order; a job outside the list lints alone
         family_names, bad = lint_jobs(top)
         if bad:
             tally["unknown"] += 1
             print("%-15s %s" % ("unknown", bad))
-        elif family_names and family_names[0] == job:
+        elif job in family_names:
             fam_jobs = [n for n in dict.fromkeys(family_names) if n != job]
             fam_state = {"ran": 0, "log": log}
     unshallow(block, top, dry, tally)
@@ -1843,6 +1843,9 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 told = tell_owed(name, step, owed, top, base, tally) or told  # only a suite the change touches, or a file it tests, reads unknown
                 continue
             if sibling and not kind[n - 1]:
+                continue
+            if family and kind[n - 1] == "suite" and picked is not None and picked.intersection(suites[n - 1]) <= ran_suites:  # a family pass skips a suite another pass ran; the non-family second pass runs its job whole, as before
+                print("%-15s %s: picked %s; each already ran above" % ("not run", name, ", ".join(sorted(picked.intersection(suites[n - 1])))))
                 continue
             if lint and not kind[n - 1]:
                 print("%-15s %s: --lint runs only lint and install steps; %s" % (
