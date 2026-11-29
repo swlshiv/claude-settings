@@ -1459,9 +1459,9 @@ for (const tool of ['mcp__ccd_session__start_session', 'mcp__claude-code-remote_
 
 await test("question box: the desktop start tool is the guard's own SESSION_TOOL", async () => {
   const { readFileSync } = await import('node:fs')
-  const guard = readFileSync(fileURLToPath(new URL('../../hooks/guard.py', import.meta.url)), 'utf8')
+  const guard = readFileSync(fileURLToPath(new URL('../../hooks/guard_rule9.py', import.meta.url)), 'utf8')
   const m = /^SESSION_TOOL = "([^"]+)"$/m.exec(guard)
-  assert.ok(m && lib.startsSession(m[1]), `guard.py SESSION_TOOL ${m && m[1]} is not a start`)
+  assert.ok(m && lib.startsSession(m[1]), `guard_rule9.py SESSION_TOOL ${m && m[1]} is not a start`)
 })
 
 await test('question box: a failed or refused session start leaves it open', async () => {
