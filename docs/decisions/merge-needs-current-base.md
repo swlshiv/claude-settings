@@ -23,12 +23,15 @@ Accepted gap, approved with the ruling above (18:23 CST Nov 25 2026): under a cl
 
 Rule d. Lanes bring main in only on conflict; the merge tool does one main-in at merge time and keeps the green run (needs #3481 and #3552 on main). Skill `ci-hygiene` step 8 holds the same rule.
 
+The lint step (`merge --lane-lint`) pushes no merge of main into the lane's branch. It lints the merged tree of the head and main's tip, a conflict still stops it, and its PASS and comment name the head the branch holds (owner, 23:31 CST Nov 28, 2026, question 20, option 20a; the ruling is the last Based-on line). The `--ready` step's own merge of main stays (ruling `own-840-a-ready-merges-main-skip-page-commits`).
+
 Coordinator's reading, not the owner's: until both are on main, rule d is not in force and ruling `own-923-c-ready-lanes-bring-main-in` stands.
 
 - Based on (ruling): owner, chat, 2026-11-23 15:36 CST, option a: no cap on stacked clean merges of main above a proven head, on either path. A busy main never forces a second full CI run; main's own run is the net. It extends R1 (owner, chat, 10:49 CST: no second full run).
 - Based on (ruling): owner, chat, 2026-11-23 15:31 CST, option a: the carried proof reaches the relayed yes (`relayed_head_holds`), the Lane draft PR grant and rule `git-integration-branch-merge`.
 - Based on (ruling): owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`, pick d, item closed 14:27 CST. His words: "Lanes bring main in only on conflict; the merge tool does one main-in at merge time and keeps the green run (needs #3481 and #3552 on main)."
 - Based on (ruling): owner, 2026-11-16 13:46 CST, page item 923 pick c, typed in the coordinator's chat, ruling `own-923-c-ready-lanes-bring-main-in`: ready lanes, or lanes one step from ready, bring main in after each merge. Ruling c was never filed to a record on main.
+- Based on (ruling): owner, 2026-11-28 23:31 CST, question 20, option 20a. To "20a) Both, in order (my pick): stop the lint step's pushed merge commit now (one small lane, keeps your ready-step ruling); run the two remaining probes; then a one-day queue trial for every PR, measured against tonight's numbers. Gain: the quick win lands this week, and the queue is judged on a real day. Lose: one required check comes back on main, and the trial takes four lanes." he answered: "approved". It does not cover the `--ready` step's merge of main (ruling `own-840-a-ready-merges-main-skip-page-commits` stays).
 - Closed, nothing to build: no grade by priority for lane PRs (page item 924, option c, no grade; the consultant closed it at 09:57 CST, 2026-11-17). Nothing tiers a lane. A lane brings main in only as this record says: under ruling `own-923-c-ready-lanes-bring-main-in` until rule d is in force.
 
 Why: branch protection on `main` has `strict` false, so GitHub reports BEHIND only when `strict` is on (`main-branch-protection`). The tool's own reads are the gate.

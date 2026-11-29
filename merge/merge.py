@@ -195,10 +195,8 @@
                           pre-join call prints none. Cost: one `git worktree list`, and only when another lint is seen, one `merge --reviewed` read and up to four reads for the verdict's measures.
                           Every head, a ref or commit too, is first merged into origin/<base> with `git merge-tree --write-tree`. A conflict FAILs,
                           naming the base (never lifted), and nothing is resolved or pushed. A PR on main (not an integration PR, not a Record-claim head)
-                          whose head lacks main's tip is linted as the merge commit of the head and the tip. After a full PASS (the lint, the mutation test
-                          and the touched tests) that merge commit is pushed to the PR's branch with a plain push, and the PASS line and the comment name
-                          it, so the PASS head is the merged head. A refused push stops with no comment. A FAIL, an unknown, a lifted unknown and a batch
-                          runner's pre-join call push nothing. Cost of the push: one `git push` per call, only when the head is behind main.
+                          whose head lacks main's tip is linted as the merge commit of the head and the tip. Nothing is pushed: the PASS line and the
+                          comment name the head the branch holds, and the PASS line says the merged tree it read is not pushed.
                           A PR number is also checked against each other open PR of its lane (a draft counts; a PR whose body holds a
                           session URL the linted PR's body holds). Order: the stack stop, the base check, the cross-measure, then the ci-job
                           run. An unknown in the first three stops before the ci-job run, and --lint-unknown-ok never lifts it. A FAIL in the base
@@ -3766,7 +3764,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     0 or 1 (the last one: the FAIL lines name it too). liftable: True only for ci-job's own exit 2, which names its unknown steps.
     notes: a list the caller passes to receive, on a pass, each ci-job line that holds the pin note marker (a stale pin); the draft step passes none and ignores them.
     raw: a list the caller passes to receive every stdout line, for the pre-ready run's one verdict line per step (step_verdicts).
-    head_sha: the pushed head, given to ci-job as CI_JOB_HEAD_SHA when the HEAD of `wt` is not that head (lane_lint's merge commit). With none, ci-job
+    head_sha: the head the branch holds, given to ci-job as CI_JOB_HEAD_SHA when the HEAD of `wt` is not that head (lane_lint's merge commit). With none, ci-job
     reads HEAD, and an inherited CI_JOB_HEAD_SHA is dropped, so it never names another tree's head.
     pr_body: the description of the pull request being linted, given to ci-job as PR_BODY, which the aligned probe reads (a record and its rules move together)
     when it has no event file. "" is a body that is present and empty. With none, an inherited PR_BODY is dropped, so it never names another PR's body.
@@ -3926,7 +3924,7 @@ def tool_key():
 
 def saved_pass_path(root, head, merged, base, job, pr_body, tool, read):
     """The file that holds the saved PASS of `job` at (head, merged tree, base name, base tip, pr_body, the tool's bytes, read), or None when the clone's git dir
-    cannot be read. `merged` is [the merged tree, the base tip] (merge_reason's list). `read` is the commit ci-job reads as CI_JOB_HEAD_SHA: the pushed merge M when the run may push, else the head. A PASS of a run that read the head never serves a run that reads M, so a push is never of a merge that ci-job did not read. The key is the head sha, `read`, the merged tree, the base name, the base tip
+    cannot be read. `merged` is [the merged tree, the base tip] (merge_reason's list). `read` is the commit ci-job reads as CI_JOB_HEAD_SHA, the head. The key is the head sha, `read`, the merged tree, the base name, the base tip
     the lint merged, the job name, a hash of the PR body that ci-job reads as PR_BODY (None, a ref or commit with no body, is told from an empty body) and
     `tool`, the tool_key the caller took once before the job (so a tool-tree edit during the run never saves under the new key), so a new head, base, body or an edit to a file the lint reads names another file. The base name is in the key since ci-job runs against
     origin/<base>; the tip, since a tip that moves with no change to the merged tree is a new base. The folder sits under the clone's git dir, which outlives a lint tree and holds no state of a lane's work."""
@@ -4361,23 +4359,20 @@ def refuse_full_disk(root):
 
 def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True, pre_join=False):
     """The lint a lane passes before its head goes to the batch runner (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
-    in a temporary detached worktree, removed on every exit. Takes no lock. Pushes nothing, except the one merge commit below. -> 0 on a pass, else raises Stop.
+    in a temporary detached worktree, removed on every exit. Takes no lock. Pushes nothing. -> 0 on a pass, else raises Stop.
     A target of digits is a PR number: its head and base come from the PR, and a stacked PR (base other than main) whose head lacks its base's head stops first.
     Then every head, a ref or commit too, is merged into origin/<base> with merge_reason: a conflict is a FAIL that names the base, and an unknown is a Stop.
     Once those pass, the merged tree is made a commit (`git commit-tree`, first parent the base tip, second the head) and the lint worktree checks it out, so every step
     and the touched tests read the files of the merge, not the head's older copy, and a diff of the base against HEAD or the work tree shows only the lane's own changes.
     The first parent is the base tip that merge_reason merged, never a later read of origin/<base>. A commit-tree or checkout that fails is an UnknownStop, which no flag lifts.
-    A pull request on the default branch that is open, has its head in its base's repository (mergeable_into_branch), is not an integration PR, is not a `pre_join` call, whose head the caller's checkout holds (an ancestor of its HEAD) and holds no Record-claim, and lacks that base tip is linted as M instead:
-    the merge commit of the head (first parent) and the tip (second), made with base_merge_message and the tree merge_reason read. The lint commit's second parent is then M,
-    and ci-job gets M as CI_JOB_HEAD_SHA, so its `github.event.pull_request.head.sha` is M. For any other target the second parent is the head, and CI_JOB_HEAD_SHA is the head.
-    M is pushed only after the lint, the mutation test and the touched tests all pass (a plain push of M to the pull request's branch, never forced). A refused push (the branch moved) is a Stop
-    that posts nothing. A FAIL, an unknown (lifted or not) and a conflict push nothing; a conflict is never resolved here. The PASS line and the comment name M, the head that passed.
+    A PASS pushes no merge of the base into the branch (owner, 23:31 CST Nov 28, 2026: a lane's lint no longer pushes main in): the branch stays at the head the lint read,
+    ci-job gets that head as CI_JOB_HEAD_SHA, and the PASS line and the comment name it. A FAIL, an unknown (lifted or not) and a conflict stop as before; a conflict is never resolved here.
     Then cross_measure checks a PR's head against the lane's other open PRs and `with_prs`: an unknown there is a Stop too.
     A FAIL above (the base conflict, a clash that counts) or an unknown stops before the ci-job run, as one refusal that lists every FAIL block; the ci-job never runs beside it.
     Any other target is a commit or ref. ci-job's stderr (a `start: <step>` line per step, verdict's heartbeat) passes live to this process's stderr; only its stdout is read.
     A FAIL above, and exit 1 of ci-job (a FAIL), refuse always. Exit 2 (an unknown) refuses unless `unknown_ok` is a non-blank reason; it is then logged, with no PASS line.
     A lint that ran no lint CI step is ci-job's exit 2, so it refuses as an unknown. The PASS line names the CI steps ci-job skipped, as a count and their names.
-    A PASS on a pull request number posts the lane-lint comment (lint_body) naming the head it read (M when M was pushed), which `--reviewed` and the join require; a failed post
+    A PASS on a pull request number posts the lane-lint comment (lint_body) naming the head it read, which `--reviewed` and the join require; a failed post
     prints a reason line and still exits 0. A FAIL, an unknown and a ref or commit target post nothing.
     A lane of the repo that carries the tool (a base that holds bin/ci-job and merge/merge.py) that changes bin/ci-job, or a file it imports directly
     (ci_job_import_paths), also runs the head's own bin/ci-job after the tool's copy passes, and passes only when both pass. The head copy's saved PASS
@@ -4391,7 +4386,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     A hand-in of a pull request that is not an integration PR is refused while its body names an open replaced pull request (open_named); no override lifts it.
     On a batch integration PR, a PASS (after its lint comment) reopens each closed lane the block has dropped when the tool closed it, and posts a pointer after the reopen (reopen_dropped);
     the PASS closes no lane and posts no pointer on one, because the merge of the integration PR closes each open lane its freeze block names, as replaced, after posting a pointer comment on it (close_members_after_merge).
-    A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the pushed merge when the run may push), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_FILES names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
+    A job that passes is saved (saved_pass_write) under the clone's git dir, keyed by the head sha, the commit ci-job reads (the head), the merged tree, the base name and tip, the job name, a hash of the PR body and a hash of the tool's folders, the files LINT_FILES names outside them, and the env they read (tool_files, tool_env), taken once before the job. A rerun at
     the same key skips the job and prints "PASS (cached)"; it still posts the lane-lint comment. A fail, a timeout, an unknown and a lifted unknown are never saved,
     and a corrupt, empty or unreadable file is a miss. The mutation test run (mutate_run_check) does not go through this path and is not saved.
     Before any tree is made, refuse_full_disk refuses a drive under the guard's full disk floor, in a cloud session and a local one."""
@@ -4414,7 +4409,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
     else:
         head, base = lane_head_and_base(root, target, base)
         tmp, wt = add_lane_lint_worktree(root, head)
-    touched, pushed_merge = None, None
+    touched = None
     try:  # a SIGTERM reaches here as a SystemExit (release_on_signals in main), so this `finally` removes the tree
         pin_notes, fails, reports, stop = [], [], [], ""
         refuse_incomplete_tree(wt, head, base)
@@ -4453,10 +4448,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
                 say(f"merge: draft run of {head[:9]} is {draft}, not a pass. --lint-unknown-ok, reason: {unknown_ok.strip()}", *draft_lines)
         if fails or stop:  # as on main, a counted FAIL or an unknown ends the run before the ci-job
             raise Stop("\n".join([*([f"the lint of {head[:9]} against {base} FAILs:", *fails] if fails else []), stop if stop else LANE_LINT_REMEDY]))
-        # A pull request on the default branch whose head lacks the tip the merge read: M, the merge commit of the head and that tip, is what the lint reads and a
-        # pass pushes (never read again from origin/<base>). Any other target lints a merge commit of the tip and the head that is never pushed.
-        # The caller owns the branch only when its checkout holds the pushed head, so a wrong PR number pushes nothing. An unreadable ancestry (None) is no push, as is a Record-claim head:
-        # a merge commit on top would hide the claim from own_claim. main_in_skip names the first gate that kept the push back, for the PASS line.
+        # main_in_skip names the first gate that kept main out of the branch, for the PASS line; nothing is pushed in any case.
         main_in_skip = ""
         lacks_tip = target.isdigit() and ancestor(wt, merged[1], head) is False
         if lacks_tip:
@@ -4473,7 +4465,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
                 if held is not True:
                     main_in_skip = "checkout does not hold the head" if held is False else "checkout ancestry cannot be read"
                 else:
-                    try:  # a failed read keeps the push back; it never aborts a lint that passed
+                    try:  # a failed read leaves the text off; it never aborts a lint that passed
                         default = default_branch(root)
                     except Stop:
                         default = None
@@ -4481,16 +4473,10 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
                         main_in_skip = "default branch cannot be read"
                     elif base != default:
                         main_in_skip = "base is not the default branch"
-        if lacks_tip and not main_in_skip:
-            c, made = sh(["git", "-C", wt, *identity(wt), "commit-tree", merged[0], "-p", head, "-p", merged[1], "-m", base_merge_message(base, info["branch"])],
-                         env=merge_dates(wt, head, merged[1]))  # dated by the head and the tip, so a rerun builds the same M and the job's key holds
-            if c:
-                raise UnknownStop(f"the lint of {head[:9]} against {base} is unknown, not a pass: the merge of the head with {base} could not be made: {made} {LANE_LINT_CITE}")
-            pushed_merge = made.strip()
-        # The lint tree is a merge commit of the base (first parent) and the head (second; M when pushed), so every file is the merged copy and HEAD is clean: a step
+        # The lint tree is a merge commit of the base (first parent) and the head (second), so every file is the merged copy and HEAD is clean: a step
         # that diffs the base against HEAD or the work tree reads only the lane's own changes, and the history steps see the lane's commits under one merge commit.
         c, made = sh(["git", "-C", wt, "-c", "user.name=merge-lane-lint", "-c", "user.email=merge-lane-lint@invalid", "commit-tree", merged[0],
-                      "-p", merged[1], "-p", pushed_merge or head, "-m", f"lane-lint merge of {head[:9]} into {base}"],
+                      "-p", merged[1], "-p", head, "-m", f"lane-lint merge of {head[:9]} into {base}"],
                      env=merge_dates(wt, head, merged[1]))
         merge_commit = made.strip()
         c2, out = (c, made) if c else git(wt, "checkout", "-q", "--detach", merge_commit)
@@ -4499,7 +4485,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         refuse_incomplete_tree(wt, head, base, merge_commit)
         body_for_job = (info.get("body") or "") if target.isdigit() else None  # a ref or commit has no PR body
         tool = tool_key()  # taken once, before the job: the read and the write use this key, so a tool-tree edit during the run saves under no new key
-        read_sha = pushed_merge or head  # the commit ci-job reads below: a saved PASS of another commit is no proof of it
+        read_sha = head  # the commit ci-job reads below: a saved PASS of another commit is no proof of it
         saved = saved_pass_read(root, head, merged, base, LINT_JOB, body_for_job, tool, read_sha)
         carried = 0  # the CI steps whose saved pass of an earlier head carried to this one, over every ci-job run of this lint
         if saved is not None:
@@ -4576,23 +4562,20 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
             raise Liftable("\n".join([f"the touched tests of {short} against {base} are unknown, not a pass:", *unknowns,
                                       'Run it where the test can finish, or run again with --lint-unknown-ok "<reason>". ' + LANE_LINT_REMEDY]))
     if state == "pass":
-        if pushed_merge:  # last, after every check above passed: a refusal (the branch moved) posts nothing and prints no PASS
-            push_branch(root, info["branch"], source=pushed_merge, cite=LANE_LINT_CITE)
-            short = pushed_merge[:9]
         named = f" ({len(lines)} CI step{'s' if len(lines) != 1 else ''} skipped: {', '.join(lines)})" if lines else ""
         counts = f"; touched tests: {touched[0]} run, {len(touched[1])} skipped" if touched is not None else ""
         counts += f"; {carried} CI step{'s' if carried != 1 else ''} carried from a saved PASS of an earlier head" if carried else ""
+        counts += f"; read on the merged tree {merged[0][:9]} of the head and {base}'s tip, which is not pushed" if lacks_tip else ""
         counts += f"; main-in not pushed ({main_in_skip}): the head lacks {base}'s tip" if main_in_skip else ""
-        tail = (f"The merge of {base} into the lane was pushed to {info['branch']}. " if pushed_merge else "") + "The batch runner may take this head, or join it to a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
+        tail = "The batch runner may take this head, or join it to a batch." if target.isdigit() else "No comment is posted for a ref or commit, so this does not satisfy the join."
         say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pin_notes, *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)
-            named_head = pushed_merge or head
             try:
-                host.post_comment(n, lint_body(n, named_head))
+                host.post_comment(n, lint_body(n, head))
             except Stop as e:  # the lint stands; only the proof on the PR is missing, so say how to get it
                 say(f"merge: the lane-lint comment was not posted on #{n}: {' '.join(str(e).split())} The join and `merge --reviewed` read no PASS for {short} until it is. "
-                    f"Run `merge --lane-lint {n}` again, or post this comment on #{n} as the repo's owner:", *lint_body(n, named_head).splitlines())
+                    f"Run `merge --lane-lint {n}` again, or post this comment on #{n} as the repo's owner:", *lint_body(n, head).splitlines())
             if is_integration_pr(info):  # after the proof, so a refused reopen still leaves the PASS on the pull request. The lanes close after the PR merges (close_members_after_merge), never here
                 reopen_dropped(host, n, info)
         return 0
@@ -5965,7 +5948,7 @@ def fast_checks(root, cfg, n, host, info):
     return 0
 
 def base_merge_message(base, branch):
-    """The message of a merge of origin/<base> into a lane branch: merge_base_in's merge and lane_lint's pushed merge commit share it."""
+    """The message of a merge of origin/<base> into a lane branch: merge_base_in's merge and lane_lint's lint commit share it."""
     return f"Merge origin/{base} into {branch}"
 
 def merge_base_in(wt, base, branch):
@@ -8821,7 +8804,7 @@ def main(argv, host=None, lock=None, hosts=None):
                 raise Stop("not in a git checkout " + LANE_LINT_CITE)
             with release_on_signals():  # a signal ends the run through lane_lint's `finally`, which removes the worktree
                 with_prs = parse_with(a.with_prs, int(a.pr)) if a.with_prs is not None else ()  # a bad list stops before any read
-                return lane_lint(root, a.pr, host, a.base, a.lint_unknown_ok, with_prs, a.touched_tests, pre_join=read_merge_role() == "batch-runner")  # before the role check and any lock: it merges no pull request, and pushes only the merge commit of a lane behind main after a full pass
+                return lane_lint(root, a.pr, host, a.base, a.lint_unknown_ok, with_prs, a.touched_tests, pre_join=read_merge_role() == "batch-runner")  # before the role check and any lock: it merges no pull request, and pushes nothing
         if a.release_check:
             try:
                 c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=a.repo_dir)  # -C names the checkout; None is the process directory's
