@@ -73,6 +73,8 @@ Roles covers the session roles: coordinator, triage, batch runner, consultant, l
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
+Built from records commit 284fec91db62eaef58650eb92108168dbe41c6ac
+
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
 - owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
 - owner, 2026-11-16T01:44:04-06:00: `"triage is absolutely allowed to start subagents"` — store own-subagents-allowed-triage
@@ -84,8 +86,8 @@ Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
 - owner, 2026-11-15T11:37:01-06:00: `"Add the size bound and let any standing session merge, consultant and arbiter included"` — store own-3474-any-standing-merge-c, step merge-role-proof-follows-b
 - owner, 2026-11-15T11:29:00-06:00: `"a"` — store own-consultant-relay-allow-a, step allow-consultant-relayed-yes
-- owner, 2026-11-15T11:15:00-06:00: `"the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best"` — store own-self-merge-and-combine, step rewrite-merge-decisions-for-lane-merge
-- owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge
+- owner, 2026-11-15T11:15:00-06:00: `"the combines by hand r definitely probs right j think ure misunderstanding by saying it's x or y and im saying x and y together is best"` — store own-self-merge-and-combine, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-combine-by-speed
+- owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-hand-off-by-speed
 - owner, 2026-11-15T02:38:00-06:00: `"runner 10 never idles while any PR reads done; an order only ranks, it never holds"` — store own-never-idle-order-ranks, step owner-accepts-held-negative
 - owner, 2026-11-15T00:50:00-06:00: `"owner 00:49 CST: "one reviewer before it merges thats still just another subagent within the same session tho? it doesnt need a spawn"; owner 00:50 CST: "so B"; owner 00:53 CST: "u can prob j drive this point to main and tell the sessions too and given i believe (pls confirm) that we’ve landed that all sessions claude-settings auto update as main updates with merges ... also do let me know if all the other repos i have keep this decision vs claude md gap and have child repo sessions fix it"; owner words as quoted by consultant 00:59 CST: "u shd be able to just send a subagent to make the edit and get it merged urself""` — store own-tiny-fixes-b, step role-sessions-fan-out
 - owner, 2026-11-14T23:40:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-draft-rebase-lanes
@@ -183,7 +185,7 @@ Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 - record, no date: "The roster lists local sessions too" — lease, no step
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "The lease replaces the tier file" — lease, no step
-- record, no date: "Unknown reads refuse." — lease, no step
+- record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "One gripe at a time" — gripe-loop, no step
 - record, no date: "Build what it can settle" — gripe-loop, no step

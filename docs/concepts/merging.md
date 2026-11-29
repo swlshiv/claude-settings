@@ -148,7 +148,7 @@ Merging covers how a change reaches main: who may merge, which checks and review
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 693a8e9fc96d9047ad0ba5c3d4187e5e2ecb5b9e
+Built from records commit 284fec91db62eaef58650eb92108168dbe41c6ac
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
