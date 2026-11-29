@@ -4928,9 +4928,10 @@ def status_text(monitored):
                                    "auto_archive_on_close": False}}, indent=2)
 
 
-def desktop_wait(*app):
-    """A desktop session: the prompt, the PR opened and marked ready, then the app's records in app."""
-    return desktop([prompt("merge when green"), ready()] + list(app))
+def desktop_wait(*app, ready_rec=None):
+    """A desktop session: the prompt, the PR opened and marked ready (ready_rec, or a bare gh pr ready), then the
+    app's records in app."""
+    return desktop([prompt("merge when green"), ready() if ready_rec is None else ready_rec] + list(app))
 
 
 @case
@@ -5117,24 +5118,31 @@ def CI142_fired_checkin_prints_no_cancel_line_and_no_gh_read():
 
 
 @case
-def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_this_one():
-    """CI143. a desktop session whose app watches another repo's PR with the same number (set_monitor or get_status
-    of other-org/other-repo#<this PR's number>, auto_fix on) does not watch this repo's PR, so the Stop still blocks
-    for this PR. Control: the same set_monitor for this repo's PR is silent"""
+def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_named_ready():
+    """CI143. a desktop session whose ready call names its repo (gh pr ready N -R owner/repo, or an MCP
+    update_pull_request with owner and repo) and whose app watches another repo's PR with the same number (set_monitor
+    or get_status of other-org/other-repo#N, auto_fix on) does not watch this repo's PR, so the Stop still blocks for
+    this PR. Control: the same set_monitor for this repo's PR is silent"""
     other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
     other_ref = "other-org/other-repo#%s" % CI_PR
     inp = {"url": other_url, "auto_fix": True, "address_comments": True}
-    problems = ["set_monitor: " + p
-                for p in expect_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))), pr=CI_PR)]
     status = json.dumps({"bound": True, "pr": {"number": int(CI_PR), "url": other_url, "repo": "other-org/other-repo",
                                                "host": "github.com", "state": "open", "draft": False},
                          "monitor": {"auto_fix": True, "address_comments": True, "auto_merge": False,
                                      "auto_archive_on_close": False}}, indent=2)
-    problems += ["get_status: " + p
-                 for p in expect_block(desktop_wait(*app_call("get_status", {}, status)), pr=CI_PR)]
+    named = [("gh pr ready -R", ready(command="gh pr ready %s -R %s/%s" % (CI_PR, CI_OWNER, CI_REPO))),
+             ("MCP update_pull_request", mcp_pr(MCP_READY, draft=False))]
+    problems = []
+    for label, rec in named:
+        problems += ["%s, set_monitor: %s" % (label, p)
+                     for p in expect_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref)),
+                                                        ready_rec=rec), pr=CI_PR)]
+        problems += ["%s, get_status: %s" % (label, p)
+                     for p in expect_block(desktop_wait(*app_call("get_status", {}, status), ready_rec=rec), pr=CI_PR)]
     own = {"url": PR_URL, "auto_fix": True, "address_comments": True}
     return problems + ["control, this repo's PR: " + p
-                       for p in expect_silent(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF))))]
+                       for p in expect_silent(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)),
+                                                           ready_rec=named[0][1]))]
 
 
 @case
@@ -5148,6 +5156,19 @@ def CI144_cron_delete_after_the_merge_ends_the_cancel_line():
     result = tool_result(delete["message"]["content"][0]["id"], "Cancelled scheduled task %s." % RET_A)
     return problems + ["after CronDelete: " + p
                        for p in expect_silent(base + [delete, result], path_first=gh_open_path())]
+
+
+@case
+def CI145_bare_ready_call_matches_the_number_in_any_repo():
+    """CI145. a bare gh pr ready N names no repo, so the app's set_monitor of another repo's PR with the same number
+    (auto_fix on) matches it and the Stop prints nothing for this PR. This is the known gap of decision
+    ci-wait-reads-run-status, pinned so that a change to it is a deliberate one. Control: the same bare ready call
+    with no watcher call blocks"""
+    other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
+    other_ref = "other-org/other-repo#%s" % CI_PR
+    inp = {"url": other_url, "auto_fix": True, "address_comments": True}
+    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))))
+    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
 
 
 def paused_job(job_id, command):
