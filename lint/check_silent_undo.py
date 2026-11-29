@@ -752,11 +752,14 @@ def revived_notes(cwd, upstream, head):
 # ------------------------------------------------------------------ lost quotes
 
 CODE_SPAN = re.compile(r"`+[^`]*`+")
-QUOTE_SPAN = re.compile(r'"([^"]+)"|\u201c([^\u201d]+)\u201d')  # straight or curly double quotes
+FENCE_CLOSED = re.compile(r"^ {0,3}(```|~~~).*?^ {0,3}\1[^\n]*", re.M | re.S)  # only a fence that closes: an unclosed opener hides nothing after it
+HEADING = re.compile(r"#+\s")
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 COMMENT_MARK = re.compile(r"^\s*(?:#+|//+|/\*+|\*+(?!\*))\s?")  # the opener of a comment line in a code file
-MISTAKE = re.compile(r"[\s>*_-]*Mistake:")  # rule building-guard-needs-incident: a guard record names its mistake and harm
-HARM = re.compile(r"\bHarm:")
+# Rule building-guard-needs-incident: a guard record names its mistake and harm. House forms: `Mistake:`, `Harm:`,
+# `Mistake it stops:`, `Mistake it guards:`, `**Mistake**:`, a label after a sentence, and a `## Harm it stops` heading.
+LABEL = re.compile(r"\b(?:Mistake|Harm)\b(?: it \w+)?\W{0,3}:")
+LABEL_HEADING = re.compile(r"#+\s.*\b(?:Mistake|Harm)\b")
 SUPERSEDED = re.compile(r"superseded by (\S+?)\.?")  # the one reason that excuses a lost unit: `Drops-lines: <path> -- superseded by <slug>`
 TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
 SHORT_QUOTE = 3  # a quote of fewer words must survive in a unit that shares its date or time
@@ -770,13 +773,17 @@ def fold(text):
 
 def units_of(text, code=False):
     """The units of a file, whitespace collapsed: a paragraph, a list item (with its wrapped lines) or a table row. A code
-    file (`code`) loses the comment opener of each line, so a comment block reads as prose."""
+    file (`code`) loses the comment opener of each line, so a comment block reads as prose. A heading line is a unit of
+    its own, in a prose file."""
     units, cur = [], []
     for line in text.splitlines():
         if code:
             line = COMMENT_MARK.sub("", line)
         if not line.strip():
             units.append(cur)
+            cur = []
+        elif not code and HEADING.match(line):
+            units += [cur, [line]]
             cur = []
         elif LIST_ITEM.match(line) or line.lstrip().startswith("|"):
             units.append(cur)
@@ -802,18 +809,36 @@ def time_marks(unit, readers):
     return {d.split()[0] for d in readers[2].findall(unit)} | set(TIME.findall(unit))
 
 
+def quotes_in(unit):
+    """The double-quoted spans of a unit (curly quotes are already straight). A mark opens a span only after a non-word
+    character and before a non-space one, and closes it only after a non-space and before a non-word one, so a stray mark
+    (the inch mark in `5" monitor`) opens nothing and a later opener restarts a span that never closed."""
+    spans, opened = [], None
+    for i, ch in enumerate(unit):
+        if ch != '"':
+            continue
+        before, after = unit[i - 1] if i else " ", unit[i + 1] if i + 1 < len(unit) else " "
+        if opened is not None and not before.isspace() and not after.isalnum():
+            spans.append(norm(unit[opened + 1:i]))
+            opened = None
+        elif not before.isalnum() and not after.isspace():
+            opened = i
+    return [q for q in spans if WORD.search(q)]
+
+
 def protected_units(text, readers):
-    """[(unit, quote, time_marks)] of a deleted record: a quote of an owner-dated unit (its span, with the unit's time_marks), and a
-    unit that starts `Mistake:` or holds `Harm:` (the whole unit, quote None)."""
-    found = []
-    for unit in units_of(FENCE.sub("", text)):
-        if MISTAKE.match(unit) or HARM.search(unit):
+    """[(unit, quote, time_marks)] of a deleted record: each quote of an owner-dated unit (its span, with the unit's
+    time_marks), and each unit that holds a Mistake or Harm label or sits under a heading that names one (the whole unit,
+    quote None)."""
+    found, under = [], False
+    for unit in units_of(FENCE_CLOSED.sub("", text)):
+        if HEADING.match(unit):
+            under = bool(LABEL_HEADING.match(unit))
+            continue
+        if under or LABEL.search(unit):
             found.append((unit, None, None))
         if owner_dates(unit, readers)[0]:
-            for m in QUOTE_SPAN.finditer(CODE_SPAN.sub(" ", unit)):
-                span = norm(m.group(1) or m.group(2))
-                if WORD.search(span):
-                    found.append((unit, span, time_marks(unit, readers)))
+            found += [(unit, q, time_marks(unit, readers)) for q in quotes_in(CODE_SPAN.sub(" ", unit))]
     return found
 
 
@@ -827,7 +852,7 @@ class Place:
     """A file a lost unit may survive in: its text folded, and its units."""
 
     def __init__(self, text, code=False):
-        self.text = fold(text)
+        self.text = fold(" ".join(COMMENT_MARK.sub("", line) for line in text.splitlines()) if code else text)
         self.units = units_of(text, code)
 
 
@@ -1162,7 +1187,7 @@ def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=No
     if open_paths:
         ok = dict(retire_excuses(cwd, upstream, retire_head or h, pr_body, run_state, open_paths), **ok)
     bad, notes = judge(items, ok)
-    lost, excused = lost_quotes(cwd, old, new, files, ok)  # a plain Drops-lines reason does not reach this read, so it is not in `items`
+    lost, excused = lost_quotes(cwd, old, new, files, ok)  # this read takes only a superseded-by reason from `ok`; a plain reason excuses nothing here
     bad, notes = bad + lost, notes + excused
     notes += misplaced(cwd, "%s..%s" % (upstream, h)) if bad else []
     return bad, notes
