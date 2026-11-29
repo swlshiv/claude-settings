@@ -3183,9 +3183,22 @@ def checkin(name):
     return tool_call(name, {"message": "CI check on PR %s" % CI_PR})
 
 
-def checkin_answered(name, is_error):
+RET_A = "5c1e0a11"  # the id a CronCreate check-in returns in these cases
+FIRED_AHEAD, UNFIRED_AHEAD = -60, 600  # seconds from NOW: a check-in's fire time, before or after the Stop
+
+
+def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR):
     """A check-in call and its result, in file order. An error result carries its text as toolUseResult, as a
-    failed call does in a transcript."""
+    failed call does in a transcript. A CronCreate with returned takes the measured form: its input, and a result
+    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW)."""
+    if name == "CronCreate" and returned is not None:
+        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False, "prompt": "CI check on PR %s" % pr})
+        call_id = call_rec["message"]["content"][0]["id"]
+        text = ("Scheduled one-shot task %s (14 22 24 11 *). Session-only (not written to disk, dies when Claude "
+                "exits). It will fire once then auto-delete." % returned)
+        fields = {"id": returned, "humanSchedule": "14 22 24 11 *", "recurring": False, "durable": False,
+                  "nextFireAt": (NOW + fires_in) * 1000}
+        return [call_rec, tool_result(call_id, text, tool_use_result=fields)]
     call_rec = checkin(name)
     call_id = call_rec["message"]["content"][0]["id"]
     text = "send_later failed: no session" if is_error else "scheduled"
@@ -3214,10 +3227,11 @@ def text_blocks(text):
     return {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
 
 
-def ci_run(source, stop_hook_active=False, base=None):
-    """Run the Stop check on a transcript, given as a list of records or as a path. Return (problems, stdout)."""
+def ci_run(source, stop_hook_active=False, base=None, path_first=None):
+    """Run the Stop check on a transcript, given as a list of records or as a path. Return (problems, stdout).
+    path_first, when given, is a folder put first on PATH (gh_open_path, for a case whose check may read PR state)."""
     path = source if isinstance(source, str) else transcript(source)
-    rc, out, err = run_stop(path, base, stop_hook_active=stop_hook_active)
+    rc, out, err = run_stop(path, base, stop_hook_active=stop_hook_active, path_first=path_first)
     return expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}"), out
 
 
@@ -3265,9 +3279,9 @@ def block_problems(out, pr=CI_PR, not_named=()):
     return problems
 
 
-def expect_silent(source, stop_hook_active=False, base=None):
+def expect_silent(source, stop_hook_active=False, base=None, path_first=None):
     """The check prints nothing."""
-    problems, out = ci_run(source, stop_hook_active, base)
+    problems, out = ci_run(source, stop_hook_active, base, path_first)
     return problems + expect(out.strip() == "", f"the CI check printed where it should be silent: {out[:200]!r}")
 
 
@@ -4746,6 +4760,277 @@ def CI120_sudo_timeout_nohup_and_time_in_front_of_a_merge_close_the_wait_only_fo
     for prefix in ("sudo merge", "timeout 60 verdict merge", "nohup merge", "time merge"):
         problems += closer_pair(merge_bin(CI_PR, cmd=prefix), merge_bin(CI_OTHER_PR, cmd=prefix), prefix)
     return problems
+
+
+def gh_open_path():
+    """A folder holding a gh that answers `open` to every call, for path_first: a PR-state read that a Stop check
+    starts gets that answer and no network. Posix only, as the read is."""
+    folder = new_dir()
+    stub = os.path.join(folder, "gh")
+    with open(stub, "w") as f:
+        f.write("#!/bin/sh\necho open\n")
+    os.chmod(stub, 0o755)
+    return folder
+
+
+def gh_merge(number=CI_PR):
+    """A Bash call of gh pr merge for the PR."""
+    return shell("gh pr merge %s --squash" % number)
+
+
+def answered(call_rec, text):
+    """A Bash call and its stdout, in file order."""
+    return [call_rec, bash_result(call_rec["message"]["content"][0]["id"], text)]
+
+
+def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+    """A CronCreate check-in with its result (checkin_answered), and the call's own tool_use id."""
+    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr)
+    return recs, recs[0]["message"]["content"][0]["id"]
+
+
+def stop_notice(out, problems):
+    """The text of the one notice line the Stop check prints: hookSpecificOutput.additionalContext of a JSON object
+    whose hookSpecificOutput names hookEventName "Stop". A problem is added when the output is not one such line.
+    '' when the output is empty or is not such a line."""
+    if out.strip() == "":
+        return ""
+    if len(out.strip().splitlines()) != 1:
+        problems.append(f"the Stop output is not one line: {out[:200]!r}")
+    try:
+        body = json.loads(out)
+    except ValueError:
+        problems.append(f"the Stop output is not JSON: {out[:200]!r}")
+        return ""
+    spec = body.get("hookSpecificOutput") if isinstance(body, dict) else None
+    if not isinstance(spec, dict) or spec.get("hookEventName") != "Stop" \
+            or not isinstance(spec.get("additionalContext"), str):
+        problems.append("the Stop output has no hookSpecificOutput with hookEventName \"Stop\" and an "
+                        f"additionalContext string: {out[:200]!r}")
+        return ""
+    return spec["additionalContext"]
+
+
+def cancel_text_problems(msg, pr, ids=(), tool="", not_named=(), says=()):
+    """The problems with the text of a cancel line: it names pr as a whole token, names each id in ids as the tool
+    returned it, names tool, has each phrase in says (case-blind), and names no id in not_named."""
+    problems = expect(re.search(r"\b%s\b" % pr, msg) is not None, f"cancel line does not name PR {pr}: {msg!r}")
+    for rid in ids:
+        problems += expect(rid in msg, f"cancel line does not name check-in id {rid} as the tool returned it: {msg!r}")
+    problems += expect(tool in msg, f"cancel line does not name the tool {tool} that set the check-in: {msg!r}")
+    for phrase in says:
+        problems += expect(phrase.lower() in msg.lower(), f"cancel line does not say {phrase!r}: {msg!r}")
+    for other in not_named:
+        problems += expect(other not in msg, f"cancel line names {other}, which is not this check-in's call: {msg!r}")
+    return problems
+
+
+def cancel_problems(out, pr, ids=(), tool="", not_named=(), says=()):
+    """The problems with out as the cancel line of pr: one Stop notice (see stop_notice) that holds the cancel text
+    (cancel_text_problems), and no block. The line tells the session; it does not stop it."""
+    problems = []
+    msg = stop_notice(out, problems)
+    if msg == "":
+        return problems or ["no cancel line printed, but the PR's CI wait closed with an unfired check-in: %r" % out[:200]]
+    if '"decision"' in out:
+        problems.append("the cancel line blocks the Stop, want a notice only: %r" % out[:200])
+    return problems + cancel_text_problems(msg, pr, ids=ids, tool=tool, not_named=not_named, says=says)
+
+
+def cancel_line(source, pr, **want):
+    """Run the Stop check on source, with no network (path_first), and return the problems with its output as the
+    cancel line of pr."""
+    problems, out = ci_run(source, path_first=gh_open_path())
+    return problems + cancel_problems(out, pr, **want)
+
+
+@case
+def CI121_gh_pr_merge_names_the_pr_and_the_id_the_tool_returned():
+    """CI121. a gh pr merge that closes a CI wait with an unfired CronCreate check-in prints one notice line in
+    hookSpecificOutput.additionalContext that names the PR, the id the tool returned (and not the call's own tool_use
+    id), and CronCreate, and says to delete it. Control: the same session without the merge prints nothing, so the
+    merge is what prints the line"""
+    recs, call_id = cron_set(RET_A)
+    base = [ready()] + recs
+    problems = cancel_line(base + [gh_merge()], CI_PR, ids=[RET_A], tool="CronCreate",
+                           not_named=[call_id], says=["delete"])
+    return problems + ["control: " + p for p in expect_silent(base, path_first=gh_open_path())]
+
+
+@case
+def CI122_merge_tool_names_the_pr_and_the_id_the_tool_returned():
+    """CI122. the merge tool (bin/merge N --confirm) that closes a CI wait with an unfired CronCreate check-in prints
+    the same line, though its result reads "merged as <sha>": open_ci_wait reads the call, not that result. Control:
+    the same session without the merge prints nothing"""
+    recs, call_id = cron_set(RET_A)
+    base = [ready()] + recs
+    problems = cancel_line(base + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+                           tool="CronCreate", not_named=[call_id], says=["delete"])
+    return problems + ["control: " + p for p in expect_silent(base, path_first=gh_open_path())]
+
+
+@case
+def CI127_block_names_every_checkin_tool_from_the_constant():
+    """CI127. a ready call with no check-in blocks, and the block's reason names every tool in CI_CHECKIN_TOOLS, read
+    from the module under test (hooks/stall_watch.py), not send_later alone. The block itself is CI02's control, which
+    passes on the code as it is"""
+    names = load_module("stall_watch_names").CI_CHECKIN_TOOLS
+    problems = expect(len(names) > 0, "CI_CHECKIN_TOOLS is empty, so the block has no tool to name")
+    run_problems, out = ci_run([prompt("merge when green"), ready()])
+    problems += run_problems
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    for tool in names:
+        problems += expect(tool in reason, f"block reason does not name check-in tool {tool}: {reason!r}")
+    return problems
+
+
+PR_REF = "%s/%s#%s" % (CI_OWNER, CI_REPO, CI_PR)  # how the app names the PR in its results
+OTHER_REF = "%s/%s#%s" % (CI_OWNER, CI_REPO, CI_OTHER_PR)
+PR_URL = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, CI_PR)
+OTHER_URL = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, CI_OTHER_PR)
+
+
+def desktop(items):
+    """The records of a desktop session: each carries "entrypoint": "claude-desktop", as the app writes them."""
+    return [dict(rec, entrypoint="claude-desktop") if isinstance(rec, dict) else rec for rec in items]
+
+
+def app_call(name, inp, text, is_error=False):
+    """A call of the app's PR watcher (mcp__ccd_pr__<name>) and its result, in file order. text is the one text block
+    the app returns."""
+    rec = tool_call("mcp__ccd_pr__" + name, inp)
+    call_id = rec["message"]["content"][0]["id"]
+    result = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call_id, "content": [{"type": "text", "text": text}],
+         "is_error": is_error}]}}
+    return [rec, result]
+
+
+def bind_text(ref):
+    """bind_pr's result for a PR ref (owner/repo#n), as the app words it."""
+    return ("Bound %s to this session. To have the app watch it, turn on Auto-fix with set_monitor if the user asked "
+            "for that." % ref)
+
+
+def monitor_text(ref):
+    """set_monitor's result for a PR ref, as the app words it."""
+    return ("Auto-fix is on for %s: the app will wake this session with a `<ci-monitor-event>` on CI failures, merge "
+            "conflicts and new review comments. No need to poll CI." % ref)
+
+
+def status_text(monitored):
+    """get_status's result for the bound PR: the keys the app returns, with auto_fix on or off."""
+    return json.dumps({"bound": True, "pr": {"number": int(CI_PR), "url": PR_URL, "repo": "%s/%s" % (CI_OWNER, CI_REPO),
+                                             "host": "github.com", "state": "open", "draft": False},
+                       "monitor": {"auto_fix": monitored, "address_comments": monitored, "auto_merge": False,
+                                   "auto_archive_on_close": False}}, indent=2)
+
+
+def desktop_wait(*app):
+    """A desktop session: the prompt, the PR opened and marked ready, then the app's records in app."""
+    return desktop([prompt("merge when green"), ready()] + list(app))
+
+
+@case
+def CI128_bind_of_this_pr_in_a_desktop_session_asks_no_timer():
+    """CI128. a desktop session whose app binds this PR (mcp__ccd_pr__bind_pr, no error) has the app watch it, so the
+    Stop asks for no timer and prints nothing. Control: the same desktop session with no watcher call blocks"""
+    problems = expect_silent(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))))
+    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+
+
+@case
+def CI129_set_monitor_of_this_pr_in_a_desktop_session_asks_no_timer():
+    """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) has the
+    app watch it, so the Stop asks for no timer and prints nothing. Control: the same desktop session with no watcher
+    call blocks"""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))))
+    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+
+
+@case
+def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
+    """CI130. the owner merged the PR by hand, so no merge is in the transcript. A wait with an unfired check-in reads
+    the PR's state once (pr_state, injected here): merged closes the wait, so no block prints and the check-in gets the
+    cancel line. Control: a wait with no check-in starts no read, and its block prints"""
+    recs, call_id = cron_set(RET_A)
+    reads = []
+
+    def merged(repo, number):
+        reads.append(str(number))
+        return "merged"
+
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": merged})
+    problems = expect('"block"' not in out, f"a block printed for a PR merged by hand: {out[:200]!r}")
+    problems += expect(reads == [CI_PR], f"the PR state was read {reads!r}, want one read of PR {CI_PR}")
+    problems += cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])
+    bare_reads = []
+
+    def still_open(repo, number):
+        bare_reads.append(str(number))
+        return "open"
+
+    _, bare_out, _, _ = stop_in_process(transcript([ready()]), patch={"pr_state": still_open})
+    problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
+    problems += expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
+    return problems
+
+
+@case
+def CI131_get_status_bound_and_monitored_asks_no_timer():
+    """CI131. a desktop session whose get_status (mcp__ccd_pr__get_status, no error) reports this PR bound with
+    monitor.auto_fix on has the app watch it, so the Stop prints nothing. Control: the same desktop session with no
+    watcher call blocks"""
+    problems = expect_silent(desktop_wait(*app_call("get_status", {}, status_text(True))))
+    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+
+
+@case
+def CI132_bind_of_another_pr_still_blocks_this_one():
+    """CI132. a desktop session that binds a different PR does not watch this one, so the Stop still blocks for this PR
+    and does not name the other"""
+    return expect_block(desktop_wait(*app_call("bind_pr", {"url": OTHER_URL}, bind_text(OTHER_REF))),
+                        pr=CI_PR, not_named=[CI_OTHER_PR])
+
+
+@case
+def CI133_errored_bind_of_this_pr_still_blocks():
+    """CI133. a desktop session whose bind_pr of this PR returned an error did not bind it, so the Stop still blocks"""
+    rec = app_call("bind_pr", {"url": PR_URL}, "bind_pr failed: no access to %s" % PR_REF, is_error=True)
+    return expect_block(desktop_wait(*rec))
+
+
+@case
+def CI134_get_status_with_nothing_bound_still_blocks():
+    """CI134. a desktop session whose get_status reports no PR bound (bound false) has no watcher, so the Stop blocks"""
+    text = json.dumps({"bound": False, "message": "No pull request is bound to this session.",
+                       "monitor": {"auto_archive_on_close": False}}, indent=2)
+    return expect_block(desktop_wait(*app_call("get_status", {}, text)))
+
+
+@case
+def CI135_bound_pr_without_auto_fix_still_blocks():
+    """CI135. a desktop session whose get_status reports this PR bound with monitor.auto_fix off is bound but not
+    watched, so the Stop still blocks"""
+    return expect_block(desktop_wait(*app_call("get_status", {}, status_text(False))))
+
+
+@case
+def CI136_bind_outside_a_desktop_session_still_blocks():
+    """CI136. the same bind of this PR in a session with no "entrypoint": "claude-desktop" is not the app's watcher,
+    so the Stop blocks as it does today"""
+    items = [prompt("merge when green"), ready()] + app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))
+    return expect_block(items)
+
+
+@case
+def CI137_open_wait_in_a_desktop_session_with_no_watcher_call_blocks():
+    """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. This
+    is the control for CI128 to CI131, and it passes on the code as it is"""
+    return expect_block(desktop_wait())
 
 
 def paused_job(job_id, command):
