@@ -1032,9 +1032,23 @@ def concept_pages():
 def listed_record_paths(pages):
     """The repo-relative path of each record file that a page in `pages` lists as a `- record:` member, in each listed
     record folder that could hold it (a path with no file is still named, so a deleted record counts)."""
-    slugs = dict.fromkeys(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record")
+    return record_paths_of(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record")
+
+
+def record_paths_of(slugs):
+    """The repo-relative path of each record file that could hold one of `slugs`, in each listed record folder."""
     folders = dict.fromkeys(folder for kind, _folder in listed_folders(ROOT) for folder in layout.candidates(ROOT, kind))
-    return ["%s/%s.md" % (folder, slug) for slug in slugs for folder in folders]
+    return ["%s/%s.md" % (folder, slug) for slug in dict.fromkeys(slugs) for folder in folders]
+
+
+def _deleted_members(page_text):
+    """The `- record:` slugs of a page with no file in the working tree that a commit on HEAD once touched: a member
+    deleted or renamed, not a slug that never named a record. A glob or a typo has no touching commit, so it stays an
+    `- unknown:` line. A git log that fails counts the slug as not deleted; run_concepts has already read that log."""
+    slugs = dict.fromkeys(i for kind, i in concept_members(page_text) if kind == "record")
+    gone = [slug for slug in slugs if not _record_text(slug, ROOT, None)[0]]
+    return [slug for slug in gone
+            if ruled_store.last_commit_touching(ROOT, "HEAD", record_paths_of([slug]))[0]]
 
 
 def run_concepts(check):
@@ -1066,6 +1080,15 @@ def run_concepts(check):
         if ruled_store.store_commit(ROOT, "HEAD") is None:
             emit("hook_catalog: HEAD names no commit, so the pages cannot record their records commit\n")
             return 2
+        if listed_record_paths(pages):
+            shallow = ruled_store.is_shallow(ROOT)
+            if shallow is None:
+                emit("unknown: git could not say whether this clone is shallow\n")
+                return ruled_store.EXIT_UNKNOWN
+            if shallow:
+                emit("unknown: this clone is shallow, so git log names its boundary commit, not the commit that last touched a "
+                     "member record: not writing the concept pages; fetch the full history first\n")
+                return ruled_store.EXIT_UNKNOWN
     code, stores = 0, {}
     for rel in pages:
         text = read(rel)
@@ -1108,6 +1131,12 @@ def run_concepts(check):
                     if state != "ok":
                         emit("unknown: git could not say which commit last touched the record files of %s\n" % rel)
                         code = max(code, ruled_store.EXIT_UNKNOWN)
+                        continue
+                    deleted = _deleted_members(text)
+                    if deleted:
+                        emit("%s: member record %s has no file in the working tree, though a commit touched it (deleted or renamed): "
+                             "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(deleted), REGEN))
+                        code = max(code, 1)
                         continue
             page = render_concept(text, ROOT, entries=entries, commit=commit, records_commit=records_commit)
         except ConceptError as err:
