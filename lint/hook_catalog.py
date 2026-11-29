@@ -818,9 +818,10 @@ def _code_span(text):
     return "%s %s %s" % (fence, text, fence) if longest else fence + text + fence
 
 
-def _concept_store_lines(ids, entries, statuses):
+def _concept_store_lines(ids, entries):
     """The lines of the `- ruling:` members found in `entries`: owner sources first, newest instant first in each
-    group (a tie keeps the member order), then an `- unknown:` line for each id no entry carries."""
+    group (a tie keeps the member order), then an `- unknown:` line for each id no entry carries. A line ends at its
+    store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step."""
     by_id = {}
     for entry in entries:
         by_id.setdefault(entry.get("id"), entry)
@@ -829,17 +830,12 @@ def _concept_store_lines(ids, entries, statuses):
     lines = []
     for entry in found:
         slugs = ruled_store.steps_of(entry)
-        if not slugs:
-            home, state = "store %s" % entry["id"], "no step"
-        elif all(ruled_store.step_done(statuses, slug) for slug in slugs):
-            home, state = slugs[0], "built"
-        else:
-            home, state = "store %s" % entry["id"], "not built"
+        home = "store %s" % entry["id"] + (", %s %s" % ("step" if len(slugs) == 1 else "steps", ", ".join(slugs)) if slugs else "")
         who, when = _who(entry), entry.get("at", "undated")
         if entry.get("quote"):
-            lines.append("- %s, %s: %s %s %s, %s" % (who, when, _code_span('"%s"' % _first_line(entry["quote"])), CONCEPT_DASH, home, state))
+            lines.append("- %s, %s: %s %s %s" % (who, when, _code_span('"%s"' % _first_line(entry["quote"])), CONCEPT_DASH, home))
         else:  # the store holds no owner quote, so the ruling text is the store's own, and is not shown as a quote
-            lines.append("- %s, %s, store text: %s %s %s, %s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home, state))
+            lines.append("- %s, %s, store text: %s %s %s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home))
     return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
 
 
@@ -882,8 +878,8 @@ def ruling_bullets(section):
 
 
 def _first_sentence(section):
-    """The first sentence of `section`: its first paragraph, a list marker off, to the first full stop that a space or
-    the end follows, cut at CONCEPT_SENTENCE_CUT characters with an ellipsis."""
+    """The first sentence of `section`: its first paragraph, a list marker off, to the first full stop that a space and a
+    capital letter, or the end, follows (so `e.g. the` does not end it), cut at CONCEPT_SENTENCE_CUT characters with an ellipsis."""
     paragraph = []
     for line in section:
         if not line.strip():
@@ -892,7 +888,7 @@ def _first_sentence(section):
             continue
         paragraph.append(line.strip())
     text = re.sub(r"^[-*]\s+", "", " ".join(paragraph))
-    stop = re.search(r"[.!?](?=\s|$)", text)
+    stop = re.search(r"[.!?](?=\s+[A-Z]|$)", text)
     text = text[:stop.end()] if stop else text
     return text[:CONCEPT_SENTENCE_CUT] + ("\u2026" if len(text) > CONCEPT_SENTENCE_CUT else "")
 
@@ -924,9 +920,10 @@ def _concept_record_lines(slugs, root):
             lines.append('- record, %s: "%s" %s %s, no step' % (date or "no date", head, CONCEPT_DASH, slug))
         if not bullets:
             date = CONCEPT_DATE.search("\n".join(section))
+            sentence = _first_sentence(section)
             title = next((line[2:].strip() for line, fenced in _fenced_lines(text) if line.startswith("# ") and not fenced), slug)
             lines.append("- record, %s: %s, ruling text: %s %s %s, no step"
-                         % (date.group(0) if date else "no date", title, _code_span(_first_sentence(section)), CONCEPT_DASH, slug))
+                         % (date.group(0) if date else "no date", title, (_code_span(sentence) if sentence else "no text"), CONCEPT_DASH, slug))
     return lines
 
 
@@ -935,8 +932,8 @@ def render_concept(page_text, repo_root, entries=None, steps=None):
     byte outside the markers stays. The members are the list lines under `## Members`. A `- ruling: <id>` member is
     one line from the ruled store entry that `entries` holds (the store read through lint/ruled_store.py when None);
     a `- record: <slug>` member is one line per bold bullet of that record's ruling section (or one summary line), after the store lines. A member that
-    resolves to nothing is a `- unknown:` line. `steps` is {step slug: status}; None reads each step the entries
-    name from the roadmap ref, the way ruled_store does. Raises ConceptError on a page without one marker pair, or
+    resolves to nothing is a `- unknown:` line. `steps` is accepted and not read: the render does not depend on step
+    status, so a ruling that lands changes no line. Raises ConceptError on a page without one marker pair, or
     on a store that cannot be read."""
     begin, end = page_text.find(CONCEPT_BEGIN), page_text.find(CONCEPT_END)
     if page_text.count(CONCEPT_BEGIN) != 1 or page_text.count(CONCEPT_END) != 1 or begin > end:
@@ -948,10 +945,7 @@ def render_concept(page_text, repo_root, entries=None, steps=None):
         entries, state = ruled_store.read_store(repo_root)
         if state != "ok":
             raise ConceptError("the ruled store at %s is %s" % (ruled_store.STORE_REF, state))
-    if steps is None:
-        named = {slug for entry in entries if entry.get("id") in ruling_ids for slug in ruled_store.steps_of(entry)}
-        steps = ruled_store.step_statuses(repo_root, named) if named else {}
-    lines = _concept_store_lines(ruling_ids, entries, steps) + _concept_record_lines(record_slugs, repo_root)
+    lines = _concept_store_lines(ruling_ids, entries) + _concept_record_lines(record_slugs, repo_root)
     lines.sort(key=lambda line: line.startswith("- unknown:"))  # stable: the unknown lines go last
     lines += ["- unknown: member %s is not a ruling or a record" % text for kind, text in members if kind == "other"]
     return page_text[:begin + len(CONCEPT_BEGIN)] + "\n" + "".join(line + "\n" for line in lines) + page_text[end:]
