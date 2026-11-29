@@ -307,6 +307,18 @@ def _supersedes(entry):
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
 
 
+def superseder_of(entry, entries):
+    """The newest entry in `entries` that supersedes the ruling `entry`, or None. A superseder has status "open", is
+    not unchecked (is_unchecked), has a later `at` than `entry`, and holds a "ruling" ref whose first token is
+    `entry`'s id (_ref_key, as check_store reads it). A closed entry may only have landed on main, an unchecked one
+    names refs triage has not read, and a ref may only clarify, so none of them says the ruling is out of force."""
+    rid, moment = entry.get("id"), entry_instant(entry)
+    named = [e for e in entries if e is not entry and e.get("status") == "open" and not is_unchecked(e)
+             and entry_instant(e) > moment
+             and any(i.get("kind") == "ruling" and _ref_key(i) == rid for i in _supersedes(e))]
+    return max(named, key=entry_instant) if named else None
+
+
 def guard_rule_id(ref):
     """The guard rule id a "guard-rule" ref names, or "": the ref's first whitespace token with a trailing ":" cut,
     when that is kebab-case. A ref may carry prose after the id. The one matcher for both lookups and check_store."""
