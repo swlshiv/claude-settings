@@ -1468,15 +1468,20 @@ LINT_SCRIPT = ("import os, sys\n"
 VERDICT_WORDS = ("would run", "not run locally", "not run", "skipped", "unknown", "PASS", "SKIP", "FAIL")
 
 
-def by_step(lines):
-    """{step name: verdict word} from a job's lines: each line is a verdict word, the step's name, then ': detail'.
-    The summary line names no step, so it is no entry."""
-    found = {}
+def verdicts(lines):
+    """[(step name, verdict word, line)] of a job's lines, in order: each line is a verdict word, the step's name, then ': detail'.
+    The summary line names no step, so it is no entry. A name that two lines give keeps both here; by_step keeps the last."""
+    out = []
     for ln in lines:
         word = next((w for w in VERDICT_WORDS if ln.startswith(w + " ")), None)
         if word and not SUMMARY_ANY.match(ln):
-            found[ln[len(word):].strip().split(": ", 1)[0]] = word
-    return found
+            out.append((ln[len(word):].strip().split(": ", 1)[0], word, ln))
+    return out
+
+
+def by_step(lines):
+    """{step name: verdict word} from a job's lines: a name that two lines give takes the last word. See verdicts."""
+    return {name: word for name, word, _ in verdicts(lines)}
 
 
 def step_line(lines, name):
@@ -2047,7 +2052,12 @@ class SuiteSteps(Job):
         self.sibling_repo(lint_jobs=["checks", "checks-2"])
         rc, lines, out = self.run_job(self.WIRING, self.LINT_STEP, job="checks", other=[self.DOCS], args=self.LINT,
                                       extra=[("checks-2", "ubuntu-latest", [self.WIRING])])
-        self.assertEqual(by_step(lines).get("Wiring suite"), "PASS", "scope: the linted job's picked suite did not pass\n" + out)
+        held = [(word, ln) for name, word, ln in verdicts(lines) if name == "Wiring suite"]  # the head pass's line, then the family pass's
+        self.assertEqual([word for word, _ in held if word == "PASS"], ["PASS"],
+                         "the linted job's picked suite must PASS once, and the family pass must not run it again\n" + out)
+        rest = [ln for word, ln in held if word != "PASS"]
+        self.assertTrue(len(rest) <= 1 and all(ln.startswith("not run ") and "already ran" in ln for ln in rest),
+                        "the family pass may print one 'not run ... already ran' line for the suite, and no other line for it\n" + out)
         self.assertEqual((rc, self.suite_runs()), (0, 1),
                          "a suite held by the linted job and by lint family job checks-2 ran more than once: the family pass ran it again\n" + out)
 
