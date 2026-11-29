@@ -159,8 +159,6 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    **Lanes bring main in only on conflict; the merge tool does one main-in at merge time and keeps the green run
    (needs #3481 and #3552 on main)** (owner, 2026-11-17 14:20 CST, page item 925 `main-in-once-before-lint`,
    pick d; rule d, decision `merge-needs-current-base`).
-   Coordinator's reading, not the owner's: until both are on main, rule d is not in force and ruling
-   `own-923-c-ready-lanes-bring-main-in` stands.
    Until the cutover, every repo except degen and home batches across sessions too (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
    notice. Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route
