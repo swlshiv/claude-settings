@@ -6,4 +6,6 @@
 
 **Decision.** lease (the lease tool and its owner rulings: a lease is a `lease/NAME` branch on the remote).
 
-**Retire.** A read that shares no local ref: a ref name per process, or a read that stores no ref. Build it before or with the first guard that reads the lease, in the step `lease-proof`. Its case goes in `hooks/test_lease.py`: two reads at once, the ref moving, and no read UNKNOWN.
+**Built.** A read stores no ref: its fetch is `--dry-run --porcelain`, which prints the tip it got and leaves its objects, so no two reads meet at one ref lock (`hooks/lease.py`, `_fetched_tip`). A git older than 2.41 has no `--porcelain`: that read fetches into a ref of its own, `refs/lease-read/NAME.PID.TOKEN`, and deletes it. The case is `LeaseReadRefsTest` in `hooks/test_lease.py`. Open: the old case `LeaseRefsWrittenTest.test_a_read_writes_its_local_ref_and_no_remote_tracking_ref` still asserts that a read leaves `refs/lease-read/NAME`, and fails by design. Delete this file in the PR that re-points that case, once `hooks/test_lease.py` is green.
+
+**Retire.** A read that shares no local ref: a ref name per process, or a read that stores no ref. Its case goes in `hooks/test_lease.py`: two reads at once, the ref moving, and no read UNKNOWN.

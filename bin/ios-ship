@@ -16,6 +16,9 @@
 #   --method (needs --export-only): debugging gives a development .ipa; release-testing a release .ipa for registered devices.
 #   Without it the method is app-store-connect, for upload and for --export-only.
 #   Prints steps and one verdict line. xcodebuild output goes to a log file. Stops at the first failing app.
+# Compile queue: the archive step of testflight and the build step of install run under `compile-queue run` (bin/compile-queue,
+#   beside this script), the one Mac-wide queue for compiles. The export step does not: it compiles nothing. A run with no queue
+#   (CI, not macOS, no store named, or no bin/compile-queue beside this script) runs xcodebuild at once. No slot within the wait (COMPILE_QUEUE_WAIT_S, default 540) fails the step.
 # install: build each app in its own clone and install it on the phone (devicectl). Env: REINSTALL_HOME (clones + stamps),
 #   LOG_DIR, OVERDUE_DAYS, STEP_TIMEOUT (seconds; overrides every step timeout). One app's failure does not stop the others.
 #   --force has no effect (every run installs). --debug builds Debug. --no-install stops after a generic-iOS build, no phone needed.
@@ -67,6 +70,14 @@ if [[ -z $CONFIG ]]; then
 fi
 [[ $CONFIG == /* ]] || CONFIG=$PWD/$CONFIG
 ROOT=$(git -C "$(dirname "$CONFIG")" rev-parse --show-toplevel 2>/dev/null) || ROOT=
+# This script's real folder, links followed, so a sibling it calls is of the install it started in (decision install-hooks-whole).
+self=${BASH_SOURCE[0]}
+while [[ -L $self ]]; do
+  to=$(readlink "$self") || break
+  case $to in /*) self=$to ;; *) self=$(dirname "$self")/$to ;; esac
+done
+ship_dir=$(cd "$(dirname "$self")" && pwd -P)
+queue=(); [[ -x $ship_dir/compile-queue ]] && queue=("$ship_dir/compile-queue" run --)  # no queue beside this script: xcodebuild runs as it is
 
 # ---- shared ----
 
@@ -252,7 +263,7 @@ PLIST
     copy_in_check "$ROOT"; copy_in_make "$ROOT"
     [[ -z $pyml ]] || tf_step xcodegen "$ROOT/$pdir" xcodegen generate --spec "$pyml"
     require_untouched xcodegen
-    tf_step archive "$ROOT/$pdir" xcodebuild archive -scheme "$scheme" -configuration Release \
+    tf_step archive "$ROOT/$pdir" ${queue[@]+"${queue[@]}"} xcodebuild archive -scheme "$scheme" -configuration Release \
       -destination generic/platform=iOS -archivePath "$archive" -derivedDataPath "$SCRATCH/dd" -allowProvisioningUpdates \
       "${asc[@]}" ${plugins[@]+"${plugins[@]}"} DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="$build"
     drop_copies
@@ -367,7 +378,7 @@ run_app() {
   # Aimed at the phone, not generic iOS, so Xcode registers a new phone and puts it in the profile.
   # --no-install installs nothing, so it builds generic and needs no phone.
   dest="id=$DEVICE_UDID"; (( noinstall )) && dest=generic/platform=iOS
-  step build 1800 xcodebuild -scheme "$scheme" -configuration "$config" -destination "$dest" \
+  step build 1800 ${queue[@]+"${queue[@]}"} xcodebuild -scheme "$scheme" -configuration "$config" -destination "$dest" \
     -derivedDataPath build -allowProvisioningUpdates -allowProvisioningDeviceRegistration ${asc[@]+"${asc[@]}"} ${plugins[@]+"${plugins[@]}"} DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic build
   drop_copies
   if (( noinstall )); then log "stopped before install (--no-install)"; exit 0; fi

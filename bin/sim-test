@@ -17,7 +17,8 @@
 # a file named pid. One atomic mkdir takes it before any simctl call. It is held for the whole run, the reuse path
 # and a hold too, and removed on every exit, INT and TERM too. A live holder: one stderr line names its pid, the lock is
 # read again every SIM_TEST_POLL s (default 2), for at most SIM_TEST_LOCK_WAIT s (default 300); then exit 1 naming the
-# pid, with no boot and no xcodebuild. A dead holder: the folder is renamed to a name unique to this run (one rename
+# pid, with no boot and no xcodebuild. The lock wait, the sim lease wait and the compile slot wait share one budget,
+# SIM_TEST_WAIT_TOTAL s (default 540, inside one 600 s call): each waits for the smaller of its own limit and what is left. A dead holder: the folder is renamed to a name unique to this run (one rename
 # wins), removed, and the mkdir retried. A lock folder with no pid file counts as held for 60 s, then as dead. A reused
 # pid reads as a live holder.
 # Lease: the own-boot path only. After the lock and the cap check and before `simctl boot`, it runs
@@ -38,6 +39,11 @@
 # or 124 when S passes first. With no CMD it waits for S (exit 0) or INT, TERM, HUP (exit 130); a session runs that in
 # the background so its MCP launch can use the device the live lease of this pid holds. The crash watch runs for the
 # whole hold. It cleans up as a test run does.
+# Compile slot: xcodebuild runs under `compile-queue run` (bin/compile-queue, beside this script), the one Mac-wide queue for
+# compiles, so the slot is held for the run and goes back when xcodebuild ends. It waits for what is left of the budget above; no slot
+# in time exits 1 with the holders named. A run with no queue (CI, not macOS, no store named, or no bin/compile-queue beside this
+# script) runs xcodebuild at once. A hold
+# runs no xcodebuild and takes no slot.
 # Crash stop: xcodebuild (or CMD) runs as this tool's own background child, and this loop lists SIM_TEST_CRASH_DIR
 # (default $HOME/Library/Logs/DiagnosticReports) every poll until it exits. Files there before the watch starts do not
 # count, nor does a new file whose text names another simulator (CoreSimulator/Devices/<UUID> other than this run's UDID).
@@ -69,6 +75,8 @@ CAP=2 # guard.SIM_BOOT_CAP: bash cannot import it; hooks/test_guard.py checks th
 POLL=${SIM_TEST_POLL:-2}
 LOCK_WAIT=${SIM_TEST_LOCK_WAIT:-300}
 NOISE_WAIT=${SIM_TEST_NOISE_WAIT:-90}
+WAIT_TOTAL=${SIM_TEST_WAIT_TOTAL:-540}
+waits_end=$((SECONDS + WAIT_TOTAL)) # the end of the one budget the lock, the sim lease and the compile slot share
 WINDOW=${SIM_TEST_WINDOW:-30}
 CRASH_DIR=${SIM_TEST_CRASH_DIR:-$HOME/Library/Logs/DiagnosticReports}
 STATE_DIR=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state
@@ -80,6 +88,13 @@ while [ -L "$self" ]; do
   case "$to" in /*) self=$to ;; *) self=$(dirname "$self")/$to ;; esac
 done
 self_dir=$(cd "$(dirname "$self")" && pwd -P)
+# wait_left LIMIT: LIMIT s, or what is left of the shared budget when that is less (0 at the end of it).
+wait_left() {
+  local left=$((waits_end - SECONDS))
+  [ "$left" -gt 0 ] || left=0
+  case $1 in ''|*[!0-9]*) echo "$left"; return 0 ;; esac # a limit that is not whole seconds is no limit
+  if [ "$1" -lt "$left" ]; then echo "$1"; else echo "$left"; fi
+}
 usage() {
   echo "usage: sim-test [--device duo|pro] [--hold [--for S] [-- CMD ARGS...] | XCODEBUILD_ARGS...]; $1" >&2
   exit 2
@@ -179,7 +194,8 @@ take_over() {
 }
 
 acquire_lock() {
-  local start=$SECONDS told='' pid
+  local start=$SECONDS told='' pid wait_s
+  wait_s=$(wait_left "$LOCK_WAIT")
   mkdir -p "$STATE_DIR" || exit 1
   while :; do
     if mkdir "$LOCK" 2>/dev/null; then
@@ -193,11 +209,11 @@ acquire_lock() {
     elif [ -n "$(find "$LOCK" -prune -mmin +1 2>/dev/null)" ]; then
       take_over "" && continue
     fi
-    if [ $((SECONDS - start)) -ge "$LOCK_WAIT" ]; then
-      echo "sim-test: the lock is still held by pid ${pid:-unknown} after ${LOCK_WAIT}s; booted nothing, ran no tests." >&2
+    if [ $((SECONDS - start)) -ge "$wait_s" ]; then
+      echo "sim-test: the lock is still held by pid ${pid:-unknown} after ${wait_s}s; booted nothing, ran no tests." >&2
       exit 1
     fi
-    [ -z "$told" ] && echo "sim-test: waiting for the lock held by pid ${pid:-unknown} (up to ${LOCK_WAIT}s)." >&2
+    [ -z "$told" ] && echo "sim-test: waiting for the lock held by pid ${pid:-unknown} (up to ${wait_s}s)." >&2
     told=1
     sleep "$POLL"
   done
@@ -237,7 +253,7 @@ if [ -z "$udid" ]; then
   have_lease=1 # set first: an INT or TERM during the take still gives the place back
   # The take runs in the background and this shell waits on it, so a TERM or INT runs the trap at once, not when the
   # take returns (up to SIM_LEASE_WAIT). The cleanup stops the take as the child. Its output goes to a file in the lock.
-  "$self_dir/sim-lease" take --device "$role" --udid --pid $$ > "$LOCK/take.out" &
+  "$self_dir/sim-lease" take --device "$role" --udid --pid $$ --wait "$(wait_left "${SIM_LEASE_WAIT:-300}")" > "$LOCK/take.out" &
   child=$!
   wait "$child"; rc=$?
   child=
@@ -295,7 +311,9 @@ if [ -n "$hold" ]; then
   hold_end=$((SECONDS + hold_for))
   if [ $# -gt 0 ]; then "$@" & child=$!; fi
 else
-  xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
+  queue=()
+  [ -x "$self_dir/compile-queue" ] && queue=("$self_dir/compile-queue" run --wait "$(wait_left "${COMPILE_QUEUE_WAIT_S:-540}")" --)
+  ${queue[@]+"${queue[@]}"} xcodebuild test "$@" "${diag[@]}" -destination "platform=iOS Simulator,id=$udid" &
   child=$!
 fi
 timed_out=
