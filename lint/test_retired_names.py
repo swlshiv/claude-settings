@@ -14,7 +14,6 @@ RepoRetiredNamesTests scans each tracked text file for the names in RETIRED_PATT
 in any file. RepoGlossaryTests checks the real GLOSSARY.md. The ready check runs both, from this file.
 """
 import os
-import posixpath
 import re
 import shutil
 import subprocess
@@ -26,7 +25,7 @@ import unittest
 import _test_temp  # test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import check_glossary  # the check module: the real GLOSSARY.md cases read its rows() and words()
 from check_glossary import OPT_OUT  # the one home of the opt-out marker, a line that holds it is skipped
-from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR  # the one home of a concept page's markers and folder
+from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR, is_concept_page  # the one home of a concept page's markers, folder and test
 
 RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -280,11 +279,6 @@ def read_lines(path):
             return handle.read().split("\n")
     except OSError:
         return None
-
-
-def is_concept_page(rel):
-    """True for a .md file directly under the concept folder. Its rulings block is generated from the ruled store."""
-    return posixpath.dirname(rel) == CONCEPTS_DIR and rel.endswith(".md")
 
 
 def data_block(lines, begin, end, optional):
