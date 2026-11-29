@@ -7,6 +7,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 # One run folder per run, from the one home of the test-temp standard (lint/_test_temp.py).
 repo="$(cd "$here/../.." && pwd)"
 tmp="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$repo/lint")" || { echo "FAIL setup: no run folder"; exit 1; }
+mkdir -p "$tmp" || { echo "FAIL setup: the run folder could not be made"; exit 1; }  # the python step above may have removed it at its exit
 trap 'cd "$repo"; rm -rf "$tmp"' EXIT
 errf="$tmp/stderr"
 cd "$tmp" || exit 1

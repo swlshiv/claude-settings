@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rule_audit  # noqa: E402
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 
+RUN_FOLDER = _test_temp.run_folder()  # the module's one folder: _rule_files makes its temp roots here, not in the system temp dir
+
 # .mjs fixtures must be listable: form 1 names node:test, form 2 names LIST_TESTS (see rule_audit).
 NODE_TEST = 'import { test } from "node:test";\n'
 
@@ -250,7 +252,7 @@ class RuleAuditTests(unittest.TestCase):
 
     def _rule_files(self, claude_md, style_md):
         """Write both RULE_FILES under a temp root and read them back through rule_text()."""
-        root = tempfile.mkdtemp()
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)
         for rel, body in zip(rule_audit.RULE_FILES, (claude_md, style_md)):
             path = os.path.join(root, rel)
             os.makedirs(os.path.dirname(path), exist_ok=True)
