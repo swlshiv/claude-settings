@@ -1954,6 +1954,12 @@ def concept_line(who, when, quote, home, state):
     return '- %s, %s: `"%s"` %s %s, %s' % (who, when, quote, DASH, home, state)
 
 
+def concept_store_line(who, when, text, home, state):
+    """The generated line for a ruling with no `quote` key: its first ruling line, plain and unquoted, marked as the
+    store's text."""
+    return "- %s, %s, store text: %s %s %s, %s" % (who, when, text, DASH, home, state)
+
+
 def concept_decision(bullets=()):
     """A decision record: a Context section with no ruling bullet, then `## The ruling` holding a plain sentence and
     `bullets`, then a Next section."""
@@ -2052,10 +2058,17 @@ class ConceptPage(unittest.TestCase):
         out = self.render(concept_page(["ruling: r-lines"]), [entry])
         self.assertEqual(self.generated(out), [concept_line("owner", AT, "First quote line.", "store r-lines", "no step")])
 
-    def test_concept_without_a_quote_shows_the_first_line_of_the_ruling(self):
+    def test_concept_without_a_quote_is_store_text_on_a_plain_line(self):
         entry = concept_entry("r-plain", AT, "First ruling line.\nSecond ruling line, must not show.")
         out = self.render(concept_page(["ruling: r-plain"]), [entry])
-        self.assertEqual(self.generated(out), [concept_line("owner", AT, "First ruling line.", "store r-plain", "no step")])
+        self.assertEqual(self.generated(out), [concept_store_line("owner", AT, "First ruling line.", "store r-plain", "no step")])
+
+    def test_concept_without_a_quote_keeps_its_store_text_out_of_a_code_span(self):
+        entry = concept_entry("r-bare", AT, "Bare ruling line.")
+        line = self.line_with(self.generated(self.render(concept_page(["ruling: r-bare"]), [entry])), "Bare ruling line.")
+        spans = [content for _whole, content in code_spans(line)]
+        self.assertFalse([content for content in spans if "Bare ruling line." in content],
+                         "the store text sits in a code span, so the reader sees a quote: %r" % line)
 
     def test_concept_owner_rulings_come_before_others_even_when_older(self):
         entries = [concept_entry("r-triage", "2026-11-22T09:00:00-06:00", "Gate the merge.", source="triage", quote="Gate the merge."),
