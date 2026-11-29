@@ -916,6 +916,44 @@ class StopHoldersWithoutPs(unittest.TestCase):
             shutil.rmtree(no_ps, ignore_errors=True)
 
 
+class PsMissingReadsAsUnknown(unittest.TestCase):
+    """With no ps on PATH the beat's process helpers cannot read the process table. Each must say so in an error whose
+    message names "ps missing", and never return an answer that reads as no process. The control runs the same helpers
+    with ps on PATH, where each one reads."""
+
+    def setUp(self):
+        self.no_ps = tempfile.mkdtemp(dir=RUN_FOLDER)  # a PATH folder with no ps in it
+        self.addCleanup(shutil.rmtree, self.no_ps, True)
+
+    def outcome_without_ps(self, call):
+        """What the helper gives with ps missing from PATH: its answer, or the error it raised."""
+        with mock.patch.dict(os.environ, {"PATH": self.no_ps}):
+            try:
+                return call()
+            except Exception as err:  # the error is the outcome: it is judged by its message below
+                return err
+
+    def assertSaysPsMissing(self, outcome, name):
+        self.assertIsInstance(outcome, Exception, "%s returned %r with ps missing from PATH, so the silence reads as an "
+                              "answer" % (name, outcome))
+        self.assertIn("ps missing", str(outcome), "%s raised %r with ps missing from PATH, and the error does not say so"
+                      % (name, outcome))
+
+    def test_group_members_says_ps_is_missing(self):
+        self.assertSaysPsMissing(self.outcome_without_ps(lambda: group_members(os.getpgrp())), "group_members")
+
+    def test_still_alive_says_ps_is_missing(self):
+        self.assertSaysPsMissing(self.outcome_without_ps(lambda: still_alive([os.getpid()])), "still_alive")
+
+    def test_start_time_says_ps_is_missing(self):
+        self.assertSaysPsMissing(self.outcome_without_ps(lambda: start_time(os.getpid())), "start_time")
+
+    def test_control_the_helpers_read_with_ps_on_path(self):
+        self.assertIn(os.getpid(), group_members(os.getpgrp()), "group_members does not list this process with ps on PATH")
+        self.assertEqual(still_alive([os.getpid()]), [os.getpid()], "still_alive does not read this live process with ps on PATH")
+        self.assertTrue(start_time(os.getpid()), "start_time gives no start time for this process with ps on PATH")
+
+
 class NoteHolderReadsTheStartTimeFirst(unittest.TestCase):
     """A holder is recorded only with its start time. An interrupt during the start-time read must leave no pid in the
     record with no start time, since the reap then cannot tell that holder from a reused pid."""
