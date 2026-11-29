@@ -1555,10 +1555,12 @@ record_install() {
 # ---- Xcode DerivedData, macOS local ------------------------------------------------------------------
 # A relative IDECustomDerivedDataLocation puts each workspace's build folder beside it (<workspace folder>/
 # DerivedData/<name>/) instead of under ~/Library, so a checkout's build output is removed with the checkout.
-# Measured with `xcodebuild -showBuildSettings -IDECustomDerivedDataLocation=DerivedData`: BUILD_DIR moved
-# from ~/Library/Developer/Xcode/DerivedData/<name>-<hash>/ to <project folder>/DerivedData/<name>/. An
-# explicit -derivedDataPath still wins, so a Makefile that names its own folder is unaffected.
-# Writes only a key that is absent: a value a person set is theirs. Skips when $HOME is not the account's
+# Measured for the argument form only: `xcodebuild -showBuildSettings -IDECustomDerivedDataLocation=DerivedData`
+# moved BUILD_DIR from ~/Library/Developer/Xcode/DerivedData/<name>-<hash>/ to <project folder>/DerivedData/<name>/,
+# and an explicit -derivedDataPath still won. Unmeasured for the saved form this step writes (`defaults write`):
+# no safe probe exists, so that a saved value moves command-line builds the same way is expected, not shown.
+# Writes only a key that is absent: a value a person set is theirs. There is no undo and no opt-out here: a
+# `defaults delete` leaves the key absent, so the next run writes it again. Skips when $HOME is not the account's
 # own home, because cfprefsd serves the real user's domain whatever HOME says, so a test run with a temp HOME
 # would otherwise write the real prefs. A running Xcode keeps its old value until it restarts.
 if [ "$CLOUD" != 1 ] && [ "$(uname -s)" = Darwin ] && command -v defaults >/dev/null 2>&1; then
@@ -1569,16 +1571,22 @@ if [ "$CLOUD" != 1 ] && [ "$(uname -s)" = Darwin ] && command -v defaults >/dev/
   if [ -z "$XC_ACCT_HOME" ] || [ "$XC_ACCT_HOME" != "$HOME" ]; then
     log "Xcode DerivedData: HOME is not this account's home (or the account home is unreadable), so $XC_KEY is left alone"
   else
-    # macOS answers a missing key with exit 1 and "... does not exist."; any other failed read (a corrupt
-    # plist, an unreadable domain) says nothing about the key, so it is not a license to write.
+    # Measured on macOS: a missing key exits 1 with "Could not find key '<key>' in domain '<domain>'", a missing
+    # domain exits 1 with "Domain <name> does not exist". Only those two are a license to write; any other failed
+    # read (a corrupt plist, an unreadable domain) says nothing about the key. A localized `defaults` words these
+    # differently, so it takes the warn branch and never sets the key (unmeasured).
     XC_CUR=$(defaults read "$XC_DOMAIN" "$XC_KEY" 2>&1) && XC_RC=0 || XC_RC=$?
+    case "$XC_RC:$XC_CUR" in
+      1:*"Could not find key '$XC_KEY' in domain '$XC_DOMAIN'"*|1:*"Domain $XC_DOMAIN does not exist"*) XC_ABSENT=1 ;;
+      *) XC_ABSENT=0 ;;
+    esac
     if [ "$XC_RC" -eq 0 ]; then
       if [ "$XC_CUR" = "$XC_WANT" ]; then
         log "Xcode $XC_KEY is already $XC_WANT"
       else
         log "Xcode $XC_KEY is already set to $XC_CUR, so it is left as it is"
       fi
-    elif [ "$XC_RC" -ne 1 ] || ! printf '%s\n' "$XC_CUR" | grep -q 'does not exist'; then
+    elif [ "$XC_ABSENT" != 1 ]; then
       log "WARNING: could not read Xcode $XC_KEY (defaults exit $XC_RC), so it is left alone"
     elif defaults write "$XC_DOMAIN" "$XC_KEY" -string "$XC_WANT"; then
       log "set Xcode $XC_KEY to $XC_WANT (Relative); a running Xcode picks it up after a restart"
