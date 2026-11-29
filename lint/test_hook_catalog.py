@@ -1953,16 +1953,17 @@ def concept_page(members, purpose="Purpose: keep the merge pilot small.\n", bloc
     return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n" + listed + "\n" + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + tail
 
 
-def concept_line(who, when, quote, home, state):
+def concept_line(who, when, quote, home, step=None):
     """The generated line for a ruling whose quote holds no backtick: the quote is one code span, `"quote"`, so the
-    STE lint masks it. A quote with a backtick takes the longer fence, which no case here builds through this helper."""
-    return '- %s, %s: `"%s"` %s %s, %s' % (who, when, quote, DASH, home, state)
+    STE lint masks it. A quote with a backtick takes the longer fence, which no case here builds through this helper.
+    The line ends at its home, and takes `, step <id>` after it only when the ruling names a step. No state word."""
+    return '- %s, %s: `"%s"` %s %s%s' % (who, when, quote, DASH, home, ", step %s" % step if step else "")
 
 
-def concept_store_line(who, when, text, home, state):
+def concept_store_line(who, when, text, home, step=None):
     """The generated line for a ruling with no `quote` key: its first ruling line, plain and unquoted, marked as the
-    store's text."""
-    return "- %s, %s, store text: %s %s %s, %s" % (who, when, text, DASH, home, state)
+    store's text. It ends at its home, with `, step <id>` after it when the ruling names a step."""
+    return "- %s, %s, store text: %s %s %s%s" % (who, when, text, DASH, home, ", step %s" % step if step else "")
 
 
 def concept_decision(bullets=(), heading="## The ruling", sentence=PLAIN_SENTENCE):
@@ -2039,31 +2040,39 @@ class ConceptPage(unittest.TestCase):
         files = {"docs/decisions/concept-decision.md": text}
         return self.generated(self.render(concept_page(["record: concept-decision"]), files=files))
 
-    def test_concept_line_is_who_when_quote_home_and_state(self):
+    def test_concept_line_is_who_when_quote_home_and_step(self):
         entry = concept_entry("r-built", AT, "Ship the pilot.", quote="Ship the pilot merge.", step="merge-pilot",
                               lands_in={"path": "docs/decisions/merge-pilot.md", "contains": "pilot"})
         out = self.render(concept_page(["ruling: r-built"]), [entry], {"merge-pilot": "done"})
-        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Ship the pilot merge.", "merge-pilot", "built")])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Ship the pilot merge.", "store r-built", step="merge-pilot")])
 
-    def test_concept_state_is_not_built_when_its_step_is_not_done(self):
+    def test_concept_open_step_keeps_its_step_id_and_names_no_state(self):
         entry = concept_entry("r-gate", AT, "Gate it.", quote="Gate the merge.", step="gate-step")
         out = self.render(concept_page(["ruling: r-gate"]), [entry], {"gate-step": "open"})
-        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Gate the merge.", "store r-gate", "not built")])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Gate the merge.", "store r-gate", step="gate-step")])
 
-    def test_concept_state_is_no_step_when_the_ruling_names_none(self):
+    def test_concept_render_does_not_depend_on_step_status(self):
+        entry = concept_entry("r-gate", AT, "Gate it.", quote="Gate the merge.", step="gate-step")
+        page = concept_page(["ruling: r-gate"])
+        done = self.render(page, [entry], {"gate-step": "done"})
+        still_open = self.render(page, [entry], {"gate-step": "open"})
+        self.assertEqual(done, still_open, "the render changed with the step status: done gave %r, open gave %r"
+                         % (self.generated(done), self.generated(still_open)))
+
+    def test_concept_ruling_with_no_step_ends_at_its_home(self):
         entry = concept_entry("r-none", AT, "Keep docs short.", quote="Keep the docs short.")
         out = self.render(concept_page(["ruling: r-none"]), [entry], {})
-        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Keep the docs short.", "store r-none", "no step")])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "Keep the docs short.", "store r-none")])
 
     def test_concept_quote_shows_only_its_first_line(self):
         entry = concept_entry("r-lines", AT, "Ruling text.", quote="First quote line.\nSecond quote line, must not show.")
         out = self.render(concept_page(["ruling: r-lines"]), [entry])
-        self.assertEqual(self.generated(out), [concept_line("owner", AT, "First quote line.", "store r-lines", "no step")])
+        self.assertEqual(self.generated(out), [concept_line("owner", AT, "First quote line.", "store r-lines")])
 
     def test_concept_without_a_quote_is_store_text_on_a_plain_line(self):
         entry = concept_entry("r-plain", AT, "First ruling line.\nSecond ruling line, must not show.")
         out = self.render(concept_page(["ruling: r-plain"]), [entry])
-        self.assertEqual(self.generated(out), [concept_store_line("owner", AT, "First ruling line.", "store r-plain", "no step")])
+        self.assertEqual(self.generated(out), [concept_store_line("owner", AT, "First ruling line.", "store r-plain")])
 
     def test_concept_without_a_quote_keeps_its_store_text_out_of_a_code_span(self):
         entry = concept_entry("r-bare", AT, "Bare ruling line.")
@@ -2109,7 +2118,7 @@ class ConceptPage(unittest.TestCase):
     def test_concept_only_members_render(self):
         entries = [concept_entry("r-in", AT, "In.", quote="Member ruling."), concept_entry("r-out", AT, "Out.", quote="Stranger ruling.")]
         lines = self.generated(self.render(concept_page(["ruling: r-in"]), entries))
-        self.assertEqual(lines, [concept_line("owner", AT, "Member ruling.", "store r-in", "no step")])
+        self.assertEqual(lines, [concept_line("owner", AT, "Member ruling.", "store r-in")])
 
     def test_concept_unknown_ruling_id_prints_an_unknown_line(self):
         lines = self.generated(self.render(concept_page(["ruling: r-missing"])))
@@ -2205,6 +2214,22 @@ class ConceptPage(unittest.TestCase):
         self.assertIn(LONG_SENTENCE[:160], record[0], "the summary line does not hold the first 160 characters: %r" % record[0])
         self.assertNotIn(LONG_SENTENCE[:161], record[0], "the summary line holds more than 160 characters of the sentence: %r" % record[0])
 
+    def test_concept_empty_ruling_section_gives_no_empty_code_span(self):
+        record = self.record_lines(self.record_render(concept_decision(heading="## Ruling", sentence="")), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertNotIn("``", record[0], "the summary line of an empty ruling section holds an empty code span: %r" % record[0])
+
+    def test_concept_empty_ruling_section_says_no_text_in_place_of_the_span(self):
+        record = self.record_lines(self.record_render(concept_decision(heading="## Ruling", sentence="")), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertIn("ruling text: no text", record[0], "the summary line does not say 'no text' in place of the span: %r" % record[0])
+
+    def test_concept_first_sentence_holding_e_g_is_not_cut_at_e_g(self):
+        sentence = "Owner ruling, 2026-11-20: keep the docs short, e.g. the README and the map, and nothing else."
+        record = self.record_lines(self.record_render(concept_decision(sentence=sentence)), "concept-decision")
+        self.assertEqual(len(record), 1, "want one summary line for the record, got %r" % record)
+        self.assertIn(sentence, record[0], "the first sentence was cut at 'e.g.': %r" % record[0])
+
     def test_concept_summary_line_says_no_date_when_the_ruling_section_has_none(self):
         record = self.record_lines(self.record_render(concept_decision(heading="## Ruling", sentence="Keep the pilot to one page.")),
                                    "concept-decision")
@@ -2220,8 +2245,8 @@ class ConceptPage(unittest.TestCase):
         entries = [concept_entry("r-one", AT, "One.", quote="Ruling one."),
                    concept_entry("r-two", "2026-11-21T09:00:00-06:00", "Two.", quote="Ruling two.")]
         out = self.render(page, entries)
-        self.assertCountEqual(self.generated(out), [concept_line("owner", AT, "Ruling one.", "store r-one", "no step"),
-                                                    concept_line("owner", "2026-11-21T09:00:00-06:00", "Ruling two.", "store r-two", "no step")])
+        self.assertCountEqual(self.generated(out), [concept_line("owner", AT, "Ruling one.", "store r-one"),
+                                                    concept_line("owner", "2026-11-21T09:00:00-06:00", "Ruling two.", "store r-two")])
         self.assertTrue(out.startswith(page[:page.index(CONCEPT_BEGIN)]), "bytes before the block changed")
         self.assertTrue(out.endswith(page[page.index(CONCEPT_END) + len(CONCEPT_END):]), "bytes after the block changed")
         self.assertNotIn("STALE JUNK", out, "the old block text survived")
@@ -2229,7 +2254,7 @@ class ConceptPage(unittest.TestCase):
     def test_concept_second_render_of_its_own_output_is_the_same_text(self):
         entries = [concept_entry("r-one", AT, "One.", quote="Ruling one.")]
         first = self.render(concept_page(["ruling: r-one"]), entries)
-        self.assertEqual(self.generated(first), [concept_line("owner", AT, "Ruling one.", "store r-one", "no step")])
+        self.assertEqual(self.generated(first), [concept_line("owner", AT, "Ruling one.", "store r-one")])
         self.assertEqual(self.render(first, entries), first, "a second render changed the text")
 
     def test_concept_no_members_leave_an_empty_block(self):
@@ -2311,7 +2336,7 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(read(path), before, "--concepts --check should leave the page's bytes alone")
 
     def test_concept_check_exits_0_on_a_fresh_page(self):
-        block = concept_line("owner", AT, "Ruling one.", "store r-one", "no step") + "\n"
+        block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n"
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block)},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
         code, out = self.cli(root, "--check")
@@ -2328,7 +2353,7 @@ class ConceptPage(unittest.TestCase):
         self.assertTrue(after.startswith(text[:text.index(CONCEPT_BEGIN)] + CONCEPT_BEGIN), "the bytes before the begin marker changed")
         self.assertTrue(after.endswith(text[text.index(CONCEPT_END):]), "the bytes from the end marker on changed")
         self.assertNotIn("STALE JUNK", after, "the stale block should be replaced")
-        self.assertEqual(self.generated(after), [concept_line("owner", AT, "Ruling one.", "store r-one", "no step")],
+        self.assertEqual(self.generated(after), [concept_line("owner", AT, "Ruling one.", "store r-one")],
                          "the block should hold the regenerated line")
         code, _out = self.cli(root, "--check")
         self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d" % code)
