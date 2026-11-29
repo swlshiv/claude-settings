@@ -1907,7 +1907,8 @@ def question_problem(records, turn, text, hook):
     send with no result, any other failed result or a non-delivered one does not. A transcript writer counts on the send alone.
     A repo whose extras key `page-writer` is none or N/A (`layout.page_writer_is_none`) has no writer: with no
     writer named in the transcript, its question passes with no send and no page item, and one note says it was not sent. A missing or null key keeps the refusal.
-    A read whose result names no writer keeps the refusal's old text. The question box counts
+    The refusal names the key and its extras file only when the key was read and gave no usable id; a meta/page read
+    whose result names no writer keeps the refusal's old text, since the key is not read there. The question box counts
     only in a repo with no waiting page. A send to @parent reaches no one there.
     Lane: a send to the parent or the page writer; a send to @parent counts only in a lane. A session whose own
     newest get_session record carries cs-build:triage is the page writer, not a lane, though its record names a
@@ -1948,14 +1949,16 @@ def question_problem(records, turn, text, hook):
     if not writer and root and layout.page_writer_is_none(root):
         # The repo has no page writer, so the question owes no send and no page item; the note shows it was not sent.
         return "", NO_WRITER_NOTE
+    key_read = False
     if not writer and root and not page_read_ran(records):
+        key_read = True
         writer = layout.page_writer_key(root)
         if writer:
             acks[writer] = {writer}
             uses, sends = _turn_acts(records, turn, acks)
             # A send counts when its result shows delivery (the cloud body or the desktop text), when it was queued
             # and confirmed by `_queued_to`, or when it failed with session_inactive: no live writer exists to take
-            # it, and the report names the failed send. Any other failure, and no send at all, still refuse.
+            # it. Any other failure, and no send at all, still refuse.
             queued, confirmed = _queued_to(records, uses, sends, writer)
             delivered = delivered_tool_use_ids(records) | inactive_tool_use_ids(records) | confirmed
             if any(writer in t and u.get("id") in delivered for u, t in zip(uses, sends)):
@@ -1970,9 +1973,13 @@ def question_problem(records, turn, text, hook):
     if here is None:
         # No page: the question is asked in the reply or the box, so the box counts.
         return "", ("" if any(u.get("name") == ASK_TOOL for u in uses) else NO_PAGE_NOTE)
-    who = ("the page writer is session " + writer) if writer else (
-        "the page writer is not known to this session: the %s key in %s holds no usable session id; "
-        "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), page))
+    if writer:
+        who = "the page writer is session " + writer
+    elif key_read:
+        who = ("the page writer is not known to this session: the %s key in %s holds no usable session id; "
+               "the waiting page is %s" % (layout.PAGE_WRITER_KEY, layout.layout().get("extras"), page))
+    else:
+        who = "the page writer is not known to this session; the waiting page is " + page
     return OWNER_REFUSAL % (who + "; " + QUEUED_FACT if queued else who), ""
 
 
