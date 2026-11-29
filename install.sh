@@ -16,6 +16,8 @@
 #                                      the latest files from GitHub.
 #   Cloud: every name above is a link through ~/.claude/.cs-current to the whole copied set of this run,
 #   ~/.claude/installs/<id> (see "cloud: one generation per run" below).
+#   Xcode DerivedData        -> macOS local only: one `defaults write` makes it Relative, a build folder
+#                               beside its workspace, so it goes with its checkout (see "Xcode DerivedData").
 set -u
 
 # install.ps1 is the Windows installer. Write nothing first.
@@ -1549,6 +1551,35 @@ record_install() {
   fi
 }
 [ "$CLOUD" = 1 ] && [ "$INSTALL_FAILED" = 0 ] && [ -n "$SRC" ] && record_install
+
+# ---- Xcode DerivedData, macOS local ------------------------------------------------------------------
+# A relative IDECustomDerivedDataLocation puts each workspace's build folder beside it (<workspace folder>/
+# DerivedData/<name>/) instead of under ~/Library, so a checkout's build output is removed with the checkout.
+# Measured with `xcodebuild -showBuildSettings -IDECustomDerivedDataLocation=DerivedData`: BUILD_DIR moved
+# from ~/Library/Developer/Xcode/DerivedData/<name>-<hash>/ to <project folder>/DerivedData/<name>/. An
+# explicit -derivedDataPath still wins, so a Makefile that names its own folder is unaffected.
+# Writes only a key that is absent: a value a person set is theirs. Skips when $HOME is not the account's
+# own home, because cfprefsd serves the real user's domain whatever HOME says, so a test run with a temp HOME
+# would otherwise write the real prefs. A running Xcode keeps its old value until it restarts.
+if [ "$CLOUD" != 1 ] && [ "$(uname -s)" = Darwin ] && command -v defaults >/dev/null 2>&1; then
+  XC_DOMAIN=com.apple.dt.Xcode
+  XC_KEY=IDECustomDerivedDataLocation
+  XC_WANT=DerivedData
+  XC_ACCT_HOME=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')
+  if [ -z "$XC_ACCT_HOME" ] || [ "$XC_ACCT_HOME" != "$HOME" ]; then
+    log "Xcode DerivedData: HOME is not this account's home (or the account home is unreadable), so $XC_KEY is left alone"
+  elif XC_CUR=$(defaults read "$XC_DOMAIN" "$XC_KEY" 2>/dev/null); then
+    if [ "$XC_CUR" = "$XC_WANT" ]; then
+      log "Xcode $XC_KEY is already $XC_WANT"
+    else
+      log "Xcode $XC_KEY is already set to $XC_CUR, so it is left as it is"
+    fi
+  elif defaults write "$XC_DOMAIN" "$XC_KEY" -string "$XC_WANT"; then
+    log "set Xcode $XC_KEY to $XC_WANT (Relative); a running Xcode picks it up after a restart"
+  else
+    log "WARNING: could not set Xcode $XC_KEY; Xcode keeps its default DerivedData folder"
+  fi
+fi
 
 # Marks a local install has landed here, so the NEXT local run treats a real file/dir at a
 # landed name as its own earlier copy rather than a person's. See the comment above its
