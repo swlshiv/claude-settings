@@ -2075,6 +2075,21 @@ class SuiteSteps(Job):
         self.assertEqual((rc, self.suite_runs("lint-runs.txt")), (0, 1),
                          "a lint step of lint family job checks-2 must run once, in the family pass, not again through the sibling pass\n" + out)
 
+    SECOND_SUITE = step("Second suite", "python3 hooks/test_second.py")  # a picked suite only job other holds: it keeps the sibling pass running
+
+    def test_a_sibling_step_of_a_picked_suite_already_run_keeps_its_other_lines(self):
+        # with no lintJobs the sibling pass runs this step whole, its non-suite line too: a skip here would drop that line
+        self.sibling_repo(extra={"hooks/test_second.py": suite_text(("bridge.py",))})
+        rc, lines, out = self.run_job(self.WIRING, self.LINT_STEP, job="checks", args=self.LINT,
+                                      other=[step("Wiring and tool", "python3 hooks/test_wiring.py\ntouch tool-ran.txt"), self.SECOND_SUITE])
+        self.assertTrue(any(ln.startswith("job other: picked") and "running its suite steps" in ln for ln in lines),
+                        "scope: the sibling pass did not start for job other\n" + out)
+        self.assertEqual(by_step(lines).get("Second suite"), "PASS", "scope: the sibling pass did not run job other's second picked suite\n" + out)
+        self.assertEqual(by_step(lines).get("Wiring and tool"), "PASS",
+                         "--lint skipped a sibling step whose picked suite the linted job ran, though the step holds another line\n" + out)
+        self.assertTrue(os.path.exists(os.path.join(self.root, "tool-ran.txt")),
+                        "the sibling step's non-suite line did not run, so the step was skipped as already run\n" + out)
+
     def test_a_sibling_jobs_picked_suite_step_with_an_if_or_env_the_runner_cannot_read_is_unknown(self):
         # the control is test_the_same_unreadable_key_on_a_picked_suite_step_of_the_linted_job_reads_unknown
         self.sibling_repo()
