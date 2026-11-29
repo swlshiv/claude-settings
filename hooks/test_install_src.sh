@@ -7186,8 +7186,10 @@ routecopy1c() {
 # resolve to that stub, so the real defaults never runs and no real preference is read or written.
 
 # xcdd_stubs DIR OS ACCT_HOME: writes the stubs into DIR. uname answers OS, dscl the account home, id the account
-# name. defaults logs each call to defaults-calls. A read answers from `current` (no such file: exit 1 with the
-# "does not exist" message, as macOS does for a missing key). `read-other-fail` makes a read fail another way.
+# name. defaults logs each call to defaults-calls. A read answers from `current` when that exists. With no `current`,
+# a read exits with `read-rc` (1 when absent) and prints `read-msg` when that exists (see xcdd_read_as); with neither,
+# it prints the missing-key text macOS prints for a key absent from an existing domain. `read-other-fail` makes a
+# read exit 2 with another text.
 xcdd_stubs() {
   mkdir -p "$1"
   make_uname_stub "$1" "$2"
@@ -7202,7 +7204,8 @@ case "$1" in
   read)
     if [ -e "$d/read-other-fail" ]; then echo "defaults: could not read $2" >&2; exit 2; fi
     if [ -e "$d/current" ]; then cat "$d/current"; exit 0; fi
-    echo "The domain/default pair of ($2, $3) does not exist." >&2; exit 1 ;;
+    if [ -e "$d/read-msg" ]; then cat "$d/read-msg" >&2; exit "$(cat "$d/read-rc")"; fi
+    echo "Error: Could not find key '$3' in domain '$2'." >&2; exit 1 ;;
   write) exit 0 ;;
   *) exit 2 ;;
 esac
@@ -7222,11 +7225,41 @@ xcdd_run() { xd_out=$(run_local_install "$1" "$2" "$2/.claude-cfg" "$3"); xd_rc=
 # xcdd_writes BIN: how many `defaults write` calls BIN's stub logged.
 xcdd_writes() { n=$(grep -c '^write ' "$1/defaults-calls" 2>/dev/null); printf '%s' "${n:-0}"; }
 
-# xcdd_control TAG: the control every no-write case runs first. Darwin, key absent, the account's own home: the
-# step must write the key once, or a no-write result would prove nothing. Prints the failure, or nothing.
+# xcdd_read_as BIN RC MSG: the next `defaults read` that finds no `current` file exits RC and prints MSG on stderr.
+xcdd_read_as() { printf '%s\n' "$2" > "$1/read-rc"; printf '%s\n' "$3" > "$1/read-msg"; }
+
+# xcdd_once_why CO HOME BIN: one install with BIN's stubs first on PATH. It must write the key once, as the step
+# names it. Prints why not, or nothing when it did. The caller sets the read state first.
+xcdd_once_why() {
+  if ! xcdd_stub_first "$3"; then echo "defaults does not resolve to the stub, so no run"; return; fi
+  xcdd_run "$1" "$2" "$3"
+  if [ "$xd_rc" -ne 0 ]; then echo "install exit $xd_rc, want 0"
+  elif [ "$(xcdd_writes "$3")" -ne 1 ]; then echo "defaults wrote $(xcdd_writes "$3") times, want 1"
+  elif ! grep -qxF 'write com.apple.dt.Xcode IDECustomDerivedDataLocation -string DerivedData' "$3/defaults-calls"; then
+    echo "the write is not the one the step names: $(grep '^write ' "$3/defaults-calls")"
+  fi
+}
+
+# xcdd_nowrite_why CO HOME BIN: one install with BIN's stubs first on PATH. It must read the key, finish, and not
+# write it. Prints why not, or nothing when it passed. The caller sets the read state first. The read check stops a
+# step that never reached defaults from passing as "no write".
+xcdd_nowrite_why() {
+  if ! xcdd_stub_first "$3"; then echo "defaults does not resolve to the stub, so no run"; return; fi
+  xcdd_run "$1" "$2" "$3"
+  if [ "$xd_rc" -ne 0 ]; then echo "install exit $xd_rc, want 0"
+  elif ! grep -qxF 'read com.apple.dt.Xcode IDECustomDerivedDataLocation' "$3/defaults-calls"; then
+    echo "the step did not read the key, so no write proves nothing"
+  elif [ "$(xcdd_writes "$3")" -ne 0 ]; then echo "defaults wrote $(xcdd_writes "$3") times after the read, want 0"
+  fi
+}
+
+# xcdd_control TAG: the control every no-write case runs first. Darwin, the account's own home, and the domain
+# missing: the step must write the key once, or a no-write result would prove nothing. The control reads the
+# missing-domain text, which install.sh matches, so it fails only when the run itself fails to reach the write.
+# (xcdd_absent covers the missing-key text.) Prints the failure, or nothing.
 xcdd_control() {
   xc_h=$(new_home); xc_co="$work/$1-control"; xc_bin="$work/$1-control-bin"
-  xcdd_checkout "$xc_co"; xcdd_stubs "$xc_bin" Darwin "$xc_h"
+  xcdd_checkout "$xc_co"; xcdd_stubs "$xc_bin" Darwin "$xc_h"; xcdd_read_as "$xc_bin" 1 "Domain com.apple.dt.Xcode does not exist"
   if ! xcdd_stub_first "$xc_bin"; then echo "control: defaults does not resolve to the stub, so no run"
   else
     xcdd_run "$xc_co" "$xc_h" "$xc_bin"
@@ -7242,16 +7275,17 @@ xcdd_verdict() { if [ -n "$2" ]; then bad "$1" "$2"; else ok "$1"; fi; }
 xcdd_absent() {
   name="xcdd_absent: Darwin, key absent, own home: one write of IDECustomDerivedDataLocation to DerivedData"
   h=$(new_home); co="$work/xcdd_absent-co"; bin="$work/xcdd_absent-bin"
-  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; why=""
-  xcdd_stub_first "$bin" || why="defaults does not resolve to the stub, so no run"
-  if [ -z "$why" ]; then
-    xcdd_run "$co" "$h" "$bin"
-    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
-    elif [ "$(xcdd_writes "$bin")" -ne 1 ]; then why="defaults wrote $(xcdd_writes "$bin") times, want 1"
-    elif ! grep -qxF 'write com.apple.dt.Xcode IDECustomDerivedDataLocation -string DerivedData' "$bin/defaults-calls"; then
-      why="the write is not the one the step names: $(grep '^write ' "$bin/defaults-calls")"
-    fi
-  fi
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"
+  why=$(xcdd_once_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The domain is missing: macOS exits 1 with "Domain ... does not exist", and the step writes the key once.
+xcdd_nodomain() {
+  name="xcdd_nodomain: Darwin, domain missing, own home: one write of IDECustomDerivedDataLocation to DerivedData"
+  h=$(new_home); co="$work/xcdd_nodomain-co"; bin="$work/xcdd_nodomain-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 1 "Domain com.apple.dt.Xcode does not exist"
+  why=$(xcdd_once_why "$co" "$h" "$bin")
   xcdd_verdict "$name" "$why"; rm -rf "$h"
 }
 
@@ -7347,14 +7381,29 @@ xcdd_readfail() {
   why=$(xcdd_control xcdd_readfail)
   h=$(new_home); co="$work/xcdd_readfail-co"; bin="$work/xcdd_readfail-bin"
   xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; : > "$bin/read-other-fail"
-  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
-  if [ -z "$why" ]; then
-    xcdd_run "$co" "$h" "$bin"
-    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
-    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times after a failed read, want 0"
-    elif [ ! -e "$h/.claude-cfg/.claude-settings-installed" ]; then why="the install stopped before its last step"
-    fi
-  fi
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  if [ -z "$why" ] && [ ! -e "$h/.claude-cfg/.claude-settings-installed" ]; then why="the install stopped before its last step"; fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read exits 1 with a text that is neither the missing-key nor the missing-domain text: no write.
+xcdd_exit1_other() {
+  name="xcdd_exit1_other: Darwin, defaults read exits 1 with other text: no write"
+  why=$(xcdd_control xcdd_exit1_other)
+  h=$(new_home); co="$work/xcdd_exit1_other-co"; bin="$work/xcdd_exit1_other-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 1 "Error: the preferences file could not be parsed."
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read exits 2 with the missing-domain text. install.sh matches that text, so only the exit code keeps the
+# step from writing: a case with the missing-key text would pass on either half of the guard.
+xcdd_exit2_missing() {
+  name="xcdd_exit2_missing: Darwin, defaults read exits 2 with the missing-domain text: no write"
+  why=$(xcdd_control xcdd_exit2_missing)
+  h=$(new_home); co="$work/xcdd_exit2_missing-co"; bin="$work/xcdd_exit2_missing-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 2 "Domain com.apple.dt.Xcode does not exist"
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
   xcdd_verdict "$name" "$why"; rm -rf "$h"
 }
 
@@ -7589,6 +7638,9 @@ run xcdd_linux
 run xcdd_cloud
 run xcdd_foreign
 run xcdd_readfail
+run xcdd_nodomain
+run xcdd_exit1_other
+run xcdd_exit2_missing
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]
