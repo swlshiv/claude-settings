@@ -13,6 +13,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -633,6 +634,91 @@ class Concurrency(LeaseCase):
                              "two concurrent duo takes are not granted slots 1 and 2 (round %d)" % n)
             self.give(a.pid)
             self.give(b.pid)
+
+
+COMPILE_QUEUE = os.path.join(HERE, "..", "bin", "compile-queue")
+HOLD_CMD = 'echo $$ > "$1"; exec sleep 600'  # a compile holder's command: it writes its pid, then becomes a sleep
+
+
+def kill_quiet(pid):
+    """SIGKILL `pid` if it is still there: the cleanup of a sleep a compile holder's command left running."""
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+class CompileCells(LeaseCase):
+    """The compile queue's cells live in this state too: a run with no --repo-dir or --remote takes one, status lists it, a dead one is
+    reaped, and a cell and a device lease never block each other. Each compile run is bin/compile-queue under this case's config
+    folder, on one CPU, so it has one cell."""
+
+    def compile_env(self):
+        return self.env(COMPILE_QUEUE_CPUS="1", COMPILE_QUEUE_HOME="", CLAUDE_CODE_REMOTE="")
+
+    def run_compile(self, args, cmd):
+        return subprocess.run([sys.executable, COMPILE_QUEUE, "run", *args, "--", *cmd], env=self.compile_env(),
+                              capture_output=True, text=True, timeout=60)
+
+    def compile_log(self):
+        try:
+            with open(os.path.join(self.cfg, "state", "compile-queue.log"), encoding="utf-8") as f:
+                return f.read()
+        except FileNotFoundError:
+            return ""
+
+    def start_holder(self, label):
+        """A compile run that holds its cell: its command writes its pid, then becomes a sleep. -> (the run, the sleep's pid)."""
+        pidfile = os.path.join(os.path.dirname(self.cfg), label + ".pid")
+        run = subprocess.Popen([sys.executable, COMPILE_QUEUE, "run", "--", "sh", "-c", HOLD_CMD, "sh", pidfile],
+                               env=self.compile_env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+        self.addCleanup(stop, run)
+        for _ in range(200):  # each try ends the moment the command has written its pid; the try count is the deadline
+            if os.path.isfile(pidfile) and os.path.getsize(pidfile) > 0:
+                break
+            time.sleep(0.05)
+        else:
+            self.fail("the compile holder's command never started: no pid file")
+        with open(pidfile, encoding="utf-8") as f:
+            child = int(f.read().strip())
+        self.addCleanup(kill_quiet, child)
+        return run, child
+
+    def test_status_lists_a_live_compile_holder_with_its_pid_and_a_compile_cell(self):
+        run, _ = self.start_holder("C")
+        r = self.status()
+        lines = [line for line in r.stdout.splitlines() if mentions(line, run.pid)]
+        self.assertEqual(len(lines), 1, "status does not list the compile holder's pid %d once: %s" % (run.pid, r.stdout))
+        self.assertIn("compile", lines[0], "the compile holder's status line does not name a compile cell: " + lines[0])
+
+    def test_a_compile_cell_never_blocks_a_device_slot(self):
+        run, _ = self.start_holder("C")
+        self.assertTrue(any(mentions(line, run.pid) for line in self.status().stdout.splitlines()),
+                        "precondition: the compile holder is not on status, so no compile cell is held")
+        device = self.spawn()
+        self.assertEqual(grant(self.take("duo", device.pid)), (0, "1"), "a held compile cell blocks the duo's slot 1")
+
+    def test_a_device_lease_never_fills_a_compile_cell(self):
+        device = self.spawn()
+        self.assertEqual(grant(self.take("duo", device.pid)), (0, "1"), "control: the duo take is not granted slot 1")
+        r = self.run_compile(["--wait", "0"], ["true"])
+        self.assertEqual(r.returncode, 0, "a compile run waited for a cell while only a device lease was held: rc=%s %s"
+                         % (r.returncode, r.stderr))
+        log = self.compile_log()
+        self.assertIn("kind=taken", log, "the compile run beside a held device lease is not logged kind=taken: %s" % log)
+
+    def test_a_dead_compile_holder_is_reaped_by_status(self):
+        run, child = self.start_holder("C")
+        self.assertTrue(any(mentions(line, run.pid) for line in self.status().stdout.splitlines()),
+                        "precondition: the compile holder is not on status, so no compile cell is held")
+        run.kill()
+        run.wait(timeout=60)
+        kill_quiet(child)
+        r = self.status()
+        self.assertFalse(any(mentions(line, run.pid) for line in r.stdout.splitlines()),
+                         "status still lists the dead compile holder: " + r.stdout)
+        self.assertFalse(any(e.get("pid") == run.pid for e in self.leases()), "the dead compile holder's cell stays in leases.json")
 
 
 if __name__ == "__main__":
