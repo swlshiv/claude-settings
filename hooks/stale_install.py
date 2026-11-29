@@ -354,45 +354,24 @@ def lock_held_by_other(own_pid=None):
 
 
 def head_sha_by_file(source):
-    """The commit the folder's HEAD names, read from .git files with no git start, or None when a file will not read.
-    The folder is a clone (.git is a directory) or a linked worktree (.git is a file naming its git dir, whose
-    `commondir` file names the dir that holds the refs). A detached HEAD holds the sha; a symbolic one is looked up as a
-    loose ref, then in packed-refs."""
+    """The commit the folder's detached HEAD holds, read from .git files with no git start, or None when a file will not
+    read or decode, or the HEAD is not a bare sha. A pin is refreshed only when its HEAD is detached (`is_pin`), so no
+    ref is looked up. The folder is a clone (.git is a directory) or a linked worktree (.git is a file naming its git
+    dir, which holds its own HEAD)."""
     try:
         dotgit = os.path.join(source, ".git")
-        gitdir, refdir = dotgit, dotgit
+        gitdir = dotgit
         if os.path.isfile(dotgit):
             with open(dotgit, encoding="utf-8") as handle:
                 text = handle.read().strip()
             if not text.startswith("gitdir:"):
                 return None
             gitdir = os.path.join(source, text[len("gitdir:"):].strip())
-            refdir = gitdir
-            if os.path.isfile(os.path.join(gitdir, "commondir")):
-                with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as handle:
-                    refdir = os.path.join(gitdir, handle.read().strip())
         with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as handle:
             head = handle.read().strip()
-        if re.fullmatch(r"[0-9a-f]{40}", head):
-            return head
-        if not head.startswith("ref:"):
-            return None
-        ref = head[len("ref:"):].strip()
-        loose = os.path.join(refdir, ref)
-        if os.path.isfile(loose):
-            with open(loose, encoding="utf-8") as handle:
-                found = handle.read().strip()
-        else:
-            found = ""
-            with open(os.path.join(refdir, "packed-refs"), encoding="utf-8") as handle:
-                for packed in handle:
-                    sha, _, name = packed.strip().partition(" ")
-                    if name == ref:
-                        found = sha
-                        break
-        return found if re.fullmatch(r"[0-9a-f]{40}", found) else None
-    except OSError:
+    except (OSError, UnicodeDecodeError, ValueError):
         return None
+    return head if re.fullmatch(r"[0-9a-f]{40}", head) else None
 
 
 def timeout_line(sha, failure, count, where):
