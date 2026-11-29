@@ -25,12 +25,11 @@ The contract these cases read (the tool's own output; the labels are exact):
   exit: 0 ok, 1 something left out or a failed check, 2 unknown or cannot run.
   --build (roadmap step combine-train-build): with --name NAME, the members fold into the local branch
     merge.integration_branch(NAME), built from the newest origin/main: one `git merge --no-ff` per member, in queue order.
-    The members are merge.reviewed_read's rows whose act is batch, the front PR (the first such row) left out. A run with no
+    The members are merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet; a `batch` row holds a lint PASS and merges alone), the front PR (the first such row) left out. A run with no
     --queue reads them.
     A member's live head is the ref GitHub serves a pull head at, refs/pull/N/head on origin. A member whose live head is not
     its queued head, or that clashes with the newest main, leaves by name (`left out #N: ...`, with its paths); no conflict is
-    fixed by hand. Under 10 ready members (ruling 10:23 CST Nov 20: a backlog of 10 or more combines) the run prints
-    `merge alone`, builds nothing, and exits 3. The run prints the integration PR's freeze block, from merge.BATCH_BEGIN to
+    fixed by hand. With fewer than two members left, the run prints `merge alone`, builds nothing, and exits 3. The run prints the integration PR's freeze block, from merge.BATCH_BEGIN to
     merge.BATCH_END: the body the PR carries (ruling own-811-c-marker-line, the combined PR's marker line). It pushes nothing
     and makes no gh pr create, ready or merge call.
   A member whose live head has a run with a failed job leaves by name with that job; one whose runs cannot be read leaves, named unknown.
@@ -54,14 +53,17 @@ import unittest.mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # append: no lint module shadows one this suite imports
+sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import _test_git  # noqa: E402,F401  test-run signing opt-out for the fixture commits (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 import merge  # noqa: E402  merge.CI_JOB is the one home of a ci-job run; these cases point it at a fake
+from batch_history import (RecordedHost, block_pr, checks_run, folding_history, head_of, integration_pr, member, measures,  # noqa: E402
+                           served_history, verdict_of)  # the one home of the batch-verdict fakes (testing/batch_history.py)
 
 TOOL = os.path.join(HERE, "combine_train.py")
 MERGE_PY = os.path.join(HERE, "merge.py")
 READY = ["STE lint", "split guard", "cost pins", "scaffold", "debt retire", "open-PR clash"]
-GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "BUILD_THRESHOLD", "ready_batch_numbers"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge.py:6230) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); BUILD_THRESHOLD and ready_batch_numbers are the one home of the threshold and of the ready filter, which the hint reads too
+GIT_WRAPPERS = {"merge_tree", "conflicting_files", "ci_job_run", "ready_job_groups", "integration_branch", "freeze_lines", "reviewed_read", "Host", "ready_batch_numbers", "mutate_load_per_cpu", "parse_freeze"}  # the merge.py names the tool may reach; ready_job_groups splits the ready checks by job, no run; integration_branch and freeze_lines are the one home of the integration branch name and the freeze body (coordinator pick, rule building-one-home-per-capability); reviewed_read (merge.py:6230) is the queue's reader, and Host is the host it reads through, as the --reviewed path builds it (merge.py:7746); ready_batch_numbers is the one home of the ready filter, which the hint reads too; mutate_load_per_cpu is the one load reader the verdict's load input takes (the verdict reads no count: decision session-tiers, item 2); parse_freeze is a pure body parser: it reads the text it is given, with no git, no run and no merge act
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
 SIX = ["members in", "members left out", "clash rate", "dry-round minutes", "lint minutes", "CI minutes"]
 PASS_WORD = re.compile(r"(?<!not a )(?<!not )(?<!no )\b(?:pass(?:es|ed)?|ok)\b", re.I)  # a claim of pass ("pass", "passed", "ok"), not "not a pass" or "not ok"
@@ -351,8 +353,6 @@ BUILD_NAME = "combine"  # the --name the build cases pass; the branch the build 
 BUILD_ARGS = ["--build", "--name", BUILD_NAME]
 BUILD_BATCH = "Q"  # the queued batch the build folds
 TWELVE = list(range(101, 113))  # full size: 12 members; the last one (112) is the member the moved-head and clash cases change
-NINE = list(range(101, 110))  # under the threshold of 10 (ruling 10:23 CST Nov 20)
-TEN = list(range(101, 111))  # at the threshold: a backlog of 10 ready drafts combines (ruling 10:23 CST Nov 20)
 LEFT_OUT = re.compile(r"^\s*left out #(\d+)\b")
 
 
@@ -392,12 +392,12 @@ def run_build(root, queue, shims=None):
 
 
 FRONT = 101  # the first batch row: the front PR, which merges alone and is no member (ruling 10:23 CST Nov 20)
-MEMBERS = list(range(102, 112))  # ten batch rows behind the front: the backlog at the threshold, counted without the front
-BATCH_ROWS = [(n, "batch") for n in [FRONT] + MEMBERS]  # eleven batch rows, so the build runs under either reading of the count
-OTHER_ROWS = [(112, "lane lint"), (113, "none"), (114, "blocked on #111")]  # rows whose act is not batch: each has a real head, so one folded in shows as a second parent
-STACKED_BASE = "pr-99"  # a base ref that no open fixture PR holds as its head: a stacked PR on it reads act batch, not blocked on #N
-STACKED = {101: STACKED_BASE, 106: STACKED_BASE}  # batch rows whose pull's base ref is not main: the lowest one takes the front slot on old code, the other sits mid-list
-NO_PULL = 110  # a batch row in the middle of the twelve with no pull behind it: the reader names it, and the build exits 2 with no branch
+MEMBERS = list(range(102, 112))  # ten batch rows behind the front, counted without the front
+BATCH_ROWS = [(n, "lane lint") for n in [FRONT] + MEMBERS]  # eleven lane lint rows (heads with no proof yet), so the build runs under either reading of the count
+OTHER_ROWS = [(112, "batch"), (113, "none"), (114, "blocked on #111")]  # rows whose act is not lane lint: a batch row holds a lint PASS and merges alone; each has a real head, so one folded in shows as a second parent
+STACKED_BASE = "pr-99"  # a base ref that no open fixture PR holds as its head: a stacked PR on it reads act lane lint, not blocked on #N
+STACKED = {101: STACKED_BASE, 106: STACKED_BASE}  # lane lint rows whose pull's base ref is not main: the lowest one takes the front slot on old code, the other sits mid-list
+NO_PULL = 110  # a lane lint row in the middle of the twelve with no pull behind it: the reader names it, and the build exits 2 with no branch
 
 
 def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None):
@@ -586,9 +586,29 @@ class Controls(unittest.TestCase):
         self.assertEqual(rc, 1, "git merge-tree of two heads that edit one line must exit 1 (conflict): %s" % out.strip())
         self.assertIn("x.txt", out, "the conflict must name x.txt")
 
-    def test_control_merge_py_does_not_import_the_tool(self):
-        self.assertNotIn("combine_train", imported_names(MERGE_PY),
-                         "merge.py imports the tool, so the tool could alter a merge verdict")
+    def test_control_merge_py_imports_the_tool_only_inside_combine_hint(self):
+        """merge.py reaches the combine train only inside combine_hint, lazily. A merge decision never depends on the dry tool, so no import of it may
+        sit at module level or in another function. Read with ast: an import in any function but combine_hint, or at module level, is a failure."""
+        tree = ast.parse(read(MERGE_PY))
+        parent = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+        def owner(node):
+            while node in parent:
+                node = parent[node]
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    return node.name
+            return "<module>"
+
+        def names_tool(node):
+            if isinstance(node, ast.Import):
+                return any(a.name.split(".")[0] == "combine_train" for a in node.names)
+            return isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "combine_train"
+
+        imports = [(node.lineno, owner(node)) for node in ast.walk(tree) if names_tool(node)]
+        self.assertIn("combine_hint", [where for _line, where in imports],
+                      "scope: merge.py imports the tool in no function but combine_hint, so this control reads the wrong place: %s" % imports)
+        outside = [(line, where) for line, where in imports if where != "combine_hint"]
+        self.assertEqual(outside, [], "merge.py imports the tool outside combine_hint, at (line, function): %s" % outside)
 
 
     def test_control_pass_reader_sees_the_tool_pass_word_ok(self):
@@ -598,6 +618,21 @@ class Controls(unittest.TestCase):
     def test_control_pass_reader_skips_not_ok(self):
         self.assertEqual(claims_pass("round 1, leading tip #3: fast checks not ok"), [],
                          "claims_pass reads 'not ok' as a pass claim")
+
+
+class ToolReadsTheFreezeThroughParse(unittest.TestCase):
+    """combine_train reads the Lane and Dropped lines of an integration PR through merge.parse_freeze, the one home of the freeze grammar. A copy of
+    the grammar in the tool drifts from the merge tool's reader, so integration_counts calls merge.parse_freeze and keeps no Lane or Dropped pattern."""
+
+    def test_integration_counts_reads_through_parse_freeze_and_keeps_no_pattern_of_its_own(self):
+        tree = ast.parse(read(TOOL))
+        found = [node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "integration_counts"]
+        self.assertEqual(len(found), 1, "scope: combine_train names no integration_counts reader, so this case reads nothing")
+        calls = [n for n in ast.walk(found[0]) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "parse_freeze"
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == "merge"]
+        self.assertTrue(calls, "integration_counts does not call merge.parse_freeze, so the freeze grammar has a second home in the tool")
+        own = [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.startswith(("Lane:", "Dropped:"))]
+        self.assertEqual(own, [], "combine_train keeps a Lane or Dropped pattern of its own, at lines %s, so the freeze grammar has a second home" % own)
 
 
 class NoPushNoReadyNoMerge(unittest.TestCase):
@@ -1004,45 +1039,42 @@ class BuildChain(unittest.TestCase):
         self.assertEqual([p2 for _s, _p1, p2 in chain], [h for _n, h in heads], "the second parents are not the 12 member heads in queue order")
 
 
-class BuildMergeAloneUnderTen(unittest.TestCase):
-    """Under the threshold of 10 ready members the run prints `merge alone` and builds no integration branch (ruling 10:23 CST Nov 20)."""
+class BuildOfAnySize(unittest.TestCase):
+    """The build is explicit: a runner or the owner who asks for --build gets one, of any size. The count is ruled out and the verdict gates only the
+    hints, so no build prints 'merge alone' from a count (decision session-tiers, item 2)."""
 
-    def test_nine_members_print_merge_alone_and_build_no_branch(self):
+    def build_of(self, count):
         root = make_repo({"README.md": "x\n"}, checks=READY)
-        queue = build_queue(root, add_members(root, NINE))
+        queue = build_queue(root, add_members(root, list(range(101, 101 + count))))
         rc, out, err, _ci = run_build(root, queue)
-        self.assertTrue(any("merge alone" in line for line in out.splitlines()), "nine members under the threshold of 10 print no 'merge alone' line; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 3, "nine members under the threshold of 10 exit %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
+        return root, rc, out, err
+
+    def assert_builds(self, count):
+        root, rc, out, err = self.build_of(count)
         alone = [line for line in out.splitlines() if "merge alone" in line]
-        self.assertTrue(alone and "no integration branch built" in alone[0], "the merge alone line does not say 'no integration branch built': %s" % shown(out, err))
-        self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "nine members under the threshold of 10 made an integration branch")
+        self.assertEqual(alone, [], "%d members print 'merge alone' from a count: %s" % (count, shown(out, err)))
+        self.assertNotEqual(rc, 3, "%d members exit 3, the merge-alone code: %s" % (count, shown(out, err)))
+        self.assertTrue(branch_exists(root, merge.integration_branch(BUILD_NAME)), "%d members made no integration branch: %s" % (count, shown(out, err)))
+
+    def test_three_members_build_and_print_no_merge_alone(self):
+        self.assert_builds(3)
+
+    def test_nine_members_build_and_print_no_merge_alone(self):
+        self.assert_builds(9)
+
+
+class BuildEmptyQueueAlone(unittest.TestCase):
+    """An empty queue has no member to build: the run prints `merge alone`, exits 3 and builds no branch."""
 
     def test_empty_queue_prints_merge_alone_and_builds_no_branch(self):
         root = make_repo({"README.md": "x\n"}, checks=READY)
         queue = build_queue(root, [])
         rc, out, err, _ci = run_build(root, queue)
         self.assertTrue(any("merge alone" in line for line in out.splitlines()), "an empty queue prints no 'merge alone' line; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 3, "an empty queue under the threshold of 10 exits %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
+        self.assertEqual(rc, 3, "an empty queue exits %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
         alone = [line for line in out.splitlines() if "merge alone" in line]
         self.assertTrue(alone and "no integration branch built" in alone[0], "the merge alone line does not say 'no integration branch built': %s" % shown(out, err))
         self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "an empty queue made an integration branch")
-
-
-class BuildBoundaryAtTen(unittest.TestCase):
-    """Ten ready members are the backlog the threshold names, so they build; nine print merge alone (BuildMergeAloneUnderTen) (ruling 10:23 CST Nov 20)."""
-
-    def test_ten_members_build_a_chain_of_ten_no_ff_merges(self):
-        root = make_repo({"README.md": "x\n"}, checks=READY)
-        heads = add_members(root, TEN)
-        queue = build_queue(root, heads)
-        base = git_ok(root, "rev-parse", "origin/main").strip()
-        rc, out, err, _ci = run_build(root, queue)
-        branch = merge.integration_branch(BUILD_NAME)
-        chain = first_parent_chain(root, branch, base)
-        self.assertIsNotNone(chain, "ten members left no %s branch in the root; the run ended with: %s" % (branch, shown(out, err)))
-        self.assertEqual(len(chain), 10, "%s holds %d commits above origin/main, not 10 merges; the run ended with: %s" % (branch, len(chain), shown(out, err)))
-        self.assertEqual([p2 for _s, _p1, p2 in chain], [h for _n, h in heads], "the second parents are not the 10 member heads in queue order")
-        self.assertFalse(any("merge alone" in line for line in out.splitlines()), "ten members at the threshold print 'merge alone'")
 
 
 class BuildLeavesMovedHeadByName(unittest.TestCase):
@@ -1122,28 +1154,39 @@ class BuildPrintsFreezeBlock(unittest.TestCase):
         branch = merge.integration_branch(BUILD_NAME)
         self.assertTrue(merge.is_integration_pr({"branch": branch, "body": body}), "is_integration_pr says the printed body is not an integration PR of %s" % branch)
 
+    def test_a_clean_build_prints_dropped_none(self):
+        """A build that drops no member prints `Dropped: none` in its block. A block with no Dropped line is old data, so the marker is what tells a clean
+        history from one whose drops are unread."""
+        root = make_repo({"README.md": "x\n"}, checks=READY)
+        heads = add_members(root, TWELVE)
+        queue = build_queue(root, heads)
+        rc, out, err, _ci = run_build(root, queue)
+        _begins, _ends, body = printed_block(out)
+        self.assertIsNotNone(body, "the printed freeze block does not run from its begin marker to its end marker: %s" % shown(out, err))
+        self.assertIn("Dropped: none", body.split("\n"), "the clean build printed no `Dropped: none` line, so its block reads as old data: %s" % body)
+
 
 class BuildReadsReviewedRows(unittest.TestCase):
-    """--build with no --queue reads its members from merge.reviewed_read's rows whose act is batch, and the front PR (the first such
-    row) is no member (ruling 10:23 CST Nov 20; merge.py:6230). Each case stubs the reader, and every PR head is served on the origin."""
+    """--build with no --queue reads its members from merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet), and the front PR
+    (the first such row) is no member (ruling 10:23 CST Nov 20; merge.py:6230). Each case stubs the reader, and every PR head is served on the origin."""
 
     def build_from(self, rows, bases=None, no_pull=()):
         fx = reviewed_fixture(rows, bases=bases, no_pull=no_pull)
         rc, out, err, chain = build_run(fx)
         return fx["heads"], fx["stub"], rc, out, err, chain
 
-    def test_rows_whose_act_is_not_batch_are_left_out_of_the_batch(self):
+    def test_rows_whose_act_is_not_lane_lint_are_left_out_of_the_batch(self):
         heads, stub, rc, out, err, chain = self.build_from(BATCH_ROWS + OTHER_ROWS)
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         folded = [p2 for _s, _p1, p2 in chain]
         other = [heads[n] for n, _act in OTHER_ROWS]
-        self.assertEqual([h for h in folded if h in other], [], "rows whose act is not batch are folded into the batch as members")
+        self.assertEqual([h for h in folded if h in other], [], "rows whose act is not lane lint are folded into the batch as members")
         self.assertEqual(len(chain), len(MEMBERS), "the batch holds %d merges, not the %d batch members behind the front" % (len(chain), len(MEMBERS)))
 
     def test_front_pr_is_no_member_of_the_batch(self):
-        heads, stub, rc, out, err, chain = self.build_from([(100, "lane lint")] + BATCH_ROWS)
+        heads, stub, rc, out, err, chain = self.build_from([(100, "batch")] + BATCH_ROWS)  # a batch row ahead holds a lint PASS: no member and no front, so FRONT is the front
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
@@ -1151,8 +1194,8 @@ class BuildReadsReviewedRows(unittest.TestCase):
         self.assertNotIn(heads[FRONT], folded, "the front PR #%d is folded in as a member of the batch" % FRONT)
         self.assertEqual(folded, [heads[n] for n in MEMBERS], "the batch is not the members #%d to #%d in order behind the front" % (MEMBERS[0], MEMBERS[-1]))
 
-    def test_batch_row_on_a_stacked_base_is_no_member_and_no_front(self):
-        rows = [(n, "batch") for n in range(101, 114)]
+    def test_lane_lint_row_on_a_stacked_base_is_no_member_and_no_front(self):
+        rows = [(n, "lane lint") for n in range(101, 114)]
         heads, stub, rc, out, err, chain = self.build_from(rows, bases=STACKED)
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
@@ -1161,26 +1204,26 @@ class BuildReadsReviewedRows(unittest.TestCase):
         by_head = {sha: n for n, sha in heads.items()}
         folded = [p2 for _s, _p1, p2 in chain]
         self.assertEqual([by_head.get(h, h) for h in folded], on_main[1:],
-                         "a batch row whose base is not main is in the batch: the batch folds %s, not the members %s behind the front #%d (the rows on %s are #%d and #%d)"
+                         "a lane lint row whose base is not main is in the batch: the batch folds %s, not the members %s behind the front #%d (the rows on %s are #%d and #%d)"
                          % (["#%s" % by_head.get(h, h) for h in folded], ["#%d" % n for n in on_main[1:]], on_main[0], STACKED_BASE, *sorted(STACKED)))
 
-    def test_batch_row_on_main_stays_a_member(self):
+    def test_lane_lint_row_on_main_stays_a_member(self):
         on_main = {n: "main" for n in STACKED}  # the same rows as the case above, each base set to main: only the base differs
-        rows = [(n, "batch") for n in range(101, 114)]
+        rows = [(n, "lane lint") for n in range(101, 114)]
         heads, stub, rc, out, err, chain = self.build_from(rows, bases=on_main)
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         folded = [p2 for _s, _p1, p2 in chain]
-        self.assertEqual(folded, [heads[n] for n in range(102, 114)], "a batch row on main is not a member of the batch: the members #102 to #113 behind the front #101 are not all folded")
+        self.assertEqual(folded, [heads[n] for n in range(102, 114)], "a lane lint row on main is not a member of the batch: the members #102 to #113 behind the front #101 are not all folded")
 
-    def test_batch_row_with_no_pull_exits_2_naming_it_and_makes_no_branch(self):
-        heads, stub, rc, out, err, chain = self.build_from([(n, "batch") for n in TWELVE], no_pull=(NO_PULL,))
+    def test_lane_lint_row_with_no_pull_exits_2_naming_it_and_makes_no_branch(self):
+        heads, stub, rc, out, err, chain = self.build_from([(n, "lane lint") for n in TWELVE], no_pull=(NO_PULL,))
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 2, "a batch row with no pull exits %s, not 2: %s" % (rc, shown(out, err)))
+        self.assertEqual(rc, 2, "a lane lint row with no pull exits %s, not 2: %s" % (rc, shown(out, err)))
         unknown = [line for line in out.splitlines() if line.startswith("unknown")]
-        self.assertTrue(unknown and ("#%d" % NO_PULL) in unknown[0], "the unknown line does not name #%d, the batch row with no pull: %s" % (NO_PULL, shown(out, err)))
-        self.assertIsNone(chain, "a batch row with no pull still made the %s branch" % merge.integration_branch(BUILD_NAME))
+        self.assertTrue(unknown and ("#%d" % NO_PULL) in unknown[0], "the unknown line does not name #%d, the lane lint row with no pull: %s" % (NO_PULL, shown(out, err)))
+        self.assertIsNone(chain, "a lane lint row with no pull still made the %s branch" % merge.integration_branch(BUILD_NAME))
 
 
 class BuildExitCodes(unittest.TestCase):
@@ -1234,24 +1277,208 @@ class BuildExitCodes(unittest.TestCase):
         self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "a failed fetch of main still built an integration branch")
 
 
-class BuildThresholdHasOneHome(unittest.TestCase):
-    """merge.BUILD_THRESHOLD is the one home of the ready count that builds a train. The tool takes its threshold from it, and does not keep a
-    number of its own, so the lane lint's hint and the tool cannot disagree about when a train is built."""
+class NoBuildThreshold(unittest.TestCase):
+    """The count of 10 is ruled out (decision session-tiers, item 2). No code path reads a count: the verdict (combine_train.batch_verdict) decides by
+    minutes. Read with the language's own parser, so a comment or a docstring that names the constant is no code path."""
 
-    def test_the_tool_takes_its_build_threshold_from_merge(self):
-        import combine_train  # the tool; imported in the case, so a missing tool fails this case alone
-        with open(TOOL, encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        assigned = [node.value for node in tree.body if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "BUILD_THRESHOLD" for t in node.targets)]
-        self.assertEqual(len(assigned), 1, "combine_train.py assigns BUILD_THRESHOLD %d times, want once" % len(assigned))
-        value = assigned[0]
-        self.assertTrue(isinstance(value, ast.Attribute) and value.attr == "BUILD_THRESHOLD" and isinstance(value.value, ast.Name) and value.value.id == "merge",
-                        "combine_train.py sets BUILD_THRESHOLD to something other than merge.BUILD_THRESHOLD, so the threshold has a second home")
-        self.assertIsNotNone(getattr(merge, "BUILD_THRESHOLD", None), "merge.py names no BUILD_THRESHOLD, so the tool has no home for its threshold")
-        self.assertEqual(combine_train.BUILD_THRESHOLD, merge.BUILD_THRESHOLD, "combine_train.BUILD_THRESHOLD is not merge.BUILD_THRESHOLD")
+    SCOPE = {MERGE_PY: {"combine_hint", "queue_hint"}, TOOL: {"build", "batch_rows"}}
+
+    @staticmethod
+    def parse(path):
+        with open(path, encoding="utf-8") as f:
+            return ast.parse(f.read())
+
+    def test_the_scan_finds_the_functions_it_reads(self):  # scope before subject: a scan that finds no hint or build function proves nothing below
+        for path, names in self.SCOPE.items():
+            defined = {node.name for node in ast.walk(self.parse(path)) if isinstance(node, ast.FunctionDef)}
+            self.assertLessEqual(names, defined, "%s does not define %s, so the scan below reads no count there" % (os.path.basename(path), sorted(names - defined)))
+
+    def test_no_code_path_reads_a_count_of_ten(self):
+        hits = []
+        for path, names in self.SCOPE.items():
+            tree = self.parse(path)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Name) and node.id == "BUILD_THRESHOLD" or isinstance(node, ast.Attribute) and node.attr == "BUILD_THRESHOLD":
+                    hits.append("%s:%d names BUILD_THRESHOLD" % (os.path.basename(path), node.lineno))
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr" and len(node.args) > 1 \
+                        and isinstance(node.args[1], ast.Constant) and node.args[1].value == "BUILD_THRESHOLD":
+                    hits.append("%s:%d reads BUILD_THRESHOLD by getattr" % (os.path.basename(path), node.lineno))
+            for fn in (n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in names):
+                for cmp in (n for n in ast.walk(fn) if isinstance(n, ast.Compare)):
+                    if any(isinstance(x, ast.Constant) and x.value == 10 and not isinstance(x.value, bool) for x in [cmp.left, *cmp.comparators]):
+                        hits.append("%s:%d compares with 10 in %s" % (os.path.basename(path), cmp.lineno, fn.name))
+        self.assertEqual(hits, [], "a code path still reads a count: %s" % "; ".join(hits))
 
 
-BATCH12 = [(n, "batch") for n in TWELVE]  # the front (101) and the eleven members behind it, all batch rows on main
+# The verdict of combine_train.batch_verdict(members, measures): fold exactly when k * lint_seconds > lint_seconds + clash_rate * rebuild_seconds, with
+# k the count of members that hold no proof (decision session-tiers, item 2). A member is {"number": N, "proof": bool}; measures is the four inputs,
+# each a number or None (unknown). A load at or over the limit (4 per CPU, the 5-minute load average) goes alone. Any unknown goes alone, named.
+MEASURE_NAMES = ("lint_seconds", "clash_rate", "rebuild_seconds", "load")
+
+
+def names_measure(reason, measure):
+    return any(form in reason for form in (measure, measure.replace("_", " ")))
+
+
+def names_only(reason, measure):
+    return names_measure(reason, measure) and not any(names_measure(reason, other) for other in MEASURE_NAMES if other != measure)
+
+
+class BlockNamesEachDrop(unittest.TestCase):
+    """The build writes its counts into the integration PR body, the one home being merge.freeze_lines: a `Lane:` line for each built member and a
+    `Dropped:` line for each left-out member. Stdout is no record, and read_measures takes clash_rate from these lines (decision session-tiers, item 2)."""
+
+    def test_a_clash_with_newest_main_is_a_dropped_line_in_the_printed_block(self):
+        root = make_repo({"README.md": "x\n", "shared.txt": "line a\n"}, checks=READY)
+        clash = TWELVE[-1]
+        heads = add_members(root, TWELVE[:-1]) + [(clash, add_pr(root, clash, {"shared.txt": "line b\n"}))]
+        queue = build_queue(root, heads)
+        advance_main(root, {"shared.txt": "line c\n"})
+        rc, out, err, _ci = run_build(root, queue)
+        begins, ends, block = printed_block(out)
+        self.assertIsNotNone(block, "the build printed no one freeze block (%d begin, %d end lines): %s" % (begins, ends, shown(out, err)))
+        lanes = [line for line in block.splitlines() if line.startswith("Lane: #")]
+        dropped = [line for line in block.splitlines() if line.startswith("Dropped: #")]
+        self.assertEqual(len(lanes), 11, "the block holds %d Lane lines, want one per built member, 11: %s" % (len(lanes), block))
+        self.assertEqual(dropped, ["Dropped: #%d" % clash],
+                         "the block names no Dropped line for #%d, the member that clashes, so its drop is not on the PR: %s" % (clash, block))
+
+
+class BatchVerdictByMinutes(unittest.TestCase):
+    """The minutes rule of combine_train.batch_verdict: each case pins one input of the rule, or the proof and unknown rules that hold beside it."""
+
+    def test_slow_lints_fold_into_one_batch(self):
+        # k=4: 4 * 550 = 2200 s, against 550 + 0.1 * 600 = 610 s
+        v = verdict_of(self, [member(n) for n in range(1, 5)], measures(lint=550.0, clash=0.1, rebuild=600.0, load=1.0))
+        self.assertTrue(v.fold, "four lints of 550 s cost 2200 s, more than one lint plus one rebuild (610 s), so the backlog must fold: %s" % v.reason)
+
+    def test_fast_lints_merge_alone(self):
+        # k=3: 3 * 60 = 180 s, against 60 + 0.5 * 600 = 360 s
+        v = verdict_of(self, [member(n) for n in range(1, 4)], measures(lint=60.0, clash=0.5, rebuild=600.0, load=1.0))
+        self.assertFalse(v.fold, "three lints of 60 s cost 180 s, less than one lint plus one rebuild (360 s), so the backlog must merge alone: %s" % v.reason)
+
+    def test_each_unknown_input_goes_alone_and_the_reason_names_only_it(self):
+        for name in MEASURE_NAMES:
+            with self.subTest(unknown=name):
+                values = measures()
+                values[name] = None
+                v = verdict_of(self, [member(n) for n in range(1, 5)], values)
+                self.assertFalse(v.fold, "an unknown %s did not go alone: %s" % (name, v.reason))
+                self.assertTrue(names_only(v.reason, name), "the reason does not name the unknown %s alone: %s" % (name, v.reason))
+
+    def test_a_load_at_the_limit_goes_alone_and_below_it_folds(self):
+        members = [member(n) for n in range(1, 5)]
+        under = verdict_of(self, members, measures(load=3.9))
+        self.assertTrue(under.fold, "a load of 3.9 per CPU is under the limit, so the backlog must fold: %s" % under.reason)
+        at = verdict_of(self, members, measures(load=4.0))
+        self.assertFalse(at.fold, "a load of 4.0 per CPU is at the limit, so the backlog must go alone: %s" % at.reason)
+        self.assertTrue(names_measure(at.reason, "load"), "the reason does not name the load limit: %s" % at.reason)
+
+    def test_equal_minutes_and_a_single_member_go_alone(self):
+        # strict: 2 * 100 == 100 + 1.0 * 100
+        equal = verdict_of(self, [member(1), member(2)], measures(lint=100.0, clash=1.0, rebuild=100.0, load=1.0))
+        self.assertFalse(equal.fold, "equal minutes folded; the rule is strict, so the backlog goes alone: %s" % equal.reason)
+        single = verdict_of(self, [member(1)], measures(lint=550.0, clash=0.0, rebuild=0.0, load=1.0))
+        self.assertFalse(single.fold, "one member folded, but one lint is never a backlog: %s" % single.reason)
+
+    def test_a_member_with_a_proof_merges_alone_and_is_not_counted(self):
+        # clash_rate * rebuild_seconds is 150 s: two counted lints (200 s) do not pass it, three (300 s) do
+        values = measures(lint=100.0, clash=1.5, rebuild=100.0, load=1.0)
+        with_proof = verdict_of(self, [member(1), member(2), member(3, proof=True)], values)
+        self.assertFalse(with_proof.fold, "a member that holds a proof was counted toward the fold: %s" % with_proof.reason)
+        control = verdict_of(self, [member(1), member(2), member(3)], values)
+        self.assertTrue(control.fold, "control: three members without proof fold at these minutes, so the proof is what decides the case above: %s" % control.reason)
+
+    def test_a_zero_clash_rate_needs_no_rebuild_time_and_folds_at_two(self):
+        # clash 0 times any rebuild is 0: two lints of 550 s (1100 s) against one lint (550 s) and no rebuild
+        two = verdict_of(self, [member(1), member(2)], measures(lint=550.0, clash=0.0, rebuild=None, load=1.0))
+        self.assertTrue(two.fold, "a clean history (clash 0) with no rebuild time must fold two lints of 550 s, since the rebuild term is 0: %s" % two.reason)
+
+    def test_one_member_on_a_clean_history_goes_alone(self):
+        # control: one lint is never a backlog, with or without a rebuild time
+        one = verdict_of(self, [member(1)], measures(lint=550.0, clash=0.0, rebuild=None, load=1.0))
+        self.assertFalse(one.fold, "one member folded on a clean history, but one lint is never a backlog: %s" % one.reason)
+
+    def test_the_reason_says_the_lint_time_is_a_floor(self):
+        # LINT_SECONDS is the least one lint takes, so the reason must say a reader's lint time is a floor, not the time
+        v = verdict_of(self, [member(n) for n in range(1, 5)], measures(lint=550.0, clash=0.1, rebuild=600.0, load=1.0))
+        reason = v.reason.lower()
+        self.assertTrue("at least" in reason or "floor" in reason,
+                        "the reason does not say the lint time is a floor (at least that long), so it reads as the time of a lint: %s" % v.reason)
+
+
+class MeasuresFromIntegrationPRs(unittest.TestCase):
+    """combine_train.read_measures(host): its inputs come from the host passed in, and the load from the one load reader (merge.mutate_load_per_cpu,
+    patched here so no case reads the real machine). Reads: the closed pull list (one call), then the runs of the three newest integration PRs
+    that were rebuilt (a drop in the freeze block), so at most four host reads."""
+
+    def read(self, host):
+        import combine_train  # imported in the case, so a missing tool fails these cases alone
+        reader = getattr(combine_train, "read_measures", None)
+        self.assertIsNotNone(reader, "combine_train names no read_measures, so the verdict has no measured inputs")
+        with unittest.mock.patch.object(merge, "mutate_load_per_cpu", lambda: 2.5):
+            return reader(host)
+
+    def test_lint_seconds_is_a_floor_and_measured_drops_fold_the_backlog(self):
+        import combine_train  # imported in the case, so a missing tool fails these cases alone
+        pr = integration_pr(3001, "measured", lanes=[3101, 3102, 3103, 3104], dropped=[3105])  # five members, one dropped
+        host = RecordedHost(pulls=[pr], runs={head_of(3001): [checks_run(3001, 1200), checks_run(3001, 180, name="lane-touched-tests")]})
+        got = self.read(host)
+        self.assertAlmostEqual(got["clash_rate"], 0.2, msg="one drop of five members is 1/5, got %r" % (got["clash_rate"],))
+        self.assertEqual(got["rebuild_seconds"], 1200, "the checks run of the rebuilt head took 1200 s, got %r" % (got["rebuild_seconds"],))
+        self.assertGreaterEqual(got["lint_seconds"], combine_train.LINT_SECONDS,
+                                "lint_seconds is a floor: it is at least LINT_SECONDS (%r), got %r" % (combine_train.LINT_SECONDS, got["lint_seconds"]))
+        verdict = verdict_of(self, [member(n) for n in (3101, 3102, 3103, 3104)], got)
+        self.assertTrue(verdict.fold, "the measured backlog must fold: %s" % verdict.reason)
+        self.assertTrue(all(host.handles(c) for c in host.calls), "the reader read a route the fake does not serve: %s" % host.calls)
+
+    def test_two_clean_integration_prs_read_zero_clash_and_fold_the_backlog(self):
+        # `Dropped: none` on either PR: nothing dropped, so the clash rate is measured at 0, and no run is read, so no rebuild time is measured
+        prs = [block_pr(3401, "clean-a", lanes=[3411, 3412, 3413], dropped=()), block_pr(3402, "clean-b", lanes=[3421, 3422, 3423], dropped=())]
+        host = RecordedHost(pulls=prs, runs={})
+        got = self.read(host)
+        self.assertEqual(got["clash_rate"], 0.0, "two integration PRs with `Dropped: none` give clash 0.0, got %r" % (got["clash_rate"],))
+        verdict = verdict_of(self, [member(n) for n in (3411, 3412)], got)
+        self.assertTrue(verdict.fold, "two lanes on a clean history fold: one lint each (2 x 550 s) against one lint with clash 0 (its rebuild term is 0): %s"
+                        % verdict.reason)
+
+    def test_a_history_of_old_data_only_reads_clash_unknown_and_goes_alone(self):
+        """Old data is a body with no Dropped line. Its drops are unread, so the clash rate is unknown (None), and the verdict goes alone and names the clash rate."""
+        prs = [block_pr(3501, "old-a", lanes=[3511, 3512, 3513], dropped=None), block_pr(3502, "old-b", lanes=[3521, 3522, 3523], dropped=None)]
+        got = self.read(RecordedHost(pulls=prs, runs={}))
+        self.assertIsNone(got["clash_rate"], "two integration PRs with no Dropped line (old data) give clash %r, want unknown (None)" % (got["clash_rate"],))
+        verdict = verdict_of(self, [member(n) for n in (3511, 3512, 3513, 3521, 3522, 3523)], got)
+        self.assertFalse(verdict.fold, "an unread clash rate folded the backlog: %s" % verdict.reason)
+        self.assertTrue(names_measure(verdict.reason, "clash_rate"), "the reason does not name the unknown clash rate: %s" % verdict.reason)
+
+    def test_a_mix_counts_only_the_prs_whose_block_has_a_dropped_line(self):
+        """The clash rate is the drops over the members of the PRs that have a Dropped line, `Dropped: none` included. Old data beside them counts for nothing."""
+        prs = [block_pr(3601, "old", lanes=[3611, 3612, 3613], dropped=None), block_pr(3602, "none", lanes=[3621, 3622], dropped=()),
+               block_pr(3603, "drop", lanes=[3631, 3632, 3633, 3634], dropped=[3635])]
+        got = self.read(RecordedHost(pulls=prs, runs={head_of(3603): [checks_run(3603, 600)]}))
+        self.assertIsNotNone(got["clash_rate"], "the mix gives clash None: the PRs with a Dropped line are unread")
+        self.assertAlmostEqual(got["clash_rate"], 1 / 7, places=6,
+                               msg="clash %r, want 1/7: one drop over the seven members of the two PRs with a Dropped line (old data counts for nothing)" % (got["clash_rate"],))
+
+    def test_no_integration_pr_gives_none_and_the_backlog_goes_alone(self):
+        ordinary = {"number": 3200, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "A lane", "body": "no freeze block here",
+                    "head": {"ref": "lane-plain", "sha": head_of(3200)}, "base": {"ref": "main"}}
+        got = self.read(RecordedHost(pulls=[ordinary]))
+        self.assertIsNone(got["clash_rate"], "no integration PR, yet clash_rate is %r, not unknown" % (got["clash_rate"],))
+        self.assertIsNone(got["rebuild_seconds"], "no integration PR, yet rebuild_seconds is %r, not unknown" % (got["rebuild_seconds"],))
+        verdict = verdict_of(self, [member(n) for n in range(1, 5)], got)
+        self.assertFalse(verdict.fold, "an unmeasured clash rate folded the backlog: %s" % verdict.reason)
+        self.assertTrue(names_measure(verdict.reason, "clash_rate"), "the reason does not name the unknown clash rate: %s" % verdict.reason)
+
+    def test_the_reader_makes_at_most_four_reads_for_five_rebuilt_prs(self):
+        prs = [integration_pr(3300 + i, "rebuilt-%d" % i, lanes=[3400 + 10 * i + j for j in range(3)], dropped=[3500 + i]) for i in range(5)]
+        host = RecordedHost(pulls=prs, runs={head_of(p["number"]): [checks_run(p["number"], 600)] for p in prs})
+        self.read(host)
+        self.assertEqual(len(host.calls), 4, "five rebuilt integration PRs took %d host reads, want 4: one pull list and the runs of the three newest: %s"
+                         % (len(host.calls), host.calls))
+
+
+BATCH12 = [(n, "lane lint") for n in TWELVE]  # the front (101) and the eleven members behind it, all lane lint rows on main (heads with no proof yet)
 MID = 105  # a member in the middle of the eleven: the one the cases give runs to
 
 
@@ -1339,17 +1566,37 @@ class BatchMemberOwnRunGreen(unittest.TestCase):
         why = [line for line in out.splitlines() if re.search(r"fewer than two|merge alone|no (integration )?branch built", line, re.I)]
         self.assertTrue(why, "one member left builds nothing and prints no line that says why: %s" % shown(out, err))
 
-    def hint_text(self, fx):
-        """The combine hint of the fixture's repo, as the lane lint prints it: merge.combine_hint, with the build's runs read through the shim."""
+    def hint_text(self, fx, history=None):
+        """The combine hint of the fixture's repo, as the lane lint prints it: merge.combine_hint, with the build's runs read through the shim. The host
+        serves the integration history (folding_history by default), so the backlog is measured, not counted; the load reads 1.0 per CPU."""
         hint = io.StringIO()
         env = {"PATH": fx["shims"] + os.pathsep + os.environ.get("PATH", "")}
+        host = merge.Host(cwd=fx["root"])
+        served_history(host, *(history or folding_history()))
         with unittest.mock.patch.dict(os.environ, env), \
                 unittest.mock.patch.object(merge, "other_lane_lint_pids", lambda root: [4242]), \
                 unittest.mock.patch.object(merge, "reviewed_read", fx["stub"]), \
+                unittest.mock.patch.object(merge, "mutate_load_per_cpu", lambda: 1.0), \
                 contextlib.redirect_stdout(hint), contextlib.redirect_stderr(io.StringIO()):
             strip_caller_env()
-            merge.combine_hint(fx["root"], merge.Host(cwd=fx["root"]))
+            merge.combine_hint(fx["root"], host)
         return hint.getvalue()
+
+    def test_a_measured_backlog_prints_the_fold_line_and_the_verdict_reason(self):
+        """Addendum (a), end to end: combine_hint on a host with one integration PR (a drop in its freeze block) prints the fold line, and the
+        line carries the verdict's reason, which the reader's measures give (decision session-tiers, item 2)."""
+        import combine_train  # imported in the case, so a missing tool fails this case alone
+        rows = [(n, "lane lint") for n in range(101, 106)]  # the front (101) and four lane lint members: a count below ten, so only the measures can fold it
+        fx = reviewed_fixture(rows)
+        text = self.hint_text(fx)
+        line = self.names_line(text)
+        self.assertIn("--build", line, "the measured backlog of four members folds, so the hint must print the build command: %s" % text[:300])
+        host = merge.Host(cwd=fx["root"])
+        served_history(host, *folding_history())
+        with unittest.mock.patch.object(merge, "mutate_load_per_cpu", lambda: 1.0):
+            measured = combine_train.read_measures(host)
+        reason = verdict_of(self, [member(n) for n in range(102, 106)], measured).reason
+        self.assertIn(reason, line, "the fold line does not carry the verdict's reason %r: %s" % (reason, line))
 
     @staticmethod
     def names_line(text):

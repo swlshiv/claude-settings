@@ -70,7 +70,7 @@ def governing(entries, slug, note):
     The match ignores case, since notes write store id `r9` as "R9"."""
     def named(name):
         return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(name), note, re.IGNORECASE) is not None
-    return [e for e in entries if slug in ruled_store._steps_of(e) or any(named(n) for n in _names(e))]
+    return [e for e in entries if slug in ruled_store.steps_of(e) or any(named(n) for n in _names(e))]
 
 
 def ruling_line(entry):

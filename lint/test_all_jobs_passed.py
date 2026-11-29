@@ -22,7 +22,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from test_windows_split import CHECKS, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, yaml_scalar  # noqa: E402  the one home of the checks.yml path and the guard shards
+from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
 from test_windows_split import ALL_JOBS_PASSED_JOB, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SUITE_FLAG, unwrap  # noqa: E402  the one home of the rollup job name, the shard list, the records-only skip and the suite flags
 from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, all_problems,  # noqa: E402  the one home of the rules
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
@@ -786,6 +786,15 @@ class ExemptionCases(unittest.TestCase):
                 text = with_job_if(self.text, "checks", expr)
                 self.assertIsNotNone(text, "scope: checks.yml has no single job-level if line in checks to swap")
                 self.assertTrue(off_problems(text), "checks with %s passes the rules: a skipped scope would still run its lint" % label)
+
+    def test_a3_the_debt_retire_job_with_checks_job_level_if_is_not_flagged(self):
+        # The Debt retire job runs on checks' own if, so the rules exempt it as they exempt checks. The if is read from checks, not copied.
+        want = job_if_of(self.text, CHECKS_JOB)
+        self.assertIsNotNone(want, "scope: checks has no job-level if to copy")
+        text = with_job_if(self.text, CHECKS_DEBT_JOB, want)
+        self.assertIsNotNone(text, "scope: %s has no single job-level if line to swap" % CHECKS_DEBT_JOB)
+        problems = off_problems(text)
+        self.assertEqual(problems, [], "%s with checks' if is flagged: %s" % (CHECKS_DEBT_JOB, problems))
 
     def test_d_another_needed_job_with_a_different_job_level_if_is_still_flagged(self):
         text = with_job_if(self.text, "checks-hooks", "${{ needs.scope.outputs.code == 'true' }}")
