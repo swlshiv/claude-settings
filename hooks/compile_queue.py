@@ -24,20 +24,23 @@ Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at o
 No-op: `uname -s` is not Darwin, CI or GITHUB_ACTIONS is `true`, or CLAUDE_CODE_REMOTE is `true` (a cloud session): CMD runs at once,
 nothing is taken and no store is touched.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
-a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run.
+a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run. The command is read as the outer guard
+reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time`), `sh -c` and `bash -c` strings with several commands, and
+`$(...)`; a comment or a quoted text boots nothing.
 Disk: before a take, the brake's own disk floor (hooks/guard.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
-read (decision lease, unknown reads; compile kind only). A refused push and a slot that kept changing still refuse.
+read (decision lease, unknown reads; compile kind only). An older bin/sim-lease, without the compile cells, reads as an unread store. A refused push and a slot that kept changing still refuse.
 
 Store: two backends behind one interface (read the host's cells, take a cell, give a cell back). With no --repo-dir or --remote, a Mac run
-keeps its cells in bin/sim-lease's state (SimLeaseStore): lease entries of device `compile` named `compile-<n>` in leases.json, under
+keeps its cells in bin/sim-lease's state (SimLeaseStore): lease entries of device `compile` named `compile-<hosthash>-<n>` in leases.json, under
 sim-lease's flock, with its State class, its liveness test and its state folder. --repo-dir or --remote names the git one: a cell is the
 lease ref lease/<cell> on that remote (hooks/lease.py), with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname,
 user name, path or calling repo. A git home can replace the default store later: the interface is read, take and give.
 Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 1 s (sim-lease) or 5 s (git).
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
-`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`.
+`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>`.
+A fault of the queue itself logs kind=error exit=1 and its traceback reaches stderr.
 A run ended by SIGKILL writes none. Reader: `waits`.
 Cost per run (one run of `true`): `uname`, `ioreg` and `ps` once each, 0.6 s wall with the guard import, and no git on the sim-lease store.
 A take is one locked read and one locked write of leases.json, a give back one locked write; a poll while waiting is one locked read
@@ -49,10 +52,12 @@ Files written: the log line, and for the sim-lease store leases.json (rewritten 
 import argparse
 import contextlib
 import hashlib
+import inspect
 import importlib.machinery
 import importlib.util
 import os
 import re
+import shlex
 import signal
 import socket
 import statistics
@@ -183,7 +188,7 @@ def write_log(slot, waited, kind, code):
                     handle.truncate()
         finally:
             os.close(fd)
-    except OSError:
+    except (OSError, ImportError):  # no fcntl (Windows): no log
         pass
 
 
@@ -219,8 +224,14 @@ class SimLeaseStore:
 
     def __init__(self):
         self.sim = sim_lease()
+        # An older bin/sim-lease has no `reap` option and no compile cells: read as an unreadable store, not a TypeError mid-run.
+        self.skew = None
+        if "reap" not in inspect.signature(self.sim.State).parameters or not hasattr(self.sim, "is_compile"):
+            self.skew = "bin/sim-lease is older than the compile queue (no compile cells); update it"
 
     def read(self, host):
+        if self.skew:
+            raise StoreUnread(self.skew)
         prefix = cell_name(host, "")
         try:
             with self.sim.State(create=False, reap=False) as state:
@@ -461,23 +472,45 @@ XCODEBUILD_VALUE_FLAGS = frozenset("-scheme -project -workspace -destination -co
                                    "-parallel-testing-worker-count -archivePath -exportPath -exportOptionsPlist".split())
 
 
-def boots_a_simulator(cmd):
-    """True when CMD boots a simulator: `simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination.
-    A generic destination only builds, so it does not count. bin/sim-test is the one path that boots one (decision sim-test-is-the-one-boot-path)."""
-    names = [os.path.basename(word) for word in cmd]
-    if names[0] in ("xcrun", "simctl"):
-        after = cmd[1:] if names[0] == "simctl" else cmd[cmd.index("simctl") + 1:] if "simctl" in cmd else []
-        return bool(after) and after[0] == "boot"
-    if names[0] != "xcodebuild":
-        return False
-    action, destination = False, ""
-    for at, word in enumerate(cmd[1:], 1):
-        before = cmd[at - 1]
+def sim_commands(cmd):
+    """(command word, its arguments) for each command CMD runs: past prefix words (`env VAR=x`, `nice`, `time`), into `sh -c` and `bash -c`
+    strings split by `;`, `&&` or a newline, and into `$(...)`. The walk is the outer guard's own (hooks/guard_simulator.py `_sim_commands`,
+    over hooks/guard_core.py `split_segments`), which reads a comment, a quoted text and an echoed text as no command and a lone quote
+    as text. Imported, not copied; the underscore name is the guard's one walk of the simulator rules and has no public twin."""
+    import guard_core
+    import guard_simulator
+    for segment in guard_core.split_segments(shlex.join(cmd)):
+        yield from guard_simulator._sim_commands(segment)
+
+
+def tests_on_a_simulator(args):
+    """True when the arguments of an `xcodebuild` run a `test` or `test-without-building` action against an iOS Simulator destination.
+    A generic destination only builds, so it does not count."""
+    action, destinations = False, []
+    for at, word in enumerate(args):
+        before = args[at - 1] if at else ""
         if before == "-destination":
-            destination = word
+            destinations.append(word)
+        elif word.startswith("-destination="):
+            destinations.append(word.split("=", 1)[1])
         elif before not in XCODEBUILD_VALUE_FLAGS and word in ("test", "test-without-building"):
             action = True
-    return action and "platform=iOS Simulator" in destination and not destination.startswith("generic/")
+    # a shell operator glued after a closing quote reads into the value (`'id=X'&`): cut it, as the guard's `_xcodebuild_boot_names` does
+    destinations = [re.split(r"[&<>|;]", value, maxsplit=1)[0] for value in destinations]
+    return action and any("platform=iOS Simulator" in value and not value.startswith("generic/") for value in destinations)
+
+
+def boots_a_simulator(cmd):
+    """True when a command in CMD boots a simulator: `simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator
+    destination (`xcrun xcodebuild` too). bin/sim-test is the one path that boots one (decision sim-test-is-the-one-boot-path)."""
+    import guard_simulator
+    for command, rest in sim_commands(cmd):
+        word = os.path.basename(command)
+        if word == "xcrun" and "xcodebuild" in rest:
+            word, rest = "xcodebuild", rest[rest.index("xcodebuild") + 1:]
+        if guard_simulator._simctl_boot_args(word, rest) is not None or (word == "xcodebuild" and tests_on_a_simulator(rest)):
+            return True
+    return False
 
 
 def cmd_run(args):
@@ -489,7 +522,8 @@ def cmd_run(args):
         write_log("", 0, "refused", 2)
         return 2
     with handling_signals():
-        noop, _ = sim_lease().is_noop()
+        # bin/sim-lease imports fcntl, which Windows lacks: that platform is a no-op before the module loads.
+        noop = sys.platform.startswith("win") or sim_lease().is_noop()[0]
         if not noop:
             import guard_core  # the one home of the cloud check
             noop = guard_core.is_cloud()
@@ -514,12 +548,13 @@ def queued(args, cmd, wait_s):
     start = sim_lease().start_time(os.getpid())
     entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
              "pid": os.getpid(), "start": start, "at": now_utc()}
-    slot, kind, code, waited = None, None, 0, 0
+    slot, kind, code, waited, owned = None, None, 0, 0, False
     asked = time.monotonic()
     try:
         try:
             grant = acquire(store, host, nslots, entry, wait_s)
             slot, kind = grant.slot, grant.kind
+            owned = kind in ("taken", "takeover")
         except StoreUnread as err:
             slot, kind = cell_name(host, "1"), "unread"
             say("the store cannot be read (%s); running with no slot" % " ".join(str(err).split()))
@@ -535,12 +570,15 @@ def queued(args, cmd, wait_s):
     except Stopped as err:
         waited = int(time.monotonic() - asked)
         code, kind = 128 + err.signum, kind or "stopped"
+    except Exception:
+        code, kind = 1, "error"  # a fault of the queue itself: logged as such, and the traceback still reaches stderr
+        raise
     finally:
         _child["busy"] = True  # the slot goes back whatever else arrives
-        if kind in ("taken", "takeover"):
+        if owned:
             with contextlib.suppress(StoreUnread, Refused):
                 store.give(slot, entry["holder"])
-        write_log(slot if kind in ("taken", "takeover", "unread") else "", waited, kind or "stopped", code)
+        write_log(slot or "", waited, kind or "stopped", code)
     return code
 
 

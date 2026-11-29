@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sim-lease: the one Mac-wide queue and lease for phone simulators (decision sim-lease-tool).
+"""sim-lease: the one Mac-wide queue and lease for phone simulators, whose state also holds the compile queue's cells (decision sim-lease-tool).
 
 Usage:
   sim-lease take --device duo|pro --pid PID [--session ID] [--wait S] [--udid]
@@ -358,7 +358,7 @@ class OneLineParser(argparse.ArgumentParser):
 
 
 def main():
-    p = OneLineParser(prog="sim-lease", description="The Mac-wide simulator queue and lease.")
+    p = OneLineParser(prog="sim-lease", description="The Mac-wide simulator queue and lease; its state also holds compile cells.")
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("take")
     t.add_argument("--device", required=True, choices=("duo", "pro"))
