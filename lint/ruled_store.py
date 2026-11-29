@@ -278,11 +278,15 @@ def _supersedes(entry):
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
 
 
-def superseder_of(ruling_id, entries):
-    """The newest entry in `entries` that supersedes the ruling `ruling_id`, or None: an entry other than that ruling
-    whose `supersedes` holds a "ruling" ref whose first token is the id (_ref_key, as check_store reads it)."""
-    named = [e for e in entries if e.get("id") != ruling_id
-             and any(i.get("kind") == "ruling" and _ref_key(i) == ruling_id for i in _supersedes(e))]
+def superseder_of(entry, entries):
+    """The newest entry in `entries` that supersedes the ruling `entry`, or None. A superseder has status "open", is
+    not unchecked (is_unchecked), has a later `at` than `entry`, and holds a "ruling" ref whose first token is
+    `entry`'s id (_ref_key, as check_store reads it). A closed entry may only have landed on main, an unchecked one
+    names refs triage has not read, and a ref may only clarify, so none of them says the ruling is out of force."""
+    rid, moment = entry.get("id"), entry_instant(entry)
+    named = [e for e in entries if e is not entry and e.get("status") == "open" and not is_unchecked(e)
+             and entry_instant(e) > moment
+             and any(i.get("kind") == "ruling" and _ref_key(i) == rid for i in _supersedes(e))]
     return max(named, key=entry_instant) if named else None
 
 
