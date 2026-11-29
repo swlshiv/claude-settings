@@ -1918,8 +1918,8 @@ class RealCellCap(unittest.TestCase):
 # case reads origin/roadmap. While the generator has no render_concept, ConceptPage.render returns "", and each
 # case fails on the line or the bytes it claims, never on the missing name (P3).
 
-CONCEPT_BEGIN = "<!-- concept-rulings:begin -->"
-CONCEPT_END = "<!-- concept-rulings:end -->"
+CONCEPT_BEGIN = hook_catalog.CONCEPT_BEGIN  # the one home of the markers is the generator
+CONCEPT_END = hook_catalog.CONCEPT_END
 DASH = "—"
 AT = "2026-11-20T09:00:00-06:00"
 # A record's `## The ruling` bullets: each bold head gets one line, with the first date of its bullet. The body does not show.
