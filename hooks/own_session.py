@@ -17,7 +17,11 @@ import sys
 # the record, then a closing tag. Only a closing tag with the opening nonce ends the wrapper.
 _OTHER_SESSION = re.compile(
     r'<other-session nonce="([0-9A-Fa-f]+)" untrusted="true">(.*)</other-session nonce="\1">', re.DOTALL)
-_CREATED_ID = re.compile(r"session_[A-Za-z0-9_-]+")
+# The one home of the session id shapes: a cloud `session_<id>` and a local desktop `local_<uuid>`. A `local_` word
+# with no uuid, such as a file name, is no id.
+_LOCAL_ID = r"local_[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?![A-Za-z0-9])"
+_SESSION_ID = re.compile(r"session_[A-Za-z0-9_-]+")
+_CREATED_ID = re.compile(_SESSION_ID.pattern + "|" + _LOCAL_ID)
 _CREATED_LINE = re.compile(r"Created session (" + _CREATED_ID.pattern + ")")
 
 
@@ -206,7 +210,7 @@ ROSTER_REF = "refs/remotes/origin/roadmap"  # the record branch as the checkout 
 ROSTER_PATH = "CLAUDE.md"
 _ROSTER_HEADING = re.compile(r"##\s+Standing sessions\b")
 _ROSTER_END = re.compile(r"#{1,2}\s")  # the next section; a ### line inside the roster stays inside it
-_ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])session_[0-9][A-Za-z0-9]*")
+_ROSTER_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + _LOCAL_ID + ")")
 _ROSTER_ROLE = re.compile(r"[^:(]+")
 _ROSTER_TITLE = re.compile(r'"([^"]+)"')
 
