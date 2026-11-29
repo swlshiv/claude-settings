@@ -42,6 +42,8 @@ Guard overrides covers the overrides that lift a refusal or an ask, the false al
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
+Built from records commit a90ce8065ac2ff508d3f17790265857d5f418393
+
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
 - owner, 2026-11-14T20:18:00-06:00: `"Any sorta hook/rule/guardrail that goes against that is just plain stale"` — store own-goal-stale-guard-is-stale

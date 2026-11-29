@@ -136,6 +136,8 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
+Built from records commit a90ce8065ac2ff508d3f17790265857d5f418393
+
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
 - owner, 2026-11-16T13:30:57-06:00: `"there should be guidance int he block of what to do to resolve the block"` — store own-896-897-glued-amp-b, step check-tail-amp-tidy
@@ -144,7 +146,7 @@ Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 - owner, 2026-11-15T03:01:00-06:00: `"a"` — store own-3484-a, step message-time-from-clock
 - owner, 2026-11-15T01:21:43-06:00: `"refuse a guard-marked round 1 reviewer spawn on haiku; unmarked briefs stay allowed"` — store own-spawn-model-below-role-pick, step spawn-model-below-role
 - owner, 2026-11-14T20:29:00-06:00: `"coordinator 20:27 CST Nov 14 (relayed to triage): "Item 782 pick-guard-small-meaning: I take its label-recommended option (non-widening), mine, under his 20:18 and 20:22 words; file it as my pick and close it.""` — store coord-782-a-drop-merge-roots-guard, step runner-repos-in-parallel
-- owner, 2026-11-14T20:20:00-06:00: `"Nothing can't be undone don't wait on me"` — store coord-836-b-one-wait-per-ready-pr, step ci-wait-stop-needs-checkin
+- owner, 2026-11-14T20:20:00-06:00: `"Nothing can't be undone don't wait on me"` — store coord-836-b-one-wait-per-ready-pr, step ci-wait-stop-needs-checkin — newer ruling: own-853-a-keep-836-b-one-wait
 - owner, 2026-11-14T18:31:00-06:00: `"i asked for the consultant role"` — store own-845-a-keep-3310-consultant-tag, step consultant-tag-owner-facing
 - owner, 2026-11-14T15:04:29-06:00: `"rush its fix"` — store own-825-rush-grant-line-fix, step grant-line-not-grant-word
 - owner, 2026-11-14T15:01:58-06:00: `"a"` — store own-833-a-done-at-fix-check, step root-clause-done-at-fix-check
