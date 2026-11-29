@@ -390,6 +390,58 @@ class ScanScope(unittest.TestCase):
                          % strays)
 
 
+class ConceptBlock(unittest.TestCase):
+    """The rulings block of a concept page (a docs/concepts/*.md file, between its two markers) is generated, so a
+    retired name inside it is not a hit, by either scan. A name outside the block, an unpaired, reversed or doubled
+    marker, and a block in another folder exempt nothing. Each case plants PLANTED in a scratch repo."""
+    BEGIN = "<!-- concept-rulings:begin -->"
+    END = "<!-- concept-rulings:end -->"
+    PAGE = "docs/concepts/merging.md"
+
+    def block(self, body):
+        return "%s\n%s\n%s\n" % (self.BEGIN, body, self.END)
+
+    def test_name_inside_the_concept_block_is_not_a_hit(self):
+        repo = make_repo({self.PAGE: "# Merge pilot\n\n" + self.block('NOTE = "%s"' % PLANTED)})
+        self.assertIn(self.PAGE, tracked(repo), "the fixture does not track %s" % self.PAGE)
+        found = hits(repo, PLANTED)
+        self.assertEqual(found, [], "a name inside the concept block is a hit for hits(): %r" % found)
+
+    def test_name_inside_the_concept_block_is_not_a_retired_hit(self):
+        repo = make_repo({self.PAGE: "# Merge pilot\n\n" + self.block('NOTE = "%s"' % PLANTED)})
+        self.assertIn(self.PAGE, tracked(repo), "the fixture does not track %s" % self.PAGE)
+        found = retired_hits(repo)
+        self.assertEqual(found, [], "a name inside the concept block is a retired hit: %r" % found)
+
+    def test_name_outside_the_concept_block_is_a_hit(self):
+        page = '# Merge pilot\n\nNOTE = "%s"\n\n%s' % (PLANTED, self.block("- owner, 2026-11-20: Ruling one. -- store r-one"))
+        repo = make_repo({self.PAGE: page})
+        self.assertIn(self.PAGE, tracked(repo), "the fixture does not track %s" % self.PAGE)
+        self.assertEqual(hits(repo, PLANTED), [self.PAGE], "a name outside the concept block is not a hit for hits()")
+        self.assertEqual(retired_hits(repo), ["%s:3: %s" % (self.PAGE, PLANTED)],
+                         "a name outside the concept block is not a retired hit")
+
+    def test_unpaired_reversed_or_doubled_marker_exempts_nothing(self):
+        files = {
+            "docs/concepts/begin-only.md": '%s\nNOTE = "%s"\n' % (self.BEGIN, PLANTED),
+            "docs/concepts/end-only.md": 'NOTE = "%s"\n%s\n' % (PLANTED, self.END),
+            "docs/concepts/reversed.md": '%s\nNOTE = "%s"\n%s\n' % (self.END, PLANTED, self.BEGIN),
+            "docs/concepts/doubled.md": '%s\nNOTE = "%s"\n%s\n%s\n' % (self.BEGIN, PLANTED, self.BEGIN, self.END),
+        }
+        repo = make_repo(files)
+        self.assertEqual(sorted(hits(repo, PLANTED)), sorted(files),
+                         "an unpaired, reversed or doubled marker exempted a name from hits()")
+        self.assertEqual({line.split(":", 1)[0] for line in retired_hits(repo)}, set(files),
+                         "an unpaired, reversed or doubled marker exempted a name from retired_hits()")
+
+    def test_block_markers_outside_docs_concepts_exempt_nothing(self):
+        path = "docs/decisions/merge-pilot.md"
+        repo = make_repo({path: "# Merge pilot\n\n" + self.block('NOTE = "%s"' % PLANTED)})
+        self.assertEqual(hits(repo, PLANTED), [path], "a block in a file outside docs/concepts/ exempted a name from hits()")
+        self.assertEqual({line.split(":", 1)[0] for line in retired_hits(repo)}, {path},
+                         "a block in a file outside docs/concepts/ exempted a name from retired_hits()")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
