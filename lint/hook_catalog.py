@@ -820,7 +820,10 @@ def _code_span(text):
 def _concept_store_lines(ids, entries):
     """The lines of the `- ruling:` members found in `entries`: entries with a quote first, newest instant first in each
     group (a tie keeps the member order), then an `- unknown:` line for each id no entry carries. A line ends at its
-    store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step."""
+    store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step.
+    A line ends with ` — newer ruling: <id>` when ruled_store.superseder_of finds an open, checked, newer entry in
+    `entries` that names the ruling. The pointer says where a newer ruling is; the page claims nothing about force,
+    so a closed entry gets no mark."""
     by_id = {}
     for entry in entries:
         by_id.setdefault(entry.get("id"), entry)
@@ -831,12 +834,14 @@ def _concept_store_lines(ids, entries):
         slugs = ruled_store.steps_of(entry)
         home = "store %s" % entry["id"] + (", %s %s" % ("step" if len(slugs) == 1 else "steps", ", ".join(slugs)) if slugs else "")
         who, when = _who(entry), entry.get("at", "undated")
+        newer = ruled_store.superseder_of(entry, entries)
+        pointer = " %s newer ruling: %s" % (CONCEPT_DASH, newer.get("id", "?")) if newer else ""
         if _quoted(entry):
             quote = _text_lines(entry["quote"])
             more = " (+%d lines)" % (len(quote) - 1) if len(quote) > 1 else ""
-            lines.append("- %s, %s: %s%s %s %s" % (who, when, _code_span('"%s"' % quote[0]), more, CONCEPT_DASH, home))
+            lines.append("- %s, %s: %s%s %s %s%s" % (who, when, _code_span('"%s"' % quote[0]), more, CONCEPT_DASH, home, pointer))
         else:  # the store holds no owner quote, so the ruling text is the store's own, and is not shown as a quote
-            lines.append("- %s, %s, store text: %s %s %s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home))
+            lines.append("- %s, %s, store text: %s %s %s%s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home, pointer))
     return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
 
 
@@ -991,7 +996,8 @@ def render_concept(page_text, repo_root, entries=None, steps=None, commit=None, 
     resolves to nothing is a `- unknown:` line. With `commit`, the block opens with its `Built from store commit` line. With `records_commit`, the record members are read from
     that commit (git show), and a `Built from records commit` line follows the store line; without it they are read from the working tree.
     `steps` is accepted and not read: the render does not depend on step status, so a ruling that lands changes no
-    line. Raises ConceptError on a page without one marker pair, or on a store that cannot be read."""
+    line. A ruling line does depend on the store: a newer open, checked entry that supersedes the ruling adds a
+    pointer to it (see _concept_store_lines). The page claims nothing about whether a ruling is in force. Raises ConceptError on a page without one marker pair, or on a store that cannot be read."""
     begin, end = concept_block_span(page_text)
     members = concept_members(page_text)
     ruling_ids = list(dict.fromkeys(i for kind, i in members if kind == "ruling"))
