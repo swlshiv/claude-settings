@@ -921,13 +921,13 @@ jobs:
           job: checks
 
   # The Debt retire check, cut out of `checks` so that job needs only scope. It waits for every Linux guard shard to read their results and trees
-  # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is the records-only skip alone: a records-only run skips every shard, so this job skips with them,
-  # and a shard that is not green skips it, which all-jobs-passed already reads red. lint/test_windows_split.py DebtRetireJob pins the needs.
+  # (DEBT_RETIRE_SHARD_PROVEN below). Its job-level if is checks' own, word for word: the job runs on any shard result, and a shard that failed or skipped
+  # leaves the proof empty, so the check runs the guard suite itself. A comment-only run still starts it. lint/test_windows_split.py DebtRetireJob pins the needs and the if.
   # The check runs on a pull request only, so the checkout and setup skip on any other event, as the shards' do on a scope flag.
   checks-debt-retire:
     runs-on: ubuntu-latest
     needs: [scope, checks-guard, checks-guard-2, checks-guard-3, checks-guard-4]
-    if: ${{ needs.scope.outputs.records_only_skip != 'true' }}
+    if: ${{ !cancelled() && needs.scope.result == 'success' && (needs.scope.outputs.records_only_skip != 'true' || needs.scope.outputs.skip_comment_delta == 'true') }}
     # provisional 60 (decision ci-job-caps, rule 6) until 5 green runs. The unproven path runs the whole guard suite itself, and checks-guard's unsplit run measured slowest 27.2 min.
     timeout-minutes: 60 # provisional
     permissions:

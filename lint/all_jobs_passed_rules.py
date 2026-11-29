@@ -19,7 +19,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the repo owner, stdlib only
-from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, RECORDS_ONLY_CONDITION, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
+from test_windows_split import (ALL_JOBS_PASSED_JOB, CHECKS_DEBT_JOB, CHECKS_JOB, MACOS_JOBS, NIGHTLY_SKIP_JOB, PUSH_OFF_JOBS, PUSH_SKIP_JOB, RECORDS_ONLY_CONDITION, all_jobs, checks_if_problems, draft_guard_only, drop_condition, eval_if, eval_value, job_needs_of,  # noqa: E402,F401  the one home of the scope condition and scalar parsers
                                 job_if_without_records, push_guard_only, push_off_only, shard_base, shard_push_off, unwrap, yaml_scalar)  # NIGHTLY_SKIP_JOB and PUSH_SKIP_JOB are read from here by actions/push-skip/push-skip.py
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the step parser
 
@@ -27,7 +27,7 @@ from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the o
 # its comment lints. Its job-level if is the run guard, then the records-only condition, then the clause named here. A clause only runs
 # its job more, so the job still skips on the records-only skip alone. Any other clause, or another order, fails the job-level rules.
 COMMENT_DELTA_CLAUSE = "needs.scope.outputs.skip_comment_delta == 'true'"
-DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,)}
+DELTA_CLAUSES = {CHECKS_JOB: (COMMENT_DELTA_CLAUSE,), CHECKS_DEBT_JOB: (COMMENT_DELTA_CLAUSE,)}
 
 ALL_JOBS_PASSED_USES = "$/actions/all-jobs-passed"
 ALL_JOBS_PASSED_IF = "${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}"
@@ -233,7 +233,7 @@ def off_problems(text):
                                 f"{jobs[name]['if']}")
         elif name in PUSH_OFF_JOBS and jobs[name]["if"] is not None and push_off_only(job_if_without_records(jobs[name]["if"])):
             continue  # a listed job (R61 push-off list) with the push guard alone, or with the records-only skip joined: a pull_request runs it, so the rollup needs it and never reads a skip
-        elif name == CHECKS_JOB and jobs[name]["if"] is not None and not checks_if_problems(job_needs_of(text, name), delta_clauses_off(name, jobs[name]["if"])):
+        elif name in (CHECKS_JOB, CHECKS_DEBT_JOB) and jobs[name]["if"] is not None and not checks_if_problems(job_needs_of(text, name), delta_clauses_off(name, jobs[name]["if"])):
             continue  # checks runs on any shard result and skips only when scope did not succeed, which all-jobs-passed already reads red; its delta clauses only run it more
         elif name != "scope" and jobs[name]["if"] is not None and not records_only_if(jobs[name]["if"], name):
             problems.append(f"{name} is needed and keeps a job-level if: all-jobs-passed reads its skip as red, "
