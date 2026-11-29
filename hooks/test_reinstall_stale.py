@@ -188,6 +188,15 @@ printf '%s\n' "$$" > "$STUB_REFRESH_COUNTER.pid"
 exec sleep 60
 '''
 
+# Stands in for a pin refresh that moves the pin to the head it is given, then runs past its timeout. The hook reads the
+# pin after the run, so the timeout line must name the head the pin was left at.
+REFRESH_MOVE_HANG_STUB = r'''#!/bin/sh
+printf '%s\n' "$*" >> "$STUB_REFRESH_COUNTER"
+git checkout -q --detach "$1" || exit 1
+printf '%s\n' "$$" > "$STUB_REFRESH_COUNTER.pid"
+exec sleep 60
+'''
+
 # Stands in for a pin refresh that records, while it runs, whether the seen file exists, then exits 0. The fail variant
 # exits 1 after the record.
 REFRESH_PROBE_STUB = r'''#!/bin/sh
@@ -1641,6 +1650,18 @@ class LocalSession(unittest.TestCase):
         self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
                          % (new[:SHORT], refresh_runs(fx)))
         assert_timeout_pin_line(self, run, old, 2, "stable")
+
+    def test_local_timed_out_pin_refresh_that_moved_the_pin_names_the_head_it_was_left_at(self):
+        fx, old, pin = pin_clone(self._testMethodName)
+        new = advance_stable(fx, count=2)
+        install_refresh(fx, REFRESH_MOVE_HANG_STUB)
+        run = fx.run_hook(cloud=False, hook=os.path.join(pin, "hooks", "stale_install.py"), reinstall_timeout="1")
+        self.addCleanup(kill_if_alive, read_pid(fx.refresh_counter + ".pid"))
+        self.assertIsNotNone(run.rc, "the hook ran past %d s; stderr: %s" % (HOOK_GUARD, run.tail()))
+        self.assertEqual(refresh_runs(fx), [new], "scope: the refresh did not run once at %s: %r"
+                         % (new[:SHORT], refresh_runs(fx)))
+        self.assertEqual(fx.sha(pin, "HEAD"), new, "scope: the refresh did not move the pin to %s" % new[:SHORT])
+        assert_timeout_pin_line(self, run, new, 0, "stable")
 
     def test_local_timed_out_pin_refresh_whose_count_cannot_be_read_says_the_lag_is_unknown(self):
         fx, old, pin = pin_clone(self._testMethodName)
