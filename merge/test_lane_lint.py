@@ -6564,8 +6564,8 @@ class MergedLintTree(LaneFixture):
     """The lint runs in the tree the head merges into main, not the head's own copy: a head branched before main fixed a file lints main's fix
     (decision lanes-run-no-full-ci-job). The lint's HEAD is a commit on that merge, never the head itself: for a pull request whose head lacks
     main's tip, HEAD is L (first parent main's tip, second the head or an unpushed merge commit of the head and the tip), and the tree is the
-    merged tree. A pass pushes nothing (owner ruling, 23:31 CST Nov 28, lint-no-pushed-merge), so the pull request's branch stays at the head
-    it linted. A head that holds the tip, a ref or commit target and an integration pull request lint HEAD the same way. The lint's copy of a
+    merged tree. A pass pushes nothing, so the pull request's branch stays at the head it linted. A head that holds the tip, a ref or commit
+    target and an integration pull request lint HEAD the same way. The lint's copy of a
     file is read through CiJobStub's `watch`. The controls (a head edit main did not make, a failed base fetch) are green on the old code as well."""
 
     SHARED = "shared/fixture.txt"  # a file the cases edit on main and on the lane head
