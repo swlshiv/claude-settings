@@ -1366,6 +1366,15 @@ class CompileSimBootTest(CompileCase):
         self.assertIn("sim-test", lines[0], "the refusal does not name sim-test: " + lines[0])
         self.assertFalse(os.path.exists(self.mark(label)), "the command ran although the queue refused it")
 
+    def assert_refused_without_slot(self, label, cmd):
+        """assert_refused, then the refusal took no slot: the queue's one log line for the run says slot=- and kind=refused."""
+        self.assertNotIn(self.SIM_MARKER, os.environ, "the caller's sim-test marker is set, so the refusal is not what this case probes")
+        self.assert_refused(label, cmd)
+        lines = self.log_lines()
+        self.assertEqual(len(lines), 1, "the refused run did not log exactly one line: %s" % lines)
+        self.assertIn("slot=- ", lines[0], "the refused run named a slot: " + lines[0])
+        self.assertIn("kind=refused", lines[0], "the refused run is not logged as kind=refused: " + lines[0])
+
     def test_simctl_boot_outside_sim_test_is_refused(self):
         self.assert_refused("boot", ["xcrun", "simctl", "boot", "X"])
 
@@ -1376,9 +1385,10 @@ class CompileSimBootTest(CompileCase):
         self.assert_refused("last", ["xcodebuild", "-scheme", "App", "-destination", self.SIM_DEST, "test"])
 
     def test_the_marker_from_sim_test_lets_its_own_boot_and_test_run(self):
-        """Control: with COMPILE_QUEUE_FROM_SIM_TEST=1, as bin/sim-test sets it, both commands run and exit 0."""
+        """Control: with COMPILE_QUEUE_FROM_SIM_TEST=1, as bin/sim-test sets it, each command runs and exits 0, a wrapped boot included."""
         cases = (("mboot", ["xcrun", "simctl", "boot", "X"]),
-                 ("mtest", ["xcodebuild", "test", "-scheme", "App", "-destination", self.SIM_DEST]))
+                 ("mtest", ["xcodebuild", "test", "-scheme", "App", "-destination", self.SIM_DEST]),
+                 ("mwrap", ["env", "X=1", "xcrun", "simctl", "boot", "X"]))
         for label, cmd in cases:
             with self.subTest(command=label):
                 rc = self.run_marked(label, cmd, marked=True)
@@ -1391,6 +1401,49 @@ class CompileSimBootTest(CompileCase):
                  ("swift", ["swift", "test"]),
                  ("generic", ["xcodebuild", "test", "-scheme", "App", "-destination", "generic/platform=iOS"]),
                  ("device", ["xcodebuild", "test", "-scheme", "App", "-destination", "platform=iOS,id=00008110-000A1B2C3D4E5F60"]))
+        for label, cmd in cases:
+            with self.subTest(command=label):
+                rc = self.run_marked(label, cmd)
+                self.assertEqual(rc, 0, "%s was refused or failed: rc=%s %s" % (label, rc, self.text(label)))
+                self.assertTrue(os.path.exists(self.mark(label)), "%s did not run" % label)
+
+    def test_env_prefix_on_simctl_boot_outside_sim_test_is_refused(self):
+        self.assert_refused_without_slot("envboot", ["env", "X=1", "xcrun", "simctl", "boot", "X"])
+
+    def test_env_prefix_on_a_simulator_test_is_refused(self):
+        self.assert_refused_without_slot("envtest", ["env", "DEVELOPER_DIR=/x", "xcodebuild", "test", "-destination",
+                                                     "platform=iOS Simulator,id=U"])
+
+    def test_sh_c_on_a_simulator_test_is_refused(self):
+        self.assert_refused_without_slot("shtest", ["sh", "-c", "xcodebuild test -destination 'platform=iOS Simulator,name=X'"])
+
+    def test_bash_c_on_simctl_boot_is_refused(self):
+        self.assert_refused_without_slot("bashboot", ["bash", "-c", "xcrun simctl boot X"])
+
+    def test_usr_bin_env_on_simctl_boot_is_refused(self):
+        self.assert_refused_without_slot("usrenv", ["/usr/bin/env", "xcrun", "simctl", "boot", "X"])
+
+    def test_nice_on_simctl_boot_is_refused(self):
+        self.assert_refused_without_slot("nice", ["nice", "xcrun", "simctl", "boot", "X"])
+
+    def test_time_on_simctl_boot_is_refused(self):
+        self.assert_refused_without_slot("time", ["time", "xcrun", "simctl", "boot", "X"])
+
+    def test_sh_c_with_a_boot_after_a_semicolon_is_refused(self):
+        self.assert_refused_without_slot("semi", ["sh", "-c", "swift build; xcrun simctl boot X"])
+
+    def test_sh_c_with_a_boot_on_a_later_line_is_refused(self):
+        self.assert_refused_without_slot("newline", ["sh", "-c", "swift build\nxcrun simctl boot X"])
+
+    def test_sh_c_with_a_lone_quote_before_a_boot_is_refused(self):
+        self.assert_refused_without_slot("quote", ["sh", "-c", "echo \"Don't\"; xcrun simctl boot X"])
+
+    def test_control_wrapped_generic_build_and_sh_c_swift_test_still_run(self):
+        """Control: a prefix word or a shell script that boots no simulator runs and exits 0 with no marker. A boot named only in a
+        shell comment is not a boot."""
+        cases = (("wgen", ["env", "X=1", "xcodebuild", "build", "-destination", "generic/platform=iOS Simulator"]),
+                 ("wswift", ["sh", "-c", "swift test"]),
+                 ("wcomment", ["sh", "-c", "swift test # xcrun simctl boot X"]))
         for label, cmd in cases:
             with self.subTest(command=label):
                 rc = self.run_marked(label, cmd)
