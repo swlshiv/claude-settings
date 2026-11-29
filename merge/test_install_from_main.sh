@@ -2218,7 +2218,61 @@ case71() {
   fi
 }
 
-ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71"
+# ---- Case 72: a live link through the cloud generation names no clone, so a run from a clone proceeds ----
+# On a cloud install settings.json links through .cs-current to installs/<id>, which is no git checkout. That link
+# names no clone's pin, so a run from a clone must not be refused for it.
+case72() {
+  name="case72: a live link through the cloud generation (.cs-current to installs/<id>, no git checkout) does not refuse a run from a clone"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case72"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$cfg/installs/abc"; SHIM="$d/shim"; make_shim "$SHIM"
+  printf '{}\n' > "$cfg/installs/abc/settings.json"
+  ln -s installs/abc "$cfg/.cs-current"
+  ln -s "$cfg/.cs-current/settings.json" "$cfg/settings.json"
+  if [ ! -L "$cfg/.cs-current" ] || [ ! -f "$cfg/settings.json" ]; then
+    bad "$name" "setup: the cloud generation does not resolve to a settings.json in installs/abc"; return
+  fi
+  live_clone "$d/cloneb" link
+  run_live "$d/cloneb"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from clone B was refused although the live link runs through the cloud generation: exit $rc: $out"
+  elif [ ! -f "$d/cloneb-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from clone B's pin: $out"
+  else
+    ok "$name"
+  fi
+}
+
+# ---- Case 73: a clone moved since its install still runs, and its pin takes the live link ----
+# Install from clone R, then move R to S2. R-live stays on disk, but its git link to R is broken, so it is no working
+# checkout of this clone. A run from S2 must install from S2's pin and repoint the link there.
+case73() {
+  name="case73: a run from a clone moved since its install proceeds, installs from its new pin and repoints the live link there"
+  if [ "$LINKS_OK" != yes ]; then skip "$name" "no symlink rights here, so the live link cannot be checked"; return; fi
+  d="$work/case73"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/r" link
+  run_live "$d/r"
+  if [ "$rc" -ne 0 ] || [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/r-live")" ]; then
+    bad "$name" "setup: the first install from clone R did not leave the live link at R's pin (exit $rc): $out"; return
+  fi
+  mv "$d/r" "$d/s2"
+  if git -C "$d/r-live" rev-parse --git-dir >/dev/null 2>&1; then
+    bad "$name" "setup: R-live still reads as a git checkout after R moved, so the moved clone does not hold its scope"; return
+  fi
+  run_live "$d/s2"
+
+  if [ "$rc" -ne 0 ]; then
+    bad "$name" "a run from the moved clone was refused: exit $rc: $out"
+  elif [ ! -f "$d/s2-live/ran-sh.txt" ]; then
+    bad "$name" "no install ran from the moved clone's pin: $out"
+  elif [ "$(link_dir "$cfg/settings.json")" != "$(realpwd "$d/s2-live")" ]; then
+    bad "$name" "the live link does not name the moved clone's pin after the run: it names $(link_dir "$cfg/settings.json")"
+  else
+    ok "$name"
+  fi
+}
+
+ALL="case1 case2 case3 case4 case5 case6 case7 case8 case9 case10 case11 case12 case13 case14 case15 case16 case17 case18 case19 case20 case21 case22 case23 case24 case25 case26 case27 case28 case29 case30 case31 case32 case33 case34 case35 case36 case37 case38 case39 case40 case41 case42 case43 case44 case45 case46 case47 case48 case49 case50 case51 case52 case53 case54 case55 case56 case57 case58 case59 case60 case61 case62 case63 case64 case65 case66 case67 case68 case69 case70 case71 case72 case73"
 # A name that is no case never runs, and a case that is not in ALL never runs: each fails the suite, so a typo in this
 # list cannot pass as a smaller suite.
 is_case() { case "$(type "$1" 2>&1)" in *function*) return 0 ;; *) return 1 ;; esac; }
