@@ -1,0 +1,1 @@
+- carried-ready-head-no-lint: `ready_batch_numbers` (`merge/merge.py`) still takes a ready head with no lint that an open integration PR carries. `pr_next_act` gives `in #N` only to a row with a lint word, so that head reads as `lane lint` on main now. Seen: 2026-11-29 x1
