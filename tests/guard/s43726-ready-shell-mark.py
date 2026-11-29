@@ -36,6 +36,9 @@ rsm_shell("a PowerShell gh pr ready 12 with no ready pass is refused", "gh pr re
           tool="PowerShell", carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS)
 # Allowed: the pass on the current head (the control of the refusals above), --undo, the ready run itself.
 rsm_shell("gh pr ready 12 after a ready pass on the current head is allowed", "gh pr ready 12", "allow", RPM_PASS)
+# B3: the background run's start result names a file that holds the pass for this head, and the session never reads it.
+# The wanted rule allows the shell mark. Its controls are the MCP ones in section 43724.
+rsm_shell("gh pr ready 12 after a background ready pass in the file its start result names is allowed", "gh pr ready 12", "allow", RPM_BGF_PASS)
 rsm_shell("gh pr ready 12 --undo with no ready pass is allowed", "gh pr ready 12 --undo", "allow", RPM_NO_PASS)
 rsm_shell("merge 12 --ready itself with no ready pass is allowed", MERGE_SHIM + " 12 --ready", "allow", RPM_NO_PASS)
 # A selector that is not a number: a branch and a URL resolve to #12, so each pair splits on the head alone.

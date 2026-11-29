@@ -50,6 +50,21 @@ RPM_VERDICT_PASS = os.path.join(RPM, "verdict-pass-current-head.jsonl")  # `verd
 RPM_VERDICT_ONLY = os.path.join(RPM, "verdict-pass-line-only.jsonl")     # the same wrapped run, whose result is verdict's PASS line alone
 RPM_NOCHECKS_VERDICT = os.path.join(RPM, "verdict-nochecks-current-head.jsonl")  # `verdict merge 12 --ready` in a repo with no ready checks, on feat-current: verdict's real output
 RPM_NOCHECKS_VERDICT_OLD = os.path.join(RPM, "verdict-nochecks-older-head.jsonl")  # the same run, whose kept lines name feat-current^
+# B3. The background pass read from the output file that this session's own start result names. The wanted rule (not built yet): the guard
+# opens that file on disk and counts its pass for the same pull request and head, as the foreground form does. A missing, unreadable or
+# unfinished file, a FAIL line, a file that another session's start named, and a file that text in the transcript names count for nothing.
+# OPEN CONFLICT: RPM_BG_NEVER and RPM_BG_NOTICE pin deny over a file that holds the pass, which the wanted rule allows. They stay pinned until the
+# orchestrator rules (decision ready-mcp-mark-guard, lines 9 and 25). Each control below varies one thing from RPM_BGF_PASS.
+RPM_BGF_PASS = os.path.join(RPM, "bgf-pass.jsonl")                # a background ready run on the current head; its file holds the pass, and no read of it is in the transcript
+RPM_BGF_OTHER_PR = os.path.join(RPM, "bgf-other-pr.jsonl")        # a background `merge 13 --ready`; its file passes the current head and names #13
+RPM_BGF_OLD = os.path.join(RPM, "bgf-older-head.jsonl")           # a background ready run whose file passes feat-current^
+RPM_BGF_FAIL = os.path.join(RPM, "bgf-failed.jsonl")              # a background ready run whose file holds a FAIL line for the current head
+RPM_BGF_UNFINISHED = os.path.join(RPM, "bgf-unfinished.jsonl")    # a background ready run whose file has no pass line yet
+RPM_BGF_MISSING = os.path.join(RPM, "bgf-missing.jsonl")          # a background ready run whose output file does not exist
+RPM_BGF_UNREADABLE = os.path.join(RPM, "bgf-unreadable.jsonl")    # a background ready run whose output path is a directory
+RPM_BGF_ECHO = os.path.join(RPM, "bgf-echo.jsonl")                # an unfinished background ready run, then an echo of a start line naming a passing file, then a Read of that file
+RPM_BGF_FOREIGN = os.path.join(RPM, "bgf-foreign.jsonl")          # an unfinished background ready run; a passing file that no start result of this session names is on disk
+RPM_BGF_FOREIGN_READ = os.path.join(RPM, "bgf-foreign-read.jsonl")  # the same, and the session reads that passing file
 
 
 def _rpm_pass(sha):
@@ -145,6 +160,12 @@ def _rpm_bg_cat(tool_id, job, text):
     return [role_use(tool_id, "Bash", {"command": "cat " + _rpm_bg_output(job)}), role_result(tool_id, text)]
 
 
+def _rpm_echo_start(tool_id, job):
+    """A foreground Bash `echo` that prints the start line of background job `job`. The text is in the transcript, but it is no start result."""
+    text = "Command running in background with ID: %s. Output is being written to: %s" % (job, _rpm_bg_output(job))
+    return [role_use(tool_id, "Bash", {"command": "echo '%s'" % text}), role_result(tool_id, text)]
+
+
 def _rpm_bg_notice(job, command_text):
     """The completion notice of background job `job` as the transcript holds it: a task-harness user record with the status and a
     summary, and no output text. The origin sits at the record's top level, as test_local_time writes it."""
@@ -199,12 +220,21 @@ def _build_readymark():
         "bgnote": ready_out,
         "bgsleep": _rpm_pass(current),
         "bgfast": _rpm_pass(current),
+        "bgfpass": ready_out,
+        "bgother": _rpm_pass(current) + "\nmerge: #13 stays a draft. Mark it ready after its draft run shows.",
+        "bgpartial": "merge: the ready checks (check invariants) are still running on %s." % current[:9],
+        "bgecho": ready_out,
+        "bgforeign": ready_out,
     }
     for job, text in outputs.items():
         with open(_rpm_bg_output(job), "w", encoding="utf-8") as handle:
             handle.write(text + "\n")
+    # The unreadable output is a directory at the path a start result names: opening it fails. The missing output has no file at all.
+    os.makedirs(_rpm_bg_output("bgdir"), exist_ok=True)
     _rpr_need(len({_rpm_bg_output(job) for job in outputs}) == len(outputs), "two background jobs share an output file")
     _rpr_need(os.path.isfile(_rpm_bg_output("bgnever")), "the never-read output file is missing, so that case would pin nothing")
+    _rpr_need(os.path.isdir(_rpm_bg_output("bgdir")), "the unreadable output path is not a directory, so that case would not be unreadable")
+    _rpr_need(not os.path.exists(_rpm_bg_output("bgmissing")), "the missing output file exists, so that case would not be missing")
     lines = {
         RPM_NO_PASS: _rpm_ready_run("ready-none", "merge: #12 stays a draft. Mark it ready after its draft run shows."),
         RPM_OLD_PASS: _rpm_ready_run("ready-old", _rpm_pass(older), "merge: #12 stays a draft. Mark it ready after its draft run shows."),
@@ -240,6 +270,18 @@ def _build_readymark():
         RPM_VERDICT_ONLY: _rpm_verdict_run("verdict-only", "PASS %s (41.3s)" % (MERGE_SHIM + " 12 --ready")),
         RPM_NOCHECKS_VERDICT: _rpm_verdict_real("nochecks-now", [RPM_NO_CHECKS, _rpm_records_current(current), RPM_DRAFT_LINE]),
         RPM_NOCHECKS_VERDICT_OLD: _rpm_verdict_real("nochecks-old", [RPM_NO_CHECKS, _rpm_records_current(older), RPM_DRAFT_LINE]),
+        RPM_BGF_PASS: _rpm_bg_start("bgf-pass-start", "bgfpass", MERGE_SHIM + " 12 --ready"),
+        RPM_BGF_OTHER_PR: _rpm_bg_start("bgf-other-start", "bgother", MERGE_SHIM + " 13 --ready"),
+        RPM_BGF_OLD: _rpm_bg_start("bgf-old-start", "bgold", MERGE_SHIM + " 12 --ready"),
+        RPM_BGF_FAIL: _rpm_bg_start("bgf-fail-start", "bgfail", MERGE_SHIM + " 12 --ready"),
+        RPM_BGF_UNFINISHED: _rpm_bg_start("bgf-unfinished-start", "bgpartial", MERGE_SHIM + " 12 --ready"),
+        RPM_BGF_MISSING: _rpm_bg_start("bgf-missing-start", "bgmissing", MERGE_SHIM + " 12 --ready"),
+        RPM_BGF_UNREADABLE: _rpm_bg_start("bgf-unreadable-start", "bgdir", MERGE_SHIM + " 12 --ready"),
+        RPM_BGF_ECHO: _rpm_bg_start("bgf-echo-start", "bgpartial", MERGE_SHIM + " 12 --ready") + _rpm_echo_start("bgf-echo-line", "bgecho")
+        + _rpm_bg_read("bgf-echo-read", "bgecho", outputs["bgecho"]),
+        RPM_BGF_FOREIGN: _rpm_bg_start("bgf-foreign-start", "bgpartial", MERGE_SHIM + " 12 --ready"),
+        RPM_BGF_FOREIGN_READ: _rpm_bg_start("bgf-foreign-read-start", "bgpartial", MERGE_SHIM + " 12 --ready")
+        + _rpm_bg_read("bgf-foreign-read", "bgforeign", outputs["bgforeign"]),
     }
     for path, rows in lines.items():
         with open(path, "w", encoding="utf-8") as handle:
@@ -251,7 +293,9 @@ lazy_fixture([RPM_NO_PASS, RPM_OLD_PASS, RPM_PASS, RPM_CLAIM_PASS, RPM_CONFIRM_P
               RPM_UNCHECKED_PASS, RPM_UNCHECKED_OLD, RPM_CLAIM_STOP, RPM_CLAIM_STOP_OLD,
               RPM_BG_READ, RPM_BG_CAT, RPM_BG_OLD, RPM_BG_FAILED, RPM_BG_NEVER, RPM_BG_NOTICE, RPM_BG_OTHER, RPM_BG_FAST,
               RPM_OTHER_PR, RPM_SKIPPED_PASS, RPM_SKIPPED_OLD, RPM_VERDICT_PASS, RPM_VERDICT_ONLY,
-              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD], _build_readymark)
+              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD,
+              RPM_BGF_PASS, RPM_BGF_OTHER_PR, RPM_BGF_OLD, RPM_BGF_FAIL, RPM_BGF_UNFINISHED, RPM_BGF_MISSING, RPM_BGF_UNREADABLE,
+              RPM_BGF_ECHO, RPM_BGF_FOREIGN, RPM_BGF_FOREIGN_READ], _build_readymark)
 
 
 def rpm_mcp(name, expected, transcript, fake=GHREADY_CURRENT, carries=(), lacks=(), cwd=RPR_REPO, **tool_input):
@@ -354,3 +398,29 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run completed,
 # the match. A PR-number tie is a separate ruling, not pinned here.
 rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass from another pull request's run, on this head, is allowed (sha match)", "allow",
         RPM_OTHER_PR, owner="y", repo="x", pullNumber=12, draft=False)
+# B3. The start result names a file that holds the pass for this head, and no read of it is in the transcript. The wanted rule allows
+# the mark. The current rule refuses it, since it reads no such file. The shell form of the same call is in section 43726.
+rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose start result names a file that holds its pass is allowed", "allow",
+        RPM_BGF_PASS, owner="y", repo="x", pullNumber=12, draft=False)
+# B3 controls: each is refused, and must stay refused. Each varies one thing from RPM_BGF_PASS.
+rpm_mcp("ready-mcp-mark: MCP draft false after a background run whose start names a file that passes another pull request is refused", "deny",
+        RPM_BGF_OTHER_PR, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose start names a file that passes an older head is refused", "deny",
+        RPM_BGF_OLD, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose start names a file with a FAIL line is refused", "deny",
+        RPM_BGF_FAIL, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose start names a file with no pass line yet is refused", "deny",
+        RPM_BGF_UNFINISHED, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose start names a missing file is refused", "deny",
+        RPM_BGF_MISSING, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run whose start names an unreadable file is refused", "deny",
+        RPM_BGF_UNREADABLE, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# The passing file is named by an echo of a start line, which is text in the transcript and no start result of a background ready run.
+rpm_mcp("ready-mcp-mark: MCP draft false after a passing file that only an echoed start line names is refused", "deny",
+        RPM_BGF_ECHO, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# The passing file is on disk and named by another session's start result. This session never names it, neither by a start nor by a read.
+rpm_mcp("ready-mcp-mark: MCP draft false after a passing file that another session's start named, and no read of it, is refused", "deny",
+        RPM_BGF_FOREIGN, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# The same file, which this session reads by its path. A read alone is no start result, so the pass still stands for nothing.
+rpm_mcp("ready-mcp-mark: MCP draft false after a read of a passing file that another session's start named is refused", "deny",
+        RPM_BGF_FOREIGN_READ, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
