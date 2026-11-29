@@ -278,6 +278,14 @@ def _supersedes(entry):
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
 
 
+def superseder_of(ruling_id, entries):
+    """The newest entry in `entries` that supersedes the ruling `ruling_id`, or None: an entry other than that ruling
+    whose `supersedes` holds a "ruling" ref whose first token is the id (_ref_key, as check_store reads it)."""
+    named = [e for e in entries if e.get("id") != ruling_id
+             and any(i.get("kind") == "ruling" and _ref_key(i) == ruling_id for i in _supersedes(e))]
+    return max(named, key=entry_instant) if named else None
+
+
 def guard_rule_id(ref):
     """The guard rule id a "guard-rule" ref names, or "": the ref's first whitespace token with a trailing ":" cut,
     when that is kebab-case. A ref may carry prose after the id. The one matcher for both lookups and check_store."""
