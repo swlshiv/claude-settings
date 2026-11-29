@@ -186,6 +186,7 @@ class FakeHost:
         self.changed_files = None  # the changed_files count pr reports; None is the length of changed. The count check is the real Host's, so this fake does not check it
         self.draft_rows, self.draft_reads = None, []  # draft_rows: {sha: check-run rows} a case scripts for the draft's touched-tests read; None reads a pass. draft_reads: each read path
         self.named_checks = []  # (name, state, head) rows of the check runs a head holds, state a gh bucket (pass, fail, pending); check_state reads them
+        self.labels, self.label_writes = {}, []  # labels: {PR number: [label names]} pr() reports; label_writes: each ("add", n, names) or ("remove", n, name) a sync made
 
     def pr_files(self, n, changed=None):  # the (path, status, additions) triples of the pull request, as Host.pr_files reports them
         if self.files_error:
@@ -214,7 +215,7 @@ class FakeHost:
         return {"head": self.head_override or head, "branch": self.branch, "base": base, "state": self.pr_state,
                 "mergeable": self.mergeable, "merge_state": "CLEAN", "draft": self.draft, "body": self.body,
                 "changed_files": len(self.changed) if self.changed_files is None else self.changed_files,
-                "head_repo": self.head_repo, "base_repo": self.base_repo}
+                "labels": list(self.labels.get(n, [])), "head_repo": self.head_repo, "base_repo": self.base_repo}
 
     def open_pulls(self):
         """-> the open pull requests as `GET pulls` lists them: the own PR, then each scripted row that is open. Each call is one list read."""
@@ -225,6 +226,12 @@ class FakeHost:
 
     def required_names(self):
         return ["checks"]
+
+    def add_labels(self, n, names):  # the one label write a sync makes per pull request: the call is recorded, no state changes here
+        self.label_writes.append(("add", n, tuple(names)))
+
+    def remove_label(self, n, name):  # one label removal: recorded, no state changes here
+        self.label_writes.append(("remove", n, name))
 
     def head_state(self, n, sha=None):  # the real Host.head_state takes the head's sha too
         return self.state
@@ -4211,7 +4218,10 @@ def parse(argv):
         if x in ("-X", "--method"):
             method = argv[i + 1]; i += 2
         elif x in ("-f", "-F", "--raw-field", "--field"):
-            k, _, v = argv[i + 1].partition("="); params[k] = v; typed = True; i += 2
+            k, _, v = argv[i + 1].partition("=")
+            if k.endswith("[]"): params.setdefault(k, []).append(v)  # gh's array field: each -f k[]=v adds one element
+            else: params[k] = v
+            typed = True; i += 2
         elif x in ("-q", "--jq"):
             jq = argv[i + 1]; i += 2
         elif x == "--input":
@@ -4303,15 +4313,16 @@ def combined_state(statuses):
     states = {s["state"] for s in statuses}
     return "failure" if states & {"failure", "error"} else "pending" if (not states or "pending" in states) else "success"
 
-def pull(number, head, head_ref, base_ref, state="open", merged=False, draft=False, mergeable=True, mergeable_state="clean", body="", merge_commit_sha=TEST_MERGE_SHA):
-    """A pull request as `GET pulls/<n>` returns it. An empty body is null, as on GitHub."""
+def pull(number, head, head_ref, base_ref, state="open", merged=False, draft=False, mergeable=True, mergeable_state="clean", body="", merge_commit_sha=TEST_MERGE_SHA, labels=None, base_sha=None):
+    """A pull request as `GET pulls/<n>` returns it. An empty body is null, as on GitHub. `labels` are the names it carries; `base_sha` is the base commit (a fake one unless a case names a real one)."""
     return {"number": number, "state": state, "merged": merged, "draft": draft, "body": body or None, "mergeable": mergeable, "created_at": "2026-10-02T00:00:00Z",
             "mergeable_state": mergeable_state, "merge_commit_sha": merge_commit_sha, "html_url": "https://github.com/o/r/pull/%d" % number,
-            "head": {"ref": head_ref, "sha": head, "label": "o:" + head_ref}, "base": {"ref": base_ref, "sha": "b" * 40, "label": "o:" + base_ref}}
+            "head": {"ref": head_ref, "sha": head, "label": "o:" + head_ref}, "base": {"ref": base_ref, "sha": base_sha or "b" * 40, "label": "o:" + base_ref},
+            "labels": [{"name": x} for x in labels or []]}
 
-def list_item(number, head, head_ref, base_ref, body="", draft=False, state="open"):
+def list_item(number, head, head_ref, base_ref, body="", draft=False, state="open", labels=None, base_sha=None):
     """A pull request as `GET pulls` lists it: no mergeable, merged or mergeable_state. An empty body is null, as on GitHub."""
-    full = pull(number, head, head_ref, base_ref, state=state, draft=draft, body=body)
+    full = pull(number, head, head_ref, base_ref, state=state, draft=draft, body=body, labels=labels, base_sha=base_sha)
     return {k: v for k, v in full.items() if k not in ("merged", "mergeable", "mergeable_state")}
 '''
 
@@ -4360,6 +4371,8 @@ def run_list_json(runs, sha, argv):
                 "headSha": sha, "headBranch": "feat", "event": "pull_request", "createdAt": created, "url": "https://github.com/o/r/actions/runs/%d" % rid}
         return {f: full[f] for f in fields}
     return json.dumps([obj(*r) for r in runs])
+def pr_labels(n):  # the label names a case seeds on pull request n (S labels: {"<number>": [names]}), in the order they were written
+    return list((S.get("labels") or {}).get(str(n), []))
 def hold(kind):  # the first such call starts a helper that keeps this process's stdout open, as a detached git or gh helper can
     h = S.get("hold")
     if h and h["on"] == kind and not os.path.exists(os.path.join(d, "held")):
@@ -4448,7 +4461,7 @@ try:
     numbered = {(r[3] if len(r) > 3 else 101 + i): r for i, r in enumerate(rows)}
     def named_pr(n):  # a named pull request's state, merged flag and body: pr_extra, open and empty unless a case sets them
         ex = (S.get("pr_extra") or {}).get(str(n), {})
-        return {"state": ex.get("state", "open"), "merged": ex.get("merged", False), "body": ex.get("body", "")}
+        return {"state": ex.get("state", "open"), "merged": ex.get("merged", False), "body": ex.get("body", ""), "base_sha": ex.get("base_sha")}
     canon = rel or "(repo)"
     line = "%s %s%s%s" % (method, canon, "".join(" %s=%s" % kv for kv in sorted(params.items())), "".join(" --" + f for f in ("paginate", "slurp") if f in flags))
     m_pr, m_put = re.fullmatch(r"pulls/(\d+)", rel), re.fullmatch(r"pulls/(\d+)/merge", rel)
@@ -4471,9 +4484,11 @@ try:
     elif method == "GET" and rel == "pulls":
         if S.get("open_pulls_fail"):
             raise Refused(S["open_pulls_fail"])
-        if params.get("state", "open") != "open" or set(params) - {"state", "per_page", "page"}:
+        want = params.get("state", "open")
+        if (want != "open" and not (S.get("list_all_states") and want in ("closed", "all"))) or set(params) - {"state", "per_page", "page"}:  # closed and all are opt-in: list_all_states
             raise Refused(api_error(422, "fake gh: the open pull requests are read with state=open and per_page only, then matched on head.ref"))
-        items = [list_item(n, r[1], r[0], r[2], body=named_pr(n)["body"]) for n, r in numbered.items() if named_pr(n)["state"] == "open"]
+        items = [list_item(n, r[1], r[0], r[2], body=named_pr(n)["body"], state=named_pr(n)["state"], labels=pr_labels(n), base_sha=named_pr(n)["base_sha"])
+                 for n, r in numbered.items() if want == "all" or named_pr(n)["state"] == want]
         answer_list(items, None)
 
     elif method == "GET" and m_pr:
@@ -4482,7 +4497,7 @@ try:
             raise Refused(refused(S["pr_read_fail"], n))
         if n in numbered and n != num:
             r, ex = numbered[n], named_pr(n)
-            finish(one(pull(n, r[1], r[0], r[2], state=ex["state"], merged=ex["merged"], body=ex["body"]), jq), 0, include)
+            finish(one(pull(n, r[1], r[0], r[2], state=ex["state"], merged=ex["merged"], body=ex["body"], labels=pr_labels(n), base_sha=ex["base_sha"]), jq), 0, include)
         if n != num:
             raise Refused(api_error(404, "Not Found"))
         head = feat_head()
@@ -4508,7 +4523,7 @@ try:
                 val = not (S.get("dirty_after_checks") is not None and S.get("checks_calls", 0) >= S["dirty_after_checks"])
             locked = bool(ref("refs/heads/merge-lock/main"))
             draft = bool(S.get("draft")) or (bool(S.get("draft_when_locked")) and locked)  # draft_when_locked: the PR turns draft once the merge lock is taken
-            pr = pull(n, head, S.get("head_ref", "feat"), S.get("base", "main"), "open", False, draft, val, {True: "clean", False: "dirty", None: "unknown"}[val], S.get("body", ""))
+            pr = pull(n, head, S.get("head_ref", "feat"), S.get("base", "main"), "open", False, draft, val, {True: "clean", False: "dirty", None: "unknown"}[val], S.get("body", ""), labels=pr_labels(n))
             if "pull_files" in S:  # opt-in: the count of the files the case seeds, as GET pulls/<n> reports it
                 pr["changed_files"] = len(S["pull_files"])
             if locked and S.get("merge_state_when_locked"):  # mergeable_state once the merge lock is taken: clean for the preview read, this for every read after it
@@ -4603,7 +4618,10 @@ try:
     elif method == "GET" and rel == "issues/comments" and S.get("echo_posts"):  # opt-in: the seeded comments, then each post as GitHub files it (a lane's post reads back)
         answer_list(S.get("issue_comments", []) + [{"id": 600 + k, "created_at": "2026-10-02T00:00:00Z", "updated_at": "2026-10-02T00:00:00Z", "issue_url": f"https://api.github.com/repos/o/r/issues/{p['n']}", "body": p["body"], "user": {"login": "o"}, "author_association": "OWNER"} for k, p in enumerate(S.get("posted", []))], None)
     elif method == "GET" and rel == "issues/comments" and "issue_comments" in S:  # the repo's issue comments, seeded by a case (the review record reads them)
-        answer_list(S["issue_comments"], None)
+        seen = S["issue_comments"]
+        if S.get("comments_since_filter") and params.get("since"):  # opt-in: GitHub's since keeps the comments made at or after that time
+            seen = [c for c in seen if (c.get("created_at") or "") >= params["since"]]
+        answer_list(seen, None)
 
     elif method == "GET" and rel.startswith("compare/"):  # the batch brake's containment read: diverged, so no other ready pull request holds this head
         finish(one({"status": "diverged"}, jq), 0, include)
@@ -4635,6 +4653,24 @@ try:
     elif method == "GET" and re.fullmatch(r"rules/branches/[^/]+", rel):  # any base: GitHub's reply when no ruleset applies is []; a case sets S["main_rules"] for the rules
         answer_list(S.get("main_rules") or [], None)
 
+    elif method == "POST" and re.fullmatch(r"issues/\d+/labels", rel):  # a label write (Host.add_labels): the names the body carries, kept on the pull request
+        pn = rel.split("/")[1]
+        if refused(S.get("labels_fail"), pn):
+            raise Refused(refused(S["labels_fail"], pn))
+        names = params.get("labels", params.get("labels[]", []))
+        cur = S.setdefault("labels", {}).setdefault(pn, [])
+        cur.extend(x for x in ([names] if isinstance(names, str) else list(names)) if x not in cur); save()
+        finish(json.dumps([{"name": x} for x in cur]), 0, include)
+    elif method == "DELETE" and re.fullmatch(r"issues/\d+/labels/.+", rel):  # a label removal (Host.remove_label): the name is the path's last part, percent-encoded
+        import urllib.parse
+        pn, name = rel.split("/")[1], urllib.parse.unquote(rel.split("/", 3)[3])
+        if refused(S.get("labels_fail"), pn):
+            raise Refused(refused(S["labels_fail"], pn))
+        cur = S.setdefault("labels", {}).get(pn, [])
+        if name not in cur:
+            raise Refused(api_error(404, "Not Found"))
+        cur.remove(name); save()
+        finish(json.dumps([{"name": x} for x in cur]), 0, include)
     else:
         raise Refused(api_error(404, "Not Found"))
 except Refused as e:
@@ -32142,6 +32178,252 @@ class VerifiedLine(RecordsEnv):
         self.assertEqual(subject, merge.PAGE_SUBJECT, "fixture: the commit is not the records-page commit")  # scope before subject
         self.assertRegex(message, r"(?m)^Verified: \S", "the records-page commit has no Verified line:\n" + message)
 
+
+# ---- PR type labels. A type label comes from the changed paths: type:docs (a path merge.py's is_doc reads as a doc), type:screens (a path with a
+# SCREEN_SUFFIXES suffix), type:plumbing (any other path). The label sync runs at `merge --ready` and `merge --confirm`; `--audit-prs --labels` prints them.
+# Each case names the tool's output, never the code that builds it.
+
+import urllib.parse  # noqa: E402  the label cases read a percent-encoded name back from the fake gh's call log
+TYPE_DOCS, TYPE_SCREENS, TYPE_PLUMBING = "type:docs", "type:screens", "type:plumbing"
+REPLACED_FLOOR = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's first appearance: a pointer read's `since` starts no earlier than this
+ISSUE_URL = "https://api.github.com/repos/o/r/issues/%d"
+
+class PrTypeRule(unittest.TestCase):
+    """pr_types(paths): the type labels of one diff's paths. A rename's old path is not passed: the caller reads only its new path."""
+    def types_of(self, paths):
+        fn = getattr(merge, "pr_types", None)
+        self.assertIsNotNone(fn, "merge.pr_types is not defined, so the type rule gives no types")
+        return set(fn(paths))
+
+    def test_docs_only_gives_type_docs(self):
+        self.assertEqual(self.types_of(["docs/guide.md", "README.md"]), {TYPE_DOCS})
+
+    def test_screens_only_gives_type_screens(self):
+        self.assertEqual(self.types_of(["web/index.html", "app/Main.tsx"]), {TYPE_SCREENS})
+
+    def test_docs_plus_html_gives_both_types(self):
+        self.assertEqual(self.types_of(["docs/guide.md", "web/index.html"]), {TYPE_DOCS, TYPE_SCREENS})
+
+    def test_test_only_and_code_paths_give_plumbing(self):
+        self.assertEqual(self.types_of(["merge/test_merge.py", "merge/merge.py"]), {TYPE_PLUMBING})
+
+    def test_an_empty_diff_gives_no_type(self):
+        self.assertEqual(self.types_of([]), set())
+
+class HostInfoLabels(unittest.TestCase):
+    """Host.info reads a pull request's label names from the REST object it already holds: a single read and a list row alike, no extra call."""
+    def test_a_single_read_carries_its_label_names(self):
+        row = REST.pull(7, "a" * 40, "feat", "main")
+        row["labels"] = [{"name": TYPE_DOCS}, {"name": merge.PR_BATCH_LABEL}]
+        self.assertEqual(merge.Host.info(row).get("labels"), [TYPE_DOCS, merge.PR_BATCH_LABEL], "Host.info does not return the pull request's label names")
+
+    def test_a_list_row_carries_its_label_names(self):
+        row = REST.list_item(7, "a" * 40, "feat", "main")
+        row["labels"] = [{"name": TYPE_SCREENS}]
+        self.assertEqual(merge.Host.info(row).get("labels"), [TYPE_SCREENS], "Host.info does not return the label names of a list row")
+
+    def test_a_pull_request_with_no_label_reads_an_empty_list(self):
+        self.assertEqual(merge.Host.info(REST.pull(7, "a" * 40, "feat", "main")).get("labels"), [], "Host.info gives no empty label list for a pull request with no label")
+
+def local_checkout_env(test):
+    """The case runs as a local checkout: CLAUDE_CODE_REMOTE is stripped for the case (a cloud session answers the ready mark and the draft route
+    with a refusal, and the label cases read the local route). The patch is undone at cleanup, so no other case sees the strip."""
+    patch = unittest.mock.patch.dict(os.environ)
+    patch.start()
+    test.addCleanup(patch.stop)
+    os.environ.pop("CLAUDE_CODE_REMOTE", None)
+
+DOCS_AND_HTML_FILES = [{"filename": "docs/guide.md", "status": "added", "additions": 3}, {"filename": "web/index.html", "status": "added", "additions": 1}]
+DOCS_ONLY_FILES = [{"filename": "docs/guide.md", "status": "added", "additions": 3}]
+
+class TypeLabelSync(Env):
+    """The label sync of `merge --ready` and `merge --confirm`, through the fake gh: pull #7 and the files its diff holds (the case's pull_files). The
+    tool sends one POST of the type labels the diff adds, one DELETE per stale type label, and never a hold or batch label."""
+    set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+        local_checkout_env(self)
+        o = self.other  # the feat branch holds the same two files the seeded diff names, so a read of git and a read of the REST files agree
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        for path in ("docs/guide.md", "web/index.html"):
+            os.makedirs(os.path.join(o, os.path.dirname(path)), exist_ok=True)
+            put(os.path.join(o, path), "x\n")
+        sh(o, "git", "add", "-A")
+        sh(o, "git", "commit", "-qm", "docs and a screen")
+        sh(o, "git", "push", "-q", "origin", "feat")
+        sh(self.co, "git", "pull", "-q", "--ff-only")
+
+    def labels_on(self, n=7):
+        return sorted(json.loads(pathlib.Path(self.state, "state.json").read_text()).get("labels", {}).get(str(n), []))
+
+    def label_calls(self, verb):
+        return [l for l in self.calls().splitlines() if l.split(" ", 1)[0] == verb and "/labels" in l]
+
+    def ready(self):
+        self.set(pr_number=7, draft=True)  # --ready never marks the draft (Host.ready sends nothing), so the PR stays a draft and the run reads the sync alone
+        return self.run_merge("7", "--ready", host=self.gh_host())
+
+    def go(self):
+        return self.run_merge("7", "--confirm", host=self.gh_host())
+
+    def drop_the_html_on_feat(self):
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        sh(o, "git", "rm", "-q", "web/index.html")
+        sh(o, "git", "commit", "-qm", "drop the screen")
+        sh(o, "git", "push", "-q", "origin", "feat")
+        sh(self.co, "git", "pull", "-q", "--ff-only")
+
+    def test_ready_adds_both_type_labels_in_one_post(self):
+        self.set(pull_files=DOCS_AND_HTML_FILES)
+        rc, out = self.ready()
+        posts = self.label_calls("POST")
+        self.assertEqual(len(posts), 1, f"the --ready sync sent {len(posts)} label POSTs, want one (exit {rc}): {out[-200:]}")  # scope first
+        self.assertEqual(self.labels_on(), [TYPE_DOCS, TYPE_SCREENS], "--ready left other labels on #7 than the two types of a docs-plus-html diff")
+
+    def test_confirm_after_the_html_is_dropped_removes_type_screens_with_one_delete(self):
+        self.set(pull_files=DOCS_AND_HTML_FILES, labels={"7": [TYPE_DOCS, TYPE_SCREENS]})
+        self.drop_the_html_on_feat()
+        self.set(pull_files=DOCS_ONLY_FILES)
+        rc, out = self.go()
+        self.assertIn("PUT pulls/7/merge", self.calls(), f"the --confirm did not reach the merge (exit {rc}): {out[-200:]}")  # scope first
+        deletes = self.label_calls("DELETE")
+        self.assertEqual(len(deletes), 1, f"the --confirm sync sent {len(deletes)} label DELETEs, want one, for {TYPE_SCREENS}: {deletes}")
+        self.assertTrue(urllib.parse.unquote(deletes[0]).endswith(TYPE_SCREENS), f"the one DELETE names no {TYPE_SCREENS}: {deletes[0]}")
+        self.assertEqual(self.labels_on(), [TYPE_DOCS], "--confirm did not leave the docs type on #7 alone")
+
+    def test_a_second_run_with_no_change_writes_no_label(self):
+        self.set(pull_files=DOCS_AND_HTML_FILES)
+        self.ready()
+        self.assertEqual(len(self.label_calls("POST")), 1, "the first --ready wrote no label POST, so the second run's silence proves nothing")  # scope first
+        pathlib.Path(self.state, "calls.log").unlink()
+        self.ready()
+        self.assertEqual(self.label_calls("POST") + self.label_calls("DELETE"), [], "a second run with no change wrote a label: " + self.calls())
+
+    def test_a_refused_label_write_prints_one_unknown_line_and_the_merge_still_proceeds(self):
+        self.set(pull_files=DOCS_AND_HTML_FILES, labels_fail="HTTP 422: Validation Failed: the label is not valid")
+        rc, out = self.go()
+        self.assertIn("PUT pulls/7/merge", self.calls(), f"the merge stopped at the refused label write (exit {rc}): {out[-200:]}")  # scope first
+        unknown = [l for l in out.splitlines() if "UNKNOWN" in l and "label" in l.lower()]
+        self.assertEqual(len(unknown), 1, f"want one UNKNOWN line that names the refused label write, got {len(unknown)}: {out[-300:]}")
+
+    def test_the_sync_never_adds_or_removes_a_hold_or_batch_label(self):
+        held = [*merge.PR_HOLD_LABELS, merge.PR_BATCH_LABEL]
+        self.set(pull_files=DOCS_ONLY_FILES, labels={"7": [*held, TYPE_SCREENS]})  # type:screens is stale on a docs-only diff, so the sync must remove it
+        rc, out = self.go()
+        deletes = [urllib.parse.unquote(l) for l in self.label_calls("DELETE")]
+        self.assertTrue(any(l.endswith(TYPE_SCREENS) for l in deletes), f"the sync removed no stale type label (exit {rc}): {deletes}")  # scope first
+        touched = [l for l in self.calls().splitlines() if "/labels" in l and any(name in urllib.parse.unquote(l) for name in held)]
+        self.assertEqual(touched, [], "the sync wrote a hold or batch label: " + "; ".join(touched))
+        self.assertTrue(set(held) <= set(self.labels_on()), f"a hold or batch label was lost from #7: {self.labels_on()}")
+
+    def test_a_renamed_doc_counts_only_its_new_path(self):
+        self.set(pull_files=[{"filename": "lib/new.py", "status": "renamed", "previous_filename": "docs/old.md", "additions": 0}])
+        self.ready()
+        self.assertEqual(len(self.label_calls("POST")), 1, "the rename's sync sent no label POST, so its labels are unread")  # scope first
+        self.assertEqual(self.labels_on(), [TYPE_PLUMBING], "a rename counted its old path, or its new path got no plumbing type")
+
+    def test_an_empty_diff_writes_no_label(self):
+        self.set(pull_files=[])
+        rc, out = self.ready()
+        self.assertEqual(rc, 0, f"the --ready on an empty diff failed: {out[-200:]}")  # scope first
+        self.assertEqual(self.label_calls("POST") + self.label_calls("DELETE"), [], "an empty diff wrote a label: " + self.calls())
+
+class AuditTypeLabels(Env):
+    """`merge --audit-prs --labels`, a dry run: each open and closed pull request's type labels, diffed from its own base.sha...head.sha. For a closed pull
+    request that is not merged, the state line reads `replaced` only when a REPLACED_MARKER pointer comment names it, else `no ruling`. Every gh call is a
+    GET, the comment read starts no earlier than the marker's commit, and the checkout's work tree stays clean."""
+    set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+        local_checkout_env(self)
+
+    def seed(self):
+        """Five pull requests on five lane branches of origin, all from one main commit: #8 a doc, #9 a screen, #10 closed by a reply that lacks the
+        marker, #11 closed with the marker, #12 merged (its head is a real commit, so base...head is not empty). -> {number: head sha}."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        base = sh(o, "git", "rev-parse", "origin/main")
+        heads = {}
+        for n, path in ((8, "docs/guide.md"), (9, "web/index.html"), (10, "lib/plain.py"), (11, "lib/marked.py"), (12, "docs/done.md")):
+            branch = f"lane-{n}"
+            sh(o, "git", "checkout", "-q", "-B", branch, base)
+            os.makedirs(os.path.join(o, os.path.dirname(path)), exist_ok=True)
+            put(os.path.join(o, path), "x\n")
+            sh(o, "git", "add", "-A")
+            sh(o, "git", "commit", "-qm", f"lane {n}")
+            heads[n] = sh(o, "git", "rev-parse", "HEAD")
+            sh(o, "git", "push", "-q", "origin", branch)
+        rows = [[f"lane-{n}", heads[n], "main", n] for n in heads]
+        extra = {str(n): {"base_sha": base} for n in heads}
+        extra["10"].update(state="closed")
+        extra["11"].update(state="closed")
+        extra["12"].update(state="closed", merged=True)
+        comments = [
+            {"body": "Replaced by #9, which carries this work.", "issue_url": ISSUE_URL % 10, "created_at": "2026-11-14T04:00:00Z"},
+            {"body": merge.REPLACED_MARKER + "\nReplaced by #9, which carries this work.", "issue_url": ISSUE_URL % 11, "created_at": "2026-11-14T04:02:00Z"},
+        ]
+        self.set(open_prs=rows, pr_extra=extra, issue_comments=comments, list_all_states=True, comments_since_filter=True)
+        return heads
+
+    def audit(self):
+        """-> (exit code, output, the checkout's git status before, after)."""
+        before = sh(self.co, "git", "status", "--porcelain")
+        rc, out, err = self.run_args("--audit-prs", "--labels", host=self.gh_host())
+        return rc, out + err, before, sh(self.co, "git", "status", "--porcelain")
+
+    def test_each_pull_request_prints_the_type_labels_of_its_own_diff(self):
+        heads = self.seed()
+        rc, text, _before, _after = self.audit()
+        for n, want in ((8, {TYPE_DOCS}), (9, {TYPE_SCREENS}), (10, {TYPE_PLUMBING}), (11, {TYPE_PLUMBING}), (12, {TYPE_DOCS})):
+            lines = [l for l in text.splitlines() if heads[n][:9] in l]
+            self.assertEqual(len(lines), 1, f"#{n} printed {len(lines)} lines, want one (exit {rc}): {text[-200:]}")  # scope first
+            for label in (TYPE_DOCS, TYPE_SCREENS, TYPE_PLUMBING):
+                self.assertEqual(label in lines[0], label in want, f"#{n} line has the wrong type labels for {label}: {lines[0]}")
+
+    def test_only_a_closed_pull_request_with_a_marker_reply_reads_replaced(self):
+        heads = self.seed()
+        rc, text, _before, _after = self.audit()
+        lines = {n: [l for l in text.splitlines() if heads[n][:9] in l] for n in heads}
+        self.assertTrue(all(len(v) == 1 for v in lines.values()), f"the audit did not print one line per pull request (exit {rc}): {text[-300:]}")  # scope first
+        self.assertIn("no ruling", lines[10][0], f"#10 is closed by a reply without the marker, and its line names no ruling: {lines[10][0]}")
+        self.assertIn("replaced", lines[11][0], f"#11 is closed with the marker, and its line does not read replaced: {lines[11][0]}")
+        self.assertNotIn("no ruling", lines[11][0], f"#11 carries the marker and its line still reads no ruling: {lines[11][0]}")
+        for n in (8, 9, 12):
+            self.assertNotIn("no ruling", lines[n][0], f"#{n} is not a closed unmerged pull request, yet its line reads no ruling: {lines[n][0]}")
+        self.assertNotIn("replaced", lines[12][0], f"#12 is merged, yet its line reads replaced: {lines[12][0]}")
+
+    def test_every_call_is_a_get_and_the_comment_read_starts_no_earlier_than_the_marker_commit(self):
+        self.seed()
+        self.audit()
+        lines = self.calls().splitlines()
+        self.assertTrue(lines, "the audit made no gh call: --labels is refused, or the audit reads nothing")  # scope first
+        writes = [l for l in lines if l.split(" ", 1)[0] in ("POST", "PUT", "PATCH", "DELETE")]
+        self.assertEqual(writes, [], "the audit sent a write call: " + "; ".join(writes))
+        reads = [l for l in lines if l.startswith("GET issues/comments")]
+        self.assertTrue(reads, "the audit read no comment, so no pointer can name a pull request: " + self.calls())
+        since = re.search(r"since=(\S+)", reads[0])
+        self.assertIsNotNone(since, "the comment read carries no since bound: " + reads[0])
+        self.assertGreaterEqual(since.group(1), REPLACED_FLOOR, "the comment read starts before the commit that added REPLACED_MARKER: " + reads[0])
+
+    def test_the_audit_leaves_the_checkout_clean(self):
+        heads = self.seed()
+        rc, text, before, after = self.audit()
+        self.assertTrue(any(heads[8][:9] in l for l in text.splitlines()), f"the audit printed no line for #8 (exit {rc}): {text[-200:]}")  # scope first
+        self.assertEqual(before, "", "the checkout is not clean before the audit")
+        self.assertEqual(after, "", f"the audit left the checkout dirty: {after}")
+
+    def test_zero_pull_requests_print_no_type_label(self):
+        self.set(open_prs=[], issue_comments=[], list_all_states=True, comments_since_filter=True)
+        rc, text, _before, _after = self.audit()
+        self.assertEqual(rc, 0, f"the audit of no pull requests failed: {text[-200:]}")  # scope first
+        self.assertNotIn("type:", text, "the audit of no pull requests printed a type label")
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
