@@ -20685,14 +20685,17 @@ class RepoDirFlag(RepoDirRuns, Env):
         stood in for, as release_check is above. The Host main builds for the audit must carry the named checkout, so an accepted -C that is
         ignored fails here."""
         audited = []
+        labels_seen = []
 
-        def fake(h):
+        def fake(h, labels=False):
             audited.append(h)
+            labels_seen.append(labels)
             return ["no open pull requests."], []
 
         for argv in self.spellings("--audit-prs"):
             with self.subTest(spelling=argv[0]):
                 audited.clear()
+                labels_seen.clear()
                 with unittest.mock.patch.object(merge, "audit_prs", fake):
                     rc, out, seen = self.run_from(self.co, argv)
                 self.assertNotIn("stands alone", out, "--audit-prs refused -C as a second mode: " + out)  # scope first
@@ -20700,6 +20703,7 @@ class RepoDirFlag(RepoDirRuns, Env):
                 self.assertEqual(len(audited), 1, "the audit did not read a host (%d calls): %s" % (len(audited), out))
                 self.assertEqual(checkout_key(audited[0].built_with.get("cwd")), checkout_key(self.b_co),
                                  "the audit's host was not built in the -C checkout: %r" % (audited[0].built_with,))
+                self.assertEqual(labels_seen, [False], "no --labels was passed, but the audit got labels %r" % (labels_seen,))
 
     def test_audit_prs_with_a_pull_request_number_still_stands_alone(self):
         """A control for the case above: --audit-prs beside a pull request number is still a usage error that names the mode."""
