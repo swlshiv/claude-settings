@@ -13,8 +13,9 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
 --build (roadmap step combine-train-build; the front PR stays alone). No count of members gates the build: whoever asks for --build gets one, and the hints alone
   are gated by the minutes verdict (batch_verdict, below; decision session-tiers, item 2):
   with --queue, the queued batches' members are the ready backlog. With no --queue, the members are merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet; a `batch` row holds a lint PASS or a green rollup and merges alone, stamp first-proof), in
-  number order, each at the head its row reads. A row whose pull's base ref is not main drops first (the base filter); the lowest-numbered `lane lint` row left is
-  the front PR (session reading, 11:41 CST Nov 20), which merges alone and is never a member. A row of any other act stays out. With or without --queue, a member whose queued head has a failed job, or whose runs cannot be read
+  number order, each at the head its row reads. A row whose pull's base ref is not main drops first (the base filter); the lowest-numbered member left is
+  the front PR (session reading, 11:41 CST Nov 20), which merges alone and is never a member. A reviewed draft with a lint PASS on its current head is a member too, unless an open integration PR carries it
+  (merge.ready_batch_numbers). A row of any other act stays out. With or without --queue, a member whose queued head has a failed job, or whose runs cannot be read
   (named unknown), leaves by name before the count is judged again (owner word, 15:14 CST Nov 25: drop a failing member; merge.Host.batch_member_runs, which reads no run under stamp requiredChecks none and skips a job merge.ignoreChecks names).
   With fewer than two members left (none, or one after the runs' leavers) the run prints `merge alone`, builds nothing and exits 3 (2 when a read was unknown). Otherwise it builds the local branch merge.integration_branch(NAME) from the newest origin/main (one fetch): one no-ff merge commit per kept member,
   in queue order, so the first-parent chain is the build order and each second parent is a member head. A member's live head is read at
@@ -557,7 +558,7 @@ def live_heads(root, members):
 
 
 def batch_rows(root):
-    """The members of --build with no --queue. -> ([member numbers in order], {number: head sha}) from merge.reviewed_read's rows whose act is `lane lint` and whose pull's base ref is main, the
+    """The members of --build with no --queue. -> ([member numbers in order], {number: head sha}) from merge.reviewed_read's rows that merge.ready_batch_numbers takes (act `lane lint` with no lint yet, or a reviewed draft with a lint PASS on its current head), on a pull whose base ref is main, the
     lowest-numbered one (the front PR) left out. Raises ReadError when the read fails or a `lane lint` row has no pull request behind it."""
     rows = []
     try:

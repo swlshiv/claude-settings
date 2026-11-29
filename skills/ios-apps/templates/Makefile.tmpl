@@ -3,8 +3,11 @@
 # plus the slow UI tests, once per batch on the Mac. phone, then testflight if phone fails.
 # ios-ship and sim-test are claude-settings commands, on PATH from ~/.claude/bin.
 # sim-test lands with claude-settings roadmap step c89; until then, ui-test fails.
+# compile-queue is a claude-settings command too: swift test and build-for-testing wait their turn in the one Mac-wide compile queue.
+# On a machine that has no compile-queue (a Linux CI runner) QUEUE is empty and each command runs as it is.
 APP := __APP__
 NATIVE := native
+QUEUE := $(shell command -v compile-queue >/dev/null 2>&1 && echo compile-queue run --)
 
 .PHONY: tokens tokens-check kit-test project app-build ui-test native-check phone testflight
 
@@ -17,13 +20,13 @@ tokens-check:
 
 # The app logic lives in the Kit package, so its tests run in seconds with no simulator.
 kit-test:
-	swift test --package-path $(NATIVE)/$(APP)Kit
+	$(QUEUE) swift test --package-path $(NATIVE)/$(APP)Kit
 
 project:
 	cd $(NATIVE) && xcodegen generate
 
 app-build: project
-	cd $(NATIVE) && xcodebuild build-for-testing -project $(APP).xcodeproj -scheme $(APP) -derivedDataPath build \
+	cd $(NATIVE) && $(QUEUE) xcodebuild build-for-testing -project $(APP).xcodeproj -scheme $(APP) -derivedDataPath build \
 		-destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
 # Slow: the UI tests, on the one shared simulator. Once per batch, never on each pull request.

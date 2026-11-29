@@ -1,0 +1,1 @@
+- hang-stop-caps-text-stale: Decision `hang-stop` says the six short step caps are "3 or 5 min". The Guard progress beat suite CI step now has an 8 min cap, set by PR 3988 (kill-test-reaps-holders), so the decision's text is stale. Seen: 2026-11-29 x1
