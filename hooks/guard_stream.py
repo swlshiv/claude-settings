@@ -12,7 +12,7 @@ import shlex
 from guard_core import (
     DURATION, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute, _pwsh_script, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
-    is_powershell, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    is_powershell, redirect_width, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
 from merge_options import MERGE_OPTIONS
@@ -118,25 +118,10 @@ def narrating_stage(segment: str) -> str:
 
 # The interpreter flags that take the next word as their value, so `python -W ignore run.py` skips `ignore`.
 INTERPRETER_VALUE_FLAGS = ("-W", "-X")
-# A redirect word the shell strips before the interpreter runs: `2>&1`, `2>/dev/null`, `>file`, `>>file`,
-# `<file`, `&>file`. Group 1 is what follows the operator, empty for a bare `>` or `2>`, whose target is
-# the next word.
-REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>|<<<|<<|>&|<&|>|<|&>)(.*)$")
-
-
-def _redirect_width(tokens, at: int) -> int:
-    """How many words the redirect at `at` takes (1 for `2>&1`, 2 for a bare `>` and its target), 0 when
-    the word at `at` is no redirect."""
-    redirect = REDIRECT_WORD.match(tokens[at])
-    if not redirect:
-        return 0
-    return 1 if redirect.group(1) else 2
-
-
 def _skip_redirects(tokens, at: int) -> int:
     """The index of the first word from `at` on that is no redirect word. A redirect before the command
     (`2>/dev/null python3 lint/x.py`) is stripped by the shell, so the command is the word after it."""
-    while at < len(tokens) and (width := _redirect_width(tokens, at)):
+    while at < len(tokens) and (width := redirect_width(tokens, at)):
         at += width
     return at
 
@@ -167,7 +152,7 @@ def _script_operand(tokens, index: int) -> str:
     roster and lint tails judge it as they judge the path. '' for `-c <code>`, which runs no script."""
     at = index + 1
     while at < len(tokens):
-        width = _redirect_width(tokens, at)
+        width = redirect_width(tokens, at)
         if width:
             at += width
         elif tokens[at].startswith("-"):

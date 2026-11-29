@@ -16,7 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from guard_core import (
-    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
+    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, command_indexes, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
@@ -758,10 +758,15 @@ _ADD_ALL_FLAGS = {"-A", "--all", "-u", "--update"}
 
 def _commit_shape(args):
     """Return (all_flag, pathspecs) of a `git commit` call: `-a` or `--all` (also in a short
-    cluster such as `-am`), and the pathspecs. A value flag's value is never a pathspec."""
+    cluster such as `-am`), and the pathspecs. A value flag's value is never a pathspec, and neither is a shell
+    redirection (`2>&1`, `>out`, `< in`): it names a stream, not a path. A pipe or `&&` already ended the segment."""
     all_flag, specs, index, only_paths = False, [], 0, False
     while index < len(args):
         arg = args[index]
+        skipped = redirect_width(args, index)
+        if skipped:
+            index += skipped
+            continue
         index += 1
         if only_paths:
             specs.append(arg)
