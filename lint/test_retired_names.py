@@ -495,6 +495,24 @@ class ConceptBlock(unittest.TestCase):
         self.assertEqual({line.split(":", 1)[0] for line in retired_hits(repo)}, {path},
                          "a block in a file outside docs/concepts/ exempted a name from retired_hits()")
 
+    # A word a ruling's own text carried before the rename, split so this file's source holds no matchable form
+    OLD_WORD = "sub" "agent"
+
+    def test_old_word_in_the_generated_block_is_not_a_retired_hit(self):
+        """A store ruling's quoted text keeps the word it was written with, and the block is not read for it."""
+        quote = '- owner, 2026-11-16: `"one reviewer is just another %s in the session"` — store own-review-x' % self.OLD_WORD
+        repo = make_repo({self.PAGE: "# Merge pilot\n\n" + self.block(quote)})
+        self.assertIn(self.PAGE, tracked(repo), "the fixture does not track %s" % self.PAGE)
+        self.assertEqual(retired_hits(repo), [], "an old word inside the concept block is a retired hit")
+
+    def test_old_word_in_the_hand_written_purpose_is_a_retired_hit(self):
+        """The title and purpose above the block are hand-written, so an old word there is read."""
+        page = "# Merge pilot\n\nThe %s note sits above the block.\n\n" % self.OLD_WORD + self.block("- owner, 2026-11-20: Ruling one.")
+        repo = make_repo({self.PAGE: page})
+        self.assertIn(self.PAGE, tracked(repo), "the fixture does not track %s" % self.PAGE)
+        self.assertEqual(retired_hits(repo), ["%s:3: %s" % (self.PAGE, self.OLD_WORD)],
+                         "an old word in the hand-written purpose is not a retired hit")
+
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder

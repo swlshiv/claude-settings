@@ -29,6 +29,7 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 MODULE = os.environ.get("GLOSSARY_UNDER_TEST") or os.path.join(HERE, "check_glossary.py")
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR, concept_block_span, is_concept_page  # noqa: E402  the one home of a concept page's markers, folder and block
 
 CLAUDE_MD = "# Rules\n\nOne rule.<!-- rule:one-rule -->\n"
 HEAD = "# Glossary\n\n## Terms\n\n| Term | Meaning | Home | Not |\n|---|---|---|---|\n"
@@ -590,6 +591,86 @@ class CodeNameTests(Fixture):
 
     def test_the_transcript_folder_name_passes(self):
         self.green("hooks/x.py", 'D = "subagents"\n')
+
+    # Concept pages: the generated block between the markers is not read; the hand-written parts are
+
+    CONCEPT = CONCEPTS_DIR + "/guards.md"
+    README = CONCEPTS_DIR + "/README.md"
+    SLUG = "handover-notes-record"  # a record slug that holds the "not" name `handover`
+
+    def concept_page(self, head, block, tail="", title="# Concept: guards"):
+        """A concept page as the generator writes it: a hand-written head, `## Members`, one marker pair around the
+        generated block, then a hand-written tail."""
+        return (title + "\n\n" + head + "\n\n## Members\n\n- ruling: one-rule\n\n## Rulings\n\n"
+                + CONCEPT_BEGIN + "\nBuilt from store commit " + "0" * 40 + "\n\n" + block + CONCEPT_END + "\n" + tail)
+
+    def assert_side(self, page, text, inside):
+        """Scope before subject: `text` sits inside the generated block of `page`, or outside it, as the case says."""
+        begin, end = concept_block_span(page)
+        self.assertEqual(begin < page.index(text) < end, inside,
+                         "scope: %r is not %s the generated block" % (text, "inside" if inside else "outside"))
+
+    def test_record_slug_in_the_generated_block_is_not_a_finding(self):
+        line = "- `%s`: the record's first ruling." % self.SLUG
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assertTrue(is_concept_page(self.CONCEPT), "scope: %s is not a concept page" % self.CONCEPT)
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 0, out)
+
+    def test_rule_anchor_in_the_generated_block_is_not_a_finding(self):
+        line = "- Ruling text that cites `rule:handover-rule`."
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assertTrue(is_concept_page(self.CONCEPT), "scope: %s is not a concept page" % self.CONCEPT)
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 0, out)
+
+    def test_ruling_text_in_the_generated_block_is_not_a_finding(self):
+        # Control: prose is never read.
+        line = "- The owner ruled that a handover and a bundle stay out of this concept."
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 0, out)
+
+    def test_not_word_in_the_hand_written_head_is_still_a_finding(self):
+        # Control: a slug outside the block is read. The block's copy of the slug must not hide it.
+        head = "Purpose: read `%s` before a change." % self.SLUG
+        page = self.concept_page(head, "- `%s`: the record's first ruling.\n" % self.SLUG)
+        self.assert_side(page, head, inside=False)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (self.CONCEPT, page.split("\n").index(head) + 1), out)
+
+    def test_not_word_after_the_block_is_still_a_finding(self):
+        # Control: a slug after the end marker is read.
+        tail = "Trailing note: `%s`." % self.SLUG
+        page = self.concept_page("Purpose text.", "- Ruling text.\n", tail + "\n")
+        self.assert_side(page, tail, inside=False)
+        code, out = self.change(self.CONCEPT, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (self.CONCEPT, page.split("\n").index(tail) + 1), out)
+
+    def test_concepts_readme_block_is_checked_as_prose(self):
+        # Control: the README is not a concept page, so its block is read like any other prose.
+        self.assertFalse(is_concept_page(self.README), "scope: %s is a concept page" % self.README)
+        line = "- `%s`: generated into the folder README." % self.SLUG
+        page = self.concept_page("Folder purpose.", line + "\n", title="# Concepts")
+        self.assert_side(page, line, inside=True)
+        code, out = self.change(self.README, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (self.README, page.split("\n").index(line) + 1), out)
+
+    def test_markers_outside_the_concept_folder_exempt_nothing(self):
+        # Control: only the pages of the concept folder have the exemption.
+        path = "docs/notes.md"
+        line = "- `%s`: generated." % self.SLUG
+        page = self.concept_page("Purpose text.", line + "\n")
+        self.assertFalse(is_concept_page(path), "scope: %s is a concept page" % path)
+        code, out = self.change(path, page)
+        self.assertEqual(code, 1, out)
+        self.assertIn("%s:%d:" % (path, page.split("\n").index(line) + 1), out)
 
 
 class KeptNameTests(Fixture):
