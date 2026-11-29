@@ -533,7 +533,7 @@ mtc_bash("the incident Python write, a single-quoted updatedAt 10 minutes ahead 
          carries=("23:30 CST", "2026-11-01T23:30-06:00", "2026-11-02T05:30Z"), transcript=TRIAGE_TRANSCRIPT)
 # Passes: the same write at 23:41 CST, a minute after its value. A value behind the clock passes.
 mtc_bash("the incident Python write at 23:41 CST, a minute after its value, is allowed", "allow",
-         INCIDENT_PYTHON_WRITE, clock="2026-11-01T23:41:00-06:00", transcript=TRIAGE_TRANSCRIPT)
+         INCIDENT_PYTHON_WRITE_PIPEFAIL, clock="2026-11-01T23:41:00-06:00", transcript=TRIAGE_TRANSCRIPT)
 # Passes: a single-quoted repair from 14:30 to 14:10 at -06:00, the behind value last. Only the last keyed literal is
 # judged, and it is behind the clock.
 mtc_bash("a Bash single-quoted repair from 14:30 to 14:10 at -06:00, the behind value last, is allowed", "allow",

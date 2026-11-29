@@ -1,0 +1,1 @@
+- git-list-flags-misread: _GIT_LIST_FLAGS (hooks/guard_stream.py) reads branch --sort=... and tag --format=... as writes, and reads branch -r -d (a delete) as a listing, so it passes. An || exit 1 after a pipefail pipeline gates correctly but is refused. OUT=pre$(...) is not read as a feed into a later command. Home: decision pipe-hides-git-failure. Seen: 2026-11-29 x1

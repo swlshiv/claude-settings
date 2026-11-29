@@ -1442,7 +1442,7 @@ record_allow("the newest own record wins: a lane record, then a triage record, i
              VCS + " push origin roadmap", role_path("lane-then-triage"))
 # The incident python write is a triage command that ends in a push to roadmap, so it runs under a triage record.
 sh("env: heredoc-allow: the incident python write, an escaped quote and an env folder in the body, is allowed",
-   INCIDENT_PYTHON_WRITE, "allow", cwd=NOGIT, transcript=TRIAGE_TRANSCRIPT, env=ROLE_ENV)
+   INCIDENT_PYTHON_WRITE_PIPEFAIL, "allow", cwd=NOGIT, transcript=TRIAGE_TRANSCRIPT, env=ROLE_ENV)
 # A lane's pushes to other branches, and the fork's own name, are not the record branch.
 record_allow("a lane's push to lane/foo is allowed", VCS + " push origin lane/foo", LANE_TRANSCRIPT)
 record_allow("a lane's push to roadmap-notes, another branch, is allowed", VCS + " push origin roadmap-notes",
