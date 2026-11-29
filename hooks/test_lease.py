@@ -11,8 +11,10 @@ network. Roster removal is not built.
 import contextlib
 import getpass
 import hashlib
+import importlib.machinery
 import importlib.util
 import io
+import json
 import os
 import shutil
 import signal
@@ -827,8 +829,9 @@ class LeaseCommandTest(LeaseCase):
 # the queue reads in place of os.cpu_count(); the test seam for a small count), CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE (cloud),
 # CI and GITHUB_ACTIONS (true: a no-op). A no-op is uname -s not Darwin, or any of those three: CMD runs at once, nothing is taken,
 # the store stays empty, and the log gets one line with kind=skip. A run that must wait prints one stderr line starting `waiting:`
-# when its wait starts. The queue is strict FIFO. Liveness of a holder: its pid is alive and `ps -o lstart=` gives the start time its
-# record holds (bin/sim-lease start_time and is_live are the home to reuse). Module hooks/compile_queue.py: slot_count(env, cpus) ->
+# when its wait starts. The queue is strict FIFO, except that a ticket holds back a free slot only while its run is live and waits:
+# a ticket whose run holds a slot, or whose pid has ended, holds back nothing. Liveness of a holder: its pid is alive and `ps -o
+# lstart=` gives the start time its record holds (bin/sim-lease start_time and is_live are the home to reuse). Module hooks/compile_queue.py: slot_count(env, cpus) ->
 # int, and main(argv) -> int, which reads the brake's disk floor as guard.read_load()["disk_free_gb"].
 # A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination exits 2 with one stderr line that names sim-test,
 # unless COMPILE_QUEUE_FROM_SIM_TEST=1: bin/sim-test sets that marker on the queue run it starts, and no other caller does.
@@ -1383,6 +1386,117 @@ class CompileSimBootTest(CompileCase):
                 rc = self.run_marked(label, cmd)
                 self.assertEqual(rc, 0, "%s was refused or failed: rc=%s %s" % (label, rc, self.text(label)))
                 self.assertTrue(os.path.exists(self.mark(label)), "%s did not run" % label)
+
+
+_SIM_LEASE = []
+
+
+def sim_lease_module():
+    """bin/sim-lease, loaded by path as hooks/compile_queue.py loads it (no bytecode written): the one home of start_time and is_live."""
+    if not _SIM_LEASE:
+        keep = sys.dont_write_bytecode
+        sys.dont_write_bytecode = True
+        try:
+            loader = importlib.machinery.SourceFileLoader("sim_lease_fixture", os.path.join(ROOT, "bin", "sim-lease"))
+            module = importlib.util.module_from_spec(importlib.util.spec_from_loader("sim_lease_fixture", loader))
+            loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = keep
+        _SIM_LEASE.append(module)
+    return _SIM_LEASE[0]
+
+
+def waiter_name(host, k):
+    """The waiter cell a ticket is filed in: compile-<first 8 hex of sha256(host id)>-w<k>, as hooks/compile_queue.py cell_name gives it."""
+    return "compile-%s-w%d" % (hashlib.sha256(host.encode("utf-8")).hexdigest()[:8], k)
+
+
+class CompileStaleTicketTest(CompileCase):
+    """A ticket holds back a free slot only while its run is live and waits. A ticket whose run holds a slot, or whose pid has ended,
+    holds back nothing. The cells are seeded in the folder store (COMPILE_QUEUE_HOME/state.json). The live holders are this process
+    and its parent, alive for the whole case; each seeded live entry reads as live through bin/sim-lease is_live before a run starts."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ["COMPILE_QUEUE_HOST"] = QUEUE_HOST
+        self.slots(3)
+        self.own, self.parent = os.getpid(), os.getppid()
+
+    def live(self, pid, holder, seq):
+        """An entry for a live pid, with the start time bin/sim-lease reads for it, so the queue reads the same start back."""
+        entry = {"holder": holder, "pid": pid, "start": sim_lease_module().start_time(pid), "at": "fixture", "seq": seq}
+        self.assertTrue(sim_lease_module().is_live(entry), "fixture: pid %d does not read as live" % pid)
+        return entry
+
+    def ended(self, holder, seq):
+        """An entry whose pid has ended: a process that exited, and a start time that no process has."""
+        proc = subprocess.Popen([sys.executable, "-c", "pass"])
+        proc.wait(timeout=HANG_S)
+        entry = {"holder": holder, "pid": proc.pid, "start": "Thu Jan  1 00:00:00 1970", "at": "fixture", "seq": seq}
+        self.assertFalse(sim_lease_module().is_live(entry), "fixture: an ended pid reads as live")
+        return entry
+
+    def seed(self, cells):
+        os.makedirs(self.store, exist_ok=True)
+        with open(os.path.join(self.store, "state.json"), "w", encoding="utf-8") as handle:
+            json.dump(cells, handle)
+
+    def test_a_newcomer_takes_a_free_slot_at_once_when_the_only_ticket_ahead_belongs_to_a_run_that_holds_a_slot(self):
+        """Slot 1 is held by the parent, slot 2 by run X (this process), and X's ticket is still live in w1, ahead of the newcomer.
+        Slot 3 is free. The newcomer, with --wait 1, takes slot 3 at once: exit 0, its command runs, and no `waiting:` line is
+        printed. Old code holds the newcomer behind X's ticket, so it waits out --wait and exits 1."""
+        self.need_queue()
+        self.seed({
+            slot_name(QUEUE_HOST, 1): self.live(self.parent, "run-parent", 0),
+            slot_name(QUEUE_HOST, 2): self.live(self.own, "run-x", 1),
+            waiter_name(QUEUE_HOST, 1): self.live(self.own, "run-x", 1),
+        })
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        rc = self.finish(newcomer)
+        err = self.text("N")
+        self.assertEqual(rc, 0, "a free slot was not taken while only a slot-holding run's ticket was ahead: rc=%s %s" % (rc, err))
+        self.assertTrue(os.path.exists(self.mark("N")), "the newcomer took a slot but its command did not run")
+        self.assertNotIn("waiting:", err, "the newcomer waited though slot 3 was free: " + err)
+
+    def test_the_wait_line_never_says_every_slot_is_held_while_one_is_free(self):
+        """Slot 1 is held by the parent; slots 2 and 3 are free, and a live waiter (this process) holds ticket w1 ahead, with no slot.
+        The newcomer waits, as strict order requires, and exits 1 after --wait 1. Its `waiting:` line must not say every slot is
+        held, since two are free."""
+        self.need_queue()
+        self.seed({
+            slot_name(QUEUE_HOST, 1): self.live(self.parent, "run-parent", 0),
+            waiter_name(QUEUE_HOST, 1): self.live(self.own, "run-waiter", 1),
+        })
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        rc = self.finish(newcomer)
+        err = self.text("N")
+        self.assertEqual(rc, 1, "the newcomer did not wait behind the earlier ticket: rc=%s %s" % (rc, err))
+        self.assertRegex(err, r"(?m)^waiting:", "no waiting: line was printed: " + err)
+        self.assertNotRegex(err, r"(?i)\b(every|all)\b[^\n]*\bheld\b",
+                            "the wait line says every slot is held while slots 2 and 3 are free: " + err)
+
+    def test_a_ticket_of_an_ended_run_never_holds_back_a_free_slot(self):
+        """Control: the only ticket ahead belongs to a run whose pid has ended, and all three slots are free. The newcomer takes one at once."""
+        self.need_queue()
+        self.seed({waiter_name(QUEUE_HOST, 1): self.ended("run-ended", 1)})
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        rc = self.finish(newcomer)
+        self.assertEqual(rc, 0, "control: an ended run's ticket held back a free slot: rc=%s %s" % (rc, self.text("N")))
+        self.assertTrue(os.path.exists(self.mark("N")), "control: the newcomer's command did not run")
+
+    def test_control_a_wait_with_every_slot_held_says_so(self):
+        """Control: two slots, both held by live runs. The newcomer waits out --wait and its `waiting:` line says every slot is held."""
+        self.need_queue()
+        self.slots(2)
+        self.seed({
+            slot_name(QUEUE_HOST, 1): self.live(self.parent, "run-parent", 0),
+            slot_name(QUEUE_HOST, 2): self.live(self.own, "run-x", 1),
+        })
+        newcomer = self.spawn("N", ["--wait", "1"], self.touch_cmd("N"))
+        rc = self.finish(newcomer)
+        err = self.text("N")
+        self.assertEqual(rc, 1, "control: a newcomer with every slot held did not wait out --wait: rc=%s %s" % (rc, err))
+        self.assertRegex(err, r"(?i)every slot is held", "control: the wait line does not say every slot is held: " + err)
 
 
 class CompileSkipTest(CompileCase):
