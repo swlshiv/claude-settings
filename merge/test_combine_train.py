@@ -1296,6 +1296,26 @@ def names_only(reason, measure):
     return names_measure(reason, measure) and not any(names_measure(reason, other) for other in MEASURE_NAMES if other != measure)
 
 
+class BlockNamesEachDrop(unittest.TestCase):
+    """The build writes its counts into the integration PR body, the one home being merge.freeze_lines: a `Lane:` line for each built member and a
+    `Dropped:` line for each left-out member. Stdout is no record, and read_measures takes clash_rate from these lines (decision session-tiers, item 2)."""
+
+    def test_a_clash_with_newest_main_is_a_dropped_line_in_the_printed_block(self):
+        root = make_repo({"README.md": "x\n", "shared.txt": "line a\n"}, checks=READY)
+        clash = TWELVE[-1]
+        heads = add_members(root, TWELVE[:-1]) + [(clash, add_pr(root, clash, {"shared.txt": "line b\n"}))]
+        queue = build_queue(root, heads)
+        advance_main(root, {"shared.txt": "line c\n"})
+        rc, out, err, _ci = run_build(root, queue)
+        begins, ends, block = printed_block(out)
+        self.assertIsNotNone(block, "the build printed no one freeze block (%d begin, %d end lines): %s" % (begins, ends, shown(out, err)))
+        lanes = [line for line in block.splitlines() if line.startswith("Lane: #")]
+        dropped = [line for line in block.splitlines() if line.startswith("Dropped: #")]
+        self.assertEqual(len(lanes), 11, "the block holds %d Lane lines, want one per built member, 11: %s" % (len(lanes), block))
+        self.assertEqual(dropped, ["Dropped: #%d" % clash],
+                         "the block names no Dropped line for #%d, the member that clashes, so its drop is not on the PR: %s" % (clash, block))
+
+
 class BatchVerdictByMinutes(unittest.TestCase):
     """Not-built reds on main: combine_train.batch_verdict does not exist yet, so each case fails by assert, and the count of 10 still decides."""
 
@@ -1343,28 +1363,55 @@ class BatchVerdictByMinutes(unittest.TestCase):
 
 
 class RecordedHost:
-    """A fake of the two REST reads a host gives: pages(rel) for a list and api(rel) for one object (merge.Host.pages, merge.Host.api). It answers
-    the routes it holds and records every call. A route it does not hold is kept in `unlisted`, which a case must find empty."""
+    """A fake of the two REST reads a host gives: pages(rel) for a list and api(rel) for one object (merge.Host.pages, merge.Host.api). It serves
+    two routes only: the closed pull list (a route with `pulls` and `state=closed`) and the runs of a head it holds (`actions/runs?head_sha=SHA`).
+    `handles` says whether a route is one of them; every other route is the real host's to answer (served_history)."""
 
     def __init__(self, pulls=(), runs=None):
-        self.pulls, self.runs, self.calls, self.unlisted = list(pulls), dict(runs or {}), [], []
+        self.pulls, self.runs, self.calls = list(pulls), dict(runs or {}), []
 
-    def route(self, rel):
-        self.calls.append(rel)
-        if rel.startswith("repos/swlshiv/claude-settings/pulls"):
-            return self.pulls
+    def sha_of(self, rel):
         m = re.search(r"actions/runs\?.*head_sha=([0-9a-f]{40})", rel)
-        if m:
-            return {"workflow_runs": self.runs.get(m.group(1), [])}
-        self.unlisted.append(rel)
-        return None
+        return m.group(1) if m else None
+
+    def handles(self, rel):
+        return ("pulls" in rel and "state=closed" in rel) or self.sha_of(rel) in self.runs
+
+    def answer(self, rel, wrap):
+        self.calls.append(rel)
+        if "state=closed" in rel:
+            return list(self.pulls)
+        runs = list(self.runs[self.sha_of(rel)])
+        return {"workflow_runs": runs} if wrap else runs
 
     def pages(self, rel, key=None, fields=None, bulk=False, memo=True):
-        got = self.route(rel)
-        return [] if got is None else (got["workflow_runs"] if isinstance(got, dict) else got)
+        return self.answer(rel, wrap=False)
 
     def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True):
-        return self.route(rel)
+        return self.answer(rel, wrap=True)
+
+
+def folding_history():
+    """The integration history the hint cases serve: one closed PR of four kept members and one dropped, with a 1200 s checks run on its head.
+    At 11 members that is a fold at a lint of 550 s (11 * 550 against 550 + 0.2 * 1200)."""
+    pr = integration_pr(3001, "measured", lanes=[3101, 3102, 3103, 3104], dropped=[3105])
+    return [pr], {head_of(3001): [checks_run(3001, 1200), checks_run(3001, 180, name="lane-touched-tests")]}
+
+
+def served_history(host, prs, runs):
+    """Serve the closed integration PRs `prs` and the runs `runs` from `host` itself: its two REST reads answer those routes, and every other
+    route is read the real way (the shim's, in the cases that use one). -> the RecordedHost that answers, for its call log."""
+    fake = RecordedHost(pulls=prs, runs=runs)
+    real_pages, real_api = host.pages, host.api
+
+    def pages(rel, *a, **k):
+        return fake.answer(rel, wrap=False) if fake.handles(rel) else real_pages(rel, *a, **k)
+
+    def api(rel, *a, **k):
+        return fake.answer(rel, wrap=True) if fake.handles(rel) else real_api(rel, *a, **k)
+
+    host.pages, host.api = pages, api
+    return fake
 
 
 def head_of(number):
@@ -1408,7 +1455,7 @@ class MeasuresFromIntegrationPRs(unittest.TestCase):
         self.assertIsNotNone(got["lint_seconds"], "lint_seconds is unknown with no lane lint run to read, so it must take the measured fallback")
         verdict = verdict_of(self, [member(n) for n in (3101, 3102, 3103, 3104)], got)
         self.assertTrue(verdict.fold, "the measured backlog must fold: %s" % verdict.reason)
-        self.assertEqual(host.unlisted, [], "the reader read a route the fake does not hold: %s" % host.unlisted)
+        self.assertTrue(all(host.handles(c) for c in host.calls), "the reader read a route the fake does not serve: %s" % host.calls)
 
     def test_no_integration_pr_gives_none_and_the_backlog_goes_alone(self):
         ordinary = {"number": 3200, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "A lane", "body": "no freeze block here",
@@ -1516,17 +1563,37 @@ class BatchMemberOwnRunGreen(unittest.TestCase):
         why = [line for line in out.splitlines() if re.search(r"fewer than two|merge alone|no (integration )?branch built", line, re.I)]
         self.assertTrue(why, "one member left builds nothing and prints no line that says why: %s" % shown(out, err))
 
-    def hint_text(self, fx):
-        """The combine hint of the fixture's repo, as the lane lint prints it: merge.combine_hint, with the build's runs read through the shim."""
+    def hint_text(self, fx, history=None):
+        """The combine hint of the fixture's repo, as the lane lint prints it: merge.combine_hint, with the build's runs read through the shim. The host
+        serves the integration history (folding_history by default), so the backlog is measured, not counted; the load reads 1.0 per CPU."""
         hint = io.StringIO()
         env = {"PATH": fx["shims"] + os.pathsep + os.environ.get("PATH", "")}
+        host = merge.Host(cwd=fx["root"])
+        served_history(host, *(history or folding_history()))
         with unittest.mock.patch.dict(os.environ, env), \
                 unittest.mock.patch.object(merge, "other_lane_lint_pids", lambda root: [4242]), \
                 unittest.mock.patch.object(merge, "reviewed_read", fx["stub"]), \
+                unittest.mock.patch.object(merge, "mutate_load_per_cpu", lambda: 1.0), \
                 contextlib.redirect_stdout(hint), contextlib.redirect_stderr(io.StringIO()):
             strip_caller_env()
-            merge.combine_hint(fx["root"], merge.Host(cwd=fx["root"]))
+            merge.combine_hint(fx["root"], host)
         return hint.getvalue()
+
+    def test_a_measured_backlog_prints_the_fold_line_and_the_verdict_reason(self):
+        """Addendum (a), end to end: combine_hint on a host with one integration PR (a drop in its freeze block) prints the fold line, and the
+        line carries the verdict's reason, which the reader's measures give (decision session-tiers, item 2)."""
+        import combine_train  # imported in the case, so a missing tool fails this case alone
+        rows = [(n, "batch") for n in range(101, 106)]  # the front (101) and four members: a count below ten, so only the measures can fold it
+        fx = reviewed_fixture(rows)
+        text = self.hint_text(fx)
+        line = self.names_line(text)
+        self.assertIn("--build", line, "the measured backlog of four members folds, so the hint must print the build command: %s" % text[:300])
+        host = merge.Host(cwd=fx["root"])
+        served_history(host, *folding_history())
+        with unittest.mock.patch.object(merge, "mutate_load_per_cpu", lambda: 1.0):
+            measured = combine_train.read_measures(host)
+        reason = verdict_of(self, [member(n) for n in range(102, 106)], measured).reason
+        self.assertIn(reason, line, "the fold line does not carry the verdict's reason %r: %s" % (reason, line))
 
     @staticmethod
     def names_line(text):
