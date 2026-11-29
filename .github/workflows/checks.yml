@@ -582,6 +582,7 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_hook_catalog.py
 
+      # The check also renders each concept page's rulings block from the ruled store on origin/roadmap. This job's checkout is full-depth (fetch-depth 0), which fetches every branch, so that ref is already here and the check fetches nothing. The checkout keeps no credentials, so a fetch here would fail anyway.
       - name: Hook catalog check
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_any == 'true') }}
         run: python3 lint/hook_catalog.py --check
