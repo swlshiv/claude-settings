@@ -9,6 +9,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 - record: lease
 - record: gh-api-budget
 - record: start-checks-after-call
+- record: sim-lease-tool
 - record: shared-resource-owner
 - record: merge-lock
 - ruling: r43
@@ -79,4 +80,5 @@ Built from records commit 9eb0cc7dce1dc171bb31d265156f5d305d70a5b7
 - record, no date: "Backends." — merge-lock, no step
 - record, no date: "Release." — merge-lock, no step
 - record, no date: "Unlock." — merge-lock, no step
+- unknown: record sim-lease-tool has no ruling section
 <!-- concept-rulings:end -->
