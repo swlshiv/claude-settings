@@ -7,9 +7,9 @@ The machine-wide sweep (`the-janitor-is-one-machine-wide-sweep`) removes an Xcod
 Each real subfolder of the root gets one row, kind `derived-data`. A link gets a KEEP row and is never followed. A file in the root gets no row. A folder is REAP only when every check holds. Any other result keeps it, and the row gives the reason.
 
 1. **Its `info.plist` parses** (`plistlib`) and `WorkspacePath` is an absolute path. No `info.plist`, a plist that does not parse, a plist with no `WorkspacePath` and a relative path all keep. The reason names unknown.
-2. **The workspace is gone.** The first two components of its path exist (an unmounted `/Volumes/X` keeps), and `stat` says the path is absent. Any other `stat` error keeps.
+2. **The workspace is gone.** The path is read as written, never normalized. A NUL byte or a `..` in it keeps. The first two components exist (an unmounted `/Volumes/X` keeps). No existing ancestor is a link whose target is missing (that target may sit on an unmounted volume, so the folder keeps). The first component that does not exist is absent. Any other read error keeps. Every keep here names unknown, so the summary counts it. An unexpected `ValueError` or `OSError` on one folder keeps that folder as unknown and the pass goes on.
 3. **The folder and its `info.plist` are idle one hour or more** by mtime (`DERIVED_DATA_IDLE_SECONDS`).
-4. **No live session record has its cwd inside it** (`git_reads.worktree_live_session`, `absent_is_out` on, as the trash reap sets it). An unreadable session read keeps.
+4. **No live session record has its cwd inside it** (`git_reads.worktree_live_session`). An unreadable session read keeps. The pass reads the session records once and reuses that read for every folder (`_session_records_once`).
 5. **No process has its cwd or an open file inside it.** The read is `_busy_reasons`, the same batch the leftover temp step uses. A failed read keeps.
 
 Behaviour:
@@ -25,9 +25,17 @@ Why no archive. A DerivedData folder is build output that Xcode regenerates from
 
 Known limit: a `--confirm` run that fails partway through a folder can delete its `info.plist` before the rest. The folder then has no `info.plist` and keeps as unknown on every later run. The person removes it.
 
-Cost (unpinned): per run, one listdir of the root, one plist read and a few stats for each subfolder, one walk for the size of each REAP folder, and no file written. A folder that passes every check before the process read adds one `lsof +D` batch for all such folders and one fresh `lsof -d cwd`, the only process starts, and no test pins them (unpinned).
+Departs from `the-janitor-is-one-machine-wide-sweep`, its line "Leftover folders are deleted only when proven twice" ("The repository knows its own build output; the sweep does not."). A repository names its own build output there. DerivedData sits outside every repository, and once its workspace is gone no repository can own it, so the sweep judges it from the folder's own `info.plist`. This record is not that rule's home. No owner ruling files this departure yet. The lane is the owner's "completely cool with a new lane for machine work" (open-work sheet). The preview on the owner's sheet (76 folders, 43.8 GB, 02:59 CST Nov 29) waits for his word before any merge.
 
-Tests. `janitor/test_sweep.py`, class `DerivedDataReapTests`, pins a case for each check above, for the link, for the missing root and for the empty root. It does not pin the deadline keep, the SessionEnd skip or the exit code of a failed removal.
+Why `absent_is_out` is on. `git_reads.worktree_live_session` allows it only for a caller that also keeps dirty, locked or unmerged trees, because a moved folder reads like a removed one. Nothing here is a worktree, so there is no such tree to lose. The process read (check 5) backs the session read, and the folder is regenerable build output. With the flag off, one record whose cwd folder is gone makes the read unmatched, and every folder keeps as unknown.
+
+The preview lists two folders a builder probe made: `Probe-cdidicndegogrbelcvkqlnukbqgj` and `Probe-gbkqazkyoizhbwdiduffavqbipax`. Both are scratch folders. The probes are filed as debts `no-rm-xcode-library` and `ask-defaults-write-apple`.
+
+Gap: the process read is taken once for the batch, and each removal comes after a size walk of the earlier folders. A process that starts in a later folder inside that gap is not seen.
+
+Cost (unpinned): per run, one listdir of the root, one plist read and a few stats for each subfolder, and one size walk for each REAP folder. No file is written. The pass reads `session_records()` (`hooks/git_reads.py`) once, not once per candidate, and no test pins that. The folders that pass every check before the process read add one `lsof +D` batch (`_busy_reasons`) and one extra `lsof -d cwd`, unpinned. If the batch fails, `_busy_reasons` falls back to one `lsof +D` per folder, unpinned. Measured on one Mac with 205 folders: 124 s and 138 s for judge plus preview, 47.7 s for the judge alone in one sample, and one run past 300 s, cause unmeasured.
+
+Tests. `janitor/test_sweep.py`, class `DerivedDataReapTests`, pins a case for each check above, for a dangling link above the workspace, a NUL byte, `..`, the unmounted-volume count in the summary, for the link, for the missing root and for the empty root. It does not pin the deadline keep, the SessionEnd skip or the exit code of a failed removal.
 
 Kind: process
 Home: janitor/sweep.py

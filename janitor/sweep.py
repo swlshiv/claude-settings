@@ -2361,22 +2361,38 @@ def _derived_workspace(folder: str):
 
 
 def _workspace_gone(path: str):
-    """`(gone, reason)`. Gone only when the path's first two components exist (an unmounted `/Volumes/X`
-    does not) and `stat` says the path is absent. Any other error is unknown."""
-    parts = [p for p in os.path.normpath(path).split(os.sep) if p]
+    """`(gone, reason)`. Gone only when the path is plain (no NUL byte, no `..`), its first two components
+    exist (an unmounted `/Volumes/X` does not), no existing ancestor is a link whose target is missing (the
+    target may sit on an unmounted volume), and the first component that does not exist is absent. Any other
+    error is unknown. The path is never normalized, so `..` cannot hide a link."""
+    if "\x00" in path:
+        return False, "the workspace path holds a NUL byte, so its workspace is unknown"
+    parts = [p for p in path.split(os.sep) if p]
+    if ".." in parts:
+        return False, "the workspace path holds .., so its workspace is unknown"
     anchor = os.sep + os.sep.join(parts[:2])
     try:
         os.stat(anchor)
     except (FileNotFoundError, NotADirectoryError):
-        return False, "its volume %s is not mounted" % anchor
+        return False, "its volume %s is not mounted, so its workspace is unknown" % anchor
     except OSError as err:
         return False, "the volume read failed (%s), so its workspace is unknown" % type(err).__name__
-    try:
-        os.stat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return True, "its workspace is gone"
-    except OSError as err:
-        return False, "the workspace read failed (%s), so its workspace is unknown" % type(err).__name__
+    here = os.sep
+    for part in parts:
+        here = os.path.join(here, part)
+        try:
+            info = os.lstat(here)
+        except (FileNotFoundError, NotADirectoryError):
+            return True, "its workspace is gone"
+        except OSError as err:
+            return False, "the workspace read failed (%s), so its workspace is unknown" % type(err).__name__
+        if stat.S_ISLNK(info.st_mode):
+            try:
+                os.stat(here)
+            except (FileNotFoundError, NotADirectoryError):
+                return False, "%s is a link to a missing target, so its workspace is unknown" % here
+            except OSError as err:
+                return False, "the link read failed (%s), so its workspace is unknown" % type(err).__name__
     return False, "its workspace still exists"
 
 
@@ -2422,6 +2438,26 @@ def _human_bytes(count: float) -> str:
     return "%.1f GB" % count
 
 
+@contextlib.contextmanager
+def _session_records_once():
+    """Reads the session records on the first ask and answers every later ask from that read, so one pass
+    reads the folder once, not once per candidate. The preview cache (`_begin_preview_cache`) does the same
+    for a preview only."""
+    real = git_reads.session_records
+    held = []
+
+    def once():
+        if not held:
+            held.append(real())
+        return held[0]
+
+    git_reads.session_records = once
+    try:
+        yield
+    finally:
+        git_reads.session_records = real
+
+
 def find_derived_data(root: str, now: float):
     """One decision per real subfolder of ROOT, or `None` when ROOT cannot be listed (a missing root is `[]`).
     A file in ROOT is no folder and gets no row. One batch reads the processes inside the folders that pass
@@ -2434,25 +2470,34 @@ def find_derived_data(root: str, now: float):
         return None
     decisions = []
     candidates = []
-    for name in names:
-        path = os.path.join(root, name)
-        if not is_link(path):
-            try:
-                if not stat.S_ISDIR(os.lstat(path).st_mode):
+    with _session_records_once():
+        for name in names:
+            path = os.path.join(root, name)
+            if not is_link(path):
+                try:
+                    if not stat.S_ISDIR(os.lstat(path).st_mode):
+                        continue
+                except OSError:
                     continue
-            except OSError:
-                continue
-        decision = {"path": path, "name": name, **_derived_judge(path, now)}
-        decisions.append(decision)
-        if decision["action"] is None:
-            live = git_reads.worktree_live_session(path, absent_is_out=True)
-            if live is None:
-                decision.update(action="keep", reason="the session read failed, so its sessions are unknown",
-                                unknown=True)
-            elif live:
-                decision.update(action="keep", reason="a live session has its cwd inside")
-            else:
-                candidates.append(decision)
+            try:
+                judged = _derived_judge(path, now)
+            except (ValueError, OSError) as err:  # one folder's odd read keeps that folder, never the pass
+                judged = {"action": "keep", "unknown": True,
+                          "reason": "the read failed (%s), so its workspace is unknown" % type(err).__name__}
+            decision = {"path": path, "name": name, **judged}
+            decisions.append(decision)
+            if decision["action"] is None:
+                # absent_is_out: one record whose cwd folder is gone would otherwise keep every folder as
+                # unknown. The flag is allowed for a caller that also keeps dirty, locked or unmerged trees;
+                # nothing here is a worktree, and the process read below backs the answer.
+                live = git_reads.worktree_live_session(path, absent_is_out=True)
+                if live is None:
+                    decision.update(action="keep", reason="the session read failed, so its sessions are unknown",
+                                    unknown=True)
+                elif live:
+                    decision.update(action="keep", reason="a live session has its cwd inside")
+                else:
+                    candidates.append(decision)
     if candidates:
         with fresh_process_reads(), shared_process_table():  # a removal rests on a read taken now
             busy = _busy_reasons([d["path"] for d in candidates])
