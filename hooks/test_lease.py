@@ -669,18 +669,19 @@ class LeaseRefsWrittenTest(LeaseCase):
     """Which refs the lease calls write in a clone: a read writes its local ref and no remote-tracking ref, and a take's push
     writes no remote-tracking ref in the taker's clone."""
 
-    def test_a_read_writes_its_local_ref_and_no_remote_tracking_ref(self):
+    def test_a_read_leaves_no_read_ref_no_remote_tracking_ref_and_no_fetch_head(self):
+        """The read is a dry-run fetch (debt lease-read-shared-ref): it leaves no refs/lease-read/ ref, no remote-tracking ref for the
+        lease and no FETCH_HEAD in the clone it read from. Red on the fetch that stored the tip in refs/lease-read/."""
         self.need()
         other = self.clone("other")
         lease.take(other, "origin", NAME, ALPHA)  # in another clone, so the refs this clone ends with are the read's own
         self.assertEqual(self.tracking_refs(self.repo), [], "control: the clone had a remote-tracking ref for the lease before the read")
         record = lease.read(self.repo, "origin", NAME)
         self.assertIsNotNone(record, "control: the read found no record")
-        self.assertTrue(git(self.repo, "rev-parse", "-q", "--verify", "refs/lease-read/" + NAME, check=False).stdout.strip(),
-                        "control: the read left no refs/lease-read/%s ref" % NAME)
-        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "FETCH_HEAD")), "control: the read wrote FETCH_HEAD")
-        tracking = self.tracking_refs(self.repo)
-        self.assertEqual(tracking, [], "a read wrote a remote-tracking ref for the lease in the clone it read from")
+        read_refs = git(self.repo, "for-each-ref", "--format=%(refname)", "refs/lease-read/").stdout.split()
+        self.assertEqual(read_refs, [], "a read left a refs/lease-read/ ref behind in the clone it read from: %s" % read_refs)
+        self.assertEqual(self.tracking_refs(self.repo), [], "a read wrote a remote-tracking ref for the lease in the clone it read from")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, ".git", "FETCH_HEAD")), "a read wrote FETCH_HEAD in the clone it read from")
 
     def test_a_take_writes_no_remote_tracking_ref_in_the_takers_clone(self):
         self.need()
