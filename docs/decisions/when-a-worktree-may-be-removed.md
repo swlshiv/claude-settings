@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree that is not merged. Pushed is enough (HEAD need not be merged) for the agent-end reap and the `agent-*` rule only. A dirty tree is never reaped.
+Four idle limits. 30 min: agent-end reap. 1 h: unattended `--confirm`, a merged tree. 4 h: session-end agent rule. 24 h: unattended `--confirm`, a pushed tree that is not merged. Pushed is enough (HEAD need not be merged) for the agent-end reap and the `agent-*` rule only. A dirty tree goes only after its dirty state is archived to its origin ("A dirty tree", below), and only in a full sweep run with no deadline.
 
 Four routes remove a worktree. One is the unattended `--confirm` run. Two remove a tree under `.claude/worktrees/agent-*` without both of its conditions: the agent-end reap and the session-end sweep's agent rule. No route runs a remover a repo supplies (decisions `the-janitor-is-one-machine-wide-sweep` and `uniform-over-variants`, owner 2026-10-27 12:51 CDT). The merge tool also removes the worktree that holds the branch it merged (owner, 2026-10-25, step c44). It calls the sweep's `--fast` judgment with `--attended` for that one tree, so there is no idle wait. The tree goes when it is clean and its HEAD is in the merged head. No lock, live session or process may hold it, and it may not be the caller's cwd. A session record whose folder is gone stands in no tree, but a process inside still holds it (owner ruling, 20:53 CST Nov 24 2026; decision `session-record-gone-folder`). On the four routes, a failed read keeps the tree, except one process whose cwd cannot be read: it is out of scope, not inside.
 
@@ -25,7 +25,7 @@ Each route keeps its own limit. A clean, pushed agent worktree that is not merge
 - This covers every worktree reap, locked or not. `--confirm` unlocks, then removes, never with `--force`. If removal fails, the sweep restores the lock. After a cut-short remove, `_restore_cut_short` writes the deleted tracked files back from the index, never with `--force` (owner, 2026-10-15, review point 4).
 - Shared-tree guard: `git worktree remove` passes a tree whose dirty files all equal blobs in pushed commits. The commits are HEAD, its merge-base with the default branch, and HEAD's reflog (20 entries). The tree has no unpushed commit and no untracked file. The locked, live-session and process reads still apply. Risk kind: incident, 2026-11-01 22:41 CST. Home: `git_reads.dirty_paths_are_pushed_copies`. Cost: at most 14 fixed git process starts per `git worktree remove` call on a dirty tree, then one `ls-tree` per candidate tried (at most 22) and one `for-each-ref` per matched candidate. No files written. No other call pays it. A test in `hooks/test_guard.py` proves the bound.
 - A stale agent lock is judged by the rule in `the-janitor-is-one-machine-wide-sweep`.
-- Owner grant, 2026-10-13 15:56 CDT: option A. The janitor's dirty test stays as it is. No junk-pattern change. Reaping dirty trees stays closed. The restore-point rule does not reopen it.
+- Owner grant, 2026-10-13 15:56 CDT: option A. The janitor's dirty test stays as it is. No junk-pattern change. The sentence "Reaping dirty trees stays closed" is stale: see "A dirty tree", below.
 - Re-measure `q_max` after the lane `worktree-hook-paths` merges. It is unmeasured until then.
 - Fetch, owner ruling 2026-10-19 (CDT): `sweep.py` runs `git fetch --prune` in each repo before it judges a tree. It moves only remote-tracking refs. It drops a remote head the clone lacks, and keeps no tree as unreadable for it. Why: a local `origin/*` ref lags the remote, and the live read cannot test a head the clone lacks.
   - Orchestrator's call, 2026-10-19: the fetch runs in preview mode too.
@@ -34,6 +34,33 @@ Each route keeps its own limit. A clean, pushed agent worktree that is not merge
 
 Reason: the dirty trees in this clone are live work. Most `q_max` leftovers come from false refusals in its worktree-remove hook, not from dirt.
 
+### A dirty tree
+
+Owner words, 2026-11-29 CST, relayed by the Sim Manager and not typed in this lane. 02:30: "I'm pretty sure this has to be stale". 02:33: "the check does literally supposed to say may be stale now -- if anything you're quoting something from october that's very clearly going against what we've discussed since no?". 02:36: "i lean to every repo -- what's the losS?". 02:39: "why cant it be every repo including public with some exclusive carveouts like if a worktree gets 'tagged' private/secret etc?". The Sim Manager read these as holding the 2026-10-13 sentence "A dirty tree is never reaped" stale. Pending the owner's pick on public repositories, the Sim Manager's reading is: a private origin archives by default, and a public one archives only when that repository's `.claude/janitor.json` sets `archiveDirtyPublic: true`. The outcome the old sentence protected was work that a removal loses. The archive protects it now: the dirty state sits on the origin before the tree goes (rules `shared-trees-archive-then-delete` and `verification-recovery-independent-of-state`).
+
+Where it runs: the sweep (`janitor/sweep.py`) in a full run with no deadline: the daily job and a person's run. Not the SessionEnd run (its budget has no room for a push), not the agent-end reap, not the merge tool's fast judgment. Each still keeps a dirty tree.
+
+When it runs: a dirty tree that passes every other check of the route (no lock, no live session, idle limit met, pushed, no process inside).
+
+The archive:
+
+- One commit of the dirty state on top of HEAD, built in a temp index, so the tree's index, branch and files do not move. Tracked edits, deletes and untracked files go in. Git-ignored files do not. An index-only delete whose file is still on disk archives that file.
+- Pushed to `archive/<branch>` on the tree's own origin. A taken name gets `-1`, `-2` and on (`ARCHIVE_COPY_SUFFIX` in `hooks/guard_push_delete.py`).
+- The sweep reads the remote ref back with `git ls-remote`. The tree goes only when it equals the pushed commit and the tree still equals the archived state.
+- Removal goes through `remove_worktree` with one `--force`, set only after that proof. One `--force` does not lift a lock: the unlock step runs first, as before.
+- Build output stays out: every folder `build_dir_names` names (`build-dirs-reaped-at-agent-end`), ignored or not, and every trash folder, unless git tracks a file in it. A tree whose only dirty state is that output is removed with no archive and no push.
+
+Keeps, each with a printed reason that starts `dirty:`:
+
+- Not on github.com, an origin with its own push URL, or a visibility that `gh api repos/<owner>/<name>` does not answer as `private`. `internal` and a failed read keep. A public origin keeps unless `archiveDirtyPublic` is true.
+- `.no-archive` in the tree root, or `noArchive: true` in the repository's `.claude/janitor.json`.
+- An untracked or newly added file with a secret name: `.env*` except `.env.example`, `id_rsa*`, `*.pem`, `credentials.json` (`names_secret_file` in `hooks/guard_env.py`).
+- A token shape in the added lines of a changed tracked file (`SECRET_SHAPES` in `skills/waiting-page/export_page.py`; the `email` and `address` shapes name a person, not a credential, and keep nothing). Untracked files other than by name are not scanned.
+- A submodule or a nested repository, which the archive commit stores as a pointer only.
+- A detached HEAD (no branch names the archive), a failed push, a read-back that does not match, or a tree that changed after the archive.
+
+Cost, per full run: at most one `gh api` read for each repository that holds a dirty tree that passed the other checks, cached for the run. For each archived tree: at most one push when its name is free, one more push and one `ls-remote` for each taken name, and one `ls-remote` for the read-back. Local git reads on each dirty candidate are unmeasured. A preview pushes nothing and writes none of the archive, though its `gh api` reads run. No test pins these counts.
+
 ### Unattended run
 
 Owner ruling, 2026-10-01: every `--confirm` run, the daily job and SessionEnd included, needs both of these to remove a worktree:
@@ -41,7 +68,7 @@ Owner ruling, 2026-10-01: every `--confirm` run, the daily job and SessionEnd in
 - Merged, or pushed and idle 24 hours. Merged means HEAD holds no commit that the default branch lacks. The test is the redundancy test of `a-branch-is-redundant-by-patch-not-by-ancestry`, by ancestry or by patch, read in the worktree. A pushed tree has every commit on a remote branch that the remote lists now (`git ls-remote`, after the run's fetch, see Safe work). A listed head that the clone lacks is dropped: it cannot hold a commit of the tree. It is removed once it is idle 24 hours, merged or not (owner ruling, 2026-10-09), because the remote keeps every commit. A remote that cannot be read keeps the tree. Git-ignored files, a local secrets file too, are removed with the tree (owner ruling, 2026-10-09).
 - Idle 1 hour.
 
-The worktree must also be clean and fully pushed. No live session and no process may be inside. An unreadable process is judged by `unattended-sweep-stops-proven-orphans`. The lock must be gone, or its host process must be gone.
+The worktree must also be fully pushed, and clean or archived first ("A dirty tree"). No live session and no process may be inside. An unreadable process is judged by `unattended-sweep-stops-proven-orphans`. The lock must be gone, or its host process must be gone.
 
 Strict is the default. A job that an older installer wrote passes no flag, so it is strict at once, with no reinstall. A person who wants the old rules passes `--attended`. The launchd plist, the Task Scheduler task and the SessionEnd hook never pass it. The agent-end reap takes no flag.
 
@@ -79,7 +106,7 @@ Coordinator picks, 2026-11-07 14:43 CST and 15:05 CST (pick B), under the owner'
 - The agent's own SubagentStop row is in the agent-end payload log (`state/agent-end-payloads.jsonl`), and the row's `at` is not older than the agent's transcript. An older row is from before the agent was resumed. A missing row keeps the tree.
 - The agent is not listed as running in the SubagentStop payload's `background_tasks` (each entry has `id`, `type`, `status`, `agent_type` and `description`; `id` is the agent id). A running entry keeps the tree. A missing or malformed field keeps it too. This is an extra safety, not the proof.
 - `<transcript_path minus .jsonl>/subagents/agent-<id>.jsonl` exists and has been idle 30 min or more.
-- The tree is clean and pushed. A dirty tree is always kept.
+- The tree is clean and pushed. This route keeps a dirty tree: only the sweep's full run archives one ("A dirty tree").
 - Each process with a cwd inside the tree is proven the agent's own (the marker rule below), or no process has one.
 
 A process inside keeps the tree unless the marker rule proves it the agent's own. A session's own process (the host, its tool shells, a sibling lane's shell) has a cwd and a parent chain like the agent's shell, so the parent chain alone proves nothing. `background_tasks` is not proof that an agent still runs either. 64 of 213 mid-run (payload, agent) pairs were unlisted in `background_tasks`, with quiet gaps of 6.4-16.2 min (measured 2026-11-07 from the session payload log). That is why the stop row is required.
