@@ -822,7 +822,8 @@ class LeaseCommandTest(LeaseCase):
 # Interface the cases hold the builder to: `run [--repo-dir D] [--remote R] [--wait S] -- CMD...` and `waits`, both as the queue's
 # command. Exit: CMD's code (a signal N ends as 128+N), 1 when a wait passes --wait (stderr names each holder's pid and its slot,
 # compile-<hosthash>-<n>), 2 when the run is refused (a refused push, a ref that keeps changing, a full disk, bad usage).
-# Store: the folder COMPILE_QUEUE_HOME names; a home that is a remote is a bare repo in that folder. Log: $CLAUDE_CONFIG_DIR/state/
+# Store: no folder store (COMPILE_QUEUE_HOME goes away). --repo-dir or --remote names a git remote. With neither named, a Mac run that is
+# not a no-op takes a compile cell in sim-lease's state, ${CLAUDE_CONFIG_DIR:-~/.claude}/state/sim-lease/leases.json (bin/sim-lease). Log: $CLAUDE_CONFIG_DIR/state/
 # compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`.
 # Env: COMPILE_SLOTS (a positive integer; the count is floored at 3 and never above the CPU count), COMPILE_SLOT_HELD (set by a run
 # for its CMD), COMPILE_QUEUE_HOST (the host id the queue hashes; the test seam for a second host), COMPILE_QUEUE_CPUS (the CPU count
@@ -845,6 +846,8 @@ COMPILE_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS",
                 "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_CPUS", "COMPILE_QUEUE_FROM_SIM_TEST", "CI", "GITHUB_ACTIONS")
 HANG_S = 20  # a hang guard well above one case's run; each poll ends the moment its state holds, so no case waits on a clock
 UNAME_DARWIN = "#!/bin/sh\necho Darwin\n"  # every queue case runs as on a Mac (uname -s); the skip case swaps in another name
+UNAME_LINUX = "#!/bin/sh\necho Linux\n"  # the off-Mac cases: uname -s names Linux, so the queue is a no-op
+NO_OP_ENVS = (("ci", {"CI": "true"}), ("actions", {"GITHUB_ACTIONS": "true"}), ("cloud", {"CLAUDE_CODE_REMOTE": "true"}))  # each one a no-op on a Mac
 PS_OTHER_START = "#!/bin/sh\necho 'Thu Jan  1 00:00:00 1970'\n"  # a `ps -o lstart=` that names no holder's start time: a reused pid
 POLL_S = 0.05
 LATCH_SH = ('echo "$1-start" >> "$2"; i=0; while [ ! -e "$3" ] && [ $i -lt 1200 ]; do sleep 0.05; i=$((i+1)); done; '
@@ -1507,8 +1510,7 @@ class CompileSkipTest(CompileCase):
         self.need_queue()
         self.slots(1)
         base_path = os.environ["PATH"]
-        modes = (("linux", {}, "Linux"), ("ci", {"CI": "true"}, None), ("actions", {"GITHUB_ACTIONS": "true"}, None),
-                 ("cloud", {"CLAUDE_CODE_REMOTE": "true"}, None))
+        modes = (("linux", {}, "Linux"),) + tuple((label, env, None) for label, env in NO_OP_ENVS)
         for label, env, uname in modes:
             with self.subTest(mode=label):
                 os.environ["PATH"] = base_path  # each mode's uname is its own, not the one an earlier mode prepended
@@ -1528,6 +1530,159 @@ class CompileSkipTest(CompileCase):
         log = self.log_lines()
         self.assertEqual(len(log), 8, "want one log line per run, 8 runs: %s" % log)
         self.assertTrue(all("kind=skip" in line for line in log), "a no-op run is not logged as kind=skip: %s" % log)
+
+
+def kill_quiet(pid):
+    """SIGKILL `pid` if it is still there: the cleanup of a child a case leaves running."""
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+class CompileDefaultStoreTest(CompileCase):
+    """No --repo-dir or --remote named. On a Mac, not a cloud session and not CI, a run takes a compile cell in sim-lease's state
+    (${CLAUDE_CONFIG_DIR:-~/.claude}/state/sim-lease/leases.json) and logs kind=taken; a dead holder's cell is taken over and logged
+    kind=takeover. Off a Mac, or in CI or a cloud session, it is a no-op: kind=skip, and no state is written. --repo-dir or --remote
+    selects the git store. HOME and CLAUDE_CONFIG_DIR are this case's temp folders, never the real ones."""
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop("COMPILE_QUEUE_HOME", None)  # CompileCase names a folder store for its cases; these cases name none
+        home = os.path.join(self.base, "home")
+        os.makedirs(home)
+        os.environ["HOME"] = home  # a build that ignores CLAUDE_CONFIG_DIR writes here, never to the real ~/.claude
+        for key in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
+            os.environ[key] = "queue-test"
+        for key in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
+            os.environ[key] = "queue-test@localhost"
+        self.sim_state = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "sim-lease", "leases.json")
+
+    def assert_scope(self, uname):
+        """The scope a case probes, asserted before the state: uname -s names `uname`, the config folder is this run's, no cloud or CI
+        variable is `true`, and sim-lease's state does not exist yet."""
+        named = subprocess.run(["uname", "-s"], capture_output=True, text=True).stdout.strip()
+        self.assertEqual(named, uname, "the case's uname -s is %r, not %r" % (named, uname))
+        self.assertTrue(os.environ["CLAUDE_CONFIG_DIR"].startswith(RUN_FOLDER), "CLAUDE_CONFIG_DIR is not this run's folder")
+        for key in ("CLAUDE_CODE_REMOTE", "CI", "GITHUB_ACTIONS"):
+            self.assertNotEqual(os.environ.get(key), "true", "%s is true in the case, so it is not a plain run" % key)
+        self.assertFalse(os.path.exists(self.sim_state), "sim-lease's state exists before any run")
+
+    def sim_entries(self):
+        """Every entry in sim-lease's leases.json (leases and queue), or [] when the file is absent."""
+        try:
+            with open(self.sim_state, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except FileNotFoundError:
+            return []
+        return [e for key in ("leases", "queue") for e in data.get(key, []) if isinstance(e, dict)]
+
+    def test_a_mac_run_with_no_store_named_is_logged_as_taken_not_skip(self):
+        self.need_queue()
+        self.assert_scope("Darwin")
+        self.slots(1)
+        run = self.spawn("R", ["--wait", "0"], self.touch_cmd("R"))
+        self.assertEqual(self.finish(run), 0, "control: the run did not exit 0: " + self.text("R"))
+        self.assertTrue(os.path.exists(self.mark("R")), "control: the command did not run")
+        log = self.log_lines()
+        self.assertTrue(any("kind=taken" in line for line in log),
+                        "a Mac run with no store named was not logged kind=taken: %s" % log)
+
+    def test_a_mac_run_with_no_store_named_holds_a_compile_cell_in_the_sim_lease_state(self):
+        self.need_queue()
+        self.assert_scope("Darwin")
+        self.slots(1)
+        holder = self.spawn("H", [], self.latch_cmd("H"))
+        self.wait_for("H-start")
+        cells = [e for e in self.sim_entries() if e.get("pid") == holder.pid]
+        self.assertEqual(len(cells), 1, "the holding run has no cell in %s: %s" % (self.sim_state, self.sim_entries()))
+        self.assertIn("compile", json.dumps(cells[0]), "the holding run's entry is not a compile cell: %s" % cells[0])
+        self.open_latch("H")
+        self.assertEqual(self.finish(holder), 0, "the holding run did not exit 0: " + self.text("H"))
+
+    def test_a_second_mac_run_with_no_store_named_waits_until_the_first_gives_its_cell_back(self):
+        self.need_queue()
+        self.assert_scope("Darwin")
+        self.slots(1)
+        os.environ["COMPILE_SLOTS"] = "1"  # the count the case names; slots(1) pins the CPU count to 1, since the floor is 3
+        holder = self.spawn("H", [], self.latch_cmd("H"))
+        self.wait_for("H-start")
+        second = self.spawn("W", ["--wait", "10"], self.touch_cmd("W"))
+        self.wait_until(lambda: "waiting:" in self.text("W") or second.poll() is not None,
+                        "W neither waited nor ended while H held the only cell")
+        self.assertIn("waiting:", self.text("W"), "the second run did not wait: it ended while the first held the only cell")
+        self.assertFalse(os.path.exists(self.mark("W")), "the second run's command ran while the first held the only cell")
+        self.open_latch("H")
+        rc = self.finish(second)
+        self.assertEqual(rc, 0, "the second run did not exit 0 once the cell was given back: rc=%s %s" % (rc, self.text("W")))
+        self.assertEqual(self.finish(holder), 0, "the first run did not exit 0: " + self.text("H"))
+        self.assertIn("kind=taken", "\n".join(self.log_lines()), "the queued run is not logged kind=taken: %s" % self.log_lines())
+
+    def test_a_named_repo_dir_and_remote_select_the_git_store_and_write_no_sim_lease_state(self):
+        self.need_queue()
+        self.assert_scope("Darwin")
+        self.slots(1)
+        holder = self.spawn("R", ["--repo-dir", self.repo, "--remote", self.remote], self.latch_cmd("R"))
+        self.wait_for("R-start")
+        refs = git(self.remote, "for-each-ref", "--format=%(refname)", "refs/heads/lease/compile-*").stdout.split()
+        self.assertEqual(len(refs), 1, "the named remote holds no slot record while R holds it: %s" % refs)
+        self.assertEqual(self.sim_entries(), [], "a run with a named remote also wrote a cell to the sim-lease state")
+        self.open_latch("R")
+        self.assertEqual(self.finish(holder), 0, "the run did not exit 0: " + self.text("R"))
+
+    def test_off_darwin_with_no_store_named_skips_at_once_and_writes_no_state(self):
+        self.need_queue()
+        self.prepend_path("uname", UNAME_LINUX)
+        self.assert_scope("Linux")
+        self.slots(1)
+        holder = self.spawn("H", [], self.latch_cmd("H"))
+        self.wait_for("H-start")
+        run = self.spawn("W", ["--wait", "0"], self.touch_cmd("W"))
+        self.assertEqual(self.finish(run), 0, "a run off Darwin with no store named waited for a cell: " + self.text("W"))
+        self.assertTrue(os.path.exists(self.mark("W")), "the command did not run off Darwin")
+        self.assertEqual(self.sim_entries(), [], "a run off Darwin wrote a cell to the sim-lease state")
+        self.open_latch("H")
+        self.assertEqual(self.finish(holder), 0, "the holder did not exit 0: " + self.text("H"))
+        log = self.log_lines()
+        self.assertEqual(len(log), 2, "want one kind=skip line per run, 2 runs: %s" % log)
+        self.assertTrue(all("kind=skip" in line for line in log), "a run off Darwin is not logged as kind=skip: %s" % log)
+
+    def test_cloud_and_ci_with_no_store_named_skip_at_once_and_write_no_state(self):
+        self.need_queue()
+        self.assert_scope("Darwin")
+        self.slots(1)
+        for label, env in NO_OP_ENVS:
+            with self.subTest(mode=label):
+                holder = self.spawn(label + "-H", [], self.latch_cmd(label + "-H"), env=env)
+                self.wait_for(label + "-H-start")
+                run = self.spawn(label + "-W", ["--wait", "0"], self.touch_cmd(label + "-W"), env=env)
+                rc = self.finish(run)
+                self.assertEqual(rc, 0, "no-op (%s) with no store named waited for a cell: rc=%s %s" % (label, rc, self.text(label + "-W")))
+                self.assertTrue(os.path.exists(self.mark(label + "-W")), "no-op (%s): the command did not run" % label)
+                self.open_latch(label + "-H")
+                self.assertEqual(self.finish(holder), 0, "no-op (%s): the holder did not exit 0: %s" % (label, self.text(label + "-H")))
+        self.assertEqual(self.sim_entries(), [], "a no-op run with no store named wrote a cell to the sim-lease state")
+        log = self.log_lines()
+        self.assertEqual(len(log), 2 * len(NO_OP_ENVS), "want one kind=skip line per run, %d runs: %s" % (2 * len(NO_OP_ENVS), log))
+        self.assertTrue(all("kind=skip" in line for line in log), "a no-op run is not logged as kind=skip: %s" % log)
+
+    def test_a_dead_compile_cell_holder_is_taken_over_and_logged_as_takeover(self):
+        """The holder's run is SIGKILLed while its command runs: its pid is gone, and its cell stays with that pid in sim-lease's state.
+        The next run with one cell takes the cell over, and the log says so."""
+        self.need_queue()
+        self.assert_scope("Darwin")
+        self.slots(1)
+        pidfile = os.path.join(self.base, "holder.pid")
+        holder = self.spawn("H", [], ["sh", "-c", 'echo $$ > "$1"; exec sleep 600', "sh", pidfile])
+        self.wait_until(lambda: read_text(pidfile).strip() != "", "the holder's command never started")
+        self.addCleanup(kill_quiet, int(read_text(pidfile).strip()))  # the sleep the command became outlives its run
+        holder.kill()
+        holder.wait(timeout=HANG_S)
+        d = self.spawn("D", ["--wait", "5"], self.touch_cmd("D"))
+        rc = self.finish(d)
+        self.assertEqual(rc, 0, "a dead compile holder's cell was not taken over: rc=%s %s" % (rc, self.text("D")))
+        self.assertTrue(os.path.exists(self.mark("D")), "the run that took the cell over did not run its command")
+        self.assertIn("kind=takeover", "\n".join(self.log_lines()), "the takeover is not logged: %s" % self.log_lines())
 
 
 class CompileRecordTest(CompileCase):
