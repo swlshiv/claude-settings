@@ -131,7 +131,7 @@ def decide(case):
     if case["env_path"]:
         env["PATH"] = case["env_path"]
     guard_file = case.get("guard") or GUARD
-    command = [sys.executable, guard_file]
+    command = guard_start(guard_file)
     if case.get("tool") in dict(LB_TOOLS).values():
         # A start call makes the guard read the machine's load. A case about another rule must
         # not meet this host's load, or a busy host turns it red (the load brake refuses a
@@ -142,7 +142,11 @@ def decide(case):
     # A crash row this run appended to its config's guard.log is a failure, unless the case declares one (`crash=True`).
     # Both writers log one under rule `guard-crash`: the fail-open write (decision `crash`) and the fail-closed refusal
     # (decision `deny`). crash_reason reads either by that rule. The log is read only where this run wrote.
-    log = os.path.join(env["CLAUDE_CONFIG_DIR"], "guard.log")
+    # A case that unsets CLAUDE_CONFIG_DIR (None above) leaves no key in `env`, so the folder is the guard's own
+    # default, read from the case's HOME as hooks/guard.py does: $CLAUDE_CONFIG_DIR, else ~/.claude. shared_names
+    # config_dir() reads the runner's environment, not this case's, so it cannot stand in here.
+    config = env.get("CLAUDE_CONFIG_DIR") or os.path.join(env.get("HOME") or os.path.expanduser("~"), ".claude")
+    log = os.path.join(config, "guard.log")
     before = _log_size(log)
     got, reason = _judged(case, command, payload, env)
     crashed = _crash_reason_since(log, before)
@@ -232,7 +236,7 @@ def log_case():
     env["CLAUDE_CONFIG_DIR"] = LOGDIR
     for command in ("pkill -f node", VCS + " status"):
         subprocess.run(
-            [sys.executable, GUARD],
+            guard_start(GUARD),
             input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command},
                               "cwd": NOGIT}),
             capture_output=True, text=True, env=env, timeout=60,
@@ -274,7 +278,7 @@ def config_edit_log_case():
     ]
     for payload in calls:
         result = subprocess.run(
-            [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+            guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
             env=env, timeout=60,
         )
         if result.returncode != 0:
@@ -319,7 +323,7 @@ def cap_log_case():
     ]
     for payload in calls:
         result = subprocess.run(
-            [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+            guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
             env=env, timeout=60,
         )
         if result.returncode != 0:
@@ -369,7 +373,7 @@ def cap_deep_path_log_case():
                "tool_input": {"file_path": deep, "content": cap_settings()},
                "cwd": NOGIT}
     result = subprocess.run(
-        [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+        guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
         env=env, timeout=60,
     )
     if result.returncode != 0:
@@ -416,7 +420,7 @@ def cap_reason_bound_case():
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_CONFIG_DIR"] = os.path.join(ROOT, "capbound")
     result = subprocess.run(
-        [sys.executable, GUARD], input=json.dumps(payload), capture_output=True, text=True,
+        guard_start(GUARD), input=json.dumps(payload), capture_output=True, text=True,
         env=env, timeout=60,
     )
     if result.returncode != 0:
@@ -496,7 +500,7 @@ def subject_unread_log_case(command=None, expect_note=True, cwd=SUBJDIRTY, searc
     env["PATH"] = search_path
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Bash",
                           "tool_input": {"command": command or VCS + " reset --hard HEAD"},
                           "cwd": cwd}),
@@ -552,7 +556,7 @@ def agent_worktree_noted_case(command):
     env["CLAUDE_CONFIG_DIR"] = folder
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": AGENTWT}),
         capture_output=True, text=True, env=env, timeout=60,
     )
@@ -616,7 +620,7 @@ def branch_base_unread_log_case():
     env["CLAUDE_CONFIG_DIR"] = folder
     env.pop("CLAUDE_CODE_SESSION_ID", None)
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Bash",
                           "tool_input": {"command": VCS + " branch -D orphan-work"},
                           "cwd": BRANCHNOBASE}),

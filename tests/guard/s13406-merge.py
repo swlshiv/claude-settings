@@ -489,14 +489,19 @@ STAMPUNKNOWN = os.path.join(ROOT, "pin_unknown_repo")  # its merge config pins r
 STAMPPROTECT = os.path.join(ROOT, "pin_protect_repo")  # its merge config pins requiredChecks "protection", the default's own string
 
 
-def _merge_config_path():
-    """The merge config path, merge.DEFAULT_CONFIG, read with the ast from merge/merge.py: the guard cases never import the merge tool."""
+def _merge_constant(name):
+    """The string constant `name` of merge/merge.py, read with the ast: the guard cases never import the merge tool."""
     with open(os.path.join(os.path.dirname(HERE), "merge", "merge.py"), encoding="utf-8") as f:
         tree = ast.parse(f.read())
     for node in tree.body:
-        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "DEFAULT_CONFIG" for t in node.targets):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == name for t in node.targets):
             return node.value.value
-    raise AssertionError("merge/merge.py has no DEFAULT_CONFIG")
+    raise AssertionError("merge/merge.py has no %s" % name)
+
+
+def _merge_config_path():
+    """The merge config path, merge.DEFAULT_CONFIG (see _merge_constant)."""
+    return _merge_constant("DEFAULT_CONFIG")
 
 
 def _build_stamp_repos():
@@ -905,7 +910,7 @@ ROLE_LINES = {
     "repo-lane-claude-settings": role_call("g1", ["cs-build:lane", CS_REPO_TAG]),
     "repo-lane-degen": role_call("g1", ["cs-build:lane", "cs-repo:shivinate7/degen"]),
     "repo-lane-none": role_call("g1", ["cs-build:lane"]),
-    "repo-runner-claude-settings": role_call("g1", ["cs-build:batch-runner", "cs-repo:shivinate7/claude-settings"]),
+    "repo-runner-claude-settings": role_call("g1", ["cs-build:batch-runner", CS_REPO_TAG]),
     "repo-runner-children": role_call("g1", ["cs-build:batch-runner", "cs-repo:shivinate7/mailaudit"]),
     "repo-empty-tags": role_call("g1", []),
     # lane-one-topic shapes. A lane is one topic: its cs-topic tag, beside one or more cs-step tags. An older
@@ -1543,9 +1548,10 @@ def record_push_cost_case():
         ("a push with no remote-tracking ref and no upstream", "push origin HEAD:lane/bar",
          {"rev-parse": 2, "symbolic-ref": 1, "diff": 3, "rev-list": 1, "log": 1}),
         # A stray push: HEAD on a branch tracking another name. It is allowed, so push_ask_hit reads no upstream. The
-        # conflict check finds no tracking ref for the destination and reads the upstream: two diff reads.
+        # conflict check finds no tracking ref for the destination and reads the upstream: two diff reads. The red-run
+        # base is that upstream, so one rev-parse reads its full name to see whether it sits on another remote.
         ("a stray push, HEAD on a branch tracking another name", "push origin HEAD",
-         {"rev-parse": 1, "symbolic-ref": 2, "diff": 2, "rev-list": 1, "log": 1}, PUSHSTRAY),
+         {"rev-parse": 2, "symbolic-ref": 2, "diff": 2, "rev-list": 1, "log": 1}, PUSHSTRAY),
         # rule push-all-main. push_ask_hit alone reads, for a --all push to a network remote, the remote's config, the
         # current branch (the agent test), one for-each-ref of the tracking refs, and one for-each-ref of the local
         # branches when the tracking refs show no update. A glob reads the config and the same two for-each-ref reads.
@@ -1650,6 +1656,41 @@ def cmk_cost_commit_case():
 
 FIXTURELESS_CHECKS.update((cmk_cost_control_case, cmk_cost_add_commit_case, cmk_cost_add_case,
                            cmk_cost_commit_case))  # each builds only the clean repo it runs
+
+
+# The own-tags check (guard_merge, _tags_name_lane_merge_repo) holds the lane merge role for a cs-repo tag that names
+# LANE_MERGE_REPO. The repo moved to the swlshiv org, so a tag naming either owner's claude-settings holds it, and
+# another owner's claude-settings does not. The probe imports the module as the guard does, in a child process.
+LANE_REPO_PROBE = r'''
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import guard_merge
+print(json.dumps(bool(guard_merge._tags_name_lane_merge_repo(json.loads(sys.argv[2])))))
+'''
+
+
+def _lane_repo_tags_check(name, tags_json, want):
+    """The own-tags check's printed answer for the tags in `tags_json` is `want`, "true" or "false"."""
+    done = subprocess.run([sys.executable, "-c", LANE_REPO_PROBE, os.path.dirname(GUARD), tags_json],
+                          capture_output=True, text=True, timeout=60)
+    if done.returncode != 0:
+        return False, "%s: the probe failed: exit %d, error %r" % (name, done.returncode, done.stderr.strip()[-200:])
+    return done.stdout.strip() == want, "%s: the own-tags check printed %s, want %s" % (name, done.stdout.strip(), want)
+
+
+def lane_repo_org_tag_case():
+    return _lane_repo_tags_check("lane-repo-org-tag", '["cs-build:lane", "cs-repo:swlshiv/claude-settings"]', "true")
+
+
+def lane_repo_old_tag_refused_case():
+    return _lane_repo_tags_check("lane-repo-old-tag", '["cs-build:lane", "cs-repo:shivinate7/claude-settings"]', "false")
+
+
+def lane_repo_other_owner_case():
+    return _lane_repo_tags_check("lane-repo-other-owner", '["cs-build:lane", "cs-repo:someoneelse/claude-settings"]', "false")
+
+
+# The three own-tags cases are registered at the end of section 29942: LOG_CHECKS_EXTRA exists only from section 21304 on.
 
 
 # =========================================================================== 5f. the trust card in a cs-build session

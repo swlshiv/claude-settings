@@ -289,6 +289,21 @@ SEND = "mcp__claude-code-remote__send_message"
 REPO_ITEM = "- fb-0958-21 [repo] -> repo:acme/widgets"
 REPO_SLUG = "acme/widgets"
 REPO_FAIL_OPEN = "Feedback guard: repo sends not checked"
+DESKTOP_SESSION = "local_6f1c2a7e-0b8d-4c3e-9a51-2d7f4e8b9c01"  # a desktop session the send names
+DESKTOP_MSG_ID = "5c1e9d20-3b7a-4f8e-a6d4-0b2c9e7f1a35"
+
+
+def desktop_result(delivery):
+    """A desktop send's tool result text in the measured form: JSON whose message ends with the delivery state and the
+    message id. A literal, not an import from lint/test_report_guard_page_writer.py: importing that module runs the
+    report file's module-level setup (a run folder and the git opt-out), and this file runs without it."""
+    if delivery == "delivered":
+        middle = 'Message delivered to session %s ("triage"); its turn has started on it.' % DESKTOP_SESSION
+    else:
+        middle = 'Message to session %s ("triage").' % DESKTOP_SESSION
+    text = "Forwarded to Claude Desktop's session messaging: %s (delivery: %s; message_id: %s)" % (
+        middle, delivery, DESKTOP_MSG_ID)
+    return json.dumps({"success": True, "message": text}, separators=(",", ":"))
 
 
 
@@ -2145,6 +2160,26 @@ def case_page_write_without_a_url_is_no_send_proof():
     check("export scan: control, an ArtifactData update of items with no url is no export write", found == [], found)
 
 
+def case_page_desktop_send_must_be_delivered_to_prove_the_item():
+    """A desktop send that names page item 98 proves the item only when its own result says delivered. An undelivered or
+    a queued result does not prove it, under either desktop tool name. The delivered send is the control."""
+    for label, name, tool_input in (
+            ("SendMessage", "SendMessage",
+             {"to": DESKTOP_SESSION, "summary": "ruling", "message": "Ruling on page item 98: a"}),
+            ("send_message", "mcp__ccd_session_mgmt__send_message",
+             {"session_id": DESKTOP_SESSION, "message": "Ruling on page item 98: a"})):
+        p = page_run(new_cfg(), "page-desk-ok-" + label, [("98: a", (PAGE_ITEM,))],
+                     [owner_rec("98: a"), used_rec(name, tool_input, tool_id="d1"),
+                      result_rec("d1", desktop_result("delivered"))])
+        expect_silent("page desktop: control, a delivered %s naming 98 proves the item" % label, p)
+        for delivery in ("undelivered", "queued"):
+            p = page_run(new_cfg(), "page-desk-%s-%s" % (delivery, label), [("98: a", (PAGE_ITEM,))],
+                         [owner_rec("98: a"), used_rec(name, tool_input, tool_id="d1"),
+                          result_rec("d1", desktop_result(delivery))])
+            expect_send_missing("page desktop: a %s %s naming 98 does not prove the item" % (delivery, label),
+                                p, "fb-0958-7", "98")
+
+
 # --------------------------------------------------------------------------- repo cases
 
 def case_repo_send_naming_the_repo_passes():
@@ -2171,6 +2206,26 @@ def case_repo_send_with_error_result_does_not_count():
                   result_rec("s1", CLOUD_UNVERIFIED, is_error=True)])
     expect_repo_unsent("repo: a send_message naming the repo whose result is an error does not prove it", p,
                        "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_desktop_send_must_be_delivered_to_prove_the_repo():
+    """A desktop send that names the repo proves the repo item only when its own result says delivered. An undelivered or
+    a queued result does not prove it, under either desktop tool name. The delivered send is the control."""
+    for label, name, tool_input in (
+            ("SendMessage", "SendMessage",
+             {"to": DESKTOP_SESSION, "summary": "rename", "message": "Filed the rename in `acme/widgets`"}),
+            ("send_message", "mcp__ccd_session_mgmt__send_message",
+             {"session_id": DESKTOP_SESSION, "message": "Filed the rename in `acme/widgets`"})):
+        p = page_run(new_cfg(), "repo-desk-ok-" + label, [("rename", (REPO_ITEM,))],
+                     [owner_rec("rename"), used_rec(name, tool_input, tool_id="d1"),
+                      result_rec("d1", desktop_result("delivered"))])
+        expect_silent("repo desktop: control, a delivered %s naming the repo proves the item" % label, p)
+        for delivery in ("undelivered", "queued"):
+            p = page_run(new_cfg(), "repo-desk-%s-%s" % (delivery, label), [("rename", (REPO_ITEM,))],
+                         [owner_rec("rename"), used_rec(name, tool_input, tool_id="d1"),
+                          result_rec("d1", desktop_result(delivery))])
+            expect_repo_unsent("repo desktop: a %s %s naming the repo does not prove the item" % (delivery, label),
+                               p, "fb-0958-21", REPO_SLUG)
 
 
 def case_repo_slug_match_ignores_case():
@@ -4870,8 +4925,9 @@ def case_standing_grant_without_a_once_item_keeps_today_reason():
 # session only. The step file is read from the record branch's remote-tracking ref, as the filing check reads
 # its copy. Every case captures the comment through the capture hook, so the block is the harness's shape.
 
-CLAUDE_SETTINGS_ORIGIN = "https://github.com/shivinate7/claude-settings.git"  # layout.repo_name reads the slug from it
-CLAUDE_SETTINGS_SLUG = "shivinate7/claude-settings"
+CLAUDE_SETTINGS_ORIGIN = "https://github.com/swlshiv/claude-settings.git"  # layout.repo_name reads the slug from it
+CLAUDE_SETTINGS_SLUG = "swlshiv/claude-settings"
+OLD_SETTINGS_ORIGIN = "https://github.com/shivinate7/claude-settings.git"  # a checkout made before the org move still names the old owner
 PAGE_CODE_URL = "https://claude.ai/code/artifact/3f9c1e2a-5b7d-4e8f-9a1b-2c3d4e5f6a7b"  # PAGE_URL's id, in the /code/ form
 PAGE_COMMENT = """[Artifact comment sent to Claude]
 Artifact: {url}
@@ -4913,13 +4969,14 @@ NOT_THE_WRITER = "session_000000000000000000000003"  # the writer a transcript n
 FORM_FAIL_OPEN = "Feedback guard: page form not checked"  # the systemMessage a page-form stand-down prints
 
 
-def claude_settings_repo():
+def claude_settings_repo(origin=CLAUDE_SETTINGS_ORIGIN, key="claude-settings"):
     """The claude-settings fixture: origin names the GitHub repo, the waiting page is PAGE_URL, and origin's record
-    branch holds two step files, one that names skills/waiting-page and one that does not."""
-    return shared_repo("claude-settings", lambda: record_repo(
-        "claude-settings", {"roadmap/data/steps/%s.json" % TEMPLATE_STEP: TEMPLATE_STEP_TEXT,
-                            "roadmap/data/steps/%s.json" % PLAIN_STEP: PLAIN_STEP_TEXT},
-        origin=CLAUDE_SETTINGS_ORIGIN))
+    branch holds two step files, one that names skills/waiting-page and one that does not. `origin` and `key` pick
+    another checkout of the same repo, such as one whose origin still names the old owner."""
+    return shared_repo(key, lambda: record_repo(
+        key, {"roadmap/data/steps/%s.json" % TEMPLATE_STEP: TEMPLATE_STEP_TEXT,
+              "roadmap/data/steps/%s.json" % PLAIN_STEP: PLAIN_STEP_TEXT},
+        origin=origin))
 
 
 def writer_records(sid):
@@ -5064,6 +5121,23 @@ def case_page_form_other_repo_passes():
     want = (("verbatim", True), ("artifact", True), ("repo", False), ("writer", True))
     if expect_facts(name, page_comment_facts(cfg, sid, other, PAGE_CODE_URL, ASKED_WAKE), want):
         expect_silent(name, p)
+
+
+def case_page_form_old_origin_checkout_blocks():
+    """Red (ruling c164: a page comment is never answered by a thread reply). A checkout whose origin still names the
+    old owner is the settings repo for this rule, so the Stop blocks with the rule's reason. On head the scope comes
+    back None for it, and the rule passes silently."""
+    import layout  # lint/layout.py: the one home of the repo's slug
+    cfg, sid = new_cfg(), "page-form-old-origin"
+    root = claude_settings_repo(origin=OLD_SETTINGS_ORIGIN, key="claude-settings-old-origin")
+    name = "page-form red: Asked comment, [note], in a checkout whose origin names the old owner"
+    check(name + ": scope origin names the old owner", layout.repo_name(root) == "shivinate7/claude-settings",
+          layout.repo_name(root))
+    p = page_comment_run(cfg, sid, ASKED_WAKE, [NOTE_ITEM], cwd=root)
+    reason = block_reason(p)
+    check(name + ": blocks", p.code == 0 and reason is not None, p.desc())
+    if reason is not None:
+        check(name + ": reason names page-form-to-template", "page-form-to-template" in reason, reason)
 
 
 def case_page_form_not_the_writer_passes():
@@ -5287,8 +5361,10 @@ CASES = (
     case_export_scan_counts_a_claude_artifacts_db_str_replace_of_items,
     case_artifactdata_get_list_and_query_of_items_are_reads,
     case_page_write_without_a_url_is_no_send_proof,
+    case_page_desktop_send_must_be_delivered_to_prove_the_item,
     case_repo_send_naming_the_repo_passes,
     case_repo_send_with_error_result_does_not_count,
+    case_repo_desktop_send_must_be_delivered_to_prove_the_repo,
     case_repo_slug_match_ignores_case,
     case_repo_send_before_the_owner_record_blocks,
     case_repo_send_naming_another_repo_blocks,
@@ -5412,6 +5488,7 @@ CASES = (
     case_page_form_plain_saved_wake_passes,
     case_page_form_other_artifact_passes,
     case_page_form_other_repo_passes,
+    case_page_form_old_origin_checkout_blocks,
     case_page_form_not_the_writer_passes,
     case_page_form_failed_record_read_stands_down,
     case_page_form_saved_wake_with_a_note_blocks,

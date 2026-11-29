@@ -2,7 +2,7 @@
 Asserts: a tracked language with no row is red (by extension and by shebang), a planted mypy error in
 a listed module is red, a shrunk mypy list is red against the base ref, a missing listed module is red,
 a listed module renamed off the list is red, a shrink against --main (current main) is red,
-Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, web app data and image files have rows, archive, sheet, model and node config files have rows, an excluded folder is not scanned, an .astro type error is red and a clean Astro project green, and the
+Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, an Xcode .xcconfig file needs no row, web app data and image files have rows, archive, sheet, model and node config files have rows, an excluded folder is not scanned, an .astro type error is red and a clean Astro project green, and the
 standard's table is whole (every layer runs or has a one-line reason). The comment check reads only added
 lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown, never red.
 Every package.json and package-lock.json in the repo states the typescript version lint/code_check_standard.json pins, exactly, and no overrides or resolutions entry names typescript at another version.
@@ -192,6 +192,12 @@ class CodeCheck(unittest.TestCase):
         self.assertIn("swift lint: skipped", out)
         self.assertIn("zsh lint: skipped", out)
         self.assertNotIn("shellcheck", out)
+
+    def test_xcconfig_build_settings_need_no_row(self):
+        # An Xcode build-settings file is key = value text the code check does not lint, so it needs no language row.
+        rc, out = check({".code-check.json": config([]), "App/Base.xcconfig": "SWIFT_VERSION = 5.0\n"})
+        self.assertNotIn("no row", out, out)
+        self.assertEqual(rc, 0, out)
 
     def test_excluded_folder_is_not_scanned(self):
         rc, out = check({".code-check.json": config([], ["vendor/"]), "vendor/x.rs": "fn main() {}\n"})

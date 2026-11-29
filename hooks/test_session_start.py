@@ -30,6 +30,7 @@ RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointer clone (testing/tracked_tree.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
+import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
 IDENT = ["-c", "user.email=session-start-cases@example.invalid", "-c", "user.name=session-start-cases"]
@@ -1124,6 +1125,69 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.start_as(ROSTER_COORD_ID)
         self.assert_records_standing(ROSTER_COORD_ID,
                                      "a start on a fetched roadmap ref did not record the standing role")
+
+
+# ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
+# so no reader depends on one form of session id. The uuids here are made up.
+LOCAL_ROSTER_ID = "local_6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local standing session's roster row
+LOCAL_LANE_ID = "local_c04e7a19-2f6d-4b8e-9a31-5d7b2e8c4f60"  # a lane's local id, on a lane notes line only
+
+
+def roster_bullet(role, title, *ids):
+    """A Standing sessions bullet in the row's shape, with `ids` in the order they are written."""
+    return '- %s (a standing session): "%s", %s, since 2026-11-10 14:29 CST.' % (role, title, ", ".join(ids))
+
+
+class RosterLocalIdTests(unittest.TestCase):
+    """roster_rows and _created_session_id read a local id as they read a cloud one (hooks/own_session.py, the one
+    reader). Each case names one behaviour; the controls pin the forms that are no id."""
+
+    def test_a_local_id_row_is_read_like_a_cloud_row(self):
+        text = roster_record([roster_row("Triage", "triage", LOCAL_ROSTER_ID)])
+        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", LOCAL_ROSTER_ID)],
+                         "roster_rows drops a Standing sessions row whose id is local_<uuid>")
+
+    def test_a_bullet_with_a_local_id_first_gives_that_id(self):
+        text = roster_record([roster_bullet("Triage", "triage", LOCAL_ROSTER_ID, ROSTER_TRIAGE_ID)])
+        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", LOCAL_ROSTER_ID)],
+                         "roster_rows does not give the first id of a bullet that holds local_<uuid> first")
+
+    def test_a_bullet_with_a_cloud_id_first_gives_that_id(self):
+        text = roster_record([roster_bullet("Triage", "triage", ROSTER_TRIAGE_ID, LOCAL_ROSTER_ID)])
+        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", ROSTER_TRIAGE_ID)],
+                         "roster_rows does not give the first id of a bullet that holds session_ first")
+
+    def test_a_path_with_local_in_it_does_not_hide_the_local_id_after_it(self):
+        text = roster_record([roster_bullet("Triage", "triage", "hooks/local_time.py", LOCAL_ROSTER_ID)])
+        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", LOCAL_ROSTER_ID)],
+                         "roster_rows reads hooks/local_time.py as the id, or drops the local_<uuid> after it")
+
+    def test_text_that_is_no_local_id_gives_no_row(self):
+        for name, bullet in (
+                ("a path with local_ in its name", roster_bullet("Triage", "triage", "hooks/local_time.py")),
+                ("a local_ word with no uuid", roster_bullet("Batch runner", "batch runner 10", "local_foo")),
+                ("the template placeholder", roster_bullet("Coordinator", "coordinator", "<session id>"))):
+            with self.subTest(text=name):
+                self.assertEqual(own_session.roster_rows(roster_record([bullet])), [],
+                                 "roster_rows reads %s as a standing session row" % name)
+
+    def test_a_local_id_on_a_lane_notes_line_is_no_row(self):
+        text = (ROSTER_RECORD_HEAD + roster_row("Triage", "triage", ROSTER_TRIAGE_ID)
+                + "\n\n## Lane notes\n\nThe lane for step roster-local-ids is " + LOCAL_LANE_ID + ". It is not on the roster.\n")
+        self.assertEqual(own_session.roster_rows(text), [("Triage", "triage", ROSTER_TRIAGE_ID)],
+                         "roster_rows reads a local_<uuid> on a lane notes line as a row")
+
+    def test_a_created_line_names_a_local_id(self):
+        self.assertEqual(own_session._created_session_id("Created session " + LOCAL_LANE_ID), LOCAL_LANE_ID,
+                         "_created_session_id reads no id from a 'Created session local_<uuid>' line")
+
+    def test_a_json_create_result_names_a_local_id(self):
+        self.assertEqual(own_session._created_session_id(json.dumps({"id": LOCAL_LANE_ID})), LOCAL_LANE_ID,
+                         "_created_session_id reads no id from a create result whose id is local_<uuid>")
+
+    def test_a_created_line_with_no_uuid_names_no_session(self):
+        self.assertIsNone(own_session._created_session_id("Created session local_foo"),
+                          "_created_session_id reads local_foo, which has no uuid, as a created session id")
 
 
 class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):

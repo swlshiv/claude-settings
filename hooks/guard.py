@@ -94,22 +94,21 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        and runners. Read from the parsed words of a git command, so quoted text and a
                        heredoc body pass. The reason says to run the act with the repo's own hooks on.
                        (commit-hook-bypass-refused)
-  hand-made-worktree   deny. A real worktree add whose new tree lands outside
-                       `<primary>/.claude/worktrees/`. A repo under the temp folder passes.
-                       A call from an agent (valid `agent_id`) is refused inside that folder
-                       too, unless the tree is its own home or its own red-run folder.
-                       (lanes-start-in-tool-worktrees)
-  impeccable-review-only  deny. A build or settings-writer command of the impeccable skill.
-                       (design-skills)
-  cite-by-id          deny. A commit message or PR body that cites a record by its path.
-  lane-by-slug         deny. A commit message or PR text that names a lane by a session number.
-                       (lane-by-slug)
-  scratchpad-commit-msg-owner  deny. A commit from an agent's call whose -F message file resolves
-                       into any session's scratchpad. `-F -`, `-m`, an orchestrator's call and a file
-                       elsewhere pass. (scratchpad-commit-msg-owner)
-  machine-wide-kill   deny. A kill by name or pattern, or of a pid that is not a descendant of
-                       this session. (a-kill-by-pid-needs-an-owned-pid)
-  detached-launch      deny. A command that starts a process and detaches it from the session.
+  hand-made-worktree   deny. Text: hooks/guard_checkout.py
+  impeccable-review-only  deny. Text: hooks/guard_impeccable.py
+  cite-by-id          deny. Text: hooks/guard_cite.py
+  lane-by-slug         deny. Text: hooks/guard_cite.py
+  scratchpad-commit-msg-owner  deny. Text: hooks/guard_cite.py
+  machine-wide-kill   deny. A kill by name or pattern, or of a literal pid this session does not own.
+                       A pid is owned when it descends from this session, when its environment holds
+                       this session's tag and its parent or grandparent is init (a re-parented job),
+                       or when it runs in one of this session's agent worktrees with init as parent.
+                       (a-kill-by-pid-needs-an-owned-pid)
+  detached-launch      deny. A command that starts a process and detaches it from the session, a `&`
+                       job with no `$!` of its own (a `$!` in quotes is text), or a background
+                       `yes`, `stress`, `stress-ng` or busy `while true` or `while :` loop (also in
+                       the script of `sh -c`) not run as `timeout N setsid <cmd> &`, N above zero.
+                       (detached-launch-refused)
   wsl-allow-list       deny. A `wsl` call outside the fixed list of test commands. (wsl-allow-list)
   review-log-form, review-log-sha  deny. A PR comment (the add and update tools, a Bash gh pr comment or gh api body) whose
                        first line is the review log marker and whose body merge/merge.py parse_review refuses, or
@@ -181,7 +180,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        record (read from the transcript) does not show in its cs-build tags. The standing tier
                        needs the own newest record to show a coordinator, triage or consultant tag, with no set_session_tags after it.
                        For the lane tier, also a `--step` that is no cs-step tag of that record, or a record with no cs-repo
-                       tag for shivinate7/claude-settings. Read inside wrappers
+                       tag for swlshiv/claude-settings. Read inside wrappers
                        (`bash -c`, `$(...)`) too. Also a cloud `merge <pr> --ready` from a session whose own
                        record carries cs-build:lane and that cs-repo tag, or an MCP update_pull_request with draft false from
                        one, except a lane's own: `merge --role lane --step <its step> <pr> --ready`, where the
@@ -351,18 +350,14 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (agent-model-cap)
                        deny. An Agent or Task spawn that sets model opus, unless Plan, designer,
                        design-reviewer, refuter or an Explore's `Audit:` marker
-                       covers it. The owner's model name lifts agent-model-floor only (owner_names_model), never this ceiling. The general override, `opus [role] <time>` or a step grant lifts the
-                       spawn refusal; none lifts the settings-write ask.
+                       covers it, or sets model fable (no standing role covers Fable). The owner's typed model name lifts agent-model-floor only (owner_names_model). The general override,
+                       the owner's held model on the spawn's own model, or a step grant whose words name that model lifts the refusal of an Opus or a Fable spawn
+                       (override.take); none lifts the settings-write ask.
   ask-alone            deny. The one remaining ask (the agent-model cap write) chained with other commands. (ask-commands-run-alone)
   guard-crash          crash. The guard itself raised. The call is allowed and the log shows it.
 
 Other tools, in `judge` order:
-  worktree-home        deny. A call from an agent whose shell cwd or write target is outside its
-                       own recorded worktree. Read and Grep pass, so a stranded agent can report.
-                       A Write or Edit strictly inside the caller's own `agent-<id>-<suffix>`
-                       red-run folder passes.
-                       No record (a non-isolated agent, or the orchestrator) allows everything.
-                       No override lifts it. (an-agent-outside-its-home-tree-must-stop)
+  worktree-home        deny. Text: hooks/guard_checkout.py
   protected-path       deny. A write to a path the repo that holds it lists under "protected-paths" in its layout
                        extras file, and to that file itself: a Write family call, a shell write (redirect, `tee`,
                        `sed -i`, `rm`, `mv`, `cp`, `touch`, `unlink`, `shred`, `sort -o`, `rsync`, `find -delete`,
@@ -371,37 +366,8 @@ Other tools, in `judge` order:
                        forms count for this rule alone. The list read
                        is the target's checkout's. A read, a copy out and a malformed list pass; a malformed list
                        is noted once. The reason quotes the entry's why. An override lifts it. (protected-path)
-  other-checkout       deny. Any session's write whose target sits in a checkout of this clone
-                       other than the one holding its cwd. A nested worktree owns its own files.
-                       A target in no checkout, or in the clone's `.git`, passes; so does a
-                       linked checkout in this session's own scratchpad, for a call with no
-                       `agent_id` and a valid session id. Unreadable git passes. The shell form
-                       reads the targets frozen-path reads, after a leading `cd`. An override
-                       lifts it.
-                       A Bash or PowerShell `cd`, `pushd` or `Set-Location` into another
-                       checkout is refused too, bare or chained; the cd target in the caller's
-                       recorded home, a session's recorded home, or the caller's own
-                       `agent-<id>-<suffix>` red-run folder passes that act. A write strictly
-                       inside that red-run folder passes too, here and in worktree-home; the
-                       folder root does not (no `rm -rf <red>`).
-                       A write or `cd` into a separate clone of the same repo (same origin, read
-                       from the config files) is refused too, as is a write from a cwd stranded
-                       in one while `CLAUDE_PROJECT_DIR` names the home clone; a git verb that
-                       changes files (OTHER_CHECKOUT_GIT_VERBS: SESSION_HOME_GIT_VERBS, `add`, `rm`, `mv`,
-                       `update-index`, `read-tree`, `checkout-index`)
-                       is refused from that stranded cwd and as `git -C <separate clone>`, and as
-                       `git -C <another checkout of this clone>` by the same exemptions as the
-                       `cd` form, while `git log`, `git show` and `git status` pass; the
-                       temp folder, other repos, an unreadable origin and the home clone pass.
-                       (an-agent-outside-its-home-tree-must-stop)
-  session-home         deny. A session whose recorded worktree folder is gone, with its cwd in the primary
-                       checkout, and a write (Write family or shell) that lands in the primary's own
-                       files. Its record is `<primary>/.git/session-homes/<session_id>`, written by a
-                       call with no `agent_id` from a `.claude/worktrees/<name>` folder, cleared by that
-                       session's ExitWorktree. The reason names the EnterWorktree tool. The clone's
-                       `.git`, a target outside the clone, reads and non-writing shell pass. A git
-                       `clean` counts only with a force flag. An
-                       override lifts it. It adds no git spawn beyond what the call already spends.
+  other-checkout       deny. Text: hooks/guard_checkout.py
+  session-home         deny. Text: hooks/guard_checkout.py
   scratchpad-owner     refuse a run of, a write over, or an `rm` or `mv` of another agent's file or folder. A call with a valid `agent_id` that runs a file in this session's scratchpad, or
                        writes over one, that another agent wrote. Each such write records its agent in a
                        sidecar `<scratchpad>/.writers/<hash>`. A run is an interpreter or the path as the
@@ -510,12 +476,7 @@ Other tools, in `judge` order:
                        `cs-build:` tag; the coordinator, triage and the batch runner are never braked on their own
                        calls. The transcript is read only at full. A cloud session skips it. An override lifts it.
                        (machine-load-brake)
-  workflow-args-shape-check
-                       deny. A Workflow call whose `args` is, or holds as an array item or object value (one
-                       level down), a placeholder: the whole value is an all-caps word with an underscore
-                       (`FACT_CLOSE_PLACEHOLDER`, `PR_NUMBER`) or a `__X__` word. A sentence that holds one, a
-                       short all-caps word, no args and empty args pass. A bare env var name as the whole value
-                       is refused too; an override lifts it for a real one. (workflow-args-shape-check)
+  workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
                        deny. A claude-code-remote send_message or create_session, or a SendMessage, whose text
                        (`message`, or `prompt` for create_session) has a sentence that holds an item reference (`item <n>`,
@@ -525,16 +486,7 @@ Other tools, in `judge` order:
                        it: no answers file and no lastAnswer. A sentence ending in `?`, text in a fence or inline code,
                        and a claim by an id slug alone pass. A number not in the store, an absent ref or registry, a git
                        error or a timeout passes with one stderr line. An override lifts it. (answered-claims-match-page)
-  ci-wait-cap
-                       deny. A claude-code-remote send_later whose message says it waits on CI (the whole word CI,
-                       checks, pipeline, check run, PR run(s), workflow run(s) or GitHub Actions, in any case,
-                       anywhere in the message) and whose wait is more than cap_minutes() in hooks/ci_wait_cap.py:
-                       delay_minutes (a number or a string of digits) over it, or an `at` (ISO-8601; with no offset it
-                       reads in the clock's offset) more than that many minutes after the clock (local_time.clock).
-                       The limit is inclusive. A call with no CI word, or with no delay or `at`, passes. An agent's
-                       call is refused first (agent-no-remote-tools). The reason names send_later, delay_minutes and
-                       the cap. A missing cap file crashes the rule, which fails open and logs. An override lifts it.
-                       (ci-wait-cap-guard)
+  ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
   simulator-boot-bypass
@@ -559,12 +511,7 @@ Other tools, in `judge` order:
                        (sim-test-is-the-one-boot-path)
   builder-test-edit, test-author-scope, record-writer-scope, designer-scope
                        deny. A role's write outside its scope. (builders-cannot-edit-tests)
-  readonly-shell-write
-                       deny. A shell call by an agent of a read-only role (`READ_ONLY` in agent_brief.py) that
-                       writes a file outside its own session's scratchpad: a redirect to a target that is no null
-                       device, `tee`, `touch`, or `mktemp` without `-u`. The same forms in an ssh remote command,
-                       where no scratchpad path is exempt. A `>` in quotes, a comment or a heredoc body is text.
-                       The reason gives the scratchpad remedy. An override lifts it. (guard-guards-mistakes-only)
+  readonly-shell-write deny. Text: hooks/guard_readonly.py
   handoff-sections     deny. A Write, Edit or MultiEdit to a session handoff (a `.md` file in
                        `<config dir>/handoffs/`) whose resulting text lacks a section that step 4 of the
                        installed `precompact_handoff_prompt.md` lists on its `handoff-sections` marker
@@ -573,6 +520,9 @@ Other tools, in `judge` order:
                        from a handoff that holds it now; an edit that cannot
                        be applied, an unreadable file, a prompt with no marker or one that cannot be read,
                        and a failed import allow. Another file, a repo's own HANDOFF.md included, passes.
+                       A Bash call that puts content on the session handoff is judged too, as a Write of that
+                       content (the `handoff-shell-write` entry below): a rewrite agent put a handoff there with
+                       `cp`, and these rules ran on Write and Edit only.
                        An override lifts it. Cost: reads on demand inside this call, one small read of the
                        prompt file and, for an edit, of the handoff; no new log, hook, file or process start.
                        (precompact-handoff, item 14)
@@ -580,8 +530,9 @@ Other tools, in `judge` order:
                        estimates over HANDOFF_MAX_TOKENS (reread_check.py; ceil(UTF-8 bytes / 3.5)), unless the result is
                        smaller than the file on disk. The reason gives the estimate, the limit and the cut order
                        (history, then past review rounds, then mid-run CI reads). An edit that cannot be applied allows.
-                       An override lifts it. Cost: a path compare for any other file; the handoff on disk is read for an
-                       Edit (as handoff-sections does) and statted for a Write whose text is over the limit.
+                       A Bash call that puts content on the session handoff is judged too (see handoff-sections).
+                       An override lifts it. Cost: a path compare for any other file; the handoff on
+                       disk is read for an Edit (as handoff-sections does) and statted for a Write whose text is over the limit.
                        (precompact-handoff, "Every handoff and compaction check", rule 1)
   handoff-checked-stamp
                        deny. A Write, Edit or MultiEdit to a session handoff (as handoff-sections judges it)
@@ -599,7 +550,18 @@ Other tools, in `judge` order:
                        transcript, handoff or prompt, and a failed import allow. An override lifts it. Cost:
                        reads on demand inside this call, the transcript once and only when a stamp changed,
                        one more small read of the prompt, and for a Write the handoff on disk; no new log,
-                       hook, file or process start. (precompact-handoff, item 15)
+                       hook, file or process start. A Bash call that puts content on the session handoff is judged
+                       too (see handoff-sections). (precompact-handoff, item 15)
+  handoff-shell-write
+                       deny. A Bash or PowerShell call that writes a session handoff whose text the guard cannot
+                       read before the command runs (a pipe, computed text, `perl -pi -e`, `sed -i`, a python
+                       script with no literal text or path). A write it can read (`cp`, `mv`, `rsync`, `ditto`,
+                       `dd`, `cat FILE > PATH`, `tee` or `cat >` with a heredoc, `python3 -c` with literal text)
+                       is judged by the three rules above; `>>` and `tee -a` add to the file on disk. The readers
+                       are `handoff_shell_writes` and `_handoff_segment_writes`. The reason names the Write tool.
+                       An override lifts it. Cost: a substring test for a call that never says `handoffs`; for one
+                       that does, the readers' parse and a read of the source file.
+                       (precompact-handoff, "a Bash write onto the handoff is judged too")
   env-file, frozen-path, config-edit, agent-model-cap
                        the write-tool forms of the rules above. Every deny runs over all path
                        fields of a call before any ask.
@@ -632,8 +594,9 @@ The matched text goes to the log, so a person can still see what fired.
 
 Only the agent-model cap write still asks: that decision puts the answer in the owner's hands. The one lift is the owner override
 (decision owner-override): the owner types `override` as a whole prompt, and refuse() lets the
-next refused act through, or every refused act for a time. The narrower Opus override (`opus 2h`) lifts
-only the Opus spawn refusal, and so does a step grant on the lane's roadmap step (decision agent-model-cap).
+next refused act through, or every refused act for a time. The narrower lift, the owner's typed words that name the
+model for a spawn (a held model), lifts only the refusal of a spawn on that model, and so does a step grant on the lane's
+roadmap step whose words name it (decision agent-model-cap).
 No override lifts `frozen-path`, `git-env-set`, a kill of pid 0, 1 or -1, the
 role and model guards (the settings-write ask of `agent-model-cap`,
 the no-model refusal of `agent-role-model`, `roles-third-round-steps-up`, `builder-test-edit` and the other role guards),
@@ -649,7 +612,6 @@ import difflib
 import importlib
 import importlib.machinery
 import importlib.util
-import itertools
 import json
 import os
 import re
@@ -728,7 +690,26 @@ def _print_crash_refuse():
             "(decision guard-hooks-fail-closed, a guard with a missing part refuses the call)")}}))
 
 
+def _forget_bytecode():
+    """Delete the bytecode cache of every .py file in the folders the guard loads from. A cache that is corrupt
+    stops the import that reads it, and the retry below would read the same bytes again; the next import then
+    recompiles the source and writes a good one. launch_guard.py keeps these caches even where the host asks for
+    none, so a broken one must heal here, not stay until a reinstall."""
+    for folder in {_HERE, _SET_DIR}:
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        for name in names:
+            if name.endswith(".py"):
+                try:
+                    os.remove(importlib.util.cache_from_source(os.path.join(folder, name)))
+                except (OSError, ValueError):
+                    pass   # no cache there, or none that can be removed: the import compiles the source
+
+
 _load_deadline = time.monotonic() + _LOAD_WAIT_SECONDS
+_forgot_bytecode = False
 _loading = "guard_core"   # the module being loaded, for the fallback line below
 while True:
     try:
@@ -737,18 +718,17 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, REPLAY_MARKS, heredoc_heads, own_heredoc_bodies, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
-            SILENT_WRITE_REDIRECT, WRITER_ROLE, WRITE_TOOLS, _absolute, _expanded, _force_utf8_streams,
-            _resolved, _run_dir, _segment_git_c_target, _split_heredocs, agent_role, basename, cap_safe,
-            clone_checkouts, command_indexes, command_root, git_calls, git_common_dir, inline_script, is_cloud, is_move_into, is_worktree, log_path_and_text,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, REPLAY_MARKS, heredoc_heads, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            WRITER_ROLE, WRITE_TOOLS, _absolute, _expanded, _force_utf8_streams,
+            _resolved, _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
+            command_indexes, command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
             inner_commands, nested_script, norm,
-            _segment_cd_target, _strip_heredoc_bodies_unconditionally, _RUNNER,
+            _segment_cd_target, _split_heredocs, _RUNNER,
             path_is_inside, primary_checkout, record, refuse, resolve_command,
             resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, split_segments, strip_heredoc_bodies,
-            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, walk_quotes, segment_with_vars as _segment_with_vars,
-            _checkout_root_by_stat, layout_module as _layout_module,
-            _REDIRECT_OPERATOR, ssh_remote_script, strip_redirections,
+            segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections,
+            _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, walk_quotes,
+            layout_module as _layout_module,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -759,8 +739,8 @@ while True:
         _loading = "guard_shared_tree"
         from guard_shared_tree import (
             PUSH_DENY_REASON, STACK_DENY_REASON, TREE_DENY_REASON, TREE_WORKTREE_REFUSE_REASON,  # glossary-ok: the pinned names of existing reasons
-            checkout_conflict_resolve, clean_deletes_files, names_only_files, one_place, session_id_of, shared_tree_match,
-            SESSION_ID_RE, STASH_READ_ACTIONS, in_any_session_scratchpad, stash_action, stash_takes_the_stack, subject_state, under_session_scratchpad,
+            checkout_conflict_resolve, names_only_files, one_place, session_id_of, shared_tree_match,
+            in_any_session_scratchpad, stash_takes_the_stack, subject_state, under_session_scratchpad,
             scratchpad_clear_writer, scratchpad_folder_writer, scratchpad_record_writer, scratchpad_writer_of,
             SCRATCHPAD_GLOB_MAGIC, expand_shell_braces,
         )
@@ -779,9 +759,10 @@ while True:
         )
         _loading = "guard_merge"
         from guard_merge import (
+            gh_call_of, git_call_of,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             BARE_MERGE_REASON, CONFLICT_MARKERS_CD_REASON, CONFLICT_MARKERS_CHAIN_REASON, CONFLICT_MARKERS_PUSH_REASON, CONFLICT_MARKERS_REASON,
             DRAFT_PR_REASON, GH_WRITE_CLOUD_REASON, MERGE_TOOLS, OCTOPUS_PUSH_REASON, OCTOPUS_PUSH_STALE, LOCAL_REPO_REASON, RECORDS_PAGE_REASON, REPO_REASON, ROLE_REASON, LANE_READY_REASON, SELF_ROLE_CHILD_REASON, SELF_ROLE_REASON,
-            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_call_of, gh_write_of, git_call_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
+            HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit, self_role_child_hit, self_role_hit,
             DEFAULT_RECORD_BRANCH, record_reason, settings_roots, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, PRIOR_WORK_REASON, prior_work_lane_hit, prior_work_named, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
@@ -791,8 +772,8 @@ while True:
         from guard_review_log import review_log_hit
         _loading = "guard_frozen"
         from guard_frozen import (
-            FROZEN_REASON, MUTATING_COMMAND, PROTECTED_MUTATING_COMMAND, _holds_frozen, _resolve_vars, _shell_write_hit, interpreter_may_write,
-            interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
+            FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, _resolve_vars, _shell_write_hit,
+            interpreter_scripts, interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -806,7 +787,7 @@ while True:
             DETACHED_LAUNCH_REASON, GIT_ENV_REASON, KILL_PID_REASON, KILL_PID_UNKNOWN_REASON, KILL_REASON,
             PLAYWRIGHT_INSTALL_REASON, PLAYWRIGHT_PATH_REASON, detached_launch_hit, foreign_pid_kill, pid_tag_unreadable,
             git_env_command_hit, kill_fed_by_name, kill_fed_by_pipe, kill_hit, kills_group_pid,
-            lsof_pids_reach_kill, playwright_command_hit, playwright_install_hit,
+            lsof_pids_reach_kill, nested_kill_texts, playwright_command_hit, playwright_install_hit,
         )
         _loading = "guard_argv"
         from guard_argv import PROCESS_ARGS_REASON, process_args_hit
@@ -820,7 +801,8 @@ while True:
         )
         _loading = "guard_rm_var"
         from guard_rm_var import (
-            _rm_values, rm_after_cd_hits, rm_after_cd_reason, rm_var_hits, rm_var_reason,
+            _rm_values,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            rm_after_cd_hits, rm_after_cd_reason, rm_var_hits, rm_var_reason,
         )
         _loading = "guard_mask_script"
         from guard_mask_script import (
@@ -837,7 +819,7 @@ while True:
         from guard_write import (
             SILENT_WRITE_SUBCOMMANDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             QUIET_FLAG_SUBCOMMANDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            unquoted_at,
+            unquoted_at,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             discards_output,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             tail_discards,
             GREP_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -861,13 +843,108 @@ while True:
             SILENT_WRITE_QUIET_REASON,
         )
         _loading = "guard_readonly"
-        import guard_readonly  # noqa: F401  empty until its family moves
+        import guard_readonly  # noqa: F401  its names come in by the from-import below
+        from guard_readonly import (
+            READONLY_WRITE_DEPTH,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            READONLY_STREAMS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            READONLY_TOUCH_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _null_device,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            READONLY_TEST_LEADS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _command_start,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _comparison_spans,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _mask_comparisons,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _redirect_targets,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _redirect_writes,
+            _mktemp_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _verb_written_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            readonly_write_hit,
+            READONLY_SHELL_WRITE_REASON,
+        )
         _loading = "guard_model_cap"
         import guard_model_cap  # noqa: F401  empty until its family moves
         _loading = "guard_cite"
-        import guard_cite  # noqa: F401  empty until its family moves
+        import guard_cite  # noqa: F401  its names come in by the from-import below
+        from guard_cite import (
+            RECORD_LAYOUT_FILE,
+            _RECORD_PATTERN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            record_folders,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            record_path_pattern,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            DROPS_LINES_PATH,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MESSAGE_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MESSAGE_FILE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            TITLE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            MESSAGE_FILE_MAX,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CITE_REASON,
+            SHORT_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            message_sources,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            UNREAD_MARK,
+            UNREAD_REASON,
+            SCRATCH_MSG_REASON,
+            _SCRATCH_EXPANSION,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_commit_file,
+            heredoc_offsets,
+            message_texts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            cited_record_path,
+            LANE_NUMBER,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LANE_QUOTED,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LANE_REASON,
+            lane_number_named,
+            _unexpanded,
+        )
         _loading = "guard_checkout"
-        import guard_checkout  # noqa: F401  empty until its family moves
+        import guard_checkout  # noqa: F401  its names come in by the from-import below
+        from guard_checkout import (
+            HAND_MADE_VALUE_OPTIONS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            worktree_add_target,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            hand_made_worktree_hit,
+            WORKTREE_HAND_MADE_REASON,
+            AGENT_ID,
+            agent_home_record_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            read_agent_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            write_agent_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            agent_worktree_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKTREE_HOME_REASON,
+            OTHER_CHECKOUT_REASON,
+            OTHER_CHECKOUT_CD_DETAIL,
+            OTHER_CHECKOUT_CD_REASON,
+            OTHER_CLONE_DETAIL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            OTHER_CLONE_CD_DETAIL,
+            OTHER_CLONE_GIT_DETAIL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            OTHER_CHECKOUT_GIT_DETAIL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            OTHER_CLONE_REMEDY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            OTHER_CLONE_REASON,
+            OTHER_CLONE_CD_REASON,
+            worktree_home_hit,
+            SHELL_QUIET_REDIRECT,
+            SHELL_WRITE_HINT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _owning_checkout,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _git_common_dir,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _clone_origin,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _origin_local,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _origin_key,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _same_repo,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _git_verb_called,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _git_verb_may_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _separate_clone,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _clone_scope,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _cd_targets,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _cd_home_exempt,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            RED_RUN_ROOT_VERBS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _own_red_run,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            other_checkout_hit,
+            SESSION_HOME_DIR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SESSION_HOME_GIT_VERBS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            OTHER_CHECKOUT_GIT_VERBS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            SESSION_HOME_REASON,
+            session_home_place,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            session_home_agent_tree,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            session_home_record,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            session_home_keep,
+            session_home_git_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            session_home_hit,
+            drive_form_cwd,
+            write_targets,
+        )
         _loading = "guard_handoff"
         import guard_handoff  # noqa: F401  empty until its family moves
         _loading = "guard_paths"
@@ -877,13 +954,45 @@ while True:
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  empty until its family moves
         _loading = "guard_impeccable"
-        import guard_impeccable  # noqa: F401  empty until its family moves
+        import guard_impeccable  # noqa: F401  its names come in by the from-import below
+        from guard_impeccable import (
+            IMPECCABLE_REASON,
+            IMPECCABLE_SKILLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            IMPECCABLE_REVIEWS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            IMPECCABLE_CHAIN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            IMPECCABLE_JOINERS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            IMPECCABLE_SKILL_FILE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            IMPECCABLE_VERB_ROW,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            RUNNER_WORDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            PACKAGE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            impeccable_name,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            impeccable_command_verbs,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            impeccable_skill_hit,
+            impeccable_shell_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _HERE_STRING,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            impeccable_command_hit,
+        )
         _loading = "guard_simulator"
         import guard_simulator  # noqa: F401  empty until its family moves
         _loading = "guard_workflow_args"
-        import guard_workflow_args  # noqa: F401  empty until its family moves
+        import guard_workflow_args  # noqa: F401  its names come in by the from-import below
+        from guard_workflow_args import (
+            WORKFLOW_ARGS_CAPS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_ARGS_DUNDER,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            WORKFLOW_ARGS_REASON,
+            workflow_args_placeholder,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            workflow_args_hit,
+        )
         _loading = "guard_ci_wait"
-        import guard_ci_wait  # noqa: F401  empty until its family moves
+        import guard_ci_wait  # noqa: F401  its names come in by the from-import below
+        from guard_ci_wait import (
+            CI_WAIT_TOOL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CI_WAIT_WORDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CI_WAIT_DIGITS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CI_WAIT_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            ci_wait_minutes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            ci_wait_hit,
+        )
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
         # path (decision install-hooks-whole), never a fallback that judges with the read missing.
         # guard_kill imports proc_env above, so its failure surfaces under guard_kill's name.
@@ -897,9 +1006,9 @@ while True:
             raise ImportError("reread_check has no unread_handoff")
         # The rest of what judge() and main() take from it: a stale copy that lacks one would raise mid-judge, and main()
         # fails open on a raise, so the refusal it was loaded for would turn into an allow.
-        _missing = [_name for _name in ("unread_note", "too_big_estimate", "agent_rewrite", "audit_helper_command") if not callable(getattr(reread_check, _name, None))]
+        _missing = [_name for _name in ("unread_note", "too_big_estimate", "agent_rewrite", "audit_helper_command", "audit_helper_allows") if not callable(getattr(reread_check, _name, None))]
         _missing += [_name for _name in ("HANDOFF_MAX_TOKENS", "READ_CAP_TOKENS", "READ_MAX_LINES") if not isinstance(getattr(reread_check, _name, None), int)]
-        _missing += [_name for _name in ("AUDIT_OWED", "AUDIT_REMEDY", "AUDIT_HELPER_HEAD") if not isinstance(getattr(reread_check, _name, None), str)]
+        _missing += [_name for _name in ("AUDIT_OWED", "AUDIT_REMEDY", "AUDIT_HELPER_HEAD", "AUDIT_HELPER_SCRIPT") if not isinstance(getattr(reread_check, _name, None), str)]
         if _missing:
             raise ImportError("reread_check lacks %s" % ", ".join(_missing))
 
@@ -909,6 +1018,9 @@ while True:
         break
     except Exception as exc:
         if time.monotonic() < _load_deadline:
+            if not _forgot_bytecode:
+                _forgot_bytecode = True
+                _forget_bytecode()
             time.sleep(_LOAD_STEP_SECONDS)
             for _name in ("git_reads", "guard_core", "reread_check", "precompact_handoff", "proc_env") + _FAMILY_MODULES:
                 sys.modules.pop(_name, None)
@@ -976,11 +1088,6 @@ def _git_dir_target(tokens):
     return None
 
 
-def _unexpanded(path) -> bool:
-    """True when a path holds a variable or a substitution: the shell's value is not this hook's."""
-    return any(mark in path for mark in "$%`")
-
-
 # The writes that change the work tree as well as the repository. `commit`, `tag` and a `fetch`
 # write only the repository.
 WORK_TREE_WRITES = ("merge", "rebase", "cherry-pick", "pull")
@@ -1019,198 +1126,6 @@ def in_throwaway(segments, number: int, cwd: str, ends=()) -> bool:
     return all(folder and path_is_inside(folder, tempfile.gettempdir()) for folder in judged)
 
 
-# decision lanes-start-in-tool-worktrees: a worktree comes only from the tool's own isolation.
-HAND_MADE_VALUE_OPTIONS = ("-b", "-B", "--reason")
-
-
-def worktree_add_target(args):
-    """The new-tree path of a `worktree add` call's arguments, else None (no path, or a help
-    flag). `-b`, `-B` and `--reason` take a value. `--orphan` is a flag in git 2.42 and later and
-    took a value before, so its next word is a value only when another path word follows. `--`
-    ends the options."""
-    words, ended, cursor = [], False, 0
-    while cursor < len(args):
-        arg = args[cursor]
-        cursor += 1
-        if ended or not arg.startswith("-") or arg == "-":
-            words.append(arg)
-        elif arg == "--":
-            ended = True
-        elif arg in ("-h", "--help"):
-            return None
-        elif arg in HAND_MADE_VALUE_OPTIONS:
-            cursor += 1
-        elif arg == "--orphan" and cursor < len(args) and not args[cursor].startswith("-"):
-            if len([a for a in args[cursor:] if not a.startswith("-")]) > 1:
-                cursor += 1
-    return words[0] if words else None
-
-
-def hand_made_worktree_hit(segments, number: int, cwd: str, ends=(), payload=None) -> str:
-    """The new-tree path when `segments[number]` is a real worktree add whose tree lands
-    outside `<primary>/.claude/worktrees/`, else "". The primary is the one of the repo the call
-    runs in (`dir_before_segment`, then its own `-C`). A repo under the temp folder is a throwaway
-    and passes, so the repo is judged, never the target. A call whose PAYLOAD carries a valid
-    `agent_id`, or an `agent_type` alone, is refused inside that folder too, unless the tree is the agent's recorded home
-    (`agent_worktree_home` status "home") or its own red-run folder (`_own_red_run`); a "no-record"
-    agent has no home to match. A variable target is read from an assignment earlier in the same
-    command; one left unresolved (or a substitution) is refused from a non-temp repo, since its
-    value is unknown; a `-C` variable is read the same way. Other unreadable parts (a repo, a
-    cwd) allow."""
-    if "worktree" not in segments[number]:
-        return ""   # early exit: resolving variables re-reads every earlier segment, so it runs only for a segment that holds the word `worktree`
-    read = _segment_with_vars(segments, number, ends)
-    tokens = segment_tokens(read)
-    index = resolve_command(tokens) if tokens else None
-    if index is None or basename(tokens[index]) not in ("git", "git.exe"):
-        return ""
-    target = None
-    for subcommand, args in git_calls(read):
-        if subcommand == "worktree" and args and args[0] == "add":
-            target = worktree_add_target(args[1:])
-            break
-    if target is None:
-        return ""
-    where = dir_before_segment(segments, number, cwd, ends)
-    named = _segment_git_c_target(tokens)
-    if named is not None:
-        where = None if _unexpanded(named) else shell_abs(named, where)
-    if not where:
-        return ""
-    primary = primary_checkout(where)
-    if not primary:
-        return ""
-    import tempfile   # lazy: only a real worktree add reaches here
-    if path_is_inside(primary, tempfile.gettempdir()):
-        return ""
-    if _unexpanded(target):
-        return target   # a variable the command does not set: the shell's value is unknown
-    tree = shell_abs(target, where)
-    if tree is None:
-        return ""
-    if path_is_inside(tree, os.path.join(primary, ".claude", "worktrees")) is not True:
-        return target
-    status, home, _ = agent_worktree_home(payload, drive_form_cwd(cwd))
-    if status == "unknown" and (os.path.normcase(os.path.normpath(where))
-                                != os.path.normcase(os.path.normpath(drive_form_cwd(cwd)))):
-        # a gone cwd reads unknown: ask again from the readable repo, unless it is the same folder
-        status, home, _ = agent_worktree_home(payload, where)
-    if status == "none" and isinstance(payload, dict) and payload.get("agent_type"):
-        status = "no-record"   # an agent_type with no agent_id is an agent with no record
-    flat = os.path.normpath(tree)   # `agent-<me>-red/../lane9` must not match by its unflattened name
-    if status in ("none", "unknown") or _own_red_run(payload, primary, flat):
-        return ""
-    own = path_is_inside(flat, home) is True and path_is_inside(home, flat) is True
-    return "" if own else target
-
-
-WORKTREE_HAND_MADE_REASON = (
-    "Rule (hand-made worktree): a worktree comes only from the Agent tool's isolation "
-    "'worktree' option or from the EnterWorktree tool, never from a tree made by hand. "
-    "A hand-made tree sends an agent or a session to work in the main clone and loses the isolation. "
-    "Remedy: start the work with one of those two tools. Call EnterWorktree with a `name` and no "
-    "`path`. A path the guard cannot read, such as one held in a variable or a substitution, is "
-    "refused too. If the tree is your own red-run checkout, write its path out in full, with no "
-    "variable or substitution. If the tool's isolation was refused, "
-    "make no tree by hand: stop and report to the owner which layer refused and its exact "
-    "message. A guard refusal starts \"Rule (\" and names its rule. Any other refusal is the "
-    "harness's."
-)
-
-
-# ------------------------------------------------------------------ each agent's own worktree
-#
-# MEASURED 2026-09-27, macOS, one Explore agent with `isolation: 'worktree'`: a PreToolUse payload
-# from an agent carries `agent_id` (17 hex characters) and `agent_type`. The
-# orchestrator's own payloads carry no `agent_id`. `session_id` is the SAME for the orchestrator
-# and its agents, so it never tells them apart. The agent's `cwd` was
-# `<primary>/.claude/worktrees/agent-<agent_id>`, on branch `worktree-agent-<agent_id>`.
-#
-# An agent resumed after the harness auto-removed its worktree loses BOTH the folder and the
-# branch, so git alone cannot tell "never had a worktree" from "worktree was removed". A RECORD
-# is needed: docs/decisions/an-agent-outside-its-home-tree-must-stop.md.
-#
-# The record lives under the CLONE's git common directory, not inside any one worktree, so it
-# survives that worktree's removal (`git_common_dir` above). Unmeasured: Windows, and the
-# Write/Edit payload shape; covered by fixture in `test_guard.py`, not by a live probe.
-AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-
-
-def agent_home_record_path(where: str, agent_id: str):
-    """Return the file that holds `agent_id`'s recorded worktree home, or None when the clone's
-    common directory could not be read. Stored under
-    `<git-common-dir>/agent-homes/<agent_id>`, so it survives the worktree's own removal."""
-    common = git_common_dir(where)
-    return os.path.join(common, "agent-homes", agent_id) if common else None
-
-
-def read_agent_home(where: str, agent_id: str):
-    """Return the recorded home for `agent_id`, `''` when no record exists yet, or None when the
-    record could not be read at all (no git, no common dir, an unreadable file). `None` is
-    UNKNOWN, never a hit."""
-    path = agent_home_record_path(where, agent_id)
-    if not path:
-        return None
-    if not os.path.exists(path):
-        return ""
-    try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read().strip()
-    except Exception:
-        return None
-
-
-def write_agent_home(where: str, agent_id: str, home: str) -> None:
-    path = agent_home_record_path(where, agent_id)
-    if not path:
-        return
-    try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(home)
-    except Exception:
-        pass
-
-
-def agent_worktree_home(payload, cwd: str):
-    """Return (status, home, primary) for this call's agent.
-
-    status:
-      "none"      no valid `agent_id` on the payload: the orchestrator, or a call this rule does
-                  not judge at all.
-      "unknown"   an `agent_id` is present, but the home record could not be read (no git, no
-                  common directory, an unreadable file). Allowed, never a hit.
-      "no-record" the record reads clean and holds nothing, and this call's own `cwd` is not the
-                  agent's worktree shape either: a non-isolated agent. Allow everything.
-      "home"      `home` names the agent's recorded worktree, whether just written on this call
-                  or read back from an earlier one.
-    """
-    agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
-    if not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
-        return "none", "", None
-    if not isinstance(cwd, str) or not cwd:
-        return "unknown", "", None
-    primary = primary_checkout(cwd)
-    if not primary:
-        return "unknown", "", None
-    candidate = os.path.join(primary, ".claude", "worktrees", "agent-" + agent_id)
-    recorded = read_agent_home(cwd, agent_id)
-    if recorded is None:
-        return "unknown", "", primary
-    if recorded:
-        return "home", recorded, primary
-    if path_is_inside(cwd, candidate) is True:
-        write_agent_home(cwd, agent_id, candidate)
-        return "home", candidate, primary
-    return "no-record", "", primary
-
-
-WORKTREE_HOME_REASON = (
-    "Rule (worktree home): this agent's own working tree is gone, or this call reaches outside "
-    "it. "
-    "Remedy: make no further change. Stop, and report this to your orchestrator."
-)
-
 HANDOFF_UNREAD_REASON = (
     "Rule (handoff unread): %(why)s "
     "Remedy: Read %(path)s now%(span)s. The Reads clear this check once together they cover every line. "
@@ -1247,10 +1162,11 @@ COMPACTION_AUDIT_TRANSCRIPT = " This session's transcript path, which the brief 
 
 
 def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
-    """True when the call is the audit helper command the compaction-audit remedy prints, in that exact text: the
-    helper under its own path, the handoff path filled in, nothing chained, piped or added."""
+    """True when the call is the audit helper command the compaction-audit remedy prints: that exact text, or the same
+    words in other quotes or through a symlink to the helper (reread_check.audit_helper_allows). Nothing chained,
+    piped, substituted or added."""
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return tool == "Bash" and isinstance(command, str) and command == reread_check.audit_helper_command(handoff)
+    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)
 
 
 HANDOFF_SECTIONS_REASON = (
@@ -1262,25 +1178,39 @@ HANDOFF_SECTIONS_REASON = (
 )
 
 
-def handoff_sections_result(tool, tool_input, target, cwd):
-    """(before, after): the text a Write, Edit or MultiEdit would leave in a session handoff file, and the
-    text the file holds now (None for a Write, which is judged on its own text). None when the target
-    is not a session handoff (`<config dir>/handoffs/<session id>.md`, the path
-    precompact_handoff.handoff_path builds; `<id>.inbox.md` and any other file there are not) or the
-    result cannot be worked out (an edit whose old text is absent, an unreadable file): the tool fails on
-    its own then, and the rule allows. Reads the target only for an Edit or MultiEdit, once."""
-    if tool not in ("Write", "Edit", "MultiEdit") or not target.lower().endswith(".md"):
-        return None
+def session_handoff_path(target, cwd, shell=False):
+    """The absolute path of `target` when it is a session handoff (`<config dir>/handoffs/<session id>.md`, the path
+    precompact_handoff.handoff_path builds; `<id>.inbox.md` and any other file there are not), else ''. A path a shell
+    command names (`shell`) has its quotes dropped and its `$VAR` expanded too. A folder named `handoffs` in any letter
+    case is also compared as a file, so a spelling the volume reads as the same folder counts (`HANDOFFS` on a
+    case-insensitive one). A path compare and, for that name only, three stats: it reads no file."""
+    if shell:
+        target = target.strip("'\"")
+    if not target.lower().endswith(".md"):
+        return ""
     path = os.path.expanduser(target)
+    path = os.path.expandvars(path) if shell else path
     path = path if os.path.isabs(path) else os.path.join(cwd or "", path)
     folder = os.path.join(guard_core.config_dir(), "handoffs")
     here = os.path.dirname(path)
     same = (os.path.normcase(os.path.normpath(here)) == os.path.normcase(os.path.normpath(folder))
-            or os.path.normcase(os.path.realpath(here)) == os.path.normcase(os.path.realpath(folder)))
-    if not same:
-        return None
+            or os.path.normcase(os.path.realpath(here)) == os.path.normcase(os.path.realpath(folder))
+            or (os.path.basename(here).lower() == "handoffs" and os.path.isdir(here) and os.path.isdir(folder)
+                and os.path.samefile(here, folder)))
     stem = os.path.basename(path)[:-3]
-    if not stem or "." in stem:
+    return path if same and stem and "." not in stem else ""
+
+
+def handoff_sections_result(tool, tool_input, target, cwd):
+    """(before, after): the text a Write, Edit or MultiEdit would leave in a session handoff file, and the
+    text the file holds now (None for a Write, which is judged on its own text). None when the target
+    is not a session handoff (`session_handoff_path`) or the
+    result cannot be worked out (an edit whose old text is absent, an unreadable file): the tool fails on
+    its own then, and the rule allows. Reads the target only for an Edit or MultiEdit, once."""
+    if tool not in ("Write", "Edit", "MultiEdit"):
+        return None
+    path = session_handoff_path(target, cwd)
+    if not path:
         return None
     if tool == "Write":
         content = tool_input.get("content")
@@ -1377,38 +1307,359 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
     return "\n".join(lines), ", ".join(pid for pid, _tokens in unbacked)
 
 
-OTHER_CHECKOUT_REASON = (
-    "Rule (other checkout): this write lands in another checkout of this clone, not the one this "
-    "session stands in. "
-    "Remedy: write only inside your own checkout, or report the change to the session that owns "
-    "the other one. To work in a checkout you own, call the EnterWorktree tool with `path` set to "
-    "it. To remove a whole worktree, use `git worktree remove`, or leave it to the janitor sweep."
+def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False):
+    """Refuse a write to a session handoff that the three handoff rules refuse, in their order: a missing section
+    (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp). `result` is
+    the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
+    (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
+    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
+    if result is False:
+        result = handoff_sections_result(tool, tool_input, target, cwd)
+    dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
+    if dropped:
+        refuse(tool, "deny", "handoff-sections", HANDOFF_SECTIONS_REASON % dropped, dropped)
+    if result:
+        oversize = reread_check.too_big_estimate(result, handoff_target_path(target, cwd))
+        if oversize:
+            refuse(tool, "deny", "handoff-too-big", HANDOFF_TOO_BIG_REASON % (oversize, reread_check.HANDOFF_MAX_TOKENS),
+                   "%d estimated tokens" % oversize)
+    stamped = handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result)  # glossary-ok: main's name for the rule, moved unchanged
+    if stamped:
+        refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])  # glossary-ok: the rule's fixed id and its reason, moved unchanged
+
+
+HANDOFF_SHELL_WRITE_REASON = (
+    "Rule (handoff-shell-write): this command puts content on the session handoff that the guard cannot read before "
+    "the command runs (a pipe from a program, computed text, or a file the command makes itself), so the handoff "
+    "rules cannot judge it. "
+    "Remedy: write the handoff with the Write tool, then repeat the call. "
+    "(decision precompact-handoff, a Bash write onto the handoff is judged too)"
 )
 
-OTHER_CHECKOUT_CD_DETAIL = "cd into another checkout: "
-OTHER_CHECKOUT_CD_REASON = (
-    "Rule (other checkout): this command changes directory into another checkout of this clone, "
-    "not the one this session stands in. "
-    "Remedy: stay in your own checkout. To work in a checkout you own, call the EnterWorktree tool "
-    "with `path` set to it. To read another one, use `git -C <dir>` or a path."
-)
+HANDOFF_FOLDER_NAME = re.compile(r"handoffs", re.IGNORECASE)   # the pre-check: a command that never says it cannot name the folder
+HANDOFF_READ_CAP = 1 << 20   # a source file is read to this many bytes: a handoff that long is over the limit anyway
 
-OTHER_CLONE_DETAIL = "write into another clone: "
-OTHER_CLONE_CD_DETAIL = "cd into another clone: "
-OTHER_CLONE_GIT_DETAIL = "git write into another clone: "
-OTHER_CHECKOUT_GIT_DETAIL = "git write into another checkout: "
-OTHER_CLONE_REMEDY = (
-    "Remedy: change files only in your home checkout. To read another clone, use "
-    "`git -C <dir> log` or `git -C <dir> show`, or a path."
-)
-OTHER_CLONE_REASON = (
-    "Rule (other checkout): this command writes into a separate clone of this repo, or runs from one "
-    "while this session's home is another clone. " + OTHER_CLONE_REMEDY
-)
-OTHER_CLONE_CD_REASON = (
-    "Rule (other checkout): this command changes directory into, or writes into, a separate clone of "
-    "this repo. " + OTHER_CLONE_REMEDY
-)
+
+def _read_text(path):
+    """The text of a file, up to HANDOFF_READ_CAP bytes, or None when it is missing, a folder or unreadable. A line end
+    reads as LF, as a text-mode read gives it (the Edit reader here reads so), so one file gives one estimate on every
+    host: a CRLF file read as it is would count a byte more a line on Windows."""
+    try:
+        with open(path, "rb") as handle:
+            text = handle.read(HANDOFF_READ_CAP + 1).decode("utf-8", "replace")
+        return text.replace("\r\n", "\n").replace("\r", "\n")
+    except OSError:
+        return None
+
+
+def _handoff_heredoc_texts(segments, bodies):
+    """{segment number: heredoc text} for each segment that owns exactly one heredoc: the body and the newline that ends
+    its last line, as the shell hands it on. The body of an unquoted delimiter is left out when it holds `$` or a
+    backtick, which the shell expands. A segment with a `<<-` or `<<<`, or two heredocs, and a count of headers that
+    does not match the bodies, are left out too."""
+    heads = [len(heredoc_heads(segment)[0]) for segment in segments]
+    if sum(heads) != len(bodies):
+        return {}
+    texts, used = {}, 0
+    for number, count in enumerate(heads):
+        quote, body = (bodies[used][0], bodies[used][1]) if count == 1 else ("", None)
+        used += count
+        if body is None or "<<-" in segments[number] or "<<<" in segments[number]:
+            continue
+        if not quote and ("$" in body or "`" in body):
+            continue
+        texts[number] = body + "\n"
+    return texts
+
+
+HANDOFF_COPY_VERBS = ("cp", "mv", "rsync", "ditto")   # copy a file onto a destination: the source's text lands there
+HANDOFF_DD_KEYS = ("if", "of", "bs", "status")   # a `dd` with any other key (`seek=`, `count=`, `conv=`) writes a part or a change of its input
+HANDOFF_IN_PLACE = re.compile(r"-(?![MIe])[A-Za-z0-9]*i|--in-place\b")   # `perl -pi -e`, `sed -i`: a program's text rewrites the file
+
+
+def _handoff_redirect_text(verb, args, where, heredoc, read=_read_text):
+    """The text a `> PATH` redirect puts on its target, as the command in front of it makes it: nothing for a bare
+    redirect, `:` or `true`; the heredoc for `cat`; the files `cat` names (read through `read`); else None (not told
+    before it runs)."""
+    if verb in ("", ":", "true") and not args:
+        return ""
+    if verb != "cat" or any(arg.startswith("-") or "$" in arg or "`" in arg for arg in args):
+        return None
+    if not args:
+        return heredoc
+    texts = [read(shell_abs(arg, where) or "") for arg in args]
+    return None if None in texts else "".join(texts)
+
+
+def _handoff_named(target, where):
+    """The absolute path of `target` when it is a session handoff, else '': the default target filter of
+    `_handoff_segment_writes`."""
+    return session_handoff_path(target, where, True)
+
+
+def _handoff_segment_writes(segment, where, heredoc, sources=None, named=_handoff_named):
+    """[(path, text, append)] for each write one shell segment makes onto a session handoff, `text` None when the guard
+    cannot tell it before the command runs; [] for a segment that writes none, or one it cannot read. Only this reads a
+    segment's write forms for the handoff rules, over the redirect, `tee` and copy readers the other rules use
+    (`_redirect_writes`, `_verb_written_paths`, `scratchpad_copies`). `sources`, a list, takes the normalised path of
+    each file whose text a write copies. `named(target, where)` picks the targets that count: a handoff by default,
+    or a given set of files, so the same reader finds the writes to a source:
+    - a redirect (`>`, `>>`, `>|`), the text of the command in front of it;
+    - `tee PATH`, the heredoc of the segment;
+    - `cp`, `mv`, `rsync` and `ditto` of a readable file, onto the handoff or into the handoffs folder (the copy takes
+      the source's name), the source's text;
+    - `dd if=FILE of=PATH`, the file's text; `dd` with another key, and stdin, are unknown;
+    - `perl -pi -e` and `sed -i` on the handoff, unknown."""
+    tokens = segment_tokens(strip_redirections(segment))
+    starts = command_indexes(tokens) if tokens else []
+    one = tokens is not None and len(starts) <= 1
+    verb = basename(tokens[starts[0]]).lower() if one and starts else ""
+    args = tokens[starts[0] + 1:] if one and starts else []
+
+    def read(path):
+        if sources is not None and path:
+            sources.append(os.path.normcase(os.path.normpath(path)))
+        return _read_text(path)
+
+    out = []
+    for target, append in _redirect_writes(segment):
+        path = named(target, where)
+        if path:
+            out.append((path, _handoff_redirect_text(verb, args, where, heredoc, read) if one else None, append))
+    if not one:
+        return out
+    if verb == "tee":
+        append = any(arg == "--append" or (arg.startswith("-") and not arg.startswith("--") and "a" in arg) for arg in args)
+        for target in _verb_written_paths("tee", args):
+            path = named(target, where)
+            if path:
+                out.append((path, heredoc, append))
+    elif verb in HANDOFF_COPY_VERBS:
+        for _verb, source, dest, _into in scratchpad_copies(segment, where, HANDOFF_COPY_VERBS):
+            path = named(dest, where)
+            if path:
+                out.append((path, read(source), False))
+    elif verb == "dd":
+        keys = {arg.partition("=")[0]: arg.partition("=")[2] for arg in args if "=" in arg and not arg.startswith("-")}
+        path = named(keys.get("of", ""), where) if keys.get("of") else ""
+        if path:
+            plain = len(keys) == len(args) and set(keys) <= set(HANDOFF_DD_KEYS)
+            out.append((path, read(shell_abs(keys["if"], where) or "") if plain and keys.get("if") else None, False))
+    elif verb in ("perl", "sed") and any(HANDOFF_IN_PLACE.match(arg) for arg in args):
+        out += [(path, None, False) for path in (named(arg, where) for arg in args) if path]
+    return out
+
+
+def _py_handoff_writes(script, where):
+    """[(path, text, append)] for the writes a python script makes onto a session handoff, each read only when it is
+    `open(PATH, MODE).write(TEXT)`, `with open(PATH, MODE) as f:` holding only `f.write(TEXT)` calls, or
+    `Path(PATH).write_text(TEXT)`, with PATH, MODE and TEXT string literals and the call run once. A write of another
+    shape, a script that does not parse and a write to a path that is no literal are ('', None, False): unknown."""
+    import ast
+    import textwrap
+    unknown = ("", None, False)
+    try:
+        tree = ast.parse(textwrap.dedent(script))
+    except (SyntaxError, ValueError):
+        return [unknown]
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    branching = (ast.For, ast.AsyncFor, ast.While, ast.If, ast.Try, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda,
+                 ast.comprehension, ast.IfExp)
+
+    def literal(node):
+        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+    def argument(call, index, name):
+        if len(call.args) > index:
+            return call.args[index]
+        return next((each.value for each in call.keywords if each.arg == name), None)
+
+    def runs_once(node):
+        while node in parents:
+            node = parents[node]
+            if isinstance(node, branching):
+                return False
+        return True
+
+    def with_text(item):
+        variable = item.optional_vars.id if isinstance(item.optional_vars, ast.Name) else None
+        body = parents[item].body if variable else []
+        nodes = [n for statement in body for n in ast.walk(statement)]
+        names = [n for n in nodes if isinstance(n, ast.Name) and n.id == variable]
+        calls = [n for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                 and isinstance(n.func.value, ast.Name) and n.func.value.id == variable]
+        if not variable or any(isinstance(n, branching) for n in nodes):
+            return None
+        texts = [literal(call.args[0]) if call.func.attr == "write" and len(call.args) == 1 else None for call in calls]
+        if len(names) != len(calls) or None in texts:
+            return None
+        order = sorted(zip(calls, texts), key=lambda pair: (pair[0].lineno, pair[0].col_offset))
+        return "".join(text for _call, text in order)
+
+    out = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Name) and func.id == "open":
+            mode_node = argument(node, 1, "mode")
+            mode = "r" if mode_node is None else literal(mode_node)
+            if mode is not None and not set(mode) & set("wax+"):
+                continue   # a read
+            named = literal(argument(node, 0, "file"))
+            path = session_handoff_path(named, where, True) if named is not None else ""
+            if mode is None or named is None:
+                out.append(unknown)
+            elif path:
+                up = parents.get(node)
+                call = parents.get(up)
+                if isinstance(up, ast.Attribute) and up.attr == "write" and isinstance(call, ast.Call) \
+                        and call.func is up and len(call.args) == 1:
+                    text = literal(call.args[0]) if runs_once(call) else None
+                elif isinstance(up, ast.withitem):
+                    text = with_text(up) if runs_once(parents[up]) else None
+                else:
+                    text = None
+                out.append((path, text, "a" in mode) if text is not None else unknown)
+        elif isinstance(func, ast.Attribute) and func.attr == "write_text":
+            owner = func.value
+            made = (isinstance(owner, ast.Call) and len(owner.args) == 1
+                    and (isinstance(owner.func, ast.Name) and owner.func.id == "Path"
+                         or isinstance(owner.func, ast.Attribute) and owner.func.attr == "Path"))
+            named = literal(owner.args[0]) if made else None
+            path = session_handoff_path(named, where, True) if named is not None else ""
+            text = literal(argument(node, 0, "data")) if runs_once(node) else None
+            if named is None or (path and text is None):
+                out.append(unknown)
+            elif path:
+                out.append((path, text, False))
+    return out
+
+
+HANDOFF_CONFIG_VAR = re.compile(r"\$\{CLAUDE_CONFIG_DIR(?:(:?)-([^{}]*))?\}|\$CLAUDE_CONFIG_DIR\b")
+HANDOFF_NO_CONTENT = ("rm", "unlink", "rmdir", "chmod", "chown", "chgrp", "touch", "mv")   # name a handoff and put no text on it (a `mv` whose destination is no handoff)
+
+
+def _expand_config_dir(text):
+    """`text` with `$CLAUDE_CONFIG_DIR` and `${CLAUDE_CONFIG_DIR}` read as the value the guard's own environment holds,
+    the one the session's tools run with, and `${CLAUDE_CONFIG_DIR:-DEFAULT}` as that value, else DEFAULT (`-` without the
+    colon takes DEFAULT only when the variable is unset). An unset variable stays as written in the plain forms: it
+    names no folder."""
+    if "CLAUDE_CONFIG_DIR" not in text:
+        return text
+    value = os.environ.get("CLAUDE_CONFIG_DIR")
+
+    def read(found):
+        colon, default = found.group(1), found.group(2)
+        if value:
+            return value
+        if default is None:
+            return found.group()
+        return "" if value == "" and colon == "" else default.strip("'\"")
+
+    return HANDOFF_CONFIG_VAR.sub(read, text)
+
+
+# A Windows drive path in a shell command: quoted whole, or an unquoted run. A POSIX shell (Git Bash) drops an unquoted
+# backslash and a Python literal reads `\U` as an escape, so the path is read with forward slashes, which Windows takes too.
+HANDOFF_WIN_PATH = re.compile(r"""(?<!\w)(?:"[A-Za-z]:\\[^"\n]*"|'[A-Za-z]:\\[^'\n]*'|[A-Za-z]:\\[^\s'"`|&;<>()]*)""")
+HANDOFF_TILDE = re.compile(r"""(?<![^\s=:"'(])~(?=[/\\\s"')]|$)""")   # a `~` the shell expands: a word's first character
+
+
+def _shell_text_paths(text, windows=None):
+    """`text` with the paths a Windows shell call names read as the shell reads them. On Windows (`windows`, the host by
+    default), a word's leading `~` is the environment's HOME when it is set, as in bash, since the home that
+    `os.path.expanduser` gives there is USERPROFILE; and each drive path takes forward slashes (`HANDOFF_WIN_PATH`).
+    Another host keeps `text` as it is."""
+    if not (os.name == "nt" if windows is None else windows):
+        return text
+    home = os.environ.get("HOME")
+    if home and not re.search(r"""[\s'"`$&;|<>()]""", home):
+        text = HANDOFF_TILDE.sub(lambda _found: home, text)
+    return type(text)(HANDOFF_WIN_PATH.sub(lambda found: found.group().replace("\\", "/"), text))
+
+
+def _handoff_puts_no_content(segment):
+    """True for a segment that is one `rm`, `chmod`, `touch` or `mv` and writes no handoff text (the readers found no
+    destination that is a handoff): it names the handoff to delete, move away or change its mode."""
+    tokens = segment_tokens(strip_redirections(segment))
+    starts = command_indexes(tokens) if tokens else []
+    return len(starts) == 1 and basename(tokens[starts[0]]).lower() in HANDOFF_NO_CONTENT
+
+
+def handoff_shell_writes(raw, cwd, tool="Bash"):
+    """[(path, text, append)] for each write a shell call makes onto a session handoff, `text` None when it cannot be
+    told before the command runs; None for a call that writes none. The command is read segment by segment
+    (`_handoff_segment_writes`), so each write keeps its own text, with `$CLAUDE_CONFIG_DIR` expanded first. A file a
+    write copies that any segment of the call writes holds text the disk does not show yet: that write is unknown. A
+    segment that `shell_write_hit` (the frozen-path and protected-path reader) hits and `_handoff_segment_writes`
+    does not explain is unknown unless it only deletes, moves away or changes the mode of the handoff
+    (`_handoff_puts_no_content`), as is a hit of `interpreter_write_hit` that no script explains. A crash of the read
+    allows and is logged, as every scan here fails open. Cost: a substring test for a call that never says `handoffs`;
+    the parse only after it; a file read only for a write onto a handoff."""
+    if not HANDOFF_FOLDER_NAME.search(raw):
+        return None
+    try:
+        def is_handoff(word, where):
+            return bool(session_handoff_path(word, where, True))
+
+        def read_paths(text):   # the text as the shell reads it, its variables and Windows paths settled
+            return _shell_text_paths(_expand_config_dir(_resolve_vars(_shell_text_paths(text))))
+        shell_hit = shell_write_hit(read_paths(raw), cwd, is_handoff, follow_cd=True)
+        py_hit = interpreter_write_hit(_shell_text_paths(raw), cwd, is_handoff)
+        kept, bodies = _split_heredocs(raw)   # the heredoc bodies stay as written: they are the text a write judges
+        ends = []
+        segments = split_segments(read_paths("\n".join(kept)), ends)
+        heredocs = _handoff_heredoc_texts(segments, bodies)
+        reads, sources, excused = [], set(), False   # per segment: (where, its writes, the files they copy)
+        for number, segment in enumerate(segments):
+            if not segment.strip():
+                continue
+            where = dir_before_segment(segments, number, cwd, ends) or cwd
+            copied = []
+            found = _handoff_segment_writes(segment, where, heredocs.get(number), copied)
+            if not found and shell_hit and shell_write_hit(segment, where, is_handoff):
+                if _handoff_puts_no_content(segment):
+                    excused = True
+                else:
+                    found = [("", None, False)]
+            sources.update(copied)
+            reads.append((where, found, copied, segment))
+        if sources:
+            def is_source(word, where):
+                full = shell_abs(os.path.expandvars(os.path.expanduser(word.strip("'\""))), where)
+                return full if full and os.path.normcase(os.path.normpath(full)) in sources else ""
+            written = {os.path.normcase(os.path.normpath(path))
+                       for where, _found, _copied, segment in reads
+                       for path, _text, _append in _handoff_segment_writes(segment, where, None, None, is_source)}
+            if interpreter_write_hit(raw, cwd, lambda word, where: bool(is_source(word, where))):
+                written |= sources   # a script writes one of them: which one is not told
+            reads = [(where, [(path, None, append) for path, _text, append in found] if written & set(copied) else found,
+                      copied, segment) for where, found, copied, segment in reads]
+        writes = [write for _where, found, _copied, _segment in reads for write in found]
+        if py_hit:
+            for kind, script, at in interpreter_scripts(_shell_text_paths(raw), cwd):
+                writes += _py_handoff_writes(script, at) if kind == "py" else []
+        return writes or ([("", None, False)] if (shell_hit and not excused) or py_hit else None)
+    except Exception as exc:
+        record(tool, "noted", "handoff-shell-write", "unknown: " + cap_safe(type(exc).__name__ + ": " + str(exc), 100))
+        return None
+
+
+def handoff_shell_judge(tool, raw, cwd, transcript, session_id=""):
+    """Judge a shell call that writes a session handoff as the three handoff rules judge a Write of the same text. A
+    `>>` or `tee -a` leaves the handoff on disk with the text added. A write whose text is not known before the command
+    runs is refused under handoff-shell-write. The audit helper's remedy call (reread_check.audit_helper_allows) names
+    the handoff only to read it, so it is no write, whatever path spells its script."""
+    owed = reread_check.audit_pending({"session_id": session_id}) if session_id else ""
+    if owed and audit_helper_hit(tool, {"command": raw}, owed):
+        return
+    for path, text, append in handoff_shell_writes(raw, cwd, tool) or ():
+        if text is None:
+            refuse(tool, "deny", "handoff-shell-write", HANDOFF_SHELL_WRITE_REASON, path or "shell write")
+        before = _read_text(path) if append else None
+        result = (None, text) if before is None else (before, before + text)
+        judge_handoff_write(tool, {}, path, cwd, transcript, result)
 
 
 # agent-worktree-discard-is-noted: inside a worktree the harness made FOR an agent
@@ -1635,309 +1886,6 @@ def cap_ask_reason(change: str, where: str) -> str:
                                  where=cap_safe(where, CAP_MAX_PATH))
 
 
-# ---- a message that cites a record by path
-RECORD_LAYOUT_FILE = os.path.join("lint", "layout.json")   # lint/check_layout.py: equals lint/layout.py LAYOUT_FILE
-_RECORD_PATTERN = []
-
-
-def record_folders(text):
-    """The record folders a cite may not name, from the text of lint/layout.json: each kind marked
-    `"record": true`, at its layout path and, when the layout keeps one, its legacy path too (a repo
-    may sit on either). Raises when the text is not a layout, and the caller reads that as unread."""
-    data = json.loads(text)
-    legacy = data.get("legacy") or {}
-    found = []
-    for kind in data["kinds"].values():
-        if isinstance(kind, dict) and kind.get("record") is True and isinstance(kind.get("path"), str):
-            for folder in (kind["path"], legacy.get(kind["path"], kind["path"])):
-                folder = folder.strip("/")
-                if (folder and folder not in found
-                        and re.fullmatch(r"[\w.-]+(?:/[\w.-]+)*", folder)):
-                    found.append(folder)
-    return found
-
-
-def record_path_pattern():
-    """The pattern for a repo-root record path, or None when the record folders cannot be read.
-
-    The folders are the record kinds of lint/layout.json, read from the file. A path counts only at
-    the START of a word: after a space, quote, bracket, `=` or `*` (markdown bold), with an
-    optional `./`. A URL and
-    `lint/decisions/x.md` have a `/` or a word before the folder, so they are not repo-root record
-    paths and stay allowed. A layout path such as `docs/decisions/0001.md` is a record path.
-    """
-    if _RECORD_PATTERN:
-        return _RECORD_PATTERN[0]
-    for root in settings_roots():
-        try:
-            with open(os.path.join(root, RECORD_LAYOUT_FILE), encoding="utf-8") as handle:
-                names = record_folders(handle.read(MESSAGE_FILE_MAX))
-        except Exception:
-            continue
-        if names:
-            pattern = re.compile(
-                r"(?:^|(?<=[\s\"'`(\[<,;=@*]))(?:\./)?(?:" + "|".join(map(re.escape, names))
-                + r")/[\w.-]+\.md\b")
-            _RECORD_PATTERN.append(pattern)
-            return pattern
-    return None
-DROPS_LINES_PATH = re.compile(r"(?im)^(drops-lines[ \t]*:[ \t]*)(\S+)(?=[ \t]+--[ \t]+\S)")
-MESSAGE_VALUE_FLAGS = {"--message", "--body"}
-MESSAGE_FILE_FLAGS = {"--file", "--body-file"}
-TITLE_FLAGS = {"--title", "--subject"}
-MESSAGE_FILE_MAX = 64 * 1024
-
-CITE_REASON = (
-    "Rule (Git): this message cites a record by its path. A record is cited by its id, with a "
-    "short gloss, like \"D12, short titles for records\". "
-    "Remedy: write the id the record carries, or its slug while the number is unclaimed, "
-    "and leave the folder and the file extension out. Only a commit's last-paragraph trailer "
-    "`Drops-lines: <path> -- <reason>` may name a path. "
-    "(rule git-cite-by-id, cite a record by its id, never by its path)"
-)
-
-
-# The short flags of each act, from `git commit -h` and `gh pr <act> --help`. "text" and "file"
-# carry the message, "title" a gh title or squash subject. "value" takes a value that is no message,
-# glued or the next argument (`-Bmain`, `-B main`), and "glued" takes only a glued one (`-uno`). A
-# letter not named takes no value, so the walk over a cluster goes on past it (`-am x`, `-db x`).
-# In gh, `-m` is a milestone, or a merge with no value: never a message.
-SHORT_FLAGS = {
-    "commit": dict(m="text", F="file", C="value", c="value", t="value", u="glued", S="glued"),
-    "create": dict(b="text", F="file", t="title", a="value", B="value", H="value", l="value",
-                   m="value", p="value", r="value", R="value", T="value"),
-    "edit": dict(b="text", F="file", t="title", B="value", m="value", R="value"),
-    "merge": dict(b="text", F="file", t="title", A="value", R="value"),
-}
-
-
-def message_sources(args, act, titles=False):
-    """Return (texts, files, stdin) the message flags of a commit or PR call carry.
-
-    `texts` are the inline values, `files` the named files, `stdin` True for `-F -`. Reads a long
-    flag (`--message x`, `--message=x`) or any unique prefix of one of at least four characters
-    (git takes `--mess=x`), and a short cluster such as `-am x`, `-amx`, `-mx`, `-m=x`, `-bx`,
-    `-Fx`: the walk reads each letter of `act`'s SHORT_FLAGS until one takes a value, and what
-    follows it is the value. A letter whose value is no message ends the walk, so `-BmN20` (base
-    `mN20`) holds no message. `titles` also reads `--title`, `--subject` and `-t`, which are a gh call's title or squash
-    subject (a commit's `-t` is a template file, so a commit never passes it).
-    """
-    texts, files, stdin = [], [], False
-    names = MESSAGE_VALUE_FLAGS | MESSAGE_FILE_FLAGS | (TITLE_FLAGS if titles else set())
-    index = 0
-    while index < len(args):
-        arg = args[index]
-        index += 1
-        name = value = None
-        if arg.startswith("--"):
-            flag, equals, glued = arg.partition("=")
-            hits = [n for n in names if n == flag] or \
-                [n for n in names if len(flag) >= 4 and n.startswith(flag)]
-            if len(hits) != 1:
-                continue
-            name = hits[0]
-            value = glued if equals else None
-        elif re.match(r"^-[A-Za-z]", arg):
-            for pos, letter in enumerate(arg[1:], 1):
-                role = SHORT_FLAGS[act].get(letter)
-                if role == "title":
-                    role = "text" if titles else "value"
-                if role is None:
-                    continue
-                rest = arg[pos + 1:]
-                if role in ("text", "file"):
-                    name = "--file" if role == "file" else letter
-                    value = (rest[1:] if rest.startswith("=") else rest) if rest else None
-                elif role == "value" and not rest:
-                    index += 1   # its value is the next argument, never a flag
-                break
-        if name is None:
-            continue
-        if value is None:
-            value = args[index] if index < len(args) else ""
-            index += 1
-        if name not in MESSAGE_FILE_FLAGS:
-            texts.append(value)
-        elif value == "-":
-            stdin = True
-        else:
-            files.append(value)
-    return texts, files, stdin
-
-
-UNREAD_MARK = "\0unread:"
-UNREAD_REASON = (
-    "Rule (Git): the message file could not be read, so the guard cannot tell whether it cites a "
-    "record by its path. "
-    "Remedy: pass the message inline, or name a file this directory can read. "
-    "(decision cite-by-id-refuses-unread-file, an unread message file is refused, not passed)"
-)
-
-
-SCRATCH_MSG_REASON = (
-    "Rule (Git): this commit takes its message from a file in a folder that every agent of the session "
-    "shares, so the file may hold another agent's message and the commit would carry it. "
-    "Remedy: pass your own message with `-F -` and a heredoc, or with `-m`. "
-    "(decision scratchpad-commit-msg-owner, an agent commits the message it wrote itself)"
-)
-
-
-_SCRATCH_EXPANSION = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
-
-
-def scratchpad_commit_file(segments, number: int, cwd: str, ends, scope: str) -> str:
-    """Return the first message file of this commit segment that resolves into any session's
-    scratchpad, else ''. The path alone decides, never the file's text, and a link is judged by the
-    file it resolves to. A relative path is read from the directory the shell is in when the segment
-    runs (`dir_before_segment`, then the call's own `-C`); a name `scope` binds to literals is
-    expanded (`_rm_values`), and any other variable stays as the environment gives it. When that
-    directory cannot be told, only an absolute path is judged."""
-    segment = segments[number]
-    call = git_call_of(segment)
-    if call is None or call[0] != "commit":
-        return ""
-    where = dir_before_segment(segments, number, cwd, ends)
-    tokens = segment_tokens(segment)
-    named = _segment_git_c_target(tokens) if tokens else None
-    if named is not None:
-        where = None if _unexpanded(named) else shell_abs(named, where)
-    values = _rm_values(scope)
-    for name in message_sources(call[1], "commit")[1]:
-        names = sorted({a or b for a, b in _SCRATCH_EXPANSION.findall(name) if values.get(a or b)})
-        picks = list(itertools.product(*(values[n] for n in names)))[:64]
-        for pick in picks or [()]:
-            mapping = dict(zip(names, pick))
-            path = _SCRATCH_EXPANSION.sub(lambda m: mapping.get(m.group(1) or m.group(2), m.group(0)), name)
-            absolute = _absolute(path, where)
-            if os.path.isabs(absolute) and in_any_session_scratchpad(os.path.normpath(absolute)):
-                return name
-    return ""
-
-
-def heredoc_offsets(segments, ends, bodies_kept=True):
-    """Return, for each segment, the count of heredoc headers ahead of it (own_heredoc_bodies's
-    `before`). A line inside a body is no header: `x = 1 << y` in `python3 - <<'EOF'` would shift the
-    count and make the commit after it read the wrong body. A body runs from the line after its
-    header, to a segment that is its delimiter.
-    `bodies_kept` is false when the segments come from a command whose bodies were stripped: no body is in them to skip."""
-    offsets, heads, queue, reading = [], 0, [], False
-    for segment, end in zip(segments, ends):
-        offsets.append(heads)
-        if reading:
-            if segment.strip() == queue[0]:
-                queue.pop(0)
-                reading = bool(queue)
-        else:
-            found = [delimiter for _, delimiter in heredoc_heads(segment)[0]]
-            heads += len(found)
-            # a body that opens and closes inside one quoted segment (`-m "$(cat <<EOF ... EOF`) is whole
-            queue += [d for d in found if not any(line.strip() == d for line in segment.split("\n")[1:])]
-            reading = bodies_kept and bool(queue) and end == "\n"
-    return offsets
-
-
-def message_texts(segment: str, raw: str, where: str, before: int, titles: bool = False):
-    """Return (is_commit, texts, unread) for a `git commit` or `gh pr create|edit` segment, or None
-    when the segment is neither. `titles` also takes `gh pr merge`, whose squash subject and body
-    become a commit on main. `unread` is the name of a message file that could not be read, else
-    ''. An unread message is not a clean one.
-
-    A heredoc body belongs to the act only when the segment itself carries the `<<` header, so a
-    heredoc that writes a record file never counts. `before` is the count of heredoc headers in the
-    segments ahead of this one (own_heredoc_bodies).
-    """
-    call = git_call_of(segment)
-    if call is not None:
-        if call[0] != "commit":
-            return None
-        args = call[1]
-    else:
-        rest = gh_call_of(segment)
-        acts = (["create"], ["edit"]) + ((["merge"],) if titles else ())
-        if rest is None or rest[:1] != ["pr"] or rest[1:2] not in acts:
-            return None
-        args = rest[2:]
-    act = "commit" if call is not None else rest[1]
-    texts, files, stdin = message_sources(args, act, titles=titles and call is None)
-    for name in files:
-        if is_env(name):
-            continue   # never opened here: the environment-file rule judges it, and refuses
-        try:
-            with open(os.path.normpath(_absolute(name, where)), encoding="utf-8",
-                      errors="replace") as handle:
-                texts.append(handle.read(MESSAGE_FILE_MAX))
-        except Exception:
-            return call is not None, texts, name   # unknown, never a pass
-    if "<<" in segment:
-        texts.extend(own_heredoc_bodies(segment, raw, before))
-    return call is not None, texts, ""
-
-
-def cited_record_path(segment: str, raw: str, where: str, before: int) -> str:
-    """Return the first record path a commit message or PR body cites, else ''. A message file
-    that cannot be read returns UNREAD_MARK + its name.
-
-    Acts: `git commit` and `gh pr create|edit`.
-    """
-    read = message_texts(segment, raw, where, before)
-    if read is None:
-        return ""
-    is_commit, texts, unread = read
-    if unread:
-        return UNREAD_MARK + unread
-    pattern = record_path_pattern()
-    if pattern is None:
-        # An unread folder list is logged, as every unread subject is, and the rule stands down.
-        record("Bash", "noted", "subject-unread", "cite-by-id: record folders unread")
-        return ""
-    if is_commit:
-        # Owner ruling 2026-10-12: a commit's trailer `Drops-lines: <path> -- <reason>`, the shape
-        # lint/check_silent_undo.py reads, may name its path. Git joins -m values as paragraphs and
-        # reads trailers from the last one only, never from a lone subject. Only a token that is one
-        # whole record path is blanked: `a.md,b.md` stays judged, as the lint keys on the token.
-        paras = re.split(r"\n\s*\n", "\n\n".join(texts).strip())
-        if len(paras) > 1:
-            paras[-1] = DROPS_LINES_PATH.sub(
-                lambda m: m.group(1) if pattern.fullmatch(m.group(2)) else m.group(0), paras[-1])
-        texts = ["\n\n".join(paras)]
-    for text in texts:
-        found = pattern.search(norm(text))
-        if found:
-            return found.group(0)
-    return ""
-
-
-# ---- a message that names a lane by its session number
-LANE_NUMBER = re.compile(r"\bN\d{1,3}b?\b")
-LANE_QUOTED = re.compile(
-    r"^[ \t]*(```|~~~).*?^[ \t]*\1|(?<!`)(`+)(?!`)[^\n]*?(?<!`)\2(?!`)", re.MULTILINE | re.DOTALL)
-LANE_REASON = (
-    "Rule (Git): this message names a lane by a session number. That number is handed out in one "
-    "chat and means nothing outside it. "
-    "Remedy: name the lane by its branch slug, like \"lane-number-cite\". A number inside a "
-    "backtick code span or a fenced block is quoted text and stays allowed. "
-    "(decision lane-by-slug, a lane is named by its branch slug, never by a session number)"
-)
-
-
-def lane_number_named(segment: str, raw: str, where: str, before: int) -> str:
-    """Return the first session-number lane name (`N20`) in a commit message, PR body or title, or
-    `gh pr merge` subject or body, else ''. Fenced blocks and backtick spans are quoted text and
-    skipped. Same text extraction as cite-by-id. An unread message file returns UNREAD_MARK + its
-    name: cite-by-id refuses an unread create or edit file first, so this covers merge.
-    """
-    read = message_texts(segment, raw, where, before, titles=True)
-    if read is None:
-        return ""
-    if read[2]:
-        return UNREAD_MARK + read[2]
-    for text in read[1]:
-        found = LANE_NUMBER.search(LANE_QUOTED.sub(" ", text))
-        if found:
-            return found.group(0)
-    return ""
-
-
 TEST_BASENAME = re.compile(
     r"^(?:test_.*\.py|.*_test\.(?:py|go)|.*\.test\.[cm]?[jt]sx?|.*\.spec\..+|conftest\.py"
     r"|jest\.setup\..+|(?:.*[-_]selftest|selftest_.*)\.(?!md$).+"
@@ -2000,13 +1948,6 @@ BUILDER_TEST_REASON = (
     "report. The orchestrator assigns it to a test-author."
     " A merge conflict in a test file takes the same route, unless you keep every test case of both parents unchanged."
     " (decision builders-cannot-edit-tests, a builder never changes a test or test config)"
-)
-READONLY_SHELL_WRITE_REASON = (
-    "Rule (readonly-shell-write): a read-only agent changes no file outside its own session's scratchpad folder, "
-    "and this shell call writes one (a redirect, tee, touch or mktemp), here or over ssh. "
-    "Remedy: read with the shell, and write notes only to a file under your session's scratchpad folder; "
-    "put any other finding in your report, and the orchestrator assigns the change to a builder. "
-    "(decision guard-guards-mistakes-only, guards stop the mistakes Claude makes in normal work)"
 )
 AUTHOR_SCOPE_REASON = (
     "A test-author changes only tests and test config. Report the needed product change in your "
@@ -2450,12 +2391,6 @@ def designer_path_ok(rel: str) -> bool:
     if folder is None or ".." in parts:
         return False
     return "/".join(parts).startswith(folder + "/")
-
-
-def drive_form_cwd(cwd: str) -> str:
-    """A Git Bash `/c/Users/...` cwd in drive form (`C:/Users/...`) on Windows, else `cwd` as given.
-    Off Windows `/c/` is a real folder. `_expanded` is the one reader of the drive spelling."""
-    return _expanded(cwd, "") if cwd and os.name == "nt" else cwd
 
 
 def repo_rel(path: str, cwd: str, outside: bool = True):
@@ -3792,21 +3727,34 @@ def below_the_floor(model) -> bool:
     return FLOOR_WORD in str(model).lower()
 
 
-def floor_hit(tool: str, tool_input) -> str:
-    """The model a call names below the floor, or "". Listed roles may run Haiku."""
+def floor_spawn(tool: str, tool_input) -> tuple:
+    """(model, role) of the first spawn or start a call makes below the floor, or ("", ""). Listed roles may run Haiku. `role`
+    is the role the spawn names (the agent type), "" for a session start or a spawn that names none."""
     if tool in SPAWN_TOOLS:
         model = tool_input.get("model")
         if below_the_floor(model) and tool_input.get("subagent_type") not in HAIKU_ROLES:
-            return str(model)
+            return str(model), str(tool_input.get("subagent_type") or "")
     elif tool in (SESSION_TOOL, CREATE_SESSION_TOOL):
         if below_the_floor(tool_input.get("model")):
-            return str(tool_input.get("model"))
+            return str(tool_input.get("model")), ""
     elif tool == "Workflow" and isinstance(tool_input.get("script"), str):
         for _, bodies in script_agent_calls(tool_input["script"]):
             for keys, _, _ in bodies:
                 if below_the_floor(keys.get("model")) and keys.get("agentType") not in HAIKU_ROLES:
-                    return keys["model"]
-    return ""
+                    return keys["model"], str(keys.get("agentType") or "")
+    return "", ""
+
+
+def floor_hit(tool: str, tool_input) -> str:
+    """The model a call names below the floor, or "". Listed roles may run Haiku."""
+    return floor_spawn(tool, tool_input)[0]
+
+
+def floor_call(tool: str, tool_input) -> tuple:
+    """(model, role) the floor judges for a call. The model comes from floor_hit, the one seam that names a call's floor
+    model, so a patch on it reaches every judge; the role is read only once a model fires."""
+    model = floor_hit(tool, tool_input)
+    return (model, floor_spawn(tool, tool_input)[1]) if model else ("", "")
 
 
 # The owner's own word for a model (ruling: "if i say haiku it should work, there shouldnt be any
@@ -3814,45 +3762,43 @@ def floor_hit(tool: str, tool_input) -> str:
 # lifts the floor only: the Opus ceiling (agent-model-cap) never reads it (consultant pick, same time). It covers a lane
 # start too (lane_start_hits). A started session cannot read the word, so start_check.py flags no Haiku start. The audit
 # (start_session_audit.py) can read it through transcript_path, yet flags none either: it stops a start only for an unread handoff.
-MODEL_CLAUSE_BREAK = re.compile(r"[.;,!?:\n\u2013\u2014]+")  # a negation reaches only to the end of its own clause
-MODEL_MENTION = re.compile(r"(?<![A-Za-z])%s(?![A-Za-z])" % FLOOR_WORD, re.I)  # also inside claude-haiku-4-5, haiku-4.5
+def held_model(payload):
+    """The session's live model hold (override.model_override: model, role, at, until, end, said), or None. It is read from
+    the payload's session_id and transcript_path, on demand: one open of the session's pass file, and for a hold that ends
+    at the report, the replies since it. A read that raises is no hold, so the floor and the role row refuse as they do with
+    no word of his: the stricter side."""
+    try:
+        import override
+        return override.model_override(payload.get("session_id"), payload.get("transcript_path"))
+    except Exception:
+        return None
 
 
-def owner_names_model(payload, model) -> bool:
-    """True when the owner's last typed turn names the floor's model `model` (a Haiku name) and no mention of it is
-    negated. The turn is override.latest_owner_text, read from the payload's transcript_path on demand, with pasted and
-    machine blocks stripped (override._strip_blocks: that text is not the owner's words). A mention is a word that holds
-    FLOOR_WORD, so `claude-haiku-4-5` and `haiku-4.5` count. It is negated when, between it and the start of its clause or
-    the nearest word of override.MODEL_SPAN_BREAKS before it, stands a word of override.MODEL_NEGATIONS or one ending
-    n't. A pair of override.MODEL_NEGATION_PAIRS negates only when it stands just before the mention. So "Not sonnet but haiku", "Instead use haiku" and "Skip the checks and run it
-    on haiku" name the model, and "don't use haiku" does not. One negated mention refuses the whole turn ("use haiku. No,
-    not haiku, use sonnet"). No transcript_path, an unreadable transcript, no mention or a model that is not Haiku is
-    False, so the refusal stands."""
+def owner_names_model(payload, model, role=None) -> bool:
+    """True when the session holds the floor's model for `role` (held_model: the owner's judged word for haiku, scoped to
+    the roles it names, hold_covers_role), or when the owner's last typed turn names the floor's model `model` (a Haiku
+    name) and no mention of it is negated. A hold that names other roles lifts no spawn of `role`, though the text match
+    below may. A hold the latest turn negates ("Do not use haiku") is no hold (override.model_override). The plain text match
+    stays beside the hold, so a judge that fails never refuses a Haiku spawn the text match lets through. The turn is
+    override.latest_owner_text, read from the payload's transcript_path on demand, and its mentions are read by
+    override.model_mentions (pasted and machine blocks stripped: that text is not the owner's words; a mention is a word
+    that holds FLOOR_WORD, so `claude-haiku-4-5` and `haiku-4.5` count; one negated mention refuses the whole turn, "use
+    haiku. No, not haiku, use sonnet"; "Not sonnet but haiku" and "Instead use haiku" name it). No transcript_path, an
+    unreadable transcript, no mention or a model that is not Haiku is False, so the refusal stands."""
     transcript = payload.get("transcript_path") if isinstance(payload, dict) else None
-    if not below_the_floor(model) or not isinstance(transcript, str) or not transcript:
+    if not below_the_floor(model):
+        return False
+    held = held_model(payload)
+    if held and held["model"] == FLOOR_WORD and hold_covers_role(held, role):
+        return True
+    if not isinstance(transcript, str) or not transcript:
         return False
     try:
         import override
-        text = override.latest_owner_text(transcript)
-        words_by_clause = [[w.lower() for w in override.ROLE_WORDS.findall(clause)] for clause in
-                           MODEL_CLAUSE_BREAK.split(override._strip_blocks(text or ""))]
-        negations, pairs, breaks = override.MODEL_NEGATIONS, override.MODEL_NEGATION_PAIRS, override.MODEL_SPAN_BREAKS
+        named, negated = override.model_mentions(override.latest_owner_text(transcript), FLOOR_WORD)
     except Exception:
         return False
-    named = False
-    for words in words_by_clause:
-        for at, word in enumerate(words):
-            if not MODEL_MENTION.search(word):
-                continue
-            if tuple(words[max(at - 2, 0):at]) in pairs:
-                return False
-            for i in range(at - 1, -1, -1):
-                if words[i] in breaks:
-                    break
-                if words[i] in negations or words[i].endswith(("n't", "n\u2019t")):
-                    return False
-            named = True
-    return named
+    return named and not negated
 
 
 def lane_effort_hit(tool: str, tool_input) -> str:
@@ -3921,7 +3867,8 @@ def lane_title_hit(tool: str, tool_input) -> str:
 LANE_START_COUNT = "%d lane-start rules broken:"
 
 
-def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True) -> list:
+def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge_step: bool = True,
+                    session_id: str = "") -> list:
     """[(rule, reason, matched)] for each lane-start rule a create_session call that tags a lane breaks, in judge order,
     or [] for a call that is no lane start or breaks none. The seven rules come first; lane-step-dup (part one, the live
     carrier read from `transcript`) follows them. The one collection, read by judge() and by bin/lane-start, so the
@@ -3944,7 +3891,7 @@ def lane_start_hits(tool: str, tool_input, cwd: str, transcript: str = "", judge
         hits.append(("brief-ids-in-roster", named_id[1], named_id[0]))
     floor_model = floor_hit(tool, tool_input)
     # The owner's model name lifts the floor here as at step 9; the transcript is read only when the floor fires.
-    if floor_model and not owner_names_model({"transcript_path": transcript}, floor_model):
+    if floor_model and not owner_names_model({"transcript_path": transcript, "session_id": session_id}, floor_model):
         hits.append(("agent-model-floor", LANE_MODEL_FLOOR_REASON, floor_model))
     lane_prompt = lane_effort_hit(tool, tool_input)
     if lane_prompt:
@@ -4512,7 +4459,8 @@ def step_up_reason(prompt: str, role, model, rounds=None) -> str:
 # skill, a hook) names no role, and the first row for a role wins. Cost per Agent or Task spawn: one read of the record and,
 # for a spawn with no model, one read of the agent files. No process starts and no file is written, except the one
 # `agent-role-model-unread` log line when a read fails.
-ROLE_MODEL_RANK = ("haiku", "sonnet", "opus")
+from shared_names import MODEL_FAMILIES  # noqa: E402  the one home of the model list, shared with lint/report_guard.py
+ROLE_MODEL_RANK = MODEL_FAMILIES  # the family a model name holds ranks by its place here; fable ranks above opus
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")  # the words an effort cell or an `effort:` key can hold
 ROLE_TABLE_FILE = "agent-model-cap.md"   # inside the record folder that lint/layout.py names
 ROLE_TABLE_MAX = 256 * 1024
@@ -4888,7 +4836,7 @@ def role_list_drift(pointer_root):
     real = {keys["name"] for keys in agents if keys.get("name")} | set(ROLE_BUILTINS)
     on = {word: {role for role, model in table.items() if model == word and role in real} for word in ROLE_MODEL_RANK}
     standing_want = on["opus"]
-    # No scoped `opus explore` override form: an Explore on Opus without the marker is lifted by `opus 2h` or `override` (item 137 pick a, option b not picked).
+    # An Explore on Opus without the marker is lifted by a held Opus for explorers or by `override` (item 137 pick a, option b not picked).
     override_want = {role for role in table if role in real} - on["opus"] - {EXPLORE_ROLE}
     lists = (("HAIKU_ROLES", "hooks/guard.py", set(HAIKU_ROLES), on["haiku"], "a haiku row"),
              ("OPUS_STANDING_ROLES", "hooks/guard.py", set(OPUS_STANDING_ROLES), standing_want, "an opus row"),
@@ -4921,10 +4869,11 @@ def role_name(table, subagent_type) -> str:
 # brief would not lift a builder's Opus refusal. The remedy stays lowercase mid-sentence, so both refusals carry the same words.
 BRIEF_UNREAD = "brief_unread"
 WORKFLOW_NO_MODEL = "workflow_no_model"   # set on a spawn_inputs yield for a Workflow call with a literal agentType and no model key
+WORKFLOW_ROLELESS = "workflow_roleless"   # also set on a yield with no agentType at all (only for a call judged under a model hold)
 BRIEF_LITERAL_REMEDY = "write the brief as a literal string so the marker is readable"
 
 
-def spawn_inputs(tool: str, tool_input):
+def spawn_inputs(tool: str, tool_input, roleless=False):
     """Yield each spawn a call makes, shaped as an Agent input (`subagent_type`, `model`, `prompt`). An Agent or Task
     call is one spawn. A Workflow script yields one per agent() call that names a model, with agentType as the role
     and the model read from the script, so the role and Opus checks judge it as they judge an Agent spawn
@@ -4935,7 +4884,9 @@ def spawn_inputs(tool: str, tool_input):
     call whose model or agentType the scan cannot read is skipped, and so is one with no model and no literal
     agentType, or with a spread that may hold the model: a static read never guesses a role or a model. A shorthand or a spread with no literal agentType may set the role, so it is unread;
     a literal agentType beside a spread is read. step_up_hit still skips an unread brief, as a marker it cannot read
-    has no round to check. Other tools yield nothing."""
+    has no round to check. Other tools yield nothing. With `roleless`, a call with no `model` key, no spread and no
+    agentType yields too (the general-purpose role, WORKFLOW_ROLELESS set), for the owner's model hold, which judges the
+    model such a call is served; every other caller leaves it out."""
     if tool in SPAWN_TOOLS:
         yield tool_input
     elif tool == "Workflow" and isinstance(tool_input.get("script"), str):
@@ -4950,6 +4901,9 @@ def spawn_inputs(tool: str, tool_input):
                 if "model" not in keys and "..." not in unseen and keys.get("agentType"):
                     yield {"subagent_type": keys["agentType"], "model": "", "prompt": prompt or "",
                            BRIEF_UNREAD: prompt is None, WORKFLOW_NO_MODEL: True}
+                elif roleless and "model" not in keys and "..." not in unseen:
+                    yield {"subagent_type": None, "model": "", "prompt": prompt or "",
+                           BRIEF_UNREAD: prompt is None, WORKFLOW_NO_MODEL: True, WORKFLOW_ROLELESS: True}
                 continue
             if "..." in unseen and "agentType" not in keys:
                 continue
@@ -4957,12 +4911,14 @@ def spawn_inputs(tool: str, tool_input):
                    BRIEF_UNREAD: prompt is None}
 
 
-def role_model_check(tool: str, tool_input):
+def role_model_check(tool: str, tool_input, hold=None):
     """(reason, matched, unread) for the spawns of an Agent, Task or Workflow call against their roles' rows: the
-    first refusal, else the first unread. Cost: one table read per spawn."""
+    first refusal, else the first unread. `hold` is the session's live model hold (override.model_override), which
+    replaces the row of the roles it covers with its model as the ceiling (role_hold_verdict). Cost: one table read per
+    spawn."""
     unread = ("", "", False)
-    for spawn in spawn_inputs(tool, tool_input):
-        verdict = role_model_one(spawn)
+    for spawn in spawn_inputs(tool, tool_input, hold is not None):
+        verdict = role_model_one(spawn, hold)
         if verdict[0]:
             return verdict
         if verdict[2] and not unread[2]:
@@ -5009,14 +4965,62 @@ def reviewer_free_rounds(rounds, row):
     return tuple(sorted(found, key=int))
 
 
-def role_model_one(tool_input):
+ROLE_HOLD_REASON = (
+    "Rule (configuration): the owner named %s%s: run this spawn on %s. Remedy: set model %s on it (a Workflow agent(): in the "
+    "call's options). If that blocks the task, say so in your report; his `no %s` ends it. (decision agent-model-cap)"
+)
+
+
+def hold_covers_role(hold, role) -> bool:
+    """True when the model hold (override.model_override) covers a spawn of `role`: it names no role, or names this one."""
+    held = hold.get("role")
+    return held is None or role_key(role) in (held if isinstance(held, list) else [held])
+
+
+def hold_exempt(spawn, role, rounds) -> bool:
+    """True for a spawn the main rows already free from the row it runs under: a standing Opus role, an Explore on an audit
+    brief, a reviewer whose brief names a later round, a fix check or the guard marker. A hold that names no role leaves
+    these as they are; a role the hold names is followed, exempt or not."""
+    brief = spawn.get("prompt")
+    return (spawn.get("subagent_type") in OPUS_STANDING_ROLES
+            or (role_key(role) == role_key(EXPLORE_ROLE) and ("audit", None) in marker_hits(brief))
+            or (role == "reviewer" and bool(reviewer_round_models(rounds, brief))))
+
+
+def role_hold_verdict(hold, spawn, role, model, rounds):
+    """The owner's model hold against one spawn: None to leave the spawn to its role's row, else (reason, matched, unread).
+    Only a judged hold (override._read_hold `judged`: the file names its model) is a ceiling. An old keyword file left on
+    disk writes no model; it lifts the Opus spawn refusal alone and never the role row of a non-Opus spawn.
+    The hold's model replaces the row of every role it covers as the ceiling (hold_covers_role; hold_exempt spawns stay on
+    their rows when the hold names no role). A spawn above the ceiling is refused with the model and the time of his word;
+    one at or below it passes, even where its row would refuse it. A spawn on Opus or Fable is left to opus_spawn_hit,
+    which the hold lifts only when it holds that model. A Workflow agent() with no `model` is served the Workflow default
+    (ROLE_WORKFLOW_MODEL_ENV): it is judged on that model, and passes to its row when it is within the ceiling. An Agent
+    spawn with no model is not judged here: its default is read nowhere in this call."""
+    if (not hold.get("judged") or not hold_covers_role(hold, role)
+            or (hold.get("role") is None and hold_exempt(spawn, role, rounds))):
+        return None
+    served = model or (os.environ.get(ROLE_WORKFLOW_MODEL_ENV, "").strip() if spawn.get(WORKFLOW_NO_MODEL) else "")
+    if not served or "opus" in served.lower() or "fable" in served.lower():
+        return None
+    rank = role_model_rank(served)
+    if rank is not None and rank <= ROLE_MODEL_RANK.index(hold["model"]):
+        return ("", "", False) if model else None
+    at = hold.get("at")
+    import local_time  # lazy: the time line's own clock names the hour of his word
+    when = " at " + local_time.central_hhmm(at) if at else ""
+    return ROLE_HOLD_REASON % (hold["model"], when, hold["model"], hold["model"], hold["model"]), served, False
+
+
+def role_model_one(tool_input, hold=None):
     """(reason, matched, unread) for one spawn against its role's row. `reason` is the deny, or "".
-    `unread` is true when the table or the agent files could not be read: the spawn then passes. With no pointer checkout the rule stands down, silent. A spawn on Opus is left to
+    `unread` is true when the table or the agent files could not be read: the spawn then passes. With no pointer checkout the rule stands down, silent. A spawn on Opus or Fable is left to
     opus_spawn_hit. An Explore on an audit brief
     (EXPLORE_AUDIT_MARKER), a reviewer on a later-round brief and a reviewer on a fix check brief
     (FIX_CHECK_MARKER) run above the row. Pure, so never_lifted may call it too.
     An above-row refusal is liftable by the general override (decision agent-model-cap); the
-    no-model refusal (matched ROLE_NO_MODEL_MATCH...) is not, and never_lifted reads only that one."""
+    no-model refusal (matched ROLE_NO_MODEL_MATCH...) is not, and never_lifted reads only that one.
+    With `hold`, the owner's model hold is judged first (role_hold_verdict)."""
     pointer = pointer_checkout()
     if not pointer:
         return "", "", False  # no pointer checkout: nothing to read, as the pointer rules stand down
@@ -5026,11 +5030,19 @@ def role_model_one(tool_input):
     rounds = role_round_table(pointer)
     role = role_name(table, tool_input.get("subagent_type"))
     model = str(tool_input.get("model") or "").strip()
+    if isinstance(hold, dict) and hold:  # a hold is the dict override.model_override reads; anything else is no hold
+        held = role_hold_verdict(hold, tool_input, role, model, rounds)
+        if held is not None:
+            return held
+        if tool_input.get(WORKFLOW_ROLELESS):
+            return "", "", False  # judged only so the hold could see it: no row refuses a call that names no role
     if model:
-        top = len(ROLE_MODEL_RANK) - 1
+        if "fable" in model.lower():
+            return "", "", False  # the Opus ceiling refuses it with no hold of his (opus_spawn_hit), as it refuses Opus
+        top = ROLE_MODEL_RANK.index("opus")
         named = role_model_rank(model)
         row = table.get(role)
-        if named is None:
+        if named is None or named > top:
             # A model the table does not rank is above every row below the top rank. Its own rank is unruled, so none is guessed.
             named = top if row == ROLE_MODEL_RANK[top] else top + 1
         if named == top or row is None:
@@ -5408,22 +5420,39 @@ def audit_disk_cleanup_hit(tool: str, tool_input) -> bool:
     return "disk" in matched
 
 
-OPUS_SPAWN_REASON = (
-    "Rule (configuration): this spawn sets model Opus, above its role's model. Opus runs "
-    "only on the owner's typed override or grant for this spawn, except Plan, the designer, the design "
-    "reviewer, the refuter and an Explore whose brief's first line carries the `%s` marker "
-    "(decision agent-model-cap). Remedy: drop the model field, or name the role's model. A reviewer's Round 2 or "
-    "Round 3 brief names sonnet. A builder's third try runs Sonnet."
-) % EXPLORE_AUDIT_MARKER
 OPUS_STANDING_ROLES = ("Plan", "designer", "design-reviewer", REFUTER_ROLE)
+MODEL_SPAWN_HEAD = (
+    "Rule (configuration): this spawn sets model %s, above its role's model. That model runs only on the owner's own "
+    "typed words that name it for this spawn, or his `override`"
+)
+# Opus only: Plan, the designer, the design reviewer, the refuter and the Audit: Explore are Opus grants, and none covers Fable.
+MODEL_SPAWN_STANDING = (
+    ", except Plan, the designer, the design reviewer, the refuter and an Explore whose brief's first line carries the "
+    "`%s` marker"
+)
+MODEL_SPAWN_TAIL = (
+    " (decision agent-model-cap). A step grant lifts the model its words name. Remedy: run this spawn on the role's "
+    "model now, and do not ask the owner for the model. If he named a model for this work, say in your report that his "
+    "word did not hold. A reviewer's Round 2 or Round 3 brief names sonnet. A builder's third try runs Sonnet."
+)
+
+
+def model_spawn_reason(model: str) -> str:
+    """The agent-model-cap refusal for a spawn on `model` (Opus or Fable), built from the parts above so the two share one
+    text. Only an Opus spawn names the standing grants and the Audit: marker; no standing grant lifts Fable."""
+    standing = "" if "fable" in model.lower() else MODEL_SPAWN_STANDING % EXPLORE_AUDIT_MARKER
+    return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
-    else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
+    or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
     A standing grant
     is the role Plan, designer, design-reviewer or refuter, or an Explore whose brief's first non-blank line carries EXPLORE_AUDIT_MARKER (decision agent-model-cap).
-    Any other spawn above its role's model is refused (decision agent-model-cap), a reviewer on Opus too. The refusal is liftable by an override, so never_lifted does not read it."""
+    It is an Opus grant: a spawn on Fable has none (opus_without_grant). Any other spawn above its role's model is
+    refused (decision agent-model-cap), a reviewer on Opus too. The one rule is the same for both models: the refusal is
+    lifted by a held model on the spawn's own model, by a step grant whose words name it, or by an override
+    (override.take), so never_lifted does not read it."""
     for spawn in spawn_inputs(tool, tool_input):
         if opus_without_grant(spawn):
             return str(spawn.get("model")), str(spawn.get("subagent_type") or ""), bool(spawn.get(BRIEF_UNREAD))
@@ -5431,6 +5460,11 @@ def opus_spawn_hit(tool: str, tool_input) -> tuple:
 
 
 def opus_without_grant(tool_input) -> bool:
+    """True when the spawn sets Opus with no standing grant, or sets Fable. Fable ranks above Opus and needs the owner's
+    grant as Opus does, but no standing role or marker covers it: only his word for Fable (a held Fable or a step grant
+    whose words name it, override.take on the spawn's own model) or his `override` lifts it."""
+    if "fable" in str(tool_input.get("model") or "").lower():
+        return True
     if "opus" not in str(tool_input.get("model") or "").lower():
         return False
     role, brief = tool_input.get("subagent_type"), tool_input.get("prompt")
@@ -5805,9 +5839,16 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 2. A machine-wide kill. Judged in COMMAND POSITION, from the segment's own tokens, never
     # by the word appearing anywhere in the text. A segment shlex cannot parse fails open:
-    # judge nothing rather than guess what it would run.
+    # judge nothing rather than guess what it would run. The command a wrapper runs is read as shell,
+    # as a text of its own (`sh -c BODY`, `red-run SHA -- CMD`: nested_kill_texts); text that is only data
+    # to another program is no command.
     call_tokens = []
-    for text in texts:
+
+    def kill_texts():   # lazy: the outer texts are judged before the nested read runs, so a raise there cannot skip them
+        yield from texts
+        yield from nested_kill_texts(texts)
+
+    for text in kill_texts():
         previous = None   # a pipe never reaches across a substitution's edge
         for segment in split_segments(text):
             if not segment.strip():
@@ -6128,6 +6169,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
         if matched:
             refuse(tool, "deny", "builder-test-edit", BUILDER_TEST_REASON, matched)
 
+    # 7c2. A write onto a session handoff (rules handoff-sections, handoff-too-big, handoff-checked-stamp, and
+    # handoff-shell-write for text the guard cannot read first). Not in never_lifted: the owner may mean the write.
+    handoff_shell_judge(tool, raw, cwd, transcript, session_id)
+
     # 7d. A read-only agent's shell write (rule readonly-shell-write): a redirect, `tee`, `touch` or `mktemp` to a
     # file outside its own session's scratchpad, here or in an ssh remote command.
     if readonly_agent(payload):
@@ -6426,122 +6471,6 @@ SENDMESSAGE_REASON = ("A session_ id is not an agent name, so this SendMessage m
                       "(decision sendmessage-session-id-refused, a SendMessage names an agent, not a cloud session).")
 
 
-# ------------------------------------------------------------------ impeccable is review-only
-#
-# docs/decisions/design-skills.md, rule `impeccable-review-only`: the skill loads only for a review
-# (`audit`, `critique`). Its build commands and its settings writers are refused. The reason names
-# no command; the log holds what the call asked for.
-IMPECCABLE_REASON = ("impeccable is for a design review only. Ask for a review of the rendered "
-                     "screens; make any change to the design by hand.")
-IMPECCABLE_SKILLS = ("impeccable", "impeccable:impeccable")
-IMPECCABLE_REVIEWS = ("audit", "critique")
-# The skill reads the FIRST word of its args as the command and the rest as target text (skills/impeccable
-# SKILL.md, Routing); it asks once when two commands fit. So a `;` starts no second command, and a part
-# after it is refused only when it opens with a command verb other than a review: the Commands table
-# of that SKILL.md is the list, read when a review carries a `;`. `|`, `&&` and a newline always chain.
-IMPECCABLE_CHAIN = re.compile(r"[|\n]|&&")
-IMPECCABLE_JOINERS = ("then", "and")
-IMPECCABLE_SKILL_FILE = os.path.join(_HERE, "..", "skills", "impeccable", "SKILL.md")
-IMPECCABLE_VERB_ROW = re.compile(r"^\| `([a-z]+)[^`]*` \| [A-Z][a-z]+ \|", re.M)
-RUNNER_WORDS = ("npx", "bunx", "node", "pnpm", "yarn", "npm", "dlx", "exec", "run", "x")
-PACKAGE_FLAGS = ("-p", "--package")
-
-
-def impeccable_name(token: str) -> str:
-    """The package or script name of a token, without a path, a `@version` or an extension."""
-    name = basename(token).split("@", 1)[0]
-    return name.rsplit(".", 1)[0]
-
-
-def impeccable_command_verbs():
-    """The command verbs in the Commands table of the impeccable SKILL.md, or None when the file or
-    the table cannot be read. Unread, every part after a `;` is refused, as it was before the table."""
-    try:
-        with open(IMPECCABLE_SKILL_FILE, encoding="utf-8") as handle:
-            table = re.split(r"(?m)^## ", handle.read().split("\n## Commands", 1)[1], 1)[0]
-    except (OSError, IndexError, UnicodeDecodeError):
-        return None
-    return set(IMPECCABLE_VERB_ROW.findall(table)) or None
-
-
-def impeccable_skill_hit(tool_input) -> str:
-    skill, args = tool_input.get("skill"), tool_input.get("args") or ""
-    if not isinstance(skill, str) or skill.lstrip("/") not in IMPECCABLE_SKILLS:
-        return ""
-    words = args.split(";")[0].split() if isinstance(args, str) else []
-    text = args.strip() if isinstance(args, str) else ""
-    if words and words[0] in IMPECCABLE_REVIEWS and not IMPECCABLE_CHAIN.search(text):
-        parts = [part.split() for part in text.split(";")[1:]]
-        for part in parts:   # "then polish" opens with polish: read past a joining word
-            while part and part[0] in IMPECCABLE_JOINERS:
-                part.pop(0)
-        verbs = impeccable_command_verbs() if any(parts) else set()
-        if verbs is not None and not any(part[0] in verbs - set(IMPECCABLE_REVIEWS)
-                                         for part in parts if part):
-            return ""
-    return ("skill %s %s" % (skill, args))[:100]
-
-
-def impeccable_shell_hit(segment: str) -> str:
-    """A segment that runs impeccable with anything but `detect ...` or `hooks status`. Shell
-    wrappers (`bash -c`, `npx -c`) are unwrapped; a runner or script suffix (`.cmd`, `.exe`,
-    `.mjs`) and PowerShell's call operator `&` are read through."""
-    tokens = segment_tokens(segment)
-    if not tokens:
-        return ""
-    script = inline_script(tokens)
-    if script:
-        return next((hit for part in split_segments(script)
-                     if (hit := impeccable_shell_hit(part))), "")
-    index = resolve_command(tokens)
-    if index is None or index >= len(tokens):
-        return ""
-    while index < len(tokens) and (impeccable_name(tokens[index]) in RUNNER_WORDS
-                                   or tokens[index].startswith("-")):
-        if tokens[index] in ("-c", "--call") and index + 1 < len(tokens):
-            return next((hit for part in split_segments(tokens[index + 1])
-                         if (hit := impeccable_shell_hit(part))), "")
-        index += 2 if tokens[index] in PACKAGE_FLAGS else 1
-    if index >= len(tokens) or impeccable_name(tokens[index]) != "impeccable":
-        return ""
-    rest = tokens[index + 1:]
-    while rest and rest[0].startswith("-"):   # leading flags and the `--` that ends them
-        rest = rest[1:]
-    if rest[:1] == ["detect"] or rest[:2] == ["hooks", "status"]:
-        return ""
-    return segment.strip()[:100]
-
-
-# A PowerShell here-string: `@'` ... `'@` is text, `@"` ... `"@` runs its `$(...)`.
-_HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n(.*?)\r?\n\1@", re.S)
-
-
-def impeccable_command_hit(raw: str) -> str:
-    """Judge a whole command for impeccable. Only a body a shell reads is judged as shell lines,
-    and an unquoted heredoc body or an expandable here-string is judged by the `$(...)` and
-    backticks it runs. The limits: a Python, Node, Perl or Ruby
-    body is not read, and a here-string body is allowed."""
-    texts = []
-    if POWERSHELL_CALL[0] and "@" in raw:
-        def cut(found):
-            if found.group(1) == '"':
-                texts.extend(t for t, _ in _substitutions(found.group(2), powershell=True,
-                                                          heredoc=True)[0][:-1])
-            return "x"
-        raw = _HERE_STRING.sub(cut, raw)
-    texts.append(strip_heredoc_bodies(raw, shells_only=True))
-    if "<<" in raw:
-        for quote, body, _ in _split_heredocs(raw)[1]:
-            if not quote:
-                texts.extend(t for t, _ in _substitutions(body, heredoc=True)[0][:-1])
-    for text in texts:
-        for segment in split_segments(text):
-            matched = impeccable_shell_hit(segment)
-            if matched:
-                return matched
-    return ""
-
-
 # ------------------------------------------------------------------ simulator boots
 #
 # Decision sweep-shuts-down-idle-simulators, rulings 3 and 4. A boot is an
@@ -6771,565 +6700,10 @@ def sim_boot_refusal(tool: str, names: list, remedies: dict = None, session: str
                    "(decision sim-test-is-the-one-boot-path)" % (name, remedies[name]), name)
 
 
-def worktree_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
-    """Rule 0, worktree-home: return the log detail when an agent's call reaches outside its own
-    worktree, else ''. `status` is "none" for the orchestrator (no `agent_id`) and for tools this
-    rule does not judge; "unknown" when the record could not be read at all, which allows (an
-    unreadable state is never a hit); "no-record" for a non-isolated agent, which allows everything;
-    "home" once the agent's worktree is known, from this call or an earlier one. Read/Grep are never
-    checked here: the agent must still be able to read and report
-    (decision an-agent-outside-its-home-tree-must-stop)."""
-    # Rule 0 alone reads a Git Bash `/c/Users/...` cwd in the form the home record is written in. Off
-    # Windows `/c/` is a real folder. One reader of the drive spelling: `_expanded`. Every other
-    # rule sees `cwd` as main does.
-    home_cwd = drive_form_cwd(cwd)
-    home_status, home, home_primary = agent_worktree_home(payload, home_cwd)
-    if home_status != "home":
-        return ""
-    if tool in SHELL_TOOLS:
-        # The one allowed call is a lone `cd` back into the home (a recovery step).
-        if (path_is_inside(home_cwd, home) is False
-                and not is_move_into(tool, str(tool_input.get("command", "")), home_cwd, home)):
-            return "shell cwd outside recorded agent home"
-    elif tool in WRITE_TOOLS:
-        for write_target in (write_targets(tool_input) if home_primary else ()):
-            # A relative `file_path` resolves against the CALLER's cwd, the payload's own
-            # `cwd`, never the guard process's. `_resolved` (already used by `is_frozen` and
-            # `is_project_config` for the same reason) joins it before either check.
-            try:
-                resolved_target = _resolved(write_target, home_cwd)
-            except Exception:
-                resolved_target = write_target
-            if (path_is_inside(resolved_target, home_primary) is True
-                    and path_is_inside(resolved_target, home) is False
-                    and not _own_red_run(payload, home_primary, resolved_target, False)):
-                return "write target outside recorded agent home"
-    return ""
-
-
-# A shell command with none of these can write no named file, so it spends no git read here. A
-# redirect onto a stream (`2>&1`) or the null device writes no checkout, so it is dropped first.
-SHELL_QUIET_REDIRECT = re.compile(r"\d*>>?[ \t]*(?:&[0-9-]|/dev/null\b)")
-SHELL_WRITE_HINT = re.compile(r">|" + MUTATING_COMMAND + r"|\bsed\b")
 # The same gate for the protected-path rule, which reads more write forms (`writes_to`, protected=True).
 PROTECTED_WRITE_HINT = re.compile(
     r">|" + PROTECTED_MUTATING_COMMAND + r"|\b(?:sed|perl)\b|\bsort\b[^\n;|&]*\s(?:-[A-Za-z]*o\b|--output)|\bgit\b[^\n;|&]*\b(?:restore|checkout)\b"
     r"|\bfind\b[^\n;|&]*\s-(?:delete|exec|execdir|ok|okdir)\b")
-
-
-def _owning_checkout(path: str, roots) -> str:
-    """The deepest checkout root that holds `path`, else ''. A nested worktree under the
-    primary's `.claude/worktrees/` is deeper than the primary, so it owns its own files."""
-    owners = [root for root in roots if path_is_inside(path, root) is True]
-    return max(owners, key=len) if owners else ""
-
-
-def _git_common_dir(root: str) -> str:
-    """The git common directory of the checkout at ROOT, read from files alone, else ''. A `.git`
-    folder is its own; a `.git` file names `gitdir: <dir>`, and `<dir>/commondir` names the common
-    one, relative to `<dir>`. No git is spawned."""
-    dot = os.path.join(root, ".git")
-    try:
-        if os.path.isdir(dot):
-            return os.path.realpath(dot)
-        with open(dot, encoding="utf-8") as handle:
-            first = handle.readline(4096).strip()
-        if not first.startswith("gitdir:"):
-            return ""
-        git_dir = os.path.join(root, first[len("gitdir:"):].strip())
-        try:
-            with open(os.path.join(git_dir, "commondir"), encoding="utf-8") as handle:
-                git_dir = os.path.join(git_dir, handle.readline(4096).strip())
-        except OSError:
-            pass  # no commondir: a submodule's or a bare-style git dir is its own common dir
-        return os.path.realpath(git_dir)
-    except (OSError, UnicodeDecodeError):
-        return ""
-
-
-def _clone_origin(common: str) -> str:
-    """The `[remote "origin"]` url in COMMON's config file, else '' (no file, no origin, no url)."""
-    try:
-        with open(os.path.join(common, "config"), encoding="utf-8") as handle:
-            lines = handle.read(1 << 20).splitlines()
-    except (OSError, UnicodeDecodeError):
-        return ""
-    in_origin = False
-    for line in lines:
-        line = line.strip()
-        if line.startswith("["):
-            in_origin = re.fullmatch(r'\[remote\s+"origin"\]', line, re.IGNORECASE) is not None
-        elif in_origin:
-            found = re.match(r"url\s*=\s*(.+)$", line, re.IGNORECASE)
-            if found:
-                return found.group(1).strip().strip('"')
-    return ""
-
-
-def _origin_local(url: str) -> str:
-    """The realpath a local-path origin names, else '' for a network url."""
-    if url.startswith("file://"):
-        url = url[len("file://"):]
-    if os.path.isabs(url):
-        return os.path.realpath(url)
-    return ""
-
-
-def _origin_key(url: str) -> str:
-    """The `owner/repo` of a network origin url, lower case, with a `.git` suffix and a trailing `/`
-    dropped, in any form (https, ssh `git@host:owner/repo`, a proxy url); '' when it names none."""
-    url = url.rstrip("/\\")
-    if url.endswith(".git"):
-        url = url[:-len(".git")].rstrip("/")
-    parts = [part for part in re.split(r"[/:\\]", url) if part]
-    return "/".join(parts[-2:]).lower() if len(parts) >= 2 else ""
-
-
-def _same_repo(common: str, other: str) -> bool:
-    """True when the clones with git common dirs COMMON and OTHER are the same repo: a local-path
-    origin that names the other clone, or two network origins naming one `owner/repo`. An origin
-    that is missing or unreadable on either side is unknown, never a match."""
-    urls = (_clone_origin(common), _clone_origin(other))
-    for url, theirs in ((urls[0], other), (urls[1], common)):
-        local = _origin_local(url) if url else ""
-        if local and local in (theirs, os.path.dirname(theirs)):
-            return True
-    if urls[0] and _origin_local(urls[0]) and _origin_local(urls[0]) == _origin_local(urls[1] or ""):
-        return True  # two clones of one local bare repository
-    return (all(urls) and not any(_origin_local(url) for url in urls)
-            and _origin_key(urls[0]) != "" and _origin_key(urls[0]) == _origin_key(urls[1]))
-
-
-def _git_verb_called(command: str, verbs) -> bool:
-    """True when COMMAND runs a git verb of VERBS. A text with no `git` in it is never scanned, so a
-    call with no git word spends nothing."""
-    return "git" in command and any(
-        verb in verbs
-        for segment in split_segments(command, []) for verb, _args in git_calls(segment))
-
-
-def _git_verb_may_hit(command: str, where: str, verbs) -> bool:
-    """True when a git verb of VERBS in COMMAND can change another checkout's or clone's files, so
-    it is worth the one `git worktree list`: the cwd is stranded in a separate clone of the
-    `CLAUDE_PROJECT_DIR` clone, or a `-C` or `cd` folder's nearest `.git` is not the cwd's. The folder
-    of each verb is read by session_home_git_hit, the one reader. Stat and small file reads; no git."""
-    own_root = _checkout_root_by_stat(os.path.realpath(where)) if where else ""
-    if not own_root:
-        return False
-    stranded = _clone_scope(None, own_root)[2]
-    return bool(session_home_git_hit(
-        command, where,
-        lambda folder, _at: stranded or _checkout_root_by_stat(os.path.realpath(folder)) != own_root,
-        verbs))
-
-
-def _separate_clone(path: str, tops, common: str) -> bool:
-    """True when PATH sits in a separate clone of the same repo as the checkouts TOPS, whose git
-    common dir is COMMON: the nearest `.git` above it is not inside a top (a submodule), not above
-    one (a dotfiles repo), names another common dir, and that clone has the same origin. Stat and
-    small file reads only."""
-    root = _checkout_root_by_stat(os.path.realpath(path))
-    if not root or not common:
-        return False
-    if any(path_is_inside(root, top) is True or path_is_inside(top, root) is True for top in tops):
-        return False
-    other = _git_common_dir(root)
-    return bool(other) and other != common and _same_repo(common, other)
-
-
-def _clone_scope(roots, own: str):
-    """(tops, common, stranded): the checkouts and common dir a path must sit in, to be no separate
-    clone. Normally this clone's own. When `CLAUDE_PROJECT_DIR` names a folder in a clone that is a
-    separate clone of the cwd's, the session is stranded: its home clone is the reference, and
-    `stranded` is True. An unset, unreadable or unrelated value is unknown, and changes nothing."""
-    home = os.environ.get("CLAUDE_PROJECT_DIR", "")
-    try:
-        top = _checkout_root_by_stat(os.path.realpath(home)) if home else ""
-        common = _git_common_dir(top) if top else ""
-        if common and _separate_clone(own, [top], common):
-            return [top], common, True
-    except Exception:
-        pass
-    return roots, _git_common_dir(own), False
-
-
-def _cd_targets(tool: str, command: str, where: str):
-    """The folder each real `cd`, `pushd` or `Set-Location` segment of COMMAND moves into, as a
-    realpath. Read the way `_run_dir` reads the shell: heredoc bodies dropped first, one segment at a
-    time, so a `cd` in a quote, a comment or a heredoc body is text. A target that holds a variable,
-    a bare `cd`, `cd -`, a bare `pushd` or `pushd +N`, and a folder that does not exist are not read."""
-    POWERSHELL_CALL[0] = tool == "PowerShell"
-    command = _strip_heredoc_bodies_unconditionally(command)
-    if not re.search(r"\bcd\b|set-location|\bpushd\b", command, re.IGNORECASE):
-        return []
-    found, ends = [], []
-    segments = split_segments(command, ends)
-    for number, segment in enumerate(segments):
-        tokens = segment_tokens(segment)
-        named = _segment_cd_target(tokens, ("cd", "set-location", "pushd")) if tokens else None
-        if named is None or _unexpanded(named):
-            continue
-        # An absolute target needs no known folder.
-        at = dir_before_segment(segments, number, where, ends)
-        folder = shell_abs(named, at)
-        if folder and os.path.isdir(folder):
-            found.append(os.path.realpath(folder))
-    return found
-
-
-def _cd_home_exempt(payload, cwd: str, target: str) -> bool:
-    """True when a `cd` into TARGET goes into the caller's recorded agent home (the recovery step
-    worktree-home allows) or, for a call with no `agent_id`, the session's recorded home. It skips
-    the `cd` act only; the write scan still judges every write in the same command. File reads,
-    no git."""
-    status, home, _ = agent_worktree_home(payload, cwd)
-    if status == "home" and path_is_inside(target, home) is True:
-        return True
-    if isinstance(payload, dict) and payload.get("agent_id"):
-        return False
-    primary, _lane = session_home_place(cwd)
-    record = session_home_record(payload, primary) if primary else ""
-    try:
-        with open(record, encoding="utf-8") as handle:
-            held = handle.read().strip()
-    except OSError:
-        return False
-    return bool(held) and path_is_inside(target, held) is True
-
-
-# The shell verbs that may name the red-run folder's own root: `cp x <red>/` writes inside it. No
-# other verb may, so `rm -rf <red>` stays refused (an-agent-outside-its-home-tree-must-stop).
-RED_RUN_ROOT_VERBS = ("cp",)
-
-
-def _own_red_run(payload, primary: str, path: str, root_ok: bool = True) -> bool:
-    """True when PATH is inside the caller's own test-author red-run folder
-    `<primary>/.claude/worktrees/agent-<its agent id>-<suffix>`. The one home for that test: the
-    `cd` act and the write act of other-checkout, and worktree-home's Write target, all ask it.
-    PRIMARY is the primary checkout alone, so a folder under a linked worktree never counts. The id and
-    its dash match whole, so a sibling whose id only starts with this one does not pass. ROOT_OK False
-    leaves the folder itself out: a write passes only strictly inside it, so a delete of the folder
-    is still refused. Both sides compare case-folded and realpath'd (`path_is_inside`)."""
-    agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
-    if not isinstance(agent_id, str) or not agent_id or not primary or not path:
-        return False
-    holder = os.path.join(primary, ".claude", "worktrees")
-    folder = path
-    while True:
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            return False
-        if (path_is_inside(parent, holder) is True and path_is_inside(holder, parent) is True
-                and os.path.normcase(os.path.basename(folder)).startswith(
-                    os.path.normcase("agent-" + agent_id + "-"))):
-            return root_ok or folder != path
-        folder = parent
-
-
-def other_checkout_hit(tool: str, tool_input: dict, cwd: str, session_id: str = "",
-                       payload=None,
-                       has_agent: bool = True) -> str:
-    """Rule 0, other-checkout, for every session: the log detail when a write lands in a checkout
-    of this clone other than the one holding `cwd`, else ''. A target in no checkout passes. A
-    linked checkout in this session's own scratchpad passes for a call with no `agent_id` and a
-    valid `session_id`; a caller that omits `has_agent` gets no exemption. An unreadable git
-    state, or a cwd in no checkout, is unknown and passes. One git read per call that can write.
-    A shell `cd`, `pushd` or `Set-Location` that moves into another checkout is refused too, unless
-    `payload` marks the target as the caller's own home or red-run folder (a write strictly inside that red-run
-    folder passes too, a shell `cp` may also name its root); a `cd` toward a folder
-    under another `.git` entry spends the git read. A target in a separate clone of the same repo
-    (the nearest `.git` above it names another common dir with the same origin, read by file) is
-    refused the same way; the clone check spawns no git. A git verb that changes files
-    (OTHER_CHECKOUT_GIT_VERBS) run as `git -C <path>`, or after a `cd`, in another checkout or a
-    separate clone is refused by that same `elsewhere()` test, and the red-run exemption reads the
-    resolved folder, as the `cd` form reads its target;
-    `git -C <primary> status` passes and spends no git. Liftable by an owner override, unlike `worktree_home_hit`
-    (decision an-agent-outside-its-home-tree-must-stop)."""
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
-    moves = []
-    if tool in WRITE_TOOLS:
-        targets = write_targets(tool_input)
-        writes = bool(targets)
-    elif tool in SHELL_TOOLS:
-        targets = None
-        raw = str(tool_input.get("command", "") or "")
-        command = strip_heredoc_bodies(raw)
-        writes = bool(SHELL_WRITE_HINT.search(SHELL_QUIET_REDIRECT.sub(" ", command))) or interpreter_may_write(raw)
-        moves = _cd_targets(tool, raw, where) if where else []
-        # A git verb spends the list only when stat and file reads show it can reach another clone.
-        writes = writes or (_git_verb_called(command, OTHER_CHECKOUT_GIT_VERBS)
-                            and _git_verb_may_hit(command, where, OTHER_CHECKOUT_GIT_VERBS))
-    else:
-        return ""
-    if moves:
-        # A `cd` stays in its own checkout when the nearest `.git` above its target is the one above
-        # the cwd. Stat alone tells, so only a move toward another `.git` entry spends the git read.
-        own_root = _checkout_root_by_stat(os.path.realpath(where))
-        moves = [m for m in moves
-                 if own_root and _checkout_root_by_stat(m) not in ("", own_root) and not _cd_home_exempt(payload, where, m)]
-    if not moves and not writes:
-        return ""
-    roots = clone_checkouts(where) if where else None
-    own = _owning_checkout(where, roots) if roots else ""
-    if not own:
-        return ""
-
-    tops, common, stranded = _clone_scope(roots, own)
-    import tempfile   # lazy: only a call that can write or move reaches here
-    temp = os.path.realpath(tempfile.gettempdir())
-    clone_hit = {}   # target -> True when the hit was a separate clone, not a checkout of this one
-
-    def elsewhere(target, at, verb=""):
-        try:
-            resolved = _resolved(target, at)
-            owner = _owning_checkout(resolved, roots)
-        except Exception:
-            return False
-        # An agent shares its session's id, and worktree-home judges no shell target, so only a
-        # top-level call may write into the session's own scratchpad worktree.
-        if not has_agent and under_session_scratchpad(resolved, session_id):
-            return False
-        # A separate clone of the same repo, or a write from a cwd stranded in one. The temp folder
-        # holds scratchpads and throwaway clones, so it passes.
-        clone_hit[target] = (
-            path_is_inside(resolved, temp) is not True
-            and not in_any_session_scratchpad(resolved)
-            and ((stranded and bool(owner) and path_is_inside(resolved, os.path.join(owner, ".git")) is not True)
-                 or (not owner and _separate_clone(resolved, tops, common))))
-        if clone_hit[target]:
-            return True
-        # The primary's `.git` is the clone's common directory, shared by every checkout.
-        return (bool(owner) and owner != own
-                and path_is_inside(resolved, os.path.join(owner, ".git")) is not True
-                and not _own_red_run(payload, roots[0], resolved, verb in RED_RUN_ROOT_VERBS))
-
-    for move in moves:
-        if elsewhere(move, where) and not _own_red_run(payload, roots[0], move):
-            return (OTHER_CLONE_CD_DETAIL if clone_hit.get(move) else OTHER_CHECKOUT_CD_DETAIL) + move
-    if targets is None:
-        hit = _shell_write_hit(command, where, elsewhere, follow_cd=True, predicate_command=True) if writes else ""
-        if not hit and interpreter_may_write(raw):
-            hit = interpreter_write_hit(raw, where, elsewhere)
-        if not hit:
-            # A git verb that changes files, run in another checkout or a separate clone of this one,
-            # or from a stranded cwd. The one reader of such verbs is session_home_git_hit; only the
-            # folder test differs, and it is elsewhere(), so the `cd` form's exemptions hold here too.
-            flagged = []
-
-            def in_clone(folder, _at):
-                # As the `cd` loop above: the folder's own root counts as the red-run folder, since a
-                # git verb run there writes its files, not the folder's name. The test reads the
-                # resolved folder, as elsewhere() does, so a `..` climb out of it cannot pass.
-                if elsewhere(folder, folder) and not _own_red_run(payload, roots[0], _resolved(folder, folder)):
-                    flagged.append(folder)
-                    return True
-                return False
-            verb = (session_home_git_hit(command, where, in_clone, OTHER_CHECKOUT_GIT_VERBS)
-                    if "git" in command else "")
-            if not verb:
-                return ""
-            return (OTHER_CLONE_GIT_DETAIL if clone_hit.get(flagged[-1]) else OTHER_CHECKOUT_GIT_DETAIL) + verb
-        return ("shell write into another clone: " if clone_hit.get(hit) else
-                "shell write into another checkout: ") + hit
-    for target in targets:
-        if elsewhere(target, where):
-            return (OTHER_CLONE_DETAIL if clone_hit.get(target) else "write target in another checkout: ") + target
-    return ""
-
-
-# ------------------------------------------------------------------ the session's own worktree
-#
-# Rule session-home. The harness removes a session's linked worktree and branch while the session
-# runs on, and its shell falls back to the primary checkout. A write there lands on the clone's
-# default branch, behind everything. The record `<primary>/.git/session-homes/<session_id>` holds the
-# worktree path, so a later call can tell "never had a worktree" from "its worktree is gone". Only a
-# call with no `agent_id` writes or clears it: an agent shares its session's id. The primary is found
-# by path shape and a stat walk, never by git, so the rule adds no git spawn beyond what the call
-# already spends. A git verb in the primary is read off the command text with `git_calls`.
-SESSION_HOME_DIR = "session-homes"
-# The git verbs that change the primary's files or branch. A `stash` that only reads (STASH_READ_ACTIONS)
-# and a `clean` that deletes nothing (no force flag, as `clean -n`) are left out in session_home_git_hit.
-SESSION_HOME_GIT_VERBS = ("checkout", "switch", "pull", "merge", "commit", "rebase", "restore", "reset",
-                          "stash", "cherry-pick", "revert", "am", "apply", "clean")
-# The verbs other-checkout refuses in another checkout or clone: the session-home verbs plus the verbs
-# that change that checkout's files or index without moving a branch (`add`, `rm`, `mv`, `update-index`,
-# `read-tree`, `checkout-index`). Every form of these counts as a write, `rm --cached` and `rm -n`
-# included: the guard does not parse each verb's flags, so a dry run is refused too. session-home
-# leaves them out, so this set extends the tuple rather than copying it.
-OTHER_CHECKOUT_GIT_VERBS = SESSION_HOME_GIT_VERBS + (
-    "add", "rm", "mv", "update-index", "read-tree", "checkout-index")
-SESSION_HOME_REASON = (
-    "Rule (session-home): this session's worktree is gone, so a write here would land in the primary "
-    "checkout. "
-    "Remedy: call the EnterWorktree tool first. Call it with a `name` and no `path`. It branches "
-    "from origin's default branch. Then write inside that worktree."
-)
-
-
-def session_home_place(cwd: str):
-    """Return (primary, lane) for a call's cwd, by path shape and a stat walk. `lane` is the
-    `<primary>/.claude/worktrees/<name>` folder holding cwd, or '' when cwd sits in the primary's own
-    files. (None, '') when neither shape fits: no checkout, a linked worktree elsewhere, or no
-    `.git` directory at the primary."""
-    if not cwd:
-        return None, ""
-    try:
-        folder = os.path.realpath(cwd)
-    except Exception:
-        return None, ""
-    while True:
-        parent = os.path.dirname(folder)
-        grand = os.path.dirname(parent)
-        if (os.path.basename(parent) == "worktrees" and os.path.basename(grand) == ".claude"
-                and os.path.isdir(os.path.join(os.path.dirname(grand), ".git"))):
-            return os.path.dirname(grand), folder
-        if os.path.isdir(os.path.join(folder, ".git")):
-            return folder, ""
-        if os.path.exists(os.path.join(folder, ".git")) or parent == folder:
-            return None, ""
-        folder = parent
-
-
-def session_home_agent_tree(lane: str) -> bool:
-    """True when LANE has an agent worktree's shape, `.claude/worktrees/agent-<agent_id>` (rule
-    worktree-home). A top-level call there is the session inspecting an agent's tree, not its home."""
-    name = os.path.basename(lane)
-    return name.startswith("agent-") and bool(AGENT_ID.match(name[len("agent-"):]))
-
-
-def session_home_record(payload, primary: str):
-    """The record's path for this session, or '' when the call carries no valid session id."""
-    sid = payload.get("session_id") if isinstance(payload, dict) else None
-    if not isinstance(sid, str) or not SESSION_ID_RE.match(sid):
-        return ""
-    return os.path.join(primary, ".git", SESSION_HOME_DIR, sid)
-
-
-def session_home_keep(payload, tool: str, cwd: str) -> None:
-    """Write the session's record from a lane call, only when it is missing or different. The
-    session's own ExitWorktree deletes it. An agent call does neither."""
-    if not isinstance(payload, dict) or payload.get("agent_id") or tool == CREATE_SESSION_TOOL:
-        # create_session reaches the guard for rules lane-effort-pin and agent-model-floor; it keeps no record
-        return
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
-    primary, lane = session_home_place(where)
-    record = session_home_record(payload, primary) if primary else ""
-    if not record:
-        return
-    try:
-        try:
-            with open(record, encoding="utf-8") as handle:
-                held = handle.read().strip()
-        except OSError:
-            held = ""
-        if tool == "ExitWorktree":
-            # An exit ends a record whose worktree still stands, from any cwd. A record whose
-            # worktree is gone stays, and the guard keeps judging.
-            if held and os.path.isdir(held):
-                os.remove(record)
-            return
-        if not lane or held == lane or session_home_agent_tree(lane):
-            return
-        import tempfile   # lazy: only a first or changed record reaches here
-        folder = os.path.dirname(record)
-        os.makedirs(folder, exist_ok=True)
-        handle, temp = tempfile.mkstemp(dir=folder, prefix=".tmp-")
-        try:
-            with os.fdopen(handle, "w", encoding="utf-8") as out:
-                out.write(lane)
-            os.replace(temp, record)  # one step: a reader never sees a half-written path
-        except BaseException:
-            try:
-                os.remove(temp)
-            except OSError:
-                pass
-            raise
-    except Exception:
-        pass  # an unwritable record means no refusal later, never a failed call
-
-
-def session_home_git_hit(command: str, where: str, in_primary, git_verbs=None) -> str:
-    """The verb of a git call in COMMAND that changes files or a branch and runs in a folder that
-    IN_PRIMARY accepts, else ''. GIT_VERBS names the verbs; none means SESSION_HOME_GIT_VERBS. A
-    leading `cd` and `git -C <path>` name the folder it runs in; a folder that holds a variable is
-    unknown and passes."""
-    ends = []
-    segments = split_segments(command, ends)
-    for number, segment in enumerate(segments):
-        verbs = [(verb, args) for verb, args in git_calls(segment)
-                 if verb in (git_verbs or SESSION_HOME_GIT_VERBS)]
-        if not verbs:
-            continue
-        folder = dir_before_segment(segments, number, where, ends)
-        tokens = segment_tokens(segment)
-        named = _segment_git_c_target(tokens) if tokens else None
-        if named is not None:
-            folder = None if _unexpanded(named) else shell_abs(named, folder)
-        if not folder:
-            continue
-        for verb, args in verbs:
-            if verb == "stash" and stash_action(args) in STASH_READ_ACTIONS:
-                continue
-            if verb == "clean" and not clean_deletes_files(args):
-                continue
-            if in_primary(folder, folder):
-                return verb
-    return ""
-
-
-def session_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
-    """Rule session-home: the log detail when a session whose recorded worktree is gone writes into
-    the primary checkout, else ''. Only a call with no `agent_id` and a cwd in the primary's own files
-    is judged. A missing, empty or unreadable record is unknown and passes. The clone's `.git`,
-    `.claude/worktrees/`, and a target outside the clone pass. Liftable by an owner override."""
-    POWERSHELL_CALL[0] = tool == "PowerShell"
-    if not isinstance(payload, dict) or payload.get("agent_id"):
-        return ""
-    if tool in WRITE_TOOLS:
-        targets = write_targets(tool_input)
-    elif tool in SHELL_TOOLS:
-        targets = None
-        command = strip_heredoc_bodies(str(tool_input.get("command", "") or ""))
-        writes = bool(SHELL_WRITE_HINT.search(SHELL_QUIET_REDIRECT.sub(" ", command)))
-        if not writes and "git" not in command:
-            return ""
-    else:
-        return ""
-    where = _expanded(cwd, "") if cwd and os.name == "nt" else cwd
-    primary, lane = session_home_place(where)
-    record = session_home_record(payload, primary) if primary and not lane else ""
-    if not record:
-        return ""
-    try:
-        with open(record, encoding="utf-8") as handle:
-            home = handle.read().strip()
-    except OSError:
-        return ""
-    if not home or os.path.isdir(home):
-        return ""
-    lanes = os.path.join(primary, ".claude", "worktrees")
-    clone_git = os.path.join(primary, ".git")
-
-    def in_primary(target, at):
-        try:
-            resolved = _resolved(target, at)
-        except Exception:
-            return False
-        return (path_is_inside(resolved, primary) is True
-                and path_is_inside(resolved, clone_git) is not True
-                and (path_is_inside(resolved, lanes) is not True
-                     or path_is_inside(resolved, home) is True))  # the gone home path is the primary's too
-
-    if targets is None:
-        verb = session_home_git_hit(command, where, in_primary)
-        if verb:
-            return "git " + verb + " in the primary checkout"
-        hit = _shell_write_hit(command, where, in_primary, follow_cd=True) if writes else ""
-        return "shell write into the primary checkout: " + hit if hit else ""
-    for target in targets:
-        if in_primary(target, where):
-            return "write target in the primary checkout: " + target
-    return ""
 
 
 # ------------------------------------------------------------------ another agent's scratchpad script
@@ -7376,9 +6750,11 @@ def scratchpad_agent(payload) -> str:
 REDIRECT_WORD = re.compile(r"(?:\d*[<>]+&?|&>>?)")
 
 
-def scratchpad_copies(command: str, cwd: str):
-    """[(verb, source, destination, into)] for each `cp` and `mv` of the shell text, as absolute paths: the
-    destination of each source (a folder destination takes the source's name), with `-t DIR` read too. A flag
+def scratchpad_copies(command: str, cwd: str, verbs=("cp", "mv")):
+    """[(verb, source, destination, into)] for each `cp` and `mv` of the shell text (or each command word in `verbs`:
+    the handoff rules add `rsync` and `ditto`), as absolute paths: the
+    destination of each source (a folder destination takes the source's name), with `-t DIR` read too, for `cp` and `mv` only
+    (`rsync -t` keeps times). A flag
     is skipped and so is a redirect; a flag's own value is not told (`cp -S .bak`), a rare miss. `into` is the
     folder an `mv` moves its sources into (a folder destination, or the `-t` folder), else ''. It is '' too when
     the destination word holds a brace list or a glob, which the shell makes into other words, and when any other
@@ -7397,17 +6773,18 @@ def scratchpad_copies(command: str, cwd: str):
                 names[os.path.normpath(named)] = names.get(os.path.normpath(named), 0) + 1
         for word, args in scratchpad_command_words(tokens):
             verb = basename(word)
-            if verb not in ("cp", "mv"):
+            if verb not in verbs:
                 continue
+            target_flag = verb in ("cp", "mv")
             plain, target, take, skip = [], "", False, False
             for arg in args:
                 if skip:
                     skip = False
                 elif take:
                     target, take = arg, False
-                elif arg in ("-t", "--target-directory"):
+                elif target_flag and arg in ("-t", "--target-directory"):
                     take = True
-                elif arg.startswith("--target-directory="):
+                elif target_flag and arg.startswith("--target-directory="):
                     target = arg.split("=", 1)[1]
                 elif REDIRECT_WORD.match(arg):
                     skip = bool(REDIRECT_WORD.fullmatch(arg))   # `2> f` names its file in the next word
@@ -7816,17 +7193,8 @@ def scratchpad_owner_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
     return ""
 
 
-# Rule readonly-shell-write. An agent whose type is a READ_ONLY role (hooks/agent_brief.py, the one home) writes no
-# file from the shell: not by a redirect, `tee`, `touch` or `mktemp` (not `-u`). Its own session's scratchpad is
-# the one place it may write. Over ssh the same forms are judged on the remote command, where the scratchpad
-# exemption never applies: that path sits on the other machine. Quotes, comments and heredoc bodies are read as
-# the other shell rules read them (`split_segments`, `strip_heredoc_bodies`, `strip_redirections`). Cost: pure
-# text work inside the guard call already running; no process, no file.
-READONLY_WRITE_DEPTH = 4          # nested shells, ssh commands and substitutions read; text nested deeper is not judged
-READONLY_STREAMS = ("/dev/stdout", "/dev/stderr", "/dev/tty")   # open descriptors and the terminal: no file is written
-READONLY_TOUCH_VALUE_FLAGS = ("-d", "-t", "-r", "--date", "--reference")   # `touch` flags that take the next word
-
-
+# Rule readonly-shell-write: the text checks are in hooks/guard_readonly.py. This role gate stays here because it reads
+# READ_ONLY, which the brief-destructive rule above reads too.
 def readonly_agent(payload) -> bool:
     """True when the call is an agent's and its type is a read-only role. A plugin prefix is dropped
     (my-plugin:reviewer), as the SubagentStart hook drops it. With no read-only list (the import failed), every
@@ -7840,189 +7208,6 @@ def readonly_agent(payload) -> bool:
     return isinstance(kind, str) and kind.strip().lower().rsplit(":", 1)[-1] in roles
 
 
-def _null_device(path: str) -> bool:
-    """True when `path` writes no file: a null device or a stream. The null devices are SILENT_WRITE_REDIRECT's list,
-    narrowed by the tool: NUL and `$null` are PowerShell's, and on Bash `NUL` is an ordinary file name. The streams are
-    READONLY_STREAMS."""
-    if path in READONLY_STREAMS:
-        return True
-    if not SILENT_WRITE_REDIRECT.match(">" + path):
-        return False
-    return POWERSHELL_CALL[0] or path.strip("'\"").lower() != "nul"
-
-
-READONLY_TEST_LEADS = guard_core.LOOP_KEYWORDS | {"!", "time"}   # words after which a `[[` or `((` still starts a command
-
-
-def _command_start(text: str, at: int) -> bool:
-    """True when `text[at]` starts a command: it opens the text or follows a command separator, an opening
-    paren or backquote, or a keyword such as `if` or `!` that itself starts a command. Elsewhere `[[` and `((`
-    are ordinary words, as `echo [[ x` shows."""
-    before = text[:at].rstrip(" \t")
-    if not before or before[-1] in ";&|\n(`":
-        return True
-    word = re.split(r"[\s;&|(`]", before)[-1]
-    return word in READONLY_TEST_LEADS and _command_start(text, len(before) - len(word))
-
-
-def _comparison_spans(text: str):
-    """The (start, end) of each unquoted, closed `[[ ... ]]` test and `(( ... ))` or `$(( ... ))` arithmetic.
-    A `>` inside one is a comparison, not a redirect. `[[` and `((` open one only at a command start; `$((` opens
-    one anywhere. Bash reads `((` as arithmetic only when the paren after it closes right before the last `)`,
-    so `((a) && b)` is two subshells. An opener never closed is no span: its `>` stays a redirect."""
-    spans, open_at, depth = [], None, 0
-    steps = [(at, bool(quote)) for at, _, quote in walk_quotes(text)]
-    # walk_quotes skips the second char of an escape or `$'`: that char keeps the state of the one before it
-    quoted = {at + gap for (at, inside), (after, _) in zip(steps, steps[1:] + [(len(text), False)])
-              if inside for gap in range(after - at)}
-    for at, char in enumerate(text):
-        if at in quoted:
-            continue
-        if open_at is None:
-            if text.startswith("[[", at) and text[at + 2:at + 3] in (" ", "\t") and _command_start(text, at):
-                open_at, depth = at, -1
-            elif text.startswith("((", at) and (text[at - 1:at] == "$" or _command_start(text, at)):
-                open_at, depth = at, 1
-        elif depth < 0:      # inside [[ ]]
-            if text.startswith("]]", at) and text[at - 1] in " \t":
-                spans.append((open_at, at + 2))
-                open_at = None
-        elif char == "(":
-            depth += 1
-        elif char == ")":
-            depth -= 1
-            if depth == 1 and text[at + 1:at + 2] != ")":
-                open_at = None   # the inner paren closed before the end: subshells, not arithmetic
-            elif depth == 0:
-                spans.append((open_at, at + 1))
-                open_at = None
-    return spans
-
-
-def _mask_comparisons(text: str) -> str:
-    """The text with each unquoted `>` inside a comparison span (`_comparison_spans`) made a space. The spans are
-    found on the whole command, because `split_segments` cuts a test such as `[[ a > b || c ]]` at its `||`."""
-    if "[[" not in text and "((" not in text:
-        return text
-    chars = list(text)
-    for start, end in _comparison_spans(text):
-        for at in range(start, end):
-            if chars[at] == ">" and unquoted_at(text, at):
-                chars[at] = " "
-    return "".join(chars)
-
-
-def _redirect_targets(segment: str):
-    """The target of each unquoted output redirect in one segment that writes no file (`_null_device`) and is no
-    descriptor duplicate (`2>&1`). An input redirect and a heredoc header (`<<`) write nothing. A comparison's `>`
-    is already masked (`_mask_comparisons`)."""
-    for found in REDIRECTION.finditer(segment):
-        word = found.group()
-        if word[0] == "<" or not unquoted_at(segment, found.start()):
-            continue
-        operator = _REDIRECT_OPERATOR.match(word).end()
-        if SILENT_WRITE_REDIRECT.match(word) and _null_device(word[operator:].lstrip("&")):
-            continue
-        start = found.start() + operator
-        target = segment[start:found.end()]
-        if re.fullmatch(r"&(?:\d+|-)", target):
-            continue
-        target = target.lstrip("&|")   # `>&FILE` sends both streams, `>|FILE` overrides noclobber
-        if not target:                 # a space after the operator: the next word is the file
-            target = (segment[found.end():].split() or [""])[0]
-        if target[:1] in ("'", '"') and target.count(target[0]) < 2:
-            opened = segment.index(target[0], start)
-            close = segment.find(target[0], opened + 1)
-            target = segment[opened + 1:close] if close > 0 else target[1:]
-        else:
-            try:
-                target = "".join(shlex.split(target.rstrip(")`") or target))
-            except ValueError:
-                pass
-        if target and not _null_device(target):
-            yield target
-
-
-def _mktemp_paths(args):
-    """The path a `mktemp` creates, as a list of one, or [] for a dry run (`-u`). '' when the place is the shell's
-    own temp folder (no template and no `-p DIR`, `-t`, or a bare `--tmpdir`): no scratchpad exemption names it."""
-    names, folder, temp, index = [], None, False, 0
-    while index < len(args):
-        arg, index = args[index], index + 1
-        if arg == "--dry-run" or (arg.startswith("-") and not arg.startswith("--") and "u" in arg[1:]):
-            return []
-        if arg == "-p" and index < len(args):
-            folder, index = args[index], index + 1
-        elif arg.startswith("-p") and not arg.startswith("--"):
-            folder = arg[2:]
-        elif arg.startswith("--tmpdir="):
-            folder = arg.split("=", 1)[1]
-        elif arg == "--tmpdir" or (arg.startswith("-") and not arg.startswith("--") and "t" in arg[1:]):
-            temp = True
-        elif not arg.startswith("-"):
-            names.append(arg)
-    if temp and folder is None:
-        return [""]
-    if names:
-        return [os.path.join(folder, names[0]) if folder else names[0]]
-    return [folder or ""]
-
-
-def _verb_written_paths(verb: str, args):
-    """The paths one command word writes when it is `tee`, `touch` or `mktemp`, else []."""
-    if verb == "mktemp":
-        return _mktemp_paths(list(args))
-    if verb not in ("tee", "touch"):
-        return []
-    paths, skip = [], False
-    for arg in args:
-        if skip:
-            skip = False
-        elif verb == "touch" and arg in READONLY_TOUCH_VALUE_FLAGS:
-            skip = True
-        elif not arg.startswith("-") or arg == "-":
-            paths.append(arg)
-    return [path for path in paths if not _null_device(path)]
-
-
-def readonly_write_hit(command: str, cwd: str, session: str, remote: bool = False, depth: int = 0) -> str:
-    """The path (or the verb) a read-only agent's shell command writes outside its own scratchpad, else ''.
-    `remote` reads `command` as the text an ssh call runs on the far side: every write counts there."""
-    if depth > READONLY_WRITE_DEPTH:
-        return ""
-    ends = []
-    masked = _mask_comparisons(_resolve_vars(strip_heredoc_bodies(command, shells_only=True, per_body=True)))
-    segments = split_segments(masked, ends)
-
-    def outside(path: str, where: str) -> bool:
-        if remote or not path:
-            return True
-        full = shell_abs(path, where)
-        return not full or not under_session_scratchpad(full, session)
-
-    for number, segment in enumerate(segments):
-        if not segment.strip():
-            continue
-        where = dir_before_segment(segments, number, cwd, ends) or cwd
-        for target in _redirect_targets(segment):
-            if outside(target, where):
-                return target
-        tokens = segment_tokens(strip_redirections(segment))
-        if not tokens:
-            continue
-        for at in command_indexes(tokens):
-            verb = basename(tokens[at]).lower()
-            for path in _verb_written_paths(verb, tokens[at + 1:]):
-                if outside(path, where):
-                    return path or verb
-        remote_text = ssh_remote_script(tokens)
-        for text in inner_commands(tokens):
-            hit = readonly_write_hit(text, where, session, remote or text == remote_text, depth + 1)
-            if hit:
-                return hit
-    return ""
-
-
 def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
     """True when the call holds an act no owner override lifts (decision owner-override): a
     git location variable, a frozen path, a kill of pid 0, 1 or -1, a role or model guard, or a
@@ -8030,8 +7215,8 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
     check."""
     POWERSHELL_CALL[0] = tool == "PowerShell"
     # role_model_check's above-row refusal is liftable (item 127 pick a); only its no-model refusal is never lifted.
-    floor_model = floor_hit(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
-    if ((floor_model and not owner_names_model(payload, floor_model)) or step_up_hit(tool, tool_input)
+    floor_model, floor_role = floor_call(tool, tool_input)  # the owner's own word for that model leaves the floor out of this list (step 9)
+    if ((floor_model and not owner_names_model(payload, floor_model, floor_role)) or step_up_hit(tool, tool_input)
             or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)
             or worktree_home_hit(payload, tool, tool_input, cwd)):
         return True
@@ -8050,40 +7235,6 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
     return False
 
 
-# A Workflow call whose args hold a placeholder (rule workflow-args-shape-check). Mistake: a call that ran with a placeholder
-# such as "FACT_CLOSE_PLACEHOLDER" or "__FILL__" as args gave agents nothing to check. The whole value must be the
-# placeholder, so a sentence that names one passes. A bare env var name as a whole value ("MAILBOX_REPO") reads as a
-# placeholder and is refused: that is a false alarm only when the owner means a real value, and the owner's override
-# covers it (decision guard-guards-mistakes-only). The args are structured values, so no quote or comment case applies.
-WORKFLOW_ARGS_CAPS = re.compile(r"[A-Z0-9_]*[A-Z][A-Z0-9_]*")
-WORKFLOW_ARGS_DUNDER = re.compile(r"__\w+__")
-WORKFLOW_ARGS_REASON = ("The Workflow call's args hold the placeholder `%s`, so its agents would check nothing. "
-                        "Replace it with the real value, then start the Workflow again. "
-                        "(decision workflow-args-shape-check, a Workflow call never runs on placeholder args)")
-
-
-def workflow_args_placeholder(value) -> bool:
-    """True when `value` is a string that is, whole, an all-caps word with an underscore or a __X__ word."""
-    if not isinstance(value, str):
-        return False
-    text = value.strip()
-    return bool(text and ((WORKFLOW_ARGS_CAPS.fullmatch(text) and "_" in text) or WORKFLOW_ARGS_DUNDER.fullmatch(text)))
-
-
-def workflow_args_hit(tool: str, tool_input: dict) -> str:
-    """The first placeholder in a Workflow call's args, or "". Reads args, and each array item or object value."""
-    if tool != "Workflow":
-        return ""
-    args = tool_input.get("args")
-    if isinstance(args, list):
-        values = args
-    elif isinstance(args, dict):
-        values = list(args.values())
-    else:
-        values = [args]
-    return next((v.strip() for v in values if workflow_args_placeholder(v)), "")
-
-
 # Set by rule compaction-audit when an Audit: spawn passes it. main() reads it after judge() returns.
 AUDIT_SPAWN_PASSED: list = []
 
@@ -8097,63 +7248,6 @@ def audit_flag_clear_after_allow(payload) -> None:
             audit_clear(payload)
     except Exception:
         pass
-
-
-# A send_later check-in that waits on CI for longer than the cap (rule ci-wait-cap; decision ci-wait-cap-guard).
-# Mistake: a session sets a CI check-in that wakes after the 1-hour prompt cache ends. Harm: the wake pays a full
-# context rewrite. The cap is cap_minutes() in hooks/ci_wait_cap.py, read on each call and never copied here. The message
-# is plain text, so comment openers and lone quotes in it carry no meaning to the scan. A missing cap file raises, and
-# main() logs the crash and lets the call through: a lost source is never turned into a made-up limit.
-CI_WAIT_TOOL = REMOTE_SERVER + "__send_later"
-CI_WAIT_WORDS = re.compile(
-    r"(?<!\w)(?:ci|checks|pr\s+runs?|workflow\s+runs?|check\s+runs?|pipelines?|github\s+actions)(?!\w)", re.IGNORECASE)
-CI_WAIT_DIGITS = re.compile(r"\d+(?:\.\d+)?")
-CI_WAIT_REASON = ("A check-in that waits on CI may wait at most %d minutes, because under the 1-hour prompt cache a later "
-                  "wake pays a full context rewrite. Set send_later with delay_minutes of %d or less, or an `at` no more "
-                  "than %d minutes ahead, then set the next check-in when this one wakes. "
-                  "(decision ci-wait-cap-guard, a CI check-in stays inside the prompt cache)")
-
-
-def ci_wait_minutes(tool_input: dict):
-    """The wait a send_later call asks for, in minutes: the larger of delay_minutes and the `at` time's distance from
-    the clock. delay_minutes is a number or a string of digits. An `at` with no offset reads in the clock's own offset.
-    None when neither reads: no field, or a value that is not a number or an ISO-8601 time."""
-    waits = []
-    delay = tool_input.get("delay_minutes")
-    if isinstance(delay, str) and CI_WAIT_DIGITS.fullmatch(delay.strip()):
-        waits.append(float(delay))
-    elif isinstance(delay, (int, float)) and not isinstance(delay, bool):
-        waits.append(delay)
-    at = tool_input.get("at")
-    if isinstance(at, str):
-        import local_time  # the one home of the clock, which LOCAL_TIME_NOW replaces in tests
-        from datetime import datetime
-        text = at.strip()
-        try:
-            when = datetime.fromisoformat(text[:-1] + "+00:00" if text[-1:] in ("Z", "z") else text)
-        except ValueError:
-            when = None
-        if when is not None:
-            now = local_time.clock()
-            if when.tzinfo is None:
-                when = when.replace(tzinfo=now.tzinfo)
-            waits.append((when - now).total_seconds() / 60)
-    return max(waits) if waits else None
-
-
-def ci_wait_hit(tool: str, tool_input: dict) -> str:
-    """The refusal reason when this send_later waits on CI past the cap, else "". Reads the whole message."""
-    if tool != CI_WAIT_TOOL:
-        return ""
-    message = tool_input.get("message")
-    if not isinstance(message, str) or not CI_WAIT_WORDS.search(message):
-        return ""
-    wait = ci_wait_minutes(tool_input)
-    if wait is None:
-        return ""
-    import ci_wait_cap  # the one home of the cap
-    cap = ci_wait_cap.cap_minutes()
-    return CI_WAIT_REASON % (cap, cap, cap) if wait > cap else ""
 
 
 # The cite of the answered-claim refusal. The reason itself is built by answered_claim_hit (hooks/answered_claims.py).
@@ -8255,7 +7349,8 @@ def judge(payload) -> None:
     # by agent-no-remote-tools (8b) after the two brief rules, as every agent's create_session is.
     lane_start = is_lane_create_session(tool, tool_input) and not (payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS)
     if lane_start:
-        refuse_lane_start(tool, lane_start_hits(tool, tool_input, cwd, trust_transcript if isinstance(trust_transcript, str) else ""))
+        refuse_lane_start(tool, lane_start_hits(tool, tool_input, cwd, trust_transcript if isinstance(trust_transcript, str) else "",
+                                                session_id=str(payload.get("session_id") or "")))
     else:
         # A lane brief for a topic the target lane does not hold (rule lane-one-topic).
         briefed = brief_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "")
@@ -8298,8 +7393,8 @@ def judge(payload) -> None:
     # 9. The agent model floor. A spawn that names a Haiku model is refused. The reason names no
     # model; the log holds what the call asked for. A lane start's floor is judged with the lane-start rules (8a).
     # The owner's last turn naming the model lifts it (owner_names_model); the transcript is read only when the floor fires.
-    floor_model = floor_hit(tool, tool_input)
-    if floor_model and not owner_names_model(payload, floor_model):
+    floor_model, floor_role = floor_call(tool, tool_input)
+    if floor_model and not owner_names_model(payload, floor_model, floor_role):
         refuse(tool, "deny", "agent-model-floor", MODEL_FLOOR_REASON, floor_model)
 
     # 9b. Step-up: a reviewer's second round on Sonnet. A builder's third try has no step-up: it runs Sonnet, its role row (owner item 893). A reviewer's third round passes here on
@@ -8311,7 +7406,10 @@ def judge(payload) -> None:
     # 9b3. The role model row: a spawn above its role's row, or with no model where nothing else sets one, is refused.
     # The override lifts the above-row refusal and never the no-model one (never_lifted).
     # An unread table or agent folder passes and logs one line. Opus is judged at 9d.
-    role_reason, role_matched, role_unread = role_model_check(tool, tool_input)
+    # The owner's model hold (his judged word for a model, held_model) is read for a spawn call only, and replaces the row
+    # of the roles it covers with his model as the ceiling (role_hold_verdict).
+    hold = held_model(payload) if tool in SPAWN_TOOLS or tool == "Workflow" else None
+    role_reason, role_matched, role_unread = role_model_check(tool, tool_input, hold)
     if role_unread:
         record(tool, "noted", "agent-role-model-unread", role_matched)
     if role_reason:
@@ -8327,16 +7425,17 @@ def judge(payload) -> None:
     if load_reason:
         refuse(tool, "deny", "load-brake", load_reason, load_matched)
 
-    # 9d. The Opus ceiling: a spawn on Opus with no standing grant is refused (decision agent-model-cap).
-    # An override, an Opus pass for the spawn's role or a step grant lifts it. A spawn with no role runs general-purpose.
+    # 9d. The Opus ceiling: a spawn on Opus with no standing grant, or on Fable, is refused (decision agent-model-cap).
+    # An override lifts it; so does a pass file on the spawn's own model for its role (the owner's held Opus or held Fable)
+    # and a step grant whose words name that model. A spawn with no role runs general-purpose.
     opus_model, opus_role, opus_unread = opus_spawn_hit(tool, tool_input)
     if opus_model:
         refuse(tool, "deny", "agent-model-cap",
-               OPUS_SPAWN_REASON
+               model_spawn_reason(opus_model)
                + (" The scan could not read this brief, so it read no marker: " + BRIEF_LITERAL_REMEDY + "."
-                  if opus_unread and role_key(opus_role) != "builder" else ""),
+                  if opus_unread and role_key(opus_role) != "builder" and "fable" not in opus_model.lower() else ""),
                opus_model,
-               spawn_role=opus_role or "general-purpose")
+               spawn_role=opus_role or "general-purpose", spawn_model=opus_model)
 
     # 9e. A builder's or test-author's brief that claims what main or today does with an input carries the probe that
     # showed it (rule brief-claim-has-probe). An override lifts it: the owner may mean the brief as it stands.
@@ -8579,23 +7678,9 @@ def judge(payload) -> None:
         if is_frozen(target, cwd):
             refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)
 
-        # 7a. A write that leaves a session handoff without a required section (rule handoff-sections).
-        # Not in never_lifted: the owner may mean the write.
-        handoff_result = handoff_sections_result(tool, tool_input, target, cwd)
-        dropped = handoff_sections_hit(tool, tool_input, target, cwd, handoff_result)
-        if dropped:
-            refuse(tool, "deny", "handoff-sections", HANDOFF_SECTIONS_REASON % dropped, dropped)
-        # 7a''. A write that leaves a session handoff over the size limit (rule handoff-too-big), from any writer.
-        # Not in never_lifted: the owner may mean the write. Cost: a path compare for any other file; the stat of the
-        # handoff on disk only for a Write whose text is over the limit.
-        oversize = reread_check.too_big_estimate(handoff_result, handoff_target_path(target, cwd)) if handoff_result else 0
-        if oversize:
-            refuse(tool, "deny", "handoff-too-big", HANDOFF_TOO_BIG_REASON % (oversize, reread_check.HANDOFF_MAX_TOKENS),
-                   "%d estimated tokens" % oversize)
-        # 7a'. A write that restamps a premise's Checked value with no evidence (rule handoff-checked-stamp).
-        stamped = handoff_stamp_hit(tool, tool_input, target, cwd, payload.get("transcript_path"), handoff_result)
-        if stamped:
-            refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])
+        # 7a. The three handoff rules (handoff-sections, handoff-too-big, handoff-checked-stamp). Not in never_lifted:
+        # the owner may mean the write.
+        judge_handoff_write(tool, tool_input, target, cwd, payload.get("transcript_path"))
         # 7d. A path the repo that holds the target lists as protected (decision protected-path). Cost: the
         # holding checkout's extras file, read once per call, only when the target sits in a checkout.
         if is_protected(target, cwd):
@@ -8644,12 +7729,6 @@ def browser_launch_write_hit(tool, tool_input, target, cwd) -> str:
     return browser_write_hit(path, result[0], result[1]) if result else ""
 
 
-def write_targets(tool_input: dict) -> list:
-    """Every non-empty string path field of a write call, in a fixed order."""
-    return [v for k in ("file_path", "path", "notebook_path")
-            if isinstance((v := tool_input.get(k)), str) and v]
-
-
 def main() -> None:
     _force_utf8_streams()
     try:
@@ -8663,7 +7742,8 @@ def main() -> None:
     except Exception:
         pass  # a guard_core without the setter still judges: its line has no session cell (unknown session)
     try:
-        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), payload.get("cwd"))
+        guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"), payload.get("cwd"),
+                                        payload.get("transcript_path"))
     except Exception:
         pass  # a guard_core without the setter has no override: every refusal stands
     try:

@@ -21,7 +21,7 @@ set -u
 # install.ps1 is the Windows installer. Write nothing first.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "install.sh does not run on Windows. Use install.ps1: powershell -ExecutionPolicy Bypass -File ./install.ps1"; exit 0;; esac
 
-REPO="shivinate7/claude-settings"
+REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
 TARBALL="https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz"
@@ -38,11 +38,12 @@ log() { printf 'claude-settings: %s\n' "$*"; }
 # not host-agnostic. Trims trailing whitespace/newline and a trailing slash, drops a
 # trailing ".git", then requires the host to be exactly "github.com" and the remaining
 # path to be exactly "$REPO" (not merely to end with it). Matches:
-#   https://github.com/shivinate7/claude-settings.git   (and without .git)
-#   git@github.com:shivinate7/claude-settings.git       (and without .git)
-#   ssh://git@github.com:22/shivinate7/claude-settings.git
-# and rejects a different host (gitlab.com), extra leading path segments
-# (github.com/mirror/shivinate7/claude-settings), and anything with no recognizable
+#   https://github.com/swlshiv/claude-settings.git      (and without .git)
+#   git@github.com:swlshiv/claude-settings.git          (and without .git)
+#   ssh://git@github.com:22/swlshiv/claude-settings.git
+# and rejects the old owner's name (shivinate7), a different host (gitlab.com),
+# extra leading path segments
+# (github.com/mirror/swlshiv/claude-settings), and anything with no recognizable
 # host at all (a bare relative path, a file:// URL). Case is not folded: an origin
 # spelled "GITHUB.COM" is rejected too, the safe direction for a mismatch.
 origin_matches_repo() {
@@ -286,6 +287,9 @@ fi
 # $StampPlaceholder in install.ps1 (sh cannot share that code); an optional CR before the line end is kept.
 INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
+# The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
+# stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
+LAUNCHER_NAME='launch_guard.py'
 STAMP_CR="$(printf '\r')"
 INSTALL_FAILED=0
 # mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s (the budget of Move-OverFile in install.ps1), because
@@ -982,13 +986,13 @@ gen_abort() {
 }
 
 # stage_file SRC DEST: DEST is in the stage, which no reader sees yet, so it is written in place. In guard.py and
-# guard_*.py only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its post-merge
+# guard_*.py and the launcher only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its post-merge
 # hook write, so hooks/guard.py can tell a half-installed set from a whole one. No other line is touched.
 # STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
 # optional CR before the line end is kept.
 stage_file() {
   case "$1" in
-    */guard.py|*/guard_*.py)
+    */guard.py|*/guard_*.py|*/"$LAUNCHER_NAME")
       sed "s/^$STAMP_PLACEHOLDER\($STAMP_CR\{0,1\}\)\$/INSTALL_ID = \"$INSTALL_ID_VALUE\"\1/" "$1" > "$2" ;;
     *) cp "$1" "$2" ;;
   esac
