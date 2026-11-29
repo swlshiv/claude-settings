@@ -454,6 +454,7 @@ GUARD_FILES = ("settings.json",)
 # (decision agent-model-cap). guard_hits builds its path from the layout's decisions folder and the guard's file name.
 REVIEW_CITE = "(decision pr-review-record, a review record names the head it reviewed and only an open pull request takes one)"
 OFF_CITE = "(decision standing-merge-grant, the owner's grant for a repo decides whether a session merges there)"
+TYPE_LABEL_CITE = "(decision pr-ledger, the merge tool alone sets a pull request's type labels, and a failed label write is reported as unknown and never stops the run)"
 REPO_CITE = "(decision merge-confirm-repo, -C names the checkout a merge acts in, so a -C that names no folder stops the merge)"
 
 SH_TIMEOUT = None  # seconds; the guard sets it, so a hung `gh` cannot outlast its hook
@@ -1661,13 +1662,13 @@ class Host:
         """Add the labels `names` to pull request n in one write (REST POST issues/n/labels; a label that does not exist yet is created by it). A failed write is a Stop."""
         c, out = self.api(f"issues/{n}/labels", method="POST", body={"labels": list(names)})
         if c:
-            raise Stop(f"adding the labels {', '.join(names)} to #{n} failed: {out}")
+            raise Stop(f"adding the labels {', '.join(names)} to #{n} failed {TYPE_LABEL_CITE}: {out}")
 
     def remove_label(self, n, name):
         """Remove the label `name` from pull request n (REST DELETE issues/n/labels/<name>, the name percent-encoded). A failed write is a Stop."""
         c, out = self.api(f"issues/{n}/labels/{urllib.parse.quote(name, safe='')}", method="DELETE")
         if c:
-            raise Stop(f"removing the label {name} from #{n} failed: {out}")
+            raise Stop(f"removing the label {name} from #{n} failed {TYPE_LABEL_CITE}: {out}")
 
     def holds_head_gh(self, head, other):
         """True when the commit or branch `other` contains `head`: GitHub's compare of head...other reads ahead or identical. Any failed read raises Stop.
