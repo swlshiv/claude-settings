@@ -284,7 +284,7 @@ def generator(root, *args, cwd=None, flag_root=False, env=None):
     child = dict(os.environ)
     child.pop("HOOK_CATALOG_ROOT", None)
     if root is not None:
-        for name in RUN_ENV:
+        for name in (*RUN_ENV, *hook_catalog.ruled_store.STRIPPED):  # git's location variables too: a fixture's fetch must not reach an outer repo
             child.pop(name, None)
     child.update(env or {})
     env = child
@@ -2522,6 +2522,83 @@ class ConceptPage(unittest.TestCase):
         code, out = self.cli_text(root, "--check")
         self.assertNotEqual(code, 0, "an unreadable recorded store commit should fail --check, got %d (output %r)" % (code, out))
         self.assertIn("unknown", out, "--check should print unknown for an unreadable recorded store commit: %r" % out)
+
+    # The fetch cases. The clone holds the page and no store commit, so the page's recorded commit is readable only
+    # once the check has fetched origin roadmap. Each origin is a bare fixture repo; no case reads the real origin.
+    EXIT_UNKNOWN = hook_catalog.ruled_store.EXIT_UNKNOWN
+
+    def origin_at(self, store, sha):
+        """A bare repo cloned from `store` whose refs/heads/roadmap is `sha`: the origin a fixture clone fetches from."""
+        bare = os.path.join(self.tree({}), "origin.git")
+        self.git(self.run_dir, "clone", "-q", "--bare", store, bare)
+        self.git(bare, "update-ref", "refs/heads/roadmap", sha)
+        return bare
+
+    def page_clone(self, page, origin):
+        """A fixture repo that holds `page` and no store commit, with `origin` as its origin and no origin/roadmap ref."""
+        clone = self.tree({self.FIXTURE_PAGE: page})
+        self.git(clone, "init", "-q")
+        self.git(clone, "remote", "add", "origin", origin)
+        return clone
+
+    def published(self):
+        """(store, commit, page): a store repo with its concept page written at its tip, the tip's sha, and the page's text."""
+        store = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(store)[0], 0, "--concepts should write the page on the store repo")
+        commit = self.head(store)
+        page = read(os.path.join(store, *self.FIXTURE_PAGE.split("/")))
+        self.assertIn("\n" + self.built_from(commit) + "\n", page, "the written page does not record its store commit")
+        return store, commit, page
+
+    def test_plain_check_fetches_origin_roadmap_for_a_recorded_commit_the_clone_lacks(self):
+        store, commit, page = self.published()
+        origin = self.origin_at(store, commit)
+        clone = self.page_clone(page, origin)
+        self.assertIsNone(hook_catalog.ruled_store.store_commit(clone, commit), "scope: the clone already holds the recorded commit")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(origin, commit), commit, "scope: the origin lacks the recorded commit")
+        code, out, err = generator(clone, "--check")
+        self.assertEqual(code, 0, "plain --check should fetch origin roadmap and exit 0 on a fresh page, got %d (output %r)" % (code, out + err))
+        self.assertEqual(hook_catalog.ruled_store.store_commit(clone), commit, "the fetch should leave origin/roadmap at the recorded commit")
+
+    def test_plain_check_stays_unknown_when_origin_roadmap_also_lacks_the_recorded_commit(self):
+        _store, commit, page = self.published()
+        other = self.store_repo({}, [concept_entry("r-two", AT, "Ruling two.", quote="Ruling two.")])
+        origin = self.origin_at(other, self.head(other))
+        clone = self.page_clone(page, origin)
+        self.assertIsNone(hook_catalog.ruled_store.store_commit(clone, commit), "scope: the clone already holds the recorded commit")
+        self.assertIsNone(hook_catalog.ruled_store.store_commit(origin, commit), "scope: the origin already holds the recorded commit")
+        code, out, err = generator(clone, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a recorded commit the origin also lacks should exit unknown, got %d (output %r)" % (code, out + err))
+        self.assertIn("%s records store commit %s" % (self.FIXTURE_PAGE, commit), out + err, "the unknown line should name the page and the commit: %r" % (out + err))
+
+    def test_plain_check_stays_unknown_when_the_fetch_fails(self):
+        _store, commit, page = self.published()
+        origin = os.path.join(self.tree({}), "gone.git")  # no repo at this path, so the fetch fails
+        clone = self.page_clone(page, origin)
+        self.assertIsNone(hook_catalog.ruled_store.store_commit(clone, commit), "scope: the clone already holds the recorded commit")
+        code, out, err = generator(clone, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a failed fetch should leave the recorded commit unknown, got %d (output %r)" % (code, out + err))
+        self.assertIn("%s records store commit %s" % (self.FIXTURE_PAGE, commit), out + err, "the unknown line should name the page and the commit: %r" % (out + err))
+
+    def test_records_only_check_runs_no_concept_check_on_a_stale_page(self):
+        root, _commit, page = self.published()
+        put(root, self.FIXTURE_PAGE, page.replace('"Ruling one."', '"Ruling one, edited by hand."'))
+        code, out = self.cli(root, "--check")
+        self.assertEqual(code, 1, "scope: --concepts --check should fail the stale page, got %d (stdout %r)" % (code, out))
+        code, out, err = generator(root, "--records-only", "--check")
+        self.assertEqual(code, 0, "--records-only --check should check docs/records.md alone, so a stale concept page passes, got %d (output %r)" % (code, out + err))
+
+    def test_concept_unknown_with_a_catalog_failure_exits_with_the_unknown_code(self):
+        block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n" + self.built_from("1" * 40) + "\n"
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block), "debts/gap-one.md": DEBT},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        code, out = self.cli(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "scope: --concepts --check should exit unknown on the unreadable commit, got %d (stdout %r)" % (code, out))
+        code, out, err = generator(root, "--records-only", "--check")
+        self.assertEqual(code, 1, "scope: --records-only --check should fail on the missing records page, got %d (output %r)" % (code, out + err))
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "plain --check should exit unknown, not the catalog's 1, got %d (output %r)" % (code, out + err))
 
 
 if __name__ == "__main__":
