@@ -165,6 +165,11 @@ except ImportError:  # without it a heredoc body may name a log: at worst a stal
     def strip_heredoc_bodies(cmd, shells_only=False) -> str:
         return cmd
 try:
+    from guard_core import resolve_command  # the one unwrapper: env, verdict, sudo and the rest carry a command, they are not it
+except ImportError:  # without it a wrapped merge reads as the wrapper: at worst a wait stays open and Stop asks for a check-in
+    def resolve_command(tokens):
+        return 0 if tokens else None
+try:
     from shared_names import CI_CHECKIN_TOOLS, TASK_NOTIFICATION_TAG  # the one home of the notice tag and the check-in tools
 except ImportError:  # without the tag no notice can close a job, so Stop prints nothing; without the tools no check-in can be seen, so no CI wait or long-running agent reads as open and Stop never refuses on its own failure
     CI_CHECKIN_TOOLS = ()
@@ -1134,6 +1139,10 @@ def ci_events(rec):
             events.append(("undo", str(inp.get("pullNumber") or "")))
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
             for words in shell_calls(inp["command"]):
+                start = resolve_command(words)  # `env -u A verdict merge 5 --confirm` runs merge
+                if start is None:
+                    continue
+                words = words[start:]
                 gh = gh_pr_call(words)
                 if gh and gh[0] == "ready":
                     events.append(("undo", pr_ref(gh[1])) if "--undo" in gh[1] else ("ready", pr_ref(gh[1]), b.get("id")))
@@ -1143,6 +1152,8 @@ def ci_events(rec):
                         pr = pr_ref(gh[1])
                         events.append(("merge", pr) if pr else ("mergeany",))
                 elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
+                    if {"--ready", "--lane-lint"} & set(words[1:]):  # the merge tool's check modes merge nothing
+                        continue
                     pr = pr_ref(words[1:])
                     if pr:
                         events.append(("merge", pr))
