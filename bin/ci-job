@@ -1844,7 +1844,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 continue
             if sibling and not kind[n - 1]:
                 continue
-            if sibling and kind[n - 1] == "suite" and picked is not None and picked.intersection(suites[n - 1]) <= ran_suites:  # a suite another pass ran runs once
+            if family and kind[n - 1] == "suite" and picked is not None and picked.intersection(suites[n - 1]) <= ran_suites:  # a family pass skips a suite another pass ran; the non-family second pass runs its job whole, as before
                 print("%-15s %s: picked %s; each already ran above" % ("not run", name, ", ".join(sorted(picked.intersection(suites[n - 1])))))
                 continue
             if lint and not kind[n - 1]:
