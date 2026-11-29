@@ -999,3 +999,184 @@ let's have you do this at 90% this one time and ideally you message active coord
 ```
 note it's after the 95% hard stops that the transitionary handoffs/restart-prompts are made
 ```
+### 2026-11-29 12:54 CST (UTC-06:00)
+- fb-1254-1 [question] -> answered (context on PR 4073; he may be convinced to land it: gave what is proven, what is not, and who is hit if it fails)
+- fb-1254-2 [note] -> not-a-grant ("I may be convinced to land it" is no go-ahead; PR 4073 stays a draft with its when-on-mac note until he says land it)
+- fb-1254-3 [question] -> answered (the cull's sunset question explained simply)
+```
+<!-- reply 2 -->
+> PR 4073, which you approved at 12:11, may not merge today. Its last proof needs a worktree agent on a Mac install, and Windows cannot run it. If it does not fit before 95%, it waits with a "when on mac" note.
+
+What's the context on this? I may be convinced to land it
+
+<!-- reply -->
+> Input Needed — one question on the cull's draft; only you can say whether a ruling's end date still applies:
+> 
+> - Goal: the cull loses no ruling in force.
+> - Problem (rule): the one record it deletes holds a sunset no other record holds: "this rule ends with the batches it covers".
+> - Based on (ruling): decisions/express-batch (2026-11-12 17:09), may be stale: it states the express batch rule but not when it ends, which is the gap the sunset fills.
+> - Departs from: main, where the sunset sits in the record being deleted — moves that one line into the express-batch record.
+> - (a) Move the line (recommended). Gain: nothing lost. Lose: the pull request is no longer deletes-only, which your cull rules ask for.
+> - (b) Let it go with the delete. Gain: deletes-only holds. Lose: the express batch rule has no stated end.
+> - The reviewer also flagged that the tightened clause drops the words "fully" and "with nothing left to say". Worth your eye when you read the draft.
+
+I need this explained more simply to me
+
+
+
+```
+### 2026-11-29 12:56 CST (UTC-06:00)
+- fb-1256-1 [question] -> answered (how Xcode code would pass a Windows CI job: the janitor's sweep code and tests are shared and run on every platform; the cause of the red job is unread until the run ends)
+- fb-1256-2 [note] -> not-a-grant (PR 4073: "I may land it so let's see" after the wind-down's usage reading; no grant; I report usage once everything has wound down)
+- fb-1256-3 [question] -> answered (what the cutover is: read from the record and the restart plan)
+```
+<!-- reply 3 -->
+> PR 4052 (dead Xcode build folders, your "Approved"): its Windows job failed in CI. The Machine lane reads that log when the run ends, around 13:13, so it will not merge on the first try.
+
+How would an xcode coding ever pass a windows CI job?
+
+<!-- reply -->
+> If you say land it, I relay that and the lane merges on green with the revert at hand. My lean is to wait, because the breakage would land on sessions nobody is watching.
+
+Let's see what usage is at after everything has wound down I may land it so let's see
+
+<!-- reply -->
+> cutover?
+
+what even is the cutover though?
+
+
+
+```
+### 2026-11-29 12:58 CST (UTC-06:00)
+- fb-1258-1 [standing] -> handoff (never bring him a question that uses a term or record I have not read; a relayed lane question counts as mine; debt asker-reads-the-record on the sheet)
+- fb-1258-2 [ruling] -> docs/decisions/express-batch.md (keep the sunset: "yeah leave this in for now"; the line from express-batch-per-act moves into this record in PR 4108; relayed to Roles 12:58)
+```
+<!-- reply 2 -->
+> I used "cutover" without knowing what it names, so I'm reading the record's own sentence and the plan it cites before answering.
+
+how did u use such vocabulary wtihout actually knowing what it means and tehrefore giving me an uninformed question/decision
+
+<!-- reply -->
+> Keep it: one line moves into the newer record. Nothing is lost, and the cull bends "deletes only" once.
+
+yeah leave this in for now
+
+
+
+```
+### 2026-11-29 12:59 CST (UTC-06:00)
+- fb-1259-1 [standing] -> handoff (a relay to other sessions points at the decision record itself, so they know what is allowed; my usage message made coordinators pause; corrected 13:00)
+```
+btw i think the message you gave the coodrinators about usage meant they all are trying to pause now i think you shoulda given them the read of the decision itself so that they knew what they're allowed vs not allowed to do as the usage is creeping up
+```
+### 2026-11-29 13:00 CST (UTC-06:00)
+- fb-1300-1 [note] -> noted (he set auto-compact to 800k so this session does not compact before the stop)
+```
+Just doing this for oyu right now so you don't risk compaction atm
+```
+### 2026-11-29 13:01 CST (UTC-06:00)
+- fb-1301-1 [question] -> answered (the open sheet still holds his mods and themes asks: line "Refresh of personal skills, mods and themes")
+```
+btw did open work file still keep my asks on "mods/themes/etc"?
+```
+### 2026-11-29 13:06 CST (UTC-06:00)
+- fb-1306-1 [question] -> answered (nothing must be answered now; PR 4073 is the one optional Mac-only call)
+```
+Anything more to answer at this time that needs to be answered now / on mac exclusively or at this time we're good
+```
+### 2026-11-29 13:07 CST (UTC-06:00)
+- fb-1307-1 [question] -> answered (the simulator cap in code and what his Nov 12 ruling said: read from the code and the record)
+```
+<!-- reply 1 -->
+> The code still enforces the cap in two places.
+
+Oh interesting there was still a cap of one sim even though I had long since approved 2 sims? Probably why/how degen had a different sim system than us maybe
+
+
+
+```
+### 2026-11-29 13:09 CST (UTC-06:00)
+- fb-1309-1 [question] -> answered (git messaging is still on the open sheet: five lines under Roles)
+```
+is git messaging still in the open work file
+```
+### 2026-11-29 13:11 CST (UTC-06:00)
+- fb-1311-1 [note] -> noted (the Windows mail trial was completed long ago; he handles the unlanded PR on Windows; sheet line updated) repeats inbox:832d4fa2@2026-11-29 13:13
+- fb-1311-2 [question] -> answered (the prior-work check is partly mechanized; the forced handoff read for an owner prompt is not built) repeats inbox:832d4fa2@2026-11-29 13:13
+- fb-1311-3 [standing] -> handoff (spawned sessions likely do not read their briefs and files in full; they may need the same forced read and audit hook; sheet line widened) repeats inbox:832d4fa2@2026-11-29 13:13
+```
+oh that trial was long since completed on windows maybe there was a pr that never landed on it but no worries i'll handle that when on windows -- my whole shtick about checking open prs / draft prs / closed prs via haiku agents whenever new work is getting picked up is that still a thing (mechanized maybe even?) -- and my other thing about ensuring that when i give a prompt that provides handoff files is it fully ready like how a post compaction audit occurs? (also, i think i siad that sessions when they spawn their sessions read their briefs/files in full, but actually, i don't think so, i think they face the same problem, and maybe also need the enforcement of the audit reading hook)
+```
+### 2026-11-29 13:13 CST (UTC-06:00)
+- fb-1313-1 [standing] -> handoff (the prior-work check must be exhaustive: it does not stop at the first match, since several efforts may exist for one thing) repeats roadmap:child-ci-actions-follow-stable
+- fb-1313-2 [note] -> noted (the unguarded reads at the Windows restart are a concern to him) repeats roadmap:child-ci-actions-follow-stable
+- fb-1313-3 [question] -> answered (how other repos learn new merging practices mechanically: read from the child-repos concept page) repeats roadmap:child-ci-actions-follow-stable
+```
+<!-- reply 2 -->
+> Queued: brief templates that carry the search (N20), and the past-ruling check that also reads your chat words (L14). Both are under Roles, not started.
+
+ya and it was more like it shouldn't just find the first prior work match and stop, it ought to be kinda exhaustive in a sense since sometimes multiple efforts for something were made
+
+<!-- reply -->
+> Why this matters today: the Windows restart is exactly the unguarded case. You start one session with my prompt, and it starts four lanes from their restart files. Nothing forces any of those five reads. Until the check exists, my restart prompt orders the full read and a Sonnet audit of it as its first two steps, and each lane's start does the same. That is an instruction, not enforcement.
+
+yeah exactly it's a bit of a concern
+
+
+also for all other repos, how if anyway will they learn the best new merging practices mechcanically without us having to do aynthing? was the whole concept of once a repo puills in claude-settings it gets forced into completing some mechanical checks of their still a thing via hooks/ci/etc or that was just a chat and nothing landed from it
+```
+### 2026-11-29 13:16 CST (UTC-06:00)
+- fb-1316-1 [question] -> answered (private-repo CI being turned back on with degen as the test case: read from the sheet and his own words)
+- fb-1316-2 [question] -> answered (is Q27.5's planning in the open work file, or does the file point to plan files that come along)
+```
+<!-- reply 2 -->
+> which private repos do not have:
+
+i thought private repos ci were slowly deemded to be turned back on, with degen being the test case?
+
+<!-- reply -->
+> Your own question on the sheet, "how do child repos get the updates" (Q27.5), is still in planning.
+
+planning as parrt of the open work file? or does the open work file point to the files that have plans and those will come along
+
+
+
+```
+### 2026-11-29 13:17 CST (UTC-06:00)
+```
+also are the github cloud organization probes complete? those two sessions are to be archived?
+```
+### 2026-11-29 13:17 CST (UTC-06:00)
+- fb-1317-1 [question] -> answered (the cloud organization probes are complete: 19 lines, P11 and P12 pass)
+- fb-1317-2 [note] -> once:send one Haiku Explore to find his words on private-repo CI with degen as the test case, said in the past 36 hours
+- fb-1317-3 [note] -> once:delete the test repo swlshiv/merge-queue-probe ("approved"; mirror first)
+- fb-1317-4 [note] -> noted (leave a line for the merge-queue trial in the open work: the sheet's trial line is updated)
+- fb-1317-5 [note] -> once:archive the cloud session "Merge-queue cloud probes C1-C4" and ask the organization-move session for its open items ("approved")
+```
+<!-- reply 1 -->
+> Degen as the test case: not in the sheet or in your recorded words that I searched. If you said it in another session, it never reached my ledger. Tell me and I'll add it to that line.
+
+ya send a haiku agent to explore this it was said in the past 36 hours
+
+
+
+
+<!-- reply 3 -->
+> The test repo swlshiv/merge-queue-probe. It still exists. Deleting it needs your word.
+
+approved
+
+<!-- reply -->
+> The trial lanes. With every probe in, the one-day merge-queue trial can be planned. That is for after the restart.
+
+sounds good leave a line for that in the open work
+
+<!-- reply -->
+> I can archive the cloud probe session now, and ask the organization-move session for its open items in one line. Archiving can be undone. Say the word and I do both.
+
+approved
+
+
+
+```
