@@ -129,6 +129,7 @@ GUARD_SET_MANIFEST="$REPO_ROOT/hooks/guard-set.txt"  # the one list of the guard
 # root and sweeps sibling run folders older than a day. Every temp path in this file sits under it.
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$REPO_ROOT/lint") || work=""
 [ -n "$work" ] || { echo "FAIL - run folder: lint/_test_temp.py made no run folder"; exit 1; }
+mkdir -p "$work" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }  # the python step above may have removed it at its exit
 work=$(realpwd "$work")
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT

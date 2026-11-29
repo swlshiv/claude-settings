@@ -40,6 +40,8 @@ if [ -z "$RUN" ]; then
   echo "FAIL - run folder: lint/_test_temp.py made no run folder"
   exit 1
 fi
+# The python step above exits before this suite writes into the folder, and its exit may remove the folder: make it here.
+mkdir -p "$RUN" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }
 trap 'rm -rf "$RUN"' EXIT
 
 # shellcheck source=../testing/tracked_tree.sh

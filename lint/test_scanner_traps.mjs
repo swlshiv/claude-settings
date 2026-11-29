@@ -100,6 +100,8 @@ function runFolder() {
   if (!runFolderPath) {
     const make = "import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())";
     runFolderPath = execFileSync("python3", ["-I", "-c", make, join(ROOT, "lint")], { encoding: "utf8" }).trim();
+    // The python step above exits before this suite uses the folder, and its exit may remove the folder: make it here.
+    mkdirSync(runFolderPath, { recursive: true });
   }
   return runFolderPath;
 }
