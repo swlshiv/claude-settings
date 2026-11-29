@@ -54,9 +54,12 @@ import unittest.mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # append: no lint module shadows one this suite imports
+sys.path.append(os.path.join(os.path.dirname(HERE), "testing"))  # append: no testing module shadows one this suite imports
 import _test_git  # noqa: E402,F401  test-run signing opt-out for the fixture commits (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 import merge  # noqa: E402  merge.CI_JOB is the one home of a ci-job run; these cases point it at a fake
+from batch_history import (RecordedHost, checks_run, folding_history, head_of, integration_pr, member, measures,  # noqa: E402
+                           served_history, verdict_of)  # the one home of the batch-verdict fakes (testing/batch_history.py)
 
 TOOL = os.path.join(HERE, "combine_train.py")
 MERGE_PY = os.path.join(HERE, "merge.py")
@@ -1004,18 +1007,32 @@ class BuildChain(unittest.TestCase):
         self.assertEqual([p2 for _s, _p1, p2 in chain], [h for _n, h in heads], "the second parents are not the 12 member heads in queue order")
 
 
-class BuildMergeAloneUnderTen(unittest.TestCase):
-    """Under the threshold of 10 ready members the run prints `merge alone` and builds no integration branch (ruling 10:23 CST Nov 20)."""
+class BuildOfAnySize(unittest.TestCase):
+    """The build is explicit: a runner or the owner who asks for --build gets one, of any size. The count is ruled out and the verdict gates only the
+    hints, so no build prints 'merge alone' from a count (decision session-tiers, item 2). Re-pointed from the threshold of ten."""
 
-    def test_nine_members_print_merge_alone_and_build_no_branch(self):
+    def build_of(self, count):
         root = make_repo({"README.md": "x\n"}, checks=READY)
-        queue = build_queue(root, add_members(root, NINE))
+        queue = build_queue(root, add_members(root, list(range(101, 101 + count))))
         rc, out, err, _ci = run_build(root, queue)
-        self.assertTrue(any("merge alone" in line for line in out.splitlines()), "nine members under the threshold of 10 print no 'merge alone' line; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 3, "nine members under the threshold of 10 exit %s, not 3 (merge alone has its own exit code): %s" % (rc, shown(out, err)))
+        return root, rc, out, err
+
+    def assert_builds(self, count):
+        root, rc, out, err = self.build_of(count)
         alone = [line for line in out.splitlines() if "merge alone" in line]
-        self.assertTrue(alone and "no integration branch built" in alone[0], "the merge alone line does not say 'no integration branch built': %s" % shown(out, err))
-        self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "nine members under the threshold of 10 made an integration branch")
+        self.assertEqual(alone, [], "%d members print 'merge alone' from a count: %s" % (count, shown(out, err)))
+        self.assertNotEqual(rc, 3, "%d members exit 3, the merge-alone code: %s" % (count, shown(out, err)))
+        self.assertTrue(branch_exists(root, merge.integration_branch(BUILD_NAME)), "%d members made no integration branch: %s" % (count, shown(out, err)))
+
+    def test_three_members_build_and_print_no_merge_alone(self):
+        self.assert_builds(3)
+
+    def test_nine_members_build_and_print_no_merge_alone(self):
+        self.assert_builds(9)
+
+
+class BuildEmptyQueueAlone(unittest.TestCase):
+    """An empty queue has no member to build: the run prints `merge alone`, exits 3 and builds no branch."""
 
     def test_empty_queue_prints_merge_alone_and_builds_no_branch(self):
         root = make_repo({"README.md": "x\n"}, checks=READY)
@@ -1026,23 +1043,6 @@ class BuildMergeAloneUnderTen(unittest.TestCase):
         alone = [line for line in out.splitlines() if "merge alone" in line]
         self.assertTrue(alone and "no integration branch built" in alone[0], "the merge alone line does not say 'no integration branch built': %s" % shown(out, err))
         self.assertFalse(branch_exists(root, merge.integration_branch(BUILD_NAME)), "an empty queue made an integration branch")
-
-
-class BuildBoundaryAtTen(unittest.TestCase):
-    """Ten ready members are the backlog the threshold names, so they build; nine print merge alone (BuildMergeAloneUnderTen) (ruling 10:23 CST Nov 20)."""
-
-    def test_ten_members_build_a_chain_of_ten_no_ff_merges(self):
-        root = make_repo({"README.md": "x\n"}, checks=READY)
-        heads = add_members(root, TEN)
-        queue = build_queue(root, heads)
-        base = git_ok(root, "rev-parse", "origin/main").strip()
-        rc, out, err, _ci = run_build(root, queue)
-        branch = merge.integration_branch(BUILD_NAME)
-        chain = first_parent_chain(root, branch, base)
-        self.assertIsNotNone(chain, "ten members left no %s branch in the root; the run ended with: %s" % (branch, shown(out, err)))
-        self.assertEqual(len(chain), 10, "%s holds %d commits above origin/main, not 10 merges; the run ended with: %s" % (branch, len(chain), shown(out, err)))
-        self.assertEqual([p2 for _s, _p1, p2 in chain], [h for _n, h in heads], "the second parents are not the 10 member heads in queue order")
-        self.assertFalse(any("merge alone" in line for line in out.splitlines()), "ten members at the threshold print 'merge alone'")
 
 
 class BuildLeavesMovedHeadByName(unittest.TestCase):
@@ -1273,21 +1273,6 @@ class NoBuildThreshold(unittest.TestCase):
 MEASURE_NAMES = ("lint_seconds", "clash_rate", "rebuild_seconds", "load")
 
 
-def member(number, proof=False):
-    return {"number": number, "proof": proof}
-
-
-def measures(lint=550.0, clash=0.1, rebuild=600.0, load=1.0):
-    return {"lint_seconds": lint, "clash_rate": clash, "rebuild_seconds": rebuild, "load": load}
-
-
-def verdict_of(test, members, values):
-    import combine_train  # imported in the case, so a missing tool fails these cases alone
-    fn = getattr(combine_train, "batch_verdict", None)  # a missing name fails by this assert, so the run reads FAIL, not ERROR
-    test.assertIsNotNone(fn, "combine_train names no batch_verdict, so no minutes verdict decides a backlog")
-    return fn(members, values)
-
-
 def names_measure(reason, measure):
     return any(form in reason for form in (measure, measure.replace("_", " ")))
 
@@ -1360,78 +1345,6 @@ class BatchVerdictByMinutes(unittest.TestCase):
         self.assertFalse(with_proof.fold, "a member that holds a proof was counted toward the fold: %s" % with_proof.reason)
         control = verdict_of(self, [member(1), member(2), member(3)], values)
         self.assertTrue(control.fold, "control: three members without proof fold at these minutes, so the proof is what decides the case above: %s" % control.reason)
-
-
-class RecordedHost:
-    """A fake of the two REST reads a host gives: pages(rel) for a list and api(rel) for one object (merge.Host.pages, merge.Host.api). It serves
-    two routes only: the closed pull list (a route with `pulls` and `state=closed`) and the runs of a head it holds (`actions/runs?head_sha=SHA`).
-    `handles` says whether a route is one of them; every other route is the real host's to answer (served_history)."""
-
-    def __init__(self, pulls=(), runs=None):
-        self.pulls, self.runs, self.calls = list(pulls), dict(runs or {}), []
-
-    def sha_of(self, rel):
-        m = re.search(r"actions/runs\?.*head_sha=([0-9a-f]{40})", rel)
-        return m.group(1) if m else None
-
-    def handles(self, rel):
-        return ("pulls" in rel and "state=closed" in rel) or self.sha_of(rel) in self.runs
-
-    def answer(self, rel, wrap):
-        self.calls.append(rel)
-        if "state=closed" in rel:
-            return list(self.pulls)
-        runs = list(self.runs[self.sha_of(rel)])
-        return {"workflow_runs": runs} if wrap else runs
-
-    def pages(self, rel, key=None, fields=None, bulk=False, memo=True):
-        return self.answer(rel, wrap=False)
-
-    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True):
-        return self.answer(rel, wrap=True)
-
-
-def folding_history():
-    """The integration history the hint cases serve: one closed PR of four kept members and one dropped, with a 1200 s checks run on its head.
-    At 11 members that is a fold at a lint of 550 s (11 * 550 against 550 + 0.2 * 1200)."""
-    pr = integration_pr(3001, "measured", lanes=[3101, 3102, 3103, 3104], dropped=[3105])
-    return [pr], {head_of(3001): [checks_run(3001, 1200), checks_run(3001, 180, name="lane-touched-tests")]}
-
-
-def served_history(host, prs, runs):
-    """Serve the closed integration PRs `prs` and the runs `runs` from `host` itself: its two REST reads answer those routes, and every other
-    route is read the real way (the shim's, in the cases that use one). -> the RecordedHost that answers, for its call log."""
-    fake = RecordedHost(pulls=prs, runs=runs)
-    real_pages, real_api = host.pages, host.api
-
-    def pages(rel, *a, **k):
-        return fake.answer(rel, wrap=False) if fake.handles(rel) else real_pages(rel, *a, **k)
-
-    def api(rel, *a, **k):
-        return fake.answer(rel, wrap=True) if fake.handles(rel) else real_api(rel, *a, **k)
-
-    host.pages, host.api = pages, api
-    return fake
-
-
-def head_of(number):
-    return "%040x" % (0xabc000 + number)
-
-
-def integration_pr(number, name, lanes, dropped=()):
-    """A closed integration PR as the pulls list gives it. Its body is the freeze block merge.freeze_lines writes, the one home of the block."""
-    body = "\n".join(merge.freeze_lines(name, {n: head_of(n) for n in lanes}, dropped=dropped, base="%040x" % 1))
-    return {"number": number, "state": "closed", "merged_at": "2026-11-20T12:00:00Z", "title": "Batch %s" % name, "body": body,
-            "head": {"ref": merge.integration_branch(name), "sha": head_of(number)}, "base": {"ref": "main"}}
-
-
-def checks_run(head_number, seconds, name="checks"):
-    """A completed run of the head: started at a fixed time, so its run time is `seconds` (no real clock is read)."""
-    import datetime  # imported here: the one fixed start, so the run time is `seconds` and no clock is read
-    start = datetime.datetime(2026, 11, 20, 10, 0, 0)
-    fmt = "%Y-%m-%dT%H:%M:%SZ"
-    return {"name": name, "event": "pull_request", "status": "completed", "conclusion": "success", "head_sha": head_of(head_number),
-            "run_started_at": start.strftime(fmt), "updated_at": (start + datetime.timedelta(seconds=seconds)).strftime(fmt)}
 
 
 class MeasuresFromIntegrationPRs(unittest.TestCase):
