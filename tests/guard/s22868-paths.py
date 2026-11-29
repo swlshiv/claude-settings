@@ -345,8 +345,10 @@ def dz_unread_layout_case():
     guard = _load_guard_module()
     empty = os.path.join(ROOT, "dz-no-layout")
     os.makedirs(empty, exist_ok=True)
-    guard.settings_roots = lambda: [empty]
-    del guard._DESIGN_FOLDER[:]
+    # design_folder reads settings_roots and _DESIGN_FOLDER from guard_paths, where the move put them.
+    paths = guard.design_folder.__globals__
+    paths["settings_roots"] = lambda: [empty]
+    del paths["_DESIGN_FOLDER"][:]
     if guard.designer_path_ok("/docs/design/robots.html"):
         return False, "an unread layout allowed a mockup path"
     guard = _load_guard_module()
