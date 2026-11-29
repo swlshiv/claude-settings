@@ -2664,18 +2664,19 @@ def _slash_c_builder_hit(name, target):
     primary = _c_form_fixture(name)
     cwd = "/c/" + os.path.basename(primary)
     guard = _load_guard_module()
-    # guard.py reads `_expanded` for its own paths, and drive_form_cwd reads the one in guard_checkout.py.
-    # Both are wrapped, so the probe and the target read the `/c/` cwd the same way.
+    # role_write_hit reads `_expanded` in guard_paths, where the move put it, and drive_form_cwd reads
+    # the one in guard_checkout.py. Both are wrapped, so the probe and the target read the `/c/` cwd the same way.
+    paths = guard.role_write_hit.__globals__
     checkout = guard.drive_form_cwd.__globals__
-    real_expanded, real_checkout, real_name = guard._expanded, checkout["_expanded"], os.name
-    guard._expanded = _slash_c_expanded(real_expanded, ROOT)
+    real_expanded, real_checkout, real_name = paths["_expanded"], checkout["_expanded"], os.name
+    paths["_expanded"] = _slash_c_expanded(real_expanded, ROOT)
     checkout["_expanded"] = _slash_c_expanded(real_checkout, ROOT)
     os.name = "nt"
     try:
         return guard.role_write_hit("builder", {"content": "x"}, target, cwd, "")
     finally:
         os.name = real_name
-        guard._expanded = real_expanded
+        paths["_expanded"] = real_expanded
         checkout["_expanded"] = real_checkout
 
 
