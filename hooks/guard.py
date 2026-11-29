@@ -871,8 +871,8 @@ while True:
             handoff_sections_result,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             handoff_target_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             handoff_sections_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            HANDOFF_STAMP_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            handoff_stamp_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_STAMP_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding  # glossary-ok: the pinned names of existing handoff rules
+            handoff_stamp_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding  # glossary-ok: the pinned names of existing handoff rules
             judge_handoff_write,
             HANDOFF_SHELL_WRITE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             HANDOFF_FOLDER_NAME,  # noqa: F401  re-export: guard.<name> and its cites keep binding
