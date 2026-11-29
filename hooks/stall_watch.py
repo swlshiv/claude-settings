@@ -654,6 +654,18 @@ def agent_export(call):
     return ""
 
 
+def in_agent_worktree(call):
+    """True for a call from an isolated worktree agent: the payload has an agent_id and its cwd is the folder
+    `.claude/worktrees/agent-<agent_id>` or below it. A path check only, no file read or written: this runs on
+    every background Bash call. The harness refuses a rewritten background call there (decision `stall-watch`)."""
+    agent_id, cwd = call.get("agent_id"), call.get("cwd")
+    if not (isinstance(agent_id, str) and agent_id and isinstance(cwd, str) and cwd):
+        return False
+    parts = os.path.normpath(cwd).split(os.sep)
+    wanted = [".claude", "worktrees", "agent-" + agent_id]
+    return any(parts[i:i + 3] == wanted for i in range(len(parts) - 2))
+
+
 UNREADABLE_PAUSE = 600  # seconds given to a pause whose length the text does not give (`sleep $X`)
 PAUSE_UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
 PAUSE_OPERAND = re.compile(r"\d+[smhd]?")  # a whole number: a planned wait is one, `sleep 0.5; cmd` is a short gap
@@ -722,6 +734,8 @@ def hook():
         original = inp["command"]
         if inp.get("run_in_background") is not True:
             return 0  # a foreground call is never rewritten: permission rules would see the rewrite
+        if in_agent_worktree(call):
+            return 0  # the harness refuses a wrapped background call from a worktree agent
         prefix = agent_export(call)
     except Exception:
         return 0
