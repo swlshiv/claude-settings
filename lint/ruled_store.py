@@ -198,19 +198,30 @@ def store_commit(repo_dir, ref=STORE_REF):
     return found if code == 0 and re.fullmatch(r"[0-9a-f]{40}", found) else None
 
 
-def file_at_commit(repo_dir, commit, path):
-    """The bytes of `path` as `commit` holds it in repo_dir (`git show <commit>:<path>`), or None when the commit or
-    the path is not there or git fails. It never fetches."""
-    code, out = _git(repo_dir, ["show", "%s:%s" % (commit, path)])
-    return out if code == 0 else None
+def files_at_commit(repo_dir, commit, paths):
+    """({path: bytes}, state) for the `paths` that `commit` holds in repo_dir, read with one cat-file --batch. A path the
+    commit does not hold is left out and the state stays "ok". The state is "unreadable" when git cannot answer, the
+    commit's files cannot be read (a lost tree), or a path the tree lists has a lost blob: a path absent from the answer
+    is then not an absent file. It never fetches."""
+    specs = ["%s:%s" % (commit, path) for path in paths]
+    blobs = _batch_blobs(repo_dir, specs)
+    found = {path: blobs[spec] for path, spec in zip(paths, specs) if spec in blobs}
+    left = [path for path in paths if path not in found]
+    if not left:
+        return found, "ok"
+    # cat-file says "missing" for an absent path and for a lost tree alike, so the tree is listed to tell them apart.
+    code, out = _git(repo_dir, ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"] + left)
+    if code != 0 or out.strip(b"\0"):
+        return found, "unreadable"
+    return found, "ok"
 
 
 def uncommitted_paths(repo_dir, paths):
     """The paths git status lists as changed under `paths` in repo_dir (staged, unstaged or untracked, each file named),
-    [] when none, or None when git cannot answer."""
+    [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob."""
     if not paths:
         return []
-    code, out = _git(repo_dir, ["status", "--porcelain", "--untracked-files=all", "--"] + list(paths))
+    code, out = _git(repo_dir, ["--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"] + list(paths))
     if code != 0:
         return None
     return [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]

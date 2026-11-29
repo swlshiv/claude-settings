@@ -898,28 +898,34 @@ def _first_sentence(section):
     return first
 
 
+class RecordsUnreadable(Exception):
+    """git cannot read the records commit's files: the check is unknown, not stale."""
+
+
 def _record_text(slug, root, records_commit):
     """(found, text) of the record `slug`: the first listed record folder that holds it, read from the working tree, or
-    through git show from `records_commit` when one is given. found is False when no folder holds it; text is None when
-    it is there and cannot be read."""
-    for kind, _folder in listed_folders(root):
-        for folder in layout.candidates(root, kind):
-            rel = "%s/%s.md" % (folder, slug)
-            if records_commit:
-                raw = ruled_store.file_at_commit(root, records_commit, rel)
-                if raw is None:
-                    continue
+    from `records_commit` when one is given. found is False when no folder holds it; text is None when it is there and
+    cannot be read. Raises RecordsUnreadable when git cannot read the commit's files."""
+    paths = ["%s/%s.md" % (folder, slug) for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind)]
+    if records_commit:
+        blobs, state = ruled_store.files_at_commit(root, records_commit, paths)
+        if state != "ok":
+            raise RecordsUnreadable(records_commit)
+        for rel in paths:
+            if rel in blobs:
                 try:
-                    return True, raw.decode("utf-8-sig").replace("\r\n", "\n")
+                    return True, blobs[rel].decode("utf-8-sig").replace("\r\n", "\n")
                 except UnicodeDecodeError:
                     return True, None
-            path = os.path.join(root, *rel.split("/"))
-            if os.path.isfile(path):
-                try:
-                    with open(path, encoding="utf-8-sig") as handle:
-                        return True, handle.read().replace("\r\n", "\n")
-                except (OSError, UnicodeDecodeError):
-                    return True, None
+        return False, None
+    for rel in paths:
+        path = os.path.join(root, *rel.split("/"))
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8-sig") as handle:
+                    return True, handle.read().replace("\r\n", "\n")
+            except (OSError, UnicodeDecodeError):
+                return True, None
     return False, None
 
 
@@ -1089,6 +1095,10 @@ def run_concepts(check):
         except ConceptError as err:
             emit("%s: %s\n" % (rel, err))
             code = max(code, 1)
+            continue
+        except RecordsUnreadable as err:
+            emit("unknown: %s records records commit %s, whose files git cannot read here\n" % (rel, err))
+            code = max(code, ruled_store.EXIT_UNKNOWN)
             continue
         if check and text != page:
             emit("%s is stale: run %s --concepts\n" % (rel, REGEN))
