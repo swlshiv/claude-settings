@@ -1,0 +1,1 @@
+- ps-missing-test-passes-on-poll: `StopHoldersWithoutPs.test_a_holder_is_not_left_unexplained_when_ps_is_missing` in hooks/test_guard_beat.py passes on `holder.poll()`, which reaps the zombie. So it passes whatever `holder_ended` returns on its /proc branch, including a wrong state index. Seen: 2026-11-28 x1

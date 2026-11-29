@@ -161,6 +161,10 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    pick d; rule d, decision `merge-needs-current-base`).
    Coordinator's reading, not the owner's: until both are on main, rule d is not in force and ruling
    `own-923-c-ready-lanes-bring-main-in` stands.
+   The lint step (`merge --lane-lint`) pushes no merge of main into a lane's branch. It lints the merged tree of
+   the head and main's tip, a conflict still stops it, and its PASS names the head the branch holds (owner,
+   23:31 CST Nov 28, 2026, question 20, option 20a, "approved"; decision `merge-needs-current-base`). The
+   `--ready` step's own merge of main stays (ruling `own-840-a-ready-merges-main-skip-page-commits`).
    Until the cutover, every repo except degen and home batches across sessions too (`git-integration-branch-merge`).
 9. **Wait without loops.** Wait for the CI-wake notice that follows `gh pr ready`. A push starts no
    notice. Run `merge <pr> --ready` first. When it exits 0 with the line "stays a draft (", in cloud mark ready by MCP `update_pull_request` `draft: false` (route

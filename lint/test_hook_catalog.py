@@ -1963,10 +1963,12 @@ def concept_line(who, when, quote, home, step=None, more=0):
     return '- %s, %s: `"%s"`%s %s %s%s' % (who, when, quote, count, DASH, home, tail)
 
 
-def concept_store_line(who, when, text, home, step=None):
+def concept_store_line(who, when, text, home, step=None, more=0):
     """The generated line for a ruling with no `quote` key: its first ruling line, plain and unquoted, marked as the
-    store's text. It ends at its home, with `, step <id>` after it when the ruling names a step."""
-    return "- %s, %s, store text: %s %s %s%s" % (who, when, text, DASH, home, ", step %s" % step if step else "")
+    store's text. It ends at its home, with `, step <id>` after it when the ruling names a step. `more` is the number
+    of source lines after the first: ` (+N lines)` follows the source label, before `, <at>`."""
+    label = who + (" (+%d lines)" % more if more else "")
+    return "- %s, %s, store text: %s %s %s%s" % (label, when, text, DASH, home, ", step %s" % step if step else "")
 
 
 def concept_decision(bullets=(), heading="## The ruling", sentence=PLAIN_SENTENCE):
@@ -2105,12 +2107,20 @@ class ConceptPage(unittest.TestCase):
         triage = self.line_with(lines, "Gate it.")
         self.assertLess(lines.index(relay), lines.index(triage), "the older quoted ruling should lead the newer unquoted one: %r" % lines)
 
-    def test_concept_no_quote_source_prints_as_written_cut_at_40_with_no_owner_label(self):
+    def test_concept_no_quote_source_prints_whole_with_no_cut_marker_and_no_owner_label(self):
         source = "Owner, 14:12 CST, relayed by the consultant for the merge pilot"
+        self.assertGreater(len(source), 40, "scope: the fixture source must be longer than the old 40-character cut")
         entry = concept_entry("r-long", AT, "Keep docs short.", source=source)
         lines = self.generated(self.render(concept_page(["ruling: r-long"]), [entry]))
-        self.assertEqual(lines, [concept_store_line(source[:40] + "…", AT, "Keep docs short.", "store r-long")],
-                         "a source with no quote should print as written, cut at 40 with the cut marker, with no owner label: %r" % lines)
+        self.assertEqual(lines, [concept_store_line(source, AT, "Keep docs short.", "store r-long")],
+                         "a source with no quote should print whole, with no cut marker and no owner label: %r" % lines)
+
+    def test_concept_no_quote_multi_line_source_keeps_its_first_line_and_counts_the_rest(self):
+        source = "Sim Manager pick a\nSecond source line, must not show.\nThird source line."
+        entry = concept_entry("r-multi", AT, "Keep docs short.", source=source)
+        lines = self.generated(self.render(concept_page(["ruling: r-multi"]), [entry]))
+        self.assertEqual(lines, [concept_store_line("Sim Manager pick a", AT, "Keep docs short.", "store r-multi", more=2)],
+                         "a multi-line source should print its first line plus ' (+2 lines)' for the two after it: %r" % lines)
 
     def test_concept_quote_gives_the_owner_label_whatever_the_source(self):
         entry = concept_entry("r-consult", AT, "Gate it.", source="Consultant's pick", quote="Gate the merge.")
