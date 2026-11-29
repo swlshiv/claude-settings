@@ -757,8 +757,8 @@ HEADING = re.compile(r"#+\s")
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 COMMENT_MARK = re.compile(r"^\s*(?:#+|//+|/\*+|\*+(?!\*))\s?")  # the opener of a comment line in a code file
 # Rule building-guard-needs-incident: a guard record names its mistake and harm. House forms: `Mistake:`, `Harm:`,
-# `Mistake it stops:`, `Mistake it guards:`, `**Mistake**:`, a label after a sentence, and a `## Harm it stops` heading.
-LABEL = re.compile(r"\b(?:Mistake|Harm)\b(?: it \w+)?\W{0,3}:")
+# `Mistake it stops:`, `Mistake, <date>:`, `**Mistake**:`, a label after a sentence, and a `## Harm it stops` heading.
+LABEL = re.compile(r"\b(?:Mistake|Harm)\b[^:.\n]{0,40}:")  # a label word, then up to 40 characters of qualifier (`it stops`, `, reported`, `, Nov 24, 2026`), then the colon
 LABEL_HEADING = re.compile(r"#+\s.*\b(?:Mistake|Harm)\b")
 SUPERSEDED = re.compile(r"superseded by (\S+?)\.?")  # the one reason that excuses a lost unit: `Drops-lines: <path> -- superseded by <slug>`
 TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
@@ -810,19 +810,19 @@ def time_marks(unit, readers):
 
 
 def quotes_in(unit):
-    """The double-quoted spans of a unit (curly quotes are already straight). A mark opens a span only after a non-word
-    character and before a non-space one, and closes it only after a non-space and before a non-word one, so a stray mark
-    (the inch mark in `5" monitor`) opens nothing and a later opener restarts a span that never closed."""
-    spans, opened = [], None
+    """The double-quoted spans of a unit (curly quotes are already straight), each emitted at its closer, so an inner pair
+    of marks leaves the outer span whole. A mark opens a span only after a non-word character and before a non-space one,
+    and closes the latest open span only after a non-space and before a non-word one. So a stray mark (the inch mark in
+    `5" monitor`) opens nothing, and a stray opener stays on the stack unclosed and reads nothing."""
+    spans, opened = [], []
     for i, ch in enumerate(unit):
         if ch != '"':
             continue
         before, after = unit[i - 1] if i else " ", unit[i + 1] if i + 1 < len(unit) else " "
-        if opened is not None and not before.isspace() and not after.isalnum():
-            spans.append(norm(unit[opened + 1:i]))
-            opened = None
+        if opened and not before.isspace() and not after.isalnum():
+            spans.append(norm(unit[opened.pop() + 1:i]))
         elif not before.isalnum() and not after.isspace():
-            opened = i
+            opened.append(i)
     return [q for q in spans if WORD.search(q)]
 
 
