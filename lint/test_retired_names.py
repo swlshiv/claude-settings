@@ -479,6 +479,21 @@ class ConceptBlock(unittest.TestCase):
         self.assertEqual({line.split(":", 1)[0] for line in retired_hits(repo)}, set(files),
                          "an unpaired, reversed or doubled marker exempted a name from retired_hits()")
 
+    def test_block_in_the_concept_folder_readme_exempts_no_hit(self):
+        """docs/concepts/README.md is not a concept page (concept_pages in lint/hook_catalog.py leaves it out), so its
+        block exempts nothing from hits()."""
+        readme = CONCEPTS_DIR + "/README.md"
+        repo = make_repo({readme: "# Concepts\n\n" + self.block('NOTE = "%s"' % PLANTED)})
+        self.assertIn(readme, tracked(repo), "the fixture does not track %s" % readme)
+        self.assertEqual(hits(repo, PLANTED), [readme], "a block in the concept README exempted a name from hits()")
+
+    def test_block_in_the_concept_folder_readme_exempts_no_retired_hit(self):
+        readme = CONCEPTS_DIR + "/README.md"
+        repo = make_repo({readme: "# Concepts\n\n" + self.block('NOTE = "%s"' % PLANTED)})
+        self.assertIn(readme, tracked(repo), "the fixture does not track %s" % readme)
+        self.assertEqual({line.split(":", 1)[0] for line in retired_hits(repo)}, {readme},
+                         "a block in the concept README exempted a name from retired_hits()")
+
     def test_block_markers_outside_docs_concepts_exempt_nothing(self):
         path = "docs/decisions/merge-pilot.md"
         repo = make_repo({path: "# Merge pilot\n\n" + self.block('NOTE = "%s"' % PLANTED)})
