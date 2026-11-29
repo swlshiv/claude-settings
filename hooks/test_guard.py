@@ -15,7 +15,7 @@ block cost.
 
 GUARD_HOLDER_RECORD=<path> names the file the run writes the pid of each holder the kill cases start to, as its
 reap starts and before it signals any holder (test_guard_beat.py reads it). The holders are stopped on a normal
-return, sys.exit, an uncaught exception, KeyboardInterrupt and SIGTERM (which exits 143). SIGKILL, os._exit and any other fatal signal
+return, sys.exit, an uncaught exception, KeyboardInterrupt, SIGTERM (which exits 143) and SIGHUP (which exits 129, unless the run started with HUP ignored). SIGKILL, os._exit and any other fatal signal
 run no code, so they leave the holders running. A holder that cannot be stopped is named on stderr.
 
 Rule matching is exact. A deny or ask case passes only when the rule its reason prints (the text before the reason's
@@ -868,7 +868,7 @@ def _on_term(signum, frame):
 
 atexit.register(stop_holders)  # every exit that runs the interpreter's exit code
 signal.signal(signal.SIGTERM, _on_term)
-if hasattr(signal, "SIGHUP"):  # a closed terminal sends HUP; Windows has no SIGHUP
+if hasattr(signal, "SIGHUP") and signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore; Windows has no SIGHUP
     signal.signal(signal.SIGHUP, _on_term)
 load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
