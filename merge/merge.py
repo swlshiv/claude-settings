@@ -4107,7 +4107,7 @@ MUTATE_LOAD_MAX_FACTOR = 4.0  # most a shard's cap grows under load: a stuck run
 
 def mutate_load_per_cpu():
     """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The brake's readings
-    (hooks/guard.py read_load) hold memory and disk only, and the brake never reads the load average; the cap stretch here is no brake, it
+    (hooks/guard_load_brake.py read_load) hold memory and disk only, and the brake never reads the load average; the cap stretch here is no brake, it
     refuses nothing. A shard's cap is a wall-clock time measured on an idle machine, so a loaded one needs the load average to size it."""
     try:
         return os.getloadavg()[1] / (os.cpu_count() or 1)

@@ -30,7 +30,7 @@ Read in `hooks/guard.py`: `judge` refuses before the call. `start_session` was n
 
 ## What stays in code
 
-`SESSION_TOOL`, `START_TOOLS` and the `start_session` branch of `floor_hit` stay in `hooks/guard.py`. The guard's cases call `judge` on a `start_session` payload. No PreToolUse call reaches them.
+`SESSION_TOOL` and the `start_session` branch of `floor_hit` sit in `hooks/guard_rule9.py`, and `START_TOOLS` in `hooks/guard_load_brake.py`. The guard's cases call `judge` on a `start_session` payload. No PreToolUse call reaches them.
 
 Why: a hook on a tool the owner must answer a card for makes every start an interruption. The audit runs the handoff check after the call, and three start rules (the lane and role flags) that no PreToolUse hook judges on this tool. Four facts are unknown until the owner's Bypass test settles each.
 - Whether a PostToolUse hook on `start_session` raises the card. The owner's test had no hook on the tool, and the code reading names PreToolUse only.
