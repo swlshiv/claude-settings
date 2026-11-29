@@ -26,15 +26,18 @@ import unittest
 import _test_git  # noqa: F401  test-run signing opt-out (lint/_test_git.py), for the fixture commits below
 import _test_temp  # test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 import check_glossary  # the check module: the real GLOSSARY.md cases read its rows() and words()
+import layout  # the one home of where records live (lint/layout.json)
 import ruled_store  # the one home of the ruled store's reader (lint/ruled_store.py)
 from check_glossary import OPT_OUT  # the one home of the opt-out marker, a line that holds it is skipped
-from hook_catalog import CONCEPT_BEGIN, CONCEPT_END, CONCEPTS_DIR, is_concept_page  # the one home of a concept page's markers, folder and test
+from hook_catalog import (CONCEPT_BEGIN, CONCEPT_END, CONCEPT_MEMBER, CONCEPTS_DIR, ConceptError,  # the one home of a concept page
+                          is_concept_page, lines_outside_fences, recorded_commit)  # its markers, folder, members and commit
 
 RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SELF = "lint/test_retired_names.py"
 GLOSSARY = "GLOSSARY.md"  # its "Not" cells name retired words on purpose
 RECORDS_PAGE = "docs/records.md"  # generated; the merge tool rebuilds it from the renamed sources (records-index-at-merge)
+DECISIONS = layout.layout()["kinds"]["decisions"]["path"] + "/"  # the decision records' folder, as the layout names it
 
 # old name -> the name that replaced it
 RETIRED = {
@@ -317,6 +320,68 @@ def scanned_lines(rel, lines):
     return [(n, line) for n, line in enumerate(lines, 1) if n not in block]
 
 
+def recorded_store_commit(text):
+    """The store commit a concept page records, or None for a page that records none (the old form)."""
+    try:
+        return recorded_commit(text)
+    except ConceptError:  # no marker pair, so the page records no commit
+        return None
+
+
+def member_matches(text):
+    """{line number: CONCEPT_MEMBER match} for each `- ruling:` or `- record:` line in the Members list of a concept page,
+    read as hook_catalog.concept_members reads them: under `## Members`, up to the block or the next heading."""
+    matches, inside = {}, False
+    for number, line in lines_outside_fences(text):
+        if line is None:
+            continue
+        if line.startswith("## "):
+            inside = line.strip() == "## Members"
+        elif CONCEPT_BEGIN in line:
+            inside = False
+        elif inside and line.startswith("- "):
+            found = CONCEPT_MEMBER.match(line)
+            if found:
+                matches[number] = found
+    return matches
+
+
+class KnownIds:
+    """The ids a concept page may read as ids. A stored id is known when the ruled store holds it at the commit the page
+    records, or the live store when it records none. A decision file of that name, tracked in the scanned tree, is known
+    too. A recorded commit this repo does not hold reads as an empty store: nothing is fetched, nothing is known."""
+
+    def __init__(self, repo, tracked_paths):
+        self.repo, self.tracked, self.stores = repo, tracked_paths, {}
+
+    def stored(self, commit):
+        if commit not in self.stores:
+            if commit is None:
+                entries = ruled_store.read_store(self.repo)[0]
+            elif ruled_store.store_commit(self.repo, commit):
+                entries = ruled_store.read_store(self.repo, commit)[0]
+            else:
+                entries = []
+            self.stores[commit] = {entry.get("id") for entry in entries if isinstance(entry, dict)}
+        return self.stores[commit]
+
+    def known(self, commit, ident):
+        return ident in self.stored(commit) or DECISIONS + ident + ".md" in self.tracked
+
+
+def member_ids_cut(text, lines, known, commit):
+    """The scanned lines with the id token cut out of each member line whose id `known` accepts. The member match takes
+    the whole line, so no other text on that line is cut: a word after the id, or any prose line, is still scanned."""
+    matches = member_matches(text)
+    cut = []
+    for number, line in lines:
+        found = matches.get(number)
+        if found and known.known(commit, found.group(2)):
+            line = line[:found.start(2)] + line[found.end(2):]
+        cut.append((number, line))
+    return cut
+
+
 def retired_hits(repo):
     """The hits of the whole-tree scan of repo, one text line each: a path, or a numbered line, that holds a retired
     name. None when git cannot list repo."""
@@ -324,6 +389,7 @@ def retired_hits(repo):
     if listed.returncode != 0:
         return None
     retired, platform = re.compile(RETIRED_PATTERN), re.compile(PLATFORM)
+    known = KnownIds(repo, set(listed.stdout.splitlines()))
     found = []
     for rel in listed.stdout.splitlines():
         if skipped(rel):
@@ -343,6 +409,8 @@ def retired_hits(repo):
             kind = "pattern block" if rel == SELF else "concept block"
             found.append("%s: the %s markers are not one begin, then one end" % (rel, kind))
             continue
+        if is_concept_page(rel):
+            lines = member_ids_cut(text, lines, known, recorded_store_commit(text))
         for number, line in lines:
             hit = retired.search(line)
             if hit:
