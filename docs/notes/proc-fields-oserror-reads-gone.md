@@ -1,0 +1,1 @@
+- proc-fields-oserror-reads-gone: `proc_fields` in hooks/test_guard.py returns [] on any OSError. Its callers, `holder_start` and `holder_ended`, read [] as no process, so EACCES or EMFILE reads as an ended holder. Only FileNotFoundError should return []. Seen: 2026-11-28 x1
