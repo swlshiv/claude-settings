@@ -50,6 +50,7 @@ RPM_VERDICT_PASS = os.path.join(RPM, "verdict-pass-current-head.jsonl")  # `verd
 RPM_VERDICT_ONLY = os.path.join(RPM, "verdict-pass-line-only.jsonl")     # the same wrapped run, whose result is verdict's PASS line alone
 RPM_NOCHECKS_VERDICT = os.path.join(RPM, "verdict-nochecks-current-head.jsonl")  # `verdict merge 12 --ready` in a repo with no ready checks, on feat-current: verdict's real output
 RPM_NOCHECKS_VERDICT_OLD = os.path.join(RPM, "verdict-nochecks-older-head.jsonl")  # the same run, whose kept lines name feat-current^
+RPM_FG_PATH = os.path.join(RPM, "fg-path-no-marker.jsonl")  # a foreground ready call whose result names an output file without the background-task marker, then a read of that file
 
 
 def _rpm_pass(sha):
@@ -199,6 +200,7 @@ def _build_readymark():
         "bgnote": ready_out,
         "bgsleep": _rpm_pass(current),
         "bgfast": _rpm_pass(current),
+        "fgpass": ready_out,
     }
     for job, text in outputs.items():
         with open(_rpm_bg_output(job), "w", encoding="utf-8") as handle:
@@ -240,6 +242,9 @@ def _build_readymark():
         RPM_VERDICT_ONLY: _rpm_verdict_run("verdict-only", "PASS %s (41.3s)" % (MERGE_SHIM + " 12 --ready")),
         RPM_NOCHECKS_VERDICT: _rpm_verdict_real("nochecks-now", [RPM_NO_CHECKS, _rpm_records_current(current), RPM_DRAFT_LINE]),
         RPM_NOCHECKS_VERDICT_OLD: _rpm_verdict_real("nochecks-old", [RPM_NO_CHECKS, _rpm_records_current(older), RPM_DRAFT_LINE]),
+        RPM_FG_PATH: [role_use("fg-path-start", "Bash", {"command": MERGE_SHIM + " 12 --ready"}),
+                      role_result("fg-path-start", "Output is being written to: %s" % _rpm_bg_output("fgpass"))]
+        + _rpm_bg_read("fg-path-read", "fgpass", outputs["fgpass"]),
     }
     for path, rows in lines.items():
         with open(path, "w", encoding="utf-8") as handle:
@@ -251,7 +256,7 @@ lazy_fixture([RPM_NO_PASS, RPM_OLD_PASS, RPM_PASS, RPM_CLAIM_PASS, RPM_CONFIRM_P
               RPM_UNCHECKED_PASS, RPM_UNCHECKED_OLD, RPM_CLAIM_STOP, RPM_CLAIM_STOP_OLD,
               RPM_BG_READ, RPM_BG_CAT, RPM_BG_OLD, RPM_BG_FAILED, RPM_BG_NEVER, RPM_BG_NOTICE, RPM_BG_OTHER, RPM_BG_FAST,
               RPM_OTHER_PR, RPM_SKIPPED_PASS, RPM_SKIPPED_OLD, RPM_VERDICT_PASS, RPM_VERDICT_ONLY,
-              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD], _build_readymark)
+              RPM_NOCHECKS_VERDICT, RPM_NOCHECKS_VERDICT_OLD, RPM_FG_PATH], _build_readymark)
 
 
 def rpm_mcp(name, expected, transcript, fake=GHREADY_CURRENT, carries=(), lacks=(), cwd=RPR_REPO, **tool_input):
@@ -354,3 +359,8 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a background ready run completed,
 # the match. A PR-number tie is a separate ruling, not pinned here.
 rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass from another pull request's run, on this head, is allowed (sha match)", "allow",
         RPM_OTHER_PR, owner="y", repo="x", pullNumber=12, draft=False)
+# A foreground ready call (no run_in_background) whose result names an output file. Its result lacks the background-task marker
+# ("Command running in background with ID:"), so the path is no start result of a background run, and a read of that file does not
+# count. The record's sentence "The output path is the one the run's start result names" holds for a background run only.
+rpm_mcp("ready-mcp-mark: MCP draft false after a read of an output file that a foreground ready result names, with no background marker, is refused",
+        "deny", RPM_FG_PATH, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
