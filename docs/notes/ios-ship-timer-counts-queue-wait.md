@@ -1,0 +1,1 @@
+- ios-ship-timer-counts-queue-wait: the build step of bin/ios-ship runs under compile-queue inside the step timer (1800 s), so the wait for a compile slot (up to 540 s) counts against it and a long wait leaves less time to build. Seen: 2026-11-29 x1

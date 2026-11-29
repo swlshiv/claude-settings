@@ -17669,10 +17669,13 @@ N63_SHA = "476f456c" + "0" * 32  # head of #63, the pull request that merges
 P65_SHA = "b8416ca" + "1" * 33  # head of #65, which holds N63_SHA
 Q66_SHA = "c0ffee0" + "2" * 33  # head of #66, which does not hold N63_SHA
 
-def batch_pull(number, sha, base="main", draft=False, created_at="2026-10-01T00:00:00Z", head_ref=None):
+def batch_pull(number, sha, base="main", draft=False, created_at="2026-10-01T00:00:00Z", head_ref=None, body=None):
     """An open pull request as `pages("pulls")` lists it, with the fields the pulls read takes and created_at, which the review list reads.
-    head_ref names the head branch; the default is feat<number>."""
-    return {"number": number, "draft": draft, "created_at": created_at, "base": {"ref": base}, "head": {"ref": head_ref or "feat%d" % number, "sha": sha}}
+    head_ref names the head branch; the default is feat<number>. body, when given, is the pull request's body (a batch's freeze block)."""
+    d = {"number": number, "draft": draft, "created_at": created_at, "base": {"ref": base}, "head": {"ref": head_ref or "feat%d" % number, "sha": sha}}
+    if body is not None:
+        d["body"] = body
+    return d
 
 def pr_file(name, previous=None, status="modified", additions=0):
     """One changed file of a pull request, as `pulls/<n>/files` lists it. `previous` is the old name of a rename: GitHub gives it only then.
@@ -18462,32 +18465,45 @@ class ReadyBatchHasNoProof(unittest.TestCase):
                          "with a lint PASS (8, act batch)" % (got,))
 
 
+def stale_head_of(number):
+    """The head pull request `number` had before its live head (head_of): a lane-lint PASS that names it is no PASS on the live head."""
+    return "%040x" % (0xdef000 + number)
+
 class ReadyBatchReadsLint(Env):
     """The lint state of a ready head decides whether it is in the batch set. merge.reviewed_read gives a head with no lane-lint comment, one whose
     lint FAILED and one whose lint is unreadable the same act, `lane lint`, and ready_batch_numbers takes every such row. These cases run the real reader,
     served by a PullsHost, so they hold whatever row the reader gives: the set is ready_batch_numbers on its rows, and the --build member set is
     combine_train.batch_rows on the same reader. Every head here is ready: a passing review record, with the lint `verdicts` gives it."""
 
-    def host_for(self, verdicts):
+    def host_for(self, verdicts, drafts=(), batch=None):
         """-> a PullsHost of ready heads: `verdicts` maps a pull request number to its lint, a verdict word (PASS, FAIL), "unknown" (a comment that names the
-        head with no Result line) or None (no lint comment). The head is head_of(number)."""
+        head with no Result line), "stale" (a PASS that names the head the pull request had before its live one) or None (no lint comment). The head is
+        head_of(number). `drafts` holds the numbers of reviewed drafts (batch_pull's draft flag); each carries the same passing review record. `batch`, when
+        given, is (number, name, lanes): an open integration PR `number` on the integration branch of batch `name`, whose freeze block carries `lanes`
+        (their heads are head_of). It has no review record, so it reads `no record` and is no member of the set."""
         pulls, comments = [], []
         for n, verdict in sorted(verdicts.items()):
             head = head_of(n)
-            pulls.append(batch_pull(n, head))
+            pulls.append(batch_pull(n, head, draft=n in drafts))
             comments.append(review_comment(900 + n, n, record_text(rounds=REVIEW_PASS, head=head, n=n)))
             if verdict == "unknown":
                 body = "\n".join([LANE_LINT_MARKER, f"PR: #{n}", f"Head: {head}"]) + "\n"  # no Result line: lint_state reads it unknown
                 comments.append({**lint_comment(700 + n, head, n=n), "body": body})
+            elif verdict == "stale":
+                comments.append(lint_comment(500 + n, stale_head_of(n), "PASS", n=n))
             elif verdict:
                 comments.append(lint_comment(500 + n, head, verdict, n=n))
+        if batch:
+            number, name, lanes = batch
+            pulls.append(batch_pull(number, head_of(number), head_ref=merge.integration_branch(name),
+                                    body="\n".join(merge.freeze_lines(name, {n: head_of(n) for n in lanes}))))
         host = PullsHost(pulls, {}, comments=comments)
         host.cwd = self.co  # the clone the reader's git reads would use, never the checkout the test runs in
         return host
 
-    def read(self, verdicts):
-        """-> (the reader's lines, its ledger rows, its pull list): merge.reviewed_read on host_for(verdicts)."""
-        rows, host = [], self.host_for(verdicts)
+    def read(self, verdicts, drafts=(), batch=None):
+        """-> (the reader's lines, its ledger rows, its pull list): merge.reviewed_read on host_for(verdicts, drafts, batch)."""
+        rows, host = [], self.host_for(verdicts, drafts, batch)
         lines, pulls, _totals = merge.reviewed_read(host, None, ledger=rows)
         return lines, rows, pulls
 
@@ -18525,6 +18541,137 @@ class ReadyBatchReadsLint(Env):
         lines, rows, pulls = self.read({5: None, 8: None, 10: None})
         self.assertEqual(self.states(lines), {5: "no lint", 8: "no lint", 10: "no lint"}, "scope: the reader's states are not the fixture's: " + "\n".join(lines))
         self.assertEqual(merge.ready_batch_numbers(rows, pulls), [5, 8, 10], "heads with no lint yet are no longer the set: %r" % (rows,))
+
+    def scope(self, host, expected):
+        """Scope before subject: the reader's state word for each pull request is `expected`, or a failed case that prints the reader's lines."""
+        lines, _pulls, _totals = merge.reviewed_read(host, None, ledger=[])
+        self.assertEqual(self.states(lines), expected, "scope: the reader's states are not the fixture's:\n" + "\n".join(lines))
+
+    def build_members(self, host):
+        """-> the members --build takes on `host`: combine_train.batch_rows, which reads the reader's rows from the same host."""
+        real = merge.reviewed_read
+
+        def served(_h, cfgrel=None, facts=None, ledger=None):  # batch_rows opens its own Host on the root; the reader is this case's
+            return real(host, cfgrel, facts, ledger=ledger)
+        with unittest.mock.patch.object(merge, "reviewed_read", served):
+            members, _heads = combine_train.batch_rows(self.co)
+        return list(members)
+
+    def test_a_reviewed_draft_with_a_lint_pass_on_its_head_is_a_member_of_the_set(self):
+        # A reviewed draft whose lint PASS names its live head is a batch member; the ready heads with no lint yet stay members beside it.
+        lines, rows, pulls = self.read({5: None, 7: "PASS", 8: None}, drafts={7})
+        self.assertEqual(self.states(lines), {5: "no lint", 7: "ready", 8: "no lint"}, "scope: the reader's states are not the fixture's:\n" + "\n".join(lines))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 7, 8], "the set holds %r: want [5, 7, 8]; the reviewed draft #7 with a lint PASS on its head is no member" % (got,))
+
+    def test_a_reviewed_draft_with_a_lint_pass_on_its_head_is_in_the_build(self):
+        # The same member rule through --build: the front #5 is left out, and #7 is a member beside #8 and #9.
+        host = self.host_for({5: None, 7: "PASS", 8: None, 9: None}, drafts={7})
+        self.scope(host, {5: "no lint", 7: "ready", 8: "no lint", 9: "no lint"})
+        members = self.build_members(host)
+        self.assertEqual(members, [7, 8, 9], "--build takes %r: want [7, 8, 9]: the front #5 is left out, and the reviewed draft #7 with a lint PASS is a member"
+                         % (members,))
+
+    def test_a_reviewed_draft_with_no_pass_at_its_head_is_no_member(self):
+        # A draft with no lint, a lint FAIL, an unreadable lint, or a PASS on an older head is no batch member: it would fold without proof. A guard:
+        # a draft reads `merge --ready`, which the set never takes, so this holds now and the member rule must keep it.
+        lines, rows, pulls = self.read({5: None, 7: None, 8: "FAIL", 9: "unknown", 10: "stale", 11: None}, drafts={7, 8, 9, 10})
+        self.assertEqual(self.states(lines), {5: "no lint", 7: "ready", 8: "lint fail", 9: "ready", 10: "ready", 11: "no lint"},
+                         "scope: the reader's states are not the fixture's:\n" + "\n".join(lines))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 11], "the set holds %r: want [5, 11]; the drafts #7 (no lint), #8 (lint FAIL), #9 (unreadable lint) and #10 (PASS on an "
+                         "older head) are no member" % (got,))
+        lines, rows, pulls = self.read({7: None, 8: "FAIL"}, drafts={7, 8})  # the empty state: drafts only, none with a PASS
+        self.assertEqual(self.states(lines), {7: "ready", 8: "lint fail"}, "scope: the reader's states are not the fixture's:\n" + "\n".join(lines))
+        self.assertEqual(merge.ready_batch_numbers(rows, pulls), [], "the set of drafts with no lint PASS is not empty")
+
+    def test_a_ready_head_with_a_lint_pass_stays_out_and_one_with_no_lint_stays_in(self):
+        # A ready head with no lint yet is a member; one with a lint PASS is proof, merges alone, and stays out. A guard: this holds now too.
+        lines, rows, pulls = self.read({5: None, 7: "PASS", 9: None})
+        self.assertEqual(self.states(lines), {5: "no lint", 7: "done", 9: "no lint"}, "scope: the reader's states are not the fixture's:\n" + "\n".join(lines))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 9], "the set holds %r: want [5, 9]; the ready head #7 with a lint PASS is proof, so it is no member" % (got,))
+
+    def test_a_reviewed_draft_with_a_lint_pass_on_its_head_carries_pass_and_that_head_in_the_row(self):
+        # The JSON row (merge --reviewed --json) of a draft carries lint "pass" and the head its PASS names.
+        host = self.host_for({5: None, 7: "PASS"}, drafts={7})
+        self.scope(host, {5: "no lint", 7: "ready"})
+        rows = {r["number"]: r for r in merge.reviewed_json(host)["rows"]}
+        self.assertEqual(rows[7].get("lint"), "pass", "the row of draft #7 says lint %r: want 'pass', the lint of its head" % (rows[7].get("lint"),))
+        self.assertIn(head_of(7), rows[7].values(), "the row of draft #7 does not carry the head its PASS names (%s): %r" % (head_of(7), rows[7]))
+
+    def test_a_reviewed_draft_row_carries_none_fail_or_unknown(self):
+        # The row of a draft carries its lint state: none (no comment, or a PASS on an older head), fail or unknown. A draft's lint is carried in its row
+        # only when it fails, so the other three rows are the change.
+        host = self.host_for({5: None, 7: None, 8: "FAIL", 9: "unknown", 10: "stale"}, drafts={7, 8, 9, 10})
+        self.scope(host, {5: "no lint", 7: "ready", 8: "lint fail", 9: "ready", 10: "ready"})
+        rows = {r["number"]: r for r in merge.reviewed_json(host)["rows"]}
+        for n, want in ((7, "none"), (8, "fail"), (9, "unknown"), (10, "none")):
+            with self.subTest(draft=n):
+                self.assertEqual(rows[n].get("lint"), want, "the row of draft #%d says lint %r: want %r, the lint state of its head" % (n, rows[n].get("lint"), want))
+
+    def test_a_reviewed_draft_an_open_integration_pr_carries_is_no_member(self):
+        # Open integration PR #20 carries draft #7, and #7's lint PASS is on its head. The draft is no member, as a ready head that #20 carries is not
+        # (its act reads `in #20`). Without #20 the same draft is a member: the control.
+        lines, rows, pulls = self.read({5: None, 7: "PASS", 8: None}, drafts={7})
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 7, 8], "control: without an integration PR the set holds %r: want [5, 7, 8]" % (got,))
+        lines, rows, pulls = self.read({5: None, 7: "PASS", 8: None}, drafts={7}, batch=(20, "x", (7,)))
+        integ = [d for d in pulls if d["number"] == 20]
+        self.assertTrue(integ and merge.is_integration_pr({"branch": integ[0]["head"]["ref"], "body": integ[0].get("body") or ""}),
+                        "scope: #20 is not read as an integration PR that carries #7: %r" % (integ,))
+        self.assertEqual({r["number"]: r["lint"] for r in rows if r["number"] == 7}, {7: "pass"}, "scope: draft #7 holds no lint PASS on its head, so the carry is not the one under test")
+        self.assertEqual(self.states(lines), {5: "no lint", 7: "ready", 8: "no lint", 20: "no record"}, "scope: the reader's states are not the fixture's:\n" + "\n".join(lines))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 8], "the set holds %r: want [5, 8]; the reviewed draft #7 with a lint PASS is carried by integration PR #20, so it is no member" % (got,))
+
+    def test_a_ready_head_an_integration_pr_carries_with_a_lint_pass_stays_out(self):
+        # The ready-head path that the draft mirrors: a ready head with a lint PASS that integration PR #20 carries reads act `in #20`, so it is no member.
+        lines, rows, pulls = self.read({5: None, 7: "PASS", 8: None}, batch=(20, "x", (7,)))
+        self.assertEqual({r["number"]: r["act"] for r in rows}.get(7), "in #20", "scope: ready head #7 does not read act `in #20`: " + "\n".join(lines))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [5, 8], "the set holds %r: want [5, 8]; the ready head #7 that integration PR #20 carries is no member" % (got,))
+
+    NO_FOLD = {"lint_seconds": 550.0, "clash_rate": 1.0, "rebuild_seconds": 2000.0, "load": 0.1}  # one batch lint and the clash rebuild cost more than any k here: no fold
+
+    def combine_read(self, host, measures=None):
+        """-> (the calls batch_verdict gets, the hint's text): combine_hint on `host` with read_measures fixed at `measures` (NO_FOLD by default). Each call is
+        recorded as combine_hint built its members; batch_verdict itself runs, so the reason the hint prints is the real one."""
+        calls, real = [], combine_train.batch_verdict
+
+        def recording(members, m):
+            calls.append([dict(x) for x in members])
+            return real(members, m)
+        out = io.StringIO()
+        with unittest.mock.patch.object(combine_train, "read_measures", lambda _h: dict(measures or self.NO_FOLD)), \
+                unittest.mock.patch.object(combine_train, "batch_verdict", side_effect=recording), contextlib.redirect_stdout(out):
+            merge.combine_hint(self.co, host, trigger="a queue of 3 runs")
+        return calls, out.getvalue()
+
+    def test_a_reviewed_draft_with_a_lint_pass_holds_proof_so_k_counts_only_the_lane_lints(self):
+        # The set is #7, #8 and #9 (#5 is the front). #7 is a reviewed draft whose lint PASS is on its head: it holds proof, so the verdict does not count it
+        # as a lane lint (decision session-tiers, item 2). Two lane lints remain: k is 2, and the hint's reason is the verdict on two.
+        host = self.host_for({5: None, 7: "PASS", 8: None, 9: None}, drafts={7})
+        self.scope(host, {5: "no lint", 7: "ready", 8: "no lint", 9: "no lint"})
+        calls, text = self.combine_read(host)
+        self.assertIn("no train is built", text, "scope: the hint folded, so the reason under test is not the one printed: " + text)
+        self.assertEqual(len(calls), 1, "scope: the verdict was not made once (%d calls): %s" % (len(calls), text))
+        self.assertEqual([m["number"] for m in calls[0]], [7, 8, 9], "scope: the verdict's members are not #7, #8 and #9: %r" % (calls[0],))
+        k = sum(1 for m in calls[0] if not m.get("proof"))
+        self.assertEqual(k, 2, "the verdict counts %d members with no proof, want 2: the draft #7 holds a lint PASS, so it holds proof: %r" % (k, calls[0]))
+        want = combine_train.batch_verdict([{"number": 8, "proof": False}, {"number": 9, "proof": False}], dict(self.NO_FOLD)).reason
+        self.assertIn(want, text, "the hint's reason is not the verdict on two lane lints: want %r in %r" % (want, text))
+
+    def test_two_lane_lints_in_the_set_count_two_in_the_verdict(self):
+        # The control: #7 and #8 are lane lints, and the draft #9 has no PASS, so it is no member. k is 2 on the head too.
+        host = self.host_for({5: None, 7: None, 8: None, 9: None}, drafts={9})
+        self.scope(host, {5: "no lint", 7: "no lint", 8: "no lint", 9: "ready"})
+        calls, text = self.combine_read(host)
+        self.assertIn("no train is built", text, "scope: the hint folded, so the reason under test is not the one printed: " + text)
+        self.assertEqual(len(calls), 1, "scope: the verdict was not made once (%d calls): %s" % (len(calls), text))
+        self.assertEqual([m["number"] for m in calls[0]], [7, 8], "scope: the verdict's members are not #7 and #8: %r" % (calls[0],))
+        want = combine_train.batch_verdict([{"number": 7, "proof": False}, {"number": 8, "proof": False}], dict(self.NO_FOLD)).reason
+        self.assertIn(want, text, "the hint's reason is not the verdict on two lane lints: want %r in %r" % (want, text))
 
 
 class ConfirmBatchHint(CloudSession):
@@ -22006,15 +22153,15 @@ class ReviewEnv(Env):
         on_stack = {(feat, "feat-base"): "identical", (feat, "main"): "diverged"}
         return types.SimpleNamespace(**names, parents=parents, trees=trees, on_main=on_main, on_stack=on_stack)
 
-    def reviewed_host(self, fx, head, base="main", comments=None, more=(), compares=None):
+    def reviewed_host(self, fx, head, base="main", comments=None, more=(), compares=None, draft=False):
         """Pull request 7 at `head` on base `base`, with the repo's commits, trees and compares as `fx` gives them. The record is a PASS on fx.fixed
         with no fix line, and a lane-lint PASS names `head`: a done record reads done only with that lint at the live head (decision
         lanes-run-no-full-ci-job). Both are the defaults, unless `comments` is given. `more` holds the other open pull requests, as batch_pull gives them.
-        `compares` replaces fx.on_main, for a case that reads a compare of another base."""
+        `compares` replaces fx.on_main, for a case that reads a compare of another base. `draft` makes pull request 7 a reviewed draft (batch_pull's flag)."""
         if comments is None:
             comments = [review_comment(1, 7, record_text(head=fx.fixed, rounds=REVIEW_PASS)), lint_of(7, head)]
         compares = fx.on_main if compares is None else compares
-        return PullsHost([batch_pull(7, head, base=base), *more], {}, comments=comments, commits=fx.parents, trees=fx.trees, compares=compares)
+        return PullsHost([batch_pull(7, head, base=base, draft=draft), *more], {}, comments=comments, commits=fx.parents, trees=fx.trees, compares=compares)
 
     def reviewed_line(self, host, head, state, msg):
         """-> the output of `merge --reviewed`, after one check: pull request 7's line names `head` and reads `state`."""
@@ -23484,6 +23631,55 @@ class LintCleanMainMergeCarry(ReviewEnv, RecordsEnv):
         self.facts(fx, [page])
         self.assert_page_scope(page, fx.clean)
         self.assertFalse(self.carry(fx, page), "a generated records page after a clean merge of main carried the PASS: the lint carries across clean merges of main only")
+
+    def test_draft_row_carries_a_lint_pass_across_a_clean_merge_with_the_head_it_passed_on(self):
+        # A draft at fx.clean, whose record and lint PASS name fx.fixed, reads ready with lint pass, and its row names fx.fixed, the head the PASS was
+        # on. The lint carries across the clean merge (lint_carried is the one home of the carry).
+        fx = self.real_commits()
+        comments = [review_comment(1, 7, record_text(head=fx.fixed, rounds=REVIEW_PASS)), lint_of(7, fx.fixed)]
+        host = self.reviewed_host(fx, fx.clean, comments=comments, draft=True)
+        host.cwd = self.co
+        self.assertTrue(merge.lint_carried(self.co, merge.DEFAULT_CONFIG, "main", 7, [fx.fixed], fx.clean, host, []),
+                        "control: the PASS on fx.fixed does not carry to fx.clean, so the row below proves nothing about the carry")
+        lines, _pulls, _totals = merge.reviewed_read(host, None, ledger=[])
+        self.assertRegex(list_line(self, "\n".join(lines), 7), rf"^#7 feat7 {fx.clean[:9]} ready:",
+                         "scope: the draft at the clean merge does not read ready:\n" + "\n".join(lines))
+        rows = {r["number"]: r for r in merge.reviewed_json(host)["rows"]}
+        self.assertEqual(rows[7].get("lint"), "pass", "the row of the draft says lint %r: want 'pass', the carried PASS of fx.fixed" % (rows[7].get("lint"),))
+        self.assertIn(fx.fixed, rows[7].values(), "the row of the draft does not name fx.fixed, the head its carried PASS was on: %r" % (rows[7],))
+
+    def test_a_draft_whose_lint_pass_carries_across_a_clean_merge_is_a_batch_member(self):
+        # The draft at fx.clean has its PASS on fx.fixed, which carries to it, so the set holds the draft: ready_batch_numbers reads the row's lint pass with the
+        # head the PASS names. The carry is lint_carried's, the one home.
+        fx = self.real_commits()
+        comments = [review_comment(1, 7, record_text(head=fx.fixed, rounds=REVIEW_PASS)), lint_of(7, fx.fixed)]
+        host = self.reviewed_host(fx, fx.clean, comments=comments, draft=True)
+        host.cwd = self.co
+        self.assertTrue(merge.lint_carried(self.co, merge.DEFAULT_CONFIG, "main", 7, [fx.fixed], fx.clean, host, []),
+                        "control: the PASS on fx.fixed does not carry to fx.clean, so the set below proves nothing about the carry")
+        rows = []
+        lines, pulls, _totals = merge.reviewed_read(host, None, ledger=rows)
+        self.assertRegex(list_line(self, "\n".join(lines), 7), rf"^#7 feat7 {fx.clean[:9]} ready:",
+                         "scope: the draft at the clean merge does not read ready:\n" + "\n".join(lines))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [7], "the set holds %r: want [7]: the draft's PASS on fx.fixed carries to its clean merge of main, so it is a member" % (got,))
+
+    def test_a_draft_whose_lint_pass_names_a_head_its_live_head_does_not_carry_is_no_member(self):
+        # The stale head is fx.fixed, a real commit in the clone. The live head fx.plain is a commit on it, not a clean merge of main above it, so the PASS
+        # does not carry and the draft holds no lint PASS: no member.
+        fx = self.real_commits()
+        comments = [review_comment(1, 7, record_text(head=fx.plain, rounds=REVIEW_PASS)), lint_of(7, fx.fixed)]
+        host = self.reviewed_host(fx, fx.plain, comments=comments, draft=True)
+        host.cwd = self.co
+        self.assertTrue(self.has_commit(self.co, fx.fixed), "scope: the stale head fx.fixed is not in the clone, so the reader cannot read the PASS's head")
+        self.assertFalse(merge.lint_carried(self.co, merge.DEFAULT_CONFIG, "main", 7, [fx.fixed], fx.plain, host, []),
+                         "control: the PASS on fx.fixed carries to fx.plain, so the set below proves nothing about the stale head")
+        rows = []
+        lines, pulls, _totals = merge.reviewed_read(host, None, ledger=rows)
+        self.assertRegex(list_line(self, "\n".join(lines), 7), rf"^#7 feat7 {fx.plain[:9]} ready:",
+                         "scope: the draft at the live head does not read ready:\n" + "\n".join(lines))
+        got = merge.ready_batch_numbers(rows, pulls)
+        self.assertEqual(got, [], "the set holds %r: want none: the draft's PASS names fx.fixed, which does not carry to fx.plain, so it holds no lint PASS" % (got,))
 
     def test_b_a_hand_edited_records_page_after_a_clean_merge_is_not_carried(self):
         fx = self.real_commits()

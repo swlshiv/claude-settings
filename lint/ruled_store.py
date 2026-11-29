@@ -198,6 +198,35 @@ def store_commit(repo_dir, ref=STORE_REF):
     return found if code == 0 and re.fullmatch(r"[0-9a-f]{40}", found) else None
 
 
+def files_at_commit(repo_dir, commit, paths):
+    """({path: bytes}, state) for the `paths` that `commit` holds in repo_dir, read with one cat-file --batch. A path the
+    commit does not hold is left out and the state stays "ok". The state is "unreadable" when git cannot answer, the
+    commit's files cannot be read (a lost tree), or a path the tree lists has a lost blob: a path absent from the answer
+    is then not an absent file. It never fetches."""
+    specs = ["%s:%s" % (commit, path) for path in paths]
+    blobs = _batch_blobs(repo_dir, specs)
+    found = {path: blobs[spec] for path, spec in zip(paths, specs) if spec in blobs}
+    left = [path for path in paths if path not in found]
+    if not left:
+        return found, "ok"
+    # cat-file says "missing" for an absent path and for a lost tree alike, so the tree is listed to tell them apart.
+    code, out = _git(repo_dir, ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"] + left)
+    if code != 0 or out.strip(b"\0"):
+        return found, "unreadable"
+    return found, "ok"
+
+
+def uncommitted_paths(repo_dir, paths):
+    """The paths git status lists as changed under `paths` in repo_dir (staged, unstaged or untracked, each file named),
+    [] when none, or None when git cannot answer. Each path is literal: a `*` in it is no glob."""
+    if not paths:
+        return []
+    code, out = _git(repo_dir, ["--literal-pathspecs", "status", "--porcelain", "--untracked-files=all", "--"] + list(paths))
+    if code != 0:
+        return None
+    return [line[3:] for line in out.decode("utf-8", "replace").splitlines() if line.strip()]
+
+
 def _fetch_store_ref(repo_dir):
     """One `git fetch origin <store branch>` in repo_dir, no force, no other ref. Its output goes to stderr, never dropped.
     Returns True when the fetch exited 0. At most one runs per process: a later call returns False."""
@@ -276,6 +305,18 @@ def open_entries(entries, repo_dir, main_ref=MAIN_REF):
 def _supersedes(entry):
     items = entry.get("supersedes")
     return [i for i in items if isinstance(i, dict)] if isinstance(items, list) else []
+
+
+def superseder_of(entry, entries):
+    """The newest entry in `entries` that supersedes the ruling `entry`, or None. A superseder has status "open", is
+    not unchecked (is_unchecked), has a later `at` than `entry`, and holds a "ruling" ref whose first token is
+    `entry`'s id (_ref_key, as check_store reads it). A closed entry may only have landed on main, an unchecked one
+    names refs triage has not read, and a ref may only clarify, so none of them says the ruling is out of force."""
+    rid, moment = entry.get("id"), entry_instant(entry)
+    named = [e for e in entries if e is not entry and e.get("status") == "open" and not is_unchecked(e)
+             and entry_instant(e) > moment
+             and any(i.get("kind") == "ruling" and _ref_key(i) == rid for i in _supersedes(e))]
+    return max(named, key=entry_instant) if named else None
 
 
 def guard_rule_id(ref):
