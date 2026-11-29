@@ -810,6 +810,14 @@ def _who(entry):
     return re.split(r"[.;,(]", source, maxsplit=1)[0].strip()[:SOURCE_LABEL] or "unknown source"
 
 
+def _code_span(text):
+    """`text` as one inline code span, so the STE lint and the markdown reader leave its bytes alone. The fence is one
+    backtick longer than the longest backtick run in the text, with a space pad when the text holds a backtick."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    return "%s %s %s" % (fence, text, fence) if longest else fence + text + fence
+
+
 def _concept_store_lines(ids, entries, statuses):
     """The lines of the `- ruling:` members found in `entries`: owner sources first, newest instant first in each
     group (a tie keeps the member order), then an `- unknown:` line for each id no entry carries."""
@@ -828,7 +836,7 @@ def _concept_store_lines(ids, entries, statuses):
         else:
             home, state = "store %s" % entry["id"], "not built"
         quote = _first_line(entry.get("quote") or entry.get("ruling") or "")
-        lines.append('- %s, %s: "%s" %s %s, %s' % (_who(entry), entry.get("at", "undated"), quote, CONCEPT_DASH, home, state))
+        lines.append("- %s, %s: %s %s %s, %s" % (_who(entry), entry.get("at", "undated"), _code_span('"%s"' % quote), CONCEPT_DASH, home, state))
     return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
 
 
