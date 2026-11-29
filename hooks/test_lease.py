@@ -900,24 +900,31 @@ def read_text(path):
 
 
 class CompileCase(LeaseCase):
-    """LeaseCase's bare remote and clone, plus: a store folder for the queue's slots (COMPILE_QUEUE_HOME), a config folder for its
-    log (CLAUDE_CONFIG_DIR), latch files that hold a run's command, and an events file the commands write `<label>-start` and
-    `<label>-end` to. The queue's own variables are stripped for each case."""
+    """LeaseCase's bare remote and clone, plus: a config folder for the queue's log and for bin/sim-lease's state
+    (CLAUDE_CONFIG_DIR; the compile cells live in self.sim_state), latch files that hold a run's command, and an events file the
+    commands write `<label>-start` and `<label>-end` to. The queue's own variables are stripped for each case."""
 
     def setUp(self):
         super().setUp()
         for key in COMPILE_VARS:
             os.environ.pop(key, None)
         self.prepend_path("uname", UNAME_DARWIN)
-        self.store = os.path.join(self.base, "store")
         self.latch_dir = os.path.join(self.base, "latchs")
         self.events = os.path.join(self.base, "events.txt")
-        os.makedirs(self.store)
         os.makedirs(self.latch_dir)
-        os.environ["COMPILE_QUEUE_HOME"] = self.store
         os.environ["CLAUDE_CONFIG_DIR"] = os.path.join(self.base, "config")
+        self.sim_state = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "sim-lease", "leases.json")
         self.procs, self.latch_names = [], []
         self.addCleanup(self.drain)
+
+    def sim_entries(self):
+        """Every entry in sim-lease's leases.json (leases and queue), or [] when the file is absent."""
+        try:
+            with open(self.sim_state, encoding="utf-8") as handle:
+                data = json.load(handle)
+        except FileNotFoundError:
+            return []
+        return [e for key in ("leases", "queue") for e in data.get(key, []) if isinstance(e, dict)]
 
     def need_queue(self):
         self.assertTrue(os.path.isfile(queue_path()), "bin/compile-queue is missing: the compile queue does not exist yet")
@@ -1416,8 +1423,8 @@ def waiter_name(host, k):
 
 class CompileStaleTicketTest(CompileCase):
     """A ticket holds back a free slot only while its run is live and waits. A ticket whose run holds a slot, or whose pid has ended,
-    holds back nothing. The cells are seeded in the folder store (COMPILE_QUEUE_HOME/state.json). The live holders are this process
-    and its parent, alive for the whole case; each seeded live entry reads as live through bin/sim-lease is_live before a run starts."""
+    holds back nothing. The cells are seeded in bin/sim-lease's state (leases.json under CLAUDE_CONFIG_DIR). The live holders are this
+    process and its parent, alive for the whole case; each seeded live entry reads as live through bin/sim-lease is_live before a run starts."""
 
     def setUp(self):
         super().setUp()
@@ -1440,9 +1447,9 @@ class CompileStaleTicketTest(CompileCase):
         return entry
 
     def seed(self, cells):
-        os.makedirs(self.store, exist_ok=True)
-        with open(os.path.join(self.store, "state.json"), "w", encoding="utf-8") as handle:
-            json.dump(cells, handle)
+        os.makedirs(os.path.dirname(self.sim_state), exist_ok=True)
+        with open(self.sim_state, "w", encoding="utf-8") as handle:
+            json.dump({"leases": [dict(entry, slot=name, device="compile") for name, entry in cells.items()], "queue": []}, handle)
 
     def test_a_newcomer_takes_a_free_slot_at_once_when_the_only_ticket_ahead_belongs_to_a_run_that_holds_a_slot(self):
         """Slot 1 is held by the parent, slot 2 by run X (this process), and X's ticket is still live in w1, ahead of the newcomer.
@@ -1503,8 +1510,8 @@ class CompileStaleTicketTest(CompileCase):
 
 
 class CompileSkipTest(CompileCase):
-    """A no-op off a Mac, in CI, in GITHUB_ACTIONS, and in a cloud session: CMD runs at once, nothing is taken, the store stays
-    empty, and each run logs one line with kind=skip."""
+    """A no-op off a Mac, in CI, in GITHUB_ACTIONS, and in a cloud session: CMD runs at once, nothing is taken, sim-lease's state
+    holds no compile cell, and each run logs one line with kind=skip."""
 
     def test_each_no_op_runs_at_once_takes_nothing_and_logs_one_skip_line_per_run(self):
         self.need_queue()
@@ -1526,7 +1533,8 @@ class CompileSkipTest(CompileCase):
                                 "no-op (%s) logged no kind=skip line: %s" % (label, self.log_lines()))
                 self.open_latch(label + "-H")
                 self.finish(holder)
-        self.assertEqual(os.listdir(self.store), [], "a no-op wrote to the store")
+        cells = [e for e in self.sim_entries() if sim_lease_module().is_compile(e)]
+        self.assertEqual(cells, [], "a no-op left a compile cell in sim-lease's state: %s" % cells)
         log = self.log_lines()
         self.assertEqual(len(log), 8, "want one log line per run, 8 runs: %s" % log)
         self.assertTrue(all("kind=skip" in line for line in log), "a no-op run is not logged as kind=skip: %s" % log)
@@ -1548,7 +1556,6 @@ class CompileDefaultStoreTest(CompileCase):
 
     def setUp(self):
         super().setUp()
-        os.environ.pop("COMPILE_QUEUE_HOME", None)  # CompileCase names a folder store for its cases; these cases name none
         home = os.path.join(self.base, "home")
         os.makedirs(home)
         os.environ["HOME"] = home  # a build that ignores CLAUDE_CONFIG_DIR writes here, never to the real ~/.claude
@@ -1556,7 +1563,6 @@ class CompileDefaultStoreTest(CompileCase):
             os.environ[key] = "queue-test"
         for key in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
             os.environ[key] = "queue-test@localhost"
-        self.sim_state = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "sim-lease", "leases.json")
 
     def assert_scope(self, uname):
         """The scope a case probes, asserted before the state: uname -s names `uname`, the config folder is this run's, no cloud or CI
@@ -1567,15 +1573,6 @@ class CompileDefaultStoreTest(CompileCase):
         for key in ("CLAUDE_CODE_REMOTE", "CI", "GITHUB_ACTIONS"):
             self.assertNotEqual(os.environ.get(key), "true", "%s is true in the case, so it is not a plain run" % key)
         self.assertFalse(os.path.exists(self.sim_state), "sim-lease's state exists before any run")
-
-    def sim_entries(self):
-        """Every entry in sim-lease's leases.json (leases and queue), or [] when the file is absent."""
-        try:
-            with open(self.sim_state, encoding="utf-8") as handle:
-                data = json.load(handle)
-        except FileNotFoundError:
-            return []
-        return [e for key in ("leases", "queue") for e in data.get(key, []) if isinstance(e, dict)]
 
     def test_a_mac_run_with_no_store_named_is_logged_as_taken_not_skip(self):
         self.need_queue()
