@@ -3020,6 +3020,8 @@ ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix ho
 ARCHIVE_GIT_SECONDS = 120  # an add of a big tree and a push outlast git_reads._git's 10 s
 ARCHIVE_GH_SECONDS = 20
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
+ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
+ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
 ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janitor@localhost.invalid",
                  "GIT_COMMITTER_NAME": "janitor sweep", "GIT_COMMITTER_EMAIL": "janitor@localhost.invalid"}
 _GITHUB_URL_RE = re.compile(r"^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^@/]+@)?github\.com(?::\d+)?[:/]", re.I)
@@ -3076,6 +3078,37 @@ def _token_kind(added_text: str):
         if any(not skip(match) for match in shape.finditer(added_text)):
             return name
     return ""
+
+
+def _untracked_scan(path: str, names):
+    """`(kind, name)` for the first of NAMES (paths under PATH, the untracked files the archive would hold)
+    whose content holds a token shape, `("unscanned", name)` for the first one not read (over the size caps,
+    not a regular file, unreadable), `("", None)` when all were read and clean, `(None, None)` when the shapes
+    cannot load. A file is read whole as bytes, binary or not, and matched as latin-1: the shapes are ASCII.
+    A link is not followed: its target text is scanned, as git stores it."""
+    if _secret_shapes() is None:
+        return None, None
+    total = 0
+    for name in sorted(names):
+        full = os.path.join(path, name)
+        try:
+            info = os.lstat(full)
+            if stat.S_ISLNK(info.st_mode):
+                text = os.readlink(full)
+            elif not stat.S_ISREG(info.st_mode) or info.st_size > ARCHIVE_SCAN_FILE_BYTES:
+                return "unscanned", name
+            else:
+                total += info.st_size
+                if total > ARCHIVE_SCAN_TOTAL_BYTES:
+                    return "unscanned", name
+                with open(full, "rb") as handle:
+                    text = handle.read(ARCHIVE_SCAN_FILE_BYTES + 1).decode("latin-1")
+        except OSError:
+            return "unscanned", name
+        kind = _token_kind(text)
+        if kind:
+            return kind, name
+    return "", None
 
 
 def _names_secret_file(name: str):
@@ -3209,6 +3242,14 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
         return unreadable
     if kind:
         return keep("a %s shape in a changed tracked file" % kind)
+    kind, found = _untracked_scan(path, untracked)
+    if kind is None:
+        return unreadable
+    if kind == "unscanned":
+        return keep("untracked file %s was not scanned (over %d bytes, over %d in all, or not readable)"
+                    % (found, ARCHIVE_SCAN_FILE_BYTES, ARCHIVE_SCAN_TOTAL_BYTES))
+    if kind:
+        return keep("a %s shape in untracked file %s" % (kind, found))
     visibility, why = _origin_visibility(where)
     if visibility is None:
         return keep("origin visibility unknown (%s)" % why)
