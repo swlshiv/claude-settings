@@ -75,7 +75,7 @@ import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from 
 sys.path.append(os.path.join(HERE, "..", "testing"))  # append: the signal-test helpers (testing/proc_fixture.py)
 import proc_fixture  # noqa: E402  the one home of the signal-test helpers; this module's wait_for is the rendezvous helper, so call proc_fixture's qualified
 from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
-from test_windows_split import LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS) and of the records-only skip's form
+from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, and of the debt job's name
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
 RUN_FOLDER = _test_temp.run_folder()
@@ -1158,13 +1158,13 @@ class RealChecks(unittest.TestCase):
 
 
 class DebtRetireInLint(unittest.TestCase):
-    """The debt Retire step reads the PR body from the event file, which only CI has. A lint run of checks (merge's small-base
-    and lane lint) cannot read that body, so it does not plan the step. A plain plan of checks still plans it."""
+    """The debt Retire step reads the PR body from the event file, which only CI has. A lint run of its job (merge's small-base
+    and lane lint) cannot read that body, so it does not plan the step. A plain plan of the job still plans it."""
 
     STEP = "Debt retire check"
 
     def planned(self, *args):
-        done = plan_job("checks", *args, "--base", "HEAD", cwd=os.path.join(HERE, ".."))
+        done = plan_job(CHECKS_DEBT_JOB, *args, "--base", "HEAD", cwd=os.path.join(HERE, ".."))
         return done, by_step(done.stdout.splitlines())
 
     def test_f1a_a_lint_run_of_checks_does_not_plan_the_debt_retire_step(self):
@@ -1177,7 +1177,7 @@ class DebtRetireInLint(unittest.TestCase):
         done, states = self.planned("--plan")
         self.assertIn(self.STEP, states, "scope: the plain plan names no %r step: %s" % (self.STEP, done.stdout + done.stderr))
         self.assertEqual(states[self.STEP], "would run",
-                         "a plain plan of checks no longer plans the debt Retire step")
+                         "a plain plan of %s no longer plans the debt Retire step" % CHECKS_DEBT_JOB)
 
 
 class OtherJobEnv(unittest.TestCase):
@@ -1223,9 +1223,9 @@ class OtherJobEnv(unittest.TestCase):
 
     def test_d_the_debt_retire_step_proof_env_in_checks_yml_reads_empty(self):
         with open(CHECKS, encoding="utf-8") as f:
-            block = job_block(f.read(), "checks") or ""
+            block = job_block(f.read(), CHECKS_DEBT_JOB) or ""
         steps = [st for st in step_blocks(block) if "lint/check_debt_retire.py" in (run_body(st) or "")]
-        self.assertEqual(len(steps), 1, "scope: checks has no one Debt retire step")
+        self.assertEqual(len(steps), 1, "scope: %s has no one Debt retire step" % CHECKS_DEBT_JOB)
         raw = step_env(steps[0]).get("DEBT_RETIRE_SHARD_PROVEN")
         self.assertIsNotNone(raw, "checks.yml: the Debt retire step sets no DEBT_RETIRE_SHARD_PROVEN, so there is no proof env to read as ''")
         got = self.ci.expand(raw.strip("'\""), self.values)
