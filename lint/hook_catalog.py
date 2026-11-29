@@ -1058,7 +1058,8 @@ def run_concepts(check):
     that cannot render, a page with no recorded store commit, a page whose member record is gone from the working tree
     since its recorded records commit (deleted or renamed), or listed record files with uncommitted changes (write
     mode: HEAD would not hold what the write read), 2 when the ruled store or HEAD cannot be read, EXIT_UNKNOWN when a
-    recorded commit cannot be read. A page whose recorded commits are behind the store's tip or the live records
+    recorded commit cannot be read, and, in write mode, when the clone is shallow and a page lists records (git log
+    would name the boundary commit, not the last toucher) or when a page's git log of its member files fails. A page whose recorded commits are behind the store's tip or the live records
     passes, with a note. A page with no records commit line reads the live record files."""
     pages = concept_pages()
     if not pages:
