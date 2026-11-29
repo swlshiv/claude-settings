@@ -42,7 +42,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import guard  # noqa: E402
-from guard_env import names_env_file  # noqa: E402  the one predicate every form of the env rule reads
+from guard_env import names_env_file, names_secret_file  # noqa: E402  the one predicate every form of the env rule reads, and the secret-name list the dirty-tree archive asks
 
 VCS = "g" + "it"
 IDENT = ["-c", "user.email=session-end-cases@example.invalid", "-c", "user.name=session-end-cases"]
@@ -1574,6 +1574,21 @@ class HookRunIsCapped(unittest.TestCase):
                      env_extra={"JANITOR_SWEEP_PATH": patient, "JANITOR_SWEEP_TIMEOUT": "60",
                                 "FAKE_SWEEP_PID": pid_path}, timeout=2, start_after=beat)
         self.assertIn("hang guard", str(caught.exception))
+
+
+class SecretFileNameTests(unittest.TestCase):
+    """guard_env.names_secret_file, read on a basename. janitor/sweep.py keeps a dirty tree that holds one."""
+
+    def test_secret_names_are_true(self):
+        # id_rsa.pub is pinned True: the id_rsa* glob takes the public half too, and a keep costs only a tree.
+        for name in (".env", ".env.local", "id_rsa", "id_rsa.pub", "server.pem", "credentials.json"):
+            with self.subTest(name=name):
+                self.assertTrue(names_secret_file(name), "%s is a secret file name, not read as one" % name)
+
+    def test_other_names_are_false(self):
+        for name in (".env.example", "README.md", "pem.txt"):
+            with self.subTest(name=name):
+                self.assertFalse(names_secret_file(name), "%s is read as a secret file name" % name)
 
 
 if __name__ == "__main__":
