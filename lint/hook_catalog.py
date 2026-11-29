@@ -1102,8 +1102,9 @@ def run_concepts(check):
                     note_records = _concept_record_lines(slugs, ROOT) != _concept_record_lines(slugs, ROOT, records_commit)
             else:
                 commit = tip
-                if listed_record_paths([rel]):
-                    records_commit, state = ruled_store.last_commit_touching(ROOT, "HEAD", listed_record_paths([rel]))
+                paths = listed_record_paths([rel])
+                if paths:  # a page with no record member records none: no record bytes depend on any commit
+                    records_commit, state = ruled_store.last_commit_touching(ROOT, "HEAD", paths)
                     if state != "ok":
                         emit("unknown: git could not say which commit last touched the record files of %s\n" % rel)
                         code = max(code, ruled_store.EXIT_UNKNOWN)
