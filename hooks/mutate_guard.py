@@ -4120,6 +4120,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_cite.py": ["cite", "scratchpad-message"],
     # hooks/guard_model_cap.py holds the model-cap family moved out of guard.py. Its mutants meet the model-cap and ask-alone sections.
     "hooks/guard_model_cap.py": ["model-cap", "ask-alone"],
+    # hooks/guard_paths.py holds the paths and diff rules moved out of guard.py, with builder-refuse. Its mutants meet
+    # those three family sections.
+    "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
@@ -4136,7 +4139,6 @@ EMPTY_MOVE_REASON = ("empty in the write-family move (decision guard-split-by-fa
                      "move, and the module takes its row with its first rule")
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
-    "hooks/guard_paths.py": EMPTY_MOVE_REASON,
     "hooks/guard_scratchpad_owner.py": EMPTY_MOVE_REASON,
     "hooks/guard_pages.py": EMPTY_MOVE_REASON,
 }

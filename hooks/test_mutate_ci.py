@@ -2031,6 +2031,14 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("model-cap", families, "hooks/guard_model_cap.py needs a GUARD_MODULE_FAMILIES row that names the "
                                              "model-cap family, the family of its agent-model cap write")
 
+    def test_guard_paths_has_a_row_that_names_the_paths_families(self):
+        """The paths and diff rules moved to hooks/guard_paths.py, with builder-refuse, so its mutants meet those three sections from its own row."""
+        families = guard_table().get("hooks/guard_paths.py") or []
+        for family in ("paths", "diff", "builder-refuse"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_paths.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
     def test_guard_simulator_has_a_row_that_names_the_simulator_family(self):
         """The simulator family moved to hooks/guard_simulator.py, so its mutants meet the simulator section from its own row."""
         families = guard_table().get("hooks/guard_simulator.py") or []
