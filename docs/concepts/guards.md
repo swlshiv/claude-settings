@@ -1,0 +1,308 @@
+# Concept: guards
+
+Guards covers what a guard or check refuses and why, and how a guard is built from a named mistake and the harm it stops. This page is split: its sibling, guard-overrides, covers the overrides that lift a refusal or an ask, the false alarms that spend a guard, and the culls that delete one. Each ruling that governs that work is a member below, by its id in the ruled store or by its decision record. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: a-kill-by-pid-needs-an-owned-pid
+- record: an-agent-outside-its-home-tree-must-stop
+- record: archive-then-delete-join
+- record: builders-cannot-edit-tests
+- record: ci-wait-cap-guard
+- record: cite-by-id-refuses-unread-file
+- record: commit-hook-bypass-refused
+- record: commit-refuses-conflict-markers
+- record: detached-launch-refused
+- record: env-file-stays-unread
+- record: frozen-path-resolves-shell-vars
+- record: git-env-set-refused
+- record: guard-command-position
+- record: guard-guards-mistakes-only
+- record: guard-hooks-fail-closed
+- record: guard-linked-node-modules
+- record: guard-reads-turn-guard-on
+- record: guard-reads-wrapped-commands
+- record: guard-split-by-family
+- record: lanes-start-in-tool-worktrees
+- record: machine-load-brake
+- record: merge-confirm-repo
+- record: mistake-means-missing-guard
+- record: octopus-push-refused
+- record: playwright-browsers-path
+- record: playwright-install-once
+- record: pointer-edit
+- record: predicate-is-the-act
+- record: process-args-guard
+- record: protected-path
+- record: ready-mcp-mark-guard
+- record: recovery-independent-of-state
+- record: refuse-git-after-missing-cd
+- record: rm-after-cd-names-absolute-path
+- record: rm-on-a-variable-needs-a-guard
+- record: rm-path-wrapper
+- record: section-number-clash-ready
+- record: sendmessage-session-id-refused
+- record: silent-undo-check-design
+- record: stale-safe-force-push
+- record: stash-stack-is-a-shared-subject
+- record: verdict-pipe-refused
+- record: workflow-args-shape-check
+- record: wsl-allow-list
+- record: agent-worktree-discard-is-noted
+- record: brief-destructive-git
+- record: spawn-searches-existing-builds
+- record: scratchpad-owner
+- record: scratchpad-commit-msg-owner
+- record: two-worktrees-one-branch
+- record: agent-no-remote-tools
+- record: background-needs-end-note
+- record: background-check-through-verdict
+- record: brief-claim-has-probe
+- record: fg-bash-while-bg
+- record: agents-wait-with-monitor
+- record: render-browser-no-keychain
+- record: lane-by-slug
+- record: brief-ids-in-roster
+- record: no-merge-during-batch-ci
+- record: start-session-not-pretooluse
+- record: answered-needs-source
+- record: answered-claims-match-page
+- record: claims-carry-backing
+- record: rewrite-cite-predates-ruling
+- record: cant-claim-needs-probe
+- record: item-field-rendered
+- record: task-names-its-check
+- record: mockup-home
+- record: cross-repo-question-checked
+- ruling: ack-check-reads-briefs
+- ruling: any-filter-after-lane-lint
+- ruling: coord-782-a-drop-merge-roots-guard
+- ruling: coordinator-followup-1933-0828
+- ruling: coordinator-routes-1900-round3
+- ruling: drops-lines-body-411a
+- ruling: guard-imports-fail-closed
+- ruling: guard-pr-rounds-at-live-head
+- ruling: handed-in-push-fourth-way
+- ruling: keep-2886-spawn-check
+- ruling: narrated-tail-any-filter
+- ruling: notes-fix-guard-itself
+- ruling: ow-20-q-max-past-rates-a
+- ruling: own-3484-a
+- ruling: own-476-c-refuse-cd-missing-folder
+- ruling: own-700-a-labels-then-count
+- ruling: own-715-c-guard-replay
+- ruling: own-716-b-keep-2156-glued-amp
+- ruling: own-777-a-lanes-stay-auto
+- ruling: own-845-a-keep-3310-consultant-tag
+- ruling: own-896-897-glued-amp-b
+- ruling: own-brief-checks-lane-a
+- ruling: own-ci-wait-subscribe-guard
+- ruling: own-recovered-label-first-b
+- ruling: own-red-run-keep-refuse-a
+- ruling: own-rules-checked-line-a
+- ruling: own-spawn-model-below-role-pick
+- ruling: past-ruling-one-fix-445a
+- ruling: push-batch-held-is-a-refusal
+- ruling: push-cost-three-rev-parse
+- ruling: r14
+- ruling: r16
+- ruling: r20
+- ruling: r24
+- ruling: r59
+- ruling: record-post-one-guard-1805
+- ruling: relative-write-skip-outside-cd
+- ruling: repoint-push-report-tests-0955
+- ruling: resume-rule-wording
+- ruling: review-record-drop-mcp-edit
+- ruling: roots-cover-guard-order
+- ruling: rule-audit-max-depth-stays-12
+- ruling: runner-repos-parallel-park
+- ruling: script-file-misses-to-own-lane
+- ruling: own-809-reopen-hook-card
+- ruling: own-825-rush-grant-line-fix
+- ruling: own-833-a-done-at-fix-check
+- ruling: freeze-is-lane-reading
+- ruling: round-1-sonnet-finding-labels
+- ruling: reviewer-brief-unread-299
+- ruling: coord-836-b-one-wait-per-ready-pr
+- ruling: own-853-a-keep-836-b-one-wait
+- ruling: own-766-b-field-now
+- ruling: own-812-a-judge-suite-runs
+- ruling: own-788-b-interim-review-later
+- ruling: own-819-b-slug-or-role
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+- owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
+- owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
+- owner, 2026-11-16T13:30:57-06:00: `"there should be guidance int he block of what to do to resolve the block"` — store own-896-897-glued-amp-b, step check-tail-amp-tidy
+- owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-red-run-keep-refuse-a, step red-run-warn-before-commit
+- owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-rules-checked-line-a, step rules-decisions-aligned
+- owner, 2026-11-15T03:01:00-06:00: `"a"` — store own-3484-a, step message-time-from-clock
+- owner, 2026-11-15T01:21:43-06:00: `"refuse a guard-marked round 1 reviewer spawn on haiku; unmarked briefs stay allowed"` — store own-spawn-model-below-role-pick, step spawn-model-below-role
+- owner, 2026-11-14T20:29:00-06:00: `"coordinator 20:27 CST Nov 14 (relayed to triage): "Item 782 pick-guard-small-meaning: I take its label-recommended option (non-widening), mine, under his 20:18 and 20:22 words; file it as my pick and close it.""` — store coord-782-a-drop-merge-roots-guard, step runner-repos-in-parallel
+- owner, 2026-11-14T20:20:00-06:00: `"Nothing can't be undone don't wait on me"` — store coord-836-b-one-wait-per-ready-pr, step ci-wait-stop-needs-checkin
+- owner, 2026-11-14T18:31:00-06:00: `"i asked for the consultant role"` — store own-845-a-keep-3310-consultant-tag, step consultant-tag-owner-facing
+- owner, 2026-11-14T15:04:29-06:00: `"rush its fix"` — store own-825-rush-grant-line-fix, step grant-line-not-grant-word
+- owner, 2026-11-14T15:01:58-06:00: `"a"` — store own-833-a-done-at-fix-check, step root-clause-done-at-fix-check
+- owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster
+- owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
+- owner, 2026-11-13T23:40:00-06:00: `"A: Judge only runs that ran the tests (recommended by the coordinator)"` — store own-812-a-judge-suite-runs, step red-gate-reads-suite-run
+- owner, 2026-11-13T21:39:00-06:00: `"why are u not setting a watcher and or just polling to be woken? why setting check ins"` — store own-ci-wait-subscribe-guard, step ci-wait-subscribes-first
+- owner, 2026-11-13T20:39:00-06:00: `"one lane builds the 6 ready brief checks plus the timeout guard (lane-lint-bg-timeout), as one combined PR. Gain: the known repeats stop within one merge."` — store own-brief-checks-lane-a, step lane-lint-bg-timeout
+- owner, 2026-11-13T19:58:00-06:00: `"just pick a recommended easy option for now and we review again later"` — store own-788-b-interim-review-later, step one-owner-per-pr
+- owner, 2026-11-13T19:21:41-06:00: `"a"` — store own-777-a-lanes-stay-auto, step r13-lane-never-stalls-on-popup
+- owner, 2026-11-13T18:24:00-06:00: `"a and a count"` — store own-700-a-labels-then-count, step habit-is-not-a-guard
+- owner, 2026-11-13T18:24:00-06:00: `"c"` — store own-715-c-guard-replay, step runner-repos-in-parallel
+- owner, 2026-11-13T16:09:24-06:00: `"B but fix it in the same go"` — store own-766-b-field-now, step close-writes-receipt-answer-gone
+- owner, 2026-11-13T12:11:00-06:00: `"A: Keep #2886 (triage's pick)"` — store keep-2886-spawn-check, step brief-write-needs-writer
+- owner, 2026-11-12T15:05:00-06:00: `"ruling governs the guard right away"` — store r59, step ruled-store-one-home
+- owner, 2026-11-12T09:18:00-06:00: `"Resume a finished agent by name, unless its worktree is gone."` — store resume-rule-wording, step record-after-each-round
+- owner, 2026-11-11T09:16:00-06:00: `"yes file it for stage 3"` — store r24, step refusal-names-way-out
+- owner, 2026-11-10T17:17:00-06:00: `"I told you several earlier lane lint runs ; . They did not. Every run exited 1, and I misread my own echo exit code as the lint's; . Rule tokens-run-through-verdict is enforced by nothing on main (only quoted in a guard_stream.py remedy). (1) A ;  claim in a report or a message to a parent cites a verdict line from this session's verdict log. The report guard refuses an uncited claim, remedy"` — store r20, step pass-claim-cites-verdict
+- owner, 2026-11-10T16:22:00-06:00: `"fixed my notes question: yes"` — store r14, step notes-fix-no-owner-line
+- owner, 2026-11-10T16:22:00-06:00: `"i thought i've already set something really high up in claude.md or elsewhere that sessions/agents should never assume an error is their own and instead should strongly be raised awareness that any error they make might be a strong INDICATOR that a guard/something-0mechanical should be in place?; yes agreed-- that or we create a hook taht looks for this kind of prose when the session says it so taht way the HOOK/judge files it not the session itself; Read a mistake first as a missing guard or check, never as a fault to own: the way we work should make accidents hard."` — store r16, step mistake-prose-files-guard
+- owner, 2026-11-09T13:38:00-06:00: `"The coordinator chose a refusal, not an ask."` — store push-batch-held-is-a-refusal, step lane-push-frozen-in-batch
+- owner, 2026-11-09T13:38:00-06:00: `"a push to a lane branch spawns 3 rev-parse where it spawned 1 (coordinator ruling a)"` — store push-cost-three-rev-parse, step lane-push-frozen-in-batch
+- owner, 2026-11-08T15:04:00-06:00: `"a"` — store past-ruling-one-fix-445a, step past-ruling-s1-block
+- owner, 2026-11-08T11:23:00-06:00: `"lane ruling 11:23 CST (Nov 8), under coordinator grant 10:43 CST"` — store relative-write-skip-outside-cd, step guard-relative-write-escape
+- owner, 2026-11-08T09:55:00-06:00: `` "Lane pick (2026-11-08 09:55 CST): two tests pinned the D2 defect as `unknown`. They are re-pointed to the local-head read, under the 13:20 ruling" `` — store repoint-push-report-tests-0955, step notes-fix-large-3
+- owner, 2026-11-08T08:28:00-06:00: `"A follow-up in lane git-write-after-failed-cd (item 386), from the coordinator's ruling at 2026-11-08 08:28 CST."` — store coordinator-followup-1933-0828, step git-write-after-failed-cd
+- owner, 2026-11-08T07:16:00-06:00: `"Coordinator ruling, 2026-11-08 07:16 CST"` — store any-filter-after-lane-lint, step bg-tail-loses-verdict
+- owner, 2026-11-08T06:50:00-06:00: `"The coordinator (06:50 CST, owner items 386 and 410 a) routed back two items from #1900's round 3"` — store coordinator-routes-1900-round3, step runner-repos-in-parallel
+- owner, 2026-11-08T06:47:00-06:00: `` "The coordinator ruled at 2026-11-08 05:48 CST, extending its 05:15 ruling on #1666: the narrated rule (live-stream) refuses `merge --confirm` piped through a tee into tail or head. At 06:47 CST it widened that reading to any filter between the wait and tail or head, such as `merge --confirm | grep FAIL | tail -3`." `` — store narrated-tail-any-filter, step bg-tail-loses-verdict
+- owner, 2026-11-08T06:28:00-06:00: `"coordinator ruling 2026-11-08 06:28 CST: a guard or check PR runs rounds 1-3 at its live head"` — store guard-pr-rounds-at-live-head, step merge-lock-expired-delete-race
+- owner, 2026-11-08T06:11:00-06:00: `"a"` — store drops-lines-body-411a, step silent-undo-ci-body
+- owner, 2026-11-08T03:12:00-06:00: `"Coordinator ruling, 2026-11-08 03:12 CST: "fail-open imports of reread_check and proc_env break decision install-hooks-whole; fix them". The 04:29 CST fold-in adds the precompact_handoff import."` — store guard-imports-fail-closed, step bg-tail-loses-verdict
+- owner, 2026-11-08T01:52:00-06:00: `"That part is the lane's reading of the decision, approved by the coordinator at 01:52 CST Nov 8, not the owner's words."` — store freeze-is-lane-reading, step backlog-drain
+- owner, 2026-11-08T00:17:00-06:00: `"Coordinator, 00:17 CST, citing the owner's 13:20 ruling that a found gap gets a fix."` — store roots-cover-guard-order, step runner-repos-in-parallel
+- owner, 2026-11-07T21:08:00-06:00: `"Coordinator ruling 2026-11-07 20:35 CST: fix only the sites the rule-audit-branch-scope fix does not clear. Ruling 21:08 CST: the guard changes and MAX_DEPTH stays 12."` — store rule-audit-max-depth-stays-12, step notes-fix-large-3
+- owner, 2026-11-07T18:59:00-06:00: `"Coordinator ruling 2026-11-07 18:59 CST: drop the MCP edit branch (mcp__github__update_issue_comment, REVIEW_EDIT_TOOL). #1687 (lane mcp-tools-in-guard-matcher) will judge that tool with the full head check. The shell PATCH route and review_form_hit stay. ... Coordinator ruling 2026-11-07 19:15 CST: a new PR at round 1."` — store review-record-drop-mcp-edit, step notes-fix-large-3
+- owner, 2026-11-07T18:05:00-06:00: `"Coordinator ruling 2026-11-07 18:05 CST: one guard judges a record post, built on #1601's guard."` — store record-post-one-guard-1805, step review-record-post-parses
+- owner, 2026-11-07T15:03:00-06:00: `"Coordinator 2026-11-07 15:03 CST: the test-write guard's script-file misses belong to this lane, a red case per form."` — store script-file-misses-to-own-lane, step notes-fix-large-3
+- owner, 2026-11-07T14:41:00-06:00: `"a, b and c"` — store round-1-sonnet-finding-labels, step review-rounds-rework
+- owner, 2026-11-07T13:25:00-06:00: `"I want the guard itself"` — store notes-fix-guard-itself, step notes-name-their-fix
+- owner, 2026-11-06T15:24:00-06:00: `"should we run a version of B but also improve the reviewer agent so that way erviewr agents already start building things the rigth way"` — store reviewer-brief-unread-299, step reviewer-brief-blind
+- waiting/answers/drain-2156-any-filter.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice b, optionId keep, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 716 (drain-2156-any-filter), option b "Keep the widening", saved 11:57:48 CST Nov 15: rebuild #2156 on #2015 as the backlog-drain lane proposes, so the guard's reader sees a glued & (`build&echo done`). Cost accepted: it may refuse valid commands such as an unquoted URL with & in it; the wrong-refusal rate is unmeasured (item text), so rule R5's test cannot yet be run. Triage had picked a (drop); the owner chose b. Covers the act b names, no variant: the debt check-tail-trailing-amp on main closes when the build merges; step glued-amp-url-remedy (the wrong remedy for an unquoted URL) is not covered and stays a separate fix. Owner: nothing was starred or marked widening on the item. — store own-716-b-keep-2156-glued-amp, step check-tail-amp-tidy
+- waiting/answers/taken-836-b-one-wait.json (2026-11-15T17:57:48Z = 11:57:48 CST Nov 15, choice a, optionId keep-taken-836-b-one-wait, no note). Owner; filed by triage., 2026-11-15T11:57:48-06:00, store text: Owner, page item 853 (taken-836-b-one-wait), option a "Keep: the pick stands", saved 11:57:48 CST Nov 15: the coordinator's pick of item 836 option b (the Stop check keeps one wait per ready PR), taken 20:20 CST Nov 14 under his "Nothing can't be undone don't wait on me", is now the owner's own pick. It replaces the coordinator-pick status of ruling coord-836-b-one-wait-per-ready-pr; the build under step ci-wait-stop-needs-checkin stands. Cost accepted: a green line with no PR must close all waits or none, a new rule to write and test. Covers the act a names, no variant. — store own-853-a-keep-836-b-one-wait, step ci-wait-stop-needs-checkin
+- Owner page answer to item 860 (choice b, widens: true), given to triage in the helper brief 11:36 CST (not read by triage in the answers record)., 2026-11-15T11:34:32-06:00, store text: Owner, page item 860 (pick-recovered-label-first-form), option b, "Accept the label-first form too": the Recovered guard in lint/report_guard.py accepts the label-first carry form as well as the bullet form. The option carried widens: true, and the owner chose it knowingly. No note. ACT COVERED: a follow-up change to the guard after PR 3456 merged (earlier today) that accepts the label-first form. Covers that guard and that act only. Lane starts are the coordinator's; triage started nothing at filing. Item owner: lane recovered-guard-remedy (session_013NEJKzx6PD7bcXBgrwfy8h) via the coordinator. Answer time 11:34:32 CST Nov 15 (2026-11-15T17:34:32Z). — store own-recovered-label-first-b, step recovered-guard-remedy
+- waiting/answers/pick-guard-small-meaning.json; outbox old line 1335, 2026-11-13T19:21:41-06:00, store text: Owner page save, 19:21 CST Nov 13 (the outbox says 19:23), item 782 (pick-guard-small-meaning), act park. The guard stack stays parked: nothing built, nothing closed; lane runner-repos-in-parallel-rest idles. It is neither a drop nor a keep. — store runner-repos-parallel-park, step runner-repos-in-parallel
+- waiting/answers/pick-check-briefs-too.json; outbox old line 950, 2026-11-12T15:22:18-06:00, store text: Owner page save, 15:22 CST Nov 12, item 644 (pick-check-briefs-too), pick b: the check that a pick acknowledges a past ruling also reads lane briefs and agent messages. The known limit of PR 2932 becomes work. The lane was told 15:24 CST. — store ack-check-reads-briefs, step pick-ack-past-ruling
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 20, 2026-11-12T13:31:00-06:00, store text: 13:31 CST, coordinator chat (relayed 13:32): item 615 a: lane guard-false-alarm-cull restarts held family 8b in one fix lane at review round 1, makes the code safe on Python 3.9 and adds a 3.9 test case. — store ow-20-q-max-past-rates-a, step guard-false-alarm-cull
+- record, 2026-10-10: A kill by pid needs a pid this session started, ruling text: `` Rule `shared-trees-no-machine-wide-kill` says to kill only your own processes. `kill` with a literal pid is refused under rule `machine-wide-kill` when the pid … `` — a-kill-by-pid-needs-an-owned-pid, no step
+- record, 2026-09-06: An agent outside its home tree must stop, ruling text: `Each session writes only inside its own checkout.` — an-agent-outside-its-home-tree-must-stop, no step
+- record, no date: A remote branch delete after its archive push runs only when `&&` joins it, ruling text: `` The guard rule in `hooks/guard.py` for a delete after an archive push (its pinned id is the roadmap step's slug, kept in code and tests) refuses a remote branch… `` — archive-then-delete-join, no step
+- record, 2026-11-01: Builders cannot edit tests, ruling text: `A builder that cannot pass a test must not delete, skip or rewrite it.` — builders-cannot-edit-tests, no step
+- record, no date: A CI check-in never waits past the cache cap, ruling text: `` The guard refuses a `send_later` call that waits on CI for longer than the cap (rule `ci-wait-cap`, in `hooks/guard.py`). `` — ci-wait-cap-guard, no step
+- record, 2026-10-17: cite-by-id refuses a message file the guard cannot read, ruling text: `` Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. `` — cite-by-id-refuses-unread-file, no step
+- record, 2026-11-09: A git commit, merge or push that skips git hooks is refused, ruling text: `` The guard refuses a `git commit`, `git merge` or `git push` that skips git hooks (rule `hook-bypass`). `` — commit-hook-bypass-refused, no step
+- record, 2026-11-07: Conflict markers never leave the machine, ruling text: `` Rule `conflict-markers` in `hooks/guard.py` refuses a commit or a push that would carry git conflict markers. `` — commit-refuses-conflict-markers, no step
+- record, 2026-11-26: The guard refuses a detached launch, ruling text: `` The `detached-launch` rule in `hooks/guard.py` refuses a command that starts a process and detaches it from the session. `` — detached-launch-refused, no step
+- record, 2026-11-02: The environment file stays unread, ruling text: `No session reads, writes or commits the contents of an environment file.` — env-file-stays-unread, no step
+- record, 2026-10-07: Rule 7 resolves shell variables before it matches a write target, ruling text: `Before rule 7 (frozen-path) matches the target of a shell write, it reads the command left to right.` — frozen-path-resolves-shell-vars, no step
+- record, 2026-10-14: A command that sets a git location variable is refused, ruling text: `` No agent command may set `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE`. `` — git-env-set-refused, no step
+- record, no date: The guard reads the command word through one resolver, ruling text: `` One resolver in `hooks/guard_core.py` finds the command word for every rule. `` — guard-command-position, no step
+- record, 2026-10-17: Every guard and check stops Claude's mistakes, not attacker-crafted forms, ruling text: `Owner, 2026-10-17 09:07 CDT, "widen": every guard and check stops Claude's mistakes, never an attacker.` — guard-guards-mistakes-only, no step
+- record, 2026-10-12: Guard hooks fail closed, ruling text: `Owner, 2026-10-12: a guard whose script or python is missing refuses the call.` — guard-hooks-fail-closed, no step
+- record, 2026-10-20: Refuse an install or recursive delete through a linked node_modules, ruling text: `Yes.` — guard-linked-node-modules, no step
+- record, 2026-10-17: The stream and delete guards read the command a wrapper runs, ruling text: `The guards judge the command a wrapper runs, not the raw text.` — guard-reads-wrapped-commands, no step
+- record, 2026-10-12: "One flat module per rule family; guard.py stays the entry point." — guard-split-by-family, no step
+- record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step
+- record, 2026-11-25: "Owner refused a size budget and a growth check." — guard-split-by-family, no step
+- record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
+- record, no date: "The act." — lanes-start-in-tool-worktrees, no step
+- record, 2026-11-08: "An agent's call." — lanes-start-in-tool-worktrees, no step
+- record, no date: "Passes." — lanes-start-in-tool-worktrees, no step
+- record, no date: "Not read." — lanes-start-in-tool-worktrees, no step
+- record, 2026-11-08: "A variable target." — lanes-start-in-tool-worktrees, no step
+- record, no date: "The refusal" — lanes-start-in-tool-worktrees, no step
+- record, no date: "The pointer remedy" — lanes-start-in-tool-worktrees, no step
+- record, no date: "An owner override lifts it" — lanes-start-in-tool-worktrees, no step
+- record, no date: "Readings." — machine-load-brake, no step
+- record, 2026-10-22: "Busy." — machine-load-brake, no step
+- record, 2026-11-19: "Full." — machine-load-brake, no step
+- record, no date: "Not covered: `start_session`." — machine-load-brake, no step
+- record, no date: "The refusal" — machine-load-brake, no step
+- record, 2026-11-19: "A read error counts as normal." — machine-load-brake, no step
+- record, 2026-11-19: "Linux memory beside Mac and Windows (session pick, 2026-11-19 23:08 CST; not an owner ruling)." — machine-load-brake, no step
+- record, no date: "Running agents." — machine-load-brake, no step
+- record, 2026-11-04: "Lane sessions." — machine-load-brake, no step
+- record, no date: "Not covered for lane sessions." — machine-load-brake, no step
+- record, no date: "Full only." — machine-load-brake, no step
+- record, no date: "Rule exception." — machine-load-brake, no step
+- record, no date: "The orchestrator is never braked on its own shell or writes, except a background lint start." — machine-load-brake, no step
+- record, no date: "Which calls read." — machine-load-brake, no step
+- record, 2026-11-18: "Cloud sessions." — machine-load-brake, no step
+- record, 2026-11-17: "Lane lint at the full point, cloud too." — machine-load-brake, no step
+- record, no date: "How it reads." — machine-load-brake, no step
+- record, no date: "An owner override lifts a refusal." — machine-load-brake, no step
+- record, 2026-11-03: A cloud merge confirm acts only in a repo its own record names, ruling text: `Orchestrator call (lane merge-repo-dir-flag); the owner may rule otherwise.` — merge-confirm-repo, no step
+- record, 2026-11-06: A mistake Claude made means a guard is missing, ruling text: `Owner, 2026-11-06 11:38 CST: AI sometimes assumes it broke something by accident.` — mistake-means-missing-guard, no step
+- record, 2026-11-08: A push never sends a merge of more than two parents, ruling text: `` Rule `octopus-push` in `hooks/guard.py` refuses a `git push` whose new commits hold a merge with more than two parents. `` — octopus-push-refused, no step
+- record, no date: A command may not set the Playwright browser path, ruling text: `No command sets PLAYWRIGHT_BROWSERS_PATH to work around a missing browser build.` — playwright-browsers-path, no step
+- record, no date: One Playwright install, never from an agent, ruling text: `` Rule `playwright-install` in `hooks/guard.py`: `` — playwright-install-once, no step
+- record, 2026-11-09: "The mistake." — pointer-edit, no step
+- record, no date: "The harm." — pointer-edit, no step
+- record, no date: "The rule." — pointer-edit, no step
+- record, no date: "Liftability." — pointer-edit, no step
+- record, no date: "Value." — pointer-edit, no step
+- record, no date: "What protects it now." — pointer-edit, no step
+- record, 2026-10-22: The predicate is the act, not the shape, ruling text: `Judge a guard by the act it must catch, never by the spelling of the act.` — predicate-is-the-act, no step
+- record, 2026-11-09: A session never prints other processes' full arguments, ruling text: `` The guard refuses a shell command that prints the full arguments of other processes (rule `process-args`): `` — process-args-guard, no step
+- record, 2026-11-07: A repo names paths the guard keeps from writes, ruling text: `` A repo lists paths that no session may write, in `.claude/layout-extras.json`. `` — protected-path, no step
+- record, 2026-11-21: A ready mark by MCP needs a ready pass on the head, ruling text: `` Question: may a session mark a pull request ready by the GitHub MCP update tool (draft false) when `merge <pr> --ready` has not passed its ready checks on that … `` — ready-mcp-mark-guard, no step
+- record, no date: "Rule 1b, pointer-head." — recovery-independent-of-state, no step
+- record, no date: "The clone is not frozen." — recovery-independent-of-state, no step
+- record, 2026-11-16: Refuse a git write after a cd into a missing folder, ruling text: `` The guard refuses a git write after a `cd` only when the `cd` names a folder that is missing at check time. `` — refuse-git-after-missing-cd, no step
+- record, 2026-10-27: A recursive delete after a cd names an absolute path, ruling text: `` Rule `rm-after-cd` in `hooks/guard.py` refuses a recursive `rm` (`-r`, `-R`, `--recursive`) with a relative target, when a `cd` joined by `;`, `&&` or a newline… `` — rm-after-cd-names-absolute-path, no step
+- record, 2026-10-11: rm on a variable path needs a `:?` guard, ruling text: `` Bypass-mode sessions must not wait on the owner for Claude Code's critical-path `rm` prompt (owner ruling 2026-10-11). `` — rm-on-a-variable-needs-a-guard, no step
+- record, no date: "Fail-open." — rm-path-wrapper, no step
+- record, no date: "Line endings." — rm-path-wrapper, no step
+- record, no date: A clash of guard section numbers is red before ready, ruling text: `Question: how does a branch learn that another branch took the same guard test section number?` — section-number-clash-ready, no step
+- record, 2026-11-08: A SendMessage to a session_ id is refused, ruling text: `` Rule `sendmessage-session-id` in `hooks/guard.py` refuses a `SendMessage` call whose `to` is a string that starts `session_`. `` — sendmessage-session-id-refused, no step
+- record, no date: "Reversal." — silent-undo-check-design, no step
+- record, no date: "Lost line." — silent-undo-check-design, no step
+- record, no date: "Refs read." — silent-undo-check-design, no step
+- record, no date: "Revived note." — silent-undo-check-design, no step
+- record, no date: "Body rule." — silent-undo-check-design, no step
+- record, no date: "Why the body." — silent-undo-check-design, no step
+- record, no date: "Verdict." — silent-undo-check-design, no step
+- record, 2026-11-23: A forced push is safe when it cannot overwrite newer work, ruling text: `The owner gets no prompt for a safe push, and no push overwrites newer remote work with a stale copy.` — stale-safe-force-push, no step
+- record, no date: The stash stack is a shared subject, ruling text: `` CLAUDE.md says: "A stash entry belongs to no branch." The guard reads `git stash` against the whole stack, not only the working tree. `` — stash-stack-is-a-shared-subject, no step
+- record, 2026-11-08: The guard refuses a pipe out of verdict, ruling text: `` The `verdict-pipe` rule in `hooks/guard.py` refuses a shell command (Bash or PowerShell) that pipes the output of `verdict` into another command, such as `verdi… `` — verdict-pipe-refused, no step
+- record, 2026-11-10: A Workflow call never runs with a placeholder as its args, ruling text: `` The guard refuses a `Workflow` call whose `args` is a placeholder (rule `workflow-args-shape-check`). `` — workflow-args-shape-check, no step
+- record, no date: WSL runs only a fixed list of test commands, ruling text: `The guard allows a WSL command only when every condition holds:` — wsl-allow-list, no step
+- record, 2026-10-03: A discard or remove in a worktree, ruling text: `` Owner rulings: 2026-10-03 (the agent-owned worktree), 2026-10-11 ("Allow per-file", the untracked link), 2026-10-17 11:40 CDT (the per-file allow outside `.clau… `` — agent-worktree-discard-is-noted, no step
+- record, 2026-11-08: A spawn brief never orders a working-tree discard, ruling text: `` Rule `brief-destructive-git` in `hooks/guard.py` refuses an Agent, Task or Workflow spawn to a writing role whose brief orders a working-tree discard (rule `sha… `` — brief-destructive-git, no step
+- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. `` — spawn-searches-existing-builds, no step
+- record, 2026-11-23: An agent runs only its own read copy of a scratchpad file, and never overwrites another agent's, ruling text: `` The rule `scratchpad-owner` in `hooks/guard.py` refuses when an agent runs a scratchpad file that another agent of its session wrote, writes over it, removes it… `` — scratchpad-owner, no step
+- record, no date: An agent commits the message it wrote itself, never a file from the shared scratchpad, ruling text: `` The guard refuses a `git commit` from an agent's call when a `-F` or `--file` message file (not `-`) resolves, by real path, into any session's scratchpad. `` — scratchpad-commit-msg-owner, no step
+- record, 2026-11-07: Two worktrees never hold one branch, ruling text: `Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now.` — two-worktrees-one-branch, no step
+- record, no date: Which tools an agent may call, ruling text: `An agent never starts, messages, tags or archives a session.` — agent-no-remote-tools, no step
+- record, 2026-10-13: A background server or watcher needs an end condition at start, ruling text: `Owner, 2026-10-13 23:41 CDT: "End condition at start."` — background-needs-end-note, no step
+- record, 2026-11-07: A check runs through verdict, never into a filter, ruling text: `No owner ruling yet.` — background-check-through-verdict, no step
+- record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for an inp… `` — brief-claim-has-probe, no step
+- record, 2026-11-16: A long foreground command waits in the background while the session's agents and background commands run, ruling text: `Owner, 2026-11-16 13:47 CST:…` — fg-bash-while-bg, no step
+- record, 2026-10-11: Agents wait with the Monitor tool, ruling text: `` Owner, 2026-10-11 and 2026-10-12: the `Monitor` tool, Claude Code's own wait-once tool, is allowed. `settings.json` does not list it under `permissions.deny`. `` — agents-wait-with-monitor, no step
+- record, no date: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
+- record, 2026-10-13: A lane is named by its branch slug, not a session number, ruling text: `` Owner, 2026-10-13 14:13 CDT, relayed by the oversight session: the guard refuses a session number that names a lane, such as `N20` or `(N16)`. `` — lane-by-slug, no step
+- record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
+- record, 2026-11-16: No merge while a batch's CI runs, ruling text: `` State: live until the cutover (decision `all-repos-switch-together`). `` — no-merge-during-batch-ci, no step
+- record, no date: "The cause." — start-session-not-pretooluse, no step
+- record, no date: "The proof." — start-session-not-pretooluse, no step
+- record, no date: "The audit." — start-session-not-pretooluse, no step
+- record, no date: "The test." — start-session-not-pretooluse, no step
+- record, 2026-11-02: A reply line that says "answered" cites its source, ruling text: `` The answered-source check, in the Stop hook `lint/report_guard.py` (rule `answered-needs-source`), refuses a reply when a line of it says "answered" and cites n… `` — answered-needs-source, no step
+- record, 2026-11-15: A claim that a waiting-page item is answered matches the page, ruling text: `The answered-claim check refuses a sent message or brief that says a waiting-page item is answered, when the page's data in git holds no owner answer for that i…` — answered-claims-match-page, no step
+- record, 2026-11-06: A definitive prose claim carries its backing or a route row, ruling text: `Owner goal, 2026-11-06 11:36 CST: every definitive prose claim is backed and verifiable.` — claims-carry-backing, no step
+- record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
+- record, 2026-11-15: A cannot-claim for an act outside the table needs one probe, ruling text: `` A reply that says this session cannot do an act outside the table must run one probe in its turn, or say `unchecked`. `` — cant-claim-needs-probe, no step
+- record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
+- record, 2026-10-29: A waiting-page task names the check that shows only the owner can do it, ruling text: `A session never hands the owner an act that a session can do.` — task-names-its-check, no step
+- record, 2026-11-02: A mockup that a waiting item or a roadmap step names lives in the design folder, ruling text: `Git is each artifact's home (owner ruling fb-1458-1, 2026-11-02 14:58 CST, option A).` — mockup-home, no step
+- record, no date: A question on another repo is checked with that repo, ruling text: `An open decision or task on a repo's waiting page names the repo it is about.` — cross-repo-question-checked, no step
+- unknown: record guard-reads-turn-guard-on has no ruling section
+<!-- concept-rulings:end -->
