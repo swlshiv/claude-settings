@@ -3569,17 +3569,11 @@ MUTATIONS = [
      '        refuse(tool, "deny", "handoff-unread", HANDOFF_UNREAD_REASON % handoff_unread_fields(unread, payload), unread)',
      '        pass',
      "guard", "handoff-unread: after compaction, Bash is refused while the handoff is unread"),
-    ("handoff-unread: a failed import of reread_check fails open again",
-     '        _loading = "reread_check"\n        import reread_check\n',
-     '        _loading = "reread_check"\n        try:\n            import reread_check\n'
-     '        except ImportError:\n'
-     '            reread_check = type("R", (), {"ph": 1, "unread_handoff": staticmethod(lambda payload: ""),\n'
-     '                "unread_note": staticmethod(lambda payload: ""), "too_big_estimate": staticmethod(lambda result, path: 0),\n'
-     '                "agent_rewrite": staticmethod(lambda payload: None),\n'
-     '                "HANDOFF_MAX_TOKENS": 10000, "READ_CAP_TOKENS": 25000, "READ_MAX_LINES": 2000,\n'
-     '                "AUDIT_OWED": "", "AUDIT_REMEDY": "", "AUDIT_HELPER_HEAD": "", "AUDIT_HELPER_SCRIPT": "",\n'
-     '                "audit_helper_command": staticmethod(lambda payload: ""),\n'
-     '                "audit_helper_allows": staticmethod(lambda command, handoff: False)})\n',
+    # A failed reread_check import reaches the loader's crash refusal through guard_handoff.py, which imports reread_check
+    # at load, before the guarded import of it. This mutant drops that refusal's print, so the copy is allowed.
+    ("handoff-unread: a failed import of reread_check is allowed at the loader's crash refusal",
+     '            _print_crash_refuse()\n        sys.exit(0)',
+     '            pass\n        sys.exit(0)',
      "guard", "a guard copy without reread_check.py refuses as guard-crash"),
     ("handoff-unread: a reread_check without its precompact_handoff sibling is let load again",
      '        if reread_check.ph is None:',
