@@ -27,6 +27,7 @@ Records and prose covers how written records and prose are shaped, placed, cited
 - record: plain-prose-lint
 - record: ste-guard-fixes-not-nags
 - record: source-prose-lint-ships-dark
+- record: fewest-words-mandate
 - record: glossary-meets-owner-halfway
 - record: claude-md-shrink
 - record: claude-md-change-is-flagged
@@ -161,4 +162,5 @@ Built from records commit d8674dd19a456667460abd9351aadb837eec59a6
 - record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner refused a size budget and a growth check." — guard-split-by-family, no step
 - record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
+- unknown: record fewest-words-mandate has no ruling section
 <!-- concept-rulings:end -->
