@@ -2977,6 +2977,12 @@ def relock_worktree(root: str, path: str, decision: dict):
 
 
 def remove_worktree(root: str, path: str, decision: dict):
+    if decision.get("force_dirty") and not dirty_tree_unchanged(root, path, decision):
+        decision.update(action="keep", reason="dirty: the tree changed after the archive" + (
+            "; the archive stays at %s" % decision["archive_ref"] if decision.get("archive_ref") else ""))
+        for key in ("dirty_plan", "force_dirty"):
+            decision.pop(key, None)
+        return
     if not unlock_for_removal(root, path, decision):
         return
     admin = _admin_dir(path)
@@ -3080,12 +3086,51 @@ def _token_kind(added_text: str):
     return ""
 
 
-def _untracked_scan(path: str, names):
-    """`(kind, name)` for the first of NAMES (paths under PATH, the untracked files the archive would hold)
-    whose content holds a token shape, `("unscanned", name)` for the first one not read (over the size caps,
-    not a regular file, unreadable), `("", None)` when all were read and clean, `(None, None)` when the shapes
-    cannot load. A file is read whole as bytes, binary or not, and matched as latin-1: the shapes are ASCII.
-    A link is not followed: its target text is scanned, as git stores it."""
+def _blob_reads(path: str, blobs):
+    """`{sha: bytes}` for the index blobs BLOBS (`(name, sha)` pairs), read in two git runs: the sizes, then
+    the content of each blob under the file cap. A sha past the cap is left out. None when a read failed."""
+    shas = sorted({sha for _name, sha in blobs})
+    if not shas:
+        return {}
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+
+    def run(mode, wanted):
+        done = _nowindow.run(["git", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
+                             capture_output=True, timeout=ARCHIVE_GIT_SECONDS, env=env)
+        return done.stdout if done.returncode == 0 else None
+
+    try:
+        sizes = run("--batch-check", shas)
+        if sizes is None:
+            return None
+        small = []
+        for line in sizes.decode("ascii", "replace").splitlines():
+            sha, kind, size = (line.split() + ["", "", ""])[:3]
+            if kind != "blob":
+                return None
+            if int(size) <= ARCHIVE_SCAN_FILE_BYTES:
+                small.append(sha)
+        data = run("--batch", small) if small else b""
+        if data is None:
+            return None
+        at, found = 0, {}
+        while at < len(data):
+            end = data.index(b"\n", at)
+            sha, _kind, size = data[at:end].decode("ascii").split()
+            found[sha] = data[end + 1:end + 1 + int(size)]
+            at = end + 1 + int(size) + 1
+        return found
+    except Exception:
+        return None
+
+
+def _content_scan(path: str, names, blobs=()):
+    """`(kind, name)` for the first file whose content holds a token shape, `("unscanned", name)` for the first
+    one not read (over the size caps, not a regular file, unreadable), `("", None)` when all were read and clean,
+    `(None, None)` when the shapes cannot load. NAMES are paths under PATH: the untracked files and the changed
+    tracked files the archive would hold, read whole as bytes, binary or not, and matched as latin-1: the shapes
+    are ASCII. BLOBS are `(name, sha)` pairs, the index blobs that differ from HEAD, read from git under the same
+    caps. A link is not followed: its target text is scanned, as git stores it."""
     if _secret_shapes() is None:
         return None, None
     total = 0
@@ -3106,6 +3151,15 @@ def _untracked_scan(path: str, names):
         except OSError:
             return "unscanned", name
         kind = _token_kind(text)
+        if kind:
+            return kind, name
+    read = _blob_reads(path, blobs)
+    for name, sha in sorted(blobs):
+        content = None if read is None else read.get(sha)
+        total += 0 if content is None else len(content)
+        if content is None or total > ARCHIVE_SCAN_TOTAL_BYTES:
+            return "unscanned", name
+        kind = _token_kind(content.decode("latin-1"))
         if kind:
             return kind, name
     return "", None
@@ -3183,22 +3237,50 @@ def _specs(excludes):
 
 
 def _dirty_reads(path: str, excludes):
-    """What the archive would hold, from git, outside EXCLUDES: `(untracked, changed, gitlinks, added_text)`.
+    """What the archive would hold, from git, outside EXCLUDES: `(untracked, changed, gitlinks, staged)`.
     UNTRACKED: the untracked paths git does not ignore (a nested repository ends in `/`). CHANGED: `(status, path)`
-    against HEAD, renames split. GITLINKS: the submodule paths. ADDED_TEXT: the lines the dirty state adds to tracked
-    files. None when any read failed."""
+    of the files on disk against HEAD, renames split. GITLINKS: the submodule paths. STAGED: `(status, path, sha)`
+    of the index against HEAD, the new blob's sha being "" for a delete; empty when the index equals HEAD.
+    None when any read failed, or the index holds an unmerged path."""
     specs = _specs(excludes)
     others = _git_ok(path, ["ls-files", "-z", "--others", "--exclude-standard", "--", *specs])
     status = _git_ok(path, ["diff", "HEAD", "--name-status", "-z", "--no-renames", "--no-ext-diff", "--", *specs])
-    staged = _git_ok(path, ["ls-files", "-s", "-z"])
-    text = _git_ok(path, ["diff", "HEAD", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--", *specs])
-    if others is None or status is None or staged is None or text is None:
+    indexed = _git_ok(path, ["ls-files", "-s", "-z"])
+    cached = _git_ok(path, ["diff", "--cached", "--raw", "-z", "--no-renames", "--no-ext-diff", "HEAD", "--", *specs])
+    if others is None or status is None or indexed is None or cached is None:
         return None
     fields = [item for item in status.split("\0") if item]
     changed = list(zip(fields[0::2], fields[1::2]))
-    gitlinks = [entry.split("\t", 1)[1] for entry in staged.split("\0") if entry.startswith("160000 ") and "\t" in entry]
-    added = "\n".join(line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++"))
-    return [item for item in others.split("\0") if item], changed, gitlinks, added
+    gitlinks = [entry.split("\t", 1)[1] for entry in indexed.split("\0") if entry.startswith("160000 ") and "\t" in entry]
+    staged, items = [], [item for item in cached.split("\0") if item]
+    for meta, name in zip(items[0::2], items[1::2]):
+        parts = meta.lstrip(":").split()
+        if len(parts) != 5 or parts[4][0] == "U":
+            return None
+        staged.append((parts[4][0], name, "" if parts[4][0] == "D" else parts[3]))
+    return [item for item in others.split("\0") if item], changed, gitlinks, staged
+
+
+def _leaks(path: str, untracked, changed, staged):
+    """`(code, why)` for the files the archive would hold. CODE is "unreadable" (a read failed), "keep" (WHY is
+    the reason), or "" (clean). Run by the judge and again by the archive just before it builds the commit."""
+    for name in untracked + [name for status, name, *_ in changed + staged if status == "A"]:
+        secret = _names_secret_file(os.path.basename(name))
+        if secret is None:
+            return "unreadable", ""
+        if secret:
+            return "keep", "secret-named file %s" % name
+    names = untracked + [name for status, name in changed if status != "D"]
+    blobs = [(name, sha) for status, name, sha in staged if status != "D"]
+    kind, found = _content_scan(path, names, blobs)
+    if kind is None:
+        return "unreadable", ""
+    if kind == "unscanned":
+        return "keep", ("file %s was not scanned (over %d bytes, over %d in all, or not readable)"
+                        % (found, ARCHIVE_SCAN_FILE_BYTES, ARCHIVE_SCAN_TOTAL_BYTES))
+    if kind:
+        return "keep", "a %s shape in file %s" % (kind, found)
+    return "", ""
 
 
 def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
@@ -3224,32 +3306,18 @@ def _dirty_verdict(where: str, entry: dict, path: str, decision: dict):
     reads = None if excludes is None else _dirty_reads(path, excludes)
     if reads is None:
         return unreadable
-    untracked, changed, gitlinks, added = reads
+    untracked, changed, gitlinks, staged = reads
     if gitlinks or any(name.endswith("/") for name in untracked):
         return keep("a submodule or a nested repository holds work the archive cannot copy")
-    if not untracked and not changed:
+    if not untracked and not changed and not staged:
         decision.update(dirty_plan="none", force_dirty=True,
                         reason="removable: dirty with build output only, nothing to archive")
         return decision
-    for name in untracked + [name for status, name in changed if status == "A"]:
-        secret = _names_secret_file(os.path.basename(name))
-        if secret is None:
-            return unreadable
-        if secret:
-            return keep("secret-named file %s" % name)
-    kind = _token_kind(added)
-    if kind is None:
+    code, why = _leaks(path, untracked, changed, staged)
+    if code == "unreadable":
         return unreadable
-    if kind:
-        return keep("a %s shape in a changed tracked file" % kind)
-    kind, found = _untracked_scan(path, untracked)
-    if kind is None:
-        return unreadable
-    if kind == "unscanned":
-        return keep("untracked file %s was not scanned (over %d bytes, over %d in all, or not readable)"
-                    % (found, ARCHIVE_SCAN_FILE_BYTES, ARCHIVE_SCAN_TOTAL_BYTES))
-    if kind:
-        return keep("a %s shape in untracked file %s" % (kind, found))
+    if code:
+        return keep(why)
     visibility, why = _origin_visibility(where)
     if visibility is None:
         return keep("origin visibility unknown (%s)" % why)
@@ -3277,6 +3345,33 @@ def _state_tree(path: str, excludes):
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def _index_tree(path: str):
+    """The tree object of PATH's own index, as it stands. None on a failed read, or an unmerged index."""
+    written = _git_ok(path, ["write-tree"])
+    return written.strip() if written and written.strip() else None
+
+
+def _fingerprint(path: str, excludes):
+    """What the archive holds of PATH now: the tree of the files on disk and the tree of the index, as one
+    string. None on a failed read. Two equal fingerprints mean no file the archive holds changed between them."""
+    state, index = _state_tree(path, excludes), _index_tree(path)
+    return None if state is None or index is None else "%s %s" % (state, index)
+
+
+def dirty_tree_unchanged(root: str, path: str, decision: dict):
+    """True when PATH still holds what `archive_dirty_tree` proved safe to lose: the fingerprint it took, or
+    for plan "none" no change and no untracked file outside the build folders. `remove_worktree` asks it right
+    before its --force, so a file written after the archive keeps the tree."""
+    optout = read_optout(root)
+    excludes = None if optout is None else _build_excludes(path, optout)
+    if excludes is None:
+        return False
+    if decision.get("dirty_plan") == "none":
+        reads = _dirty_reads(path, excludes)
+        return reads is not None and not reads[0] and not reads[1] and not reads[3]
+    return decision.get("archive_state") is not None and _fingerprint(path, excludes) == decision["archive_state"]
+
+
 def _remote_ref(path: str, ref: str):
     """The sha origin holds at REF, "" when origin has no such ref, None when the read failed."""
     listed = _git_ok(path, ["ls-remote", "origin", ref])
@@ -3292,8 +3387,10 @@ def _remote_ref(path: str, ref: str):
 def archive_dirty_tree(root: str, path: str, decision: dict):
     """Run DECISION's `dirty_plan` just before the removal. True when the tree may be removed (the archive
     is proven, or nothing needs one). Otherwise DECISION is a keep, and nothing was removed. Archive: the
-    state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on when that name is taken; the
-    remote ref must read back as the pushed sha; the tree must still be the archived tree."""
+    judge's secret checks run again; the state commit goes to `archive/<branch>` on origin, `-1`, `-2` and on
+    when that name is taken, with the staged index as a second parent when it differs from HEAD; the remote
+    ref must read back as the pushed sha. DECISION["archive_state"] is the fingerprint `remove_worktree`
+    checks again right before the removal."""
     def keep(why):
         decision.update(action="keep", reason="dirty: " + why)
         for key in ("dirty_plan", "force_dirty"):
@@ -3306,19 +3403,33 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
     if reads is None:
         decision.update(action="keep", reason="unreadable-subject")
         return False
-    untracked, changed, _gitlinks, _added = reads
+    untracked, changed, _gitlinks, staged = reads
     if decision["dirty_plan"] == "none":
-        return True if not untracked and not changed else keep("the tree changed after it was judged")
-    tree = _state_tree(path, excludes)
+        return True if not untracked and not changed and not staged else keep("the tree changed after it was judged")
+    code, why = _leaks(path, untracked, changed, staged)
+    if code == "unreadable":
+        decision.update(action="keep", reason="unreadable-subject")
+        return False
+    if code:
+        return keep(why)
+    tree, index_tree = _state_tree(path, excludes), _index_tree(path)
     head = _git_ok(path, ["rev-parse", "HEAD", "HEAD^{tree}"])
-    if tree is None or head is None or len(head.split()) != 2:
+    if tree is None or index_tree is None or head is None or len(head.split()) != 2:
         return keep("could not read the dirty state to archive")
     head_commit, head_tree = head.split()
-    if tree == head_tree:
+    if tree == head_tree and index_tree == head_tree:
         decision["reason"] = "removable: dirty, and the state holds nothing beyond HEAD"
+        decision["archive_state"] = "%s %s" % (tree, index_tree)
         return True
     branch = decision["archive_branch"]
-    made = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", tree, "-p", head_commit, "-m",
+    parents = ["-p", head_commit]
+    if index_tree != head_tree:  # the staged blobs are not in the files on disk: keep them as a second parent
+        staged_commit = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", index_tree, "-p", head_commit, "-m",
+                                       "Staged state of %s, archived by the janitor sweep" % branch], ARCHIVE_IDENT)
+        if not staged_commit or not staged_commit.strip():
+            return keep("could not write the archive commit")
+        parents += ["-p", staged_commit.strip()]
+    made = _git_ok(path, ["-c", "commit.gpgsign=false", "commit-tree", tree, *parents, "-m",
                           "Dirty state of %s, archived by the janitor sweep before the tree was removed" % branch],
                    ARCHIVE_IDENT)
     if not made or not made.strip():
@@ -3341,9 +3452,8 @@ def archive_dirty_tree(root: str, path: str, decision: dict):
     shown = ref[len("refs/heads/"):]
     if _remote_ref(path, ref) != sha:
         return keep("archive read-back did not match: %s is not the pushed commit" % shown)
-    if _state_tree(path, excludes) != tree:
-        return keep("the tree changed after the archive; the archive stays at %s" % shown)
-    decision.update(archive_ref=shown, reason="removable: dirty tree archived to %s, then removed" % shown)
+    decision.update(archive_ref=shown, archive_state="%s %s" % (tree, index_tree),
+                    reason="removable: dirty tree archived to %s, then removed" % shown)
     return True
 
 
