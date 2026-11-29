@@ -144,6 +144,10 @@ import uuid
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 import own_session  # the one home of the agent transcript folder
 try:
+    import merge_options  # the one home of the merge tool's option names and no-merge modes; tiny, standard library only (merge.py is 9000 lines and is never imported here)
+except ImportError:  # without it only --ready and --lane-lint read as no-merge and no flag reads as unknown: a wait may close on a check call, never stay open on a merge
+    merge_options = types.SimpleNamespace(MERGE_OPTIONS=None, MERGE_CHECK_MODES=("--ready", "--lane-lint"))
+try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = types.SimpleNamespace(run=subprocess.run, run_text=lambda args, timeout=5: "(%s did not answer: ImportError)\n" % args[0],
@@ -166,7 +170,7 @@ except ImportError:  # without it a heredoc body may name a log: at worst a stal
         return cmd
 try:
     from guard_core import resolve_command  # the one unwrapper: env, verdict, sudo and the rest carry a command, they are not it
-except ImportError:  # without it a wrapped merge reads as the wrapper: at worst a wait stays open and Stop asks for a check-in
+except ImportError:  # without it a wrapped merge reads as the wrapper and closes nothing: the wait stays open, and Stop asks for a check-in the merge made needless (a false block, never a missed one)
     def resolve_command(tokens):
         return 0 if tokens else None
 try:
@@ -1059,6 +1063,32 @@ def pr_ref(words):
     return next((w for w in words if not w.startswith(("$", "'", '"'))), "")
 
 
+def merge_can_merge(args):
+    """True when a merge-tool call with these words after `merge` can merge a pull request. A check mode
+    (merge_options.MERGE_CHECK_MODES) merges nothing, and an unknown flag makes the tool error: merge.py builds its
+    parser with allow_abbrev off, so a prefix such as `--read` is unknown too. Flags are read from the tool's own
+    option names, merge_options.MERGE_OPTIONS (a test ties that list to build_parser()); -C and -h are its short ones."""
+    for w in args:
+        if not w.startswith("-") or w == "-":
+            continue
+        if w.startswith("--"):
+            name = w.partition("=")[0]
+            if name in merge_options.MERGE_CHECK_MODES or (merge_options.MERGE_OPTIONS is not None and name not in merge_options.MERGE_OPTIONS):
+                return False
+        elif merge_options.MERGE_OPTIONS is not None and (w == "-h" or not w.startswith("-C")):
+            return False
+    return True
+
+
+def lookup_prefix(prefix):
+    """True when the words before the merge word make the call a lookup that runs nothing: `command -v merge 5` or
+    `command -V ...` (a flag cluster holding v or V)."""
+    for i, w in enumerate(prefix):
+        if w.replace("\\", "/").rsplit("/", 1)[-1] == "command":
+            return any(f.startswith("-") and not f.startswith("--") and ("v" in f or "V" in f) for f in prefix[i + 1:])
+    return False
+
+
 def flag_free(words):
     """The words with each flag and the value it takes dropped. A flag in --name=value form is one word."""
     skip = False
@@ -1138,11 +1168,11 @@ def ci_events(rec):
         elif tool == "update_pull_request" and inp.get("draft") is True:
             events.append(("undo", str(inp.get("pullNumber") or "")))
         elif isinstance(inp.get("command"), str) and name in ("Bash", "PowerShell"):
-            for words in shell_calls(inp["command"]):
-                start = resolve_command(words)  # `env -u A verdict merge 5 --confirm` runs merge
+            for shell_words in shell_calls(inp["command"]):
+                start = resolve_command(shell_words)  # `env -u A verdict merge 5 --confirm` runs merge
                 if start is None:
                     continue
-                words = words[start:]
+                words = shell_words[start:]
                 gh = gh_pr_call(words)
                 if gh and gh[0] == "ready":
                     events.append(("undo", pr_ref(gh[1])) if "--undo" in gh[1] else ("ready", pr_ref(gh[1]), b.get("id")))
@@ -1152,7 +1182,7 @@ def ci_events(rec):
                         pr = pr_ref(gh[1])
                         events.append(("merge", pr) if pr else ("mergeany",))
                 elif words[0] == "merge" or words[0].replace("\\", "/").endswith("bin/merge"):
-                    if {"--ready", "--lane-lint"} & set(words[1:]):  # the merge tool's check modes merge nothing
+                    if not merge_can_merge(words[1:]) or lookup_prefix(shell_words[:start]):  # a check mode, an unknown flag or a lookup merges nothing
                         continue
                     pr = pr_ref(words[1:])
                     if pr:
