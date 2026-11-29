@@ -15,8 +15,10 @@ install="$here/pre-commit/install.sh"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export CLAUDE_HOOKS_DIR="$repo/hooks"
 
-# One run folder per run, from the one home of the test-temp standard (lint/_test_temp.py).
+# One run folder per run, from the one home of the test-temp standard (lint/_test_temp.py). The python step names it and exits, and
+# its exit may remove the folder, so this shell makes the folder it was given before it uses it.
 run="$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$repo/lint")" || { echo "FAIL setup: no run folder"; exit 1; }
+mkdir -p "$run" || { echo "FAIL setup: the run folder could not be made"; exit 1; }
 trap 'cd "$repo"; rm -rf "$run"' EXIT
 mkdir "$run/empty"
 

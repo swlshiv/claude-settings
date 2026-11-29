@@ -33,8 +33,10 @@ when its last line is `stale-cites: FAIL`. A shallow clone deepens once (git fet
 a full clone never fetches, and a linter that exits non-zero or prints bad JSON fails the step.
 Also asserts the pin note (STE_CHANGED_PIN_NOTE=1, set by ci-job on its ste-lint step): a drifted pin with a
 passing lint exits 0 with the drift on stderr, a failing lint still exits 1, and ci-job's ste-lint step reads PASS
-with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs."""
-import ast, atexit, contextlib, json, os, re, shutil, subprocess, sys, tempfile, time, uuid
+with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs.
+Also asserts that every temp file and folder the step makes (its mktemp calls, logged by a shim) is gone when it exits, on
+each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure."""
+import ast, atexit, contextlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
@@ -141,11 +143,15 @@ def run_step(d, work, env, action_dir=HERE):
 
 
 def step_env(d, scope, fail, **over):
-    """The step's env for a pull request into main. Its temp files go to the case folder d, which the case removes."""
-    env = dict(os.environ, TMPDIR=d, EVENT_NAME="pull_request", BASE_REF="main", DEFAULT_BRANCH="main",
+    """The step's env for a pull request into main. Its temp files go to the case folder d, which the case removes.
+    The caller's copies of the step's own names are stripped, so a case sees only the values it sets."""
+    env = {k: v for k, v in os.environ.items() if k not in STEP_ENV}
+    env.update(TMPDIR=d, EVENT_NAME="pull_request", BASE_REF="main", DEFAULT_BRANCH="main",
                REF_NAME="topic", SCOPE=scope, FAIL=fail, PATHS_GLOB="**/*.md", EXCLUDE="",
                CHANGED_PATHS_GLOB="*.md", DECISIONS_DIR="", GITHUB_STEP_SUMMARY=os.path.join(d, "sum"))
     env.update(over)
+    if scope is None:  # SCOPE unset: the step's first read of it is a `set -u` abort, not a scope
+        del env["SCOPE"]
     return env
 
 
@@ -221,13 +227,54 @@ def shallow_of(d, work, branch):
     return dest, shallow_clone.make(os.path.join(d, "r.git"), dest, branch, branch=branch)
 
 
+# The temp files the step makes. macOS mktemp with no template ignores TMPDIR, so the step's files would land in the
+# system temp folder, outside the case folder. The shim is a `mktemp` first on PATH: it runs the real one, with a
+# template in the case folder when the step gives none, and logs each path it creates. The case then sees every file
+# the step made, and a red run leaves nothing outside the run folder.
+REAL_MKTEMP = shutil.which("mktemp")
+
+
+def mktemp_shim(d, env):
+    """Put the logging mktemp first on PATH in env, for the case folder d. The shim logs to d/mktemp.log."""
+    shim, script_tmp = os.path.join(d, "shim"), os.path.join(d, "script-tmp")
+    os.makedirs(shim)
+    os.makedirs(script_tmp)
+    path = os.path.join(shim, "mktemp")
+    with open(path, "w", newline="\n") as f:
+        f.write(("#!/bin/sh\n"
+                 "case \"$*\" in *XXXX*) ;; *) set -- \"$@\" %s ;; esac\n"
+                 "p=$(%s \"$@\"); rc=$?\n"
+                 "[ \"$rc\" -eq 0 ] || exit \"$rc\"\n"
+                 "printf \"%%s\\n\" \"$p\" >> %s\n"
+                 "printf \"%%s\\n\" \"$p\"\n") % (
+                    shlex.quote(os.path.join(script_tmp, "tmp.XXXXXXXX")), shlex.quote(REAL_MKTEMP),
+                    shlex.quote(os.path.join(d, "mktemp.log"))))
+    os.chmod(path, 0o755)
+    env["PATH"] = shim + os.pathsep + env.get("PATH", os.defpath)
+
+
+def temp_report(d):
+    """What the step left in the case folder d, read after the step exits and before the folder is removed: each logged
+    path still there, and anything else in the folder the step's temp files went to. `logged` is every path the shim logged."""
+    script_tmp = os.path.join(d, "script-tmp")
+    try:
+        with open(os.path.join(d, "mktemp.log"), encoding="utf-8") as f:
+            logged = [l.rstrip("\n") for l in f if l.strip()]
+    except FileNotFoundError:
+        logged = []
+    left = {p for p in logged if os.path.lexists(p)}
+    left |= {os.path.join(script_tmp, n) for n in os.listdir(script_tmp)}
+    return {"logged": logged, "left": sorted(left)}
+
+
 def run(scope, fail="true", base=BASE_FILES, change=default_change, on_main=False, after=None, stubs=None,
-        shallow=False, trace=None, **over):
+        shallow=False, trace=None, temps=None, **over):
     """Build a bare remote, commit `base` on main, branch to topic (or stay on main when
     on_main), apply `change(work)`, then run the step script. `after(work)`, when given, runs last: after the fetch,
     just before the step, and in the shallow clone when `shallow` is set. `over` overrides env vars. `stubs`, the
     keyword arguments of stub_tree, runs the step from a tree of stub helpers. `trace`, a list, receives the git commands
-    the step started (trace_commands). Returns (exit code, output)."""
+    the step started (trace_commands). `temps`, a dict, receives what the step's mktemp calls logged and left (mktemp_shim,
+    temp_report). Returns (exit code, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:  # test-temp-standard: the run folder, never the system temp
         work = make_repo(d, base, change, on_main)
         if shallow:
@@ -239,9 +286,13 @@ def run(scope, fail="true", base=BASE_FILES, change=default_change, on_main=Fals
         env = step_env(d, scope, fail, **over)
         if trace is not None:
             env["GIT_TRACE"] = os.path.join(d, "git-trace.txt")
+        if temps is not None:
+            mktemp_shim(d, env)
         rc, out = run_step(d, work, env, HERE if stubs is None else stub_tree(d, **stubs))
         if trace is not None:
             trace.extend(trace_commands(env["GIT_TRACE"]))
+        if temps is not None:
+            temps.update(temp_report(d))  # before the folder is removed: the step's files are in it on every OS
         return rc, out
 
 
@@ -1839,5 +1890,55 @@ check("shallow orphan base: the deepen does not join the histories, so the step 
       rc == 1 and len(unknown_lines(out)) == 1, out)
 check("shallow orphan base: git fetch --unshallow runs exactly once, not again after the second read fails",
       sum(c.startswith("fetch --unshallow") for c in calls) == 1, str(calls))
+
+# Temp files: every path the step makes is gone when it exits, however it ends. Each case checks, in order, that the run
+# reached the exit it names (the green control: rc and a marker line), that the shim logged at least one path (a case
+# that logs none fails, so the check cannot pass empty), and that no logged path or other file in the step's temp folder
+# is left. The shim is a POSIX shell script. checks.yml runs this suite on ubuntu-latest alone, and
+# lint/test_windows_split.py gives it no Windows shard, so the cases skip on Windows.
+def temp_case(label, rc_want, marker, scope, fail="true", **kw):
+    temps = {}
+    rc, out = run(scope, fail, temps=temps, **kw)
+    check("%s: exit %d, and %r in the output" % (label, rc_want, marker),
+          rc == rc_want and marker in out, out)
+    check("%s: the step logged a temp path" % label, bool(temps["logged"]), out)
+    check("%s: no temp file or folder is left after exit" % label, not temps["left"],
+          "left after exit: " + ", ".join(temps["left"]))
+
+
+def clean_md(work):
+    write(work, "b.md", "# B\n\nShort line.\n")
+    git(work, "add", "."); git(work, "commit", "-qm", "clean")
+
+
+def non_md(work):
+    write(work, "notes.txt", BAD + "\n")
+    git(work, "add", "."); git(work, "commit", "-qm", "notes")
+
+
+if os.name == "nt":
+    print("skip - temp files: the shim is a POSIX shell script, and this suite does not run on Windows in CI")
+else:
+    temp_case("temp: lint pass", 0, "ste-lint: PASS", "changed", change=clean_md)
+    temp_case("temp: lint fail, three files", 1, "ste-lint: FAIL", "changed", base={"a.md": "# A\n"},
+              change=three_files)
+    temp_case("temp: lint fail, fail=false", 0, "ste-lint: PASS", "changed", "false", change=default_change)
+    temp_case("temp: no markdown changed, exit at the no-file return", 0, "ste-lint: no markdown changed", "changed",
+              change=non_md)
+    temp_case("temp: no markdown changed, stale-cites FAIL, exit at the no-file return", 1, "stale-cites: FAIL",
+              "changed", change=non_md, stubs={"stale": (STALE_FAIL, STALE_PASS)})
+    temp_case("temp: unknown read, index missing, exit at the no-file return", 1, "ste-lint: unknown", "changed",
+              base=UNCOMMITTED_BASE, change=edit_draft, after=index_replaced("missing"))
+    temp_case("temp: scope all, report-only audit", 0, "report only", "all", change=default_change)
+    temp_case("temp: scope all, tree-cites stale-cites FAIL, exit at the audit", 1, "stale-cites: FAIL", "all",
+              TREE_CITES="true", stubs={"stale": (STALE_PASS, STALE_FAIL)})
+    temp_case("temp: linter exits 3 under set -e", 3, "ste_lint stub ran", "changed", change=default_change,
+              stubs={"linter": LINT_EXIT3})
+    # SCOPE unset: `set -u` aborts the step after its first mktemp, so the exit trap must remove that folder and keep
+    # the status 1. On bash 3.2 (macOS, /bin/bash here) the trap reads status 0 after such an abort, so run.sh's FINISHED
+    # check in the trap is what turns it into exit 1. Without that check this case goes red on exit 0. bash 5 on Linux
+    # CI keeps the status 1 with or without the check, so CI cannot catch its removal: this case runs on macOS.
+    temp_case("temp: SCOPE unset, set -u abort, exit 1 and the trap removes the folder", 1, "SCOPE: unbound variable",
+              None, change=default_change)
 
 sys.exit(1 if failed else 0)
