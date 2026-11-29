@@ -834,7 +834,9 @@ def reap_holders():
                       "when it started" % pid, file=sys.stderr, flush=True)
                 continue
         try:
-            if os.name != "nt" and os.getpgid(pid) == pid and pid != os.getpgrp():
+            if os.name == "nt":
+                os.kill(pid, signal.SIGTERM)
+            elif os.getpgid(pid) == pid and pid != os.getpgrp():
                 os.killpg(pid, signal.SIGTERM)
             else:
                 os.kill(pid, signal.SIGTERM)
