@@ -34,16 +34,7 @@ set_override_veto and session_home_keep):
                        names the handoff, the lines still unread, and says to Read it in pages. A payload with
                        `agent_id` passes. An override lifts it. A failed import of reread_check, or of its sibling precompact_handoff, refuses as guard-crash at load.
                        (precompact-handoff, item 9)
-  compaction-audit     deny. After compaction, once the handoff is read, a call from the main session
-                       until it spawns one agent (Agent or Task) whose brief's first non-blank line
-                       starts with `Audit:`. That spawn clears the audit flag only once it has passed every
-                       later rule (main() clears it after judge() returns, or fails open on a crash); a refused, asked or
-                       override-lifted spawn clears nothing. The reason names the remedy. A payload with `agent_id` passes and
-                       clears nothing. An override lifts it and keeps the flag. A failed import allows.
-                       While the handoff is unread, handoff-unread speaks first. Cost: one flag-file
-                       existence check on a call with no flag; one small file written at compaction
-                       (reread_check --post-compact); no log line, hook, timer or process start on an
-                       allowed call. (precompact-handoff, item 16)
+  compaction-audit     deny. Text: hooks/guard_handoff.py
 
 Shell tools (Bash, PowerShell), in judge_shell order:
   builder-diff         deny. A builder commit or push whose diff holds a test path, judged
@@ -353,7 +344,7 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        covers it, or sets model fable (no standing role covers Fable). The owner's typed model name lifts agent-model-floor only (owner_names_model). The general override,
                        the owner's held model on the spawn's own model, or a step grant whose words name that model lifts the refusal of an Opus or a Fable spawn
                        (override.take); none lifts the settings-write ask.
-  ask-alone            deny. The one remaining ask (the agent-model cap write) chained with other commands. (ask-commands-run-alone)
+  ask-alone            deny. Text: hooks/guard_model_cap.py
   guard-crash          crash. The guard itself raised. The call is allowed and the log shows it.
 
 Other tools, in `judge` order:
@@ -489,79 +480,19 @@ Other tools, in `judge` order:
   ci-wait-cap          deny. Text: hooks/guard_ci_wait.py
   merge-checks, draft-pr, impeccable-review-only
                        deny. The MCP merge, pull request and Skill forms of the rules above.
-  simulator-boot-bypass
-                       deny. A raw `simctl boot` (through `xcrun` or bare), or an open of
-                       Simulator.app (`open -a Simulator`, `open -a Simulator.app`, an `open` of a
-                       path that ends in Simulator.app, `open -b com.apple.iphonesimulator`).
-                       Judged by the command word on the text alone, before any `simctl list`,
-                       and before the two rules below. The remedy is `sim-test`. An override
-                       lifts it. (sim-test-is-the-one-boot-path)
-  simulator-boot-cap, simulator-boot-twin
-                       deny. A simulator boot past the cap, or one that duplicates an idle device.
-                       They judge only `xcodebuild -destination` and the simulator MCP `launch`.
-                       (sweep-shuts-down-idle-simulators)
-  simulator-boot-route
-                       deny. An `xcodebuild -destination` that names a shut-down simulator. Judged
-                       after the cap and twin rules. The remedy is `sim-test` for the `test` action,
-                       else the generic destination. An override lifts it. (sim-test-is-the-one-boot-path)
-  simulator-boot-lease
-                       deny. A simulator MCP `launch` of a shut-down device, lock or no lock: no session
-                       holds a lease for it. The remedy is `sim-test`. Judged after the cap and twin
-                       rules. A launch of a booted device passes. An override lifts it.
-                       (sim-test-is-the-one-boot-path)
+  simulator-boot-bypass  deny. Text: hooks/guard_simulator.py
+  simulator-boot-cap     deny. Text: hooks/guard_simulator.py
+  simulator-boot-twin    deny. Text: hooks/guard_simulator.py
+  simulator-boot-route   deny. Text: hooks/guard_simulator.py
+  simulator-boot-lease   deny. Text: hooks/guard_simulator.py
   builder-test-edit, test-author-scope, record-writer-scope, designer-scope
                        deny. A role's write outside its scope. (builders-cannot-edit-tests)
   readonly-shell-write deny. Text: hooks/guard_readonly.py
-  handoff-sections     deny. A Write, Edit or MultiEdit to a session handoff (a `.md` file in
-                       `<config dir>/handoffs/`) whose resulting text lacks a section that step 4 of the
-                       installed `precompact_handoff_prompt.md` lists on its `handoff-sections` marker
-                       line, one `#` or `##` heading per name (an `N. ` step number may lead it). The reason names
-                       the missing sections. An Edit or MultiEdit is refused only for a section it removes
-                       from a handoff that holds it now; an edit that cannot
-                       be applied, an unreadable file, a prompt with no marker or one that cannot be read,
-                       and a failed import allow. Another file, a repo's own HANDOFF.md included, passes.
-                       A Bash call that puts content on the session handoff is judged too, as a Write of that
-                       content (the `handoff-shell-write` entry below): a rewrite agent put a handoff there with
-                       `cp`, and these rules ran on Write and Edit only.
-                       An override lifts it. Cost: reads on demand inside this call, one small read of the
-                       prompt file and, for an edit, of the handoff; no new log, hook, file or process start.
-                       (precompact-handoff, item 14)
-  handoff-too-big      deny. A Write, Edit or MultiEdit to a session handoff, from the session or an agent, whose resulting text
-                       estimates over HANDOFF_MAX_TOKENS (reread_check.py; ceil(UTF-8 bytes / 3.5)), unless the result is
-                       smaller than the file on disk. The reason gives the estimate, the limit and the cut order
-                       (history, then past review rounds, then mid-run CI reads). An edit that cannot be applied allows.
-                       A Bash call that puts content on the session handoff is judged too (see handoff-sections).
-                       An override lifts it. Cost: a path compare for any other file; the handoff on
-                       disk is read for an Edit (as handoff-sections does) and statted for a Write whose text is over the limit.
-                       (precompact-handoff, "Every handoff and compaction check", rule 1)
+  handoff-sections     deny. Text: hooks/guard_handoff.py
+  handoff-too-big      deny. Text: hooks/guard_handoff.py
   handoff-checked-stamp
-                       deny. A Write, Edit or MultiEdit to a session handoff (as handoff-sections judges it)
-                       that changes a premise's stamp (the line's text from its last `Checked` or `Re-checked`
-                       word, so a respelled, dropped or new stamp is a change), unless the session's transcript
-                       backs it. A premise is judged by its kind before the write; a new line by its own kind.
-                       Evidence: a successful, read-type, main-session tool_use after the last
-                       `compact_boundary` (none: the whole transcript) whose input holds a token of the
-                       premise's `Source:` (a path, a 7+ hex hash, a backticked command, a record slug); with
-                       no token, any one read-type call. No evidence: a Write or Edit of any file, an Agent
-                       call, a send or PR-write tool, a call that failed, any agent record (isSidechain or
-                       agent_id), and the handoff itself. An unchanged stamp, `Checked never`, a `ruling`
-                       premise and a handoff with no premise lines pass. The reason gives one remedy line per
-                       unbacked premise, naming its token or "any read". No transcript_path, an unreadable
-                       transcript, handoff or prompt, and a failed import allow. An override lifts it. Cost:
-                       reads on demand inside this call, the transcript once and only when a stamp changed,
-                       one more small read of the prompt, and for a Write the handoff on disk; no new log,
-                       hook, file or process start. A Bash call that puts content on the session handoff is judged
-                       too (see handoff-sections). (precompact-handoff, item 15)
-  handoff-shell-write
-                       deny. A Bash or PowerShell call that writes a session handoff whose text the guard cannot
-                       read before the command runs (a pipe, computed text, `perl -pi -e`, `sed -i`, a python
-                       script with no literal text or path). A write it can read (`cp`, `mv`, `rsync`, `ditto`,
-                       `dd`, `cat FILE > PATH`, `tee` or `cat >` with a heredoc, `python3 -c` with literal text)
-                       is judged by the three rules above; `>>` and `tee -a` add to the file on disk. The readers
-                       are `handoff_shell_writes` and `_handoff_segment_writes`. The reason names the Write tool.
-                       An override lifts it. Cost: a substring test for a call that never says `handoffs`; for one
-                       that does, the readers' parse and a read of the source file.
-                       (precompact-handoff, "a Bash write onto the handoff is judged too")
+                       deny. Text: hooks/guard_handoff.py
+  handoff-shell-write  deny. Text: hooks/guard_handoff.py
   env-file, frozen-path, config-edit, agent-model-cap
                        the write-tool forms of the rules above. Every deny runs over all path
                        fields of a call before any ask.
@@ -718,15 +649,16 @@ while True:
         _loading = "guard_core"
         import guard_core
         from guard_core import (
-            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, REPLAY_MARKS, heredoc_heads, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
+            AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, GIT_WORK_TREE_RE, REPLAY_MARKS, POWERSHELL_CALL, READ_ONLY_TOOLS, REDIRECTION, REFUTER_ROLE, SHELL_TOOLS,
             WRITER_ROLE, WRITE_TOOLS, _absolute, _expanded, _force_utf8_streams,
-            _resolved, _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
-            command_indexes, command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
-            inner_commands, nested_script, norm,
-            _segment_cd_target, _split_heredocs, _RUNNER,
+            _resolved,  # noqa: F401  re-exported: hooks/config_watch.py calls guard._resolved
+            _run_dir, _segment_git_c_target, agent_role, basename, cap_safe,
+            command_root, git_calls, is_cloud, is_worktree, log_path_and_text,
+            inner_commands, norm,
+            _segment_cd_target, _RUNNER,
             path_is_inside, primary_checkout, record, refuse, resolve_command,
             resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
-            segment_tokens, split_segments, strip_heredoc_bodies, strip_redirections,
+            segment_tokens, split_segments, strip_heredoc_bodies,
             _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, walk_quotes,
             layout_module as _layout_module,
         )
@@ -742,7 +674,6 @@ while True:
             checkout_conflict_resolve, names_only_files, one_place, session_id_of, shared_tree_match,
             in_any_session_scratchpad, stash_takes_the_stack, subject_state, under_session_scratchpad,
             scratchpad_clear_writer, scratchpad_folder_writer, scratchpad_record_writer, scratchpad_writer_of,
-            SCRATCHPAD_GLOB_MAGIC, expand_shell_braces,
         )
         _loading = "guard_pointer"
         from guard_pointer import (
@@ -755,7 +686,7 @@ while True:
             PUSH_AGENT_REASON, PUSH_ALL_AGENT_REASON, PUSH_ALL_REASON, PUSH_REASON,
             ARCHIVE_GUARD_REASON, archive_guard_hits,
             cmd_exe_delete_hit, delete_text, linked_nm_hit, parent_delete_hit, push_ask_hit, push_verdict,
-            rm_delete_hit, SUBST_OPEN, _in_group,
+            rm_delete_hit,
         )
         _loading = "guard_merge"
         from guard_merge import (
@@ -773,7 +704,7 @@ while True:
         _loading = "guard_frozen"
         from guard_frozen import (
             FROZEN_REASON, PROTECTED_MUTATING_COMMAND, _holds_frozen, _resolve_vars, _shell_write_hit,
-            interpreter_scripts, interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
+            interpreter_write_hit, is_frozen, is_project_config, project_config_shell_hit, shell_write_hit,
             is_protected, protected_reason, protected_shell_hit,
             PROJECT_FROZEN_FILES,  # noqa: F401  re-export: test_shared_names and test_wrappers read guard.PROJECT_FROZEN_FILES
         )
@@ -854,14 +785,44 @@ while True:
             _comparison_spans,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _mask_comparisons,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _redirect_targets,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            _redirect_writes,
             _mktemp_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             _verb_written_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             readonly_write_hit,
             READONLY_SHELL_WRITE_REASON,
         )
         _loading = "guard_model_cap"
-        import guard_model_cap  # noqa: F401  empty until its family moves
+        import guard_model_cap  # noqa: F401  its names come in by the from-import below
+        from guard_model_cap import (
+            SETTINGS_BASENAMES,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AGENT_CAP_KEY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AGENT_CAP_ASSIGN,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CAP_CONTENT_FIELDS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CAP_MAX_VALUE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CAP_MAX_CHANGE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CAP_MAX_PATH,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            CAP_ASK_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            is_settings_file,
+            _json_value_text,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            json_cap_values,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _cap_reading,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            cap_change_parts,
+            cap_change,
+            write_content_parts,
+            cap_ask_reason,
+            PENDING_ASK,
+            FORCED_PUSH_LABEL,
+            ASK_ALONE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            ask_command,
+            background_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            count_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            UNSAFE_TEXT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            ASSIGN_WORD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            COUNT_ARG,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            harmless_lead,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            harmless_tail,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            harmless_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            settle_ask,
+        )
         _loading = "guard_cite"
         import guard_cite  # noqa: F401  its names come in by the from-import below
         from guard_cite import (
@@ -946,7 +907,51 @@ while True:
             write_targets,
         )
         _loading = "guard_handoff"
-        import guard_handoff  # noqa: F401  empty until its family moves
+        import guard_handoff  # noqa: F401  its names come in by the from-import below
+        from guard_handoff import (
+            HANDOFF_UNREAD_REASON,
+            HANDOFF_UNREAD_WHY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_UNREAD_WHY_AGENT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_TOO_BIG_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_unread_fields,
+            COMPACTION_AUDIT_REASON,
+            COMPACTION_AUDIT_TRANSCRIPT,
+            audit_helper_hit,
+            HANDOFF_SECTIONS_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            session_handoff_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_sections_result,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_target_path,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_sections_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_STAMP_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding  # glossary-ok: the pinned names of existing handoff rules
+            handoff_stamp_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding  # glossary-ok: the pinned names of existing handoff rules
+            judge_handoff_write,
+            HANDOFF_SHELL_WRITE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_FOLDER_NAME,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_READ_CAP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _read_text,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_heredoc_texts,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_COPY_VERBS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_DD_KEYS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_IN_PLACE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_redirect_text,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_named,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_segment_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _py_handoff_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_CONFIG_VAR,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_NO_CONTENT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _expand_config_dir,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_WIN_PATH,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            HANDOFF_TILDE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _shell_text_paths,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _handoff_puts_no_content,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_shell_writes,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            handoff_shell_judge,
+            SCRATCHPAD_REDIRECT_WORD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            scratchpad_copies,
+            scratchpad_command_words,
+            AUDIT_SPAWN_PASSED,
+            audit_flag_clear_after_allow,
+        )
         _loading = "guard_paths"
         import guard_paths  # noqa: F401  empty until its family moves
         _loading = "guard_scratchpad_owner"
@@ -973,7 +978,22 @@ while True:
             impeccable_command_hit,
         )
         _loading = "guard_simulator"
-        import guard_simulator  # noqa: F401  empty until its family moves
+        import guard_simulator  # noqa: F401  its names come in by the from-import below
+        from guard_simulator import (
+            SIM_MCP,
+            SIM_BOOT_CAP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _simctl_boot_args,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _sim_commands,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _xcodebuild_boot_names,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _sim_boots,
+            _simulator_app_open,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            sim_bypass_hit,
+            SIM_BYPASS_REASON,
+            SIM_ROUTE_VALUE_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _sim_route_remedy,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            sim_lease_holds,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            sim_boot_refusal,
+        )
         _loading = "guard_workflow_args"
         import guard_workflow_args  # noqa: F401  its names come in by the from-import below
         from guard_workflow_args import (
@@ -1126,542 +1146,6 @@ def in_throwaway(segments, number: int, cwd: str, ends=()) -> bool:
     return all(folder and path_is_inside(folder, tempfile.gettempdir()) for folder in judged)
 
 
-HANDOFF_UNREAD_REASON = (
-    "Rule (handoff unread): %(why)s "
-    "Remedy: Read %(path)s now%(span)s. The Reads clear this check once together they cover every line. "
-    "A Read of more than %(lines)d lines or %(cap)d estimated tokens covers nothing, so read it in pages. "
-    "Then repeat the call."
-)
-HANDOFF_UNREAD_WHY = "context was compacted and this session has not read its handoff."
-HANDOFF_UNREAD_WHY_AGENT = "an agent rewrote this session's handoff and this session has not read the rewrite."
-
-HANDOFF_TOO_BIG_REASON = (
-    "Rule (handoff-too-big): this write leaves the session handoff at an estimated %d tokens, over the limit of %d "
-    "(ceil(UTF-8 bytes / 3.5)). "
-    "Remedy: summarize more and write it again. Cut history first, then past review rounds, then mid-run CI reads, "
-    "as step 4 of the installed precompact_handoff_prompt.md says. Keep every ruling and every open id. "
-    "A write that leaves the file smaller than it is now passes, so trim in steps. "
-    "(decision precompact-handoff, the handoff size limit)"
-)
-
-
-def handoff_unread_fields(path, payload):
-    """The fields of HANDOFF_UNREAD_REASON: the cause (compaction, or an agent's rewrite), the handoff path, and the
-    lines still unread. reread_check holds the flag and the counts."""
-    agent, unread = reread_check.unread_note(payload)
-    return {"why": HANDOFF_UNREAD_WHY_AGENT if agent else HANDOFF_UNREAD_WHY, "path": path,
-            "span": " (lines still unread: %s)" % unread if unread else "",
-            "lines": reread_check.READ_MAX_LINES, "cap": reread_check.READ_CAP_TOKENS}
-
-# The remedy is reread_check's: its one text serves this refusal and the Stop block. One `%s`: the handoff path.
-# The cite is a literal here, since the refusal-cite scan reads literals; reread_check.AUDIT_CITE is its twin.
-COMPACTION_AUDIT_REASON = "Rule (compaction audit): " + reread_check.AUDIT_OWED + reread_check.AUDIT_REMEDY + (
-    " (decision precompact-handoff, item 16)")
-# The refusal ends with the session's transcript path, which an `Audit:` brief must name (reread_check.audit_spawn).
-COMPACTION_AUDIT_TRANSCRIPT = " This session's transcript path, which the brief must name: "
-
-
-def audit_helper_hit(tool: str, tool_input, handoff: str) -> bool:
-    """True when the call is the audit helper command the compaction-audit remedy prints: that exact text, or the same
-    words in other quotes or through a symlink to the helper (reread_check.audit_helper_allows). Nothing chained,
-    piped, substituted or added."""
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return tool == "Bash" and isinstance(command, str) and reread_check.audit_helper_allows(command, handoff)
-
-
-HANDOFF_SECTIONS_REASON = (
-    "Rule (handoff-sections): this write would leave the session handoff without a section the "
-    "installed handoff prompt requires. Missing: %s. "
-    "Remedy: write the whole handoff again with every required section under its own `## ` heading, "
-    "as step 4 of the installed precompact_handoff_prompt.md lists them, then repeat the call. "
-    "(decision precompact-handoff, a handoff keeps its required sections)"
-)
-
-
-def session_handoff_path(target, cwd, shell=False):
-    """The absolute path of `target` when it is a session handoff (`<config dir>/handoffs/<session id>.md`, the path
-    precompact_handoff.handoff_path builds; `<id>.inbox.md` and any other file there are not), else ''. A path a shell
-    command names (`shell`) has its quotes dropped and its `$VAR` expanded too. A folder named `handoffs` in any letter
-    case is also compared as a file, so a spelling the volume reads as the same folder counts (`HANDOFFS` on a
-    case-insensitive one). A path compare and, for that name only, three stats: it reads no file."""
-    if shell:
-        target = target.strip("'\"")
-    if not target.lower().endswith(".md"):
-        return ""
-    path = os.path.expanduser(target)
-    path = os.path.expandvars(path) if shell else path
-    path = path if os.path.isabs(path) else os.path.join(cwd or "", path)
-    folder = os.path.join(guard_core.config_dir(), "handoffs")
-    here = os.path.dirname(path)
-    same = (os.path.normcase(os.path.normpath(here)) == os.path.normcase(os.path.normpath(folder))
-            or os.path.normcase(os.path.realpath(here)) == os.path.normcase(os.path.realpath(folder))
-            or (os.path.basename(here).lower() == "handoffs" and os.path.isdir(here) and os.path.isdir(folder)
-                and os.path.samefile(here, folder)))
-    stem = os.path.basename(path)[:-3]
-    return path if same and stem and "." not in stem else ""
-
-
-def handoff_sections_result(tool, tool_input, target, cwd):
-    """(before, after): the text a Write, Edit or MultiEdit would leave in a session handoff file, and the
-    text the file holds now (None for a Write, which is judged on its own text). None when the target
-    is not a session handoff (`session_handoff_path`) or the
-    result cannot be worked out (an edit whose old text is absent, an unreadable file): the tool fails on
-    its own then, and the rule allows. Reads the target only for an Edit or MultiEdit, once."""
-    if tool not in ("Write", "Edit", "MultiEdit"):
-        return None
-    path = session_handoff_path(target, cwd)
-    if not path:
-        return None
-    if tool == "Write":
-        content = tool_input.get("content")
-        return (None, content) if isinstance(content, str) else None
-    edits = tool_input.get("edits") if tool == "MultiEdit" else [tool_input]
-    if not isinstance(edits, list):
-        return None
-    try:
-        with open(path, "r", encoding="utf-8") as handle:
-            before = text = handle.read()
-    except (OSError, ValueError):
-        return None
-    for edit in edits:
-        old, new = (edit.get("old_string"), edit.get("new_string")) if isinstance(edit, dict) else (None, None)
-        if not isinstance(old, str) or not isinstance(new, str) or not old or old not in text:
-            return None
-        text = text.replace(old, new) if edit.get("replace_all") is True else text.replace(old, new, 1)
-    return before, text
-
-
-def handoff_target_path(target, cwd):
-    """A write target as a path: `~` expanded, a relative path joined to the call's cwd."""
-    path = os.path.expanduser(target)
-    return path if os.path.isabs(path) else os.path.join(cwd or "", path)
-
-
-def handoff_sections_hit(tool, tool_input, target, cwd, result=False):
-    """The required handoff sections a write to a session handoff would drop, as one text, else "". The
-    list is the prompt's marker, read by precompact_handoff.missing_sections, which fails open: an unread
-    prompt or marker gives none. A Write is refused for any name its text lacks. An Edit or MultiEdit is
-    refused only for a name the result lacks and the file holds now: it drops nothing from a handoff that
-    already lacked the name. The prompt is read once per call, and both texts are judged against that read.
-    A failed import or a `result` that is not a (before, after) pair of texts allows. `result` is
-    handoff_sections_result's value when the caller has it already."""
-    if result is False:
-        result = handoff_sections_result(tool, tool_input, target, cwd)
-    if result is None or not (isinstance(result, tuple) and len(result) == 2 and isinstance(result[1], str)
-                              and (result[0] is None or isinstance(result[0], str))):
-        return ""
-    try:
-        from precompact_handoff import missing_sections, required_sections
-        names = required_sections()
-    except Exception:
-        return ""
-    before, after = result
-    gone = missing_sections(after, names)
-    if before is not None:
-        already = set(missing_sections(before, names))
-        gone = [name for name in gone if name not in already]
-    return ", ".join(gone)
-
-
-HANDOFF_STAMP_REASON = (
-    "Rule (handoff-checked-stamp): this write restamps the Checked value of a premise in the session handoff, and "
-    "this session's own transcript holds no check of it since its last compact boundary. A stamp says you checked "
-    "the premise. Remedy: check each premise below, then repeat the call, or write `Checked never` on it.\n%s\n"
-    "(decision precompact-handoff, item 15)"
-)
-
-
-def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
-    """(remedy lines, ids) for the premises that a write to a session handoff restamps with no evidence in the
-    session's transcript, else None. A premise's before kind judges it, a stamp spelled other than `Checked <value>`
-    counts, and only a read-type call that did not fail backs a token (precompact_handoff.backed_premises).
-    `result` is handoff_sections_result's (before, after), None for no handoff. A Write has no before, so the handoff on disk is its before (a missing file holds none). Premise parsing and the
-    transcript scan are precompact_handoff's. The transcript is read once, and only when a stamp changed. Fails open:
-    no transcript_path, an unreadable transcript, handoff or prompt, a prompt with no premises name, a failed import."""
-    if result is None or not isinstance(transcript, str) or not transcript:
-        return None
-    try:
-        import precompact_handoff
-        name = precompact_handoff.premises_section()
-        if not name:
-            return None
-        before, after = result
-        path = handoff_target_path(target, cwd)
-        if before is None:
-            try:
-                with open(path, "r", encoding="utf-8") as handle:
-                    before = handle.read()
-            except FileNotFoundError:
-                before = ""
-        need = precompact_handoff.stamp_changes(before, after, name)
-        backed = precompact_handoff.backed_premises(transcript, need, path) if need else None
-    except Exception:
-        return None
-    if backed is None:
-        return None
-    unbacked = [(pid, tokens) for pid, tokens in need if pid not in backed]
-    if not unbacked:
-        return None
-    lines = ["  %s: %s." % (pid, "read or run " + " or ".join(tokens[:3]) if tokens else "any read")
-             for pid, tokens in unbacked]
-    return "\n".join(lines), ", ".join(pid for pid, _tokens in unbacked)
-
-
-def judge_handoff_write(tool, tool_input, target, cwd, transcript, result=False):
-    """Refuse a write to a session handoff that the three handoff rules refuse, in their order: a missing section
-    (handoff-sections), a size over the limit (handoff-too-big), an unbacked restamp (handoff-checked-stamp). `result` is
-    the (before, after) pair of texts the write leaves, as handoff_sections_result gives it; False asks that function
-    (a Write, Edit or MultiEdit), and a Bash write passes the pair it built (`handoff_shell_judge`). Cost: a path
-    compare for any other file; the stat of the handoff on disk only for a Write whose text is over the limit."""
-    if result is False:
-        result = handoff_sections_result(tool, tool_input, target, cwd)
-    dropped = handoff_sections_hit(tool, tool_input, target, cwd, result)
-    if dropped:
-        refuse(tool, "deny", "handoff-sections", HANDOFF_SECTIONS_REASON % dropped, dropped)
-    if result:
-        oversize = reread_check.too_big_estimate(result, handoff_target_path(target, cwd))
-        if oversize:
-            refuse(tool, "deny", "handoff-too-big", HANDOFF_TOO_BIG_REASON % (oversize, reread_check.HANDOFF_MAX_TOKENS),
-                   "%d estimated tokens" % oversize)
-    stamped = handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result)  # glossary-ok: main's name for the rule, moved unchanged
-    if stamped:
-        refuse(tool, "deny", "handoff-checked-stamp", HANDOFF_STAMP_REASON % stamped[0], stamped[1])  # glossary-ok: the rule's fixed id and its reason, moved unchanged
-
-
-HANDOFF_SHELL_WRITE_REASON = (
-    "Rule (handoff-shell-write): this command puts content on the session handoff that the guard cannot read before "
-    "the command runs (a pipe from a program, computed text, or a file the command makes itself), so the handoff "
-    "rules cannot judge it. "
-    "Remedy: write the handoff with the Write tool, then repeat the call. "
-    "(decision precompact-handoff, a Bash write onto the handoff is judged too)"
-)
-
-HANDOFF_FOLDER_NAME = re.compile(r"handoffs", re.IGNORECASE)   # the pre-check: a command that never says it cannot name the folder
-HANDOFF_READ_CAP = 1 << 20   # a source file is read to this many bytes: a handoff that long is over the limit anyway
-
-
-def _read_text(path):
-    """The text of a file, up to HANDOFF_READ_CAP bytes, or None when it is missing, a folder or unreadable. A line end
-    reads as LF, as a text-mode read gives it (the Edit reader here reads so), so one file gives one estimate on every
-    host: a CRLF file read as it is would count a byte more a line on Windows."""
-    try:
-        with open(path, "rb") as handle:
-            text = handle.read(HANDOFF_READ_CAP + 1).decode("utf-8", "replace")
-        return text.replace("\r\n", "\n").replace("\r", "\n")
-    except OSError:
-        return None
-
-
-def _handoff_heredoc_texts(segments, bodies):
-    """{segment number: heredoc text} for each segment that owns exactly one heredoc: the body and the newline that ends
-    its last line, as the shell hands it on. The body of an unquoted delimiter is left out when it holds `$` or a
-    backtick, which the shell expands. A segment with a `<<-` or `<<<`, or two heredocs, and a count of headers that
-    does not match the bodies, are left out too."""
-    heads = [len(heredoc_heads(segment)[0]) for segment in segments]
-    if sum(heads) != len(bodies):
-        return {}
-    texts, used = {}, 0
-    for number, count in enumerate(heads):
-        quote, body = (bodies[used][0], bodies[used][1]) if count == 1 else ("", None)
-        used += count
-        if body is None or "<<-" in segments[number] or "<<<" in segments[number]:
-            continue
-        if not quote and ("$" in body or "`" in body):
-            continue
-        texts[number] = body + "\n"
-    return texts
-
-
-HANDOFF_COPY_VERBS = ("cp", "mv", "rsync", "ditto")   # copy a file onto a destination: the source's text lands there
-HANDOFF_DD_KEYS = ("if", "of", "bs", "status")   # a `dd` with any other key (`seek=`, `count=`, `conv=`) writes a part or a change of its input
-HANDOFF_IN_PLACE = re.compile(r"-(?![MIe])[A-Za-z0-9]*i|--in-place\b")   # `perl -pi -e`, `sed -i`: a program's text rewrites the file
-
-
-def _handoff_redirect_text(verb, args, where, heredoc, read=_read_text):
-    """The text a `> PATH` redirect puts on its target, as the command in front of it makes it: nothing for a bare
-    redirect, `:` or `true`; the heredoc for `cat`; the files `cat` names (read through `read`); else None (not told
-    before it runs)."""
-    if verb in ("", ":", "true") and not args:
-        return ""
-    if verb != "cat" or any(arg.startswith("-") or "$" in arg or "`" in arg for arg in args):
-        return None
-    if not args:
-        return heredoc
-    texts = [read(shell_abs(arg, where) or "") for arg in args]
-    return None if None in texts else "".join(texts)
-
-
-def _handoff_named(target, where):
-    """The absolute path of `target` when it is a session handoff, else '': the default target filter of
-    `_handoff_segment_writes`."""
-    return session_handoff_path(target, where, True)
-
-
-def _handoff_segment_writes(segment, where, heredoc, sources=None, named=_handoff_named):
-    """[(path, text, append)] for each write one shell segment makes onto a session handoff, `text` None when the guard
-    cannot tell it before the command runs; [] for a segment that writes none, or one it cannot read. Only this reads a
-    segment's write forms for the handoff rules, over the redirect, `tee` and copy readers the other rules use
-    (`_redirect_writes`, `_verb_written_paths`, `scratchpad_copies`). `sources`, a list, takes the normalised path of
-    each file whose text a write copies. `named(target, where)` picks the targets that count: a handoff by default,
-    or a given set of files, so the same reader finds the writes to a source:
-    - a redirect (`>`, `>>`, `>|`), the text of the command in front of it;
-    - `tee PATH`, the heredoc of the segment;
-    - `cp`, `mv`, `rsync` and `ditto` of a readable file, onto the handoff or into the handoffs folder (the copy takes
-      the source's name), the source's text;
-    - `dd if=FILE of=PATH`, the file's text; `dd` with another key, and stdin, are unknown;
-    - `perl -pi -e` and `sed -i` on the handoff, unknown."""
-    tokens = segment_tokens(strip_redirections(segment))
-    starts = command_indexes(tokens) if tokens else []
-    one = tokens is not None and len(starts) <= 1
-    verb = basename(tokens[starts[0]]).lower() if one and starts else ""
-    args = tokens[starts[0] + 1:] if one and starts else []
-
-    def read(path):
-        if sources is not None and path:
-            sources.append(os.path.normcase(os.path.normpath(path)))
-        return _read_text(path)
-
-    out = []
-    for target, append in _redirect_writes(segment):
-        path = named(target, where)
-        if path:
-            out.append((path, _handoff_redirect_text(verb, args, where, heredoc, read) if one else None, append))
-    if not one:
-        return out
-    if verb == "tee":
-        append = any(arg == "--append" or (arg.startswith("-") and not arg.startswith("--") and "a" in arg) for arg in args)
-        for target in _verb_written_paths("tee", args):
-            path = named(target, where)
-            if path:
-                out.append((path, heredoc, append))
-    elif verb in HANDOFF_COPY_VERBS:
-        for _verb, source, dest, _into in scratchpad_copies(segment, where, HANDOFF_COPY_VERBS):
-            path = named(dest, where)
-            if path:
-                out.append((path, read(source), False))
-    elif verb == "dd":
-        keys = {arg.partition("=")[0]: arg.partition("=")[2] for arg in args if "=" in arg and not arg.startswith("-")}
-        path = named(keys.get("of", ""), where) if keys.get("of") else ""
-        if path:
-            plain = len(keys) == len(args) and set(keys) <= set(HANDOFF_DD_KEYS)
-            out.append((path, read(shell_abs(keys["if"], where) or "") if plain and keys.get("if") else None, False))
-    elif verb in ("perl", "sed") and any(HANDOFF_IN_PLACE.match(arg) for arg in args):
-        out += [(path, None, False) for path in (named(arg, where) for arg in args) if path]
-    return out
-
-
-def _py_handoff_writes(script, where):
-    """[(path, text, append)] for the writes a python script makes onto a session handoff, each read only when it is
-    `open(PATH, MODE).write(TEXT)`, `with open(PATH, MODE) as f:` holding only `f.write(TEXT)` calls, or
-    `Path(PATH).write_text(TEXT)`, with PATH, MODE and TEXT string literals and the call run once. A write of another
-    shape, a script that does not parse and a write to a path that is no literal are ('', None, False): unknown."""
-    import ast
-    import textwrap
-    unknown = ("", None, False)
-    try:
-        tree = ast.parse(textwrap.dedent(script))
-    except (SyntaxError, ValueError):
-        return [unknown]
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    branching = (ast.For, ast.AsyncFor, ast.While, ast.If, ast.Try, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda,
-                 ast.comprehension, ast.IfExp)
-
-    def literal(node):
-        return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
-
-    def argument(call, index, name):
-        if len(call.args) > index:
-            return call.args[index]
-        return next((each.value for each in call.keywords if each.arg == name), None)
-
-    def runs_once(node):
-        while node in parents:
-            node = parents[node]
-            if isinstance(node, branching):
-                return False
-        return True
-
-    def with_text(item):
-        variable = item.optional_vars.id if isinstance(item.optional_vars, ast.Name) else None
-        body = parents[item].body if variable else []
-        nodes = [n for statement in body for n in ast.walk(statement)]
-        names = [n for n in nodes if isinstance(n, ast.Name) and n.id == variable]
-        calls = [n for n in nodes if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
-                 and isinstance(n.func.value, ast.Name) and n.func.value.id == variable]
-        if not variable or any(isinstance(n, branching) for n in nodes):
-            return None
-        texts = [literal(call.args[0]) if call.func.attr == "write" and len(call.args) == 1 else None for call in calls]
-        if len(names) != len(calls) or None in texts:
-            return None
-        order = sorted(zip(calls, texts), key=lambda pair: (pair[0].lineno, pair[0].col_offset))
-        return "".join(text for _call, text in order)
-
-    out = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        func = node.func
-        if isinstance(func, ast.Name) and func.id == "open":
-            mode_node = argument(node, 1, "mode")
-            mode = "r" if mode_node is None else literal(mode_node)
-            if mode is not None and not set(mode) & set("wax+"):
-                continue   # a read
-            named = literal(argument(node, 0, "file"))
-            path = session_handoff_path(named, where, True) if named is not None else ""
-            if mode is None or named is None:
-                out.append(unknown)
-            elif path:
-                up = parents.get(node)
-                call = parents.get(up)
-                if isinstance(up, ast.Attribute) and up.attr == "write" and isinstance(call, ast.Call) \
-                        and call.func is up and len(call.args) == 1:
-                    text = literal(call.args[0]) if runs_once(call) else None
-                elif isinstance(up, ast.withitem):
-                    text = with_text(up) if runs_once(parents[up]) else None
-                else:
-                    text = None
-                out.append((path, text, "a" in mode) if text is not None else unknown)
-        elif isinstance(func, ast.Attribute) and func.attr == "write_text":
-            owner = func.value
-            made = (isinstance(owner, ast.Call) and len(owner.args) == 1
-                    and (isinstance(owner.func, ast.Name) and owner.func.id == "Path"
-                         or isinstance(owner.func, ast.Attribute) and owner.func.attr == "Path"))
-            named = literal(owner.args[0]) if made else None
-            path = session_handoff_path(named, where, True) if named is not None else ""
-            text = literal(argument(node, 0, "data")) if runs_once(node) else None
-            if named is None or (path and text is None):
-                out.append(unknown)
-            elif path:
-                out.append((path, text, False))
-    return out
-
-
-HANDOFF_CONFIG_VAR = re.compile(r"\$\{CLAUDE_CONFIG_DIR(?:(:?)-([^{}]*))?\}|\$CLAUDE_CONFIG_DIR\b")
-HANDOFF_NO_CONTENT = ("rm", "unlink", "rmdir", "chmod", "chown", "chgrp", "touch", "mv")   # name a handoff and put no text on it (a `mv` whose destination is no handoff)
-
-
-def _expand_config_dir(text):
-    """`text` with `$CLAUDE_CONFIG_DIR` and `${CLAUDE_CONFIG_DIR}` read as the value the guard's own environment holds,
-    the one the session's tools run with, and `${CLAUDE_CONFIG_DIR:-DEFAULT}` as that value, else DEFAULT (`-` without the
-    colon takes DEFAULT only when the variable is unset). An unset variable stays as written in the plain forms: it
-    names no folder."""
-    if "CLAUDE_CONFIG_DIR" not in text:
-        return text
-    value = os.environ.get("CLAUDE_CONFIG_DIR")
-
-    def read(found):
-        colon, default = found.group(1), found.group(2)
-        if value:
-            return value
-        if default is None:
-            return found.group()
-        return "" if value == "" and colon == "" else default.strip("'\"")
-
-    return HANDOFF_CONFIG_VAR.sub(read, text)
-
-
-# A Windows drive path in a shell command: quoted whole, or an unquoted run. A POSIX shell (Git Bash) drops an unquoted
-# backslash and a Python literal reads `\U` as an escape, so the path is read with forward slashes, which Windows takes too.
-HANDOFF_WIN_PATH = re.compile(r"""(?<!\w)(?:"[A-Za-z]:\\[^"\n]*"|'[A-Za-z]:\\[^'\n]*'|[A-Za-z]:\\[^\s'"`|&;<>()]*)""")
-HANDOFF_TILDE = re.compile(r"""(?<![^\s=:"'(])~(?=[/\\\s"')]|$)""")   # a `~` the shell expands: a word's first character
-
-
-def _shell_text_paths(text, windows=None):
-    """`text` with the paths a Windows shell call names read as the shell reads them. On Windows (`windows`, the host by
-    default), a word's leading `~` is the environment's HOME when it is set, as in bash, since the home that
-    `os.path.expanduser` gives there is USERPROFILE; and each drive path takes forward slashes (`HANDOFF_WIN_PATH`).
-    Another host keeps `text` as it is."""
-    if not (os.name == "nt" if windows is None else windows):
-        return text
-    home = os.environ.get("HOME")
-    if home and not re.search(r"""[\s'"`$&;|<>()]""", home):
-        text = HANDOFF_TILDE.sub(lambda _found: home, text)
-    return type(text)(HANDOFF_WIN_PATH.sub(lambda found: found.group().replace("\\", "/"), text))
-
-
-def _handoff_puts_no_content(segment):
-    """True for a segment that is one `rm`, `chmod`, `touch` or `mv` and writes no handoff text (the readers found no
-    destination that is a handoff): it names the handoff to delete, move away or change its mode."""
-    tokens = segment_tokens(strip_redirections(segment))
-    starts = command_indexes(tokens) if tokens else []
-    return len(starts) == 1 and basename(tokens[starts[0]]).lower() in HANDOFF_NO_CONTENT
-
-
-def handoff_shell_writes(raw, cwd, tool="Bash"):
-    """[(path, text, append)] for each write a shell call makes onto a session handoff, `text` None when it cannot be
-    told before the command runs; None for a call that writes none. The command is read segment by segment
-    (`_handoff_segment_writes`), so each write keeps its own text, with `$CLAUDE_CONFIG_DIR` expanded first. A file a
-    write copies that any segment of the call writes holds text the disk does not show yet: that write is unknown. A
-    segment that `shell_write_hit` (the frozen-path and protected-path reader) hits and `_handoff_segment_writes`
-    does not explain is unknown unless it only deletes, moves away or changes the mode of the handoff
-    (`_handoff_puts_no_content`), as is a hit of `interpreter_write_hit` that no script explains. A crash of the read
-    allows and is logged, as every scan here fails open. Cost: a substring test for a call that never says `handoffs`;
-    the parse only after it; a file read only for a write onto a handoff."""
-    if not HANDOFF_FOLDER_NAME.search(raw):
-        return None
-    try:
-        def is_handoff(word, where):
-            return bool(session_handoff_path(word, where, True))
-
-        def read_paths(text):   # the text as the shell reads it, its variables and Windows paths settled
-            return _shell_text_paths(_expand_config_dir(_resolve_vars(_shell_text_paths(text))))
-        shell_hit = shell_write_hit(read_paths(raw), cwd, is_handoff, follow_cd=True)
-        py_hit = interpreter_write_hit(_shell_text_paths(raw), cwd, is_handoff)
-        kept, bodies = _split_heredocs(raw)   # the heredoc bodies stay as written: they are the text a write judges
-        ends = []
-        segments = split_segments(read_paths("\n".join(kept)), ends)
-        heredocs = _handoff_heredoc_texts(segments, bodies)
-        reads, sources, excused = [], set(), False   # per segment: (where, its writes, the files they copy)
-        for number, segment in enumerate(segments):
-            if not segment.strip():
-                continue
-            where = dir_before_segment(segments, number, cwd, ends) or cwd
-            copied = []
-            found = _handoff_segment_writes(segment, where, heredocs.get(number), copied)
-            if not found and shell_hit and shell_write_hit(segment, where, is_handoff):
-                if _handoff_puts_no_content(segment):
-                    excused = True
-                else:
-                    found = [("", None, False)]
-            sources.update(copied)
-            reads.append((where, found, copied, segment))
-        if sources:
-            def is_source(word, where):
-                full = shell_abs(os.path.expandvars(os.path.expanduser(word.strip("'\""))), where)
-                return full if full and os.path.normcase(os.path.normpath(full)) in sources else ""
-            written = {os.path.normcase(os.path.normpath(path))
-                       for where, _found, _copied, segment in reads
-                       for path, _text, _append in _handoff_segment_writes(segment, where, None, None, is_source)}
-            if interpreter_write_hit(raw, cwd, lambda word, where: bool(is_source(word, where))):
-                written |= sources   # a script writes one of them: which one is not told
-            reads = [(where, [(path, None, append) for path, _text, append in found] if written & set(copied) else found,
-                      copied, segment) for where, found, copied, segment in reads]
-        writes = [write for _where, found, _copied, _segment in reads for write in found]
-        if py_hit:
-            for kind, script, at in interpreter_scripts(_shell_text_paths(raw), cwd):
-                writes += _py_handoff_writes(script, at) if kind == "py" else []
-        return writes or ([("", None, False)] if (shell_hit and not excused) or py_hit else None)
-    except Exception as exc:
-        record(tool, "noted", "handoff-shell-write", "unknown: " + cap_safe(type(exc).__name__ + ": " + str(exc), 100))
-        return None
-
-
-def handoff_shell_judge(tool, raw, cwd, transcript, session_id=""):
-    """Judge a shell call that writes a session handoff as the three handoff rules judge a Write of the same text. A
-    `>>` or `tee -a` leaves the handoff on disk with the text added. A write whose text is not known before the command
-    runs is refused under handoff-shell-write. The audit helper's remedy call (reread_check.audit_helper_allows) names
-    the handoff only to read it, so it is no write, whatever path spells its script."""
-    owed = reread_check.audit_pending({"session_id": session_id}) if session_id else ""
-    if owed and audit_helper_hit(tool, {"command": raw}, owed):
-        return
-    for path, text, append in handoff_shell_writes(raw, cwd, tool) or ():
-        if text is None:
-            refuse(tool, "deny", "handoff-shell-write", HANDOFF_SHELL_WRITE_REASON, path or "shell write")
-        before = _read_text(path) if append else None
-        result = (None, text) if before is None else (before, before + text)
-        judge_handoff_write(tool, {}, path, cwd, transcript, result)
-
-
 # agent-worktree-discard-is-noted: inside a worktree the harness made FOR an agent
 # (`<primary>/.claude/worktrees/<name>`, the same shape `agent_worktree_home` above reads), a
 # discard is ALLOWED and logged as a note, not asked. MEASURED: 18 shared-tree asks in
@@ -1678,212 +1162,6 @@ def agent_owned_worktree(root: str):
     if not primary:
         return None
     return path_is_inside(root, os.path.join(primary, ".claude", "worktrees"))
-
-
-# ------------------------------------------------------------------ the agent model cap
-#
-# The owner's user settings cap an agent's model with `CLAUDE_CODE_SUBAGENT_MODEL` and
-# `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`. User settings are one layer of the settings stack, and a
-# project's own `.claude/settings.json` and `.claude/settings.local.json` override them. Decision 7
-# allows a write to both, so the write that Decision 7 allows is also the write that lifts the cap.
-#
-# The answer is `ask`, never `deny`. The same write is how an Opus agent gets enabled on purpose,
-# so the owner answers one call at a time. A wall here would only push the work off the guard's
-# path.
-#
-# THE SETTINGS TEST IS A BASENAME, and it is taken from the RESOLVED path as well as from the
-# spelling the tool passed. Rule 7 resolves its own paths with `realpath`, so a basename test on the
-# spelling alone would leave rule 8 blind to a shape rule 7 already sees: a symlink named
-# `alias.json` that points at a project's `.claude/settings.json`. The resolve sits inside a `try`,
-# so the cannot-raise property of this rule holds. The managed settings file joins the list at the
-# same price.
-SETTINGS_BASENAMES = ("settings.json", "settings.local.json", "managed-settings.json")
-
-# The cap's two variables, and a value beside one of them. The key side carries the optional
-# `_FORCE` GREEDILY, so `CLAUDE_CODE_SUBAGENT_MODEL_FORCE` reads as its own key and never as the
-# shorter key followed by stray text. One value pattern covers a JSON pair (`"KEY": "value"`) and a
-# shell assignment (`KEY=value`), because a heredoc body carries either.
-AGENT_CAP_KEY = re.compile(r"CLAUDE_CODE_(?:WORKFLOW_)?SUBAGENT_MODEL(?:_FORCE)?")
-AGENT_CAP_ASSIGN = re.compile(
-    r"(CLAUDE_CODE_(?:WORKFLOW_)?SUBAGENT_MODEL(?:_FORCE)?)['\"]?\s*[:=]\s*['\"]?([A-Za-z0-9][A-Za-z0-9._\-]*)"
-)
-
-# The fields a write tool carries its content in. `old_string` stands before `new_string`, so that
-# `cap_change` reads the value the edit ARRIVES at, not the value it leaves.
-#
-# EVERY EDIT IS READ. An earlier version of this rule read the first 200 edits of a `MultiEdit`,
-# and a review MEASURED the boundary that cap bought an attacker: 199 no-op edits ahead of the cap
-# change asked, 200 allowed. A bound that hides a lift is worse than no bound, and the scan is
-# cheap: MEASURED 2026-09-19 on this machine, the reading takes 2.8 ms over a 2 MB blob and 11.9 ms
-# over an 8 MB blob, linear, and 29 ms over an edit list of 5000. Nothing is capped here, and the
-# boundary is gone: 199, 200, 201, 400 and 5000 no-op edits ahead of the lift all ask.
-CAP_CONTENT_FIELDS = ("content", "old_string", "new_string", "new_source")
-CAP_MAX_VALUE = 60
-CAP_MAX_CHANGE = 300
-CAP_MAX_PATH = 200
-
-CAP_ASK_REASON = (
-    "Rule (configuration): this write sets the agent model cap, which the owner's user settings "
-    "hold. A project settings file overrides user settings, so the write lifts the cap for every "
-    "agent started there. Requested: {change}. File: {where}. "
-    "Approve it only when a model above Sonnet is wanted for this project. "
-    "(decision agent-model-cap, the owner's cap on the agent model lifts only with his word)"
-)
-
-
-def is_settings_file(path: str, cwd: str = "") -> bool:
-    """True when the path, or the path it resolves to, names a settings file.
-
-    The spelling is tested first, so a path that names no existing file still reads. The resolved
-    spelling is tested next, which is what catches a symlink pointing at a settings file. The
-    resolve is wrapped, so this predicate cannot raise.
-    """
-    if not path or not isinstance(path, str):
-        return False
-    if basename(path) in SETTINGS_BASENAMES:
-        return True
-    try:
-        return basename(_resolved(path, cwd)) in SETTINGS_BASENAMES
-    except Exception:
-        return False
-
-
-def _json_value_text(value) -> str:
-    """Return a JSON value as text, or '' for a value that is not a scalar."""
-    if isinstance(value, str):
-        return value
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, (int, float)):
-        return str(value)
-    return ""  # an object, a list or null: the key is named, the value is unread
-
-
-def json_cap_values(text: str):
-    """Return {key: value text} for each cap variable a JSON payload sets, else {}.
-
-    The walk reads KEYS, so a key spelled with a JSON escape (`\\u0043LAUDE_CODE_...`) reads the
-    same as a key spelled plainly, and a value the text pattern cannot read, an object or a number,
-    still names its key. Content that does not parse as JSON returns {} and leaves the text passes
-    to answer. The walk carries its own stack, so a deep payload cannot exhaust the interpreter's.
-    """
-    try:
-        parsed = json.loads(text)
-    except Exception:
-        return {}
-    found = {}
-    stack = [parsed]
-    while stack:
-        node = stack.pop()
-        if isinstance(node, dict):
-            for key, value in node.items():
-                if isinstance(key, str) and AGENT_CAP_KEY.fullmatch(key.strip()):
-                    found[key.strip()] = _json_value_text(value)
-                if isinstance(value, (dict, list)):
-                    stack.append(value)
-        elif isinstance(node, list):
-            for value in node:
-                if isinstance(value, (dict, list)):
-                    stack.append(value)
-    return found
-
-
-def _cap_reading(text: str):
-    """Return an ordered {key: value text} for ONE text, empty when it names no cap variable.
-
-    Three passes. THE TEXT PATTERN reads a `"KEY": "value"` pair and a `KEY=value` assignment, for
-    text that is no whole JSON document: an `Edit` fragment, a heredoc body, a `sed` expression. The
-    LAST assignment of a key wins there, which is what a `sed -i` expression carries: the
-    replacement stands after the text it replaces. THE BARE KEY catches a key whose value the
-    pattern cannot read, `"$OPUS_ID"` or an opening brace, and leaves it empty, which prints as
-    `(value unread)`: the guard never guesses a value the text does not carry. THE JSON WALK reads
-    the keys of text that parses as JSON, and its value wins, because it is the value the file will
-    hold.
-
-    Inside one text a READABLE value wins over a bare mention, because a key named twice in one blob
-    is a settings pair plus a mention of it, not a change.
-
-    THE LIMIT: a key spelled with a JSON escape inside text that does NOT parse as JSON, a heredoc
-    body on one shell line for instance, is out of reach of all three passes. The shell route reads
-    the whole command, and a command is no JSON document.
-    """
-    reading = {}
-    if not isinstance(text, str) or not text:
-        return reading
-    for found in AGENT_CAP_ASSIGN.finditer(text):
-        reading[found.group(1)] = found.group(2)
-    for found in AGENT_CAP_KEY.finditer(text):
-        reading.setdefault(found.group(0), "")
-    for key, value in json_cap_values(text).items():
-        if value or key not in reading:
-            reading[key] = value
-    return reading
-
-
-def cap_change_parts(parts) -> str:
-    """Return a short reading of each cap variable the write sets or changes, else ''.
-
-    A LATER PART IS AUTHORITATIVE, an unreadable value included. The parts arrive in the order the
-    write applies them, `old_string` before `new_string`, edit after edit, so the last part that
-    names a key is the part that decides what the file ends up holding. An `Edit` from `"sonnet"` to
-    `"$OPUS_ID"` therefore reads `(value unread)`, never `sonnet`: naming the value being LEFT would
-    tell the approver the opposite of what is being turned on.
-    """
-    order = []
-    values = {}
-    for part in parts:
-        for key, value in _cap_reading(part).items():
-            if key not in values:
-                order.append(key)
-            values[key] = value
-    if not order:
-        return ""
-    printed = [key + " = " + (cap_safe(values[key], CAP_MAX_VALUE) or "(value unread)")
-               for key in order]
-    return cap_safe(", ".join(printed), CAP_MAX_CHANGE)
-
-
-def cap_change(text: str) -> str:
-    """The one-text reading, for the shell route, which judges a whole command."""
-    return cap_change_parts([text])
-
-
-def write_content_parts(tool_input):
-    """Return the texts a write tool would put in the file, IN THE ORDER IT APPLIES THEM.
-
-    A list, never one joined blob, so `cap_change_parts` can tell the value an edit leaves from the
-    value it arrives at. Every edit of a `MultiEdit` is read: see the measurement beside
-    CAP_CONTENT_FIELDS.
-    """
-    if not isinstance(tool_input, dict):
-        return []
-    parts = []
-    for field in CAP_CONTENT_FIELDS:
-        value = tool_input.get(field, "")
-        if isinstance(value, str):
-            parts.append(value)
-    edits = tool_input.get("edits", [])
-    if isinstance(edits, list):
-        for edit in edits:
-            if not isinstance(edit, dict):
-                continue
-            for field in CAP_CONTENT_FIELDS:
-                value = edit.get(field, "")
-                if isinstance(value, str):
-                    parts.append(value)
-    return parts
-
-
-def cap_ask_reason(change: str, where: str) -> str:
-    """Build the printed ask, BOUNDED BY CONSTRUCTION.
-
-    The template is fixed, the change holds at most the cap's two keys with a value of at most
-    CAP_MAX_VALUE characters each, and the path is cut at CAP_MAX_PATH. So the reason cannot run
-    past roughly 800 characters however long the value or the path a tool passed. `cap_safe` does
-    the cleaning and marks each cut.
-    """
-    return CAP_ASK_REASON.format(change=cap_safe(change, CAP_MAX_CHANGE),
-                                 where=cap_safe(where, CAP_MAX_PATH))
 
 
 TEST_BASENAME = re.compile(
@@ -5477,138 +4755,6 @@ def opus_without_grant(tool_input) -> bool:
     return True
 
 
-# ASK ALONE (ruling ask-commands-run-alone). A command that would ASK is held, not printed, while the other rules run, so a
-# deny anywhere still wins. At the end, an ask command with any other command in the shell call (`&&`, `||`,
-# `;`, `|`, a newline) is refused, and the same command alone asks as before, as does one with a named
-# harmless lead or tail (harmless_commands, below). The deny
-# names the command by its kind, never its text. Only the first ask command is held: it is the one that
-# printed before.
-PENDING_ASK = []   # [(rule, reason, matched, command, verdict)], at most one
-FORCED_PUSH_LABEL = "forced push"   # the command label of a held forced push; a held push to main carries another
-ASK_ALONE_REASON = ("this shell call chains a command that needs the owner's answer (%s) with "
-                    "other commands. Run that command alone, in its own call, or drop it. "
-                    "(decision ask-commands-run-alone, a command that asks the owner runs alone)")
-
-
-def ask_command(rule: str, reason: str, matched: str, command: str, verdict: str = "ask") -> None:
-    """Hold one refusal until the other rules have run, so a deny anywhere still wins. `verdict` is what it
-    prints at the end: "ask" only for the cap write (rule agent-model-cap), "deny" for the rules that once asked
-    (decision guard-remedy-not-to-owner). A held deny prints its own reason, chained or not; only the held ask
-    turns into the run-alone deny when the call chains other commands (settle_ask)."""
-    if not PENDING_ASK:
-        PENDING_ASK.append((rule, reason, matched, rule + ", " + command, verdict))
-
-
-def background_commands(segment: str) -> int:
-    """The commands in one segment once an unquoted single `&` also separates them. `&&` is already
-    split, and a `&` that joins a redirect (`&>`, `>&`, `<&`) is no separator. A `&` with nothing
-    before it (PowerShell's call operator, the tail of `|&`) or nothing after it (a trailing job)
-    adds no command. Local to ask-alone: split_segments stays as the other rules read it."""
-    parts, quote, current, escaped = [], "", [], False
-    for index, char in enumerate(segment):
-        if escaped:
-            escaped = False   # `\"` inside double quotes is text, never the closing mark
-        elif quote:
-            escaped = quote == '"' and char == "\\" and not POWERSHELL_CALL[0]
-            quote = "" if char == quote else quote
-        elif char in "'\"":
-            quote = char
-        elif char == "&" and segment[index - 1:index] not in (">", "<") \
-                and segment[index + 1:index + 2] != ">":
-            parts.append("".join(current))
-            current = []
-            continue
-        current.append(char)
-    parts.append("".join(current))
-    return max(1, sum(1 for part in parts if part.strip()))
-
-
-def count_commands(text: str) -> int:
-    """The commands in a shell call: its segments, a single `&` as a separator, and the commands inside a
-    script handed to another interpreter (nested_script: `sh -c`, `cmd /c`, `pwsh -c`, `iex`,
-    `env -S`, `eval`), which stand in place of the call that holds them."""
-    commands = 0
-    for segment in split_segments(text):
-        if not segment.strip():
-            continue
-        commands += background_commands(segment)
-        tokens = segment_tokens(segment)
-        script = nested_script(tokens) if tokens else ""
-        if script:
-            commands += count_commands(script) - 1
-    return commands
-
-
-# THE HARMLESS ADDITIONS (decision ask-commands-run-alone). Two forms are no
-# extra command beside an ask command. Before it: `cd X &&`, `export NAME=value &&`, `Set-Location X;`.
-# After it: `| tail -N`, `| head -N`, `| Out-Null`, `&& echo <text>`, `; Write-Host <text>`. Each is
-# read by its separator and its tokens, so `; echo`, `| cat`, `; Write-Output`, `| tee`, `| sh`, `||`
-# and the aliases sl, chdir and Push-Location stay counted. A redirect, a substitution, a `&` or an
-# escaped quote (`\"`, `\'`) in the segment makes it a command. Only a run of them at the head and a run at the tail count.
-UNSAFE_TEXT = re.compile(r"""[<>`&]|\\["']|\$\(|\$\{""")  # an escaped quote may hide a command; a backslash in a path is fine
-ASSIGN_WORD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-COUNT_ARG = re.compile(r"^-(?:n)?\d+$|^-n\d+$")
-
-
-def harmless_lead(tokens: list, end: str) -> bool:
-    word, args = tokens[0].lower(), tokens[1:]
-    if word == "cd" and end == "&&":
-        # `cd -` is the previous folder, which no path in the command names
-        return args != ["-"] and (len(args) == 1 or (len(args) == 2 and args[0] in ("-P", "-L") and args[1] != "-"))
-    if word == "export" and end == "&&":
-        return bool(args) and all(ASSIGN_WORD.match(arg) for arg in args)
-    if word == "set-location" and end == ";":
-        return len(args) == 1 or (len(args) == 2 and args[0].lower() in ("-path", "-literalpath"))
-    return False
-
-
-def harmless_tail(tokens: list, before: str) -> bool:
-    word, args = tokens[0].lower(), tokens[1:]
-    if word in ("tail", "head") and before == "|":
-        return (len(args) == 1 and bool(COUNT_ARG.match(args[0]))) or (
-            len(args) == 2 and args[0] == "-n" and args[1].isdigit())
-    if word == "out-null" and before == "|":
-        return not args
-    return (word, before) in (("echo", "&&"), ("write-host", ";"))
-
-
-def harmless_commands(text: str) -> int:
-    """How many segments of `text` are a harmless lead or tail around the ask command. A segment
-    that does not read as one form counts as a command, and the first and last are never both read
-    as the ask command, so at least one segment stays."""
-    ends = []
-    segments = split_segments(text, ends)
-    count = len(segments)
-
-    def plain(index: int):
-        segment = segments[index]
-        if UNSAFE_TEXT.search(segment):
-            return None
-        tokens = segment_tokens(segment)
-        return tokens or None
-
-    head = 0
-    while head < count - 1 and (tokens := plain(head)) and harmless_lead(tokens, ends[head]):
-        head += 1
-    tail = count
-    while tail > head + 1 and (tokens := plain(tail - 1)) and harmless_tail(tokens, ends[tail - 2]):
-        tail -= 1
-    return head + count - tail
-
-
-def settle_ask(tool: str, raw: str) -> None:
-    if not PENDING_ASK:
-        return
-    rule, reason, matched, command, verdict = PENDING_ASK[0]
-    # An interpreter heredoc (python, node, perl, ruby) is one command: its body is not counted line by line.
-    # Strip the RAW command once. A second strip of stripped text reads a stray delimiter line as a new body.
-    text = strip_heredoc_bodies(raw, shells_only=True)
-    if count_commands(text) > 1:
-        if verdict == "ask" and count_commands(text) - harmless_commands(text) > 1:
-            refuse(tool, "deny", "ask-alone", ASK_ALONE_REASON % command, matched)
-    refuse(tool, verdict, rule, reason, matched)
-
-
 def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str) -> None:
     """Rule records-page-ready, the one refuse() for both forms of the ready mark: a shell call (judge_shell) and the MCP
     update_pull_request (judge). Marking a pull request ready while its head holds a stale records page, or while that page
@@ -6471,235 +5617,6 @@ SENDMESSAGE_REASON = ("A session_ id is not an agent name, so this SendMessage m
                       "(decision sendmessage-session-id-refused, a SendMessage names an agent, not a cloud session).")
 
 
-# ------------------------------------------------------------------ simulator boots
-#
-# Decision sweep-shuts-down-idle-simulators, rulings 3 and 4. A boot is an
-# `xcodebuild -destination` that names a shut-down simulator, or the simulator MCP tool's `launch`
-# naming one. `simctl list` runs only after a call matched as a boot. The idle test is the sweep
-# tier's own (`sweep.sim_keep_code`), imported lazily: janitor/sweep.py imports this file.
-# A raw `simctl boot` and a Simulator.app open are refused first, on the text alone, by
-# `simulator-boot-bypass` (decision sim-test-is-the-one-boot-path, ruling 4).
-SIM_MCP = "mcp__Claude_Code_iOS_Simulator__control"
-SIM_BOOT_CAP = 2
-
-
-def _simctl_boot_args(word: str, rest: list):
-    """The arguments after `simctl boot`, by the command word WORD (`xcrun` or `simctl`), or None when the
-    command is no `simctl boot`. The list is empty when xargs feeds the device."""
-    if word in ("xcrun", "simctl") and "simctl" in ([word] + rest):
-        after = ([word] + rest)[([word] + rest).index("simctl") + 1:]
-        if after[:1] == ["boot"]:
-            return after[1:]
-    return None
-
-
-def _sim_commands(segment: str):
-    """(command word as written, its arguments) at each command of SEGMENT and, through `inner_commands`, of each
-    command a wrapper hands on (`bash -c`, `sh -lc`, `sudo`, `$(...)`). The one walk of the simulator rules.
-    A quoted or echoed text is not a command and is not read."""
-    tokens = segment_tokens(segment)
-    if not tokens:
-        return
-    for start in command_indexes(tokens):
-        yield tokens[start], tokens[start + 1:]
-    for text in inner_commands(tokens):
-        for part in split_segments(text):
-            yield from _sim_commands(part)
-
-
-def _xcodebuild_boot_names(rest: list) -> list:
-    """The device names or UDIDs the arguments of an `xcodebuild` boot by `-destination`. Empty when it boots none."""
-    found = []
-    for i, token in enumerate(rest):
-        value = rest[i + 1] if token == "-destination" and i + 1 < len(rest) else (
-            token[len("-destination="):] if token.startswith("-destination=") else "")
-        # The tokens keep no quote marks, so a shell operator glued after the closing quote
-        # (`'id=X'&`, `"id=X">/dev/null`, `(cd ios && xcodebuild ... 'OS=17.0')`) is read into the value.
-        # Cut it at the first `&`, `<`, `>`, `|` or `;`, then drop each trailing `)` that no `(` opens,
-        # so "iPhone SE (3rd generation)" keeps its own paren.
-        value = re.split(r"[&<>|;]", value, maxsplit=1)[0]
-        while value.endswith(")") and value.count(")") > value.count("("):
-            value = value[:-1]
-        fields = dict(p.split("=", 1) for p in value.split(",") if "=" in p)
-        if "iOS Simulator" in fields.get("platform", "") and (fields.get("id") or fields.get("name")):
-            os_ = fields.get("OS", "")  # a numeric OS= filters a name; an id, or OS=latest, filters nothing
-            os_ = "" if fields.get("id") or not re.fullmatch(r"[0-9.]+", os_) else os_
-            found.append((fields.get("id") or fields["name"], os_))
-    return found
-
-
-def _sim_boots(segment: str) -> list:
-    """[(name or (name, OS), remedy)] for each simulator the xcodebuild commands of SEGMENT boot by `-destination`."""
-    return [(n, _sim_route_remedy(rest)) for command, rest in _sim_commands(segment)
-            if basename(command) == "xcodebuild" for n in _xcodebuild_boot_names(rest)]
-
-
-def _simulator_app_open(rest: list) -> bool:
-    """True when the arguments of an `open` name Simulator.app: `-a Simulator[.app]`, a path that ends in
-    Simulator.app, or `-b com.apple.iphonesimulator`. macOS reads these names without case."""
-    for i, arg in enumerate(rest):
-        low = arg.lower().rstrip("/")
-        if re.fullmatch(r"-[A-Za-z]*[ab][A-Za-z]*", arg) and i + 1 < len(rest):  # a cluster (`-ga`, `-an`) with a or b takes the next word
-            value = basename(rest[i + 1].rstrip("/"))
-            if ("a" in arg and re.sub(r"\.app$", "", value) == "simulator") or (
-                    "b" in arg and value == "com.apple.iphonesimulator"):
-                return True
-        elif low.endswith("/simulator.app") or low == "simulator.app":
-            return True
-    return False
-
-
-def sim_bypass_hit(segment: str) -> str:
-    """The matched text when one segment boots a simulator outside sim-test, else ''. Judged by the
-    command word, at each command of the segment and in each command a wrapper hands on
-    (`_sim_commands`), so `bash -c`, `sudo` and `$(...)` are read and a quoted or echoed text is not."""
-    for command, rest in _sim_commands(segment):
-        word = basename(command)
-        if word == "open" and _simulator_app_open(rest):
-            return ("open " + " ".join(rest))[:100]
-        if _simctl_boot_args(word, rest) is not None:
-            return " ".join([command] + rest)[:100]
-    return ""
-
-
-SIM_BYPASS_REASON = (
-    "a simulator is booted through `sim-test` alone: it takes the one lock per Mac, boots, runs the "
-    "tests and shuts down. Run `sim-test -scheme <scheme>` instead. "
-    "(decision sim-test-is-the-one-boot-path)"
-)
-
-
-# The xcodebuild options that take the next word as their value, written from memory of `man xcodebuild` and
-# not checked against it. Any other dash word is a flag with no value, so the word after it can be the action.
-# A wrong entry changes only the remedy text, never the verdict. A colon or `=` form
-# (`-only-testing:X`, `-scheme=X`) holds its value in the same word and is in no list.
-SIM_ROUTE_VALUE_FLAGS = frozenset({
-    "-project", "-workspace", "-target", "-scheme", "-configuration", "-xcconfig", "-arch", "-sdk", "-toolchain",
-    "-destination", "-destination-timeout", "-jobs", "-derivedDataPath", "-resultBundlePath", "-resultBundleVersion",
-    "-resultStreamPath", "-archivePath", "-exportPath", "-exportOptionsPlist", "-testPlan", "-xctestrun",
-    "-testProductsPath", "-only-testing", "-skip-testing", "-only-test-configuration", "-skip-test-configuration",
-    "-testLanguage", "-testRegion", "-test-iterations", "-parallel-testing-enabled", "-parallel-testing-worker-count",
-    "-maximum-parallel-testing-workers", "-maximum-concurrent-test-device-destinations",
-    "-maximum-concurrent-test-simulator-destinations", "-test-timeouts-enabled",
-    "-default-test-execution-time-allowance", "-maximum-test-execution-time-allowance",
-    "-test-repetition-relaunch-enabled", "-collect-test-diagnostics", "-enableCodeCoverage",
-    "-enableAddressSanitizer", "-enableThreadSanitizer", "-enableUndefinedBehaviorSanitizer",
-    "-enablePerformanceTestsDiagnostics", "-localizationPath", "-exportLanguage", "-clonedSourcePackagesDirPath",
-    "-packageCachePath", "-scmProvider", "-defaultPackageRegistryURL", "-packageAuthorizationProvider",
-    "-authenticationKeyPath", "-authenticationKeyID", "-authenticationKeyIssuerID", "-framework", "-library",
-    "-headers", "-debug-symbols", "-output", "-find-executable", "-find-library", "-importPlatform",
-    "-downloadPlatform", "-buildVersion", "-architectureVariant", "-exportPlatform", "-platform",
-})
-
-
-def _sim_route_remedy(rest: list) -> str:
-    """The remedy for an `xcodebuild -destination` command with arguments REST: `sim-test` with its arguments (no
-    -destination, no `test` action: sim-test adds it) when the action is `test`, else the generic
-    destination. The action is the word `test` that no option takes as its value. The shell's redirects
-    (`2>&1`, `> out.log`) and a lone `&` are no xcodebuild arguments, so the remedy drops them."""
-    args, action, skip = [], False, False
-    for i, token in enumerate(rest):
-        if skip:
-            skip = False
-        elif token in ("-destination", "&") or token.startswith("-destination="):
-            skip = token == "-destination"
-        elif re.fullmatch(r"\d*[<>&|]+", token):
-            skip = True  # a bare redirect operator (`>`, `2>`, `>&`, `&>`): its target is the next word
-        elif REDIRECTION.fullmatch(token):
-            pass
-        elif token == "test" and not (i and rest[i - 1] in SIM_ROUTE_VALUE_FLAGS):
-            action = True
-        else:
-            args.append(token)
-    if action:
-        return "Run `sim-test %s` instead." % " ".join(shlex.quote(a) for a in args)
-    return "Use `-destination 'generic/platform=iOS Simulator'` instead, and boot nothing."
-
-
-def sim_lease_holds(session: str, udids: list) -> bool:
-    """True when SESSION holds a live sim-lease whose recorded `udid` is every UDID in UDIDS (decision
-    sim-test-is-the-one-boot-path, ruling 5). The take that granted the lease found that device by name and wrote its
-    udid; a lease with no string udid holds nothing. The liveness test and the read live in bin/sim-lease,
-    loaded by path as it has no .py name. An empty session or UDIDS, or any failure to load or read, is False:
-    the refusal stands. The read takes no lock and writes nothing, and no bytecode file is written for the load."""
-    if not session or not udids:
-        return False
-    keep = sys.dont_write_bytecode
-    try:
-        sys.dont_write_bytecode = True
-        path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "bin", "sim-lease")
-        loader = importlib.machinery.SourceFileLoader("sim_lease", path)
-        spec = importlib.util.spec_from_loader("sim_lease", loader)
-        lease = importlib.util.module_from_spec(spec)
-        loader.exec_module(lease)
-        held = {e["udid"].casefold() for e in lease.live_leases()
-                if session == e.get("session") and isinstance(e.get("udid"), str)}
-    except Exception:
-        return False
-    finally:
-        sys.dont_write_bytecode = keep
-    return all(u.casefold() in held for u in udids)
-
-
-def sim_boot_refusal(tool: str, names: list, remedies: dict = None, session: str = "") -> None:
-    """Refuse a boot of any of NAMES when two devices are booted, or an idle twin is booted. After those two
-    rules, an `xcodebuild -destination` boot (REMEDIES maps a name to its remedy) is refused as
-    simulator-boot-route, and an MCP launch as simulator-boot-lease, unless SESSION holds a live sim-lease whose
-    recorded udid is the launched device (sim_lease_holds)."""
-    try:
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "janitor"))
-        import sweep
-    except Exception:
-        return  # fail open: no janitor beside this file (a cloud copy)
-    if not sweep.sim_available():
-        return
-    devices = sweep.sim_read_devices()
-    if devices is None:
-        return
-    shut_down = []
-    for name in names:
-        name, os_ = name if isinstance(name, tuple) else (name, "")  # a destination's OS= picks a runtime
-        key = name.strip().casefold()  # a name compares without case or outer spaces; a UDID has no case
-        hits = [d for d in devices if key == d["udid"].casefold() or key == d["name"].strip().casefold()]
-        if os_:  # not importable from sim_boot_record: its version() is nested in by_name_ok
-            hits = [d for d in hits if (v := d["runtime"].split("SimRuntime.")[-1].split("-", 1)[-1].replace("-", ".")) == os_
-                    or v.startswith(os_ + ".")] or hits  # no runtime matches: judge them all
-        hits = [d for d in hits if d["state"] != "Booted"]
-        if not hits:
-            continue  # unknown device, or every match already up: not a boot
-        booted = [d for d in devices if d["state"] == "Booted"]
-        if len(booted) >= SIM_BOOT_CAP:
-            refuse(tool, "deny", "simulator-boot-cap",
-                   "%d simulators are already booted: %s. Use one, or ask the owner to stop one, "
-                   "then boot." % (len(booted), "; ".join("%s (%s)" % (d["name"], d["udid"]) for d in booted)),
-                   name)
-        boots, table, now = (sweep.sim_read_boots(os.path.join(guard_core.config_dir(), "state", "sim-boots.jsonl")),
-                             sweep._read_ps_table(), time.time())
-        for twin, want in ((t, w) for t in booted for w in hits):
-            if (twin["udid"] in boots  # an unrecorded device is never idle
-                    and (twin["deviceTypeIdentifier"], twin["runtime"]) == (want["deviceTypeIdentifier"], want["runtime"])
-                    and sweep.sim_keep_code(twin, boots, table, now) is None):
-                refuse(tool, "deny", "simulator-boot-twin",
-                       "An idle booted simulator of the same type and runtime exists: %s (%s). Use it "
-                       "instead of booting another." % (twin["name"], twin["udid"]), name)
-        shut_down.append((name, [h["udid"] for h in hits]))
-    for name, udids in shut_down:
-        if tool == SIM_MCP:
-            if sim_lease_holds(session, udids):
-                continue  # this session's live lease is for this very device: the boot is under the lease
-            refuse(tool, "deny", "simulator-boot-lease",
-                   "A launch of the shut-down simulator %s boots it outside the one lock: the Mac "
-                   "shares one simulator across repos, and `sim-test` holds that lock. Run `sim-test`, "
-                   "which boots it under the lock, or launch a simulator that is already booted. "
-                   "A lease taken before leases held a device grants no launch: take it again with "
-                   "`sim-lease take --device duo|pro --pid PID --session ID`. "
-                   "(decision sim-test-is-the-one-boot-path)" % name, name)
-        elif (remedies or {}).get(name):
-            refuse(tool, "deny", "simulator-boot-route",
-                   "`xcodebuild -destination` boots %s outside the `sim-test` lock. %s "
-                   "(decision sim-test-is-the-one-boot-path)" % (name, remedies[name]), name)
-
-
 # The same gate for the protected-path rule, which reads more write forms (`writes_to`, protected=True).
 PROTECTED_WRITE_HINT = re.compile(
     r">|" + PROTECTED_MUTATING_COMMAND + r"|\b(?:sed|perl)\b|\bsort\b[^\n;|&]*\s(?:-[A-Za-z]*o\b|--output)|\bgit\b[^\n;|&]*\b(?:restore|checkout)\b"
@@ -6745,67 +5662,6 @@ def scratchpad_agent(payload) -> str:
     """The valid `agent_id` of the call, or '' for the top-level session and a call with no valid id."""
     agent = payload.get("agent_id") if isinstance(payload, dict) else None
     return agent if isinstance(agent, str) and AGENT_ID.match(agent) else ""
-
-
-REDIRECT_WORD = re.compile(r"(?:\d*[<>]+&?|&>>?)")
-
-
-def scratchpad_copies(command: str, cwd: str, verbs=("cp", "mv")):
-    """[(verb, source, destination, into)] for each `cp` and `mv` of the shell text (or each command word in `verbs`:
-    the handoff rules add `rsync` and `ditto`), as absolute paths: the
-    destination of each source (a folder destination takes the source's name), with `-t DIR` read too, for `cp` and `mv` only
-    (`rsync -t` keeps times). A flag
-    is skipped and so is a redirect; a flag's own value is not told (`cp -S .bak`), a rare miss. `into` is the
-    folder an `mv` moves its sources into (a folder destination, or the `-t` folder), else ''. It is '' too when
-    the destination word holds a brace list or a glob, which the shell makes into other words, and when any other
-    word of the text names that folder (`rm -rf S/sub && mv x S/sub/`)."""
-    found, ends, names, intos = [], [], {}, {}
-    segments = split_segments(command, ends)
-    for number, segment in enumerate(segments):
-        tokens = segment_tokens(segment)
-        if not tokens:
-            continue
-        where = dir_before_segment(segments, number, cwd, ends)
-        for token in tokens:   # every word that may name a folder, a flag's `=value` too
-            named = token.partition("=")[2] if token.startswith("-") else token
-            named = shell_abs(named, where) if named else None
-            if named:
-                names[os.path.normpath(named)] = names.get(os.path.normpath(named), 0) + 1
-        for word, args in scratchpad_command_words(tokens):
-            verb = basename(word)
-            if verb not in verbs:
-                continue
-            target_flag = verb in ("cp", "mv")
-            plain, target, take, skip = [], "", False, False
-            for arg in args:
-                if skip:
-                    skip = False
-                elif take:
-                    target, take = arg, False
-                elif target_flag and arg in ("-t", "--target-directory"):
-                    take = True
-                elif target_flag and arg.startswith("--target-directory="):
-                    target = arg.split("=", 1)[1]
-                elif REDIRECT_WORD.match(arg):
-                    skip = bool(REDIRECT_WORD.fullmatch(arg))   # `2> f` names its file in the next word
-                elif not arg.startswith("-") or arg == "-":
-                    plain.append(arg)
-            dest, sources = (target, plain) if target else ((plain[-1], plain[:-1]) if len(plain) > 1 else ("", []))
-            full = shell_abs(dest, where) if dest else ""
-            into = ""
-            if (full and sources and (target or dest.endswith(("/", os.sep)) or os.path.isdir(full))
-                    and expand_shell_braces(dest) == [dest] and not SCRATCHPAD_GLOB_MAGIC.search(dest)):
-                into = full
-                intos[os.path.normpath(full)] = intos.get(os.path.normpath(full), 0) + 1
-            for source in sources:
-                source_full = shell_abs(source, where)
-                if not full or not source_full:
-                    continue
-                folder = dest.endswith(("/", os.sep)) or os.path.isdir(full)
-                found.append((verb, source_full, os.path.join(full, os.path.basename(source.rstrip("/\\"))) if folder else full,
-                              into if verb == "mv" else ""))
-    return [(verb, source, dest, into if into and names.get(os.path.normpath(into)) == intos[os.path.normpath(into)] else "")
-            for verb, source, dest, into in found]
 
 
 def scratchpad_writes(payload, tool: str, tool_input: dict, cwd: str):
@@ -6942,30 +5798,6 @@ def scratchpad_folder_hit(payload, tool: str, tool_input: dict, cwd: str) -> str
             if held:
                 return "agent %s removes a scratchpad folder holding a file agent %s wrote: %s" % (agent, held[1], held[0])
     return ""
-
-
-def scratchpad_command_words(tokens):
-    """(command word, the words after it up to the group's close) at each command of one segment: its own, and
-    the one in each `(` or `$(` or backtick group, glued or spaced, with or without an assignment before it
-    (`out=$(python3 F)`, `(python3 F)`, `echo $(python3 F)`). The word may keep a glued `(` or `$(`; `basename`
-    cuts it."""
-    quoted = getattr(tokens, "quoted", ())
-    views = [(tokens, False)]
-    after_assignment = set()   # `x=$(cmd`: resolve_command skips the assignment and names the next word
-    for at, token in enumerate(tokens):
-        opened = SUBST_OPEN.match(token) if at not in quoted else None
-        if opened:
-            tick = opened.group(1) == "`"
-            inside = [token[opened.end():]]
-            views.append((inside + tokens[at + 1:], tick))
-            # The next word is the assignment's own value only while the group stays open; a group that closes
-            # in this token (`A=$(date)`) hands the next word to the shell as the command.
-            if opened.start(1) > 0 and _in_group(inside, tick) == inside:
-                after_assignment.add(at + 1)
-    for number, (view, tick) in enumerate(views):
-        for start in command_indexes(view):
-            if number or start not in after_assignment:
-                yield view[start], _in_group(view[start + 1:], tick)
 
 
 def scratchpad_stdin(args):
@@ -7233,21 +6065,6 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
                 or (is_settings_file(target, cwd) and cap_change_parts(write_content_parts(tool_input)))):
             return True
     return False
-
-
-# Set by rule compaction-audit when an Audit: spawn passes it. main() reads it after judge() returns.
-AUDIT_SPAWN_PASSED: list = []
-
-
-def audit_flag_clear_after_allow(payload) -> None:
-    """Drop the audit flag when the call was the Audit: spawn and judge() returned, so no later rule refused it
-    (a refusal, an ask or an override lift all end judge() in sys.exit). Never raises."""
-    try:
-        if AUDIT_SPAWN_PASSED:
-            from reread_check import audit_clear
-            audit_clear(payload)
-    except Exception:
-        pass
 
 
 # The cite of the answered-claim refusal. The reason itself is built by answered_claim_hit (hooks/answered_claims.py).

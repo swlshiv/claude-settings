@@ -1,0 +1,1 @@
+- temp-leftover-session-start: 2026-11-28: 70 leftover temp files from `session_start.sh`. It removes them but has no EXIT trap. Most name test repos, so the likely source is the test cases that kill it. Seen: 2026-11-28 x1

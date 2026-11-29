@@ -13613,13 +13613,40 @@ class MergeImport(unittest.TestCase):
         r = subprocess.run([sys.executable, tool, "7", "--confirm"], cwd=root, capture_output=True, text=True)
         self.assert_one_clear_line(r, "NameError")
 
+def parser_long_options(parser):
+    """Every long option the parser's actions name."""
+    return {s for action in parser._actions for s in action.option_strings if s.startswith("--")}
+
+def unsorted_store_true_options(parser):
+    """The store_true long options that are neither a check mode (MERGE_CHECK_MODES) nor named in ParserOptions.MERGE_OR_MODIFIER_OPTIONS."""
+    store_true = {s for action in parser._actions if isinstance(action, argparse._StoreTrueAction)
+                  for s in action.option_strings if s.startswith("--")}
+    return sorted(store_true - set(merge_options.MERGE_CHECK_MODES) - set(ParserOptions.MERGE_OR_MODIFIER_OPTIONS))
+
 class ParserOptions(unittest.TestCase):
     """The parser's long options and MERGE_OPTIONS, which the guard reads to name a prefix, are one list. Adding an option to
-    one and not the other fails here."""
+    one and not the other fails here. The CI wait reads MERGE_CHECK_MODES as the modes that merge nothing, so each check mode
+    must be a parser option, and each store_true option must be sorted: a check mode, or a merge act or modifier named here."""
+    # The store_true options that merge a pull request, or only modify a merge or a check mode (read from the parser help).
+    MERGE_OR_MODIFIER_OPTIONS = ("--confirm", "--express", "--touched-tests", "--json")
+
     def test_the_parser_long_options_are_the_merge_options(self):
-        parser = merge.build_parser()
-        long_options = {s for action in parser._actions for s in action.option_strings if s.startswith("--")}
-        self.assertEqual(long_options, set(merge_options.MERGE_OPTIONS))
+        self.assertEqual(parser_long_options(merge.build_parser()), set(merge_options.MERGE_OPTIONS))
+
+    def test_each_check_mode_is_a_long_option_of_the_parser(self):
+        long_options = parser_long_options(merge.build_parser())
+        missing = [m for m in merge_options.MERGE_CHECK_MODES if m not in long_options]
+        self.assertEqual(missing, [], "MERGE_CHECK_MODES names options build_parser() does not add: %s" % missing)
+
+    def test_each_store_true_option_is_a_check_mode_or_named_here(self):
+        unsorted = unsorted_store_true_options(merge.build_parser())
+        self.assertEqual(unsorted, [], "these store_true options are in neither MERGE_CHECK_MODES nor MERGE_OR_MODIFIER_OPTIONS, "
+                         "so sort each one: %s" % unsorted)
+
+    def test_each_named_merge_option_is_a_parser_option(self):
+        long_options = parser_long_options(merge.build_parser())
+        stale = [o for o in self.MERGE_OR_MODIFIER_OPTIONS if o not in long_options]
+        self.assertEqual(stale, [], "MERGE_OR_MODIFIER_OPTIONS names options build_parser() no longer adds: %s" % stale)
 
 class RecordsPageHome(unittest.TestCase):
     """The records page path has one home, lint/hook_catalog.py. merge.py imports it and holds no copy."""
