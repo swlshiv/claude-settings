@@ -12524,6 +12524,14 @@ else:
 '''
 DTA_SECRET_NAMES = (("env", ".env"), ("envlocal", ".env.local"), ("rsa", "id_rsa"),
                     ("pem", "server.pem"), ("creds", "credentials.json"))
+# The wider list: credential stores, keys, cloud and infra state. names_secret_file must read each one.
+DTA_SECRET_NAMES_WIDE = (("netrc", ".netrc"), ("pypirc", ".pypirc"), ("git-credentials", ".git-credentials"),
+                         ("p12", "cert.p12"), ("pfx", "cert.pfx"), ("jks", "trust.jks"),
+                         ("keystore", "release.keystore"), ("key", "server.key"), ("kubeconfig", "kubeconfig"),
+                         ("service-account", "service-account.json"),
+                         ("service-account-glob", "gcp-service-account-prod.json"),
+                         ("id-ed25519", "id_ed25519"), ("id-ecdsa", "id_ecdsa"), ("id-dsa", "id_dsa"),
+                         ("tfstate", "terraform.tfstate"))
 
 
 @unittest.skipIf(
@@ -12557,11 +12565,14 @@ class DirtyTreeArchiveTests(unittest.TestCase):
     def publish_table(self):
         write(os.path.join(self.shim, "visibility.json"), json.dumps(self.visibility))
 
-    def repo(self, name, visibility="private", github=True):
+    def repo(self, name, visibility="private", github=True, extra=None):
         """A repository whose main is pushed to its origin. VISIBILITY is what the fake gh answers
-        for its GitHub name; None leaves that name with no answer. GITHUB False gives a local origin."""
+        for its GitHub name; None leaves that name with no answer. GITHUB False gives a local origin.
+        EXTRA, a dict of more files, is committed to main beside the base files."""
         root = os.path.join(self.base, name)
-        make_repo(root, {"f.txt": "base\n", ".gitignore": "ignored.log\n"})
+        files = {"f.txt": "base\n", ".gitignore": "ignored.log\n"}
+        files.update(extra or {})
+        make_repo(root, files)
         give_remote(root, github=(DTA_OWNER, name) if github else None)
         if visibility is not None and github:
             self.visibility[DTA_OWNER + "/" + name] = visibility
@@ -12698,6 +12709,43 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         self.assertIsNotNone(self.archive_sha(repo, branch), "%s: origin has no archive/%s" % (why, branch))
         self.assertFalse(os.path.isdir(path), "%s: the tree was kept, not archived then removed" % why)
 
+    def secret_named_trees(self, repo, prefix, names, text="value\n"):
+        """One tree per (label, filename) in NAMES, each holding FILENAME with TEXT, untracked. The require
+        proves git lists the file as untracked and not ignored, so a global ignore cannot pass the case.
+        Returns the (label, filename, path) rows that assert_secret_trees_kept reads."""
+        rows = []
+        for label, filename in names:
+            path = self.tree(repo, "%s-%s" % (prefix, label))
+            write(os.path.join(path, filename), text)
+            listed = run_vcs(path, "ls-files", "--others", "--exclude-standard").stdout.split()
+            require(filename in listed, "%s is ignored or not written in %r: %r" % (filename, path, listed))
+            rows.append((label, filename, path))
+        return rows
+
+    def assert_secret_trees_kept(self, rows, repo, prefix):
+        for label, filename, path in rows:
+            with self.subTest(file=filename):
+                self.expect_kept(path, repo, "lane-%s-%s" % (prefix, label),
+                                 "untracked secret-named file %s" % filename)
+
+    def stage_then_disk(self, path, name, staged_text, disk_text):
+        """Stage STAGED_TEXT for NAME, then write DISK_TEXT over it: the index and the disk now differ.
+        Returns the staged blob's sha, read from the index."""
+        write(os.path.join(path, name), staged_text)
+        added = run_vcs(path, "add", "--", name)
+        require(added.returncode == 0, "git add %r failed: %s" % (name, added.stderr.strip()))
+        write(os.path.join(path, name), disk_text)
+        return run_vcs(path, "rev-parse", ":" + name).stdout.strip()
+
+    def reachable_in_archives(self, repo, sha):
+        """True when origin's objects of every archive/ ref hold the blob SHA."""
+        for name in self.archive_refs(repo):
+            listed = run_vcs(self.bare(repo), "rev-list", "--objects", "refs/heads/archive/" + name)
+            require(listed.returncode == 0, "rev-list of archive/%s failed: %s" % (name, listed.stderr.strip()))
+            if sha in listed.stdout.split():
+                return True
+        return False
+
     def assertTwinRemoved(self, twin):
         self.assertFalse(os.path.isdir(twin), "the clean twin %s survived: the sweep never reached its repository"
                          % twin)
@@ -12830,16 +12878,10 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         twin = self.twin(repo, "c7a")
         control = self.tree(repo, "c7a-ctl")
         self.dirty(control)
-        kept = []
-        for label, filename in DTA_SECRET_NAMES:
-            path = self.tree(repo, "c7a-" + label)
-            write(os.path.join(path, filename), "value\n")
-            kept.append((label, filename, path))
+        kept = self.secret_named_trees(repo, "c7a", DTA_SECRET_NAMES)
         self.sweep([repo])
         self.assertTwinRemoved(twin)
-        for label, filename, path in kept:
-            with self.subTest(file=filename):
-                self.expect_kept(path, repo, "lane-c7a-" + label, "untracked secret-named file %s" % filename)
+        self.assert_secret_trees_kept(kept, repo, "c7a")
         self.expect_archived(control, repo, "lane-c7a-ctl", "control: dirty private tree, no secret name")
 
     def test_7b_env_example_alone_archives_its_tree(self):
@@ -13079,6 +13121,111 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         self.expect_archived(control, repo, "lane-c20-ctl", "control: dirty private tree on a branch")
         self.assertEqual(self.archive_refs(repo), ["lane-c20-ctl"],
                          "a detached-HEAD tree reached origin, or an archive was named for no branch")
+
+    def test_21a_staged_blob_survives_when_the_worktree_is_back_at_head(self):
+        repo = self.repo("c21a")
+        twin = self.twin(repo, "c21a")
+        control = self.tree(repo, "c21a-ctl")
+        self.dirty(control)
+        reverted = self.tree(repo, "c21a-reverted")
+        blob_reverted = self.stage_then_disk(reverted, "f.txt", "staged-reverted\n", "base\n")
+        edited = self.tree(repo, "c21a-edited")
+        blob_edited = self.stage_then_disk(edited, "f.txt", "staged-edited\n", "disk-edited\n")
+        for path, head_dirty in ((reverted, False), (edited, True)):  # scope: the index is staged, the disk is as named
+            cached = run_vcs(path, "diff", "--cached", "--name-only").stdout.split()
+            require(cached == ["f.txt"], "the index does not hold the staged f.txt in %r: %r" % (path, cached))
+            against_head = run_vcs(path, "diff", "HEAD", "--name-only").stdout.split()
+            require(against_head == (["f.txt"] if head_dirty else []),
+                    "the disk does not match its case in %r: %r" % (path, against_head))
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_archived(control, repo, "lane-c21a-ctl", "control: dirty private tree, no staged change")
+        for label, path, blob in (("worktree back at HEAD", reverted, blob_reverted),
+                                  ("worktree edited on disk", edited, blob_edited)):
+            with self.subTest(case=label):
+                if os.path.isdir(path):
+                    continue  # kept: the index, with the staged blob, stays on disk
+                self.assertTrue(self.reachable_in_archives(repo, blob),
+                                "the tree was removed and no archive/ ref holds its staged blob")
+
+    def test_21b_token_after_a_plus_plus_prefix_keeps_its_tree(self):
+        repo = self.repo("c21b")
+        token = "ghp_" + "Ab3" * 12
+        keep = self.tree(repo, "c21b-plus")
+        write(os.path.join(keep, "f.txt"), "++token = " + token + "\n")
+        diff = run_vcs(keep, "diff", "HEAD", "-U0", "--no-color", "--", "f.txt").stdout.splitlines()
+        require(any(line.startswith("+++") and token in line for line in diff),
+                "git's diff has no +++ line that holds the token: %r" % diff)
+        plain = self.tree(repo, "c21b-plain")
+        write(os.path.join(plain, "f.txt"), "token = " + token + "\n")
+        twin = self.twin(repo, "c21b")
+        control = self.tree(repo, "c21b-ctl")
+        self.dirty(control)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(plain, repo, "lane-c21b-plain", "control: the same token on a line without the ++ prefix")
+        self.expect_kept(keep, repo, "lane-c21b-plus", "token on a changed line that starts with ++")
+        self.expect_archived(control, repo, "lane-c21b-ctl", "control: dirty private tree, no token")
+
+    def test_21c_token_added_to_a_tracked_binary_file_keeps_its_tree(self):
+        repo = self.repo("c21c", extra={"bin.dat": "\x00base\n"})
+        token = "ghp_" + "Ab3" * 12
+        keep = self.tree(repo, "c21c")
+        write(os.path.join(keep, "bin.dat"), "\x00base\n" + "token = " + token + "\n")
+        numstat = run_vcs(keep, "diff", "HEAD", "--numstat", "--", "bin.dat").stdout.split()
+        require(numstat[:2] == ["-", "-"], "git does not read bin.dat as binary: %r" % numstat)
+        twin = self.twin(repo, "c21c")
+        control = self.tree(repo, "c21c-ctl")
+        write(os.path.join(control, "bin.dat"), "\x00base\n" + "plain edit\n")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.expect_kept(keep, repo, "lane-c21c", "token added to a tracked binary file")
+        self.expect_archived(control, repo, "lane-c21c-ctl", "control: a tracked binary file with no token")
+
+    def test_22_each_widened_secret_name_keeps_its_tree(self):
+        repo = self.repo("c22")
+        twin = self.twin(repo, "c22")
+        control = self.tree(repo, "c22-ctl")
+        self.dirty(control)
+        kept = self.secret_named_trees(repo, "c22", DTA_SECRET_NAMES_WIDE)
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assert_secret_trees_kept(kept, repo, "c22")
+        self.expect_archived(control, repo, "lane-c22-ctl", "control: dirty private tree, no secret name")
+
+    def test_22b_netrc_with_a_password_line_keeps_its_tree(self):
+        repo = self.repo("c22b")
+        twin = self.twin(repo, "c22b")
+        control = self.tree(repo, "c22b-ctl")
+        self.dirty(control)
+        kept = self.secret_named_trees(repo, "c22b", (("password", ".netrc"),),
+                                       text="machine example.com login me password value\n")
+        self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assert_secret_trees_kept(kept, repo, "c22b")
+        self.expect_archived(control, repo, "lane-c22b-ctl", "control: dirty private tree, no secret name")
+
+    def test_23_file_written_after_the_judge_keeps_its_tree(self):
+        repo = self.repo("c23")
+        keep = self.tree(repo, "c23")
+        self.dirty(keep)
+        twin = self.twin(repo, "c23")
+        control = self.tree(repo, "c23-ctl")
+        self.dirty(control)
+        real_archive = sweep.archive_dirty_tree
+
+        def archive_then_write(root, path, decision):
+            """The real archive step, then a file lands in the tree: after the judge, before the remove."""
+            done = real_archive(root, path, decision)
+            if done and os.path.basename(path) == os.path.basename(keep):
+                write(os.path.join(path, "late.txt"), "written after the judge\n")
+            return done
+
+        with mock.patch.object(sweep, "archive_dirty_tree", archive_then_write):
+            self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        self.assertTrue(os.path.isdir(keep), "a file written after the judge was removed with its tree")
+        self.expect_archived(control, repo, "lane-c23-ctl", "control: dirty private tree, nothing written late")
 
 
 if __name__ == "__main__":
