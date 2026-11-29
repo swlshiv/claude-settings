@@ -190,7 +190,7 @@
                           (the join and --reviewed count only an owner's); any session may run it, cloud included. Cost per call: one
                           ci-job run (about 550 s, measured once on one PR head), one worktree, and on a PASS one comment post.
                           When another lane lint of this clone is running or queued (a live pid in a locked merge-wt- tree marked `lane lint`), it first prints one line:
-                          the ready PRs with passing records (the `batch` rows of --reviewed on main, the front PR left out) and the command `combine_train.py --build`
+                          the ready PRs with passing records (the `lane lint` rows of --reviewed on main, the heads with no proof yet, the front PR left out) and the command `combine_train.py --build`
                           that builds a train from them (when the minutes verdict folds them; else they merge alone), with the verdict's reason. A failed read prints that it is unknown; the lint goes on. A batch runner's
                           pre-join call prints none. Cost: one `git worktree list`, and only when another lint is seen, one `merge --reviewed` read and up to four reads for the verdict's measures.
                           Every head, a ref or commit too, is first merged into origin/<base> with `git merge-tree --write-tree`. A conflict FAILs,
@@ -3365,12 +3365,11 @@ def other_lane_lint_pids(root):
 
 
 def ready_batch_numbers(rows, pulls):
-    """-> the numbers, in order, of the ready rows `combine_train.py --build` takes with no queue file: act `batch` on a pull whose base ref is main (a `batch` row on a stacked base would
-    carry its base branch into main; a row with no pull stays). The lowest number is the front PR, which merges alone: the caller drops it. The one home: combine_hint and combine_train.batch_rows read it."""
+    """-> the numbers, in order, of the ready rows `combine_train.py --build` takes with no queue file: the heads that hold no proof yet, act `lane lint`, on a pull whose base ref is main (a
+    stacked row would carry its base branch into main; a row with no pull stays). A head with a proof, act `batch` (a lane-lint PASS or a green rollup), merges alone (stamp first-proof, decision
+    merge-needs-current-base), so it is no member. The lowest number is the front PR, which merges alone: the caller drops it. The one home: combine_hint and combine_train.batch_rows read it."""
     stacked = {d["number"] for d in pulls if d["base"]["ref"] != "main"}
-    return sorted(r["number"] for r in rows if r["act"] == "batch" and r["number"] not in stacked)
-
-
+    return sorted(r["number"] for r in rows if r["act"] == "lane lint" and r["number"] not in stacked)
 
 
 def clashing_members(root, pulls, others, mine):
@@ -3398,7 +3397,7 @@ def clashing_members(root, pulls, others, mine):
 def combine_hint(root, host, trigger=None, exclude=None):
     """Print one line when a batch could skip a wait: the ready PRs whose records pass, and the command that builds a train from them, so a lane
     does not wait on a queue the batch could skip (decision session-tiers, merge alone or combine). The set is the one `combine_train.py --build` takes
-    (batch_rows there): the rows whose act is `batch` on a main base (ready_batch_numbers), the lowest number, the front PR, which merges alone, left out. That
+    (batch_rows there): the ready heads with no proof yet, rows whose act is `lane lint` on a main base (ready_batch_numbers), the lowest number, the front PR, which merges alone, left out. That
     slice is mirrored in batch_rows, which cannot call a new merge.py name (test_combine_train GIT_WRAPPERS). No count decides: combine_train.batch_verdict judges the set
     on the measures combine_train.read_measures reads (decision session-tiers, item 2), and every line prints its reason. When it folds, the members whose queued head has a failed
     job or unreadable runs are left out of the set (Host.batch_member_runs, the build's call), each named on a line of its own before the names line, and the verdict is made again
@@ -3426,8 +3425,11 @@ def combine_hint(root, host, trigger=None, exclude=None):
             if os.path.dirname(tool) not in sys.path:
                 sys.path.insert(0, os.path.dirname(tool))
             import combine_train  # lazy: the verdict's one home, which imports this module
-            measures = combine_train.read_measures(host)
-            verdict = combine_train.batch_verdict([{"number": n, "proof": False} for n in ready], measures)  # a `batch` row holds no proof yet
+            if len(ready) < 2:  # one member is no batch: no host read is made for it (the build says the same, combine_train.build)
+                verdict = combine_train.BatchVerdict(False, f"{len(ready)} ready heads with no proof yet, fewer than two, so there is no train to build")
+            else:
+                measures = combine_train.read_measures(host)
+                verdict = combine_train.batch_verdict([{"number": n, "proof": False} for n in ready], measures)  # a `lane lint` row holds no proof yet
             if verdict.fold:  # under a fold no run is read; the build drops a member by the same call
                 ready, left_out = host.batch_member_runs(ready, {d["number"]: d["head"]["sha"] for d in pulls})
                 verdict = combine_train.batch_verdict([{"number": n, "proof": False} for n in ready], measures)

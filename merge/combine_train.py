@@ -12,8 +12,8 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
 
 --build (roadmap step combine-train-build; the front PR stays alone). No count of members gates the build: whoever asks for --build gets one, and the hints alone
   are gated by the minutes verdict (batch_verdict, below; decision session-tiers, item 2):
-  with --queue, the queued batches' members are the ready backlog. With no --queue, the members are merge.reviewed_read's rows whose act is `batch`, in
-  number order, each at the head its row reads. A row whose pull's base ref is not main drops first (the base filter); the lowest-numbered `batch` row left is
+  with --queue, the queued batches' members are the ready backlog. With no --queue, the members are merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet; a `batch` row holds a lint PASS or a green rollup and merges alone, stamp first-proof), in
+  number order, each at the head its row reads. A row whose pull's base ref is not main drops first (the base filter); the lowest-numbered `lane lint` row left is
   the front PR (session reading, 11:41 CST Nov 20), which merges alone and is never a member. A row of any other act stays out. With or without --queue, a member whose queued head has a failed job, or whose runs cannot be read
   (named unknown), leaves by name before the count is judged again (owner word, 15:14 CST Nov 25: drop a failing member; merge.Host.batch_member_runs, which reads no run under stamp requiredChecks none and skips a job merge.ignoreChecks names).
   With fewer than two members left (none, or one after the runs' leavers) the run prints `merge alone`, builds nothing and exits 3 (2 when a read was unknown). Otherwise it builds the local branch merge.integration_branch(NAME) from the newest origin/main (one fetch): one no-ff merge commit per kept member,
@@ -25,9 +25,9 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
   pushes the branch and opens the draft PR, so the build pushes nothing. A branch of that name that exists is never replaced.
 
 The verdict (batch_verdict): a backlog folds when k lane lints, one at a time, cost more minutes than one lint of the batch head plus the clash rate times one rebuild,
-k being the members that hold no proof. A load of 4.0 per CPU or more goes alone (a local lane lint starts only under that load: decision draft-until-reviewed, line 7), and so does any unknown
-input, named in the reason. read_measures reads the inputs on demand, with no log, file or timer: the machine load (merge.mutate_load_per_cpu), the clash rate and the rebuild time from the
-closed integration PRs (one pull-list read, then the checks run of each of the three newest rebuilt ones; at most four host reads), and the lint time from LINT_SECONDS.
+k being the members that hold no proof. A load of 4.0 per CPU or more goes alone (a local lane lint starts only under that load: decision draft-until-reviewed, ruling Q2), and so does any unknown
+input, named in the reason (a clash rate of 0 needs no rebuild time: its term is 0). read_measures reads the inputs on demand, with no log, file or timer: the machine load (merge.mutate_load_per_cpu), the clash rate and the rebuild time from the
+closed integration PRs (one pull-list read, then the checks run of each of the three newest rebuilt ones; at most four host reads), and the lint time from LINT_SECONDS, a floor: the reason says "at least".
 
 The queue file's schema is this tool's own: skills/project-ops/scripts/check_runner_state.py, which the runner-queue step names as its home, is not in
 the repo, so there is no reader to reuse. The shape is
@@ -74,8 +74,8 @@ BASE = "origin/main"
 STATES = ("in-ci", "next-in-line", "queued")
 FROZEN = ("in-ci", "next-in-line")
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
-LOAD_LIMIT = 4.0  # the 5-minute load per CPU at which no local lane lint starts (decision draft-until-reviewed, line 7)
-LINT_SECONDS = 550.0  # one lane lint idle, measured once on one PR head (the usage text of merge.py lane_lint); no run records a lint's time, so this is the reading until one does
+LOAD_LIMIT = 4.0  # the 5-minute load per CPU at which no new local lane lint starts (decision draft-until-reviewed, ruling Q2: a local lane lint starts only while the load is under 4 per CPU)
+LINT_SECONDS = 550.0  # a floor, not a measure: one lane lint idle, measured once on one PR head (the usage text of merge.py lane_lint). A lint under load or on a wide change takes longer, and (k-1) * lint only grows with lint, so a low reading can miss a fold but never make a false one. No run records a lint's time, so this stays the reading until one does
 REBUILT_READ = 3  # the newest rebuilt integration PRs whose checks run is timed
 CHECKS_RUN = "checks"  # the workflow run a batch head's rebuild waits on (.github/workflows/checks.yml)
 MEASURES = (("lint_seconds", "lint seconds"), ("clash_rate", "clash rate"), ("rebuild_seconds", "rebuild seconds"), ("load", "load"))
@@ -152,20 +152,21 @@ def tag(members):
 
 def batch_verdict(members, measures):
     """-> BatchVerdict(fold, reason): fold when k lane lints, one at a time, cost more seconds than one lint of the batch head plus the clash rate times one
-    rebuild (k * lint > lint + clash_rate * rebuild), with k the members that hold no proof (a head with a proof merges alone: stamp first-proof). `members` are
+    rebuild (k * lint > lint + clash_rate * rebuild; lint is a floor, so each time in the reason reads "at least"), with k the members that hold no proof (a head with a proof merges alone: stamp first-proof). `members` are
     {"number": N, "proof": bool}; `measures` is read_measures' dict. Any input that is None, and a load at or over LOAD_LIMIT per CPU, go alone, and the reason says which.
     A pure function: it reads nothing. The reason carries no PR number, so a hint line that holds it names only the members."""
-    unknown = [label for key, label in MEASURES if measures.get(key) is None]
+    unknown = [label for key, label in MEASURES if measures.get(key) is None and not (key == "rebuild_seconds" and measures.get("clash_rate") == 0)]  # clash 0 times any rebuild is 0: a clean history needs no rebuild time
     if unknown:
         return BatchVerdict(False, f"unmeasured {', '.join(unknown)}, so no minutes verdict is made")  # not the word `unknown`: a hint line with it and `clash` reads as an unknown clash read
     if measures["load"] >= LOAD_LIMIT:
         return BatchVerdict(False, f"the load is {measures['load']:.1f} per CPU, at or over the limit of {LOAD_LIMIT:.1f}, so no new lint starts")
     k = sum(1 for m in members if not m.get("proof"))
+    rebuild = measures["rebuild_seconds"] or 0.0  # None only when the clash rate is 0 (unknown above), so the term is 0
     one_by_one = k * measures["lint_seconds"]
-    batched = measures["lint_seconds"] + measures["clash_rate"] * measures["rebuild_seconds"]
+    batched = measures["lint_seconds"] + measures["clash_rate"] * rebuild
     return BatchVerdict(one_by_one > batched,
-                        f"{k} lane lints one at a time take {minutes(one_by_one)} min; one batch lint and the expected rebuild take {minutes(batched)} min "
-                        f"(clash rate {measures['clash_rate']:.2f}, rebuild {minutes(measures['rebuild_seconds'])} min)")
+                        f"{k} lane lints one at a time take at least {minutes(one_by_one)} min; one batch lint and the expected rebuild take at least {minutes(batched)} min "
+                        f"(lint time is a floor: {minutes(measures['lint_seconds'])} min idle; clash rate {measures['clash_rate']:.2f}, rebuild {minutes(rebuild)} min)")
 
 
 def integration_counts(pull):
@@ -454,7 +455,7 @@ def main(argv, clock=None):
     p.add_argument("--root", required=True, help="a checkout of the repo that holds the PR heads")
     p.add_argument("--lint", action="store_true", help="run `ci-job checks --lint` once on each folded batch's final tree")
     p.add_argument("--from-rest", action="store_true", help="read the queue from GitHub (not built)")
-    p.add_argument("--build", action="store_true", help="build the local integration branch from the queued members, or with no --queue from the reviewed `batch` rows on main (10 or more), push nothing")
+    p.add_argument("--build", action="store_true", help="build the local integration branch from the queued members, or with no --queue from the reviewed `lane lint` rows on main (the heads with no proof yet), push nothing")
     p.add_argument("--name", help="the batch name of --build: the branch is merge.integration_branch(NAME)")
     args = p.parse_args(argv)
     if args.from_rest:
@@ -554,8 +555,8 @@ def live_heads(root, members):
 
 
 def batch_rows(root):
-    """The members of --build with no --queue. -> ([member numbers in order], {number: head sha}) from merge.reviewed_read's rows whose act is `batch` and whose pull's base ref is main, the
-    lowest-numbered one (the front PR) left out. Raises ReadError when the read fails or a `batch` row has no pull request behind it."""
+    """The members of --build with no --queue. -> ([member numbers in order], {number: head sha}) from merge.reviewed_read's rows whose act is `lane lint` and whose pull's base ref is main, the
+    lowest-numbered one (the front PR) left out. Raises ReadError when the read fails or a `lane lint` row has no pull request behind it."""
     rows = []
     try:
         _lines, pulls, _totals = merge.reviewed_read(merge.Host(cwd=root), None, ledger=rows)
