@@ -396,11 +396,11 @@ def run_build(root, queue, shims=None):
 
 FRONT = 101  # the first batch row: the front PR, which merges alone and is no member (ruling 10:23 CST Nov 20)
 MEMBERS = list(range(102, 112))  # ten batch rows behind the front: the backlog at the threshold, counted without the front
-BATCH_ROWS = [(n, "batch") for n in [FRONT] + MEMBERS]  # eleven batch rows, so the build runs under either reading of the count
-OTHER_ROWS = [(112, "lane lint"), (113, "none"), (114, "blocked on #111")]  # rows whose act is not batch: each has a real head, so one folded in shows as a second parent
-STACKED_BASE = "pr-99"  # a base ref that no open fixture PR holds as its head: a stacked PR on it reads act batch, not blocked on #N
-STACKED = {101: STACKED_BASE, 106: STACKED_BASE}  # batch rows whose pull's base ref is not main: the lowest one takes the front slot on old code, the other sits mid-list
-NO_PULL = 110  # a batch row in the middle of the twelve with no pull behind it: the reader names it, and the build exits 2 with no branch
+BATCH_ROWS = [(n, "lane lint") for n in [FRONT] + MEMBERS]  # eleven lane lint rows (heads with no proof yet), so the build runs under either reading of the count
+OTHER_ROWS = [(112, "batch"), (113, "none"), (114, "blocked on #111")]  # rows whose act is not lane lint: a batch row holds a lint PASS and merges alone; each has a real head, so one folded in shows as a second parent
+STACKED_BASE = "pr-99"  # a base ref that no open fixture PR holds as its head: a stacked PR on it reads act lane lint, not blocked on #N
+STACKED = {101: STACKED_BASE, 106: STACKED_BASE}  # lane lint rows whose pull's base ref is not main: the lowest one takes the front slot on old code, the other sits mid-list
+NO_PULL = 110  # a lane lint row in the middle of the twelve with no pull behind it: the reader names it, and the build exits 2 with no branch
 
 
 def reviewed_stub(rows, heads, bases=None, no_pull=(), fail=None):
@@ -1159,26 +1159,26 @@ class BuildPrintsFreezeBlock(unittest.TestCase):
 
 
 class BuildReadsReviewedRows(unittest.TestCase):
-    """--build with no --queue reads its members from merge.reviewed_read's rows whose act is batch, and the front PR (the first such
-    row) is no member (ruling 10:23 CST Nov 20; merge.py:6230). Each case stubs the reader, and every PR head is served on the origin."""
+    """--build with no --queue reads its members from merge.reviewed_read's rows whose act is `lane lint` (a head with no proof yet), and the front PR
+    (the first such row) is no member (ruling 10:23 CST Nov 20; merge.py:6230). Each case stubs the reader, and every PR head is served on the origin."""
 
     def build_from(self, rows, bases=None, no_pull=()):
         fx = reviewed_fixture(rows, bases=bases, no_pull=no_pull)
         rc, out, err, chain = build_run(fx)
         return fx["heads"], fx["stub"], rc, out, err, chain
 
-    def test_rows_whose_act_is_not_batch_are_left_out_of_the_batch(self):
+    def test_rows_whose_act_is_not_lane_lint_are_left_out_of_the_batch(self):
         heads, stub, rc, out, err, chain = self.build_from(BATCH_ROWS + OTHER_ROWS)
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         folded = [p2 for _s, _p1, p2 in chain]
         other = [heads[n] for n, _act in OTHER_ROWS]
-        self.assertEqual([h for h in folded if h in other], [], "rows whose act is not batch are folded into the batch as members")
+        self.assertEqual([h for h in folded if h in other], [], "rows whose act is not lane lint are folded into the batch as members")
         self.assertEqual(len(chain), len(MEMBERS), "the batch holds %d merges, not the %d batch members behind the front" % (len(chain), len(MEMBERS)))
 
     def test_front_pr_is_no_member_of_the_batch(self):
-        heads, stub, rc, out, err, chain = self.build_from([(100, "lane lint")] + BATCH_ROWS)
+        heads, stub, rc, out, err, chain = self.build_from([(100, "batch")] + BATCH_ROWS)  # a batch row ahead holds a lint PASS: no member and no front, so FRONT is the front
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
@@ -1186,8 +1186,8 @@ class BuildReadsReviewedRows(unittest.TestCase):
         self.assertNotIn(heads[FRONT], folded, "the front PR #%d is folded in as a member of the batch" % FRONT)
         self.assertEqual(folded, [heads[n] for n in MEMBERS], "the batch is not the members #%d to #%d in order behind the front" % (MEMBERS[0], MEMBERS[-1]))
 
-    def test_batch_row_on_a_stacked_base_is_no_member_and_no_front(self):
-        rows = [(n, "batch") for n in range(101, 114)]
+    def test_lane_lint_row_on_a_stacked_base_is_no_member_and_no_front(self):
+        rows = [(n, "lane lint") for n in range(101, 114)]
         heads, stub, rc, out, err, chain = self.build_from(rows, bases=STACKED)
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
@@ -1196,26 +1196,26 @@ class BuildReadsReviewedRows(unittest.TestCase):
         by_head = {sha: n for n, sha in heads.items()}
         folded = [p2 for _s, _p1, p2 in chain]
         self.assertEqual([by_head.get(h, h) for h in folded], on_main[1:],
-                         "a batch row whose base is not main is in the batch: the batch folds %s, not the members %s behind the front #%d (the rows on %s are #%d and #%d)"
+                         "a lane lint row whose base is not main is in the batch: the batch folds %s, not the members %s behind the front #%d (the rows on %s are #%d and #%d)"
                          % (["#%s" % by_head.get(h, h) for h in folded], ["#%d" % n for n in on_main[1:]], on_main[0], STACKED_BASE, *sorted(STACKED)))
 
-    def test_batch_row_on_main_stays_a_member(self):
+    def test_lane_lint_row_on_main_stays_a_member(self):
         on_main = {n: "main" for n in STACKED}  # the same rows as the case above, each base set to main: only the base differs
-        rows = [(n, "batch") for n in range(101, 114)]
+        rows = [(n, "lane lint") for n in range(101, 114)]
         heads, stub, rc, out, err, chain = self.build_from(rows, bases=on_main)
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
         self.assertEqual(rc, 0, "the build with no --queue exits %s, not 0: %s" % (rc, shown(out, err)))
         self.assertIsNotNone(chain, "the build left no %s branch in the root; the run ended with: %s" % (merge.integration_branch(BUILD_NAME), shown(out, err)))
         folded = [p2 for _s, _p1, p2 in chain]
-        self.assertEqual(folded, [heads[n] for n in range(102, 114)], "a batch row on main is not a member of the batch: the members #102 to #113 behind the front #101 are not all folded")
+        self.assertEqual(folded, [heads[n] for n in range(102, 114)], "a lane lint row on main is not a member of the batch: the members #102 to #113 behind the front #101 are not all folded")
 
-    def test_batch_row_with_no_pull_exits_2_naming_it_and_makes_no_branch(self):
-        heads, stub, rc, out, err, chain = self.build_from([(n, "batch") for n in TWELVE], no_pull=(NO_PULL,))
+    def test_lane_lint_row_with_no_pull_exits_2_naming_it_and_makes_no_branch(self):
+        heads, stub, rc, out, err, chain = self.build_from([(n, "lane lint") for n in TWELVE], no_pull=(NO_PULL,))
         self.assertTrue(stub.calls, "the build with no --queue did not read merge.reviewed_read; the run ended with: %s" % shown(out, err))
-        self.assertEqual(rc, 2, "a batch row with no pull exits %s, not 2: %s" % (rc, shown(out, err)))
+        self.assertEqual(rc, 2, "a lane lint row with no pull exits %s, not 2: %s" % (rc, shown(out, err)))
         unknown = [line for line in out.splitlines() if line.startswith("unknown")]
-        self.assertTrue(unknown and ("#%d" % NO_PULL) in unknown[0], "the unknown line does not name #%d, the batch row with no pull: %s" % (NO_PULL, shown(out, err)))
-        self.assertIsNone(chain, "a batch row with no pull still made the %s branch" % merge.integration_branch(BUILD_NAME))
+        self.assertTrue(unknown and ("#%d" % NO_PULL) in unknown[0], "the unknown line does not name #%d, the lane lint row with no pull: %s" % (NO_PULL, shown(out, err)))
+        self.assertIsNone(chain, "a lane lint row with no pull still made the %s branch" % merge.integration_branch(BUILD_NAME))
 
 
 class BuildExitCodes(unittest.TestCase):
@@ -1452,7 +1452,7 @@ class MeasuresFromIntegrationPRs(unittest.TestCase):
                          % (len(host.calls), host.calls))
 
 
-BATCH12 = [(n, "batch") for n in TWELVE]  # the front (101) and the eleven members behind it, all batch rows on main
+BATCH12 = [(n, "lane lint") for n in TWELVE]  # the front (101) and the eleven members behind it, all lane lint rows on main (heads with no proof yet)
 MID = 105  # a member in the middle of the eleven: the one the cases give runs to
 
 
@@ -1560,7 +1560,7 @@ class BatchMemberOwnRunGreen(unittest.TestCase):
         """Addendum (a), end to end: combine_hint on a host with one integration PR (a drop in its freeze block) prints the fold line, and the
         line carries the verdict's reason, which the reader's measures give (decision session-tiers, item 2)."""
         import combine_train  # imported in the case, so a missing tool fails this case alone
-        rows = [(n, "batch") for n in range(101, 106)]  # the front (101) and four members: a count below ten, so only the measures can fold it
+        rows = [(n, "lane lint") for n in range(101, 106)]  # the front (101) and four lane lint members: a count below ten, so only the measures can fold it
         fx = reviewed_fixture(rows)
         text = self.hint_text(fx)
         line = self.names_line(text)
