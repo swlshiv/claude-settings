@@ -785,10 +785,8 @@ MUTATIONS = [
      '        if False:\n            return "& disown"', "guard",
      "detached: disown right after a job whose pid is captured"),
     ("detached-launch: a bare trailing background job no longer denies",
-     '        matched = backgrounding_amp(segment, tokens, _skip_assignments_and_keywords(tokens))\n'
-     '        if matched:\n            return matched',
-     '        matched = backgrounding_amp(segment, tokens, _skip_assignments_and_keywords(tokens))\n'
-     '        if False:\n            return matched', "guard",
+     '    return jobs[captures] if len(jobs) > captures else ""',
+     '    return ""', "guard",
      "detached: a bare trailing background job with no pid captured, "
      "MEASURED zero harmless matches in 16571 local Bash commands"),
     ("detached-launch: a background job before another line no longer denies (last segment only)",
@@ -805,8 +803,8 @@ MUTATIONS = [
      '        script = ""\n        if script and', "guard",
      "detached: a background job inside sh -c"),
     ("detached-launch: an ampersand in a python heredoc body denies again",
-     '    cmd = _strip_heredoc_bodies_unconditionally(cmd)\n    if "$!" in cmd:',
-     '    if "$!" in cmd:', "guard",
+     '    cmd = _strip_heredoc_bodies_unconditionally(cmd)\n    jobs, captures = [], 0',
+     '    jobs, captures = [], 0', "guard",
      "detached: an ampersand in a python heredoc body is Python, MEASURED 6 such local commands"),
     ("detached-launch: Start-Job no longer denies",
      '    if tool == "start-job":\n        return word',
@@ -4114,6 +4112,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
+    # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
+    # and hand-made-worktree sections.
+    "hooks/guard_checkout.py": ["worktree-home", "session-home", "hand-made-worktree"],
     "hooks/guard_workflow_args.py": ["workflow-args"],
     "hooks/guard_ci_wait.py": ["ci-wait-cap"],
     # hooks/guard_cite.py holds the cite family moved out of guard.py. Its mutants meet the cite and scratchpad-message sections.
@@ -4135,7 +4136,6 @@ EMPTY_MOVE_REASON = ("empty in the write-family move (decision guard-split-by-fa
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
     "hooks/guard_model_cap.py": EMPTY_MOVE_REASON,
-    "hooks/guard_checkout.py": EMPTY_MOVE_REASON,
     "hooks/guard_handoff.py": EMPTY_MOVE_REASON,
     "hooks/guard_paths.py": EMPTY_MOVE_REASON,
     "hooks/guard_scratchpad_owner.py": EMPTY_MOVE_REASON,

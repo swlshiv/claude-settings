@@ -5392,7 +5392,7 @@ class RewriteStampTests(unittest.TestCase):
             "rewrites": "RECORDED: rewrites decision `ci-job-caps` for the owner ruling of 2026-11-01 18:44 CST (PR #1001)",
             "rewrite of": "RECORDED: a rewrite of decision `ci-job-caps`, for the owner ruling of 2026-11-01 18:44 CST (PR #1001)",
             # Catches: a lone quote, a `//` and a `#` in one sentence hide the rewrite or the id.
-            "lone quote and URL": "RECORDED: rewrote decision `ci-job-caps` in place, for the owner's ruling of 2026-11-01 18:44 CST (PR #1001, https://github.com/shivinate7/claude-settings/pull/1001#issuecomment-2)",
+            "lone quote and URL": "RECORDED: rewrote decision `ci-job-caps` in place, for the owner's ruling of 2026-11-01 18:44 CST (PR #1001, https://github.com/swlshiv/claude-settings/pull/1001#issuecomment-2)",
         }
         for name, done in variants.items():
             with self.subTest(variant=name):
@@ -6473,6 +6473,22 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         out, _ = self.stop(self.decided, RELAY, answer=bogus)
         self.assertIn("Unvetted guard", self.reason(out), out)
 
+    # The relay's reply is not JSON, so the Unvetted refusal takes its why from code, never from the reply's words
+    # (debt judge-dash-order-passes, path 1). The stub's answer is tcj.JUDGE_REPLY, and no model runs.
+    def test_unreadable_reply_refusal_says_the_reply_could_not_be_read(self):
+        out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
+        self.assertIn(tcj.UNREADABLE_WHY, self.reason(out), out)
+
+    def test_unreadable_reply_refusal_holds_none_of_the_judge_order_words(self):
+        out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
+        self.assertIn("Unvetted guard", self.reason(out), out)
+        self.assertEqual(tcj.order_words_in(self.reason(out)), [], out)
+
+    def test_unreadable_reply_still_refuses_as_unvetted(self):
+        out, _ = self.stop(self.decided, RELAY, answer=tcj.JUDGE_REPLY, to_writer=True)
+        self.assertIn("Unvetted guard", self.reason(out), out)
+        self.assertEqual(len(self.model_calls()), 1)
+
     # Two git starts: the one this claim already counted, and the ruled store's ls-tree (one start when the roadmap ref is absent).
     def test_a_relayed_question_costs_two_git_processes_and_one_model_call(self):
         self.stop(self.ci, RELAY, answer=tcj.ALLOW)
@@ -7177,7 +7193,7 @@ class AnsweredNeedsSourceTests(unittest.TestCase):
     def test_an_green_each_source_cites_the_word(self):
         rows = [
             # Catches: a URL is not read as a source.
-            "Answered at https://github.com/shivinate7/claude-settings/pull/1008 today.",
+            "Answered at https://github.com/swlshiv/claude-settings/pull/1008 today.",
             # Catches: a PR ref #<n> is not read as a source.
             "Answered on PR #1008.",
             # Catches: a commit hash is not read as a source.

@@ -21,7 +21,7 @@ set -u
 # install.ps1 is the Windows installer. Write nothing first.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "install.sh does not run on Windows. Use install.ps1: powershell -ExecutionPolicy Bypass -File ./install.ps1"; exit 0;; esac
 
-REPO="shivinate7/claude-settings"
+REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
 TARBALL="https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz"
@@ -38,11 +38,12 @@ log() { printf 'claude-settings: %s\n' "$*"; }
 # not host-agnostic. Trims trailing whitespace/newline and a trailing slash, drops a
 # trailing ".git", then requires the host to be exactly "github.com" and the remaining
 # path to be exactly "$REPO" (not merely to end with it). Matches:
-#   https://github.com/shivinate7/claude-settings.git   (and without .git)
-#   git@github.com:shivinate7/claude-settings.git       (and without .git)
-#   ssh://git@github.com:22/shivinate7/claude-settings.git
-# and rejects a different host (gitlab.com), extra leading path segments
-# (github.com/mirror/shivinate7/claude-settings), and anything with no recognizable
+#   https://github.com/swlshiv/claude-settings.git      (and without .git)
+#   git@github.com:swlshiv/claude-settings.git          (and without .git)
+#   ssh://git@github.com:22/swlshiv/claude-settings.git
+# and rejects the old owner's name (shivinate7), a different host (gitlab.com),
+# extra leading path segments
+# (github.com/mirror/swlshiv/claude-settings), and anything with no recognizable
 # host at all (a bare relative path, a file:// URL). Case is not folded: an origin
 # spelled "GITHUB.COM" is rejected too, the safe direction for a mismatch.
 origin_matches_repo() {
