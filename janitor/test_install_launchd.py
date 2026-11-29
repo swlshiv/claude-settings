@@ -211,6 +211,117 @@ class GeneratesPlistForAnOrdinaryCheckout(unittest.TestCase):
                              "a PATH that is the same on every machine" % entry)
 
 
+# A fake `launchctl` for the stale-job cases. It logs each call's arguments to $FAKE_LAUNCHCTL_LOG. `list` and
+# `print` answer with the loaded job in $FAKE_LAUNCHCTL_JOB (an XML plist), or fail the way launchctl does for a
+# label that is not loaded. Every other verb exits 0 and changes nothing here.
+FAKE_LAUNCHCTL = """#!/bin/sh
+printf '%s\\n' "$*" >> "$FAKE_LAUNCHCTL_LOG"
+case "$1" in
+  list|print)
+    if [ -f "$FAKE_LAUNCHCTL_JOB" ]; then cat "$FAKE_LAUNCHCTL_JOB"; exit 0; fi
+    echo "Could not find service" >&2
+    exit 113 ;;
+esac
+exit 0
+"""
+# Each verb here changes launchd state. The installer may read a loaded job and never run one of these.
+LAUNCHCTL_CHANGE_VERBS = {"bootout", "bootstrap", "load", "unload", "enable", "disable", "kickstart", "remove", "kill"}
+STALE_PREFIX = "loaded job is stale, reload with:"
+
+
+@unittest.skipIf(
+    os.name == "nt",
+    "launchctl is macOS only, and the fake is a POSIX sh script on PATH.",
+)
+class ReportsAStaleLoadedJob(unittest.TestCase):
+    """A job with the installer's LABEL already loaded, that differs from the plist the run just wrote,
+    makes the installer print one stale line that names the exact reload command. The installer changes
+    nothing: the fake launchctl logs every call, and no change verb may appear in that log. This suite
+    never touches the real launchd."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = os.path.join(ROOT, "stale_checkout")
+        make_repo(cls.repo)
+        cls.bin = os.path.join(ROOT, "stale_fake_bin")
+        write(os.path.join(cls.bin, "launchctl"), FAKE_LAUNCHCTL)
+        os.chmod(os.path.join(cls.bin, "launchctl"), 0o755)
+
+    def install(self, name, job):
+        """One installer run. `job` is the loaded job to fake, as a dict, or None when no job is loaded.
+        Returns the run, the plist path, the plist it wrote, and the calls the fake launchctl logged."""
+        lib_dir = os.path.join(ROOT, "stale_lib_" + name)
+        home = os.path.join(ROOT, "stale_home_" + name)
+        log_path = os.path.join(ROOT, "stale_calls_" + name + ".txt")
+        job_path = os.path.join(ROOT, "stale_job_" + name + ".plist")
+        os.makedirs(home, exist_ok=True)
+        for leftover in (log_path, job_path):
+            if os.path.exists(leftover):
+                os.remove(leftover)
+        if job is not None:
+            with open(job_path, "wb") as handle:
+                plistlib.dump(job, handle)
+        result = run_installer(
+            ["--repo-root", self.repo, "--library-dir", lib_dir],
+            cfg_dir=os.path.join(ROOT, "stale_cfg_" + name),
+            env_extra={
+                "HOME": home,
+                "PATH": self.bin + os.pathsep + os.environ.get("PATH", ""),
+                "FAKE_LAUNCHCTL_LOG": log_path,
+                "FAKE_LAUNCHCTL_JOB": job_path,
+            },
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plist_path = os.path.join(lib_dir, "LaunchAgents", install_launchd.LABEL + ".plist")
+        self.assertTrue(os.path.isfile(plist_path), result.stdout + result.stderr)
+        with open(plist_path, "rb") as handle:
+            written = plistlib.load(handle)
+        calls = []
+        if os.path.isfile(log_path):
+            with open(log_path, encoding="utf-8") as handle:
+                calls = [line.strip() for line in handle if line.strip()]
+        return result, plist_path, written, calls
+
+    def assert_reports_stale(self, result, plist_path, calls):
+        changed = [line for line in calls if line.split()[0] in LAUNCHCTL_CHANGE_VERBS]
+        self.assertEqual(changed, [],
+                         "the installer called launchctl to change launchd state; the fake logged %r" % changed)
+        reload_line = "%s launchctl unload %s && launchctl load -w %s" % (STALE_PREFIX, plist_path, plist_path)
+        stale = [line for line in result.stdout.splitlines() if line.startswith(STALE_PREFIX)]
+        self.assertEqual(stale, [reload_line],
+                         "no stale line: the installer did not report that the loaded job differs "
+                         "from the plist it just wrote")
+
+    def assert_no_stale(self, result, calls):
+        changed = [line for line in calls if line.split()[0] in LAUNCHCTL_CHANGE_VERBS]
+        self.assertEqual(changed, [],
+                         "the installer called launchctl to change launchd state; the fake logged %r" % changed)
+        stale = [line for line in result.stdout.splitlines() if line.startswith(STALE_PREFIX)]
+        self.assertEqual(stale, [],
+                         "a stale line printed although the loaded job is absent or matches the plist")
+
+    def test_stale_program_arguments_print_the_reload_line(self):
+        _, _, written, _ = self.install("args", None)
+        loaded = dict(written, ProgramArguments=[sys.executable, "/old/checkout/janitor/sweep.py", "--confirm"])
+        result, plist_path, _, calls = self.install("args", loaded)
+        self.assert_reports_stale(result, plist_path, calls)
+
+    def test_stale_environment_prints_the_reload_line(self):
+        _, _, written, _ = self.install("env", None)
+        loaded = dict(written, EnvironmentVariables={"PATH": "/usr/bin:/bin"})
+        result, plist_path, _, calls = self.install("env", loaded)
+        self.assert_reports_stale(result, plist_path, calls)
+
+    def test_no_loaded_job_prints_no_stale_line(self):
+        result, _, _, calls = self.install("none", None)
+        self.assert_no_stale(result, calls)
+
+    def test_matching_loaded_job_prints_no_stale_line(self):
+        _, _, written, _ = self.install("match", None)
+        result, _, _, calls = self.install("match", written)
+        self.assert_no_stale(result, calls)
+
+
 class RefusesALinkedWorktree(unittest.TestCase):
     """Runs the installer from a REAL linked worktree fixture, not a mock."""
 
