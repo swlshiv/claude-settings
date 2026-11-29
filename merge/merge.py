@@ -113,8 +113,8 @@
                           Same reader as the rows above; the ledger reuses the run's one fetch and adds three git reads per row, no gh call.
   merge --reviewed --json
                           in place of the lines, one JSON object: {readAt, rows}. readAt is the time the read began (ISO, UTC); each open pull request
-                          has one row {number, act, owner, ageHours, red, blockedOn}, the act, owner, age and RED of its line (the blocked-on red
-                          fix-up included), and blockedOn the number it is blocked on or null. The roadmap's publisher puts it whole under the live
+                          has one row {number, act, owner, ageHours, red, blockedOn, lint}, the act, owner, age and RED of its line (the blocked-on red
+                          fix-up included), blockedOn the number it is blocked on or null, and lint the lint state (none, fail, unknown) of a done record held for its lint, else null. The roadmap's publisher puts it whole under the live
                           file's `ledger` key. Stands alone: no --root, --live or --ledger. Cost: that of one --reviewed; no new call, process, file or timer.
   merge --reviewed --root DIR [--root DIR ...]
                           the same list for each repo checkout DIR, in the order given, one block each: `repo OWNER/NAME:`, then that repo's lines.
@@ -3365,11 +3365,12 @@ def other_lane_lint_pids(root):
 
 
 def ready_batch_numbers(rows, pulls):
-    """-> the numbers, in order, of the ready rows `combine_train.py --build` takes with no queue file: the heads that hold no proof yet, act `lane lint`, on a pull whose base ref is main (a
+    """-> the numbers, in order, of the ready rows `combine_train.py --build` takes with no queue file: the heads that hold no proof yet, act `lane lint`, whose lint is not yet run (a row's `lint`
+    is none or absent: a lint FAIL is no member, and an unreadable lint is unknown, so it goes alone), on a pull whose base ref is main (a
     stacked row would carry its base branch into main; a row with no pull stays). A head with a proof, act `batch` (a lane-lint PASS or a green rollup), merges alone (stamp first-proof, decision
     merge-needs-current-base), so it is no member. The lowest number is the front PR, which merges alone: the caller drops it. The one home: combine_hint and combine_train.batch_rows read it."""
     stacked = {d["number"] for d in pulls if d["base"]["ref"] != "main"}
-    return sorted(r["number"] for r in rows if r["act"] == "lane lint" and r["number"] not in stacked)
+    return sorted(r["number"] for r in rows if r["act"] == "lane lint" and r.get("lint") in (None, "none") and r["number"] not in stacked)
 
 
 def clashing_members(root, pulls, others, mine):
@@ -3457,7 +3458,7 @@ def combine_hint(root, host, trigger=None, exclude=None):
 def queue_hint(root, host, n, info):
     """Print one line, before the lock, on `merge N --confirm` and `merge N --ready` for a ready pull request: how deep the CI queue is and whether N goes alone or a train
     is worth building. One read of the queued run count (Host.queued_runs). An empty queue says N goes alone and reads no ready list; any other depth goes through
-    combine_hint with N as `exclude`: N stays in the ready set when it is a batch row (only the front PR is left out), and N is read against the others for a clash. A failed read prints one unknown line. A hint only: no verdict, no exit code. A batch integration PR gets none, and a host that
+    combine_hint with N as `exclude`: N stays in the ready set when it is in the batch set, a ready head with no lane lint yet (only the front PR is left out), and N is read against the others for a clash. A failed read prints one unknown line. A hint only: no verdict, no exit code. A batch integration PR gets none, and a host that
     reads no queue (a scripted one) gets none. Under the stamp value "none" no CI is read, so none (decision private-repos-no-ci). Cost: one `actions/runs` GET, then on a queue that is not empty one ready-list read (reviewed_read) and combine_hint's reads."""
     if is_integration_pr(info) or not hasattr(host, "queued_runs"):
         return
@@ -7309,7 +7310,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
     carry, an unreadable merge-tree too, reads `no lint` unless the rollup is green. That reads git in the host's checkout, and fetches a pull request head it lacks.
     `facts`, when a dict is given, gains {number: (the log's own state, never a lint state, created_at of its own newest review log)} for each open pull request, (None, None) for one with
     no log of its own (a carried log is no log of its own here): what lost_work_rows reads, from the same two list reads, so it adds no gh call.
-    `ledger`, when a list is given, gains one row {number, act, owner, ageHours, red, blockedOn} for each open pull request, in number order: the rows the text
+    `ledger`, when a list is given, gains one row {number, act, owner, ageHours, red, blockedOn, lint} for each open pull request, in number order (`lint` is the lint state, none, fail or unknown, of a done record held for its lint, else null; ready_batch_numbers reads it): the rows the text
     lines print, built after the blocked-on red fix-up, so `merge --reviewed --json` (reviewed_json) and the lines read one source; it adds no gh call."""
     main, cfgrel, root, now = h.base, cfgrel or DEFAULT_CONFIG, h.cwd or ".", h.now()
     with bulk_reads(h):
@@ -7328,7 +7329,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
             for lane in block["lanes"]:
                 if lane not in block["dropped"] and lane != d["number"]:
                     carried.setdefault(lane, d["number"])
-    lines, bare, acts, longest = [], [], {}, 0.0
+    lines, bare, acts, longest, lint_words = [], [], {}, 0.0, {}
     for d in sorted(pulls, key=lambda d: d["number"]):
         n, sha, bodies = d["number"], d["head"]["sha"], records.get(d["number"])
         if facts is not None:
@@ -7367,7 +7368,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 elif lint != "pass" and not d.get("draft") and rollup_green(h, n, sha):  # CI proved this head, so the join skips the lint (lint_check). A draft reads no head checks
                     why = f"{why}; lint skipped: {ROLLUP_JOB} is green on {sha[:9]}, so CI already proved this head"
                 elif lint != "pass":  # a done record is not ready without the lane's lint at this head (decision lanes-run-no-full-ci-job)
-                    row["lint"] = False
+                    row["lint"], lint_words[n] = False, lint
                     state, why = LINT_NOT_READY[lint][0], f"{LINT_NOT_READY[lint][1]}. Run `merge --lane-lint {n}`"
             ci = "draft, no run" if d.get("draft") else h.head_state(n, sha=sha)
             if facts is not None and bodies:
@@ -7390,7 +7391,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
                 at = acts[at][4]
             got[3] = acts[at][0].startswith("blocked on") or acts[at][3]
     rows_out = {n: {"number": n, "act": got[0], "owner": got[1], "ageHours": round(got[2], 1), "red": bool(got[3]),
-                    "blockedOn": got[4] if got[0].startswith("blocked on") else None} for n, got in acts.items()}  # after the fix-up above: the one source of the lines and the JSON
+                    "blockedOn": got[4] if got[0].startswith("blocked on") else None, "lint": lint_words.get(n)} for n, got in acts.items()}  # after the fix-up above: the one source of the lines and the JSON
     if ledger is not None:
         ledger.extend(rows_out[n] for n in sorted(rows_out))
     out = [f"{head}; next: {rows_out[n]['act']}, owner {rows_out[n]['owner']}, age {rows_out[n]['ageHours']:.1f}h{', RED' if rows_out[n]['red'] else ''}; CI {ci}" for n, head, ci in lines]
@@ -7490,7 +7491,7 @@ def reviewed_lines(h, cfgrel=None, live=None):
 
 def reviewed_json(h, cfgrel=None):
     """-> the object `merge --reviewed --json` prints: {readAt, rows}. readAt is the time the read began (ISO, UTC, with a zone); rows are the open pull requests'
-    {number, act, owner, ageHours, red, blockedOn} from reviewed_read, the same rows its text lines print. The roadmap publisher puts the whole object under the
+    {number, act, owner, ageHours, red, blockedOn, lint} from reviewed_read, the same rows its text lines print. The roadmap publisher puts the whole object under the
     live file's `ledger` key. Cost: that of reviewed_read, and no more."""
     read_at = datetime.datetime.fromtimestamp(h.now(), datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = []
@@ -8200,7 +8201,8 @@ def freeze_markers(lines):
     return begins, ends
 
 def parse_freeze(body):
-    """-> None when the body holds no block, else {name, on: (branch, sha) or None, base: sha or None, lanes: {PR: head}, dropped: [PR],
+    """-> None when the body holds no block, else {name, on: (branch, sha) or None, base: sha or None, lanes: {PR: head}, dropped: [PR], marked: True when the block holds a
+    `Dropped:` line, `Dropped: none` too (a block with none is old data: its drops were never written),
     blamed: [PR] (the lanes the last FAILing lint of the batch head blamed), linted: sha or None (the head a lint and the ready checks passed), at: (begin line, end line)}.
     A body with more or fewer than one begin and one end marker, or a line in the block this tool cannot read, is a Stop."""
     lines = body.split("\n")
@@ -8209,7 +8211,7 @@ def parse_freeze(body):
         return None
     if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
         raise Stop(f"the pull request body holds {len(begins)} begin and {len(ends)} end marker lines outside a code block, not one pair. Fix the body by hand. {FREEZE_CITE}")
-    block = {"name": None, "on": None, "base": None, "lanes": {}, "dropped": [], "blamed": [], "linted": None, "at": (begins[0], ends[0])}
+    block = {"name": None, "on": None, "base": None, "lanes": {}, "dropped": [], "marked": False, "blamed": [], "linted": None, "at": (begins[0], ends[0])}
     for line in (x.rstrip("\r") for x in lines[begins[0] + 1:ends[0]]):
         if not line.strip():
             continue
@@ -8223,8 +8225,10 @@ def parse_freeze(body):
             if int(m.group(1)) in block["lanes"]:
                 raise Stop(f"the frozen block lists #{m.group(1)} twice. Fix the body by hand. {FREEZE_CITE}")
             block["lanes"][int(m.group(1))] = m.group(2)
-        elif m := re.fullmatch(r"Dropped: #(\d+)", line):
-            block["dropped"].append(int(m.group(1)))
+        elif m := re.fullmatch(r"Dropped: (?:#(\d+)|none)", line):
+            block["marked"] = True
+            if m.group(1):
+                block["dropped"].append(int(m.group(1)))
         elif m := re.fullmatch(r"Blamed: #(\d+)", line):
             block["blamed"].append(int(m.group(1)))
         elif m := re.fullmatch(r"Linted: ([0-9a-f]{40})", line):
@@ -8239,10 +8243,11 @@ def freeze_lines(name, lanes, dropped=(), on=None, base=None, blamed=(), linted=
     """-> the block's lines, markers included. `lanes` is {PR: head}, listed by PR number; `on` is (branch, sha) or None; `base` is the sha
     of the base branch the batch was built on, or None (a block made before Base was recorded). `blamed` is the lanes the last FAILing lint of the
     batch head blamed, the only lanes a drop may take off after the build. `linted` is the head a lint and the ready checks passed, or None: a
-    rebuild leaves it None, because the new head is no head a lint read."""
+    rebuild leaves it None, because the new head is no head a lint read. The block always holds a `Dropped:` line: `Dropped: none` when `dropped` is empty, so a block
+    with no such line reads as old data (combine_train.read_measures)."""
     return [BATCH_BEGIN, f"Batch: {name}", *([f"On: {on[0]} {on[1]}"] if on else []), *([f"Base: {base}"] if base else []),
             *(f"Lane: #{n} {lanes[n]}" for n in sorted(lanes)),
-            *(f"Dropped: #{n}" for n in dropped), *(f"Blamed: #{n}" for n in sorted(blamed)), *([f"Linted: {linted}"] if linted else []), BATCH_END]
+            *([f"Dropped: #{n}" for n in dropped] or ["Dropped: none"]), *(f"Blamed: #{n}" for n in sorted(blamed)), *([f"Linted: {linted}"] if linted else []), BATCH_END]
 
 NAMED_REPLACED_LINE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?\**(?:Replaces|Carries)\**:?\**[ \t]+(?:PR[ \t]+)?(#\d+(?:(?:[ \t]*,[ \t]*(?:and[ \t]+|&[ \t]*)?|[ \t]+and[ \t]+|[ \t]*&[ \t]*)(?:PR[ \t]+)?#\d+)*)(?=\**[ \t]*(?:$|[.!?;](?:[ \t]|$)))", re.I)
 

@@ -51,7 +51,7 @@ A number the tool did not measure prints `unknown` or `n/a (reason)`, never 0 an
 Exit: 0 ok, 1 a member left out or a check failed, 2 something unknown or a run that could not start (a git that is not on PATH included), 3 --build merges alone (fewer than two members).
 Cost: per fold, one `git merge-tree` start per member (against main) and per pair tried and one `git commit-tree` start per merge; per round, one ci-job run per job of the checks when they have a home;
 with --lint, one more ci-job run per batch. --build adds two fetches (origin/main, then refs/pull/N/head of the members), one `git ls-remote`, and the gh reads of merge.reviewed_read when it has no --queue; with or without --queue it adds one more fetch of main (load_config in Host.batch_member_runs; fetch_main fetches it again, which this tool leaves as two) and,
-per member at the threshold or over, the two gh calls of Host.checks (check runs, statuses; one more `gh run list` when the rows link several runs), none under requiredChecks none. One temporary worktree per batch. Nothing is logged or left running.
+per member of a folded batch, the two gh calls of Host.checks (check runs, statuses; one more `gh run list` when the rows link several runs), none under requiredChecks none. One temporary worktree per batch. Nothing is logged or left running.
 """
 import argparse
 import collections
@@ -170,15 +170,16 @@ def batch_verdict(members, measures):
 
 
 def integration_counts(pull):
-    """-> (kept, dropped): the lanes and dropped members of the freeze block of the closed PR `pull`, read through merge.parse_freeze, the one home of the
-    grammar; None when it is no integration PR (no block, a body parse_freeze cannot read, or a head ref that is not merge.integration_branch of the block's name)."""
+    """-> (members, dropped, marked): the members (a lane listed as both Lane and Dropped counts once) and the dropped members of the freeze block of the closed PR `pull`, and
+    whether the block holds a `Dropped:` line (`Dropped: none` too), read through merge.parse_freeze, the one home of the grammar; None when it is no integration PR (no
+    block, a body parse_freeze cannot read, or a head ref that is not merge.integration_branch of the block's name)."""
     try:
         block = merge.parse_freeze(pull.get("body") or "")
     except Exception:  # merge.Stop on an unreadable block: the PR is read as a lane PR, as merge.is_integration_pr does
         return None
     if not block or pull["head"]["ref"] != merge.integration_branch(block["name"]):
         return None
-    return len(block["lanes"]), len(block["dropped"])
+    return len(set(block["lanes"]) | set(block["dropped"])), len(set(block["dropped"])), block["marked"]
 
 
 def host_json(result):
@@ -214,9 +215,10 @@ def read_measures(host):
         pulls = host_json(host.api("pulls?state=closed", fields={"sort": "updated", "direction": "desc", "per_page": 100}))
         found = sorted(((p["number"], p, integration_counts(p)) for p in pulls), key=lambda row: -row[0])
         found = [row for row in found if row[2]]
-        members = sum(kept + dropped for _n, _p, (kept, dropped) in found)
+        found = [row for row in found if row[2][2]]  # a block with no `Dropped:` line is old data: its drops are unread, so it counts for nothing
+        members = sum(count for _n, _p, (count, _dropped, _marked) in found)
         if members:
-            values["clash_rate"] = sum(dropped for _n, _p, (_kept, dropped) in found) / members
+            values["clash_rate"] = sum(dropped for _n, _p, (_count, dropped, _marked) in found) / members
         times = []
         for _n, p, _counts in [row for row in found if row[2][1]][:REBUILT_READ]:
             seconds = run_seconds(host.pages(f"actions/runs?head_sha={p['head']['sha']}", "workflow_runs"))
