@@ -1,0 +1,1 @@
+- ste-lint-no-mac-ci-run: (#4039 review) no macOS CI job runs the ste-lint action suite. A removal of the bash 3.2 exit check in `run.sh` stays green in CI. Seen: 2026-11-28 x1

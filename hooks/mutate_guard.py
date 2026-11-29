@@ -3569,17 +3569,11 @@ MUTATIONS = [
      '        refuse(tool, "deny", "handoff-unread", HANDOFF_UNREAD_REASON % handoff_unread_fields(unread, payload), unread)',
      '        pass',
      "guard", "handoff-unread: after compaction, Bash is refused while the handoff is unread"),
-    ("handoff-unread: a failed import of reread_check fails open again",
-     '        _loading = "reread_check"\n        import reread_check\n',
-     '        _loading = "reread_check"\n        try:\n            import reread_check\n'
-     '        except ImportError:\n'
-     '            reread_check = type("R", (), {"ph": 1, "unread_handoff": staticmethod(lambda payload: ""),\n'
-     '                "unread_note": staticmethod(lambda payload: ""), "too_big_estimate": staticmethod(lambda result, path: 0),\n'
-     '                "agent_rewrite": staticmethod(lambda payload: None),\n'
-     '                "HANDOFF_MAX_TOKENS": 10000, "READ_CAP_TOKENS": 25000, "READ_MAX_LINES": 2000,\n'
-     '                "AUDIT_OWED": "", "AUDIT_REMEDY": "", "AUDIT_HELPER_HEAD": "", "AUDIT_HELPER_SCRIPT": "",\n'
-     '                "audit_helper_command": staticmethod(lambda payload: ""),\n'
-     '                "audit_helper_allows": staticmethod(lambda command, handoff: False)})\n',
+    # A failed reread_check import reaches the loader's crash refusal through guard_handoff.py, which imports reread_check
+    # at load, before the guarded import of it. This mutant drops that refusal's print, so the copy is allowed.
+    ("handoff-unread: a failed import of reread_check is allowed at the loader's crash refusal",
+     '            _print_crash_refuse()\n        sys.exit(0)',
+     '            pass\n        sys.exit(0)',
      "guard", "a guard copy without reread_check.py refuses as guard-crash"),
     ("handoff-unread: a reread_check without its precompact_handoff sibling is let load again",
      '        if reread_check.ph is None:',
@@ -4077,6 +4071,7 @@ REPORT_TARGETS = [
                              "lint/test_report_guard_refusal.py", "lint/test_report_guard_handoff.py",
                              "lint/test_report_guard_cannot.py",
                              "lint/test_report_guard_remedy.py",
+                             "lint/test_report_guard_page_writer.py",
                              "hooks/test_reply_judge.py", "hooks/test_wrappers.py",
                              "lint/test_rule_audit.py", "lint/test_settings_matcher.py"]),
     ("lint/_clause.py", ["lint/test_clause.py", "lint/test_report_guard_cannot.py", "lint/test_report_guard.py"]),
@@ -4110,6 +4105,10 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_write.py": ["write"],
     # hooks/guard_impeccable.py holds the impeccable family moved out of guard.py. Its mutants meet the impeccable section.
     "hooks/guard_impeccable.py": ["impeccable"],
+    # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
+    "hooks/guard_simulator.py": ["simulator"],
+    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet three family sections.
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
@@ -4119,6 +4118,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_ci_wait.py": ["ci-wait-cap"],
     # hooks/guard_cite.py holds the cite family moved out of guard.py. Its mutants meet the cite and scratchpad-message sections.
     "hooks/guard_cite.py": ["cite", "scratchpad-message"],
+    # hooks/guard_model_cap.py holds the model-cap family moved out of guard.py. Its mutants meet the model-cap and ask-alone sections.
+    "hooks/guard_model_cap.py": ["model-cap", "ask-alone"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
@@ -4135,12 +4136,9 @@ EMPTY_MOVE_REASON = ("empty in the write-family move (decision guard-split-by-fa
                      "move, and the module takes its row with its first rule")
 GUARD_MODULE_EXEMPT = {
     "hooks/guard_core.py": "shared by every family, so a mutant of it needs the whole test_guard.py, which takes minutes",
-    "hooks/guard_model_cap.py": EMPTY_MOVE_REASON,
-    "hooks/guard_handoff.py": EMPTY_MOVE_REASON,
     "hooks/guard_paths.py": EMPTY_MOVE_REASON,
     "hooks/guard_scratchpad_owner.py": EMPTY_MOVE_REASON,
     "hooks/guard_pages.py": EMPTY_MOVE_REASON,
-    "hooks/guard_simulator.py": EMPTY_MOVE_REASON,
 }
 # The gold standard: the guard's own suite against the same mechanical mutants, so the comparison is
 # one engine to one engine. The hand-written MUTATIONS above kill 100% by construction (any survivor

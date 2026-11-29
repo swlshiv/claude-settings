@@ -27,6 +27,7 @@ from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 MODULE_PATH = os.environ.get("DECISION_WATCH_UNDER_TEST") or os.path.join(HERE, "decision_watch.py")
@@ -35,7 +36,7 @@ _spec = importlib.util.spec_from_file_location("decision_watch_under_test", MODU
 dw = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dw)
 
-ROOT = tempfile.mkdtemp(prefix="decision_watch_cases_")
+ROOT = tempfile.mkdtemp(prefix="decision_watch_cases_", dir=_test_temp.run_folder())
 FAILED = []
 SKIPPED = []  # cases that cannot run on this platform: printed as SKIP, counted, never a PASS
 

@@ -36,6 +36,7 @@ rc=0; out=; err=; cdir=; pin_repo=; pin_sha=
 # The run folder: one per run, under the one temp root (lint/_test_temp.py). Teardown removes it.
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$root/lint") || exit 1
 [ -n "$work" ] || exit 1
+mkdir -p "$work" || exit 1  # the python step above may have removed it at its exit
 trap 'export HOME=$real_home; rm -rf "$work"' EXIT
 stubs=$work/stubs
 mkdir -p "$stubs" || exit 1

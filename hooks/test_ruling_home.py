@@ -22,13 +22,15 @@ from test_decision_watch import (_git, assistant_record, human_record, make_repo
                                  write_transcript)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+import _test_temp  # noqa: E402  test-temp-standard: this suite's folders come from the run folder (lint/_test_temp.py)
 MODULE_PATH = os.environ.get("RULING_HOME_UNDER_TEST") or os.path.join(HERE, "ruling_home.py")
 
 _spec = importlib.util.spec_from_file_location("ruling_home_under_test", MODULE_PATH)
 rh = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(rh)
 
-ROOT = tempfile.mkdtemp(prefix="ruling_home_cases_")
+ROOT = tempfile.mkdtemp(prefix="ruling_home_cases_", dir=_test_temp.run_folder())
 FAILED = []
 
 T0 = "2026-09-24T10:00:00.000Z"
