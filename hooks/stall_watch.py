@@ -115,11 +115,13 @@ Stop: stall_watch.py --stop
   CronCreate or ScheduleWakeup call covers it, unless its tool_result has is_error true. An open wait with no check-in prints
   {"decision": "block", "reason": ...} naming the PR (the systemMessage of any stale job rides in the same
   line). Rule git-ci-wait-checks-in. The block names every tool in CI_CHECKIN_TOOLS (CI_REMEDY is built from it).
-  A desktop session (records with "entrypoint": "claude-desktop") whose app watches the waited PR is not asked for a
-  timer: a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
+  A desktop session (records with "entrypoint": "claude-desktop") whose app has Auto-fix on for the waited PR is not
+  asked for a timer, since it has the CI wake hook's green wake and the app's wake on failures, conflicts and
+  comments: a non-error mcp__ccd_pr__set_monitor whose input turns auto_fix on for that PR, or a non-error
   mcp__ccd_pr__get_status that reports it bound with monitor.auto_fix on, the last such call of the PR winning
-  (a get_status that reports nothing bound clears them all). bind_pr alone, auto_fix off, an errored call and
-  another PR change nothing.
+  (a get_status that reports nothing bound clears them all). The PR is its repo and its number. bind_pr alone,
+  auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
+  names no repo matches the number in any repo.
   Cancel line: a merge of the waited PR (bin/merge N --confirm, gh pr merge N without --auto, MCP merge_pull_request)
   in the current turn, or a PR that one `gh api` read at Stop shows merged by hand, with an unfired check-in left whose
   result gave an id or a fire time (CronCreate, ScheduleWakeup), prints one {"hookSpecificOutput": {"hookEventName":
@@ -1283,24 +1285,55 @@ def names_pr(text, pr):
     return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(pr), text or "") is not None
 
 
+PR_FULL_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+)/([^/\s]+)/pull/([0-9]+)")
+
+
+def repo_key(repo):
+    """The comparable form of a repo name, [HOST/]OWNER/REPO in lower case. A github.com host is dropped, as gh's -R
+    form does. None when it names no repo."""
+    if not isinstance(repo, str) or not repo.strip():
+        return None
+    parts = repo.strip().lower().split("/")
+    return "/".join(parts[1:] if parts[0] == "github.com" and len(parts) == 3 else parts)
+
+
 def app_watch(watch, tool, inp_text, result):
-    """Record in watch ({PR number: true when the app watches it}) what one non-error app result says. A set_monitor
-    carries its PR (the /pull/N of its url) and whether auto_fix is on in its input, never in its result's wording. A
-    get_status result is JSON: bound, pr.number and monitor.auto_fix; one that reports nothing bound clears every PR.
-    A result that does not read changes nothing."""
+    """Record in watch ({(repo key, PR number): true when the app watches it}) what one non-error app result says. A
+    set_monitor carries its PR (the repo and /pull/N of its url) and whether auto_fix is on in its input, never in its
+    result's wording. A get_status result is JSON: bound, pr.number, pr.repo and monitor.auto_fix; one that reports
+    nothing bound clears every PR. The last call of a PR is the newest key of the dict. A result that does not read
+    changes nothing."""
+    def put(repo, number, on):
+        watch.pop((repo, number), None)
+        watch[(repo, number)] = on
     try:
         if tool == "set_monitor":
             inp = json.loads(inp_text)
-            for m in PR_URL.finditer(str(inp.get("url") or "")):
-                watch[m.group(1)] = inp.get("auto_fix") is True
+            for m in PR_FULL_URL.finditer(str(inp.get("url") or "")):
+                put(repo_key("%s/%s/%s" % m.group(1, 2, 3)), m.group(4), inp.get("auto_fix") is True)
         elif tool == "get_status":
             body = json.loads(result)
             if body.get("bound") is not True:
                 watch.clear()
             else:
-                watch[str(body["pr"]["number"])] = body["monitor"]["auto_fix"] is True
+                pr = body["pr"]
+                host = pr.get("host") if isinstance(pr.get("host"), str) else "github.com"
+                repo = repo_key("%s/%s" % (host, pr["repo"])) if pr.get("repo") else None
+                put(repo, str(pr["number"]), body["monitor"]["auto_fix"] is True)
     except Exception:
         pass
+
+
+def app_watches(watch, number, repo):
+    """True when the app's newest call for this PR turned its watch on. A wait that names its repo (repo) reads only that
+    repo's PR. A wait that names none (a bare `gh pr ready N`) cannot tell the session's repo from another, so it
+    reads the newest call for that number in any repo (known gap, decision ci-wait-reads-run-status)."""
+    want = repo_key(repo)
+    on = None
+    for (r, n), v in watch.items():
+        if n == number and (want is None or r == want):
+            on = v
+    return on is True
 
 
 def scan_ci_wait(transcript):
@@ -1316,7 +1349,7 @@ def scan_ci_wait(transcript):
     A red verdict keeps it open and voids the check-ins before it. A check-in after the anchor
     covers it, unless its result was an error. A ready call that a PreToolUse hook refused
     never marked anything: it opens no wait and leaves the wait it found. One streamed read, records in file order.
-    A wait whose numbered PR the desktop app watches (app_watch) is no wait with no check-in: the app wakes the session.
+    A wait whose PR the desktop app has on Auto-fix (app_watches) is no wait with no check-in: the app wakes the session.
 
     A merge that took effect in the current turn (since the last user prompt) hands the check-ins its wait held to
     cancels, when their result gave a fire time, minus those a CronDelete cancelled. A close or a return to draft
@@ -1332,7 +1365,7 @@ def scan_ci_wait(transcript):
     placed = {}  # check-in call id -> (id its tool returned, fire time in epoch ms), from its result
     deleted = {}  # CronDelete call id -> the id it cancels
     pending = []  # [merge call id, PR, check-in call id] for each merge of a wait in this turn
-    watch = {}  # PR number -> true when the desktop app watches it
+    watch = {}  # (repo key, PR number) -> true when the desktop app watches it
     apps = {}  # call id of a desktop app call -> (tool, input text), until its result is read
     app_marks = set()  # those ids as bytes: a result line holds no CI word, only the id of its call
 
@@ -1417,7 +1450,7 @@ def scan_ci_wait(transcript):
     if wait is not None and wait[0].isdigit():
         live = (wait[0], wait[2], [(wait[0], kinds.get(c), placed[c][0], placed[c][1]) for c in placed
                                    if c in wait[1] and placed[c][0] not in gone])
-    open_pr = wait[0] if wait and not wait[1] and not watch.get(wait[0]) else None
+    open_pr = wait[0] if wait and not wait[1] and not app_watches(watch, wait[0], wait[2]) else None
     return open_pr, cancels, live
 
 
