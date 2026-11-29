@@ -1402,6 +1402,18 @@ def strip_redirections(segment: str) -> str:
     return "".join(out)
 
 
+def redirect_width(tokens, index: int) -> int:
+    """How many tokens the redirection that starts at `tokens[index]` takes, else 0. A whole redirection is one token
+    (`2>&1`, `>out`, `&>out`, `<in`); a bare operator (`>`, `2>`, `<`) takes the next token as its file. REDIRECTION and
+    _REDIRECT_OPERATOR are the one read of the shapes."""
+    token = tokens[index]
+    if REDIRECTION.fullmatch(token):
+        return 1
+    if _REDIRECT_OPERATOR.fullmatch(token):
+        return 2 if index + 1 < len(tokens) else 1
+    return 0
+
+
 def _git_subcommand_index(tokens, index: int) -> int:
     """Return the index of the subcommand of the `git` word at `index`, past git's own options."""
     cursor = index + 1
