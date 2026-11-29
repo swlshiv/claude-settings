@@ -1029,7 +1029,7 @@ def scope_needs_of(text):
 def scope_problems(text):
     """A `scope` job on ubuntu with every flag as a job output; every other job passes job_check_problems
     (the lint jobs in LINT_JOBS need scope but run always). checks has its own needs and if rules (checks_needs_problems,
-    checks_if_problems), so it is skipped here."""
+    checks_if_problems), and the Debt retire job its needs (checks_needs_problems, DebtRetireJob), so both are skipped here."""
     jobs = all_jobs(text)
     problems = []
     sc = jobs.get("scope")
@@ -1047,7 +1047,7 @@ def scope_problems(text):
     for name, job in jobs.items():
         # ci-done is the fan-in that comments when a run ends red: it needs every job, not scope
         # alone (actions/ci-done-comment/test_comment.py checks its needs and if). The two skip jobs have their own checks.
-        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, CHECKS_JOB):
+        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, CHECKS_JOB, CHECKS_DEBT_JOB):
             problems += job_check_problems(name, job, FLAG_OF.get(name))
     return problems
 
@@ -1516,8 +1516,6 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(scope_problems(self.text), [])
         # checks has its own home (CHECKS_JOB): assert the job exists first, so a missing job names only that cause.
         self.assertIsNotNone(job_block(self.text, CHECKS_JOB), "checks.yml has no checks job")
-        # checks needs scope and every Linux guard shard, the shard names derived from SHARD_COUNTS (checks_needs_problems).
-        self.assertEqual(checks_needs_problems(job_needs_of(self.text, CHECKS_JOB)), [])
         # checks' if begins with !cancelled(), so a failed guard shard cannot skip checks and hide its own lint failures. checks_if_problems
         # reads always() as the same run, so the first term is pinned on its own.
         if_raw = unwrap(job_if_of(self.text, CHECKS_JOB))
@@ -4331,11 +4329,15 @@ class VerdictWrappedShards(unittest.TestCase):
         self.assertTrue(self.shard_env_problems(step, INSTALL_CMD), "a wrapped step's other VERDICT_ key passes the env pin")
 
 
-# ---- The Debt retire check takes the Linux guard suite's proof from the guard shards (decision ci-cut-in-steps). checks waits for every guard shard in LINUX_GUARD_JOBS, the family
+# ---- The Debt retire check takes the Linux guard suite's proof from the guard shards (decision ci-cut-in-steps). Its job waits for every guard shard in LINUX_GUARD_JOBS, the family
 # SHARD_COUNTS sets, so a count change moves the proof's shard list with it and no shard list is written here. A skip that trusts half the shards
 # proves half the suite.
 CHECKS_JOB = "checks"
-CHECKS_NEEDS = {"scope", *LINUX_GUARD_JOBS}
+# The job that holds the Debt retire check, and the needs it reads its proof from. The step is found by its name (debt_job_of), so each
+# test reads whichever job holds it. The cut moves the step to CHECKS_DEBT_JOB, and DebtRetireJob pins that name.
+CHECKS_DEBT_JOB = "checks-debt-retire"
+DEBT_STEP_NAME = "Debt retire check"
+DEBT_NEEDS = {"scope", *LINUX_GUARD_JOBS}
 JOB_RESULTS = ("success", "failure", "skipped", "cancelled")
 EVENT_NAMES = ("pull_request", "push", "schedule")
 # The env name the Debt retire check step sets and lint/check_debt_retire.py reads. test_check_debt_retire.py repeats the literal,
@@ -4373,10 +4375,11 @@ def condition_of(expr):
     return "${{ success() && (%s) }}" % inner
 
 
-def checks_needs_problems(needs):
-    """checks needs scope and every Linux guard shard, so it can read their results. One problem per name it lacks or adds."""
-    return ([f"{CHECKS_JOB}: needs no {name}, so it cannot read that shard's result" for name in sorted(CHECKS_NEEDS - set(needs))]
-            + [f"{CHECKS_JOB}: needs {name}, which is neither scope nor a guard shard" for name in sorted(set(needs) - CHECKS_NEEDS)])
+def checks_needs_problems(needs, job):
+    """Job `job` (the one that holds the Debt retire check) needs scope and every Linux guard shard, so it can read their results.
+    One problem per name it lacks or adds."""
+    return ([f"{job}: needs no {name}, so it cannot read that shard's result" for name in sorted(DEBT_NEEDS - set(needs))]
+            + [f"{job}: needs {name}, which is neither scope nor a guard shard" for name in sorted(set(needs) - DEBT_NEEDS)])
 
 
 def checks_if_problems(needs, expr):
@@ -4425,9 +4428,20 @@ def proof_wrong(expr):
     return wrong
 
 
-def checks_steps(text):
-    """The step blocks of checks, in order."""
-    return step_blocks(job_block(text, CHECKS_JOB) or "")
+def debt_homes(text):
+    """The sorted names of the jobs with a step named DEBT_STEP_NAME: checks on main, CHECKS_DEBT_JOB once the step moves."""
+    return sorted(name for name, job in all_jobs(text).items() if any(st.get("name") == DEBT_STEP_NAME for st in job["steps"]))
+
+
+def debt_job_of(text):
+    """The one job that holds the Debt retire check, or "" when there is no single home. "" reads as a failure, not a crash."""
+    homes = debt_homes(text)
+    return homes[0] if len(homes) == 1 else ""
+
+
+def debt_job_steps(text):
+    """The step blocks of the job that holds the Debt retire check, in order."""
+    return step_blocks(job_block(text, debt_job_of(text)) or "")
 
 
 def tree_repo(folder, merge_of):
@@ -4553,17 +4567,20 @@ def shard_tree_proof_wrong(expr):
 
 
 class ChecksShardCases(unittest.TestCase):
-    """checks waits for every Linux guard shard, and the Debt retire check takes its proof from them. A shard job's result alone is
-    no proof: a job whose steps all skip reads success. So the var is set only when every shard succeeded and the scope flag says
+    """The job that holds the Debt retire check waits for every Linux guard shard, and the check takes its proof from them.
+    A shard job's result alone is no proof: a job whose steps all skip reads success. So the var is set only when every shard succeeded and the scope flag says
     the shards ran, and the merge commit they checked out holds the PR head's tree (TREE_STEP)."""
 
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
             self.text = f.read()
         self.assertIsNotNone(job_block(self.text, CHECKS_JOB), "scope: checks.yml has no checks job")
+        homes = debt_homes(self.text)
+        self.assertEqual(len(homes), 1, "scope: the Debt retire check sits in %s, want one job" % homes)
+        self.debt_job = homes[0]
 
     def debt_step(self):
-        steps = [st for st in step_blocks(job_block(self.text, CHECKS_JOB)) if RETIRE_RUN.search(run_body(st) or "")]
+        steps = [st for st in step_blocks(job_block(self.text, self.debt_job)) if RETIRE_RUN.search(run_body(st) or "")]
         self.assertEqual(len(steps), 1, "scope: checks.yml has %d steps in checks that run the Debt retire check, want 1" % len(steps))
         return steps[0]
 
@@ -4572,8 +4589,8 @@ class ChecksShardCases(unittest.TestCase):
         self.assertIn(DEBT_PROOF_VAR, env, "checks.yml: the Debt retire check sets no %s, so the guard shards' proof never reaches it" % DEBT_PROOF_VAR)
         return env[DEBT_PROOF_VAR]
 
-    def test_g1_checks_needs_scope_and_every_guard_shard(self):
-        self.assertEqual(checks_needs_problems(job_needs_of(self.text, CHECKS_JOB)), [])
+    def test_g1_the_debt_retire_job_needs_scope_and_every_guard_shard(self):
+        self.assertEqual(checks_needs_problems(job_needs_of(self.text, self.debt_job), self.debt_job), [])
 
     def test_g2_checks_runs_iff_scope_succeeded_and_records_only_is_not_set(self):
         self.assertEqual(checks_run_problems(self.text), [])
@@ -4584,7 +4601,7 @@ class ChecksShardCases(unittest.TestCase):
 
     def test_g4_the_run_condition_check_refuses_each_wrong_if(self):
         """g2 is a real check: each wrong run condition for checks fails it, and the form the design uses passes."""
-        needs = sorted(CHECKS_NEEDS)
+        needs = sorted(DEBT_NEEDS)
         for label, expr in (
             ("always() runs checks when scope is skipped or failed", "${{ always() }}"),
             ("!cancelled() alone runs checks when scope is skipped or failed", "${{ !cancelled() }}"),
@@ -4612,7 +4629,7 @@ class ChecksShardCases(unittest.TestCase):
                             "checks accepts the record-folder clause, so a decision, notes or debts file starts it on the skip")
 
     def test_g5_a_tree_step_in_checks_runs_before_the_debt_step_and_reads_the_pr_head(self):
-        steps = checks_steps(self.text)
+        steps = debt_job_steps(self.text)
         ids = [step_key(st, "id") for st in steps]
         self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s), so nothing compares the merge commit's tree with the PR head's"
                         % (TREE_STEP, [i for i in ids if i]))
@@ -4623,7 +4640,7 @@ class ChecksShardCases(unittest.TestCase):
         self.assertIn("HEAD_SHA", step_env(tree), "the tree step has no HEAD_SHA, so it cannot read the PR head's tree")
 
     def test_g6_the_tree_step_reads_equal_only_when_the_merge_commit_and_the_pr_head_hold_one_tree(self):
-        steps = checks_steps(self.text)
+        steps = debt_job_steps(self.text)
         ids = [step_key(st, "id") for st in steps]
         self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s)" % (TREE_STEP, [i for i in ids if i]))
         script = run_body(steps[ids.index(TREE_STEP)])
@@ -4700,7 +4717,7 @@ class ChecksShardCases(unittest.TestCase):
                                  "%s writes tree %r, not the tree of its checked-out HEAD: %s" % (shard, outs.get(SHARD_TREE_OUT), got.stderr[-300:]))
 
     def test_g12_the_debt_check_tree_step_writes_the_tree_of_its_checkout(self):
-        steps = checks_steps(self.text)
+        steps = debt_job_steps(self.text)
         ids = [step_key(st, "id") for st in steps]
         self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s, so the Debt retire proof has no tree to compare" % TREE_STEP)
         folder = tempfile.mkdtemp(prefix="debt-tree-", dir=_test_temp.run_folder())
@@ -4745,6 +4762,31 @@ class ChecksShardCases(unittest.TestCase):
         ref = reference_proof()
         self.assertEqual(shard_tree_proof_wrong(ref), [], "the tree rule refuses a proof that reads every tree it names")
         self.assertEqual(proof_wrong(ref), [], "the older proof sweep refuses a proof that reads every tree it names")
+
+
+# ---- The Debt retire check moves to its own job, CHECKS_DEBT_JOB, which needs scope and every Linux guard shard (the shards it reads
+# its proof from). checks then needs scope alone, so a red guard shard no longer holds back checks' lint suites. The job name is a
+# literal here: before the job exists these cases fail on the assert, not on a crash over a missing name.
+class DebtRetireJob(unittest.TestCase):
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+
+    def test_a_checks_needs_only_scope(self):
+        needs = job_needs_of(self.text, CHECKS_JOB)
+        self.assertEqual(sorted(needs), ["scope"], "checks needs %s, want only scope: a guard shard still holds back its lint suites" % needs)
+
+    def test_b_the_debt_retire_step_sits_only_in_its_job_and_that_job_needs_scope_and_the_shards(self):
+        homes = debt_homes(self.text)  # the scope first: which job holds the step
+        self.assertEqual(homes, [CHECKS_DEBT_JOB], "the %s step sits in %s, want only %s" % (DEBT_STEP_NAME, homes, CHECKS_DEBT_JOB))
+        self.assertEqual(checks_needs_problems(job_needs_of(self.text, CHECKS_DEBT_JOB), CHECKS_DEBT_JOB), [])
+
+    def test_c_the_debt_retire_job_joins_the_suite_split_and_both_fan_ins(self):
+        for label, names in (("CHECKS_SUITE_JOBS", CHECKS_SUITE_JOBS),
+                             ("the needs of all-jobs-passed", job_needs_of(self.text, ALL_JOBS_PASSED_JOB)),
+                             ("the needs of ci-done", job_needs_of(self.text, "ci-done"))):
+            with self.subTest(home=label):
+                self.assertIn(CHECKS_DEBT_JOB, names, "%s does not name %s" % (label, CHECKS_DEBT_JOB))
 
 
 class FixturelessFamilyJob(unittest.TestCase):
