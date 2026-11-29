@@ -32428,6 +32428,28 @@ class AuditTypeLabels(Env):
         self.assertEqual(rc, 0, f"the audit of no pull requests failed: {text[-200:]}")  # scope first
         self.assertNotIn("type:", text, "the audit of no pull requests printed a type label")
 
+    def test_a_renamed_doc_into_code_lists_plumbing_and_no_doc_type(self):
+        # The sync counts a rename's new path only (decision `pr-ledger`). The dry run must count the same, so the old doc path adds no type:docs.
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        base = sh(o, "git", "rev-parse", "origin/main")
+        sh(o, "git", "checkout", "-q", "-B", "lane-13", base)
+        os.makedirs(os.path.join(o, "docs"), exist_ok=True)
+        put(os.path.join(o, "docs/a.md"), "x\n")
+        sh(o, "git", "add", "-A")
+        sh(o, "git", "commit", "-qm", "a doc the next commit moves")
+        base_sha = sh(o, "git", "rev-parse", "HEAD")  # the doc is in the base, so the next commit's move is a rename, not an add
+        os.makedirs(os.path.join(o, "lib"), exist_ok=True)
+        sh(o, "git", "mv", "docs/a.md", "lib/a.py")
+        sh(o, "git", "commit", "-qm", "rename the doc to code")
+        head = sh(o, "git", "rev-parse", "HEAD")
+        sh(o, "git", "push", "-q", "origin", "lane-13")
+        self.set(open_prs=[["lane-13", head, "main", 13]], pr_extra={"13": {"base_sha": base_sha}}, list_all_states=True, comments_since_filter=True)
+        rc, text, _before, _after = self.audit()
+        lines = [l for l in text.splitlines() if head[:9] in l]
+        self.assertEqual(len(lines), 1, f"#13 printed {len(lines)} lines, want one (exit {rc}): {text[-200:]}")  # scope first
+        self.assertEqual(lines[0].split("; types: ", 1)[-1], TYPE_PLUMBING, f"the dry run counted the rename's old doc path, want plumbing only: {lines[0]}")
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
         # A run that holds the lock in its merge call for a minute, for a signal to reach. It prints READY once it holds the lock.
