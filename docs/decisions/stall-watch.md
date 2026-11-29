@@ -278,7 +278,7 @@ Its todo line is `stall-watch-week-count` in docs/todo.md.
 
 ## Worktree agents are skipped: owner ruling, Nov 29, 2026
 
-The harness refuses every wrapped background Bash call from an isolated worktree agent (629 of 635 calls refused since Nov 27). At 02:33 CST on Nov 29 the owner approved the skip "for now", for this named change only.
+The harness refuses every wrapped background Bash call from an isolated worktree agent (629 of 635 calls refused since Nov 27). At 02:33 CST on Nov 29 the owner said "approved for now" to the skip, for this named change only.
 
 - The hook returns nothing for a background call whose payload has an `agent_id` and whose `cwd` is `.claude/worktrees/agent-<agent_id>` or a folder below it (`in_agent_worktree`). The command runs as typed.
 - The check is a path read of the payload. It reads and writes no file, because the hook runs on every Bash call. An `agent-<id>0` folder is not a match, and a `cwd` with no `agent_id` is not a match.
