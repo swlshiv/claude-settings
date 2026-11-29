@@ -9024,6 +9024,25 @@ class ConfigFile(Env):
                 rc, out = self.run_merge("7")
                 self.assertEqual(rc, 0, out)
 
+    def test_lint_jobs_is_a_merge_field(self):  # merge.lintJobs names the checks.yml jobs of the lint family that lane lint reads
+        self.assertIn("lintJobs", merge.MERGE_FIELDS)
+
+    def test_a_bad_lintJobs_is_refused_at_preview_naming_it(self):
+        """A list of job names. A value that is no list stops at preview with one line that names merge.lintJobs, before any lock,
+        claim or merge."""
+        for value in ("checks", True, None):
+            with self.subTest(value=value):
+                self.setUp()
+                self.refused_at_preview(self.config_text({"lintJobs": value}), "merge.lintJobs")
+
+    def test_a_valid_lintJobs_list_is_accepted_at_preview(self):
+        for names in (["checks", "checks-2", "checks-3"],):  # the family the split checks job makes
+            with self.subTest(names=names):
+                self.setUp()
+                put_base_config(self, self.config_text({"lintJobs": names}))
+                rc, out = self.run_merge("7")
+                self.assertEqual(rc, 0, out)
+
     def test_an_unknown_merge_field_stops_with_one_line_naming_it(self):
         put_base_config(self, json.dumps({"merge": {"methd": "squash"}}))
         rc, out = self.run_merge("7")
