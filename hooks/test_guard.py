@@ -728,10 +728,29 @@ def note_holder(pid):
     ORPHAN_PIDS.append(pid)
 
 
+def proc_fields(pid):
+    """The fields of /proc/<pid>/stat after its command name: [] once no process has the pid, None when this system has
+    no /proc. The command name is in parentheses and may hold spaces, so the split starts after the last ')'."""
+    if not os.path.isdir("/proc/self"):
+        return None
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as stat:
+            text = stat.read()
+    except OSError:
+        return []
+    return text[text.rfind(")") + 2:].split()
+
+
 def holder_start(pid):
-    """The start time of `pid` as ps prints it: "" when no process has the pid, None when ps cannot be run."""
+    """The start time of `pid` as ps prints it: "" when no process has the pid, None when ps cannot tell. With ps missing
+    from PATH the start time is read from /proc where that exists, so a holder is recorded and reaped in the same form."""
     try:
         done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:  # ps missing from PATH
+        fields = proc_fields(pid)
+        if fields is None:
+            return None
+        return fields[19] if fields else ""  # field 22 of /proc/<pid>/stat: the start time, in clock ticks since boot
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip() if done.returncode == 0 else ""
@@ -749,9 +768,20 @@ def holder_ended(pid):
     try:
         state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
                                timeout=10).stdout.strip()
+    except FileNotFoundError:  # ps missing from PATH: the state is read from /proc where that exists
+        fields = proc_fields(pid)
+        if fields is None:
+            return False
+        return not fields or fields[0].startswith("Z")  # field 3 of /proc/<pid>/stat: the state
     except (OSError, subprocess.SubprocessError):
         return False
     return not state or state.startswith("Z")
+
+
+def ps_on_path():
+    """True when an executable ps is on PATH. The reap names it when a holder's start time cannot be read."""
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    return any(os.access(os.path.join(folder, "ps"), os.X_OK) for folder in folders if folder)
 
 
 def stop_holders():
@@ -794,7 +824,12 @@ def reap_holders():
             now = holder_start(pid)
             if now == "":
                 continue  # it has ended
-            if now is None or now != HOLDER_STARTS.get(pid):
+            if now is None:
+                reason = "ps missing from PATH" if not ps_on_path() else "ps gave no start time"
+                print("stop_holders: holder pid %d not signalled: %s, so its start time is unconfirmed"
+                      % (pid, reason), file=sys.stderr, flush=True)
+                continue
+            if now != HOLDER_STARTS.get(pid):
                 print("stop_holders: holder pid %d not signalled: ps does not confirm the start time it had "
                       "when it started" % pid, file=sys.stderr, flush=True)
                 continue

@@ -162,11 +162,19 @@ def read_pids(path):
         return []
 
 
+def run_ps(args):
+    """The stdout of `ps` with `args`. With ps missing from PATH it raises, and the error names ps missing, so a caller
+    never reads the silence as a process table with no processes in it."""
+    try:
+        return subprocess.run(["ps"] + args, capture_output=True, text=True, timeout=30).stdout
+    except FileNotFoundError as err:
+        raise RuntimeError("ps missing from PATH, so the process table cannot be read: %s" % err) from err
+
+
 def group_members(group):
     """The pids of the live processes in process group `group`. The child leads its own group (start_new_session),
     so a holder that did not call setsid is in it. A zombie is not listed: its exit is over."""
-    rows = subprocess.run(["ps", "-axo", "pid=,pgid=,stat="], capture_output=True, text=True,
-                          timeout=30).stdout.splitlines()
+    rows = run_ps(["-axo", "pid=,pgid=,stat="]).splitlines()
     members = []
     for row in rows:
         fields = row.split()
@@ -179,8 +187,7 @@ def still_alive(pids):
     """The pids that have not ended. A zombie has ended: its exit waits only to be collected."""
     alive = []
     for pid in pids:
-        stat = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
-                              timeout=30).stdout.strip()
+        stat = run_ps(["-o", "stat=", "-p", str(pid)]).strip()
         if stat and not stat.startswith("Z"):
             alive.append(pid)
     return alive
@@ -188,14 +195,12 @@ def still_alive(pids):
 
 def start_time(pid):
     """The start time ps gives `pid` now: what a holder's record holds from the moment it starts."""
-    return subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                          timeout=30).stdout.strip()
+    return run_ps(["-o", "lstart=", "-p", str(pid)]).strip()
 
 
 def pids_and_cwds():
     """{pid: cwd} for each live process: /proc on Linux, lsof -Fn on macOS (lsof prints a cwd path, never arguments)."""
-    pids = [int(row) for row in subprocess.run(["ps", "-axo", "pid="], capture_output=True, text=True,
-                                              timeout=30).stdout.split() if row.isdigit()]
+    pids = [int(row) for row in run_ps(["-axo", "pid="]).split() if row.isdigit()]
     cwds = {}
     if os.path.isdir("/proc/self/cwd"):
         for pid in pids:
@@ -248,7 +253,8 @@ def reap_namespace(pids, starts, cap=5.0):
     stop_holders and holder_ended always, and the newer helpers when the file has them."""
     fake_signal = types.SimpleNamespace(SIGTERM=signal.SIGTERM, SIGINT=signal.SIGINT, SIG_IGN=signal.SIG_IGN,
                                         signal=lambda *args: None)
-    return Defs(["stop_holders", "holder_ended"], optional=["reap_holders", "holder_start"],
+    return Defs(["stop_holders", "holder_ended"],
+                optional=["reap_holders", "holder_start", "proc_fields", "ps_on_path"],
                 extra={"os": os, "subprocess": subprocess, "signal": fake_signal, "time": time,
                        "OWNED": NoOwned(), "ORPHAN_PIDS": list(pids), "HOLDER_STARTS": dict(starts),
                        "HOLDER_RECORD": "", "HOLDER_WAIT": cap, "HOLDERS_STOPPED": []})
@@ -893,18 +899,20 @@ class StopHoldersNamesAHolderLeftAlive(unittest.TestCase):
 
 
 class StopHoldersWithoutPs(unittest.TestCase):
-    """With no ps on PATH the reap cannot read a holder's start time or state. It must not read that silence as the
-    holder having ended: it ends the holder by /proc, or names the reason on stderr as "ps missing". The control is
-    StopHoldersChecksStartTime.test_a_pid_whose_start_time_matches_is_signalled, the same reap with ps on PATH. The
-    recorded start time here is a placeholder: the reap never gets as far as comparing it, so this runs with or without ps."""
+    """With no ps on PATH the reap cannot read a holder's start time from ps. It must not read that silence as the holder
+    having ended. It ends a holder whose start time /proc confirms, or leaves it and names the reason on stderr as
+    "ps missing". The holder is recorded with ps missing too, as note_holder records it in that case, so the record and
+    the reap read the start time in one form. The control is
+    StopHoldersChecksStartTime.test_a_pid_whose_start_time_matches_is_signalled, the same reap with ps on PATH."""
 
     @unittest.skipIf(os.name == "nt", "the reap reads start times with ps, which Windows does not have")
     def test_a_holder_is_not_left_unexplained_when_ps_is_missing(self):
         holder = subprocess.Popen(PY_SLEEP)
         no_ps = tempfile.mkdtemp(dir=RUN_FOLDER)  # a PATH folder with no ps in it
         try:
-            reap = reap_namespace([holder.pid], {holder.pid: "recorded at the holder's start"}, cap=2.0)
             with mock.patch.dict(os.environ, {"PATH": no_ps}):
+                recorded = reap_namespace([holder.pid], {}, cap=2.0).call("holder_start", holder.pid)
+                reap = reap_namespace([holder.pid], {holder.pid: recorded}, cap=2.0)
                 reap.call("stop_holders")
             ended = holder.poll() is not None
             reasons = [line for line in reap.printed if "ps missing" in line]
