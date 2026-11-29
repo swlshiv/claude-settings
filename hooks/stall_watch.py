@@ -4,7 +4,8 @@
 Modes:
 - --hook: Before a background Bash command, wraps it so a watcher reports a stall after
   300 seconds with no new output. The job keeps running. For a background call with an agent_id
-  in the payload (17 lowercase hex), it puts the agent marker ahead of the wrapper.
+  in the payload (17 lowercase hex), it puts the agent marker ahead of the wrapper. A call from a
+  worktree agent is skipped before that (in_agent_worktree), so it gets no wrapper and no marker.
 - --stop: At Stop, lists each open background job whose output file did not change for
   the quiet age, and blocks a Stop while a CI wait has no check-in.
 
@@ -51,7 +52,8 @@ Hook: stall_watch.py --hook
   A list that ends in `&` runs in a background subshell, so its cd does not move the main shell.
   Cost: one append per heartbeat by the tool, and one read of BEAT on each 0.2 s loop pass in the watcher.
 
-  Agent marker: for a background Bash call whose payload has a valid agent_id, the wrapper above gets
+  Agent marker: for a background Bash call whose payload has a valid agent_id (except a call from a worktree
+  agent, which the hook returns on before it reads the id), the wrapper above gets
   `export CLAUDE_AGENT_ID=<id>` and a newline in front, so each process the job execs holds the marker
   (name: proc_env.AGENT_TAG_NAME; read by proc_env.entry_value). That export line is the one addition.
   The job's `( )` subshell is a fork, so it holds no marker; its exec'd children do. A foreground call is

@@ -1,0 +1,1 @@
+- test-stall-watch-git-env: `git()` in hooks/test_stall_watch.py (about lines 1959-1961) inherits GIT_DIR and GIT_INDEX_FILE from the outer shell; a run inside a git hook would hit the wrong repo. Scrub them as lint/test_check_red_run.py does (GIT_ENV pop); setting them is refused (decision `git-env-set-refused`, a git-env-set command is refused).
