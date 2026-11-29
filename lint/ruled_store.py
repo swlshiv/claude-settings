@@ -474,7 +474,7 @@ def step_statuses(repo_dir, slugs):
     found = {}
     for slug in slugs:
         try:
-            found[slug] = json.loads(blobs["%s:%s%s.json" % (STORE_REF, STEP_DIR, slug)].decode("utf-8")).get("status")
+            found[slug] = json.loads(blobs["%s:%s%s.json" % (STORE_REF, STEP_DIR, slug)]).get("status")
         except (KeyError, ValueError, AttributeError):
             continue
     return found
