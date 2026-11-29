@@ -2436,6 +2436,25 @@ class ConceptPage(unittest.TestCase):
         code, out = self.cli(root, "--check")
         self.assertEqual(code, 0, "--concepts --check on a fresh page should exit 0, got %d (stdout %r)" % (code, out))
 
+    # The plain check, with no --concepts, is the one CI runs, so it must catch a stale concept page too.
+    def test_plain_check_exits_1_and_names_a_stale_concept_page(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])}, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        state = hook_catalog.ruled_store.read_store(root)[1]
+        self.assertEqual(state, "ok", "the fixture store must read ok, or the exit code says nothing about staleness (got %r)" % state)
+        before = read(path)
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 1, "plain --check on a stale concept page should exit 1, got %d (output %r)" % (code, out + err))
+        self.assertIn(self.FIXTURE_PAGE, out + err, "plain --check should name the stale concept page, got %r" % (out + err))
+        self.assertEqual(read(path), before, "plain --check should leave the page's bytes alone")
+
+    def test_plain_check_exits_0_on_a_fresh_concept_page(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 0, "plain --check on a fresh concept page should exit 0, got %d (output %r)" % (code, out + err))
+
     def test_concepts_rewrites_only_the_block(self):
         tail = "Tail text the rewrite must keep.\n"
         text = concept_page(["ruling: r-one"], block="STALE JUNK\n", tail=tail)
