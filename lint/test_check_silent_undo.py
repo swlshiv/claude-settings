@@ -4232,6 +4232,10 @@ class LostQuote(unittest.TestCase):
     GUARD = "docs/decisions/guard-keep.md"
     HOME = "hooks/keep_store.py"
     GUARD_HOME = "hooks/guard_keep.py"
+    GUARD_FORM = "docs/decisions/guard-form.md"
+    STRAY = "docs/decisions/stray-quote.md"
+    DESK = "docs/decisions/desk-note.md"
+    FENCED = "docs/decisions/fence-open.md"
 
     def setUp(self):
         self.r = Repo(origin_head=True)
@@ -4414,6 +4418,65 @@ class LostQuote(unittest.TestCase):
         self.pr(delete=(self.SHORT,), edits={self.ECHO: record("Echo", self.HOME, '- owner, 2026-11-20 09:30 CST: "Keep it."')})
         self.reached(self.SHORT, "Keep it.")
         self.clean(self.r.verdict(), "a short quote whose surviving unit shares its date")
+
+    # Guard forms the read must take, survivors wrapped over comment lines, a stray quote, an unclosed fence.
+
+    def guard_form_case(self, probe, cause, *units_):
+        """A guard record whose units are `units_`, in a guard form, deleted; its Home file holds none of them."""
+        self.add_main({self.GUARD_FORM: record("Guard it stops", self.GUARD_HOME, *units_)}, "add a guard record")
+        self.pr(delete=(self.GUARD_FORM,))
+        self.reached(self.GUARD_FORM, probe, dated=None)
+        self.flagged(self.GUARD_FORM, self.r.verdict(), cause)
+
+    def test_a_mistake_it_stops_label_loss_is_red(self):
+        unit = "Mistake it stops: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's `Mistake it stops:` unit is in no surviving place", unit)
+
+    def test_a_mistake_it_guards_label_loss_is_red(self):
+        unit = "Mistake it guards: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's `Mistake it guards:` unit is in no surviving place", unit)
+
+    def test_a_harm_it_stops_heading_loss_is_red(self):
+        # the form of docs/decisions/two-worktrees-one-branch.md: a `## Harm it stops` heading, then its text
+        text = "A commit from the stale tree reverts work silently, and the diff looks like a normal edit."
+        self.guard_form_case(text, "a guard's `## Harm it stops` text is in no surviving place", "## Harm it stops", text)
+
+    def test_a_bold_mistake_label_loss_is_red(self):
+        unit = "**Mistake**: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's bold `**Mistake**:` unit is in no surviving place", unit)
+
+    def test_a_mistake_label_after_a_sentence_loss_is_red(self):
+        unit = "Main went red for an hour. Mistake: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's Mistake label after a sentence is in no surviving place", unit)
+
+    def test_a_mistake_line_wrapped_in_home_comments_passes(self):
+        self.pr(delete=(self.GUARD,), edits={self.GUARD_HOME: "# Guard keeps main green.\n#\n# Mistake: the agent pushed a red\n"
+                                                              "# commit to main.\n#\n# Harm: main stayed red for an hour.\n\nGUARD = 1\n"})
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.clean(self.r.verdict(), "a Mistake line wrapped over the Home file's comment lines")
+
+    def test_an_owner_quote_wrapped_in_home_comments_passes(self):
+        self.pr(edits={self.HOME: '# owner, 2026-11-20 14:46 CST: "Keep the ruled store\n# whole across every merge."\n\nKEEP = 1\n'})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a 3+ word owner quote wrapped over the Home file's comment lines")
+
+    def test_a_stray_quote_does_not_hide_the_owner_quote_after_it_is_red(self):
+        # the stray inch mark pairs with the quote's opening mark, so the span it makes is a text that a kept record holds
+        self.add_main({
+            self.STRAY: record("Stray quote", self.HOME, '- owner, 2026-11-20 14:46 CST: the 5" monitor, the one on the desk, is "%s"' % self.QUOTE),
+            self.DESK: record("Desk note", self.HOME, "The monitor, the one on the desk, is the wide one."),
+        }, "add a stray-quote record")
+        self.pr(delete=(self.STRAY,))
+        self.reached(self.STRAY, self.QUOTE)
+        self.assertIn('5"', self.r.sh("show", "%s:%s" % (self.base, self.STRAY)), "the case lost its stray inch mark")
+        self.flagged(self.STRAY, self.r.verdict(), "a stray quote hid the owner quote after it")
+
+    def test_an_unclosed_code_fence_does_not_hide_a_later_owner_quote_is_red(self):
+        self.add_main({self.FENCED: "# Fence left open\n\nHome: hooks/keep_store.py\n\n```\nx = 1\n\n%s\n" % self.OWNER},
+                      "add a record with an unclosed fence")
+        self.pr(delete=(self.FENCED,))
+        self.reached(self.FENCED, self.QUOTE)
+        self.flagged(self.FENCED, self.r.verdict(), "an unclosed code fence hid the owner quote after it")
 
 
 if __name__ == "__main__":
