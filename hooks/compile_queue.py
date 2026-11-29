@@ -22,26 +22,29 @@ Liveness: a holder is live when its pid is alive and `ps -o lstart=` gives the s
 one home). A slot whose holder is dead is taken over, and the log says so. SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
 No-op: `uname -s` is not Darwin, CI or GITHUB_ACTIONS is `true`, or CLAUDE_CODE_REMOTE is `true` (a cloud session): CMD runs at once,
-nothing is taken and no store is touched. So does a run with no store named (no COMPILE_QUEUE_HOME and no --repo-dir or --remote).
+nothing is taken and no store is touched.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
 a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run.
 Disk: before a take, the brake's own disk floor (hooks/guard.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A refused push and a slot that kept changing still refuse.
 
-Store: two backends behind one interface (read the host's cells, take a cell, give a cell back). --repo-dir or --remote names the git
-one: a cell is the lease ref lease/<cell> on that remote (hooks/lease.py), with a record of `holder`, `pid`, `start`, `at` and `seq` lines
-and no hostname, user name, path or calling repo. Otherwise COMPILE_QUEUE_HOME names a folder that holds state.json under a file lock.
-Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 1 s (folder) or 5 s (git).
+Store: two backends behind one interface (read the host's cells, take a cell, give a cell back). With no --repo-dir or --remote, a Mac run
+keeps its cells in bin/sim-lease's state (SimLeaseStore): lease entries of device `compile` named `compile-<n>` in leases.json, under
+sim-lease's flock, with its State class, its liveness test and its state folder. --repo-dir or --remote names the git one: a cell is the
+lease ref lease/<cell> on that remote (hooks/lease.py), with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname,
+user name, path or calling repo. A git home can replace the default store later: the interface is read, take and give.
+Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 1 s (sim-lease) or 5 s (git).
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`.
 A run ended by SIGKILL writes none. Reader: `waits`.
-Cost per run (measured, one run of `true`): `uname`, `ioreg` and `ps` once each, 0.6 s wall with the guard import, and no git on the folder
-store. The git store adds 13 git starts for a take and its give back (one `ls-remote`; 6 for the take's push; 6 for the give back's push),
-plus 2 (`fetch`, `log`) per record on the remote that this process has not read, and a take of a cell that holds a released record reads it.
-Each poll while waiting: one locked read of state.json (folder), or one `ls-remote` (git, every 5 s), and one `ps` per live holder or ticket.
-Files written: the log line, and for the folder store state.json (rewritten on a change) and its lock file. No daemon and no timer.
+Cost per run (one run of `true`): `uname`, `ioreg` and `ps` once each, 0.6 s wall with the guard import, and no git on the sim-lease store.
+A take is one locked read and one locked write of leases.json, a give back one locked write; a poll while waiting is one locked read
+(every 1 s) and one `ps` per live holder or ticket. The git store adds 13 git starts for a take and its give back (one `ls-remote`; 6 for
+the take's push; 6 for the give back's push), plus 2 (`fetch`, `log`) per record on the remote that this process has not read, and a take
+of a cell that holds a released record reads it; each poll is one `ls-remote` (every 5 s).
+Files written: the log line, and for the sim-lease store leases.json (rewritten on a change) and its lock file. No daemon and no timer.
 """
 import argparse
 import contextlib
@@ -65,7 +68,7 @@ sys.path.insert(0, HERE)
 SLOT_FLOOR = 3
 WAITER_CELLS = 16
 DEFAULT_WAIT_S = 540  # inside one 600 s foreground call
-FOLDER_POLL_S = 1.0
+LOCAL_POLL_S = 1.0
 GIT_POLL_S = 5.0
 LOST_TAKES_MAX = 5  # takes lost in a row with no wait between: the cell keeps changing
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
@@ -209,65 +212,43 @@ def cmd_waits():
 
 # ---------------------------------------------------------------- the stores
 
-class FolderStore:
-    """A folder named by COMPILE_QUEUE_HOME: state.json (cell name -> entry) under an exclusive file lock. One call is one read-modify-write."""
-    poll_s = FOLDER_POLL_S
+class SimLeaseStore:
+    """The default store on a Mac: compile cells in bin/sim-lease's own state (leases.json under its flock), as lease entries of device
+    `compile` whose slot is the cell's name. The state class, the liveness test and the state folder are sim-lease's. Reads do not reap, so
+    a dead holder's cell is still there for the take that logs it as a takeover; bin/sim-lease reaps it on its own calls like a device lease."""
+    poll_s = LOCAL_POLL_S
 
-    def __init__(self, home):
-        self.home = home
-
-    @contextlib.contextmanager
-    def locked(self):
-        import fcntl
-        try:
-            os.makedirs(self.home, exist_ok=True)
-            fd = os.open(os.path.join(self.home, "lock"), os.O_RDWR | os.O_CREAT, 0o644)
-        except OSError as err:
-            raise StoreUnread("cannot open %s: %s" % (self.home, err.strerror)) from None
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX)
-            yield
-        finally:
-            os.close(fd)  # closing the descriptor drops the lock
-
-    def load(self):
-        try:
-            with open(os.path.join(self.home, "state.json"), encoding="utf-8") as handle:
-                cells = json.load(handle)
-        except (OSError, ValueError):
-            return {}  # no file, or one a crash left half written: an empty state
-        return cells if isinstance(cells, dict) else {}
-
-    def save(self, cells):
-        path = os.path.join(self.home, "state.json")
-        tmp = "%s.%d.tmp" % (path, os.getpid())
-        try:
-            with open(tmp, "w", encoding="utf-8") as handle:
-                json.dump(cells, handle, indent=1)
-            os.replace(tmp, path)
-        except OSError as err:
-            raise StoreUnread("cannot write %s: %s" % (path, err.strerror)) from None
+    def __init__(self):
+        self.sim = sim_lease()
 
     def read(self, host):
         prefix = cell_name(host, "")
-        with self.locked():
-            return {name: Cell(entry, entry) for name, entry in self.load().items() if name.startswith(prefix)}
+        try:
+            with self.sim.State(create=False, reap=False) as state:
+                return {e["slot"]: Cell(e, e) for e in state.data["leases"] if self.sim.is_compile(e) and e["slot"].startswith(prefix)}
+        except OSError as err:
+            raise StoreUnread("cannot read the sim-lease state: %s" % err.strerror) from None
 
     def take(self, name, entry, token):
-        with self.locked():
-            cells = self.load()
-            if cells.get(name) != token:
-                return False
-            cells[name] = entry
-            self.save(cells)
-            return True
+        try:
+            with self.sim.State(create=True, reap=False) as state:
+                current = next((e for e in state.data["leases"] if self.sim.is_compile(e) and e["slot"] == name), None)
+                # A cell the caller read as a dead holder's may be gone by now, reaped by a sim-lease call: still the take of that cell.
+                if current != token and not (current is None and token is not None and not self.sim.is_live(token)):
+                    return False
+                state.data["leases"] = [e for e in state.data["leases"] if e is not current]
+                state.data["leases"].append(dict(entry, slot=name, device="compile"))
+                return True
+        except OSError as err:
+            raise StoreUnread("cannot write the sim-lease state: %s" % err.strerror) from None
 
     def give(self, name, holder):
-        with self.locked():
-            cells = self.load()
-            if (cells.get(name) or {}).get("holder") == holder:
-                del cells[name]
-                self.save(cells)
+        try:
+            with self.sim.State(create=False, reap=False) as state:
+                state.data["leases"] = [e for e in state.data["leases"]
+                                        if not (self.sim.is_compile(e) and e["slot"] == name and e.get("holder") == holder)]
+        except OSError as err:
+            raise StoreUnread("cannot write the sim-lease state: %s" % err.strerror) from None
 
 
 class GitStore:
@@ -508,13 +489,12 @@ def cmd_run(args):
         say("refused: this command boots a simulator; run it with sim-test, the one path that boots one")
         write_log("", 0, "refused", 2)
         return 2
-    named = bool(args.repo_dir or args.remote or os.environ.get("COMPILE_QUEUE_HOME"))
     with handling_signals():
         noop, _ = sim_lease().is_noop()
         if not noop:
             import guard_core  # the one home of the cloud check
             noop = guard_core.is_cloud()
-        kind = "skip" if noop else "nested" if held else "skip" if not named else None
+        kind = "skip" if noop else "nested" if held else None
         if kind:
             code = run_cmd(cmd, held if kind == "nested" else None)
             write_log(held if kind == "nested" else "", 0, kind, code)
@@ -531,7 +511,7 @@ def queued(args, cmd, wait_s):
     host = host_hash()
     nslots = slot_count(os.environ, cpu_count(os.environ))
     store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
-             else FolderStore(os.environ["COMPILE_QUEUE_HOME"]))
+             else SimLeaseStore())
     start = sim_lease().start_time(os.getpid())
     entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
              "pid": os.getpid(), "start": start, "at": now_utc()}

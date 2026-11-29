@@ -18,7 +18,7 @@
 #   Prints steps and one verdict line. xcodebuild output goes to a log file. Stops at the first failing app.
 # Compile queue: the archive step of testflight and the build step of install run under `compile-queue run` (bin/compile-queue,
 #   beside this script), the one Mac-wide queue for compiles. The export step does not: it compiles nothing. A run with no queue
-#   (CI, not macOS, no store named, or no bin/compile-queue beside this script) runs xcodebuild at once. No slot within the wait (COMPILE_QUEUE_WAIT_S, default 540) fails the step.
+#   (CI, a cloud session, not macOS, or no bin/compile-queue beside this script) runs xcodebuild at once. No slot within the wait (COMPILE_QUEUE_WAIT_S, default 540) fails the step.
 # install: build each app in its own clone and install it on the phone (devicectl). Env: REINSTALL_HOME (clones + stamps),
 #   LOG_DIR, OVERDUE_DAYS, STEP_TIMEOUT (seconds; overrides every step timeout). One app's failure does not stop the others.
 #   --force has no effect (every run installs). --debug builds Debug. --no-install stops after a generic-iOS build, no phone needed.
