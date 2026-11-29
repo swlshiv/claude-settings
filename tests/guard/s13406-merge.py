@@ -696,10 +696,14 @@ def role_use(tool_id, name, tool_input=None):
         {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input or {}}]}})
 
 
-def role_result(tool_id, text):
-    """The user line that carries the text result of call `tool_id`."""
-    return json.dumps({"type": "user", "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}})
+def role_result(tool_id, text, tool_use_result=None):
+    """The user line that carries the text result of call `tool_id`. `tool_use_result`, when given, is the line's top-level
+    toolUseResult: the harness's structured result, which a background start names its job in (backgroundTaskId)."""
+    line = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}}
+    if tool_use_result is not None:
+        line["toolUseResult"] = tool_use_result
+    return json.dumps(line)
 
 
 def role_record(tags, session=ROLE_OWN, title="a lane session"):
