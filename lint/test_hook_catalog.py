@@ -1937,7 +1937,7 @@ SUMMARY_LATER = "Second sentence must not show."
 LONG_SENTENCE = "Owner ruling, 2026-11-20: " + "pilot " * 40 + "end."  # 270 characters, so the 160 cut falls inside it
 
 
-def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None):
+def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None, status=None, supersedes=None):
     entry = {"id": entry_id, "at": at, "ruling": ruling, "source": source}
     if quote is not None:
         entry["quote"] = quote
@@ -1945,6 +1945,10 @@ def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, l
         entry["step"] = step
     if lands_in is not None:
         entry["lands_in"] = lands_in
+    if status is not None:
+        entry["status"] = status
+    if supersedes is not None:
+        entry["supersedes"] = supersedes
     return entry
 
 
@@ -1953,22 +1957,24 @@ def concept_page(members, purpose="Purpose: keep the merge pilot small.\n", bloc
     return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n" + listed + "\n" + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + tail
 
 
-def concept_line(who, when, quote, home, step=None, more=0):
+def concept_line(who, when, quote, home, step=None, more=0, mark=""):
     """The generated line for a ruling whose quote holds no backtick: the quote is one code span, `"quote"`, so the
     STE lint masks it. A quote with a backtick takes the longer fence, which no case here builds through this helper.
     The line ends at its home, and takes `, step <id>` after it only when the ruling names a step. `more` is the number
-    of quote lines after the first: ` (+N lines)` follows the span, and no line is cut silently."""
+    of quote lines after the first: ` (+N lines)` follows the span, and no line is cut silently. `mark` is the text
+    that opens the line after its dash, such as `Superseded by r-new: `; the rest of the line does not change."""
     count = " (+%d lines)" % more if more else ""
     tail = ", step %s" % step if step else ""
-    return '- %s, %s: `"%s"`%s %s %s%s' % (who, when, quote, count, DASH, home, tail)
+    return '- %s%s, %s: `"%s"`%s %s %s%s' % (mark, who, when, quote, count, DASH, home, tail)
 
 
-def concept_store_line(who, when, text, home, step=None, more=0):
+def concept_store_line(who, when, text, home, step=None, more=0, mark=""):
     """The generated line for a ruling with no `quote` key: its first ruling line, plain and unquoted, marked as the
     store's text. It ends at its home, with `, step <id>` after it when the ruling names a step. `more` is the number
-    of source lines after the first: ` (+N lines)` follows the source label, before `, <at>`."""
+    of source lines after the first: ` (+N lines)` follows the source label, before `, <at>`. `mark` opens the line
+    after its dash, as in concept_line."""
     label = who + (" (+%d lines)" % more if more else "")
-    return "- %s, %s, store text: %s %s %s%s" % (label, when, text, DASH, home, ", step %s" % step if step else "")
+    return "- %s%s, %s, store text: %s %s %s%s" % (mark, label, when, text, DASH, home, ", step %s" % step if step else "")
 
 
 def concept_decision(bullets=(), heading="## The ruling", sentence=PLAIN_SENTENCE):
@@ -2170,6 +2176,56 @@ class ConceptPage(unittest.TestCase):
         entries = [concept_entry("r-in", AT, "In.", quote="Member ruling."), concept_entry("r-out", AT, "Out.", quote="Stranger ruling.")]
         lines = self.generated(self.render(concept_page(["ruling: r-in"]), entries))
         self.assertEqual(lines, [concept_line("owner", AT, "Member ruling.", "store r-in")])
+
+    # Supersession and closure mark a member's line; the line keeps its text. "Superseded" opens the marker, a word
+    # lint/hook_catalog.py OPENS_HISTORY reads as history. "Closed" fits no OPENS_HISTORY word: an entry closes when
+    # main takes its ruling in, so a closed ruling may still be in force.
+    def test_concept_member_superseded_by_a_newer_entry_is_marked_with_the_newer_id(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.")
+        new = concept_entry("r-new", "2026-11-21T09:00:00-06:00", "New ruling.", quote="New ruling.",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertGreater(hook_catalog.ruled_store.entry_instant(new), hook_catalog.ruled_store.entry_instant(old),
+                           "scope: the superseding entry must be the newer one")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old", mark="Superseded by r-new: ")],
+                         "a member a newer entry supersedes should print its line marked with the newer id: %r" % lines)
+
+    def test_concept_member_whose_entry_is_closed_is_marked_closed(self):
+        shut = concept_entry("r-shut", AT, "Shut ruling.", status="closed")
+        lines = self.generated(self.render(concept_page(["ruling: r-shut"]), [shut]))
+        self.assertEqual(lines, [concept_store_line("owner", AT, "Shut ruling.", "store r-shut", mark="Closed: ")],
+                         "a member whose entry is closed should print its line marked Closed: %r" % lines)
+
+    def test_concept_open_member_nothing_supersedes_prints_with_no_mark(self):
+        open_entry = concept_entry("r-open", AT, "Open ruling.", quote="Open ruling.", status="open")
+        newer = concept_entry("r-other", "2026-11-21T09:00:00-06:00", "Other ruling.", quote="Other ruling.",
+                              supersedes=[{"kind": "ruling", "ref": "r-elsewhere"}])
+        self.assertNotIn("r-open", [item["ref"] for item in newer["supersedes"]], "scope: the newer entry must not supersede the member")
+        lines = self.generated(self.render(concept_page(["ruling: r-open"]), [open_entry, newer]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Open ruling.", "store r-open")],
+                         "an open member nothing supersedes should print as it does today: %r" % lines)
+
+    def test_concept_superseder_absent_at_the_recorded_commit_changes_nothing_until_the_tip_has_it(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-old"])},
+                               [concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        recorded = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        before = read(path)
+        self.assertIn("\n" + self.built_from(recorded) + "\n", before, "the written page does not record its store commit")
+        tip = self.add_store_commit(root, [concept_entry("r-new", "2026-11-21T09:00:00-06:00", "New ruling.", quote="New ruling.",
+                                                         supersedes=[{"kind": "ruling", "ref": "r-old"}])])
+        self.assertIn("r-new", [e.get("id") for e in hook_catalog.ruled_store.read_store(root, tip)[0]],
+                      "scope: the superseding entry must be in the tip store")
+        self.assertNotIn("r-new", [e.get("id") for e in hook_catalog.ruled_store.read_store(root, recorded)[0]],
+                         "scope: the superseding entry must be absent at the recorded commit")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a superseder absent at the page's recorded commit should change nothing, so --check should exit 0, got %d (output %r)" % (code, out))
+        self.assertEqual(read(path), before, "--check should leave the page's bytes alone")
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should rewrite the page from the tip")
+        marked = self.generated(read(path))
+        self.assertEqual(marked, [concept_line("owner", AT, "Old ruling.", "store r-old", mark="Superseded by r-new: ")],
+                         "rewritten from the tip, where the superseder is stored, the member should be marked with its id: %r" % marked)
 
     def test_concept_unknown_ruling_id_prints_an_unknown_line(self):
         lines = self.generated(self.render(concept_page(["ruling: r-missing"])))
