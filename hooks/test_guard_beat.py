@@ -279,7 +279,7 @@ class KillRun:
     """One runner child, in its own session, its own cwd and its own record file. The holders it starts inherit that cwd,
     so finish() can find them when the runner's own reap cannot be trusted to have run."""
 
-    def __init__(self, name, family="kill", tests=None, section_dir=None, record=None):
+    def __init__(self, name, family="kill", tests=None, section_dir=None, record=None, preexec=None):
         self.cwd = os.path.join(RUN_FOLDER, name + "-cwd")
         os.makedirs(self.cwd, exist_ok=True)
         self.record = record or os.path.join(RUN_FOLDER, name + "-holders.txt")
@@ -292,9 +292,9 @@ class KillRun:
             env["GUARD_TESTS"] = tests
         if section_dir:
             env["GUARD_SECTION_DIR"] = section_dir
-        with open(self.out_path, "wb") as out:
+        with open(self.out_path, "wb") as out:  # preexec runs in the child before the runner starts (POSIX only)
             self.child = subprocess.Popen(SUITE_CMD, stdout=out, stderr=subprocess.STDOUT, env=env, cwd=self.cwd,
-                                          start_new_session=True)
+                                          start_new_session=True, preexec_fn=preexec)
 
     def output(self):
         with open(self.out_path, encoding="utf-8", errors="replace") as f:
@@ -768,6 +768,48 @@ class HoldersEndOnTerm(unittest.TestCase):
     def test_the_exit_code_is_the_signal_code(self):
         self.assertEqual(self.rc, 128 + signal.SIGTERM, "the run exited %r after SIGTERM, not %d"
                          % (self.rc, 128 + signal.SIGTERM))
+
+
+HANG_UP_CAP = 60.0  # seconds for a run to exit after SIGHUP: the reap's own cap is 10 s, so this is a hang cap, not a pause
+
+
+@unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+class HoldersEndOnHangup(unittest.TestCase):
+    """A closed terminal sends SIGHUP, the likeliest local exit. A run sent SIGHUP mid-run stops its holders and exits
+    with the code for the signal (128 + 1), as it does for SIGTERM. The holders start at import, so they are up before
+    the first case line; the run is then sent the signal."""
+
+    @classmethod
+    def setUpClass(cls):
+        def default_hangup():
+            signal.signal(signal.SIGHUP, signal.SIG_DFL)  # a HUP ignored at start would leave the run up until the timeout
+        cls.kill_run = KillRun("sighup-mid-run", preexec=default_hangup)
+        cls.reached = cls.kill_run.wait_for_output(CASE_START, cap=300)
+        cls.up_before = []
+        cls.rc = None
+        if cls.reached:
+            cls.up_before = cls.kill_run.holders_alive()
+            os.kill(cls.kill_run.child.pid, signal.SIGHUP)  # the runner alone: its group is not signalled
+            cls.rc = cls.kill_run.wait_exit(HANG_UP_CAP)
+        cls.left = cls.kill_run.finish()
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_the_run_reached_a_case_before_the_signal(self):
+        self.assertTrue(self.reached, "the run printed no case line within 300 s, so it was never sent SIGHUP mid-run")
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_the_holders_were_up_before_the_signal(self):
+        self.assertTrue(self.up_before, "no holder of the run was alive before SIGHUP, so the checks below prove nothing")
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_no_holder_is_alive_after_sighup(self):
+        self.assertEqual(self.left, [], "%d holder(s) of the run are alive after SIGHUP: pids %s"
+                         % (len(self.left), self.left))
+
+    @unittest.skipIf(os.name == "nt", "SIGHUP to the runner, and the holders, are POSIX")
+    def test_the_exit_code_is_the_signal_code(self):
+        self.assertEqual(self.rc, 128 + signal.SIGHUP, "the run exited %r after SIGHUP, not %d"
+                         % (self.rc, 128 + signal.SIGHUP))
 
 
 @unittest.skipIf(os.name == "nt", "the holders are POSIX processes: a process group, and ps")
