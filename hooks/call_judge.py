@@ -126,13 +126,13 @@ SPAWN_PROMPT = (
     "(not only to find files, names or text) and the call's model field is neither sonnet nor opus "
     "(haiku, or no model field, blocks; text in the brief does not count); the fix is model sonnet or "
     "opus with effort high, and the `" + EXPLORE_AUDIT_MARKER + "` marker on the brief's first non-blank line "
-    "so the guard rule agent-role-model passes too (agent-model-cap, audit Explore row). The marker is part of "
+    "so the guard rule agent-role-model passes too (rule agent-model-cap, audit Explore row). The marker is part of "
     "the fix only, never a reason to block or to allow. Otherwise answer {\"ok\": true} for "
-    "Explore. Only for builder, reviewer, and test-author briefs, apply roles-brief-contents (the brief "
+    "Explore. Only for builder, reviewer, and test-author briefs, apply rule roles-brief-contents (the brief "
     "carries the task, the files, governing rulings, and the check that proves done) and "
-    "tokens-point-brief-at-files (the brief names files and never pastes their contents). Flag a brief that "
+    "rule tokens-point-brief-at-files (the brief names files and never pastes their contents). Flag a brief that "
     "tells a lane to write, post or add a waiting-page item: the lane puts its question in its report, and "
-    "the orchestrator writes the item (questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. Block only on "
+    "the orchestrator writes the item (rule questions-go-to-owner). A brief that forbids the lane to write a waiting-page item is fine; never flag it. Block only on "  # glossary-ok: "waiting-page item" is the name the question-form records use for the thing the judge reads
     "a clear breach; when unsure answer {\"ok\": true}. Reply JSON only: {\"ok\": true} or "
     "{\"ok\": false, \"reason\": \"<rule id and the fix, one line>\"}."
 )
@@ -397,15 +397,40 @@ def unvetted(payload, tool, args, rule, why, units):
 
 
 FORM_ITEM_REASON = re.compile(r"\W*(?:item\s*)?[1-7]\b", re.I)
+# An opener marks item 8 only as "8." "8:" "8)" or "Item 8"; a bare leading 8 may be a count ("8 options is too many").
+PAST_ITEM_REASON = re.compile(r"\W*(?:item\s*8\b|8[.:)](?!\d))", re.I)
+ITEM_MARK_STRING = re.compile(r"[1-8]")
+
+
+def item_mark(verdict):
+    """The item number 1 to 8 the verdict's own `item` field names, or None. A whole number counts as an int, a float
+    with no fraction (8.0) and a one-digit string ("8") too; a boolean marks nothing. Both refusal checks read it here."""
+    item = verdict.get("item")
+    if isinstance(item, bool):
+        return None
+    if isinstance(item, str) and ITEM_MARK_STRING.fullmatch(item.strip()):
+        item = int(item.strip())
+    elif isinstance(item, float) and item % 1 == 0:
+        item = int(item)
+    return item if isinstance(item, int) and 1 <= item <= 8 else None
 
 
 def form_refusal(verdict, reason) -> bool:
     """Whether the judge's refusal is of a form item (1 to 7), not the past-ruling item. The verdict's own `item` field
-    decides when it is a whole number from 1 to 8; without one, the reason's opener does (FORM_ITEM_REASON)."""
-    item = verdict.get("item")
-    if isinstance(item, int) and not isinstance(item, bool) and 1 <= item <= 8:
+    decides when it names an item (item_mark); without one, the reason's opener does (FORM_ITEM_REASON)."""
+    item = item_mark(verdict)
+    if item is not None:
         return item <= 7
     return bool(FORM_ITEM_REASON.match(reason))
+
+
+def past_ruling_item(verdict, reason) -> bool:
+    """Whether the judge's refusal is of the past-ruling item (8). The verdict's own `item` field decides when it names
+    an item (item_mark); without one, the reason's opener does (PAST_ITEM_REASON)."""
+    item = item_mark(verdict)
+    if item is not None:
+        return item == 8
+    return bool(PAST_ITEM_REASON.match(reason))
 
 
 def past_ruling_context(payload, units):
@@ -491,6 +516,8 @@ def main():
                                                     "\n".join(texts))
             if not reason:
                 return 0
+        if units and not past and past_ruling_item(verdict, reason):
+            reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
         return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason)
     return 0
 
