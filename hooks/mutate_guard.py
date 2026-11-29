@@ -4126,6 +4126,9 @@ GUARD_MODULE_FAMILIES = {
     # hooks/guard_paths.py holds the paths and diff rules moved out of guard.py, with builder-refuse. Its mutants meet
     # those three family sections.
     "hooks/guard_paths.py": ["paths", "diff", "builder-refuse"],
+    # hooks/guard_rule9.py holds the rule 9 family moved out of guard.py: the model floor, the lane-start field rules and the
+    # script reader. Its mutants meet the rule9 section, and agent-no-mcp-tools, which reads its MCP allow list.
+    "hooks/guard_rule9.py": ["rule9", "agent-no-mcp-tools"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }
