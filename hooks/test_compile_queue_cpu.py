@@ -180,5 +180,100 @@ class NoOpRunTest(CompileCpuCase):
         self.check_noop("GITHUB_ACTIONS")
 
 
+BUSY_FLOOR_S = 0.4  # the busy loop burns 0.5 s; a run's CPU under this floor is short of the loop
+REFUSE_OPEN = ('q._WinTimes.open_process = lambda self, pid: (_ for _ in ()).throw(OSError(5, "test: OpenProcess refused")); '
+               'sys.exit(q.main(sys.argv[1:]))')
+REFUSE_JOIN = ('q._WinTimes.join_new_job = lambda self: (_ for _ in ()).throw(OSError(5, "test: nested job refused")); '
+               'sys.exit(q.main(sys.argv[1:]))')
+# A stop reaches the run during Popen: the child starts, then the stop is raised from inside the start, as a signal raises it there.
+STOP_IN_POPEN = ('real = q.subprocess.Popen; '
+                 'q.subprocess.Popen = lambda cmd, env=None: (real(cmd, env=env), q._on_signal(15, None))[0]; '
+                 'q.host_hash = lambda: "abcd1234"; q.start_time = lambda pid: "start"; '
+                 'q.SimLeaseStore = type("Store", (), {"give": lambda self, *a: None}); '
+                 'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
+                 'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
+SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+              "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
+              "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
+              "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00\n")
+
+
+def windowsapps_python():
+    """The WindowsApps `python3` alias when this machine has one. Its launcher starts the program outside the job, so the job total misses it."""
+    found = shutil.which("python3") or ""
+    return found if "windowsapps" in found.lower() else None
+
+
+class JobEscapeTest(CompileCpuCase):
+    """The CPU line says where its CPU came from when the job total may not hold the work (review round 1, F1)."""
+
+    def run_driver(self, body, args):
+        """`body` run against the queue module as q, in a child process; `args` are its argv. The patches are this test's."""
+        code = "import sys; sys.path.insert(0, %r); import compile_queue as q; %s" % (HERE, body)
+        return subprocess.run([sys.executable, "-c", code, *args], env=clean_env(self.config), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    @unittest.skipUnless(os.name == "nt", "the Job Object and its child handle are Windows only")
+    def test_a_refused_child_handle_still_logs_a_cpu_src_marker(self):
+        proc = self.run_driver(REFUSE_OPEN, ["run", "--work", "lint", "--", sys.executable, "-c", BUSY_SRC])
+        self.assert_exit(proc)
+        fields = self.last_run("OpenProcess refused")
+        self.assert_cpu_logged(fields, "the busy loop of a run whose child handle was refused")
+        self.assertIn("cpu_src", fields, "cpu_s=%s came from the job total with no child handle, and the line has no cpu_src marker"
+                      % fields["cpu_s"])
+
+    @unittest.skipUnless(os.name == "nt" and windowsapps_python(),
+                         "no WindowsApps python3 alias here: the alias is the launcher that starts its program outside the job")
+    def test_work_the_alias_starts_is_marked_or_not_a_bare_low_number(self):
+        proc = self.run_queue(["--work", "lint"], [windowsapps_python(), "-c", BUSY_SRC])
+        self.assert_exit(proc)
+        fields = self.last_run("the WindowsApps alias run")
+        self.assertRegex(fields.get("cpu_s", ""), NUMBER, "the alias run logged no cpu_s: %s" % fields)
+        self.assertTrue(float(fields["cpu_s"]) >= BUSY_FLOOR_S or "cpu_src" in fields,
+                        "cpu_s=%s with no cpu_src: the alias's work may have run outside the job, and the line does not say so"
+                        % fields["cpu_s"])
+
+    @unittest.skipUnless(os.name == "nt", "the Job Object is Windows only")
+    def test_a_refused_job_join_logs_cpu_src_child(self):
+        proc = self.run_driver(REFUSE_JOIN, ["run", "--work", "lint", "--", sys.executable, "-c", BUSY_SRC])
+        self.assert_exit(proc)
+        fields = self.last_run("job join refused")
+        self.assertEqual(fields.get("cpu_src"), "child", "cpu_src=%s: the join was refused, so the CPU is the direct child's own"
+                         % fields.get("cpu_src"))
+        self.assert_cpu_logged(fields, "the busy loop of the direct child, with no job")
+
+
+class StopDuringStartTest(CompileCpuCase):
+    """A stop that lands during Popen: the child may have started, so the line never says it used no CPU (review round 1, F4)."""
+
+    def test_a_stop_during_popen_never_logs_zero_cpu_for_a_started_child(self):
+        code = "import sys; sys.path.insert(0, %r); import compile_queue as q; %s" % (HERE, STOP_IN_POPEN)
+        subprocess.run([sys.executable, "-c", code, sys.executable, "-c", BUSY_SRC], env=clean_env(self.config),
+                       stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        fields = self.last_run("the stop during Popen")
+        self.assertNotEqual(fields.get("cpu_s"), "0.00", "cpu_s=0.00 for a child that started before the stop: the run's meter never closed")
+
+
+class WaitsAndWorkTest(CompileCpuCase):
+    """The per-work line of `waits`, and the refusal of a bad --work label (review round 1, F5)."""
+
+    def test_waits_prints_one_line_per_work_type(self):
+        os.makedirs(os.path.join(self.config, "state"))
+        with open(os.path.join(self.config, "state", "compile-queue.log"), "w", encoding="utf-8") as handle:
+            handle.write(SAMPLE_LOG)
+        proc = subprocess.run([sys.executable, QUEUE_CMD, "waits"], env=clean_env(self.config), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+        self.assertEqual(proc.returncode, 0, "waits exited %s" % proc.returncode)
+        lines = proc.stdout.splitlines()
+        self.assertIn("work compile: runs 1, CPU 2.0 s, median cores 2.00, max cores 2.00", lines, "no per-work line for compile: %s" % lines)
+        self.assertIn("work lint: runs 3, CPU 1.0 s, median cores 0.50, max cores 0.50", lines, "no per-work line for lint: %s" % lines)
+
+    def test_a_work_label_with_a_space_is_refused_before_any_run(self):
+        proc = self.run_queue(["--work", "bad label"], [sys.executable, "-c", "pass"])
+        self.assertEqual(proc.returncode, 2, "exit %s for a bad --work label, want 2" % proc.returncode)
+        self.assertIn("--work takes letters", proc.stderr, "the refusal does not name the label rule: %s" % proc.stderr.strip())
+        self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
+
+
 if __name__ == "__main__":
     unittest.main()
