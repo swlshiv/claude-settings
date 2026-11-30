@@ -3064,7 +3064,7 @@ class CutBranchTree(Env):
     def test_clean_merged_tree_holding_an_ignored_owner_backup_is_kept_with_its_reason(self):
         """A clean, merged tree that holds the owner's backup under `local/` is KEPT on the merge route. The
         merge reaches the tree through `remove_held_tree`, which asks the sweep's fast path. `local/` is
-        git-ignored and outside the throwaway set (owner ruling, 12:24 CST Nov 30, 2026), so the one `kept
+        git-ignored and outside the throwaway set (decided 12:24 CST Nov 30, 2026), so the one `kept
         here` line names `ignored-kept`. The branch stays too."""
         merged = self.merged_feat()
         self.worktree()

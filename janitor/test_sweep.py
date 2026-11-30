@@ -8283,7 +8283,7 @@ class AgentEndRulingTests(_AgentEndFixture):
 
     def test_a_clean_pushed_tree_holding_a_git_ignored_entry_outside_the_throwaway_set_is_kept(self):
         """A clean, pushed tree that holds a git-ignored entry outside the throwaway set is KEPT, with the reason
-        `ignored-kept` naming the entry (owner ruling, 12:24 CST Nov 30, 2026: keep any tree that holds an ignored
+        `ignored-kept` naming the entry (decided 12:24 CST Nov 30, 2026: keep any tree that holds an ignored
         file outside build and package folders, with the reason shown). `build/` is not a throwaway name, so it
         keeps the tree. `.env.local` is in the throwaway set and names nothing. This runs on ANOTHER finished
         agent's idle tree (the own tree is always kept), and the control tree beside it is removed in the same
@@ -11778,7 +11778,7 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
                          "refusal above was the only thing holding it")
 
 
-# ------------------------------------------------ git-ignored entries a removal keeps (owner ruling, 12:24 CST Nov 30, 2026)
+# ------------------------------------------------ git-ignored entries a removal keeps (decided 12:24 CST Nov 30, 2026)
 #
 # A removal keeps a tree that holds a git-ignored entry outside the throwaway set: build folders
 # (`build_dir_names`, with the opt-out's `buildDirs`), package and cache folders, and env files
@@ -11878,7 +11878,7 @@ class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
 
 
 # The git starts `decide_worktree` makes for one clean, merged tree with nothing ignored, counted at the Popen layer
-# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on d4d9e6f918 on Windows, before the ignored read.
+# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on Windows, before the ignored read was added.
 CLEAN_TREE_GIT_STARTS_TODAY = 2
 
 
