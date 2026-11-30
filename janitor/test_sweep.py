@@ -8281,12 +8281,13 @@ class AgentEndRulingTests(_AgentEndFixture):
         else:
             self.assertRemoved(subject)
 
-    def test_a_clean_pushed_tree_holding_git_ignored_files_is_removed(self):
-        """A clean, pushed tree goes even when it holds git-ignored files (build output,
-        .env.local). This runs on ANOTHER finished agent's idle tree (the own tree is always
-        kept). The proof reads show the files are ignored and not untracked, so the case tests
-        the rule and not a fixture that never took. Both trees are aged last, after every git
-        read."""
+    def test_a_clean_pushed_tree_holding_a_git_ignored_entry_outside_the_throwaway_set_is_kept(self):
+        """A clean, pushed tree that holds a git-ignored entry outside the throwaway set is KEPT, with the reason
+        `ignored-kept` naming the entry (owner ruling, 12:24 CST Nov 30, 2026: keep any tree that holds an ignored
+        file outside build and package folders, with the reason shown). `build/` is not a throwaway name, so it
+        keeps the tree. `.env.local` is in the throwaway set and names nothing. This runs on ANOTHER finished
+        agent's idle tree (the own tree is always kept), and the control tree beside it is removed in the same
+        run. The proof reads show the files are ignored and not untracked, before any age is set."""
         with open(os.path.join(self.primary, ".git", "info", "exclude"), "a", encoding="utf-8") as handle:
             handle.write(".env.local\nbuild/\n")
         ending = self.add("igned")
@@ -8301,8 +8302,34 @@ class AgentEndRulingTests(_AgentEndFixture):
         self.fire("igned", ending)
         with self.subTest(control="clean pushed tree idle 31 min is removed"):
             self.assertRemoved(control)
-        with self.subTest(arm="clean, pushed, holding ignored files, idle 31 min"):
-            self.assertRemoved(subject)
+        with self.subTest(arm="kept, and the reason names build/"):
+            self.assertKept(subject)
+            reason = str((self.tree_row(self.last_row(), subject) or {}).get("reason", ""))
+            self.assertTrue(reason.startswith("ignored-kept"), "the tree is kept for another reason: %r" % reason)
+            self.assertIn("build", reason, "the reason does not name the ignored entry build/: %r" % reason)
+
+    def test_a_clean_pushed_tree_holding_an_ignored_owner_backup_is_kept_with_its_reason(self):
+        """The owner's backup under `local/` (a folder git ignores, shown as `!! local/`) is outside the throwaway
+        set, so the agent-end route keeps the tree with `ignored-kept` naming it. The control tree beside it is
+        removed in the same run. Same fixture rules as the case above: proof reads before the ages are set."""
+        with open(os.path.join(self.primary, ".git", "info", "exclude"), "a", encoding="utf-8") as handle:
+            handle.write("local/\n")
+        ending = self.add("bkpend")
+        control, subject = self.control_tree("bkpctl"), self.control_tree("bkp")
+        write(os.path.join(subject, "local", "backup.xlsm"), "owner backup\n")
+        self.assertEqual(guard.porcelain(subject), [], "the fixture tree is not clean")
+        self.assertTrue(any(line.startswith("!! local/") for line in guard.porcelain(subject, ignored=True)),
+                        "the backup is not git-ignored")
+        self.age_control(control)
+        self.age_control(subject)
+        self.fire("bkpend", ending)
+        with self.subTest(control="clean pushed tree idle 31 min is removed"):
+            self.assertRemoved(control)
+        with self.subTest(arm="kept, and the reason names local/"):
+            self.assertKept(subject)
+            reason = str((self.tree_row(self.last_row(), subject) or {}).get("reason", ""))
+            self.assertTrue(reason.startswith("ignored-kept"), "the tree is kept for another reason: %r" % reason)
+            self.assertIn("local/", reason, "the reason does not name the ignored entry local/: %r" % reason)
 
 
 BUILD_DIRS = ("native/build", "DegenKit/.build", "DerivedData")
@@ -11749,6 +11776,145 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
         self.assertIsNone(results[0]["refused"], "a repository with a remote default base was refused")
         self.assertFalse(os.path.isdir(tree), "with a remote the same tree is removed, so the "
                          "refusal above was the only thing holding it")
+
+
+# ------------------------------------------------ git-ignored entries a removal keeps (owner ruling, 12:24 CST Nov 30, 2026)
+#
+# A removal keeps a tree that holds a git-ignored entry outside the throwaway set: build folders
+# (`build_dir_names`, with the opt-out's `buildDirs`), package and cache folders, and env files
+# (`is_env`). The keep reads `ignored-kept` and names the entry. Every route judges through
+# `decide_worktree`, so one keep covers the unattended sweep, `--fast`, the agent-end reap and the
+# merge's removal. Git collapses an ignored folder to `!! local/`, so the entry is named by folder.
+
+THROWAWAY_FILES = ("DerivedData/out.bin", "node_modules/pkg/index.js", "__pycache__/mod.pyc", ".env.local")
+
+
+def _exclude_ignored(where, *patterns):
+    """Ignore PATTERNS in every linked tree of WHERE: they go to the checkout's shared info/exclude."""
+    found = run_vcs(where, "rev-parse", "--git-path", "info/exclude")
+    require(found.returncode == 0, "rev-parse --git-path info/exclude failed in %r" % where)
+    with open(os.path.join(where, found.stdout.strip()), "a", encoding="utf-8") as handle:
+        handle.write("".join(pattern + "\n" for pattern in patterns))
+
+
+class _IgnoredKeptRun:
+    """One repository, judged in a preview run and then a confirm run. `backup` holds an ignored owner backup
+    under `local/`, which is outside the throwaway set. `throwaway` holds only ignored build output, a package
+    folder, a cache folder and an env file. `control` holds nothing ignored. All three are clean, pushed and
+    merged, so the ignored entries alone decide. FLAGS says which sweep, HOURS how far ahead the clock runs."""
+
+    FLAGS, HOURS, LABEL = [], 0, "run"  # LABEL keeps the fixture's path short: git's remote path is held to 260 characters on Windows
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = _fast_repo("ignkept-" + cls.LABEL)
+        _exclude_ignored(cls.root, "local/", "DerivedData/", "node_modules/", "__pycache__/", ".env.local")
+        cls.backup = _add_tree(cls.root, "backup")
+        write(os.path.join(cls.backup, "local", "backup.xlsm"), "owner backup\n")
+        cls.throwaway = _add_tree(cls.root, "throwaway")
+        for rel in THROWAWAY_FILES:
+            write(os.path.join(cls.throwaway, rel), "x\n")
+        cls.control = _add_tree(cls.root, "control")
+        for tree in (cls.backup, cls.throwaway, cls.control):
+            require(sweep.git_reads.porcelain(tree) == [], "fixture: %s is not clean" % tree)
+        for tree in (cls.backup, cls.throwaway):
+            require(any(line.startswith("!! ") for line in sweep.git_reads.porcelain(tree, ignored=True)),
+                    "fixture: %s holds no git-ignored entry" % tree)
+        cls.preview_refused, cls.preview_results, _calls = _run_main(cls.root, cls.FLAGS, cls.HOURS)
+        cls.confirm_refused, _results, _calls = _run_main(cls.root, cls.FLAGS + ["--confirm"], cls.HOURS)
+
+    def preview_rows(self):
+        """The preview's worktree decision rows, by path."""
+        self.assertIsNone(self.preview_refused, REFUSED % self.preview_refused)
+        self.assertEqual(len(self.preview_results), 1, "the preview judged %d repositories, want 1"
+                         % len(self.preview_results))
+        return {_norm_path(row["path"]): row for row in self.preview_results[0]["worktrees"]}
+
+
+class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
+    """The unattended sweep, the one SessionEnd and the daily job run (strict, no flag), two hours on so a
+    merged tree passes its idle keep."""
+
+    FLAGS, HOURS, LABEL = [], 2, "unatt"
+
+    def test_the_preview_keeps_the_backup_tree_and_names_the_ignored_entry(self):
+        row = self.preview_rows().get(_norm_path(self.backup))
+        self.assertIsNotNone(row, "the preview wrote no row for the backup tree %s" % self.backup)
+        self.assertEqual(row["action"], "keep", "the backup tree is %s, want keep: %s" % (row["action"], row["reason"]))
+        self.assertTrue(row["reason"].startswith("ignored-kept"),
+                        "the backup tree is kept for another reason: %r" % row["reason"])
+        self.assertRegex(row["reason"], r"local/", "the reason does not name the ignored entry: %r" % row["reason"])
+
+    def test_the_rendered_preview_row_shows_ignored_kept_and_the_entry(self):
+        out = io.StringIO()
+        sweep.print_sweep_report(self.preview_results, False, out=out)
+        rows = [line for line in out.getvalue().splitlines() if line.startswith("  worktree") and "backup" in line]
+        self.assertEqual(len(rows), 1, "the preview printed %d worktree rows for the backup tree, want 1:\n%s"
+                         % (len(rows), out.getvalue()))
+        self.assertRegex(rows[0], r"worktree\s+KEEP\s+.*ignored-kept.*local/",
+                         "the printed row does not read KEEP, ignored-kept and the entry: %r" % rows[0])
+
+    def test_the_confirm_run_keeps_the_backup_tree_on_disk_and_removes_the_control(self):
+        self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+        with self.subTest(arm="backup tree still on disk and still a git worktree"):
+            self.assertTrue(os.path.isdir(self.backup), "the confirm run removed the backup tree %s" % self.backup)
+            self.assertTrue(_listed(self.root, self.backup), "the backup tree is no longer a git worktree")
+        with self.subTest(control="clean merged tree with nothing ignored is removed"):
+            self.assertFalse(os.path.exists(self.control), "the control tree %s was kept" % self.control)
+            self.assertFalse(_listed(self.root, self.control), "the control tree is still a git worktree")
+
+    def test_a_tree_holding_only_build_package_cache_and_env_files_is_still_removed(self):
+        row = self.preview_rows().get(_norm_path(self.throwaway)) or {}
+        self.assertEqual(row.get("action"), "reap", "the throwaway tree is %s, want reap: %s"
+                         % (row.get("action"), row.get("reason")))
+        self.assertFalse(os.path.exists(self.throwaway), "the confirm run kept the throwaway tree %s" % self.throwaway)
+        self.assertFalse(_listed(self.root, self.throwaway), "the throwaway tree is still a git worktree")
+
+
+class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
+    """`--fast`, thirty hours on so no idle rule decides anything. The same trees, the same verdicts."""
+
+    FLAGS, HOURS, LABEL = ["--fast"], 30, "fast"
+
+
+# The git starts `decide_worktree` makes for one clean, merged tree with nothing ignored, counted at the Popen layer
+# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on d4d9e6f918 on Windows, before the ignored read.
+CLEAN_TREE_GIT_STARTS_TODAY = 2
+
+
+class IgnoredReadCostTests(unittest.TestCase):
+    """The ignored read costs one git start on a tree with no ignored entry, and nothing else more."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = _fast_repo("ignkept-cost")
+        cls.tree = _add_tree(cls.root, "plain")
+
+    def decide_counted(self):
+        entry = next(e for e in sweep.parse_worktree_list(self.root) or []
+                     if _norm_path(e["path"]) == _norm_path(self.tree))
+        tip = run_vcs(self.root, "rev-parse", "main").stdout.strip()
+        batch = sweep.merged_batch(self.root, tip)
+        self.assertIsNotNone(batch, "scope: the merged batch must read")
+        calls = []
+        with _git_children(calls):
+            decision = sweep.decide_worktree(self.root, entry, attended=True, fast=True, batch=batch)
+        return decision, calls
+
+    def test_a_tree_with_no_ignored_entry_starts_exactly_one_ignored_read(self):
+        decision, calls = self.decide_counted()
+        self.assertEqual(decision["action"], "reap", "scope: the clean merged tree must be removable: %r" % decision)
+        ignored = [call for call in calls if "--ignored" in call]
+        self.assertEqual(len(ignored), 1, "git starts that read ignored files: %d, want 1\n  starts: %r"
+                         % (len(ignored), [" ".join(call[3:]) for call in calls]))
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "the pinned git-start count is measured on Windows only")
+    def test_a_tree_with_no_ignored_entry_costs_one_git_start_over_today(self):
+        decision, calls = self.decide_counted()
+        self.assertEqual(decision["action"], "reap", "scope: the clean merged tree must be removable: %r" % decision)
+        self.assertEqual(len(calls), CLEAN_TREE_GIT_STARTS_TODAY + 1,
+                         "git starts for one clean tree: %d, want today's %d plus one\n  starts: %r"
+                         % (len(calls), CLEAN_TREE_GIT_STARTS_TODAY, [" ".join(call[3:]) for call in calls]))
 
 
 class _TreeCountRuns:
