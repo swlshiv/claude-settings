@@ -341,3 +341,26 @@ git everywhere is approved, what does "the store that already exists" vs "new fa
 
 
 ```
+### 2026-11-30 11:55 CST (UTC-06:00)
+- fb-1155-1 [question] -> answered (on Mac it forces the handoff read: it did here too, rule handoff-unread; what is not forced is waiting for the audit's report)
+- fb-1155-2 [note] -> once:merge PR 4108 and PR 4109 with the merge tool, under every merge check ("merge them"; relayed to lane-roles 11:57; home: open sheet, In the works, PR 4108 line)
+- fb-1155-3 [ruling] -> docs/decisions/lease.md (question 9: "yea 9a is good": git everywhere through the existing GitStore on a local repo; record rewritten in the build's PR; until then open sheet line 7; relayed to lane-machine 11:57)
+```
+<!-- reply 3 -->
+> OTHER: The audit agent. You are right about the intent, and the guard does not hold it. The guard refuses every call until the audit agent is started, then clears. Nothing waits for its report. I rewrote the handoff at 11:28; the report came at 11:32, and I folded it in then. So the handoff was unaudited for 4 minutes. That gap is on the sheet as a gripe, with a fix idea: clear only once the report exists.
+
+i swear on mac it forces you to read the handoff before you can start working
+
+<!-- reply -->
+> PR 4108 and PR 4109: may they merge? Lanes keep working meanwhile; nothing can merge until the Windows ready pass is fixed anyway.
+
+merge them
+
+<!-- reply -->
+> My pick is 9a. Half a second is small against a compile or a lint run, and one home is your rule.
+
+yeah agreed 9a is cool -- i didnt know we had such a unique git store system that can be expanded upon i thought it's kinda just default but yea 9a is good
+
+
+
+```
