@@ -3461,8 +3461,10 @@ PACKAGE_DIRS = ("node_modules", "__pycache__", ".venv", ".ruff_cache", ".mypy_ca
 THROWAWAY_PATHS = (".claude/settings.local.json",)
 # An env file is throwaway only as `.env` or `.env.` and plain letter suffixes (`.env.local`,
 # `.env.development.local`). Narrower than the guard's `.env` prefix test on purpose (same pick): `.envelope.xlsm`,
-# a `.env-archive/` folder and a dated `.env.bak-20260922` are the owner's files and keep the tree.
-ENV_THROWAWAY_RE = re.compile(r"^\.env(\.[A-Za-z]+)*$")
+# a `.env-archive/` folder and a dated `.env.bak-20260922` are the owner's files and keep the tree. So does a
+# backup suffix (`bak`, `backup`, `old`, `orig`, in any case, anywhere in the name): a backup of secrets may be
+# the only copy (machine lane's pick, undoable, not an owner word).
+ENV_THROWAWAY_RE = re.compile(r"^\.env(\.(?!(?:bak|backup|old|orig)(?:\.|$))[a-z]+)*$", re.IGNORECASE)
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
 
 
