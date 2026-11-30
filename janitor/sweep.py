@@ -2385,7 +2385,7 @@ def _workspace_gone(path: str):
     for part in parts:
         here = os.path.join(here, part)
         try:
-            info = os.lstat(here)
+            os.lstat(here)
         except (FileNotFoundError, NotADirectoryError):
             return True, "its workspace is gone"
         except OSError as err:
