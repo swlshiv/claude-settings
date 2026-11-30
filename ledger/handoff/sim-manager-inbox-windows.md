@@ -33,3 +33,39 @@ Rules that bind from the first minute:
 - This Windows account is billed by usage and has no weekly limit, so the usage brake does not apply here (owner, 12:40 CST Nov 29). Budgeting tokens is the owner's job through his rules.
 - Items tagged *when on mac* (Xcode, Swift compiles, iPhone simulators, PR 4073, PR 4054, PR 4057's first real run) are not started on Windows.
 ```
+### 2026-11-30 10:15 CST (UTC-06:00)
+- fb-1010-1 [note] -> once:machine lane takes PR 4052 first on Windows ("Approved", 10:10 CST, to option (a); order only; relayed 10:11; home: ledger open sheet, In the works, PR 4052 line)
+- fb-1015-1 [question] -> answered (PR tagging: type labels landed as PR 4071; status labels are still an open-work item)
+- fb-1015-2 [question] -> answered (his words on PR 3991 are in decision fg-bash-while-bg line 12, "approved kind of", with two open ideas; no "fine because short" found)
+- fb-1015-3 [question] -> answered (no-worktree gap)
+- fb-1015-4 [question] -> answered (Sheet check: sheet line 23 is the guard he asked for; my debt line 86 adds the match-a-real-search part)
+- fb-1015-5 [note] -> noted (his word: "Yes your four starts showed me a card"; filed on the open sheet's Session-start card line)
+```
+<!-- reply 5 -->
+> Why PR 4016 closed. PR 4025 replaced it with the same change and merged as cb01e5130d. PR 4016's branch failed the red-run trailer check on three test commits, and only a force push could remove them. The branch is kept at archive/guard-move-checkout-2. So PR 3924 (brief that only quotes git) no longer waits on it; the sheet's schedule already reads "PR 4025 (replaced PR 4016)".
+
+Has PR tagging landed yet or still just an item on open work?
+
+<!-- reply -->
+> Foreground: PR 3991 (merged Nov 26) lets merge N --ready and --confirm run in the foreground while other work runs.
+
+I believe I said this was fine given how short those commands take to run right
+
+<!-- reply -->
+> Pushes work without a worktree;
+
+whats the gap with no worktree then?
+
+<!-- reply -->
+> The Sheet check mistake. Each feed carries a line saying which words I searched on the open sheet and which lines I found. I wrote three of those lines from memory before I ran the search. I then ran it and corrected them before any lane started. The owed guard would refuse a feed whose line does not match a real search in that session. It is now a debt line on the sheet, not yet filed in the repo.
+
+I believe this was already a line in open work?
+
+<!-- reply -->
+> The allow card on session starts. It is on the sheet as "Session-start card is back" (your 16:05 and 16:14 Nov 28 words, line 72). The suspect is the guard's catch-all pattern for MCP tools, added Nov 25, and that is unproven. It needs your Bypass test with the catch-all removed. I added your sighting from today to that line. Whether my four starts showed you a card is unknown to me.
+
+Is this the same as #5, or this is separate? Yes your four starts showed me a card.
+
+
+
+```
