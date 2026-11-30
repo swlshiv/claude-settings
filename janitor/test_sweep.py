@@ -8978,8 +8978,8 @@ class BuildDirReapTests(unittest.TestCase):
         _age_admin_files(quiet, 31 * 60)
         real = self.reap._decide
 
-        def then_start_build(target):
-            answer = real(target)
+        def then_start_build(target, payload=None):
+            answer = real(target, payload)
             proc = self.hold_cwd(late)  # the build's cwd is the worktree root
             if on_build is not None:
                 on_build(proc, late)
