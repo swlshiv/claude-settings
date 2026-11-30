@@ -71,13 +71,21 @@ def held(path):
         return True
 
 
+def _is_link(info):
+    """True for a symlink or a Windows junction, given an lstat result: a chmod or a walk through either reaches a target outside the run folder."""
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0))
+
+
 def _clear_read_only_and_retry(func, path, *_):
-    """rmtree's error step: on Windows a read-only file (git objects) fails its delete with WinError 5, and ignore_errors hid that, so the
-    folder stayed for every later sweep. Clear the bit and retry that one entry. A symlink or junction is left alone, since a chmod follows
-    it. A failed retry is swallowed, so rmtree goes on to the next entry."""
+    """rmtree's error step. On Windows a read-only file (git objects) fails its delete with WinError 5, so clear the bit and retry that one
+    entry. Elsewhere only a folder's own mode blocks a delete and a chmod could reach a hard link's other name, so nothing is retried. A link is
+    left alone. A failed retry is swallowed, so rmtree goes on to the next entry."""
+    if os.name != "nt":
+        return
     try:
-        if not os.path.islink(path):
-            os.chmod(path, stat.S_IMODE(os.lstat(path).st_mode) | stat.S_IWRITE)
+        info = os.lstat(path)
+        if not _is_link(info):
+            os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IWRITE)
             func(path)
     except OSError:
         pass
@@ -115,11 +123,10 @@ def sweep(temp_root, own, now=None):
 
 
 def open_up(path):
-    """Give the owner full access to `path`, and say whether that worked. A symlink or a Windows junction is left alone and reads False:
-    a chmod or a walk would reach its target, outside the run folder."""
+    """Give the owner full access to `path`, and say whether that worked. A link (see `_is_link`) is left alone and reads False."""
     try:
         info = os.lstat(path)
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0):
+        if _is_link(info):
             return False
         os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IRWXU)
     except OSError:

@@ -298,7 +298,7 @@ def stale_sibling(root, read_only):
 class SweepStaleReadOnly(unittest.TestCase):
     """sweep() removes a stale run folder that holds a read-only file. On Windows rmtree cannot unlink a read-only file, and the sweep's
     rmtree(ignore_errors=True) hides that error, so the folder stays and each later sweep checks it again. The read-only case pins that
-    Windows fault: it is red there today, and green on Linux and macOS, where a writable folder unlinks its read-only files. The writable
+    Windows fault, and is green on Linux and macOS, where a writable folder unlinks its read-only files. The writable
     case is the control: green on every OS."""
 
     def setUp(self):
