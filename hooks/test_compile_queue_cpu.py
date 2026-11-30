@@ -138,7 +138,7 @@ class CpuLogTest(CompileCpuCase):
                       "kind=%s is not a grant result: kind= names the grant, not the work type" % fields.get("kind"))
 
     def test_control_exit_code_passes_through(self):
-        """Green on main: the run returns CMD's exit code. It proves the harness reaches the queue and its result."""
+        """The run returns CMD's exit code. A control: it proves the harness reaches the queue and its result."""
         proc = self.run_queue([], [sys.executable, "-c", "import sys; sys.exit(3)"])
         self.assertEqual(proc.returncode, 3, "exit %s: the run did not return CMD's code 3" % proc.returncode)
 
