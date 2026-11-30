@@ -25,11 +25,11 @@ ZERO = "0" * 40
 
 
 def sh(cmd, cwd, text=True):
-    # nowindow: runs on a Linux CI runner and in the local ready checks; the action may be used without hooks/_nowindow.py
     # shell=False never finds a launcher held only as a .cmd shim (npx.cmd on Windows), so resolve a bare name through PATH.
     found = shutil.which(cmd[0]) if cmd and os.path.basename(cmd[0]) == cmd[0] else None
     if found:
         cmd = [found] + list(cmd[1:])
+    # nowindow: runs on a Linux CI runner and in the local ready checks; the action may be used without hooks/_nowindow.py
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=text)
 
 
