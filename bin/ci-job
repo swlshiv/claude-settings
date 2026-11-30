@@ -100,10 +100,10 @@
 # turn zizmor's offline audits online). Multi-line `run: |` steps run whole. Verdicts: PASS, SKIP (the step ran and skipped tests, exit 0), FAIL, unknown (tool missing, or an expression it
 # cannot read), not run locally (a `uses:` action), skipped (a pull-request step with no base). Under --lint, a step
 # it leaves out prints `not run`, which is no verdict.
-# A step's `if:` reads a needs.scope.outputs flag (== 'true' or != 'false') as true, except under --lint with a base: there the repo's
+# A step's `if:` reads a needs.scope.outputs flag (== 'true' or != 'false') as true, except under --lint or --scoped with a base: there the repo's
 # .github/scripts/ci-scope.sh runs as CI's scope job runs it (EVENT=pull_request, BASE_SHA the base, PR_HEAD the head, no GREEN_HEAD), and
 # a step whose flag reads false prints skipped, as CI skips it. A script that is missing or fails, or a flag it omits, leaves the step to
-# run and prints one `UNKNOWN scope` line (no exit change). Cost: one bash process and one temp file per --lint run with a base, 60 s at most.
+# run (a negated read of that flag too) and prints one `UNKNOWN scope` line (no exit change). Cost: one bash process and one temp file per --lint or --scoped run with a base, 60 s at most.
 # --scoped (only with --step and --base; else a usage error, exit 2) reads the same flags for the named steps: merge's ready pass passes it, so
 # a named step whose flag reads false is skipped as CI skips it, and merge reads that one skip as a pass. Without it a named step with a false if: is unknown.
 # !cancelled(), always() and success() read as true,
@@ -289,18 +289,19 @@ def select_suites(top, base):
         return None, str(e)
 
 
-def scope_term(m):
+def scope_term(m, unknown=" T "):
     """T or F for one `needs.scope.outputs.X == 'true'`, `!= 'true'` or `!= 'false'` term. Without flags, or for a flag the script did not give,
-    it reads T (the step runs); the second case is listed in SCOPE["unknown"], which main() reports as UNKNOWN scope."""
+    it reads `unknown` (T: the step runs; if_held reads the term again as F, so a negated term cannot hide the step); the second case is listed in
+    SCOPE["unknown"], which main() reports as UNKNOWN scope."""
     flags = SCOPE["flags"]
     if flags is None:
         if SCOPE["why"]:
             SCOPE["unknown"].add(m.group(1))
-        return " T "
+        return unknown
     value = flags.get(m.group(1))
     if value not in ("true", "false"):
         SCOPE["unknown"].add(m.group(1))
-        return " T "
+        return unknown
     on = value == "true"  # `== 'true'` and `!= 'false'` hold when the flag is on; `!= 'true'` holds when it is off
     return " T " if on == (m.group(2).startswith("==") or m.group(2).endswith("'false'")) else " F "
 
@@ -341,13 +342,13 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
             pass
 
 
-def condition(text, pr):
-    """True, False, or None when the expression holds a term this runner cannot read."""
+def condition(text, pr, unknown=" T "):
+    """True, False, or None when the expression holds a term this runner cannot read. unknown: how a scope flag with no known value reads."""
     if not text:
         return True
     m = EXPR.fullmatch(text.strip())
     expr = m.group(1) if m else text.strip()
-    expr = SCOPE_TERM.sub(scope_term, expr)
+    expr = SCOPE_TERM.sub(lambda m: scope_term(m, unknown), expr)
     expr = re.sub(r"github\.event_name\s*==\s*'pull_request'", " T " if pr else " F ", expr)
     expr = re.sub(r"github\.event_name\s*!=\s*'pull_request'", " F " if pr else " T ", expr)
     expr = re.sub(r"github\.event\.pull_request\.draft", " F ", expr)  # a lint run reads a ready pull request
@@ -593,8 +594,11 @@ def if_held(step, pr):
     if cond is None:
         return "unknown", "an if: this runner cannot read: %s" % step_key(step, "if")
     if not cond:
-        if pr and SCOPE["flags"] is not None and "needs.scope.outputs." in (step_key(step, "if") or ""):
-            return "skipped", "CI's scope job skips it for this diff (%s)" % SCOPE_SCRIPT
+        if pr and (SCOPE["flags"] is not None or SCOPE["why"]) and "needs.scope.outputs." in (step_key(step, "if") or ""):
+            if condition(step_key(step, "if"), pr, " F "):  # read again with each flag of no known value as F: a different answer means the result turns on that flag (a negated term flips the T), so the step runs, as the UNKNOWN scope line says
+                return None
+            if SCOPE["flags"] is not None:
+                return "skipped", "CI's scope job skips it for this diff (%s)" % SCOPE_SCRIPT
         return "skipped", "a pull-request step: pass --base to run it" if not pr else "a step that runs only off a pull request"
     return None
 
