@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not make. The agent types are the `READ_ONLY` set of `hooks/agent_brief.py` (reviewer, Explore, Plan, claude-code-guide, design-reviewer, refuter), a plugin prefix dropped. The verbs are `SESSION_HOME_GIT_VERBS` of `hooks/guard_checkout.py`, read from that constant and never copied (rule `building-allow-list-is-the-constant`): checkout, switch, pull, merge, commit, rebase, restore, reset, stash, cherry-pick, revert, am, apply and clean. A stash read (`STASH_READ_ACTIONS`: list, show, help, create) and a `clean` that deletes nothing pass. The check is `shell_hit(call)`, which the dispatcher already calls for each shell call, so no line of `hooks/guard.py` changes. It reads the verb's own folder (a leading `cd`, or `git -C <path>`), a `bash -c` or `ssh` text, and each `$( )` text, in Bash and PowerShell.
+Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not make. The agent types are the `READ_ONLY` set of `hooks/agent_brief.py` (reviewer, Explore, Plan, claude-code-guide, design-reviewer, refuter), a plugin prefix dropped. The verbs are `SESSION_HOME_GIT_VERBS` of `hooks/guard_checkout.py`, read from that constant and never copied (rule `building-allow-list-is-the-constant`). A stash read (`STASH_READ_ACTIONS`: list, show, help, create) and a `clean` that deletes nothing pass. The check is `shell_hit(call)`, which the dispatcher already calls for each shell call, so no line of `hooks/guard.py` changes. It reads the verb's own folder (a leading `cd`, or `git -C <path>`), a `bash -c` or `ssh` text, and each `$( )` text, in Bash and PowerShell.
 
 - A folder the agent made passes: its own recorded home (`agent_worktree_home`, status "home"), its own red-run folder (`_own_red_run`), a repo under the temp folder, and its own session's scratchpad. A "no-record" or "unknown" home gives no home, so only the other three places pass.
 - A call with no `agent_id`, a builder, and any agent type outside `READ_ONLY` are not judged. If `READ_ONLY` fails to load, every agent is judged (fail closed, as `readonly_agent` in `hooks/guard.py` does).
@@ -20,7 +20,9 @@ Test (`guard-guards-mistakes-only`): could Claude do this by mistake in normal w
 ## False alarms it can raise
 
 - An Explore, Plan or refuter agent told to "check out the head". Intended. The remedy points at `git show <rev>:<path>` and `git diff`, or at a reviewer, who works in its own worktree.
-- A read-only agent whose home record cannot be read (status "unknown") and which switches its own worktree: refused unless the folder is temp, its scratchpad or its red-run folder. A reviewer in its own tool-made worktree has a record, so it passes.
+- A read-only agent whose home record cannot be read (status "unknown") and which switches its own worktree: refused unless the folder is temp, its scratchpad or its red-run folder. A reviewer in its own tool-made worktree (`agent-<agent_id>`) has a record, so it passes.
+- A read-only agent in a linked worktree not named `agent-<agent_id>`, such as one made by EnterWorktree, reads as "no-record", so its git writes there are refused. Agent spawns with `isolation: worktree` get the `agent-<agent_id>` name, so normal work does not hit this.
+- A verb-level read of a refused verb, such as `git switch --help` or `git apply --check`, is refused: only stash and clean read their arguments.
 - An unquoted `git checkout` word after another command word (`echo git checkout x`) is read as the verb, as `session-home` reads it. Quoted text is not.
 - A failed `READ_ONLY` load judges builders with no isolation too.
 
@@ -28,11 +30,11 @@ Not hit: a reviewer in its recorded home or red-run folder, a builder in its wor
 
 ## The duplicate, and why
 
-`_read_only_agent` in `hooks/guard_readonly.py` repeats the role gate `readonly_agent` in `hooks/guard.py` (rule `building-one-home-per-capability`). Reason: a family module cannot import `hooks/guard.py` (it loads the modules), and `hooks/guard.py` is out of this change's slot while the guard-split pull request (PR 4107) edits it. Both read `READ_ONLY` from `agent_brief.py`, the one home of the role list, so the list is not copied. The dedupe, queued for after that pull request lands: `hooks/guard.py` calls the family's gate, or the gate moves to a shared home, and one copy goes.
+`_read_only_agent` in `hooks/guard_readonly.py` repeats the role gate `readonly_agent` in `hooks/guard.py` (rule `building-one-home-per-capability`). Reason: a family module cannot import `hooks/guard.py` (it loads the modules), and `hooks/guard.py` is out of this change's slot while the guard-split pull request (PR 4107) edits it. Both read `READ_ONLY` from `agent_brief.py`, the one home of the role list, so the list is not copied. The dedupe, queued on Sim Manager's open sheet for after that pull request lands: `hooks/guard.py` calls the family's gate, or the gate moves to a shared home, and one copy goes.
 
 ## Cost
 
-Text work inside the guard call already running, for a shell call that holds the word `git` and comes from a read-only agent. One git read (the primary checkout) when such an agent runs a git write verb outside the temp folder and its scratchpad. No process, file or timer.
+Text work inside the guard call already running, for a shell call that holds the word `git` and comes from a read-only agent. When such an agent runs a git write verb outside the temp folder and its scratchpad: two git reads (the primary checkout, and the agent's home record), and on a first call one home-record file write by `agent_worktree_home`. No new process, log or timer.
 
 Kind: process
 Home: hooks/guard_readonly.py
