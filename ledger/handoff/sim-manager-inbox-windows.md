@@ -207,3 +207,43 @@ aren't you being a hypocrite by doing 4a, and instead you should just delete it 
 
 
 ```
+### 2026-11-30 10:45 CST (UTC-06:00)
+- fb-1045-1 [question] -> answered (what "old inbox" means, and which open-sheet lines cover the inbox and feedback: 307, 122, 74, 134, 381, 369, 136, 123)
+```
+<!-- reply 1 -->
+> search the old inbox for an answer before any question, which covers the miss you were pointing at.
+
+what does "old inbox" mean, and is there stuff in the open work about doing things for inbox and feedback?
+
+
+
+```
+### 2026-11-30 10:48 CST (UTC-06:00)
+- fb-1048-1 [note] -> noted (card test stays in the queue for a quiet time; open sheet's Session-start card line points at the plan)
+- fb-1048-2 [standing] -> handoff (fold a new debt into the open-work item it overlaps; when an open-work item bites a session, mark it and consider moving it up the queue of feeds)
+- fb-1048-3 [standing] -> handoff (lanes' notes, debts, false alarms and questions must reach the open sheet: each lane report ends with a `Filed:` line; told to all four lanes 10:50)
+- fb-1048-4 [note] -> once:feed the lane worker one agent per flake candidate, in parallel with PR 4104, no fix (fed 10:50)
+```
+<!-- reply 4 -->
+> I tell you when all four lanes are idle, for the card test.
+
+this won't be for a while and that's okay, just leave it in the queue
+
+<!-- reply -->
+> Two of these bit this session today: line 369 (I was stopped several times, one gap each) and line 136 (two of my inbox items named steps that had no file). The debt line I added for my miss (line 88) overlaps line 307, so I will fold it into that item instead of keeping a second one.
+
+yeah good idea do so, and another thing sim manager would do in managing the queue is if it saw something biting that's in open work for itself and or the other sessions, it would consider prioritizing moving it further up the queue of what to give  a session so it's addressed sooner -- not sure if that was relayed over to you
+
+<!-- reply -->
+> The flake hunt came back without a proven cause: the lane worker reports 1 failure in 52 finished jobs and two candidate causes, both unproven, now written into its note. Nothing has merged yet.
+
+sounds good, but do those notes / questions from the lanes file up to you so it reaches open work or right now it could go unaddressed with no viewer of it? maybe you need to leave a message to ur sessions about these items until code lands for notes/feedback/etc? just wondering
+
+<!-- reply -->
+> The flake hunt came back without a proven cause: the lane worker reports 1 failure in 52 finished jobs and two candidate causes, both unproven, now written into its note. Nothing has merged yet.
+
+those two candidates can be investigates with subagents while it carries on with its regular work if eel?
+
+
+
+```
