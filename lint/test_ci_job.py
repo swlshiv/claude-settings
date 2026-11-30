@@ -5163,6 +5163,17 @@ class ScopeLint(Job):
                          "scope: a flag the script omits left its step unrun\n" + out)
         self.assertTrue(self.ran("code"), "scope: a flag the script omits left its step unrun\n" + out)
 
+    def test_step_scoped_negated_flag_the_script_omits_runs_the_step(self):
+        self.commit_base(self.OMITS_CODE)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        that_step = step("flag code", "python3 %s code" % self.PROBE, **{"if": "${{ !(needs.scope.outputs.code == 'true') }}"})
+        rc, lines, out = self.scoped(["flag code"], that_step)
+        self.assertNotIn(self.SCOPE_SKIP_LINE, line_named(lines, "flag code"),
+                         "scope: a negated flag the script omits read as a scope skip\n" + out)
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a negated flag the script omits left its step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a negated flag the script omits left its step unrun\n" + out)
+
     def test_step_scoped_skips_exactly_the_steps_lint_skips_on_the_same_diff(self):  # the one-home pin: the ready pass reads the flags lint reads
         with open(CHECKS, encoding="utf-8") as f:
             names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())))
@@ -5176,7 +5187,7 @@ class ScopeLint(Job):
         got = sorted(n for n in names if self.SCOPE_SKIP_LINE in line_named(step_lines, "flag " + n))
         self.assertEqual(got, want, "scope: --step --scoped skips other steps than --lint skips on the same diff\n" + out)
 
-    def test_scoped_with_no_step_is_a_usage_error_and_runs_no_step(self):  # the control: on the old code any unknown argument is a usage error
+    def test_scoped_with_no_step_is_a_usage_error_and_runs_no_step(self):  # --scoped alone is a usage error and runs nothing
         self.commit_base(self.real_script())
         self.lane({"docs/notes/x.md": "a note\n"})
         rc, lines, out = self.run_job(self.probe("code"), args=("--scoped", "--base", "main"))
