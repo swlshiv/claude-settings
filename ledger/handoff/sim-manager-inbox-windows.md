@@ -82,8 +82,8 @@ Is this something to run in parallel with the other four lanes or it makes its w
 Also, let me know from the open work if there's questions that I can answer to further flesh the file or arrange your planning, or if the queue is already very stable and likely unchanging regardless of what new answers I give, it can wait
 ```
 ### 2026-11-30 10:24 CST (UTC-06:00)
-- fb-1024-1 [task] -> step:session-start-card-test (walk him through the card test; steps given 10:32, proven on a scratch copy; his act)
-- fb-1024-2 [task] -> step:interview-three-questions (interview him through the questions that move the queue; cull stale lines and type-label backfill asked 10:32; Q25 after I read guard split's question text)
+- fb-1024-1 [note] -> noted (walk him through the card test; steps given 10:32, proven on a scratch copy; his act)
+- fb-1024-2 [note] -> noted (interview him through the questions that move the queue; cull stale lines and type-label backfill asked 10:32; Q25 after I read guard split's question text)
 - fb-1024-3 [note] -> noted (CPU queue on Windows: he is right, the Windows path can be built and proven here now; open sheet line 7 corrected)
 - fb-1024-4 [question] -> answered (the env-file false alarm was not on the sheet; it is now, with a second one)
 ```
@@ -109,6 +109,70 @@ I believe that's because it was first built on mac and the debt was that we aren
 > A guard refused a read-only script that parsed settings.json, as an env-file read. I recorded it as a false alarm with guard-outcome and read the file by search instead.
 
 Is this marked in open work?
+
+
+
+```
+### 2026-11-30 10:36 CST (UTC-06:00)
+- fb-1036-1 [question] -> answered (is the card test safe while other sessions work)
+- fb-1036-2 [note] -> noted (he believes the Mac had a local checker that nudged every x tokens; the record shows his 02:39 Nov 29 ask and that it was tied to feeds instead, no token timer built)
+- fb-1036-3 [ruling] -> docs/decisions/cull-rules.md (pointer to the delete-only fast path: "yes fix"; lands in draft PR 4108; relayed to lane-roles 10:38)
+- fb-1036-4 [ruling] -> docs/decisions/cull-rules.md (the 5% stop rule: "yea correct this is stale"; delete; draft PR 4108; relayed 10:38)
+- fb-1036-5 [ruling] -> docs/decisions/cull-rules.md (hook Python lines need only go down: "stale as well"; delete; draft PR 4108; relayed 10:38)
+- fb-1036-6 [question] -> answered (replaced-decision line: refuter asked, opus, running; no ruling yet)
+- fb-1036-7 [question] -> answered (what the "check these first" list is)
+- fb-1036-8 [ruling] -> docs/decisions/pr-ledger.md (type-label backfill: yes, as a separate later step planned with him; home until built: ledger open sheet line 14; the record's "Not built" line changes when the step lands)
+```
+<!-- reply 8 -->
+> The card test. Each step is one block. The edits are proven on a scratch copy (both strings found, the file still parses); I cannot run them on the live file, since they turn off a session's own hooks. While an edit is in place, every session started in that window runs without that hook, so keep the window short. The backup goes outside the checkout, and the last block puts the file back.
+
+Is this safe to do while other sessions are currently working on my device?
+
+<!-- reply -->
+> My mistake: I listed the cull's "fully enforced by code" question as open. You answered it at 12:34 CST Nov 29 ("approved" to tightening the clause); it is already in draft PR 4108, and the sheet line still said open. Guard owed, on the sheet as a debt: a sheet line marked open is checked against the inbox's rulings before it comes to you.
+
+I believe the mac installed like a local python checker to nudge it every x number of tokens to ensure it's kinda doing this while we're working ad-hoc
+
+<!-- reply -->
+> The pointer to the delete-only fast path names a rule; its home is now decision hold-unsafe-after-round-3 (the round rules).
+
+yes fix
+
+<!-- reply -->
+> "Delete a decision that a later one replaced": a changed ruling now rewrites its record in place.
+
+is there nuance to this? I think both paths agree on basically revisionism over history -- rewriting is superior or no? ask a refuser if so
+
+<!-- reply -->
+> The "check these first" list of six rules: a finished work list.
+
+what's this?
+
+<!-- reply -->
+> "Stop after two batches under 5%": triage now tends debts at every batch merge.
+
+yea correct this is stale
+
+<!-- reply -->
+> "Hook Python lines need only go down": sits against your 19:09 CST Nov 25 "no size budget".
+
+stale as well
+
+<!-- reply -->
+> (a, my pick) Backfill once, with a dry-run list to you first. Gain: old drafts are sortable by type now. Lose: 71 label writes on GitHub, undone only by removing them one by one.
+
+We will do this backfill, but probably the backfill portion itself is not the most urgent part of the queue and can be done as a separate step with me to help you plan it in the queue?
+
+
+
+```
+### 2026-11-30 10:36 CST (UTC-06:00)
+- fb-1036-9 [question] -> answered (flake: a separate read-only cause hunt is the practice; fed to lane-worker 10:39; not a grant for a fix)
+```
+<!-- reply 1 -->
+> a flake
+
+lane worker isn't sending one sub agent to go chasing that flake separately? is that best practice?
 
 
 
