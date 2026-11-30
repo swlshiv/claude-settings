@@ -104,6 +104,8 @@
 # .github/scripts/ci-scope.sh runs as CI's scope job runs it (EVENT=pull_request, BASE_SHA the base, PR_HEAD the head, no GREEN_HEAD), and
 # a step whose flag reads false prints skipped, as CI skips it. A script that is missing or fails, or a flag it omits, leaves the step to
 # run and prints one `UNKNOWN scope` line (no exit change). Cost: one bash process and one temp file per --lint run with a base, 60 s at most.
+# --scoped (only with --step and --base; else a usage error, exit 2) reads the same flags for the named steps: merge's ready pass passes it, so
+# a named step whose flag reads false is skipped as CI skips it, and merge reads that one skip as a pass. Without it a named step with a false if: is unknown.
 # !cancelled(), always() and success() read as true,
 # and github.event_name == 'pull_request' as true only with a base. ${{ github.base_ref }} is --base without
 # its remote; ${{ github.event.pull_request.head.sha }} is CI_JOB_HEAD_SHA when it is set and not blank (the lane lint sets it to the
@@ -192,7 +194,7 @@ PUNCT = ";&|<>"  # the shell's command separators and redirects: shlex gives eac
 ENV_WORD = re.compile(r"[A-Za-z_]\w*=")  # the start of an `NAME=value` word in front of a command
 SUITE_RUNNERS = {"sh", "bash", "node", "pwsh", "powershell", "python3", "python"}  # a command word whose operand may be a suite file (suite_files)
 TEST_FILE = re.compile(r"test_[\w.-]+|[\w.-]+\.test\.\w+|[\w.-]+-tests?\.\w+")  # the basename of a test file in any language: what a suite step's run: line names
-USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]..."
+USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--scoped]"
 EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 BUILTINS = {"cd", "echo", "printf", "test", "[", "[[", "export", "set", "exit", "if", "then", "else", "elif", "fi",
             "for", "do", "done", "while", "until", "case", "esac", "true", "false", ":", "read", "local", "return",
@@ -1653,9 +1655,10 @@ def main(argv, sibling=False, ran_suites=None, family=None):
         del args[i:i + 2]
     dry = "--plan" in args
     lint = "--lint" in args
+    scoped = "--scoped" in args
     pinned = "--pinned" in args and not (dry or lint)
-    args = [a for a in args if a not in ("--plan", "--lint", "--pinned")]
-    if len(args) != 1 or (wanted and lint):
+    args = [a for a in args if a not in ("--plan", "--lint", "--pinned", "--scoped")]
+    if len(args) != 1 or (wanted and lint) or (scoped and not (wanted and opts["--base"])):
         print(USAGE)
         return 2
     job = args[0]
@@ -1731,7 +1734,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     unshallow(block, top, dry, tally)
     SCOPE.update(flags=None, why=None, unknown=set())
     CHANGED.clear()
-    if lint and base:  # the flags CI's scope job gives this diff, so a step CI skips is skipped here
+    if (lint or scoped) and base:  # the flags CI's scope job gives this diff, so a step CI skips is skipped here
         SCOPE["flags"], SCOPE["why"] = scope_flags(top, base_sha, git("rev-parse", "--abbrev-ref", "HEAD", cwd=top) or "",
                                                    values["github.event.pull_request.head.sha"])
     kind = ["lint" if is_lint(st) else "install" if is_install(st) else "local" if LOCAL_ACTION.fullmatch(uses(st)) else ""
