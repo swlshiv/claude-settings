@@ -251,16 +251,19 @@ MUTATIONS = [
      '        return {"name": branch, "action": "keep", "reason": "unreadable-subject"}',
      "test_refusal_unreadable_subject_is_kept",
      "posix"),
-    # decide_worktree reads "unreadable" three times over (dirty, live, pushed), each one its own
-    # `is None` guard. hooks/test_guard.py's blind-git fixture makes EVERY git read None at once,
-    # so dropping one guard alone is masked by the next. This mutant drops all three together, the
-    # only way to make this protection (an unreadable subject KEEPS, never reaps) absent under that
-    # fixture. The lock is not a git read any more (parse_worktree_list reads it once per pass), so
-    # it is not one of the three.
+    # decide_worktree reads "unreadable" four times over: dirty, the git-ignored entries, live and
+    # pushed. Dirty, live and pushed each have their own `is None` guard here. The fourth keep sits in
+    # `_ignored_keep`, another function, so one anchor cannot reach it; this row filters its result at
+    # the one call site instead. `_ignored_keep` returns the unreadable keep only for `lines is None`,
+    # so that is the only result dropped, and its ignored-kept keeps stay. hooks/test_guard.py's
+    # blind-git fixture makes EVERY git read None at once, so dropping one guard alone is masked by the
+    # next. This mutant drops all four together, the only way to make this protection (an unreadable
+    # subject KEEPS, never reaps) absent under that fixture. The lock is not a git read any more
+    # (parse_worktree_list reads it once per pass), so it is not one of the four.
     # only_on="posix": test_refusal_unreadable_subject_worktree's blind-git PATH stand-in is never
     # reached by a list-form subprocess call on Windows, so this suite's case is skipped there and
     # cannot prove this mutant.
-    ("refusal: no unreadable worktree subject keeps any more (all three reads)",
+    ("refusal: no unreadable worktree subject keeps any more (all four reads)",
      "sweep",
      '    if dirty is None:\n'
      '        return {"path": path, "action": "keep", "reason": "unreadable-subject"}\n'
@@ -301,7 +304,7 @@ MUTATIONS = [
      '    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays\n'
      '    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.\n'
      '    kept_ignored = _ignored_keep(where, path)\n'
-     '    if kept_ignored:\n'
+     '    if kept_ignored and kept_ignored["reason"] != "unreadable-subject":\n'
      '        return kept_ignored\n'
      '    # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh\n'
      '    # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).\n'
