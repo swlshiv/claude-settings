@@ -64,6 +64,14 @@ except Exception as e:
     ph = None
     sys.stderr.write("reread_check: cannot import precompact_handoff: %s\n" % e)
 
+try:
+    import shared_names
+    sys.path.insert(0, os.path.join(shared_names.install_root(os.path.dirname(os.path.realpath(__file__))), "lint"))
+    from _transcript import BLOB_TYPE  # the one home of the request-blob record type
+except Exception as e:
+    BLOB_TYPE = None   # no skip without it; the rest of the audit read still runs
+    sys.stderr.write("reread_check: cannot import _transcript: %s\n" % e)
+
 # The names this file takes from precompact_handoff. A copy that imports but lacks one is as good as no copy
 # (decision install-hooks-whole): ph is None, and the guard's load check refuses it as guard-crash.
 PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path")
@@ -406,6 +414,8 @@ def audit_reply(transcript):
                     rec = json.loads(line)
                     content = rec["message"]["content"] if isinstance(rec.get("message"), dict) else None
                 except Exception:
+                    continue
+                if BLOB_TYPE and rec.get("type") == BLOB_TYPE:   # a request blob copies the spawn and the reply text
                     continue
                 blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
                 answered = False
