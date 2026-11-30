@@ -195,6 +195,7 @@ from _transcript import (  # noqa: E402
     read_transcript, records_after_last_human, send_targets, tool_results, tool_uses)
 import layout  # noqa: E402
 import _clause  # noqa: E402
+import search_claims  # noqa: E402  the Sheet check parser and search matcher (one home)
 
 HOOKS_DIR = os.path.join(HERE, "..", "hooks")
 _STAMP = re.compile(rb'^INSTALL_ID = "([^"]+)"', re.MULTILINE)
@@ -4047,6 +4048,103 @@ def model_line_problem(hook, records, reply):
     return MODEL_LINE_REASON % (model, " until %s at the latest" % ends_at if ends_at else "", model, why, model)
 
 
+# Search-claim check (decision search-claim-matches-search, rule search-claim-matches-search). Incident, Nov 30: three
+# `Sheet check:` lines went out before any search ran, and a "no merge queue" reached the owner after a search of two files
+# that were not the sheet. A reply line `Sheet check: <words> -> <result>` must rest on a search that ran earlier in the
+# session, whose pattern holds each word and whose path covers the open sheet (lint/search_claims.py). A reply that asks a
+# question and says "no X" of a place (the repo, the sheet, PRs, branches) must carry a Sheet check line that says none, and
+# a none "in any state" of PRs needs a PR search that lists every state.
+SEARCH_CLAIM_CHECK = "Search-claim guard"
+SEARCH_CLAIM_REASON = owner_line(
+    SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
+SEARCH_CLAIM_GATE_RE = re.compile(r"sheet check:|\bno(?:ne)?\b", re.I)  # the cheap gate: no match, no further read
+_SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
+                      r"builds?|defines?|records?|finds?|found|there\s+(?:is|are|was|were)|there['’]s)")
+SEARCH_NONE_RE = re.compile(
+    r"\b" + _SEARCH_NONE_VERBS + r"\s+(?:no|none)\b|^\W*(?:no|none)\b[^.!?\n]*?\b" + _SEARCH_NONE_VERBS + r"\b"
+    r"|\bnone\s+(?:found|exists?)\b", re.I)
+SEARCH_PLACE_RE = re.compile(
+    r"\b(?:sheet|ledger|repo|repository|PRs?|pull\s+requests?|branch(?:es)?)\b|\b(?:on|in|at|of|from)\s+(?:origin/)?main\b",
+    re.I)
+SEARCH_EVERY_STATE_RE = re.compile(r"\b(?:any|every|all)\s+states?\b", re.I)
+SEARCH_PR_RE = re.compile(r"\b(?:PRs?|pull\s+requests?)\b", re.I)
+SEARCH_NEGATED_RE = re.compile(r"\bnot\b|n['’]t\b|\bnever\b|\bcannot\b", re.I)
+SEARCH_LISTED_MAX = 5  # most lines one refusal lists
+
+
+def _search_reply_index(records):
+    """The index of the last main-session record that holds reply text, else the record count: a search counts only when
+    its call comes before it."""
+    for i in range(len(records) - 1, -1, -1):
+        rec = records[i]
+        content = (rec.get("message") or {}).get("content")
+        if (rec.get("type") == "assistant" and not rec.get("isSidechain") and isinstance(content, list)
+                and any(isinstance(b, dict) and b.get("type") == "text" and b.get("text") for b in content)):
+            return i
+    return len(records)
+
+
+def _agent_searches(path):
+    """The searches in the agent transcripts beside the session's own (own_session.agent_transcript_dir). A file that
+    cannot be read adds nothing. Read only for a line that no main-session search backs."""
+    import own_session  # the one home of the agent transcript folder
+    folder = own_session.agent_transcript_dir(path)
+    try:
+        names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl"))
+    except OSError:
+        return []
+    found = []
+    for name in names:
+        try:
+            found += search_claims.searches(read_transcript(os.path.join(folder, name)))
+        except Exception:
+            continue
+    return found
+
+
+def _none_sentences(rows):
+    """The sentences of `rows` (the reply's own prose) that say none of a place, outside quotes and code, and that no
+    negation, modal or condition shapes. A Sheet check line is the form itself and is skipped."""
+    found = []
+    for body in rows:
+        if search_claims.SHEET_LINE_RE.match(body):
+            continue
+        for sentence in SENTENCE_SPLIT_RE.split(body):
+            plain = QUOTED_RE.sub(" ", CODE_SPAN.sub(" ", sentence))
+            if (not sentence.rstrip("*_)\"' ").endswith("?") and SEARCH_NONE_RE.search(plain)
+                    and SEARCH_PLACE_RE.search(plain) and not SEARCH_NEGATED_RE.search(plain)
+                    and not ANSWERED_MODAL_RE.search(plain) and not ANSWERED_CONDITION_RE.search(plain)):
+                found.append(sentence.strip())
+    return found
+
+
+def search_claim_problem(records, text, path):
+    """The refusal for a reply whose Sheet check line rests on no earlier search that covers the sheet, whose
+    none asked of the owner carries no Sheet check line that says none, or whose none "in any state" of PRs rests on no PR
+    search over every state; else ''. A quoted or fenced row and a blockquote with no report label claim nothing. Cost:
+    one pass over the reply, and over the records in hand for a claim; agent files are read only for a line the session's
+    own searches leave unbacked."""
+    if not SEARCH_CLAIM_GATE_RE.search(text):
+        return ""
+    rows = [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
+    claims = [c for c in (search_claims.sheet_check_claim(body) for body in rows) if c]
+    asked = any(QUESTION_MARK_RE.search(QUOTED_RE.sub("", CODE_SPAN.sub(" ", body))) for body in rows)
+    nones = _none_sentences(rows) if asked else []
+    if not claims and not nones:
+        return ""
+    found = search_claims.searches(records[:_search_reply_index(records)])
+    unbacked = [c for c in claims if not search_claims.backed(c, found)]
+    if unbacked:
+        found += _agent_searches(path)
+        unbacked = [c for c in claims if not search_claims.backed(c, found)]
+    bad = [c.line for c in unbacked]
+    if nones and not any(c.none for c in claims):
+        bad.append(nones[0])
+    bad += [s for s in nones if SEARCH_EVERY_STATE_RE.search(s) and SEARCH_PR_RE.search(s) and s not in bad
+            and not search_claims.every_state_pr_search(claims, found)]
+    return SEARCH_CLAIM_REASON + "".join("\n- " + line for line in bad[:SEARCH_LISTED_MAX]) if bad else ""
+
+
 def main():
     try:
         hook = json.load(sys.stdin)
@@ -4188,6 +4286,12 @@ def main():
         except Exception as exc:
             print("cannot-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
                   % type(exc).__name__, file=sys.stderr)
+    search_claim = ""
+    try:
+        search_claim = search_claim_problem(records, text, path)
+    except Exception as exc:  # a read that could not run is UNKNOWN, never a block
+        print("search-claim guard: UNKNOWN, the check did not run (%s), so the claims went unchecked."
+              % type(exc).__name__, file=sys.stderr)
     if last_human_idx is None or not turn_landed(after):
         # An unlanded turn is judged on the question check and the Departs from check alone. An error in
         # either fails open on its own: the Departs from check never drops the question refusal.
@@ -4199,6 +4303,7 @@ def main():
         pick += relay
         pick.append(hand_off)
         pick.append(cannot)
+        pick.append(search_claim)
         pick.append(review)
         pick.append(model_line)
         try:
@@ -4253,6 +4358,8 @@ def main():
         reasons.append(hand_off)
     if cannot:
         reasons.append(cannot)
+    if search_claim:
+        reasons.append(search_claim)
     if review:
         reasons.append(review)
     if model_line:
