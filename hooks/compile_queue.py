@@ -2,7 +2,7 @@
 """compile-queue: the one Mac-wide queue for compiles (a build or a test run that fills the CPUs).
 
 Usage:
-  compile-queue run [--repo-dir D] [--remote R] [--wait S] -- CMD...
+  compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD...
   compile-queue waits
 
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
@@ -10,7 +10,10 @@ run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
        (a push the store refused, a slot that kept changing, a full disk, a bad argument). A run that waits prints one stderr line
        starting `waiting:`.
-waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait.
+waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
+       its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds).
+--work LABEL names the kind of work (default `compile`; letters, digits, `.`, `_` and `-`). It reaches only the log: `kind=` still
+       names the grant.
 
 Slots: COMPILE_SLOTS when a positive integer, else a quarter of the CPUs; never fewer than 3 and never more than the CPU count
 (`slot_count`). COMPILE_QUEUE_CPUS stands in for os.cpu_count(). Slot `compile-<hosthash>-<n>` belongs to one host (COMPILE_QUEUE_HOST,
@@ -18,11 +21,13 @@ else the hardware id, else the hostname, hashed), so a holder of another host is
 Order: strict first come, first served. A run that cannot take a slot at once files a ticket in one of the host's waiter cells
 `compile-<hosthash>-w<k>`, and only the earliest live ticket may take a free slot; a newcomer behind a live ticket files its own.
 Past 16 waiters a run waits with no ticket. A ticket of a dead run is ignored.
-Liveness: a holder is live when its pid is alive and `ps -o lstart=` gives the start time its record holds (bin/sim-lease `is_live`, the
-one home). A slot whose holder is dead is taken over, and the log says so. SIGKILL is recovered at the next take.
+Liveness: a holder is live when its pid is alive and its start time is the one its record holds: `ps -o lstart=` on a Mac (bin/sim-lease
+`is_live`, the one home), the process creation time (hooks/git_reads.py `_process_start_ms`) on Windows. A slot whose holder is dead is
+taken over, and the log says so. SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
-No-op: `uname -s` is not Darwin, CI or GITHUB_ACTIONS is `true`, or CLAUDE_CODE_REMOTE is `true` (a cloud session): CMD runs at once,
-nothing is taken and no store is touched.
+No-op (`queue_off`, which loads no sim-lease): CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`).
+Also a cloud session (CLAUDE_CODE_REMOTE is `true`) and every Windows run, which has no store yet: CMD runs at once, nothing is taken
+and no store is touched. The CPU of CMD is still timed and logged on every one of those paths.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
 a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run. The command is read as the outer guard
 reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time`), `sh -c` and `bash -c` strings with several commands, and
@@ -40,7 +45,12 @@ user name, path or calling repo. A git home can replace the default store later:
 Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 1 s (sim-lease) or 5 s (git).
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
-`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>`.
+`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
+work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows when the Job Object join
+failed, `cpu_src=child` (the direct child only). A run whose CMD never started logs cpu_s=0.00 wall_s=0.00.
+CPU: timed around CMD alone, on every path, so the queue's own git and `ps` starts never count. Mac: getrusage(RUSAGE_CHILDREN) before
+and after (each child the run waited for, grandchildren included). Windows: the run joins a Job Object before it starts CMD; the CPU is the
+job's accounting total over the window minus this process's own GetProcessTimes over the window.
 A fault of the queue itself logs kind=error exit=1 and its traceback reaches stderr.
 A run ended by SIGKILL writes none. Reader: `waits`.
 Cost per run (one run of `true`): `uname`, `ioreg` and `ps` once each, 0.6 s wall with the guard import, and no git on the sim-lease store.
@@ -48,7 +58,9 @@ A take is one locked read and one locked write of leases.json, a give back one l
 (every 1 s) and one `ps` per live holder or ticket. The git store adds 13 git starts for a take and its give back (one `ls-remote`; 6 for
 the take's push; 6 for the give back's push), plus 2 (`fetch`, `log`) per record on the remote that this process has not read, and a take
 of a cell that holds a released record reads it; each poll is one `ls-remote` (every 5 s).
-Files written: the log line, and for the sim-lease store leases.json (rewritten on a change) and its lock file. No daemon and no timer.
+The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
+one log line about 37 bytes longer. A Windows run starts no process of its own (no `uname`, `ioreg` or `ps`).
+Files written: the log line (on Windows too, under a byte lock), and for the sim-lease store leases.json (rewritten on a change) and its lock file. No daemon and no timer.
 """
 import argparse
 import contextlib
@@ -69,6 +81,7 @@ from collections import namedtuple
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 SLOT_FLOOR = 3
 WAITER_CELLS = 16
@@ -134,18 +147,66 @@ def sim_lease():
     return _sim_lease_module[0]
 
 
+def on_windows():
+    return sys.platform.startswith("win")
+
+
+def uname_s():
+    """`uname -s`, or '' when it cannot be read. Not bin/sim-lease's `out`: that module imports fcntl, which Windows lacks, and the
+    off-switch must answer before any sim-lease load."""
+    try:
+        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def queue_off():
+    """True when the queue is off for this host: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows. Loads no
+    sim-lease (bin/sim-lease is_noop reads the same two variables and `uname -s`, but imports fcntl). Windows starts no process here."""
+    if "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+        return True
+    return False if on_windows() else uname_s() != "Darwin"
+
+
+def process_start(pid):
+    """Windows: the pid's creation time (git_reads._process_start_ms, epoch ms) as text; None when the pid is confirmed dead;
+    git_reads.PROCESS_START_UNREADABLE when the read could not tell."""
+    import git_reads
+    start = git_reads._process_start_ms(pid)
+    return start if start is None or start is git_reads.PROCESS_START_UNREADABLE else str(start)
+
+
+def start_time(pid):
+    """The start-time text a record holds for pid: sim-lease's `ps -o lstart=` text on a Mac, the creation time in ms on Windows.
+    '' when the pid is dead or the read failed."""
+    if on_windows():
+        start = process_start(pid)
+        return start if isinstance(start, str) else ""
+    return sim_lease().start_time(pid)
+
+
 def alive(entry):
     try:
-        return sim_lease().is_live({"pid": int(entry.get("pid")), "start": entry.get("start")})
+        pid = int(entry.get("pid"))
     except (TypeError, ValueError):
         return False
+    if not on_windows():
+        return sim_lease().is_live({"pid": pid, "start": entry.get("start")})
+    if not entry.get("start"):
+        return False
+    start = process_start(pid)
+    # Dead only when confirmed dead or the start time changed: a read that could not tell counts as live.
+    return start is not None and (not isinstance(start, str) or start == entry["start"])
 
 
 def host_hash():
-    """A short hash of the host's id, so no cell or record names the host: COMPILE_QUEUE_HOST, else the hardware id, else the hostname."""
+    """A short hash of the host's id, so no cell or record names the host: COMPILE_QUEUE_HOST, else the Mac's hardware id, else the hostname."""
     raw = os.environ.get("COMPILE_QUEUE_HOST")
     if not raw:
-        found = re.search(r'"IOPlatformUUID" = "([0-9A-Fa-f-]+)"', sim_lease().out(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]))
+        found = None
+        if sys.platform == "darwin":
+            found = re.search(r'"IOPlatformUUID" = "([0-9A-Fa-f-]+)"', sim_lease().out(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]))
         raw = found.group(1) if found else socket.gethostname()
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
 
@@ -168,17 +229,58 @@ def log_path():
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "compile-queue.log")
 
 
-def write_log(slot, waited, kind, code):
-    """Append this run's line and keep the last LOG_MAX lines. A log that cannot be written never changes the run's exit."""
-    line = "t=%s slot=%s waited=%d kind=%s exit=%d\n" % (now_utc(), slot or "-", waited, kind, code)
-    try:
+LOG_LOCK_OFFSET = 1 << 40  # Windows byte lock: a byte past any log data, so a reader never meets it (hooks/guard_core.py _log_lock)
+LOG_LOCK_WAIT_S = 2.0  # then the line is written unlocked, never dropped
+WORK_LABEL = re.compile(r"[A-Za-z0-9_.-]+")
+NO_COST = {"cpu": 0.0, "wall": 0.0, "src": ""}  # a run whose CMD never started
+
+
+def lock_log(fd):
+    """One writer at a time: flock on POSIX (dropped when the descriptor closes), a byte lock past the data on Windows (msvcrt)."""
+    if not on_windows():
         import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return True
+    import msvcrt
+    deadline = time.monotonic() + LOG_LOCK_WAIT_S
+    while True:
+        try:
+            os.lseek(fd, LOG_LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.005)
+        finally:
+            os.lseek(fd, 0, os.SEEK_SET)  # the data is read and written from the start
+
+
+def unlock_log(fd):
+    if on_windows():
+        import msvcrt
+        with contextlib.suppress(OSError):
+            os.lseek(fd, LOG_LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+def log_line(slot, waited, kind, code, work, cost):
+    cpu = "-" if cost["cpu"] is None else "%.2f" % cost["cpu"]
+    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s\n" % (
+        now_utc(), slot or "-", waited, kind, code, work, cpu, cost["wall"], " cpu_src=%s" % cost["src"] if cost["src"] else "")
+
+
+def write_log(slot, waited, kind, code, work="compile", cost=NO_COST):
+    """Append this run's line and keep the last LOG_MAX lines. A log that cannot be written never changes the run's exit."""
+    line = log_line(slot, waited, kind, code, work, cost)
+    try:
         path = log_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+        # O_BINARY: Windows would otherwise turn each \n into \r\n under the descriptor.
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX)  # one writer at a time; dropped when the descriptor closes
-            with os.fdopen(os.dup(fd), "r+", encoding="utf-8") as handle:
+            locked = lock_log(fd)
+            with os.fdopen(os.dup(fd), "r+", encoding="utf-8", newline="\n") as handle:
                 lines = handle.read().splitlines(keepends=True)
                 if len(lines) < LOG_MAX:
                     handle.seek(0, os.SEEK_END)
@@ -187,14 +289,16 @@ def write_log(slot, waited, kind, code):
                     handle.seek(0)
                     handle.write("".join(lines[len(lines) - LOG_MAX + 1:]) + line)
                     handle.truncate()
+            if locked:
+                unlock_log(fd)
         finally:
             os.close(fd)
-    except (OSError, ImportError):  # no fcntl (Windows): no log
+    except (OSError, ImportError):
         pass
 
 
 def cmd_waits():
-    waited, skipped = [], 0
+    waited, skipped, work = [], 0, {}
     try:
         with open(log_path(), encoding="utf-8") as handle:
             for line in handle:
@@ -205,6 +309,9 @@ def cmd_waits():
                     skipped += 1
                 else:
                     waited.append(int(found.group(1)))
+                label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
+                if label:
+                    work.setdefault(label.group(1), []).append(label.groups()[1:])
     except OSError:
         pass
     print("runs: %d" % len(waited))
@@ -212,6 +319,15 @@ def cmd_waits():
     print("median wait: %s s" % ("%g" % statistics.median(waited) if waited else "0"))
     print("longest wait: %d s" % (max(waited) if waited else 0))
     print("skipped (no queue on this host): %d" % skipped)
+    for label in sorted(work):
+        runs, cpu_total, cores = work[label], 0.0, []
+        for cpu, wall in runs:
+            if re.fullmatch(r"[0-9]+(\.[0-9]+)?", cpu):
+                cpu_total += float(cpu)
+                if re.fullmatch(r"[0-9]+(\.[0-9]+)?", wall) and float(wall) > 0:
+                    cores.append(float(cpu) / float(wall))
+        print("work %s: runs %d, CPU %.1f s, median cores %s, max cores %s" % (
+            label, len(runs), cpu_total, "%.2f" % statistics.median(cores) if cores else "-", "%.2f" % max(cores) if cores else "-"))
     return 0
 
 
@@ -427,17 +543,161 @@ def handling_signals():
             signal.signal(sig, handler)
 
 
-def run_cmd(cmd, slot):
-    """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start."""
+class CpuMeter:
+    """The CPU seconds of CMD and its whole process tree, timed around CMD alone. `open` before the start, `started(proc)` after it,
+    `close` after the wait -> {"cpu": seconds or None, "wall": seconds, "src": "" or "child"}.
+    POSIX: getrusage(RUSAGE_CHILDREN) before and after, which counts each child this run waited for, grandchildren included.
+    Windows: this process joins a Job Object before CMD starts, so CMD's tree is in the job; the CPU is the job's accounting total over the
+    window minus this process's own GetProcessTimes over the window. When the join fails, or CMD is not in the job (a launcher such as the
+    WindowsApps `python3` alias starts its program outside it), src is `child` and the CPU is the direct child's GetProcessTimes, a
+    floor that misses what the launcher started. None when no read worked."""
+
+    def __init__(self):
+        self.job = self.child = self.api = None
+        self.start_wall = self.before = None
+
+    def open(self):
+        if on_windows():
+            with contextlib.suppress(Exception):  # no job: the child's own times stand in
+                self.api = _WinTimes()
+                self.job = self.api.join_new_job()
+            self.before = self.windows_total()
+        else:
+            self.before = self.children_cpu()
+        self.start_wall = time.monotonic()
+
+    def started(self, proc):
+        if self.api is not None:
+            with contextlib.suppress(Exception):
+                self.child = self.api.open_process(proc.pid)  # held until `close`: the pid cannot be reused meanwhile
+
+    def close(self):
+        wall = time.monotonic() - self.start_wall
+        cpu, src = None, ""
+        try:
+            if on_windows():
+                after = self.windows_total()
+                if after is not None and self.before is not None and self.child_in_job() is not False:
+                    cpu = max(0.0, after - self.before)
+                if cpu is None and self.api is not None and self.child is not None:
+                    cpu, src = self.api.process_cpu(self.child), "child"
+            else:
+                cpu = max(0.0, self.children_cpu() - self.before)
+        except Exception:  # a failed read leaves cpu_s unset; it never changes the run
+            cpu = None
+        if self.api is not None:
+            self.api.close(self.job, self.child)
+        return {"cpu": cpu, "wall": wall, "src": src if cpu is not None else ""}
+
+    def child_in_job(self):
+        """True or False once CMD's handle and the job are known, else None."""
+        if self.job is None or self.child is None:
+            return None
+        try:
+            return self.api.in_job(self.child, self.job)
+        except Exception:
+            return None
+
+    def windows_total(self):
+        """Job CPU minus this process's own CPU, now. None when there is no job or a read failed."""
+        if self.job is None:
+            return None
+        try:
+            return self.api.job_cpu(self.job) - self.api.process_cpu(self.api.current)
+        except Exception:
+            return None
+
+    @staticmethod
+    def children_cpu():
+        import resource
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return usage.ru_utime + usage.ru_stime
+
+
+class _WinTimes:
+    """The few kernel32 calls CpuMeter needs on Windows (ctypes, no process start). Handles are typed, so none is cut to 32 bits."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self.ctypes, self.wintypes = ctypes, wintypes
+        k = self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+        H, D, B = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+        k.GetCurrentProcess.restype = H
+        k.CreateJobObjectW.argtypes, k.CreateJobObjectW.restype = [ctypes.c_void_p, wintypes.LPCWSTR], H
+        k.AssignProcessToJobObject.argtypes, k.AssignProcessToJobObject.restype = [H, H], B
+        k.QueryInformationJobObject.argtypes = [H, ctypes.c_int, ctypes.c_void_p, D, ctypes.c_void_p]
+        k.QueryInformationJobObject.restype = B
+        k.OpenProcess.argtypes, k.OpenProcess.restype = [D, B, D], H
+        k.GetProcessTimes.argtypes, k.GetProcessTimes.restype = [H, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p], B
+        k.IsProcessInJob.argtypes, k.IsProcessInJob.restype = [H, H, ctypes.POINTER(B)], B
+        k.CloseHandle.argtypes = [H]
+        self.current = k.GetCurrentProcess()
+
+        class JobBasicAccounting(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+            _fields_ = [("TotalUserTime", ctypes.c_longlong), ("TotalKernelTime", ctypes.c_longlong),
+                        ("ThisPeriodTotalUserTime", ctypes.c_longlong), ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+                        ("TotalPageFaultCount", D), ("TotalProcesses", D), ("ActiveProcesses", D), ("TotalTerminatedProcesses", D)]
+        self.JobBasicAccounting = JobBasicAccounting
+
+    def join_new_job(self):
+        """A new Job Object that this process has joined. Raises OSError when it cannot, e.g. an outer job that forbids a nested one."""
+        job = self.k.CreateJobObjectW(None, None)
+        if not job:
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        if not self.k.AssignProcessToJobObject(job, self.current):
+            error = self.ctypes.get_last_error()
+            self.k.CloseHandle(job)
+            raise self.ctypes.WinError(error)
+        return job
+
+    def job_cpu(self, job):
+        info = self.JobBasicAccounting()
+        if not self.k.QueryInformationJobObject(job, 1, self.ctypes.byref(info), self.ctypes.sizeof(info), None):  # 1: BasicAccountingInformation
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return (info.TotalUserTime + info.TotalKernelTime) / 1e7  # 100 ns ticks
+
+    def in_job(self, process, job):
+        result = self.wintypes.BOOL()
+        if not self.k.IsProcessInJob(process, job, self.ctypes.byref(result)):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return bool(result.value)
+
+    def open_process(self, pid):
+        handle = self.k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return handle
+
+    def process_cpu(self, handle):
+        times = [self.wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
+        if not self.k.GetProcessTimes(handle, *[self.ctypes.byref(t) for t in times]):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        ticks = lambda t: (t.dwHighDateTime << 32) | t.dwLowDateTime  # noqa: E731
+        return (ticks(times[2]) + ticks(times[3])) / 1e7
+
+    def close(self, *handles):
+        for handle in handles:
+            if handle:
+                self.k.CloseHandle(handle)
+
+
+def run_cmd(cmd, slot, cost=None):
+    """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
+    `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD."""
     env = dict(os.environ)
     if slot:
         env["COMPILE_SLOT_HELD"] = slot
+    meter = CpuMeter()
+    meter.open()
     try:
         # nowindow: CMD is the caller's build or test run and needs the caller's terminal; the wrapper's no-window flag and empty stdin would break it
         proc = subprocess.Popen(cmd, env=env)
     except OSError as err:
         say("cannot start %s: %s" % (cmd[0], err.strerror))
+        meter.close()
         return 127
+    meter.started(proc)
     _child["proc"] = proc
     if _child["got"]:  # a signal landed between the grant and the start
         proc.terminate()
@@ -450,6 +710,9 @@ def run_cmd(cmd, slot):
             if _child["kill_at"] is not None and time.monotonic() >= _child["kill_at"]:
                 with contextlib.suppress(OSError):
                     proc.kill()
+    measured = meter.close()
+    if cost is not None:
+        cost.update(measured)
     _child["proc"] = None
     if _child["got"]:
         return 128 + _child["got"]
@@ -529,23 +792,24 @@ def cmd_run(args):
     held = os.environ.get("COMPILE_SLOT_HELD")
     if os.environ.get(SIM_MARKER) != "1" and may_boot_a_simulator(cmd) and boots_a_simulator(cmd):
         say("refused: this command boots a simulator; run it with sim-test, the one path that boots one")
-        write_log("", 0, "refused", 2)
+        write_log("", 0, "refused", 2, args.work)
         return 2
     with handling_signals():
-        # bin/sim-lease imports fcntl, which Windows lacks: that platform is a no-op before the module loads.
-        noop = sys.platform.startswith("win") or sim_lease().is_noop()[0]
+        # Windows has no store yet (a later step): it takes the skip path. queue_off loads no sim-lease, which imports fcntl.
+        noop = queue_off() or on_windows()
         if not noop:
             import guard_core  # the one home of the cloud check
             noop = guard_core.is_cloud()
         kind = "skip" if noop else "nested" if held else None
         if kind:
-            code = run_cmd(cmd, held if kind == "nested" else None)
-            write_log(held if kind == "nested" else "", 0, kind, code)
+            cost = dict(NO_COST)
+            code = run_cmd(cmd, held if kind == "nested" else None, cost)
+            write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost)
             return code
         full = disk_refusal()
         if full:
             say("refused: the disk is full (%s). Free space (the machine load brake reads the same floor), then retry." % full)
-            write_log("", 0, "refused", 2)
+            write_log("", 0, "refused", 2, args.work)
             return 2
         return queued(args, cmd, wait_s)
 
@@ -556,13 +820,13 @@ def queued(args, cmd, wait_s):
         nslots = slot_count(os.environ, cpu_count(os.environ))
         store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
                  else SimLeaseStore())
-        start = sim_lease().start_time(os.getpid())
+        start = start_time(os.getpid())
         entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
                  "pid": os.getpid(), "start": start, "at": now_utc()}
     except Exception:  # a fault before the grant: logged as an error, never run as if granted; the traceback reaches stderr, exit 1
-        write_log("", 0, "error", 1)
+        write_log("", 0, "error", 1, args.work)
         raise
-    slot, kind, code, waited, owned = None, None, 0, 0, False
+    slot, kind, code, waited, owned, cost = None, None, 0, 0, False, dict(NO_COST)
     asked = time.monotonic()
     try:
         try:
@@ -580,7 +844,7 @@ def queued(args, cmd, wait_s):
             code, kind = 2, "refused"
         waited = int(time.monotonic() - asked)
         if code == 0:
-            code = run_cmd(cmd, slot)
+            code = run_cmd(cmd, slot, cost)
     except Stopped as err:
         waited = int(time.monotonic() - asked)
         code, kind = 128 + err.signum, kind or "stopped"
@@ -592,7 +856,7 @@ def queued(args, cmd, wait_s):
         if owned:
             with contextlib.suppress(StoreUnread, Refused):
                 store.give(slot, entry["holder"])
-        write_log(slot or "", waited, kind or "stopped", code)
+        write_log(slot or "", waited, kind or "stopped", code, args.work, cost)
     return code
 
 
@@ -602,8 +866,15 @@ class OneLineParser(argparse.ArgumentParser):
     """A bad argument prints one usage line on stderr and exits 2."""
 
     def error(self, message):
-        print("usage: compile-queue run [--repo-dir D] [--remote R] [--wait S] -- CMD... | waits; " + message.replace("\n", " "), file=sys.stderr)
+        print("usage: compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD... | waits; " + message.replace("\n", " "),
+              file=sys.stderr)
         sys.exit(2)
+
+
+def work_label(text):
+    if not WORK_LABEL.fullmatch(text):
+        raise argparse.ArgumentTypeError("--work takes letters, digits, '.', '_' and '-'")
+    return text
 
 
 def main(argv=None):
@@ -618,6 +889,7 @@ def main(argv=None):
     run.add_argument("--repo-dir")
     run.add_argument("--remote")
     run.add_argument("--wait", type=float)
+    run.add_argument("--work", default="compile", type=work_label)
     sub.add_parser("waits")
     args = p.parse_args(argv)
     if args.verb == "waits":
