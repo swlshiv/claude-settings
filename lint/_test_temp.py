@@ -65,7 +65,7 @@ def held(path):
     if _MERGE[0] is None:
         return True
     try:
-        return bool(_MERGE[0].held_by_live_process(path))
+        return bool(_MERGE[0].held_by_live_process(path, windows_settled_only=True))
     except Exception:
         return True
 
