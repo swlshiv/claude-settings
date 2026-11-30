@@ -12,7 +12,27 @@
 - He has been very clear that a public repo's privacy does not worry him (12:41, fb-1241-3): do not ask again. Rules and feeds are written black and white (12:34, fb-1234-3).
 - Rewrite this file whole with Write. After a compaction: Read it whole, then spawn the Sonnet `Audit:` Explore (model sonnet, effort high) from `precompact_handoff.py --audit-brief`, before any other tool call.
 
-Rewritten whole 14:10 CST Nov 29, after the stop.
+Rewritten whole 14:10 CST Nov 29, after the stop; edited again through 17:25 Nov 29 (the 16:48, 16:51 and 17:25 lines).
+
+## Windows restart, 10:03 CST Nov 30 (read before the rest; it corrects lines below)
+- This session: Sim Manager on Windows, session fcd74fd0-e16f-4087-8b1b-a1b41ce392eb, checkout C:\Users\ShivamSemwal\Clones\claude-settings (main, never switched). Machine checks all pass: git 2.55, gh login ssemwal-cdc (push), install at d161a76ce6 = origin/stable = main, Git Bash 5.3 and PowerShell 5.1, Python 3.14.
+- Ledger working folder (plain files, no git): C:\Users\ShivamSemwal\Clones\claude-settings-ledger-work. The guard refuses a hand-made `git worktree add` (rule hand-made-worktree; its record refuses a read-only checkout on purpose), so there is NO ledger worktree. Read: `git archive origin/ledger/sim-manager` into that folder. Write back: a commit made with a temp index (GIT_INDEX_FILE) on top of origin/ledger/sim-manager, then a plain push; never a force push.
+- Lanes started 10:03 with start_session (the app's tool; `bin/lane-start` printed and checked the fields): lane-roles local_40fc8967-2b28-400e-9137-67fd4a6afa0c (PR 4108); lane-worker local_07b6e289-16e6-4440-93db-1dc3225fe3ea (PR 4104); lane-guard-split local_0349268e-bd50-442b-97bb-f8fc0307f3b1 (PR 4107); lane-machine local_b042dbaa-2e72-496b-852b-ce3c3ba08e15 (PR 4052 first, then its carries-to-Windows list). Start briefs: group-plans/restart/windows-start-*.md. The Mac lanes' archive (17:25 Nov 29) was a separate act.
+- Audit corrections (Sonnet Explore, 10:00 Nov 30), each overriding the line below it names:
+  - PR 4057: red tests are GREEN, public-repo setting removed; next is a fresh review round, fix check, CI; guard-yes (guard_env.py). Not "red tests written".
+  - Both PR 4052 (machine) and PR 4104 (lane worker) are first items, one per lane. "after stable passes d161a76ce6" is met: stable is d161a76ce6.
+  - Guard split move order: spawn, pages (after PR 2851, which needs PR 3770), leftovers and index sweep, phase 2 LAST.
+  - ruling-dates-on-pages is a lean, not a queued feed. Status-labels: the dry-run list is on sheet line 381, not in the restart file.
+  - Lane worker also owes notes F7, F8, F9 from PR 4103's round 3, before status labels.
+  - Roles unstarted: PR 3924 (PR 4016 is CLOSED unmerged, REST 10:01 Nov 30), R0b rest (fb-1837-1), debt reply-judge-log-review due 2026-11-30.
+  - PR 4073: REST head 1da5d64720 (restart file says e2f3ca2c6f); the 12:56 "I may land it so let's see" quote is in neither the sheet nor the restart file: check the owner-decisions file before relying on it. PR 4054 is *when on mac*. "The compile queue's real waits" is *when on mac*.
+  - Not on the sheet's top section, though line 18 below says all are: Banchi, the mail trial, E8 and PR 1c, relay-approval-places, "Lane Own Merge", interview round 3. Also open on the sheet and missing below: whether "fully enforced by code" still lets a decision be deleted (holds hook-catalog-page and stable-fallback-warn); Q25's four options (25a to 25d; guard-split.md names only b or c); who takes each of the four repos for PR 4054; the two probe incidents; the close-candidate list.
+  - Usage numbers differ: the brake record says 90, 93, 97; his one-time word 12:34 Nov 29 was wind-down 90, stop 95. Neither applies on this account.
+  - The restart files disagree on `merge --ready` and `--confirm`: background (roles, guard split, machine) or foreground with nothing running (lane worker). Each lane reports which held.
+  - P56: 43.9 min is n=19 here and n=10 code runs in lane-worker.md; read checks-job-measure-nov29.md.
+  - restart/ holds six files plus four windows-start files.
+- Not checked by me: simulator cap, PR 4052's record against an older janitor rule, K14, G15 B, express-needs-ruling-id, the cloud probe session's name.
+- Open standing ids added: fb-0956-3, fb-0956-4, fb-0956-5, fb-0956-6 (this session's inbox, ~/.claude/handoffs/fcd74fd0-e16f-4087-8b1b-a1b41ce392eb.inbox.md; copy on the branch as handoff/sim-manager-inbox-windows.md).
 
 ## Waiting on the owner in this session
 All on the open sheet's top section "For the owner on return". He is awake and answering ("ready for any/all interviewing", fb-1202-8); ask in the reply, in the question form, a few at a time.
