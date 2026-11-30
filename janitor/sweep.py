@@ -3449,12 +3449,20 @@ def reap_husk(root: str, decision: dict, names):
 # (agent_end_reap.py) and the sweep below both call them.
 
 DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData")
-# The one home for package and cache folder names. Only `_ignored_keep` reads it, to tell a throwaway
+# The one home for package and tool-cache folder names. Only `_ignored_keep` reads it, to tell a throwaway
 # ignored entry from one worth keeping (decision when-a-worktree-may-be-removed). The build reap never reads
 # it, so it never deletes these folders from a live tree.
 # Not in DEFAULT_BUILD_DIRS because the agent-end build reap deletes those names from live trees, and packages
 # must survive in a live tree. That split is the machine lane's pick (12:19 CST Nov 30), not an owner word.
-PACKAGE_DIRS = ("node_modules", "__pycache__", ".venv")
+# The three tool caches join it by the Sim Manager's pick (13:56 CST Nov 30, undoable, not an owner word).
+PACKAGE_DIRS = ("node_modules", "__pycache__", ".venv", ".ruff_cache", ".mypy_cache", ".pytest_cache")
+# Named ignored files that are throwaway, matched as a path from the tree root (same pick). A nested
+# `.claude/worktrees/` is not listed, so it keeps its tree.
+THROWAWAY_PATHS = (".claude/settings.local.json",)
+# An env file is throwaway only as `.env` or `.env.` and plain letter suffixes (`.env.local`,
+# `.env.development.local`). Narrower than the guard's `.env` prefix test on purpose (same pick): `.envelope.xlsm`,
+# a `.env-archive/` folder and a dated `.env.bak-20260922` are the owner's files and keep the tree.
+ENV_THROWAWAY_RE = re.compile(r"^\.env(\.[A-Za-z]+)*$")
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
 
 
@@ -3480,8 +3488,8 @@ def _is_throwaway_ignored(entry: str, names) -> bool:
     """True when the git-ignored ENTRY (a status path, a folder with a trailing `/`) is build output,
     a package or cache folder, a reap trash folder, or an env file. A name with `/` matches the path from
     the tree root. A bare name matches any one folder in the path. NAMES is the set `build_dir_names`
-    gives; env files go through `guard_env.is_env`, loaded here because importing this file must load no
-    guard module. A path that cannot be read as a plain name is not throwaway."""
+    gives, plus the package, cache and named-path sets. An env file is throwaway by `ENV_THROWAWAY_RE`, tested
+    here and not in the guard. A path that cannot be read as a plain name is not throwaway."""
     if len(entry) >= 2 and entry[0] == entry[-1] == '"':
         entry = entry[1:-1]
     parts = [part for part in entry.rstrip("/").split("/") if part]
@@ -3496,17 +3504,15 @@ def _is_throwaway_ignored(entry: str, names) -> bool:
             return True
     if any(is_trash_name(part) for part in parts):
         return True
-    try:
-        import guard_env
-    except Exception:  # a missing or half-copied guard_env: an env file is not proven throwaway
-        return False
-    return guard_env.is_env(parts[-1])
+    return bool(ENV_THROWAWAY_RE.match(parts[-1]))
 
 
 def _ignored_keep(where: str, path: str):
     """The keep decision for a clean tree PATH that holds a git-ignored entry outside the throwaway set,
     else None. One `git status --porcelain --ignored` read. A failed read keeps. An unreadable opt-out
-    file leaves only the package and cache names throwaway, so an ignored build folder keeps (the safe side)."""
+    file leaves only the package and cache names throwaway, so an ignored build folder keeps (the safe side).
+    Throwaway also: `PACKAGE_DIRS` (with the tool caches), `THROWAWAY_PATHS` and `ENV_THROWAWAY_RE` env files
+    (Sim Manager picks, 13:56 CST Nov 30, undoable, not owner words). A nested `.claude/worktrees/` keeps."""
     lines = git_reads.porcelain(path, ignored=True)
     if lines is None:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
@@ -3514,7 +3520,7 @@ def _ignored_keep(where: str, path: str):
     if not ignored:
         return None
     build_names = build_dir_names(read_optout(where))
-    names = set(PACKAGE_DIRS) if build_names is None else build_names | set(PACKAGE_DIRS)
+    names = set(PACKAGE_DIRS) | set(THROWAWAY_PATHS) | (build_names or set())
     outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names)]
     if not outside:
         return None
