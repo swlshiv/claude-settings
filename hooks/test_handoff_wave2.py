@@ -1879,12 +1879,15 @@ def case_f1_other_commands_stay_refused_while_owed():
 
 
 def hook_dir(c, name):
-    """A scratch folder under the case's root with copies of reread_check.py, precompact_handoff.py and shared_names.py:
-    the one home of the copies a child process imports the hook from."""
-    d = c.dir(name)
+    """The hooks/ folder of a scratch install root: copies of reread_check.py, precompact_handoff.py and shared_names.py,
+    with lint/_transcript.py beside hooks/. The root holds hooks/ and lint/ as the repo does, so shared_names.install_root
+    finds lint/ and reread_check imports BLOB_TYPE from it. The one home of the copies a child process imports from."""
+    d = c.dir(os.path.join(name, "hooks"))
     for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
                      (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
         shutil.copy(src, os.path.join(d, dst))
+    lint = c.dir(os.path.join(name, "lint"))
+    shutil.copy(os.path.join(HERE, os.pardir, "lint", "_transcript.py"), os.path.join(lint, "_transcript.py"))
     return d
 
 
