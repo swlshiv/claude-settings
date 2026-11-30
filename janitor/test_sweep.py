@@ -6417,6 +6417,9 @@ class OneLsofPerRunTests(_AgentEndFixture):
         self.assertIsNone(answers[missing], "a folder that does not exist was kept: %r" % answers)
 
 
+AGENT_RUN_TYPE = "sub" "agent"  # the harness payload's own type value, split as lint/test_retired_names.py OLD_WORD is
+
+
 class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
     """A SubagentStop run keeps an orphan in the ending agent's tree while one of that agent's OWN background
     tasks still runs: the harness wakes the agent on that task's notice, so the agent has not finished. An own
@@ -6446,7 +6449,7 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
     @staticmethod
     def task(task_id, kind="shell", status="running"):
         """A `background_tasks` entry in the shape the payload logs: shell and monitor entries carry a
-        command, agent and subagent entries carry an agent_type. STATUS is running unless a case names another."""
+        command and agent-run entries carry an agent_type. STATUS is running unless a case names another."""
         entry = {"id": task_id, "type": kind, "status": status, "description": "fixture task"}
         if kind in ("shell", "monitor"):
             entry["command"] = "sleep 120"
@@ -6539,8 +6542,8 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
         wt = self.add("siblings")
         pid = self.spawn_orphan(wt)
         transcript = self.write_transcript("siblings", self.launch_text("bOTHERTASK"))
-        # Full size: 40 running entries, shell and subagent, none of them this agent's.
-        siblings = [self.task("bSIB%05d" % number, "shell" if number % 2 else "subagent") for number in range(40)]
+        # Full size: 40 running entries, shell and agent-run, none of them this agent's.
+        siblings = [self.task("bSIB%05d" % number, "shell" if number % 2 else AGENT_RUN_TYPE) for number in range(40)]
         by_pid = self.run_case("siblings", wt, [pid], background=siblings, transcript=transcript)
         self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
 
@@ -6639,12 +6642,12 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
         by_pid = self.run_case("agenttype", wt, [pid], background=[self.task(child, "agent")], transcript=transcript)
         self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
 
-    def test_a_subagent_task_does_not_count_as_own(self):
-        wt = self.add("subagenttype")
+    def test_an_agent_run_task_does_not_count_as_own(self):
+        wt = self.add("agentruntype")
         pid = self.spawn_orphan(wt)
-        child = "aTESTsubagent1"
-        transcript = self.write_transcript("subagenttype", self.launch_text(child))
-        by_pid = self.run_case("subagenttype", wt, [pid], background=[self.task(child, "subagent")],
+        child = "aTESTagentrun1"
+        transcript = self.write_transcript("agentruntype", self.launch_text(child))
+        by_pid = self.run_case("agentruntype", wt, [pid], background=[self.task(child, AGENT_RUN_TYPE)],
                                transcript=transcript)
         self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
 

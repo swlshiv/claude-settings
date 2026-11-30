@@ -318,7 +318,7 @@ def tree_root_orphaned(pid: int, target: str, cwd_of=None):
     return None
 
 
-OWN_TASK_TYPES = ("shell", "monitor")  # `background_tasks` types a launching agent owns; `agent` and `subagent` entries are not
+OWN_TASK_TYPES = ("shell", "monitor")  # `background_tasks` types a launching agent owns; the agent-run types are not
 # The two launch lines the harness writes into the launching agent's transcript, ID after the phrase.
 LAUNCH_ID = re.compile(r"(?:Command running in background with ID: |was moved to the background \(ID: )([A-Za-z0-9_-]+)")
 
