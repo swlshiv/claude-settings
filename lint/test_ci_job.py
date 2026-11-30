@@ -40,7 +40,9 @@ RerunCache: a rerun at the same key runs no passing step and prints PASS (cached
   the next save (the Cost line names that bound, and its size).
 ScopeLint: --lint with a base reads each needs.scope.outputs flag from the repo's .github/scripts/ci-scope.sh, the script CI's scope
   job runs, on the diff to the base. A step gated on a false flag is skipped. A flag the script does not give, or a script that
-  fails, leaves its step to run, and the log says UNKNOWN scope.
+  fails, leaves its step to run, and the log says UNKNOWN scope. --step with --scoped (the ready pass) reads the same flags for its
+  named steps: a skipped step is one unknown line with the scope-skip text, exit 2. The cases plan the real checks.yml on a docs/decisions
+  diff, and check the four rows it skips and the always rows it never skips.
 LintListedSuites: merge.lintSuites in .github/stamp.json names checks.yml steps. --lint runs a listed step the change reaches and takes its
   verdict; a listed name the workflow lacks is a FAIL that names it; an unlisted, absent or empty list keeps the old read.
   ScopeLint also covers a suite step lint cannot select (`sh hooks/test_*.sh`, `node lint/test_*.mjs`, `python3 skills/**/test_*.py`):
@@ -78,6 +80,7 @@ from workflow_steps import job_block, run_body, step_blocks, step_env, step_key,
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, and of the debt job's name
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash may be the WSL launcher, which drops the env
 RUN_FOLDER = _test_temp.run_folder()
 CHECKOUT = os.path.abspath(os.path.join(HERE, ".."))
 CI_JOB = os.path.join(HERE, "..", "bin", "ci-job")
@@ -774,6 +777,12 @@ class StepSelect(Job):
     def test_a_run_with_no_step_runs_every_step(self):  # the control
         rc, lines, out = self.run_job(step("one", "true"), step("two", "true"))
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS", "PASS"]), out)
+
+    def test_step_without_scoped_still_reads_a_false_if_as_unknown(self):  # the control: a named step whose if reads false stays unknown, exit 2
+        rc, lines, out = self.run_job(step("push", "echo push > push.txt", **{"if": "${{ github.event_name != 'pull_request' }}"}),
+                                      args=("--step", "push", "--base", "origin/main"))
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "push.txt")), out)
 
 
 class SteAction(Job):
@@ -1487,6 +1496,11 @@ def by_step(lines):
 def step_line(lines, name):
     """The line that names the step `name` ('' when none does): its verdict word, the name, then ': detail'."""
     return next((ln for ln in lines if ln.partition(": ")[0].split()[-1:] == [name]), "")
+
+
+def line_named(lines, name):
+    """The verdict line of the step `name` (a name may hold spaces), or '' when no line names it."""
+    return next((ln for n, _, ln in verdicts(lines) if n == name), "")
 
 
 def would_run(lines):
@@ -4966,9 +4980,11 @@ class ScopeLint(Job):
 
     def commit_base(self, script):
         """main holds the probe, the two lists the script reads, the guard set's manifest (the list the script's guard arm reads;
-        without it every flag is on), and the scope script the repo holds (its text)."""
+        without it every flag is on), and the scope script the repo holds (its text; None: the repo holds no script)."""
         files = {self.PROBE: self.PROBE_SRC, "landed-dirs.txt": "landed-probe-dir\n",
-                 ".github/guard-inputs.txt": "no-such-path/*\n", self.SCOPE: script}
+                 ".github/guard-inputs.txt": "no-such-path/*\n"}
+        if script is not None:
+            files[self.SCOPE] = script
         guard_set = os.path.join(HERE, "..", "hooks", "guard-set.txt")
         if os.path.isfile(guard_set):
             with open(guard_set, encoding="utf-8", newline="") as f:
@@ -4996,7 +5012,7 @@ class ScopeLint(Job):
                               text=True, env=ENV).stdout.strip()
         env = {k: v for k, v in ENV.items() if k not in self.SCOPE_ENV}
         env.update(EVENT="pull_request", BASE_SHA=base, GITHUB_OUTPUT=out)
-        done = subprocess.run(["bash", self.SCOPE], cwd=self.root, env=env, capture_output=True, text=True, timeout=120)
+        done = subprocess.run([find_git_bash() or "bash", self.SCOPE], cwd=self.root, env=env, capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, "scope: the script failed on the fixture\n" + done.stdout + done.stderr)
         with open(out, encoding="utf-8") as f:
             return dict(ln.strip().split("=", 1) for ln in f if "=" in ln)
@@ -5072,6 +5088,133 @@ class ScopeLint(Job):
         self.assertTrue(os.path.exists(os.path.join(self.root, "scope-stub-ran.txt")),
                         "scope: ci-job did not run .github/scripts/ci-scope.sh of the repo under test\n" + out)
         self.assertEqual(by_step(lines).get("flag code"), "skipped", out)
+
+    # --step with --scoped (the ready pass): the same flags, read for the named steps. A step the scope script turns off prints ci-job's
+    # scope-skip text, wrapped by its --step line as an unknown, and the run exits 2. Each case names its steps with one probe each.
+    SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # if_held's text; merge.py reads the same words
+    SCOPE_SKIP_LINE = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT
+    ALWAYS_ROWS = ("Rules and records move together", "Silent undo check", "Code check")  # gated on the event or on !cancelled(): no scope flag
+    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite")
+
+    def scoped(self, names, *steps):
+        """ci-job with --step NAME for each of `names`, --scoped and --base main: the ready pass's run of those steps on the lane's diff."""
+        args = [arg for name in names for arg in ("--step", name)]
+        return self.run_job(*steps, args=(*args, "--scoped", "--base", "main"))
+
+    def plan_ready(self, names, job):
+        """`ci-job <job> --plan --scoped --base main` with a --step per name, on the real checks.yml, in the lane's repo: (stdout lines, stdout and stderr)."""
+        argv = [sys.executable, CI_JOB, job, "--workflow", CHECKS, "--plan", "--scoped", "--base", "main",
+                *[arg for name in names for arg in ("--step", name)]]
+        done = subprocess.run(argv, cwd=self.root, capture_output=True, text=True, env={**ENV, "VERDICT_LOG": self.log}, timeout=120)
+        return done.stdout.splitlines(), done.stdout + done.stderr
+
+    def ready_by_job(self):
+        """The real stamp's merge.readyChecks split by job as the ready pass splits it: `<job>:<step>` names its job, a bare name is job
+        checks. -> {job: [(declared entry, step name)]}."""
+        with open(os.path.join(HERE, "..", ".github", "stamp.json"), encoding="utf-8") as f:
+            entries = json.load(f)["merge"]["readyChecks"]
+        groups = {}
+        for entry in entries:
+            m = re.match(r"^([a-z][a-z0-9_-]*):(.+)$", entry)
+            job, name = (m.group(1), m.group(2)) if m else ("checks", entry)
+            groups.setdefault(job, []).append((entry, name))
+        return groups
+
+    def test_step_scoped_prints_the_scope_skip_on_a_docs_only_diff(self):
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs-only diff")
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (2, "unknown"),
+                         "scope: --step --scoped did not read the scope skip on a docs-only diff\n" + out)
+        self.assertIn(self.SCOPE_SKIP_LINE, line_named(lines, "flag code"), out)
+        self.assertFalse(self.ran("code"), "scope: a step the scope script turns off ran on a docs-only diff\n" + out)
+
+    def test_step_scoped_runs_a_step_whose_flag_is_true(self):
+        self.commit_base(self.real_script())
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        self.assertEqual(self.flags_of_script()["code"], "true", "scope: the script sets code false for a hooks/guard.py change")
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: --step --scoped did not run a step whose flag is true\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a step whose flag is true did not run\n" + out)
+
+    def test_step_scoped_with_no_scope_script_runs_every_step(self):
+        self.commit_base(None)  # the repo holds no ci-scope.sh
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a repo with no scope script left a step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a repo with no scope script left a step unrun\n" + out)
+
+    def test_step_scoped_with_a_script_that_fails_runs_every_step(self):
+        self.commit_base(self.FAILS)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a scope script that fails left a step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a scope script that fails left a step unrun\n" + out)
+
+    def test_step_scoped_flag_the_script_omits_runs_the_step(self):
+        self.commit_base(self.OMITS_CODE)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a flag the script omits left its step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a flag the script omits left its step unrun\n" + out)
+
+    def test_step_scoped_skips_exactly_the_steps_lint_skips_on_the_same_diff(self):  # the one-home pin: the ready pass reads the flags lint reads
+        with open(CHECKS, encoding="utf-8") as f:
+            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())))
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        probes = [self.probe(n) for n in names]
+        rc, lint_lines, out = self.lint(*probes)
+        want = sorted(n for n in names if by_step(lint_lines).get("flag " + n) == "skipped")
+        self.assertTrue(want, "precondition: the docs-only diff skips no flag probe under --lint, so the case probes nothing\n" + out)
+        rc, step_lines, out = self.scoped(["flag " + n for n in names], *probes)
+        got = sorted(n for n in names if self.SCOPE_SKIP_LINE in line_named(step_lines, "flag " + n))
+        self.assertEqual(got, want, "scope: --step --scoped skips other steps than --lint skips on the same diff\n" + out)
+
+    def test_scoped_with_no_step_is_a_usage_error_and_runs_no_step(self):  # the control: on the old code any unknown argument is a usage error
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--scoped", "--base", "main"))
+        self.assertEqual(rc, 2, out)
+        self.assertFalse(self.ran("code"), out)
+
+    def test_step_without_scoped_still_runs_a_code_gated_step_on_a_docs_only_diff(self):  # the control: only the ready pass reads the flags
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--step", "flag code", "--base", "main"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"), out)
+        self.assertTrue(self.ran("code"), out)
+
+    def test_a_docs_decisions_diff_skips_exactly_four_ready_rows(self):  # the real checks.yml, planned: the four skips a docs-only PR gets
+        self.commit_base(self.real_script())
+        self.lane({"docs/decisions/x.md": "a decision\n"})
+        self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs/decisions diff")
+        skipped, missing = [], []
+        for job, rows in self.ready_by_job().items():
+            lines, text = self.plan_ready([name for _, name in rows], job)
+            for entry, name in rows:
+                line = line_named(lines, name)
+                if not line:
+                    missing.append(entry)
+                elif self.SCOPE_SKIP_LINE in line:
+                    skipped.append(name)
+        self.assertEqual(missing, [], "scope: the ready pass's plan printed no line for these rows\n" + text)
+        self.assertEqual(sorted(skipped), sorted(self.SCOPE_SKIPPED_ROWS),
+                         "scope: a docs/decisions diff skips other ready rows than the four\n" + text)
+
+    def test_the_always_rows_of_the_real_checks_yml_read_no_scope_flag(self):
+        self.commit_base(self.real_script())
+        self.lane({"docs/decisions/x.md": "a decision\n"})
+        lines, text = self.plan_ready(list(self.ALWAYS_ROWS), "checks")
+        for name in self.ALWAYS_ROWS:
+            line = line_named(lines, name)
+            self.assertTrue(line, "scope: the ready pass's plan printed no line for %r\n%s" % (name, text))
+            self.assertNotIn(self.SCOPE_SKIP_LINE, line, "scope: a row with no scope flag reads the scope skip on a docs-only diff\n" + text)
 
     # A suite step lint cannot select runs under --lint when the selector picks it for the change or the change touches its file, and
     # a picked or touched suite that fails makes lint FAIL. Any other reached suite that lint cannot run prints one `not run` line that
