@@ -5915,6 +5915,15 @@ _HOLD = ("import sys, time\n"
          "time.sleep(120)\n")
 
 
+def tree_row(record, path):
+    """The decision row for the worktree at PATH in one payload record the hook wrote, or None. One home for the
+    agent-end cases and the build-folder cases, which both read the rows."""
+    for row in record.get("worktrees") or []:
+        if _norm_path(str(row.get("path", ""))) == _norm_path(path):
+            return row
+    return None
+
+
 class _AgentEndFixture(unittest.TestCase):
     """Shared fixture for the agent-end worktree cases below. Real repo with a bare remote, real
     worktrees under `.claude/worktrees/`, and the SubagentStop hook run as the harness runs it."""
@@ -8304,7 +8313,7 @@ class AgentEndRulingTests(_AgentEndFixture):
             self.assertRemoved(control)
         with self.subTest(arm="kept, and the reason names build/"):
             self.assertKept(subject)
-            reason = str((self.tree_row(self.last_row(), subject) or {}).get("reason", ""))
+            reason = str((tree_row(self.last_row(), subject) or {}).get("reason", ""))
             self.assertTrue(reason.startswith("ignored-kept"), "the tree is kept for another reason: %r" % reason)
             self.assertIn("build", reason, "the reason does not name the ignored entry build/: %r" % reason)
 
@@ -8327,7 +8336,7 @@ class AgentEndRulingTests(_AgentEndFixture):
             self.assertRemoved(control)
         with self.subTest(arm="kept, and the reason names local/"):
             self.assertKept(subject)
-            reason = str((self.tree_row(self.last_row(), subject) or {}).get("reason", ""))
+            reason = str((tree_row(self.last_row(), subject) or {}).get("reason", ""))
             self.assertTrue(reason.startswith("ignored-kept"), "the tree is kept for another reason: %r" % reason)
             self.assertIn("local/", reason, "the reason does not name the ignored entry local/: %r" % reason)
 
@@ -8407,13 +8416,6 @@ class BuildDirReapTests(unittest.TestCase):
     def last_row(self):
         with open(os.path.join(self.cfg, "state", "agent-end-payloads.jsonl"), encoding="utf-8") as handle:
             return json.loads(handle.readlines()[-1])
-
-    @staticmethod
-    def tree_row(record, path):
-        for row in record.get("worktrees") or []:
-            if _norm_path(str(row.get("path", ""))) == _norm_path(path):
-                return row
-        return None
 
     def hold_cwd(self, folder):
         """A live process whose cwd is FOLDER. The test started it, so the test stops it."""
@@ -8650,7 +8652,7 @@ class BuildDirReapTests(unittest.TestCase):
             self.assert_all_reaped(other)
         with self.subTest(arm="the ending agent's own tree"):
             self.assert_all_kept(own, "the own tree's build folders were reaped at its own end")
-            row = self.tree_row(self.last_row(), own) or {}
+            row = tree_row(self.last_row(), own) or {}
             self.assertNotIn("buildDirs", row, "the own row records a build reap")
 
     def test_a_build_folder_in_a_tree_idle_under_30_minutes_is_kept(self):
@@ -8662,12 +8664,12 @@ class BuildDirReapTests(unittest.TestCase):
         self.later_end(primary, old)
         with self.subTest(control="tree idle 31 min"):
             self.assert_all_reaped(old)
-            self.assertTrue(self.tree_row(self.last_row(), old).get("buildDirs"),
+            self.assertTrue(tree_row(self.last_row(), old).get("buildDirs"),
                             "the row for the reaped tree names no build folder")
         with self.subTest(arm="tree idle 29 min"):
             self.assert_all_kept(recent, "a tree idle 29 min lost its build folders")
             self.assertIn("recently-active",
-                          str(self.tree_row(self.last_row(), recent).get("buildDirsKept")))
+                          str(tree_row(self.last_row(), recent).get("buildDirsKept")))
 
     def test_a_live_host_agent_lock_does_not_keep_but_a_person_lock_does(self):
         # The live host holds an agent lock on every agent tree all session, so that lock is no
@@ -8714,7 +8716,7 @@ class BuildDirReapTests(unittest.TestCase):
         with self.subTest(arm="tracked file edited 5 min ago, admin idle 31 min"):
             self.assert_all_kept(edited, "a fresh uncommitted edit did not keep the build folders")
             self.assertIn("recently-edited",
-                          str(self.tree_row(self.last_row(), edited).get("buildDirsKept")))
+                          str(tree_row(self.last_row(), edited).get("buildDirsKept")))
         with self.subTest(arm="new untracked folder written now, admin idle 31 min"):
             self.assert_all_kept(untracked, "a fresh untracked file did not keep the build folders")
 
@@ -8816,7 +8818,7 @@ class BuildDirReapTests(unittest.TestCase):
             self.assert_all_reaped(quiet)
         with self.subTest(arm="build started after the first process read"):
             self.assert_all_kept(late, "a build started during the hook lost its folders")
-            self.assertEqual(self.tree_row(record, late).get("buildDirsKept"), "process-in-worktree")
+            self.assertEqual(tree_row(record, late).get("buildDirsKept"), "process-in-worktree")
 
     def test_the_idle_read_comes_before_git_status_rewrites_the_index(self):
         # A tracked file with a changed mtime but the same content makes `git status` refresh and
@@ -8854,7 +8856,7 @@ class BuildDirReapTests(unittest.TestCase):
             self.assert_all_reaped(seen)
         with self.subTest(arm="tree whose idle read fails"):
             self.assert_all_kept(blind, "an unreadable idle read did not keep the build folders")
-            self.assertIn("unreadable", str(self.tree_row(record, blind).get("buildDirsKept")))
+            self.assertIn("unreadable", str(tree_row(record, blind).get("buildDirsKept")))
 
     def test_a_tree_the_hook_budget_does_not_reach_keeps_its_build_folders(self):
         primary = self.make_primary("budget")
@@ -8882,7 +8884,7 @@ class BuildDirReapTests(unittest.TestCase):
                 mock.patch.object(sweep, "decide_agent_end_worktree", new=slow):
             record = self.run_in_process(ender)
         self.assert_all_kept(tree, "a tree past the stage deadline lost its build folders")
-        self.assertEqual(self.tree_row(record, tree).get("buildDirsKept"), "budget")
+        self.assertEqual(tree_row(record, tree).get("buildDirsKept"), "budget")
 
     # The hook keeps every build folder when any process sits in the worktree, so the per-folder
     # cwd check in reap_build_dirs is only reachable by calling it with the cwds list directly.
