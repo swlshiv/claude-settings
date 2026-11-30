@@ -434,3 +434,100 @@ yes that was me, relay it -- i used *right click* on some of your test and hit *
 ```
 text
 ```
+### 2026-11-30 13:27 CST (UTC-06:00)
+- fb-1327-1 [question] -> answered (is the silent pass likely Windows-specific: plausible, unproven; the cause hunt tells it apart from the app's shell tool)
+```
+<!-- reply 1 -->
+> OTHER: Windows only: unknown. No Mac sighting is recorded. The lane worker's read of the wrapper says a stuck run on the Mac prints HANG, so the Mac may be covered, but nobody has tested it there. Two rows in the OFCI session's list look like the same family (a background command cut off at turn end, and its exit code misread), also from Windows.
+
+ah yes ok that's right then because i haven't heard of this issue on mac and it's likely os/kernel specific anyways right so that makes sense if it was built originally on mac?
+
+
+
+```
+### 2026-11-30 13:51 CST (UTC-06:00)
+- fb-1351-1 [question] -> answered (could the limit just be raised; why the Mac never had it; a merge queue: answered 13:51, the merge queue part wrongly, corrected 13:56)
+- fb-1351-2 [note] -> noted ("yeah thats right": the cap raise rests on his 2026-11-10 12:11 CST ruling in docs/decisions/ci-job-caps.md, already its home; on open sheet, FIX PR 4110 line)
+```
+<!-- reply 2 -->
+> OTHER: my pick, undoable, no consult run: I told the other three lanes to start no heavy local run until I release them. Guard split reruns the ready pass on a quiet machine on my word, then I release everyone.
+
+couldn't you have just increased the time limit? though i feel like the mac never had this problem // couldn't they have been sent to the merge queue?
+
+<!-- reply -->
+> OTHER: the limit gets raised without a question to you, because your standing ruling covers it: "generously raise time limits in the interim so that tests dont fail off time" (Nov 10, 12:11 CST, the CI job caps record). Guard split does it as a small PR after PR 4110 and PR 4107.
+
+yeah thats right
+
+
+
+```
+### 2026-11-30 13:53 CST (UTC-06:00)
+- fb-1353-1 [question] -> answered (does the account matter: ssemwal-cdc has push and triage, no admin, so it cannot set the ruleset a merge queue needs) repeats inbox:fcd74fd0@2026-11-30 13:51
+- fb-1353-2 [question] -> answered (why a simple PR needs a 60 minute pass: not known yet; an Explore audit started 13:56; I bring him its answer) repeats inbox:fcd74fd0@2026-11-30 13:51
+- fb-1353-3 [question] -> answered (the org's merge queue: it is in the ledger's plans and he approved a one-day trial 23:31 Nov 28; my 13:51 answer was wrong) repeats inbox:fcd74fd0@2026-11-30 13:51
+```
+<!-- reply 3 -->
+> couldn't you have just increased the time limit? though i feel like the mac never had this problem // couldn't they have been sent to the merge queue?
+
+does being on ssemwal-cdc rather than shivinate7 change this at all?
+
+<!-- reply -->
+> . The limit is a fixed number inside the merge tool,
+
+but what kind of test needs 60 minutes just to increase the time limit? tha tmakes no sense that such exhaustive tests run for a simple pr?
+
+<!-- reply -->
+> OTHER: A merge queue: the repo has no thing by that name; I searched the glossary and the session roles record. If you mean one session that takes every lane's ready pass and merge in turn (the batch runner), that would have prevented this, because passes would never overlap. None is running on this machine; each lane merges its own PR under your "everyone merges" ruling. What I am doing by hand right now is that queue, for one pass. It would not make the pass itself faster.
+
+when moving to a github organization it came wiht a natural merge queue -- was no meniton of this provided in the transition branch and its docs?
+
+
+
+```
+### 2026-11-30 14:41 CST (UTC-06:00)
+- fb-1441-1 [ruling] -> docs/decisions/lanes-run-no-full-ci-job.md (question 15: "approved" to 15a: the ready pass reads the diff's scope as CI does, and the slow Windows class is measured; the record is rewritten in the build's PR; until then open sheet, In the works, BIT 13:39 line; fed to lane-worker 14:43)
+- fb-1441-2 [note] -> noted (he did not know the local ready pass had not kept pace with the CI improvements: "that's an odd gap"; quoted on the open sheet, BIT 13:39 line)
+- fb-1400-1 [note] -> noted (his 14:00 message, no heading of its own: 14a approved, relayed; the search guard approved, fed to lane-roles; gh auth switch to shivinate7 allowed for this session when needed, on the open sheet GH ACCOUNT line; how I missed the merge queue, answered)
+```
+<!-- reply 2 -->
+> OTHER: CI already does the sensible thing. It looks at what a PR touches and skips the rest: a docs-only PR skips about 100 of 159 steps. The local ready pass never got that.
+
+I had no idea that the local test was not in line or being rennovated at the same time the CI improvements were occuring that's an odd gap
+
+<!-- reply -->
+> 15a (my pick): scope it the way CI does, and measure the slow class. A docs-only PR skips what CI would skip. CI still runs every check on the PR after the mark, so nothing guarding main is dropped. Gain: minutes instead of an hour for small PRs. Lose: a code PR on Windows still pays the 35-minute class until that class is fixed; and a wrong scope rule could let a PR go ready and then fail in CI, the cost the pass was built to avoid.
+
+approved
+
+
+
+```
+### 2026-11-30 14:54 CST (UTC-06:00)
+- fb-1454-1 [note] -> noted (other repos' sessions also load this machine, so a quiet rerun can still time out; on the open sheet, FIX PR 4110 line)
+- fb-1454-2 [note] -> noted (his idea: "why not dump it to ci, find the failures, and fix them, redump to ci": lanes start a manual CI run on each waiting draft's branch to find failures; whether a green manual run may stand in for the local pass is question 16, his to rule; open sheet, FIX PR 4110 line)
+- fb-1454-3 [standing] -> handoff (he is out for the evening: keep piloting the lanes and queues, bring only questions that are his; not a grant for any act a rule keeps for him)
+```
+<!-- reply 1 -->
+> PR 4110's quiet rerun started at 14:14 CST and has not reported yet. The other three lanes are still holding heavy runs; planning work goes on.
+
+there's other repos doing heavy work on here though -- also, why just rerun it locally why not dump it to ci, find the failures, and fix them, redump to ci if currently the local route is buggy?
+
+
+Stepping out for the evening, I anticipate you have enough to be piloting the wheel and managing the queues even if questions arise occasionally like there's plenty that's definitively to be done
+```
+### 2026-11-30 15:01 CST (UTC-06:00)
+```
+<!-- reply 2 -->
+> Post-compaction check in progress: the handoff audit is running, and I hold feeds until its report lands. Already read: a manual CI run (gh workflow run checks.yml --ref <branch>) exists and runs the full jobs on a draft's branch, so your "dump it to CI" route works for finding failures.
+
+ya don't you just mark it open and ta da you get the faster route? i don't think i ever set a default of test by hand locally always it was always just wahtever's faster, maybe your brief had said something that took the sesisons in a bad direction? it's unclear,but ik the solution should be straightforward
+
+<!-- reply -->
+> Post-compaction check in progress: the handoff audit is running, and I hold feeds until its report lands. Already read: a manual CI run (gh workflow run checks.yml --ref <branch>) exists and runs the full jobs on a draft's branch, so your "dump it to CI" route works for finding failures.
+
+yes good
+
+
+
+```
