@@ -928,6 +928,11 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if dirty:
         return {"path": path, "action": "keep", "reason": "dirty"}
+    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays
+    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.
+    kept_ignored = _ignored_keep(where, path)
+    if kept_ignored:
+        return kept_ignored
     # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh
     # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).
     # `remove_worktree` still has git refuse a locked tree.
@@ -3443,7 +3448,10 @@ def reap_husk(root: str, decision: dict, names):
 # trash name, and a detached child deletes it. The pattern and the scan live here, one home: the reap
 # (agent_end_reap.py) and the sweep below both call them.
 
-DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData")
+# Package and cache folders (`node_modules`, `__pycache__`, `.venv`) are throwaway beside the build
+# folders (when-a-worktree-may-be-removed, owner 2026-10-15 19:43 CDT). The set has one home: the agent-end
+# reap deletes these names and `_ignored_keep` lets a tree holding only these ignored entries go.
+DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData", "node_modules", "__pycache__", ".venv")
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
 
 
@@ -3460,6 +3468,56 @@ def build_dir_names(optout):
     """The folder names a reap deletes: the defaults plus `buildDirs`. None (delete nothing) when
     the opt-out file is unreadable or mis-shaped."""
     return None if optout is None else set(DEFAULT_BUILD_DIRS) | set(optout.get("buildDirs", []))
+
+
+IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
+
+
+def _is_throwaway_ignored(entry: str, names) -> bool:
+    """True when the git-ignored ENTRY (a status path, a folder with a trailing `/`) is build output,
+    a package or cache folder, a reap trash folder, or an env file. A name with `/` matches the path from
+    the tree root. A bare name matches any one folder in the path. NAMES is the set `build_dir_names`
+    gives; env files go through `guard_env.is_env`, loaded here because importing this file must load no
+    guard module. A path that cannot be read as a plain name is not throwaway."""
+    if len(entry) >= 2 and entry[0] == entry[-1] == '"':
+        entry = entry[1:-1]
+    parts = [part for part in entry.rstrip("/").split("/") if part]
+    if not parts:
+        return False
+    whole = "/".join(parts)
+    for name in names:
+        if "/" in name:
+            if whole == name or whole.startswith(name.rstrip("/") + "/"):
+                return True
+        elif name in parts:
+            return True
+    if any(is_trash_name(part) for part in parts):
+        return True
+    try:
+        import guard_env
+    except Exception:  # a missing or half-copied guard_env: an env file is not proven throwaway
+        return False
+    return guard_env.is_env(parts[-1])
+
+
+def _ignored_keep(where: str, path: str):
+    """The keep decision for a clean tree PATH that holds a git-ignored entry outside the throwaway set,
+    else None. One `git status --porcelain --ignored` read. A failed read keeps. An unreadable opt-out
+    file adds no throwaway names, so any ignored entry keeps (the safe side)."""
+    lines = git_reads.porcelain(path, ignored=True)
+    if lines is None:
+        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+    ignored = [line[3:] for line in lines if line.startswith("!! ")]
+    if not ignored:
+        return None
+    names = build_dir_names(read_optout(where)) or set()
+    outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names)]
+    if not outside:
+        return None
+    shown = ", ".join(outside[:IGNORED_SHOWN])
+    if len(outside) > IGNORED_SHOWN:
+        shown += " and %d more" % (len(outside) - IGNORED_SHOWN)
+    return {"path": path, "action": "keep", "reason": "ignored-kept: " + shown}
 
 
 def scan_worktree(wt: str, names, stop_at=None):
