@@ -11585,10 +11585,12 @@ def _run_main(root, flags, hours=0, fail=None):
     return refused, results, calls
 
 
-def _fast_repo(name):
-    """A clone whose `origin/main` is the default branch the sweep compares against."""
+def _fast_repo(name, files=None):
+    """A clone whose `origin/main` is the default branch the sweep compares against. FILES join the first commit."""
     root = os.path.join(ROOT, "fast-" + name)
-    make_repo(root, {"f.txt": "base\n"})
+    base = {"f.txt": "base\n"}
+    base.update(files or {})
+    make_repo(root, base)
     give_remote(root)
     return root
 
@@ -11786,9 +11788,28 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
 # (`build_dir_names`, with the opt-out's `buildDirs`), package and cache folders, and env files
 # (`is_env`). The keep reads `ignored-kept` and names the entry. Every route judges through
 # `decide_worktree`, so one keep covers the unattended sweep, `--fast`, the agent-end reap and the
-# merge's removal. Git collapses an ignored folder to `!! local/`, so the entry is named by folder.
+# merge's removal. Git collapses a folder whose every file is ignored to one `!! folder/` line, which hides the
+# name inside it. So each folder a case names holds one tracked file (`IGNORED_KEPT_TRACKED`, committed to main),
+# and each name is ignored by an exact pattern. The setup proves git lists each expected `!!` entry before any
+# verdict is read.
 
 THROWAWAY_FILES = ("DerivedData/out.bin", "node_modules/pkg/index.js", "__pycache__/mod.pyc", ".env.local")
+IGNORED_KEPT_TRACKED = {"local/keep.txt": "tracked\n", "build-notes/keep.txt": "tracked\n", ".claude/keep.txt": "tracked\n"}
+# One tree per case: label -> (files the tree holds, the `!!` entries git must list for them). Each entry is also
+# the exact ignore pattern, so the entry text is the one home for both.
+IGNORED_KEPT_TREES = {
+    "cache": ({".claude/settings.local.json": "{}\n", ".ruff_cache/CACHEDIR.TAG": "x\n", ".mypy_cache/x.json": "x\n",
+               ".pytest_cache/v.txt": "x\n", "__pycache__/mod.pyc": "x\n"},
+              [".claude/settings.local.json", ".ruff_cache/", ".mypy_cache/", ".pytest_cache/", "__pycache__/"]),
+    "nested": ({".claude/worktrees/x/state.txt": "x\n"}, [".claude/worktrees/"]),
+    "dotenv": ({".env": "x\n", ".env.local": "x\n"}, [".env", ".env.local"]),
+    "envelope": ({".envelope.xlsm": "x\n"}, [".envelope.xlsm"]),
+    "env_archive": ({".env-archive/q.txt": "x\n"}, [".env-archive/"]),
+    "env_bak": ({".env.bak-20260922": "x\n"}, [".env.bak-20260922"]),
+    "near_modules": ({"local/node_modules_backup.xlsm": "x\n"}, ["local/node_modules_backup.xlsm"]),
+    "near_build": ({"build-notes/backup.xlsm": "x\n"}, ["build-notes/backup.xlsm"]),
+    "near_pycache": ({"my__pycache__notes.txt": "x\n"}, ["my__pycache__notes.txt"]),
+}
 
 
 def _exclude_ignored(where, *patterns):
@@ -11802,26 +11823,40 @@ def _exclude_ignored(where, *patterns):
 class _IgnoredKeptRun:
     """One repository, judged in a preview run and then a confirm run. `backup` holds an ignored owner backup
     under `local/`, which is outside the throwaway set. `throwaway` holds only ignored build output, a package
-    folder, a cache folder and an env file. `control` holds nothing ignored. All three are clean, pushed and
-    merged, so the ignored entries alone decide. FLAGS says which sweep, HOURS how far ahead the clock runs."""
+    folder, a cache folder and an env file. `control` holds nothing ignored. Each `IGNORED_KEPT_TREES` label is
+    one more tree, holding the ignored names its case judges. All are clean, pushed and merged, so the ignored
+    entries alone decide. FLAGS says which sweep, HOURS how far ahead the clock runs."""
 
     FLAGS, HOURS, LABEL = [], 0, "run"  # LABEL keeps the fixture's path short: git's remote path is held to 260 characters on Windows
 
     @classmethod
     def setUpClass(cls):
-        cls.root = _fast_repo("ignkept-" + cls.LABEL)
-        _exclude_ignored(cls.root, "local/", "DerivedData/", "node_modules/", "__pycache__/", ".env.local")
+        cls.root = _fast_repo("ignkept-" + cls.LABEL, IGNORED_KEPT_TRACKED)
+        ignored = ["local/backup.xlsm", "DerivedData/", "node_modules/", "__pycache__/", ".env.local"]
+        for _files, entries in IGNORED_KEPT_TREES.values():
+            ignored.extend(entries)
+        _exclude_ignored(cls.root, *ignored)
         cls.backup = _add_tree(cls.root, "backup")
         write(os.path.join(cls.backup, "local", "backup.xlsm"), "owner backup\n")
         cls.throwaway = _add_tree(cls.root, "throwaway")
         for rel in THROWAWAY_FILES:
             write(os.path.join(cls.throwaway, rel), "x\n")
         cls.control = _add_tree(cls.root, "control")
-        for tree in (cls.backup, cls.throwaway, cls.control):
+        cls.trees = {}
+        for label, (files, _entries) in IGNORED_KEPT_TREES.items():
+            cls.trees[label] = _add_tree(cls.root, label)
+            for rel in files:
+                write(os.path.join(cls.trees[label], rel), "x\n")
+        for tree in (cls.backup, cls.throwaway, cls.control, *cls.trees.values()):
             require(sweep.git_reads.porcelain(tree) == [], "fixture: %s is not clean" % tree)
         for tree in (cls.backup, cls.throwaway):
             require(any(line.startswith("!! ") for line in sweep.git_reads.porcelain(tree, ignored=True)),
                     "fixture: %s holds no git-ignored entry" % tree)
+        for label, (_files, entries) in IGNORED_KEPT_TREES.items():
+            listed = sweep.git_reads.porcelain(cls.trees[label], ignored=True)
+            for entry in entries:
+                require(("!! " + entry) in listed,
+                        "fixture: the %s tree does not list !! %s: %r" % (label, entry, listed))
         cls.preview_refused, cls.preview_results, _calls = _run_main(cls.root, cls.FLAGS, cls.HOURS)
         cls.confirm_refused, _results, _calls = _run_main(cls.root, cls.FLAGS + ["--confirm"], cls.HOURS)
 
@@ -11831,6 +11866,31 @@ class _IgnoredKeptRun:
         self.assertEqual(len(self.preview_results), 1, "the preview judged %d repositories, want 1"
                          % len(self.preview_results))
         return {_norm_path(row["path"]): row for row in self.preview_results[0]["worktrees"]}
+
+    def verdict(self, label):
+        """The preview's decision row for the tree LABEL. The row must exist."""
+        row = self.preview_rows().get(_norm_path(self.trees[label]))
+        self.assertIsNotNone(row, "the preview wrote no row for the %s tree %s" % (label, self.trees[label]))
+        return row
+
+    def assert_kept(self, label, entry):
+        """The preview keeps the tree LABEL for its git-ignored ENTRY, and the confirm run leaves it on disk."""
+        row = self.verdict(label)
+        self.assertEqual(row["action"], "keep", "the %s tree is %s, want keep: %s"
+                         % (label, row["action"], row["reason"]))
+        self.assertTrue(row["reason"].startswith("ignored-kept"),
+                        "the %s tree is kept for another reason: %r" % (label, row["reason"]))
+        self.assertIn(entry, row["reason"], "the reason does not name %s: %r" % (entry, row["reason"]))
+        self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+        self.assertTrue(os.path.isdir(self.trees[label]), "the confirm run removed the %s tree" % label)
+
+    def assert_removed(self, label):
+        """The preview removes the tree LABEL, and the confirm run takes it off disk."""
+        row = self.verdict(label)
+        self.assertEqual(row["action"], "reap", "the %s tree is %s, want reap: %s"
+                         % (label, row["action"], row["reason"]))
+        self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+        self.assertFalse(os.path.exists(self.trees[label]), "the confirm run kept the %s tree" % label)
 
 
 class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
@@ -11850,7 +11910,8 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
     def test_the_rendered_preview_row_shows_ignored_kept_and_the_entry(self):
         out = io.StringIO()
         sweep.print_sweep_report(self.preview_results, False, out=out)
-        rows = [line for line in out.getvalue().splitlines() if line.startswith("  worktree") and "backup" in line]
+        name = os.path.basename(self.backup)
+        rows = [line for line in out.getvalue().splitlines() if line.startswith("  worktree") and name in line]
         self.assertEqual(len(rows), 1, "the preview printed %d worktree rows for the backup tree, want 1:\n%s"
                          % (len(rows), out.getvalue()))
         self.assertRegex(rows[0], r"worktree\s+KEEP\s+.*ignored-kept.*local/",
@@ -11871,6 +11932,33 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
                          % (row.get("action"), row.get("reason")))
         self.assertFalse(os.path.exists(self.throwaway), "the confirm run kept the throwaway tree %s" % self.throwaway)
         self.assertFalse(_listed(self.root, self.throwaway), "the throwaway tree is still a git worktree")
+
+    def test_a_tree_holding_only_tool_caches_and_local_settings_is_removed(self):
+        self.assert_removed("cache")
+
+    def test_a_nested_claude_worktree_keeps_its_tree(self):
+        self.assert_kept("nested", ".claude/worktrees/")
+
+    def test_a_tree_holding_only_dotenv_names_is_removed(self):
+        self.assert_removed("dotenv")
+
+    def test_an_envelope_workbook_keeps_its_tree(self):
+        self.assert_kept("envelope", ".envelope.xlsm")
+
+    def test_an_env_archive_folder_keeps_its_tree(self):
+        self.assert_kept("env_archive", ".env-archive/")
+
+    def test_an_env_suffix_with_a_date_keeps_its_tree(self):
+        self.assert_kept("env_bak", ".env.bak-20260922")
+
+    def test_a_node_modules_lookalike_in_a_folder_keeps_its_tree(self):
+        self.assert_kept("near_modules", "local/node_modules_backup.xlsm")
+
+    def test_a_build_notes_lookalike_keeps_its_tree(self):
+        self.assert_kept("near_build", "build-notes/backup.xlsm")
+
+    def test_a_pycache_lookalike_in_a_file_name_keeps_its_tree(self):
+        self.assert_kept("near_pycache", "my__pycache__notes.txt")
 
 
 class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):

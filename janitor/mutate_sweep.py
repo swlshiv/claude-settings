@@ -1645,6 +1645,11 @@ MUTATIONS = [
      'min(JUDGE_BUDGET_SECONDS, n - DEADLINE_TAIL_SECONDS))',
      'n - DEADLINE_TAIL_SECONDS)',
      "test_a_25_second_deadline_gives_a_12_second_budget"),
+    ("ignored-kept: a name that only contains a package folder name is judged by substring (substring match)",
+     "sweep",
+     "        elif name in parts:\n            return True",
+     "        elif name in entry:\n            return True",
+     "test_a_node_modules_lookalike_in_a_folder_keeps_its_tree"),
 ]
 
 
