@@ -20,9 +20,16 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 RUN_FOLDER = _test_temp.run_folder()
 RUNNER = os.path.join(HERE, "code_check.py")
 # Loaded from its file: the runner's top level only builds constants, and its main runs under __main__ alone.
+# No bytecode: a __pycache__ .pyc left in the checkout is copied into lint/test_ci_job.py LintTools' fixture repo, where
+# the code check fails it as a file with no language row.
 _runner_spec = importlib.util.spec_from_file_location("code_check", RUNNER)
 code_check = importlib.util.module_from_spec(_runner_spec)
-_runner_spec.loader.exec_module(code_check)
+_dont_write = sys.dont_write_bytecode
+sys.dont_write_bytecode = True
+try:
+    _runner_spec.loader.exec_module(code_check)
+finally:
+    sys.dont_write_bytecode = _dont_write
 STANDARD = os.path.join(HERE, "..", "..", "lint", "code_check_standard.json")
 GOOD_PY = "def add(a: int, b: int) -> int:\n    return a + b\n"
 BAD_PY = "def add(a: int, b: int) -> int:\n    return str(a)\n"
