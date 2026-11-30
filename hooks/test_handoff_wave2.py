@@ -50,9 +50,9 @@ after the handoff is read, naming the same remedy. The flag is <config dir>/stat
 A spawn that a later guard rule refuses has not run, so it clears nothing. The marker is read as the
 one home reads it (hooks/shared_names.py, EXPLORE_AUDIT_MARKER and BRIEF_MARKERS).
 The guard is a seam too: one JSON payload on stdin, the decision on stdout. An agent's payload
-(`agent_id`) is never refused and clears nothing. An Audit: brief clears the audit flag only when it
-names the session's transcript path (the payload's transcript_path). A spawn that clears the flag sets
-<sid>.rewrite.
+(`agent_id`) is never refused and marks nothing. An Audit: brief marks the audit flag `sent` only when it
+names the session's transcript path (the payload's transcript_path). The hold that a marked flag starts
+clears it on a later call, and that clear sets <sid>.rewrite (decision precompact-handoff, item 16).
 
 Part 10, the rewrite check (hooks/reread_check.py --stop, decision precompact-handoff). The next Stop after
 the audit spawn judges the rewritten handoff. Required: the #N and fb- ids the handoff held at PreCompact
@@ -1233,6 +1233,17 @@ def audit_flag(c, sid):
     return c.state("%s.audit" % sid)
 
 
+def audit_sent(c, sid):
+    """'' when the audit flag is on disk and reads `sent`, the mark an Audit: spawn leaves: the spawn passed, and the
+    hold clears the flag on a later call (decision precompact-handoff, item 16). Else why."""
+    path = audit_flag(c, sid)
+    if not os.path.isfile(path):
+        return "the audit flag is gone right after the Audit: spawn, so the audit does not hold while its agent runs"
+    with open(path, encoding="utf-8") as f:
+        text = f.read().strip()
+    return "" if text == "sent" else "the audit flag reads %r after the Audit: spawn, want the mark `sent`" % text
+
+
 def write_call(c):
     return {"file_path": os.path.join(c.proj, "notes.md"), "content": "x"}
 
@@ -1325,7 +1336,8 @@ def case_compaction_audit_refuses_bash_and_write():
 
 
 def case_audit_spawn_clears_flag_and_writes_pass():
-    """An Audit: spawn from the main session is allowed and clears the audit flag. After it, Bash, Write
+    """An Audit: spawn from the main session is allowed and marks the audit flag `sent`: the hold. The next call
+    finds no transcript (none is written here), so the hold opens and clears the flag. After it, Bash, Write
     and Stop all pass."""
     c = Case("clears")
     try:
@@ -1340,9 +1352,11 @@ def case_audit_spawn_clears_flag_and_writes_pass():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn from the main session is allowed", allowed_why(spawn)):
             return
-        step("the Audit: spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the Audit: spawn")
-        step("after the spawn, a Bash call is allowed", allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the Audit: spawn marks the audit flag sent, so the hold holds it", audit_sent(c, SID))
+        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the open hold clears the audit flag",
+             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the next call")
         step("after the spawn, a Write call is allowed", allowed_why(guard_call(c, SID, "Write", write_call(c))))
         stop = c.stop(SID)
         step("after the spawn, Stop is quiet",
@@ -1488,8 +1502,8 @@ def case_stop_quiet_without_compaction():
 
 
 def case_audit_marker_after_blank_lines_clears():
-    """The Audit: marker counts on the first non-blank line, after blank lines and spaces. That spawn clears
-    the audit flag."""
+    """The Audit: marker counts on the first non-blank line, after blank lines and spaces. That spawn marks
+    the audit flag sent (the hold)."""
     c = Case("blank-lines")
     try:
         post, rd = compact(c, SID)
@@ -1501,8 +1515,7 @@ def case_audit_marker_after_blank_lines_clears():
              refused_by(bare, AUDIT_RULE) or names_remedy(bare))
         spawn = guard_call(c, SID, "Agent", BLANK_SPAWN)
         step("an Audit: spawn whose marker follows blank lines is allowed", allowed_why(spawn))
-        step("that spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the spawn")
+        step("that spawn marks the audit flag sent, the hold", audit_sent(c, SID))
     finally:
         c.cleanup()
 
@@ -1544,9 +1557,9 @@ def case_refused_audit_spawn_keeps_flag():
 
 
 def case_refused_then_accepted_audit_spawn_clears():
-    """After a refused Audit: spawn, the same spawn on Sonnet is allowed, clears the audit flag, and
-    the next Bash call passes. Only the flag check is red on the current head: the refused spawn
-    clears the flag, so the accepted spawn has nothing left to clear. The other checks are green."""
+    """After a refused Audit: spawn, the same spawn on Sonnet is allowed, marks the audit flag sent (the hold),
+    and the next Bash call passes: no transcript is read, so the hold opens. The refused spawn leaves the
+    flag set, for the accepted spawn to mark."""
     c = Case("refused-then-ok")
     try:
         post, rd = compact(c, SID)
@@ -1560,8 +1573,7 @@ def case_refused_then_accepted_audit_spawn_clears():
              "" if os.path.isfile(audit_flag(c, SID)) else "the audit flag is gone after the refused Audit: spawn")
         accepted = dict(HAIKU_AUDIT_SPAWN, model="sonnet")
         step("the same Audit: spawn on Sonnet is allowed", allowed_why(guard_call(c, SID, "Agent", accepted)))
-        step("the accepted Audit: spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the accepted spawn")
+        step("the accepted Audit: spawn marks the audit flag sent, the hold", audit_sent(c, SID))
         step("after the accepted spawn, a Bash call passes", allowed_why(guard_call(c, SID, "Bash", BASH)))
     finally:
         c.cleanup()
@@ -1570,8 +1582,8 @@ def case_refused_then_accepted_audit_spawn_clears():
 def case_audit_marker_judged_like_the_home():
     """A brief whose first non-blank line opens `**Audit:**` carries the Audit: marker, as the one home
     reads it (hooks/shared_names.py: the first-line audit row of BRIEF_MARKERS, case-sensitive). Its
-    spawn clears the audit flag. A lowercase `audit:` first line does not carry it: its spawn is refused
-    by compaction-audit and clears nothing. The lowercase case is a green control."""
+    spawn marks the audit flag sent (the hold). A lowercase `audit:` first line does not carry it: its spawn
+    is refused by compaction-audit and marks nothing. The lowercase case is a green control."""
     bold = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
             "prompt": "**Audit:** check the handoff against the repo. Transcript: " + SESSION_TRANSCRIPT}
     c = Case("bold-audit")
@@ -1579,8 +1591,7 @@ def case_audit_marker_judged_like_the_home():
         compact(c, SID)
         step("a `**Audit:**` first line is the Audit: marker: its spawn is allowed",
              allowed_why(guard_call(c, SID, "Agent", bold)))
-        step("a `**Audit:**` first line: its spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the bold Audit: spawn")
+        step("a `**Audit:**` first line: its spawn marks the audit flag sent, the hold", audit_sent(c, SID))
     finally:
         c.cleanup()
     # The transcript path is named, so the path rule passes this brief and only the marker's case decides it.
@@ -1737,7 +1748,7 @@ def names_home_marker(home):
 def spawn_from_remedy(home, source):
     """A spawn whose brief opens with the marker one remedy names, and whose other fields are AUDIT_SPAWN's.
     `source` is "stop" (reread_check's Stop remedy) or "refusal" (the compaction-audit refusal). The spawn
-    must pass the guard and clear the owed audit flag, as the remedy promises."""
+    must pass the guard and mark the owed audit flag sent, as the remedy promises."""
     c = Case("spawn-%s" % source)
     try:
         if not step("the home holds one EXPLORE_AUDIT_MARKER line, so the mock reaches it", home_line_why()):
@@ -1762,8 +1773,7 @@ def spawn_from_remedy(home, source):
         got = guard_call(c, SID, "Agent", dict(AUDIT_SPAWN, prompt=marker + SPAWN_TAIL), home=home)
         if not step("a spawn built word for word from the %s remedy is allowed" % source, allowed_why(got)):
             return
-        step("that spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the spawn")
+        step("that spawn marks the audit flag sent, the hold", audit_sent(c, SID))
     finally:
         c.cleanup()
 
@@ -3107,7 +3117,8 @@ def case_foreign_audit_spawn_keeps_flag():
 
 
 def case_audit_spawn_sets_rewrite_flag():
-    """The Audit: spawn that clears the audit flag also sets <sid>.rewrite, the flag the Stop judgment waits for."""
+    """The Audit: spawn marks the audit flag sent, the hold. When the hold opens on the next call, that call sets
+    <sid>.rewrite, the flag the Stop judgment waits for. The spawn itself sets no rewrite flag."""
     c = Case("rewrite-flag")
     try:
         post, rd = compact(c, SID)
@@ -3116,10 +3127,13 @@ def case_audit_spawn_sets_rewrite_flag():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
-        step("the audit spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the spawn")
-        step("the audit spawn sets the rewrite flag, state/handoff/<sid>.rewrite",
-             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the Audit: spawn" % SID)
+        step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
+        step("the spawn itself sets no rewrite flag",
+             "" if not os.path.isfile(c.state("%s.rewrite" % SID)) else "the rewrite flag is set by the spawn itself")
+        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the open hold sets the rewrite flag, state/handoff/<sid>.rewrite",
+             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)
     finally:
         c.cleanup()
 
@@ -3283,8 +3297,11 @@ def case_failed_precompact_passes_and_clears():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
-        step("the audit spawn sets the rewrite flag",
-             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the spawn" % SID)
+        step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
+        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the open hold sets the rewrite flag",
+             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)
         put(c.handoff(SID), handoff_with(without(KEPT, BASE_PR_OPEN)))
         stop = stop_at(c, SID)
         step("with a failed PreCompact state, Stop passes without judging the rewrite", rewrite_passes_why(stop))
@@ -3537,8 +3554,7 @@ def case_f6_missing_handoff_passes_and_keeps_flag():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
-        if not step("the audit spawn sets the rewrite flag",
-                    "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the spawn" % SID):
+        if not step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID)):
             return
         os.remove(c.handoff(SID))
         stop = stop_at(c, SID)
