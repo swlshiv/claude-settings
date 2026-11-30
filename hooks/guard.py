@@ -548,7 +548,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import sys
 import time
 
@@ -565,7 +564,7 @@ _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer"
                    "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_mask_script", "guard_wsl", "guard_rule9")
+                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the
@@ -727,7 +726,7 @@ while True:
             BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
             background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
-            lint_start_hit, live_stream_hit, ln_descends_hit,
+            live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
         _loading = "guard_rm_var"
@@ -1169,7 +1168,7 @@ while True:
         import guard_rule9  # noqa: F401  its names come in by the from-import below
         from guard_rule9 import (
             SPAWN_TOOLS,
-            SESSION_TOOL,
+            SESSION_TOOL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             AGENT_NO_REMOTE_REASON,
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
@@ -1203,6 +1202,49 @@ while True:
             lane_repo_tag_hit,
             lane_start_settings_hit,
             lane_title_hit,
+        )
+        _loading = "guard_load_brake"
+        import guard_load_brake  # noqa: F401  its names come in by the from-import below
+        from guard_load_brake import (
+            START_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_BUSY_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_FULL_MEMORY,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_BUSY_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_BUSY_DISK_GB,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_FULL_DISK_SHARE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_FULL_DISK_GB,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            GIB,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_CITE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_LANE_CITE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_BUSY_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_BUSY_AGENT_FORM,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_BUSY_NO_FOREGROUND,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_SWEEP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_FULL_CLOUD_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_LINT_CITE,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_LINT_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_LINT_DISK_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _read_memory,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _read_disk,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            read_load,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            _load_value,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            lint_start_hit_of,
+            lint_load_hit,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            load_hit,
+            RUNNING_AGENT_TOOLS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            LOAD_LANE_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            running_agent_hit,
+            LOAD_SESSION_FULL_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            lane_session_hit,  # glossary-ok: the pinned name of an existing function
+            load_full,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AUDIT_CLEANUP_SHELL_BAD,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AUDIT_CLEANUP_SWEEP_FLAGS,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AUDIT_CLEANUP_SWEEP_CONFIRM,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AUDIT_CLEANUP_TMP,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            AUDIT_CLEANUP_WIN_ROOT,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            audit_cleanup_form,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            audit_disk_cleanup_hit,
         )
         # Flat modules the guard reads on every call. A failed import takes this same wait-then-refuse
         # path (decision install-hooks-whole), never a fallback that judges with the read missing.
@@ -1358,7 +1400,7 @@ def agent_owned_worktree(root: str):
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-from shared_names import opens_fence, LANE_TAG  # noqa: E402  the one home of the lane tag, shared with guard_merge
+from shared_names import opens_fence, LANE_TAG  # noqa: E402, F401  re-export: hooks/test_shared_names.py reads guard.LANE_TAG; the one home of the lane tag, shared with guard_merge
 
 
 def owner_names_model(payload, model, role=None) -> bool:
@@ -2613,337 +2655,6 @@ def role_model_one(tool_input, hold=None):
     row = table.get(role, "sonnet")
     # A remedy never names Haiku: a role on a Haiku row has an agent file that pins it, so it rarely gets here.
     return ROLE_NO_MODEL_REASON % ("" if row == ROLE_MODEL_RANK[0] else " (%s)" % row), ROLE_NO_MODEL_MATCH + role, False
-
-
-# THE MACHINE-LOAD BRAKE (decision machine-load-brake). A start call (a call that starts a lane or an agent) reads the machine's load once. Memory in
-# use is a share of this machine's memory; disk free on the home drive is in GB (2**30 bytes) against the drive's
-# size. Busy (memory over 85%, or disk free under the smaller of 10% of the disk and 15 GB) refuses a Workflow and an
-# explicit background Agent or Task call. An Agent or Task call passes at busy only when it leaves
-# run_in_background out or sets it false. (In the desktop harness a left-out call still runs in the background
-# and the field is not offered, so busy does not slow an Agent call there.) Full (memory over 95%, disk free
-# under the smaller of 5% of the disk and 5 GB) refuses every start call. A reading that cannot be read counts as normal. Only an
-# agent's shell or file write also reads load (RUNNING_AGENT_TOOLS, below). A cloud session (CLAUDE_CODE_REMOTE
-# "true") brakes a start call at a full disk (read once from "/") or at memory over 95%, and skips busy and every
-# running-agent call (decision machine-load-brake, "Cloud sessions").
-# SESSION_TOOL stays in the list, but no PreToolUse hook sees a start_session call (see SESSION_TOOL), so the brake does not
-# read the load for it. The audit after the call does not read load either.
-START_TOOLS = SPAWN_TOOLS + ("Workflow", SESSION_TOOL)
-LOAD_BUSY_MEMORY = 85.0
-LOAD_FULL_MEMORY = 95.0
-LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB = 10.0, 15.0   # busy: free under the smaller of the two
-LOAD_FULL_DISK_SHARE, LOAD_FULL_DISK_GB = 5.0, 5.0
-GIB = 2 ** 30
-LOAD_CITE = "(decision machine-load-brake, a busy or full machine starts no new lane or agent)"
-LOAD_LANE_CITE = "(decision machine-load-brake, a full machine stops a running agent at its next shell or file write)"
-LOAD_BUSY_REASON = "the machine is busy (%s). %s " + LOAD_CITE
-LOAD_BUSY_AGENT_FORM = ", or make this an Agent call that leaves run_in_background out or sets it false"
-LOAD_BUSY_NO_FOREGROUND = "A Workflow has no foreground form. "
-LOAD_FULL_REASON = "the machine is full (%s). No new lane or agent starts until the load drops. Wait, then retry. " + LOAD_CITE
-LOAD_SWEEP = "python3 ~/.claude/janitor/sweep.py --root <repo> --attended --fast"
-LOAD_FULL_CLOUD_REASON = ("the disk is full (%s). No new lane or agent starts until space is freed. Free it with "
-                          + LOAD_SWEEP + " (preview first, then add --confirm), then retry. "
-                          + 'On Windows, double-quote the root: --root "D:/a/repo". ' + LOAD_CITE)
-
-
-LOAD_LINT_CITE = "(decision machine-load-brake, a full machine starts no lint)"
-LOAD_LINT_REASON = "the machine is full (%s). No lint starts until the load drops. Wait, then retry. " + LOAD_LINT_CITE
-LOAD_LINT_DISK_REASON = ("the disk is full (%s). No lint starts until space is freed. Free it with " + LOAD_SWEEP
-                         + " (preview first, then add --confirm), then retry. " + LOAD_LINT_CITE)
-
-
-def _read_memory():
-    """Percent of physical memory in use, from the OS's own counter (/proc/meminfo on Linux), or None on another platform."""
-    import ctypes
-    if sys.platform == "win32":
-        from ctypes import wintypes
-
-        class MemoryStatus(ctypes.Structure):
-            _fields_ = [("dwLength", wintypes.DWORD), ("dwMemoryLoad", wintypes.DWORD),
-                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
-                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
-                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
-                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
-
-        status = MemoryStatus()
-        status.dwLength = ctypes.sizeof(status)
-        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
-            return None
-        return 100.0 * (status.ullTotalPhys - status.ullAvailPhys) / status.ullTotalPhys
-    if sys.platform.startswith("linux") or is_cloud():
-        # A cloud host is Linux (decision machine-load-brake), so a cloud start reads meminfo on any reported platform.
-        # MemAvailable is the kernel's own estimate of what a new process can use, caches included.
-        fields = {}
-        with open("/proc/meminfo", encoding="ascii", errors="replace") as handle:
-            for line in handle:
-                name, _, rest = line.partition(":")
-                if name in ("MemTotal", "MemAvailable"):
-                    fields[name] = int(rest.split()[0])
-        total, available = fields.get("MemTotal"), fields.get("MemAvailable")
-        if not total or available is None:
-            return None
-        return 100.0 * (total - available) / total
-    if sys.platform == "darwin":
-        # kern.memorystatus_level is the free share that `memory_pressure` prints.
-        level, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
-        if ctypes.CDLL(None).sysctlbyname(b"kern.memorystatus_level", ctypes.byref(level),
-                                          ctypes.byref(size), None, 0) != 0:
-            return None
-        return 100.0 - level.value
-    return None
-
-
-def _read_disk(path=None):
-    """(GB free, GB total) of the drive that holds `path`, the home folder when none is given, 2**30 bytes to the GB.
-    The lane lint calls it bare and so reads the home drive in every session."""
-    import shutil
-    usage = shutil.disk_usage(path or os.path.expanduser("~"))
-    return usage.free / GIB, usage.total / GIB
-
-
-def read_load() -> dict:
-    """The readings: memory_pct (percent in use, clamped to 0-100) and disk_free_gb
-    and disk_total_gb (GB, not clamped). No child process and no file. A reading that fails or cannot be read
-    is None, and one failure hides no other."""
-    out = {}
-    for key, read in (("memory_pct", _read_memory),):
-        try:
-            value = read()
-            out[key] = None if value is None else min(100.0, max(0.0, float(value)))
-        except Exception:
-            out[key] = None
-    try:
-        # A cloud start reads "/": df "available" (f_bavail, the free that shutil reports) is what it can use.
-        out["disk_free_gb"], out["disk_total_gb"] = _read_disk("/" if is_cloud() else None)
-    except Exception:
-        out["disk_free_gb"] = out["disk_total_gb"] = None
-    return out
-
-
-def _load_value(reading: dict, key: str):
-    """A reading as a float, or None when it is unread or not a number."""
-    v = reading.get(key)
-    return None if isinstance(v, bool) or not isinstance(v, (int, float)) else float(v)
-
-
-def lint_start_hit_of(tool: str, tool_input) -> str:
-    """The matched text when this call starts a lint in the background (`merge --lane-lint`, `bin/ci-job --lint`), else "".
-    A lint start is judged on the machine's load like an Agent start. A call with run_in_background, a lint ended by `&`,
-    and a lint in `bash -c` or `( ... )` all count. A foreground lint with no `&` is no start.
-    Never raises: a call it cannot read is no lint start."""
-    if tool not in SHELL_TOOLS or not isinstance(tool_input, dict):
-        return ""
-    try:
-        return lint_start_hit(strip_heredoc_bodies(tool_input.get("command") or ""), bool(tool_input.get("run_in_background")))
-    except Exception:
-        return ""
-
-
-def lint_load_hit() -> tuple:
-    """(rule reason, matched) when the machine is full at a background lint start, else ("", ""). One read of the load.
-    Memory counts in a cloud session too: a lint is the heaviest call a session makes. A failed or unread
-    reading counts as normal."""
-    try:
-        full = load_full(read_load())
-    except Exception:
-        return "", ""
-    if not full:
-        return "", ""
-    text = ", ".join(full)
-    if any(t.startswith("disk") for t in full):
-        return LOAD_LINT_DISK_REASON % text, text
-    return LOAD_LINT_REASON % text, text
-
-
-def load_hit(tool: str, tool_input) -> tuple:
-    """(rule reason, matched) when the machine's load refuses this start call, else ("", ""). The one
-    read of the call: a failed read or an unread value counts as normal. A cloud session is braked at a full disk
-    or at memory over 95%: busy never refuses its start."""
-    if lint_start_hit_of(tool, tool_input):
-        return lint_load_hit()
-    if tool not in START_TOOLS:
-        return "", ""
-    cloud = is_cloud()
-    if cloud and tool == SESSION_TOOL:   # a cloud brake covers Agent, Task and Workflow starts only
-        return "", ""
-    try:
-        reading = read_load()
-    except Exception:
-        return "", ""
-    if not isinstance(reading, dict):
-        return "", ""
-    memory = _load_value(reading, "memory_pct")
-    disk, disk_total = _load_value(reading, "disk_free_gb"), _load_value(reading, "disk_total_gb")
-    disk_text = None if disk is None or disk_total is None else "disk %.1f GB free of %.0f GB" % (disk, disk_total)
-
-    def disk_under(share, gb):
-        return disk_text is not None and disk < min(disk_total * share / 100.0, gb)
-
-    full = load_full(reading)
-    # The owed audit's own Audit: spawn is not refused at the Full memory point (decision machine-load-brake, Full): it is
-    # the one call that clears the audit. Only Full memory is lifted: a full disk still refuses it (the disk cleanup frees
-    # that first), and the busy test below still judges both readings, so a background spawn or a busy disk refuses as on
-    # main. AUDIT_SPAWN_PASSED is set only for that spawn, while the audit is owed.
-    if full and AUDIT_SPAWN_PASSED and not any(t.startswith("disk") for t in full):
-        full = []
-    if full:
-        disk_tripped = any(t.startswith("disk") for t in full)
-        return (LOAD_FULL_CLOUD_REASON if cloud and disk_tripped else LOAD_FULL_REASON) % ", ".join(full), ", ".join(full)
-    if cloud:
-        return "", ""
-    # An Agent or Task call that leaves run_in_background out or sets it false passes busy. Any other present value
-    # is a background request. A session start has no such field, and no ruling covers it at busy.
-    if tool == SESSION_TOOL or (tool in SPAWN_TOOLS and (
-            "run_in_background" not in tool_input or tool_input["run_in_background"] is False)):
-        return "", ""
-    busy = [t for t in (memory is not None and memory > LOAD_BUSY_MEMORY and "memory %.1f%% in use" % memory,
-                        disk_under(LOAD_BUSY_DISK_SHARE, LOAD_BUSY_DISK_GB) and disk_text) if t]
-    if busy:
-        # The remedy matches the reading: load drops by waiting, disk space comes back only when it is freed.
-        waits = [t for t in busy if not t.startswith("disk")]
-        remedy = " and ".join((["wait until the load drops"] if waits else [])
-                              + (["free disk space"] if len(waits) < len(busy) else []))
-        text = (LOAD_BUSY_NO_FOREGROUND + remedy.capitalize() if tool == "Workflow"
-                else remedy.capitalize() + LOAD_BUSY_AGENT_FORM)
-        return LOAD_BUSY_REASON % (", ".join(busy), text + "."), ", ".join(busy)
-    return "", ""
-
-
-# A RUNNING AGENT (decision machine-load-brake, "Running agents"). An agent's own call that can fill a disk (a shell or
-# a file write) reads the load once, inside this hook that already runs for the call. Full refuses it, so an agent
-# stops even while its orchestrator waits on the owner. Busy lets it run. The orchestrator's own calls read nothing,
-# so the session that frees the disk is never braked by the full disk. A lane session (a session whose own record
-# carries the lane tag, lane_session_hit) is braked the same way on its own calls, since it is a lane too.
-RUNNING_AGENT_TOOLS = ("Bash", "PowerShell") + WRITE_TOOLS
-LOAD_LANE_FULL_REASON = ("the machine is full (%s). Stop this agent now: end your turn and report the reading to "
-                         "your orchestrator, which frees space or waits for the load to drop. " + LOAD_LANE_CITE)
-
-
-def running_agent_hit(payload, tool: str) -> tuple:
-    """(rule reason, matched) when an agent's disk-filling call meets a full machine, else ("", ""). One read
-    per such call; none for the orchestrator or a lane session (lane_session_hit judges that), and none for a
-    start call, which load_hit reads."""
-    agent_id = payload.get("agent_id") if isinstance(payload, dict) else None
-    if is_cloud() or tool not in RUNNING_AGENT_TOOLS or not isinstance(agent_id, str) or not AGENT_ID.match(agent_id):
-        return "", ""
-    try:
-        reading = read_load()
-    except Exception:
-        return "", ""
-    full = load_full(reading)
-    return (LOAD_LANE_FULL_REASON % ", ".join(full), ", ".join(full)) if full else ("", "")
-
-
-LOAD_SESSION_FULL_REASON = ("the machine is full (%s). You are a lane: end your turn now and send this "
-                            "reading to your parent with send_message to @parent, which frees space or waits for the "
-                            "load to drop. " + LOAD_LANE_CITE)
-
-
-def lane_session_hit(payload, tool: str) -> tuple:
-    """(rule reason, matched) when a lane session's own disk-filling call meets a full machine, else ("", "").
-    A call with an agent_id is an agent's (running_agent_hit). The load is read once; the transcript is read only
-    at full, and an unread record or any error counts as no lane."""
-    if not isinstance(payload, dict) or is_cloud() or tool not in RUNNING_AGENT_TOOLS or payload.get("agent_id"):
-        return "", ""
-    try:  # fails closed: an unimportable override or an unread id is no lane, so the later checks still run
-        import override
-        own_id = override.remote_session_id()
-        if own_id is None:
-            return "", ""
-        full = load_full(read_load())
-        transcript = payload.get("transcript_path")
-        if not full or not isinstance(transcript, str) or not transcript:
-            return "", ""
-        import own_session
-        tags, tagged_after, _parent = own_session.own_session_read(transcript, own_id)
-        names = [t.strip().casefold() for t in tags if isinstance(t, str)] if isinstance(tags, list) else []
-        if tagged_after or LANE_TAG not in names or any(n.startswith("cs-build:") and n != LANE_TAG for n in names):
-            return "", ""
-    except Exception:
-        return "", ""
-    return LOAD_SESSION_FULL_REASON % ", ".join(full), ", ".join(full)
-
-
-def load_full(reading, disk_only=False) -> list:
-    """The readings over the full point, as text, or []. An unread or malformed reading counts as normal. `disk_only`
-    leaves memory out."""
-    if not isinstance(reading, dict):
-        return []
-    memory = _load_value(reading, "memory_pct")
-    disk, disk_total = _load_value(reading, "disk_free_gb"), _load_value(reading, "disk_total_gb")
-    disk_full = (disk is not None and disk_total is not None
-                 and disk < min(disk_total * LOAD_FULL_DISK_SHARE / 100.0, LOAD_FULL_DISK_GB))
-    return [t for t in (not disk_only and memory is not None and memory > LOAD_FULL_MEMORY
-                        and "memory %.1f%% in use" % memory,
-                        disk_full and "disk %.1f GB free of %.0f GB" % (disk, disk_total)) if t]
-
-
-# THE AUDIT'S DISK CLEANUP (decision machine-load-brake, with precompact-handoff). The owed audit refuses every shell call
-# until the audit spawn runs, and a full disk refuses that spawn: a session could neither spawn nor free the disk. While the
-# brake itself refuses the audit spawn for disk, every disk-cleanup shell call passes the compaction audit (no count limit).
-# A pass clears nothing: the audit stays owed.
-AUDIT_CLEANUP_SHELL_BAD = re.compile(r"[;&|<>`$()\n\r\\*?\[\]{}~]")
-# The sweep's flags are LOAD_SWEEP's own, the words after its <repo> placeholder; --confirm is the one it adds on top.
-AUDIT_CLEANUP_SWEEP_FLAGS = tuple(LOAD_SWEEP.split("<repo>", 1)[1].split())
-AUDIT_CLEANUP_SWEEP_CONFIRM = "--confirm"
-AUDIT_CLEANUP_TMP = "/tmp/"
-# On Windows the sweep's --root is a drive path. Bash strips an unquoted backslash (D:\a\repo arrives as D:arepo), so that
-# form cannot work and stays refused. Two forms arrive whole: a double-quoted drive path (it keeps its backslashes) and a
-# forward-slash drive path, quoted or not. Each is judged on its own charset, then stands in as a POSIX root below.
-AUDIT_CLEANUP_WIN_ROOT = re.compile(r'(?<=\s--root )(?:"[A-Za-z]:[\\/][\w.\-\\/]*"|[A-Za-z]:/[\w.\-/]*)(?=\s|$)')
-
-
-def audit_cleanup_form(tool: str, tool_input) -> bool:
-    """True when this call is a disk cleanup: the janitor sweep (its preview, or --confirm), or an rm -rf of absolute
-    paths that all sit under /tmp. Anything chained, redirected, expanded or globbed is not one."""
-    command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    if tool != "Bash" or not isinstance(command, str):
-        return False
-    sweep_script = LOAD_SWEEP.split()[1]
-    if sweep_script in command:
-        command = AUDIT_CLEANUP_WIN_ROOT.sub("/root", command, count=1)
-    # The sweep's own script path, with its ~ left for the shell to expand, is the one place a ~ may sit.
-    if AUDIT_CLEANUP_SHELL_BAD.search(command.replace(sweep_script, "", 1)):
-        return False
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return False
-    if len(words) >= 2 and words[0] in ("python3", "python") and words[1] == sweep_script:
-        rest, flags, root = words[2:], [], None
-        while rest:
-            word = rest.pop(0)
-            if word == "--root" and rest and root is None and rest[0].startswith("/"):
-                root = rest.pop(0)
-            elif word in AUDIT_CLEANUP_SWEEP_FLAGS + (AUDIT_CLEANUP_SWEEP_CONFIRM,) and word not in flags:
-                flags.append(word)
-            else:
-                return False
-        # LOAD_SWEEP's exact flag set, or that set plus --confirm: no other mix is the sweep the load brake names.
-        return root is not None and set(flags) in (set(AUDIT_CLEANUP_SWEEP_FLAGS),
-                                                   set(AUDIT_CLEANUP_SWEEP_FLAGS) | {AUDIT_CLEANUP_SWEEP_CONFIRM})
-    if len(words) >= 3 and words[0] == "rm":
-        flags = [w for w in words[1:] if w.startswith("-")]
-        paths = [w for w in words[1:] if not w.startswith("-")]
-        letters = "".join(f[1:] for f in flags).replace("R", "r")
-        if not paths or any(f.startswith("--") for f in flags) or set(letters) != {"r", "f"}:
-            return False
-        # /tmp// and /tmp/// are /tmp itself: the part after /tmp/ must hold a name once the slashes are dropped.
-        return all(w.startswith(AUDIT_CLEANUP_TMP) and w[len(AUDIT_CLEANUP_TMP):].strip("/") and ".." not in w.split("/")
-                   for w in paths)
-    return False
-
-
-def audit_disk_cleanup_hit(tool: str, tool_input) -> bool:
-    """True when the compaction audit lets this call through: it is a disk cleanup (audit_cleanup_form), and the load
-    brake's own verdict on the audit spawn is a refusal for disk (one read, in load_hit). The form is judged first, so
-    an ordinary call reads no load."""
-    if not audit_cleanup_form(tool, tool_input):
-        return False
-    try:
-        _reason, matched = load_hit(SPAWN_TOOLS[0], {})
-    except Exception:
-        return False
-    return "disk" in matched
 
 
 OPUS_STANDING_ROLES = ("Plan", "designer", "design-reviewer", REFUTER_ROLE)

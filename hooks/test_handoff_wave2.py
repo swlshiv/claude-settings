@@ -953,7 +953,7 @@ UNREADABLE_SRC = "\n".join([
 ])
 
 
-# The guard's load brake reads the free space of the home drive (hooks/guard.py _read_disk). On a nearly full drive
+# The guard's load brake reads the free space of the home drive (hooks/guard_load_brake.py _read_disk). On a nearly full drive
 # it refuses every Agent call, which stops these cases before the compaction-audit step they pin. The brake has its
 # own cases (tests/guard/s39497-load-brake.py), so the guard runs here with the drive read as roomy. The launcher runs
 # the guard as __main__ with its own folder first on sys.path, as `python guard.py` does.
