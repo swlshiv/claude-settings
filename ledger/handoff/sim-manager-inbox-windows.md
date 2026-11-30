@@ -260,9 +260,9 @@ If you still owe it to me then why aren't you asking?
 
 ```
 ### 2026-11-30 11:01 CST (UTC-06:00)
-- fb-1101-1 [note] -> noted (reading first is good; he did not see the reads)
-- fb-1101-2 [ruling] -> docs/decisions/ready-mcp-mark-guard.md (question 5, "approved" to 5a: build R-ready-subagent, the foreground rule unchanged; the record is rewritten in the build's PR; until then the home is open sheet line 136; queued for Roles)
-- fb-1101-3 [ruling] -> docs/decisions/machine-load-brake.md (question 6, under 6a: "yes you can bujild the windows side": measure-first route, Windows lock built and measured here; record rewritten with the build; until then open sheet line 7; plan fed to lane-machine 11:04)
+- fb-1101-1 [note] -> noted (reading first is good; he did not see the reads) repeats inbox:fcd74fd0@2026-11-30 10:58
+- fb-1101-2 [ruling] -> docs/decisions/ready-mcp-mark-guard.md (question 5, "approved" to 5a: build R-ready-subagent, the foreground rule unchanged; the record is rewritten in the build's PR; until then the home is open sheet line 136; queued for Roles) repeats inbox:fcd74fd0@2026-11-30 10:58
+- fb-1101-3 [ruling] -> docs/decisions/machine-load-brake.md (question 6, under 6a: "yes you can bujild the windows side": measure-first route, Windows lock built and measured here; record rewritten with the build; until then open sheet line 7; plan fed to lane-machine 11:04) repeats inbox:fcd74fd0@2026-11-30 10:58
 ```
 <!-- reply 3 -->
 > You are right; I held them back to read their records first, and I should have read and asked in the same turn. Both are read now.
@@ -278,6 +278,23 @@ approved
 > 6a (my pick): measure first. Log CPU per kind of run, build the Windows lock and measure it on this machine, then set a plain count from the numbers. Gain: the limit comes from measures, and Windows is covered. Lose: no CPU limit until the measure is in, so a pile-up can repeat meanwhile.
 
 yes you can bujild the windows side
+
+
+
+```
+### 2026-11-30 11:08 CST (UTC-06:00)
+- fb-1108-1 [standing] -> handoff (feed size: judge the lane's bandwidth; one big item with its whole plan, or 2 to 3 queue items that fit together, by how easily the lane delegates and how well the asks fit)
+- fb-1108-2 [note] -> once:install ruff, mypy and shellcheck on this Windows machine, outside AppData, and feed one lane to fix the tests that fail on main ("approved" to 7a; fed to lane-machine and lane-guard-split 11:12; home: open sheet, In the works, TOP line)
+```
+<!-- reply 2 -->
+> I fed the machine lane a second item while its first is still open. It is planning that runs beside a wait, not a second build; say if you want strictly one at a time.
+
+you're more or less supposed to judge if there's bandwidth for that? I believe the old one fed either one big item that has many parts and provided like the whole plan, and if not a big item then maybe 2-3 items on teh queue, it's all about asking how easily it's delegating with its subagents to land things and how synergistic the asks provided of the queue are
+
+<!-- reply -->
+> 7a (my pick): fix it on Windows. Install ruff, mypy and shellcheck here, outside AppData, and feed one lane to fix the tests that fail on main. Gain: Windows becomes a machine that can merge, for every later PR. Lose: three tools installed on your computer, and one more fix PR before the four waiting PRs can land.
+
+approved
 
 
 
