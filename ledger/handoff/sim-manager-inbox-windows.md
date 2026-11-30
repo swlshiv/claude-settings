@@ -177,3 +177,33 @@ lane worker isn't sending one sub agent to go chasing that flake separately? is 
 
 
 ```
+### 2026-11-30 10:42 CST (UTC-06:00)
+- fb-1042-1 [note] -> noted (card test kept as a plan for him to run at a quieter time: ledger/group-plans/session-start-card-test.md, pointed at from the open sheet's Session-start card line)
+- fb-1042-2 [note] -> noted (token nudge: the token-count Stop checkpoint of hooks/precompact_handoff.py already fires in this session; nothing added, as he allowed)
+- fb-1042-3 [ruling] -> docs/decisions/cull-rules.md (the "check these first" list: "delete it"; draft PR 4108; relayed to lane-roles 10:45)
+- fb-1042-4 [ruling] -> docs/decisions/cull-rules.md (replaced-decision clause: delete it outright and tailor the rule it pointed at; the clause delete is in draft PR 4108, the rule lines are a separate draft PR for his read; relayed 10:45)
+```
+<!-- reply 4 -->
+> Card test while other sessions work. Mostly safe, with three risks I cannot rule out, so I would wait for a quiet moment:
+
+Let's keep this test as a plan then with a pointer in open work to this plan for me to run, and then run it at a quieter time.
+
+<!-- reply -->
+> The token nudge on the Mac. The record says it was not built. Your ask is in the old inbox at 02:39 CST Nov 29: "maybe make a local guard for tonight where you have to check that upon compaction or upon let's say every 50k tokens or something?" The old session answered on the sheet (line 23) that a check every 50k tokens needs a hook on every tool call, which your watching rule bars, so it tied the check to each feed instead. If something local did run on the Mac outside the repo, it did not come over on the ledger branch.
+
+oh i see, i think a couple days ago it did build some sort of python thing looped into the token counter so that it'd fire upon x maount of tokens, if that's of usefulness and easy to do for your specific session add it, else let it go it's ok
+
+<!-- reply -->
+> The "check these first" list. Line 12 of the cull rules says prose may leave a rule only with proof (a test named, a mutant killed), then names six rules to check first, such as shared-trees-no-destructive-git (no destructive git) and git-cite-by-id (cite by id). It was the October cull's starting work list. The audit found all six now name a test, so the list is done work sitting in a ruling. Deleting it loses nothing; your word decides, as it is your record.
+
+delete it
+
+<!-- reply -->
+> - 4a (the refuter's pick, and now mine): replace it with a pointer: "Records that answer one question fold into one: move each sentence only the older one holds, then delete it (rule git-one-record-per-question)." Gain: the move-the-orphan-sentence step is written down, which is where the round 1 delete went wrong. Lose: one sentence that partly repeats an existing rule.
+> - 4b: delete the clause outright. Gain: one sentence fewer, no second copy of a rule. Lose: nothing tells a later cull to move a sentence only the older record holds.
+
+aren't you being a hypocrite by doing 4a, and instead you should just delete it outright and revise the decision it was pointing to to now include some more lines that help tailor it?
+
+
+
+```
