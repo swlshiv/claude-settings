@@ -15,6 +15,16 @@ A process is stopped only when all of these answer a confirmed yes:
   live parent whose cwd is also inside the target, then `sweep.is_orphan` on the last one.
   A live parent outside the target (a harness, a terminal) means keep.
 - it is owned by the current user (`sweep.is_current_user_process`)
+- the ending agent has no background task of its own still running (`own_task_running`): the payload's
+  `background_tasks` lists a `shell` or `monitor` entry with status `running`, and the agent's transcript
+  (`agent_transcript_path`) holds its launch line, "Command running in background with ID: <id>" or "...
+  was moved to the background (ID: <id>)". The harness wakes the agent on that task's notice, so it has
+  not finished, and a Windows orphan read cannot tell this case (a dead parent reads as orphaned). A
+  missing list reads as nothing running. A listed candidate with an unreadable transcript keeps. Cost: at
+  most one transcript read per stop, none when nothing would be reaped. Accepted gap (owner, 14:00 CST
+  Nov 30, 2026, question 14 option a): one own running task keeps every reap candidate at that stop, and an
+  agent that truly finishes while its own task runs on is kept at its stop; on Windows nothing later
+  reaps it, since Windows reads no marker and the sweep skips `.claude/worktrees`.
 
 Any read that cannot tell means keep. One signal, by pid, through `sweep.send_signal`.
 
@@ -308,9 +318,40 @@ def tree_root_orphaned(pid: int, target: str, cwd_of=None):
     return None
 
 
-def decide(target: str):
-    """Return (reason, decisions). REASON is set when nothing in TARGET may be touched."""
-    return _decide(target)
+OWN_TASK_TYPES = ("shell", "monitor")  # `background_tasks` types a launching agent owns; `agent` and `subagent` entries are not
+# The two launch lines the harness writes into the launching agent's transcript, ID after the phrase.
+LAUNCH_ID = re.compile(r"(?:Command running in background with ID: |was moved to the background \(ID: )([A-Za-z0-9_-]+)")
+
+
+def own_task_running(payload):
+    """True when a background task the ending agent launched is still listed as running: the harness
+    wakes the agent on that task's notice, so the agent has not finished. False when the payload lists
+    no running `shell` or `monitor` task (a missing list reads as nothing running) or none of them is
+    in the agent's transcript. None when a task is listed and the transcript cannot be read.
+    `background_tasks` is session-wide and has no owner field, so the owner is the transcript: it holds
+    a launch line with the task's id."""
+    tasks = payload.get("background_tasks") if isinstance(payload, dict) else None
+    if not isinstance(tasks, list):
+        return False
+    listed = {task["id"] for task in tasks if isinstance(task, dict) and task.get("type") in OWN_TASK_TYPES
+              and task.get("status") == "running" and isinstance(task.get("id"), str)}
+    if not listed:
+        return False
+    path = payload.get("agent_transcript_path")
+    if not isinstance(path, str) or not path:
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except (OSError, ValueError):
+        return None
+    return any(found in listed for found in LAUNCH_ID.findall(text))
+
+
+def decide(target: str, payload=None):
+    """Return (reason, decisions). REASON is set when nothing in TARGET may be touched. PAYLOAD is the
+    SubagentStop payload; without it no own-task read runs."""
+    return _decide(target, payload)
 
 
 def cwd_reader(timeout=BATCH_TIMEOUT):
@@ -340,7 +381,7 @@ def all_cwds(timeout=BATCH_TIMEOUT):
     return [cwd for cwd in map(cwd_of, pids) if cwd is not None]
 
 
-def _decide(target: str):
+def _decide(target: str, payload=None):
     primary = sweep._is_primary_checkout(target)
     if primary is None:
         return "unreadable-subject", []
@@ -356,6 +397,7 @@ def _decide(target: str):
         return "unreadable-subject", []
     pids, cwd_of = read
     decisions = []
+    own = []  # the own-task read, made at the first reap candidate and shared by the rest of the run
     for pid in pids:
         cwd = cwd_of(pid)
         if cwd is None or not sweep._cwd_under_checkout(cwd, target):
@@ -374,6 +416,14 @@ def _decide(target: str):
             continue
         if not owner:
             decisions.append(dict(base, action="keep", reason="not-current-user"))
+            continue
+        if not own:
+            own.append(own_task_running(payload))
+        if own[0] is None:
+            decisions.append(dict(base, action="keep", reason="unreadable-subject"))
+            continue
+        if own[0]:
+            decisions.append(dict(base, action="keep", reason="agent-task-running"))
             continue
         decisions.append(dict(base, action="reap", reason="agent-ended"))
     return None, decisions
@@ -770,7 +820,7 @@ def handle(raw: str, started=None):
     if not target:
         return record
     with sweep.shared_process_table():  # one batch cwd read for the whole run; a removal reads fresh
-        reason, decisions = _decide(target)
+        reason, decisions = _decide(target, payload)
         for decision in decisions:
             if decision["action"] == "reap":
                 decision["signalled"] = sweep.send_signal(decision["pid"])
