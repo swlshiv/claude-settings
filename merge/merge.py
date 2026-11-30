@@ -2665,7 +2665,7 @@ def draft_idle(host):
     return idle_prs_module().sweep(host, say, (Stop, OSError), DRAFT_ROUTES)
 
 DRAFT_SKIP_CHECK = REQUIRED_CHECK  # the one required check a draft run skips (actions/all-jobs-passed): its skip means the ready run is still to come, not green
-LINT_SECONDS = 5400  # Interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go). Measure: the Windows local ready pass of PR 4110 took 3552.5 s on a quiet machine (15:13 CST Nov 30, 2026), 3062 s at 11:03 CST, and ran past 3600 s once under load from four lanes (13:3x CST); 5400 s puts the quiet run at 66%. The bound on the lint run of the merge result, and again on the suites it hits. Both run before the lock is taken, so neither extends it; confirm extends the lock only for a rate wait and before the debt and undo checks (LOCK_TTL_SECONDS)
+LINT_SECONDS = 5400  # Interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go). Measure: a Windows local ready pass takes 3062 s to 3552.5 s on a quiet machine and over 3600 s under load (3 runs); 5400 s puts the slowest quiet run at 66%. The bound on the lint run of the merge result, and again on the suites it hits. Both run before the lock is taken, so neither extends it; confirm extends the lock only for a rate wait and before the debt and undo checks (LOCK_TTL_SECONDS)
 
 def merge_read(wt, base_ref, sha):
     """-> (state, files) of the merge of `sha` into the tip of `base_ref` (merge_tree): "clean", "conflict" with its paths, or "unknown" with one
