@@ -3449,7 +3449,7 @@ def reap_husk(root: str, decision: dict, names):
 # (agent_end_reap.py) and the sweep below both call them.
 
 # Package and cache folders (`node_modules`, `__pycache__`, `.venv`) are throwaway beside the build
-# folders (when-a-worktree-may-be-removed, owner 2026-10-15 19:43 CDT). The set has one home: the agent-end
+# folders (decision when-a-worktree-may-be-removed). The set has one home: the agent-end
 # reap deletes these names and `_ignored_keep` lets a tree holding only these ignored entries go.
 DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData", "node_modules", "__pycache__", ".venv")
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
