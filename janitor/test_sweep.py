@@ -11785,8 +11785,10 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
 # ------------------------------------------------ git-ignored entries a removal keeps (decided 12:24 CST Nov 30, 2026)
 #
 # A removal keeps a tree that holds a git-ignored entry outside the throwaway set: build folders
-# (`build_dir_names`, with the opt-out's `buildDirs`), package and cache folders, and env files
-# (`is_env`). The keep reads `ignored-kept` and names the entry. Every route judges through
+# (`build_dir_names`, with the opt-out's `buildDirs`), package and cache folders, and env files. An env file
+# is throwaway only if it is on the allow list `ENV_THROWAWAY_RE` in sweep.py: `.env`, or `.env.` plus local,
+# development, test, production or staging, optionally `.local`. The match is case-sensitive, so `.env.BAK`
+# and `.env.Local` keep their tree. The keep reads `ignored-kept` and names the entry. Every route judges through
 # `decide_worktree`, so one keep covers the unattended sweep, `--fast`, the agent-end reap and the
 # merge's removal. Git collapses a folder whose every file is ignored to one `!! folder/` line, which hides the
 # name inside it. So each folder a case names holds one tracked file (`IGNORED_KEPT_TRACKED`, committed to main),
@@ -11813,6 +11815,15 @@ IGNORED_KEPT_TREES = {
     "near_modules": ({"local/node_modules_backup.xlsm": "x\n"}, ["local/node_modules_backup.xlsm"]),
     "near_build": ({"build-notes/backup.xlsm": "x\n"}, ["build-notes/backup.xlsm"]),
     "near_pycache": ({"my__pycache__notes.txt": "x\n"}, ["my__pycache__notes.txt"]),
+    "mixed_pycache": ({"__pycache__/mod.pyc": "x\n", "local/backup.xlsm": "x\n"}, ["__pycache__/", "local/backup.xlsm"]),
+    "env_save": ({".env.save": "x\n"}, [".env.save"]),
+    "env_copy": ({".env.copy": "x\n"}, [".env.copy"]),
+    "env_bkp": ({".env.bkp": "x\n"}, [".env.bkp"]),
+    "env_swp": ({".env.swp": "x\n"}, [".env.swp"]),
+    "env_upper_bak": ({".env.BAK": "x\n"}, [".env.BAK"]),
+    "env_cap_local": ({".env.Local": "x\n"}, [".env.Local"]),
+    "env_production": ({".env.production": "x\n"}, [".env.production"]),
+    "env_dev_local": ({".env.development.local": "x\n"}, [".env.development.local"]),
 }
 
 
@@ -11975,6 +11986,33 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
 
     def test_a_pycache_lookalike_in_a_file_name_keeps_its_tree(self):
         self.assert_kept("near_pycache", "my__pycache__notes.txt")
+
+    def test_a_throwaway_pycache_beside_an_owner_workbook_keeps_the_tree(self):
+        self.assert_kept("mixed_pycache", "local/backup.xlsm")
+
+    def test_an_env_save_suffix_keeps_its_tree(self):
+        self.assert_kept("env_save", ".env.save")
+
+    def test_an_env_copy_suffix_keeps_its_tree(self):
+        self.assert_kept("env_copy", ".env.copy")
+
+    def test_an_env_bkp_suffix_keeps_its_tree(self):
+        self.assert_kept("env_bkp", ".env.bkp")
+
+    def test_an_env_swp_suffix_keeps_its_tree(self):
+        self.assert_kept("env_swp", ".env.swp")
+
+    def test_an_upper_case_env_BAK_suffix_keeps_its_tree(self):
+        self.assert_kept("env_upper_bak", ".env.BAK")
+
+    def test_a_capitalised_env_Local_suffix_keeps_its_tree(self):
+        self.assert_kept("env_cap_local", ".env.Local")
+
+    def test_an_env_production_file_is_removed(self):
+        self.assert_removed("env_production")
+
+    def test_an_env_development_local_file_is_removed(self):
+        self.assert_removed("env_dev_local")
 
 
 class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
