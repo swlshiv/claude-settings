@@ -49,7 +49,10 @@ MIN_JOBS = 3
 
 def read_lint_family(path):
     """merge.lintJobs of the stamp at `path`: the checks.yml jobs of the lint family, as bin/ci-job reads them. A stamp with no list
-    names the one job `checks`, as bin/ci-job's LINT_JOBS_DEFAULT does."""
+    names the one job `checks`, as bin/ci-job's LINT_JOBS_DEFAULT does. So does no stamp at all: a pinned copy that holds lint/ but no
+    .github/stamp.json (actions/push-skip/test_action.sh imports this module from one) reads the default, as bin/ci-job's lint_jobs does."""
+    if not os.path.exists(path):
+        return ("checks",)
     with open(path, encoding="utf-8") as f:
         jobs = json.load(f).get("merge", {}).get("lintJobs")
     return tuple(jobs) if isinstance(jobs, list) and jobs else ("checks",)

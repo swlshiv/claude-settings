@@ -133,6 +133,10 @@ class Job(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         subprocess.run(["git", "init", "-q", "-b", "main", self.root], check=True, env=ENV)
         self.log = os.path.join(self.root, "verdict.log")
+        # Each case gets its own rerun-cache store, outside its repo so the tree key never reads it. Two cases whose throwaway repos
+        # commit in the same second have one HEAD sha, so a shared store let one case's saved pass skip the other's step.
+        self.cache = tempfile.mkdtemp(prefix="cijob_cache_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, self.cache, True)
 
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
@@ -146,7 +150,7 @@ class Job(unittest.TestCase):
         path = os.path.join(self.root, "wf.yml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(workflow(*steps, job=job, other=other, other_runner=other_runner, extra=extra))
-        env = {**ENV, "VERDICT_LOG": self.log, **{k: v for k, v in os.environ.items() if k == "VERDICT_HEARTBEAT"},
+        env = {**ENV, "VERDICT_LOG": self.log, "XDG_CACHE_HOME": self.cache, **{k: v for k, v in os.environ.items() if k == "VERDICT_HEARTBEAT"},
                **(env or {})}
         return [sys.executable, *launch, script, job, "--workflow", path, *args], env
 
