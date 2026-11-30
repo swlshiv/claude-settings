@@ -6429,6 +6429,8 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
     KEEP_CAUSE = "a running own background task did not keep its orphan"
     REAP_CAUSE = "an orphan with no running own task was not reaped"
     UNREADABLE_CAUSE = "an unreadable transcript did not keep an orphan for a listed own candidate"
+    MISSING_PATH_CAUSE = "a listed own task with no transcript path did not keep its orphan"
+    COMPLETED_CAUSE = "a completed own task kept its orphan"
 
     @staticmethod
     def launch_text(task_id, moved=False):
@@ -6442,10 +6444,10 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
         return head + " Output is being written to: tasks/%s.output" % task_id
 
     @staticmethod
-    def task(task_id, kind="shell"):
-        """A running `background_tasks` entry in the shape the payload logs: shell and monitor entries carry a
-        command, agent and subagent entries carry an agent_type."""
-        entry = {"id": task_id, "type": kind, "status": "running", "description": "fixture task"}
+    def task(task_id, kind="shell", status="running"):
+        """A `background_tasks` entry in the shape the payload logs: shell and monitor entries carry a
+        command, agent and subagent entries carry an agent_type. STATUS is running unless a case names another."""
+        entry = {"id": task_id, "type": kind, "status": status, "description": "fixture task"}
         if kind in ("shell", "monitor"):
             entry["command"] = "sleep 120"
         else:
@@ -6549,12 +6551,34 @@ class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
         by_pid = self.run_case("dropped", wt, [pid], background=[self.task("bSIBLING01")], transcript=transcript)
         self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
 
+    def test_a_completed_own_shell_task_does_not_keep_its_orphan(self):
+        # The id is in the transcript, so only the status says this task has ended. The running keep above is its control.
+        wt = self.add("completedtask")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("completedtask", self.launch_text(self.TASK))
+        by_pid = self.run_case("completedtask", wt, [pid], background=[self.task(self.TASK, status="completed")],
+                               transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.COMPLETED_CAUSE)
+
     def test_an_unreadable_transcript_keeps_the_orphan_for_a_listed_own_candidate(self):
         wt = self.add("unreadable")
         pid = self.spawn_orphan(wt)
         transcript = self.unreadable_transcript("unreadable")
         by_pid = self.run_case("unreadable", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
         self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.UNREADABLE_CAUSE)
+
+    def test_a_payload_with_no_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
+        # run_case leaves the path key out, so the reaper has no transcript to read for the listed own task.
+        wt = self.add("nopath")
+        pid = self.spawn_orphan(wt)
+        by_pid = self.run_case("nopath", wt, [pid], background=[self.task(self.TASK)])
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
+
+    def test_an_empty_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
+        wt = self.add("emptypath")
+        pid = self.spawn_orphan(wt)
+        by_pid = self.run_case("emptypath", wt, [pid], background=[self.task(self.TASK)], transcript="")
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
 
     def test_an_unreadable_transcript_reaps_when_no_own_candidate_is_listed(self):
         # Control for the case above: with only agent entries listed, no shell or monitor task can be own.
