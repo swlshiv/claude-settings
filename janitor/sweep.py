@@ -2390,7 +2390,8 @@ def _workspace_gone(path: str):
             return True, "its workspace is gone"
         except OSError as err:
             return False, "the workspace read failed (%s), so its workspace is unknown" % type(err).__name__
-        if stat.S_ISLNK(info.st_mode):
+        # is_link also sees a Windows junction, which S_ISLNK does not.
+        if is_link(here):
             try:
                 os.stat(here)
             except (FileNotFoundError, NotADirectoryError):
@@ -2544,6 +2545,11 @@ def derived_data_pass(confirm: bool) -> int:
             try:
                 shutil.rmtree(d["path"])  # never follows a link inside
             except OSError as err:
+                # Windows has no open-file read (`_open_file_holders`), so a file held open shows up only here,
+                # as a sharing violation. The folder is in use: keep it, it is not a failure.
+                if getattr(err, "winerror", None) == 32:
+                    print("  derived-data  KEEP  %s  a live process holds a file inside it" % d["name"])
+                    continue
                 failures += 1
                 print("%s  [ERROR: remove failed: %s]" % (line, err))
                 continue

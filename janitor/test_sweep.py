@@ -12804,9 +12804,17 @@ class DerivedDataReapTests(unittest.TestCase):
         """An ancestor of WorkspacePath is a link whose target is missing. The workspace may sit on a volume that
         is not mounted, so the folder is unknown, never gone."""
         ancestor = os.path.join(self.base, "Dev-%s" % uuid.uuid4().hex[:10])
-        missing = "/Volumes/no-such-%s" % uuid.uuid4().hex[:10]
-        require(temp_make_link(ancestor, missing, junction=sys.platform.startswith("win")) is None,
+        on_windows = sys.platform.startswith("win")
+        if on_windows:
+            # mklink /J needs a target that exists, so make it, link it, then remove the target.
+            missing = os.path.join(self.base, "gone-target-%s" % uuid.uuid4().hex[:10])
+            os.mkdir(missing)
+        else:
+            missing = "/Volumes/no-such-%s" % uuid.uuid4().hex[:10]
+        require(temp_make_link(ancestor, missing, junction=on_windows) is None,
                 "could not make the dangling link %s" % ancestor)
+        if on_windows:
+            os.rmdir(missing)
         dangling = self.derived_folder("Dangling", workspace=os.path.join(ancestor, "App.xcodeproj"))
         report, control, proc = self.confirm_with_control()
         self.assert_control_removed(control, proc)
