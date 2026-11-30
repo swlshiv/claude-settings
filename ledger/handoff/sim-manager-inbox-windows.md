@@ -248,12 +248,36 @@ those two candidates can be investigates with subagents while it carries on with
 
 ```
 ### 2026-11-30 10:58 CST (UTC-06:00)
+- fb-1053-2 [standing] -> handoff (his 10:53 words, no heading of their own: queue order is relief priority: higher means sooner relief across the repo, at diminishing scale down the queue)
 - fb-1058-1 [question] -> answered (why the owed questions were not asked: I read their records first; question 5 (merge steps and the foreground rule) and question 6 (CPU queue route) asked 11:00)
 ```
 <!-- reply 1 -->
 > Still owed to you: Q25 (the foreground rule and the merge tool) and the CPU queue route with its Windows part.
 
 If you still owe it to me then why aren't you asking?
+
+
+
+```
+### 2026-11-30 11:01 CST (UTC-06:00)
+- fb-1101-1 [note] -> noted (reading first is good; he did not see the reads)
+- fb-1101-2 [ruling] -> docs/decisions/ready-mcp-mark-guard.md (question 5, "approved" to 5a: build R-ready-subagent, the foreground rule unchanged; the record is rewritten in the build's PR; until then the home is open sheet line 136; queued for Roles)
+- fb-1101-3 [ruling] -> docs/decisions/machine-load-brake.md (question 6, under 6a: "yes you can bujild the windows side": measure-first route, Windows lock built and measured here; record rewritten with the build; until then open sheet line 7; plan fed to lane-machine 11:04)
+```
+<!-- reply 3 -->
+> You are right; I held them back to read their records first, and I should have read and asked in the same turn. Both are read now.
+
+nah reading first is good it informs your questions -- i just didn't see you reading at all so i find that hard to bleieve lol
+
+<!-- reply -->
+> 5a (my pick): build R-ready-subagent. The ready-mark guard also counts a ready pass run by an agent the lane spawned, or one it saw finish in the background. The foreground rule stays as it is. Gain: a lane hands the whole merge to a background agent, which is what you expected. Lose: the guard trusts more sources, so a wrong count could mark a PR ready on a pass that was for another head.
+
+approved
+
+<!-- reply -->
+> 6a (my pick): measure first. Log CPU per kind of run, build the Windows lock and measure it on this machine, then set a plain count from the numbers. Gain: the limit comes from measures, and Windows is covered. Lose: no CPU limit until the measure is in, so a pile-up can repeat meanwhile.
+
+yes you can bujild the windows side
 
 
 
