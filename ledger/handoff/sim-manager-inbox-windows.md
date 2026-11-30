@@ -69,3 +69,47 @@ Is this the same as #5, or this is separate? Yes your four starts showed me a ca
 
 
 ```
+### 2026-11-30 10:19 CST (UTC-06:00)
+- fb-1019-1 [question] -> answered (the card test is his own act and runs beside the lanes; the fix after it goes through the queue)
+- fb-1019-2 [question] -> answered (which open questions move the queue: the cull's "fully enforced by code" ruling, Q25, the type-label backfill; the rest can wait)
+```
+<!-- reply 1 -->
+> The card still needs your Bypass test with the guard's catch-all pattern removed; that is the proof the sheet line asks for.
+
+Is this something to run in parallel with the other four lanes or it makes its way at some point through the regular queue?
+
+
+Also, let me know from the open work if there's questions that I can answer to further flesh the file or arrange your planning, or if the queue is already very stable and likely unchanging regardless of what new answers I give, it can wait
+```
+### 2026-11-30 10:24 CST (UTC-06:00)
+- fb-1024-1 [task] -> step:session-start-card-test (walk him through the card test; steps given 10:32, proven on a scratch copy; his act)
+- fb-1024-2 [task] -> step:interview-three-questions (interview him through the questions that move the queue; cull stale lines and type-label backfill asked 10:32; Q25 after I read guard split's question text)
+- fb-1024-3 [note] -> noted (CPU queue on Windows: he is right, the Windows path can be built and proven here now; open sheet line 7 corrected)
+- fb-1024-4 [question] -> answered (the env-file false alarm was not on the sheet; it is now, with a second one)
+```
+<!-- reply 4 -->
+> The card test: beside the lanes, not through the queue. It splits in two:
+> 
+> - The test is yours, and it needs no lane. It removes one of a session's own hooks for a moment, so no session may do it for you. It can run any time, beside the four lanes.
+> - The fix after it is a queue item. Once the test names the cause, one lane changes settings.json and its test.
+
+Ok sure walk me through how to run the test then
+
+<!-- reply -->
+> Which answers would move the queue. The queue is stable for the next several feeds: each lane has its current PR and a known next item. Three answers would change what gets fed next:
+
+Ok interview me through these three when you are ready
+
+<!-- reply -->
+> One that looks urgent but is not: the CPU queue route. I read the plan and refuter whole. The queue does nothing on Windows by design, and its measure step reads the Mac's log. On Windows only the code and its CI tests could be built, so your pick can wait for the Mac.
+
+I believe that's because it was first built on mac and the debt was that we aren't on a windows device to build the windows path which would be you now isn't it
+
+<!-- reply -->
+> A guard refused a read-only script that parsed settings.json, as an env-file read. I recorded it as a false alarm with guard-outcome and read the file by search instead.
+
+Is this marked in open work?
+
+
+
+```
