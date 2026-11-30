@@ -912,6 +912,10 @@ def read_text(path):
         return handle.read()
 
 
+WINDOWS_SKIP = ("the case's uname and sh shims are POSIX scripts, and Windows runs the queue as a no-op, so the case cannot "
+                "pass there; the Windows-safe queue cases are in hooks/test_compile_queue_cpu.py")
+
+
 class CompileCase(LeaseCase):
     """LeaseCase's bare remote and clone, plus: a config folder for the queue's log and for bin/sim-lease's state
     (CLAUDE_CONFIG_DIR; the compile cells live in self.sim_state), latch files that hold a run's command, and an events file the
@@ -1035,6 +1039,7 @@ class CompileCase(LeaseCase):
                 proc.wait(timeout=HANG_S)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileSlotsTest(CompileCase):
     def test_a_run_past_the_slots_waits_and_starts_only_after_a_slot_is_given_back(self):
         """COMPILE_SLOTS=2 and three runs. A and B start at once; C waits, and starts only after A's command has ended."""
@@ -1088,6 +1093,7 @@ class CompileSlotsTest(CompileCase):
             self.assertEqual(self.finish(proc), 0, "run %s did not exit 0: %s" % (label, self.text(label)))
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileWaitTest(CompileCase):
     def test_a_wait_past_wait_exits_1_names_each_holder_and_slot_and_never_runs_the_command(self):
         """Both slots held by live runs; C waits 1 s and gives up. C exits 1, its stderr names each holder's pid and each slot, and
@@ -1109,6 +1115,7 @@ class CompileWaitTest(CompileCase):
         self.assertRegex(err, r"compile-\S+-2\b", "stderr does not name slot 2: " + err)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileTakeoverTest(CompileCase):
     def test_a_dead_holder_on_this_host_is_taken_over_and_logged_as_takeover(self):
         """A holder is SIGKILLed while its command runs: its pid is gone, its slot record stays. The next run with one slot takes
@@ -1161,6 +1168,7 @@ class CompileTakeoverTest(CompileCase):
         self.finish(holder)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileSessionTest(CompileCase):
     def test_a_run_with_no_session_id_still_takes_a_slot(self):
         """No CLAUDE_CODE_SESSION_ID: the run takes a slot. With one slot held, another run without an id waits and exits 1."""
@@ -1193,6 +1201,7 @@ class CompileSessionTest(CompileCase):
         self.finish(b)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileNestedTest(CompileCase):
     def test_a_nested_run_takes_nothing_and_gives_nothing_back(self):
         """COMPILE_SLOT_HELD set: the run starts its command at once and takes no slot. The held slot is still held afterwards."""
@@ -1211,6 +1220,7 @@ class CompileNestedTest(CompileCase):
         self.finish(holder)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileGiveBackTest(CompileCase):
     def give_back(self, label, code, signal_to_run=None):
         """Hold the one slot with a run whose command ends as `code` (or is TERMed); check it is held, end it, and check the slot is free."""
@@ -1271,6 +1281,7 @@ class CompileSlotCountTest(CompileCase):
             self.assertEqual(got, 3, "COMPILE_SLOTS=%r gave %s slots on 15 CPUs, want the default 3" % (junk, got))
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileDiskTest(CompileCase):
     """The brake's disk floor is read through guard.read_load()["disk_free_gb"]; the case patches that one read."""
 
@@ -1307,6 +1318,7 @@ class CompileDiskTest(CompileCase):
         self.assertFalse(os.path.exists(self.mark("U")), "the command ran on a full disk on the unread path")
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileUnreadTest(CompileCase):
     """Remote-only: passes --repo-dir and --remote, and needs git on the remote. Drop it if the home is not a git remote."""
 
@@ -1348,6 +1360,7 @@ class CompileUnreadTest(CompileCase):
         self.assertEqual(rc, 2, "a ref that kept changing did not exit 2: rc=%s %s" % (rc, self.text("K")))
         self.assertFalse(os.path.exists(self.mark("K")), "the command ran while the ref kept changing")
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileSimBootTest(CompileCase):
     """A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination is refused unless bin/sim-test started the
     run: exit 2, one stderr line that names sim-test, and the command never runs. The marker is COMPILE_QUEUE_FROM_SIM_TEST=1, set
@@ -1505,6 +1518,7 @@ def waiter_name(host, k):
     return "compile-%s-w%d" % (hashlib.sha256(host.encode("utf-8")).hexdigest()[:8], k)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileStaleTicketTest(CompileCase):
     """A ticket holds back a free slot only while its run is live and waits. A ticket whose run holds a slot, or whose pid has ended,
     holds back nothing. The cells are seeded in bin/sim-lease's state (leases.json under CLAUDE_CONFIG_DIR). The live holders are this
@@ -1593,6 +1607,7 @@ class CompileStaleTicketTest(CompileCase):
         self.assertRegex(err, r"(?i)every slot is held", "control: the wait line does not say every slot is held: " + err)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileSkipTest(CompileCase):
     """A no-op off a Mac, in CI, in GITHUB_ACTIONS, and in a cloud session: CMD runs at once, nothing is taken, sim-lease's state
     holds no compile cell, and each run logs one line with kind=skip."""
@@ -1644,6 +1659,7 @@ class CompileSkipTest(CompileCase):
                 self.assertTrue(any("kind=skip" in line for line in self.log_lines()), "the skip run (%s) logged no kind=skip line" % label)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileFaultTest(CompileCase):
     """A fault of the queue itself is logged as kind=error with exit 1: inside the queued run, which also gives the slot back, and
     before the run's try, which still writes the line. An old sim-lease with no `reap` option reads as kind=unread: one stderr line,
@@ -1714,6 +1730,7 @@ def kill_quiet(pid):
         pass
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileDefaultStoreTest(CompileCase):
     """No --repo-dir or --remote named. On a Mac, not a cloud session and not CI, a run takes a compile cell in sim-lease's state
     (${CLAUDE_CONFIG_DIR:-~/.claude}/state/sim-lease/leases.json) and logs kind=taken; a dead holder's cell is taken over and logged
@@ -1848,6 +1865,7 @@ class CompileDefaultStoreTest(CompileCase):
         self.assertIn("kind=takeover", "\n".join(self.log_lines()), "the takeover is not logged: %s" % self.log_lines())
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileRecordTest(CompileCase):
     def test_the_taken_record_on_the_remote_holds_no_hostname_user_path_or_calling_repo(self):
         """Remote-only: a held slot's record on the bare remote. Its message names no host, user, path or calling repo."""
@@ -1866,6 +1884,7 @@ class CompileRecordTest(CompileCase):
         self.finish(held)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileLogTest(CompileCase):
     def seed_log(self, lines):
         os.makedirs(os.path.dirname(self.log_path()), exist_ok=True)
@@ -1902,6 +1921,7 @@ class CompileLogTest(CompileCase):
         self.assertRegex(done.stdout, r"(?i)waited\D*3\b", "waits does not print 3 runs that waited: " + done.stdout)
 
 
+@unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
 class CompileCostTest(CompileCase):
     """Git starts per take and per wait, pinned as LeaseReadCost pins a read. A home with no git counts zero starts, so the
     ceilings still hold for it; the take must also log its line, so the case is never green on a run that took nothing."""
