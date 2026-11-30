@@ -219,10 +219,10 @@ what does "old inbox" mean, and is there stuff in the open work about doing thin
 
 ```
 ### 2026-11-30 10:48 CST (UTC-06:00)
-- fb-1048-1 [note] -> noted (card test stays in the queue for a quiet time; open sheet's Session-start card line points at the plan)
-- fb-1048-2 [standing] -> handoff (fold a new debt into the open-work item it overlaps; when an open-work item bites a session, mark it and consider moving it up the queue of feeds)
-- fb-1048-3 [standing] -> handoff (lanes' notes, debts, false alarms and questions must reach the open sheet: each lane report ends with a `Filed:` line; told to all four lanes 10:50)
-- fb-1048-4 [note] -> once:feed the lane worker one agent per flake candidate, in parallel with PR 4104, no fix (fed 10:50)
+- fb-1048-1 [note] -> noted (card test stays in the queue for a quiet time; open sheet's Session-start card line points at the plan) repeats inbox:fcd74fd0@2026-11-30 10:42
+- fb-1048-2 [standing] -> handoff (fold a new debt into the open-work item it overlaps; when an open-work item bites a session, mark it and consider moving it up the queue of feeds) repeats inbox:fcd74fd0@2026-11-30 10:42
+- fb-1048-3 [standing] -> handoff (lanes' notes, debts, false alarms and questions must reach the open sheet: each lane report ends with a `Filed:` line; told to all four lanes 10:50) repeats inbox:fcd74fd0@2026-11-30 10:42
+- fb-1048-4 [note] -> once:feed the lane worker one agent per flake candidate, in parallel with PR 4104, no fix (fed 10:50) repeats inbox:fcd74fd0@2026-11-30 10:42
 ```
 <!-- reply 4 -->
 > I tell you when all four lanes are idle, for the card test.
@@ -243,6 +243,17 @@ sounds good, but do those notes / questions from the lanes file up to you so it 
 > The flake hunt came back without a proven cause: the lane worker reports 1 failure in 52 finished jobs and two candidate causes, both unproven, now written into its note. Nothing has merged yet.
 
 those two candidates can be investigates with subagents while it carries on with its regular work if eel?
+
+
+
+```
+### 2026-11-30 10:58 CST (UTC-06:00)
+- fb-1058-1 [question] -> answered (why the owed questions were not asked: I read their records first; question 5 (merge steps and the foreground rule) and question 6 (CPU queue route) asked 11:00)
+```
+<!-- reply 1 -->
+> Still owed to you: Q25 (the foreground rule and the merge tool) and the CPU queue route with its Windows part.
+
+If you still owe it to me then why aren't you asking?
 
 
 
