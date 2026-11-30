@@ -276,9 +276,10 @@ lazy_fixture([E7_HOME_REPO, E7_HOME, E7_RED], build_e7_home)
 lazy_fixture([E7_TEMP_REPO], build_e7_temp)
 
 
-def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE):
-    """One case: an Explore agent with no home runs `command` in `cwd`, and the call is refused under `rule`."""
-    sh(name, command, "deny", rule, tool=tool, cwd=cwd, agent_id=RO_AGENT, agent_type="Explore")
+def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE, agent_type="Explore", agent_id=RO_AGENT):
+    """One case: an agent runs `command` in `cwd` (an Explore with no home, unless the caller names a role and an id),
+    and the call is refused under `rule`."""
+    sh(name, command, "deny", rule, tool=tool, cwd=cwd, agent_id=agent_id, agent_type=agent_type)
 
 
 def e7_allow(name, command, cwd=E7_CLEAN, tool="Bash", agent_type="Explore", agent_id=RO_AGENT):
@@ -337,6 +338,16 @@ sh("readonly-shell-write: a main session with no agent checks out main, allowed"
    tool="Bash", cwd=E7_CLEAN, agent_id=None, agent_type=None, silent=True)
 e7_allow("readonly-shell-write: an Explore in a repo under the temp folder checks out, allowed",
          "git checkout --detach", cwd=E7_TEMP_REPO)
+
+# A reviewer with a recorded home moves the primary checkout of that home. Rule 0 (other-checkout) reads both forms and
+# refuses them before the readonly arm runs, so the rule named is other-checkout. The cwd is inside the home, so
+# worktree-home passes.
+e7_refuse("other-checkout: a reviewer with a home runs git -C its primary checkout --detach is refused",
+          "git -C %s checkout --detach" % slash(E7_HOME_REPO), cwd=E7_HOME, rule="other-checkout",
+          agent_type="reviewer", agent_id=E7_HOME_AGENT)
+e7_refuse("other-checkout: a reviewer with a home cd's into its primary checkout and switches main is refused",
+          "cd %s && git switch main" % slash(E7_HOME_REPO), cwd=E7_HOME, rule="other-checkout",
+          agent_type="reviewer", agent_id=E7_HOME_AGENT)
 
 # Open false alarms of this rule, pinned as main judges them today: this change moves neither outcome. A fetcher (an
 # Explore agent, a read-only role) redirects a fetched page into its own output folder, which no scratchpad holds, so main
