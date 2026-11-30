@@ -400,9 +400,9 @@ ok let me know
 Please read the hadnoff that's been rewritten now btw if you can in full.
 ```
 ### 2026-11-30 12:24 CST (UTC-06:00)
-- fb-1224-1 [ruling] -> docs/decisions/when-a-worktree-may-be-removed.md (question 11: "approved" to 11a: measure the app's hook, then the removers keep a tree that holds an ignored file outside the throwaway folders, and the kit's scripts write to the main checkout; the record's lines 41 and 66 are rewritten in the build's PR; until then open sheet, In the works, BIT 11:49 line; fed to lane-machine 12:27, kit part relayed to the excel-ui-kit coordinator)
-- fb-1224-2 [ruling] -> docs/decisions/precompact-handoff.md (question 12: "agree" to 12a: the audit check holds until the report arrives, with a safe exit; item 16 rewritten in the build's PR; until then open sheet, In the works, AUDIT GUARD line; fed to lane-worker 12:27)
-- fb-1224-3 [question] -> answered (the logic behind the Nov 25 ruling that writing and reading a handoff are not tied)
+- fb-1224-1 [ruling] -> docs/decisions/when-a-worktree-may-be-removed.md (question 11: "approved" to 11a: measure the app's hook, then the removers keep a tree that holds an ignored file outside the throwaway folders, and the kit's scripts write to the main checkout; the record's lines 41 and 66 are rewritten in the build's PR; until then open sheet, In the works, BIT 11:49 line; fed to lane-machine 12:27, kit part relayed to the excel-ui-kit coordinator) repeats inbox:fcd74fd0@2026-11-30 12:07
+- fb-1224-2 [ruling] -> docs/decisions/precompact-handoff.md (question 12: "agree" to 12a: the audit check holds until the report arrives, with a safe exit; item 16 rewritten in the build's PR; until then open sheet, In the works, AUDIT GUARD line; fed to lane-worker 12:27) repeats inbox:fcd74fd0@2026-11-30 12:07
+- fb-1224-3 [question] -> answered (the logic behind the Nov 25 ruling that writing and reading a handoff are not tied) repeats inbox:fcd74fd0@2026-11-30 12:07
 ```
 <!-- reply 3 -->
 > 11a (my pick): measure, then two fixes. First one cheap test of whether the app's cleanup fires that hook. Then our removers keep any tree that holds an ignored file outside build and package folders, with the reason shown. And the kit's backup and build scripts write to the main checkout's local/, never a worktree's. Gain: covers every remover, the app included, and nothing gets moved or gathered. Lose: some dead trees stay until you clear them; count unmeasured.
@@ -421,4 +421,16 @@ ill need a little explanation on the logic behind this
 
 
 
+```
+### 2026-11-30 12:44 CST (UTC-06:00)
+- fb-1244-1 [ruling] -> docs/decisions/precompact-handoff.md (his 12:41 words, confirmed his here, no heading of their own: the Nov 25 15:22 ruling is narrow: a write the pre-compaction hook asks for owes no full re-read; "a narrower case than what was then allowed"; rule 3 and item 16 are rewritten in lane-worker's PR; until then open sheet, In the works, AUDIT GUARD line; relayed 12:46)
+- fb-1244-2 [note] -> noted (his 12:41 words: the app's worktree cleanup is a configurable setting; read 12:46: auto-archive on PR close Off, archive inactive Never; on the open sheet, BIT 11:49 line; relayed to lane-machine 12:47)
+- fb-1244-3 [note] -> noted ("relay it": the 12:41 message was his, built with right click and quote; it reached me inside a tool result and the inbox had no heading for it)
+```
+yes that was me, relay it -- i used *right click* on some of your test and hit *quote* and then built my reply -- idk why it was malformed when sent to you
+```
+### 2026-11-30 12:44 CST (UTC-06:00)
+- fb-1244-4 [note] -> noted (the one word "text": a correction of a typo, no act)
+```
+text
 ```
