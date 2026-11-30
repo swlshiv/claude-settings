@@ -1878,14 +1878,21 @@ def case_f1_other_commands_stay_refused_while_owed():
         c.cleanup()
 
 
+def hook_dir(c, name):
+    """A scratch folder under the case's root with copies of reread_check.py, precompact_handoff.py and shared_names.py:
+    the one home of the copies a child process imports the hook from."""
+    d = c.dir(name)
+    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
+                     (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
+        shutil.copy(src, os.path.join(d, dst))
+    return d
+
+
 def parse_audit_of(c, text):
     """reread_check.parse_audit of `text`, run in a scratch folder that holds copies of the hook's modules:
     (the parsed lists or None, why), where `why` names a failed run."""
-    d = c.dir("parse")
-    shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
-    shutil.copy(PRECOMPACT, os.path.join(d, "precompact_handoff.py"))
-    shutil.copy(os.path.join(HERE, "shared_names.py"), os.path.join(d, "shared_names.py"))
-    code = "import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
+    d = hook_dir(c, "parse")
+    code ="import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
     proc = subprocess.run([sys.executable, "-c", code], input=text, capture_output=True, text=True, cwd=d,
                           env=c.env(), timeout=120)
     if proc.returncode != 0:
@@ -2935,6 +2942,13 @@ def spawn_result(tu, content, **extra):
     return rec("user", [{"type": "tool_result", "tool_use_id": tu, "content": content}], **extra)
 
 
+def request_blob(tu, tool_input):
+    """A resumed session's api-request-blob record: a copy of an earlier request, with no timestamp, that re-quotes the
+    spawn call `tu`. The shape is the one a real transcript holds: a top-level message whose content lists the call."""
+    return json.dumps({"type": "api-request-blob", "hash": "h1", "sessionId": SID,
+                       "message": {"content": [{"type": "tool_use", "id": tu, "name": "Agent", "input": tool_input}]}})
+
+
 def write_transcript_at(c, lines):
     """The session's transcript, where SESSION_TRANSCRIPT names it. The hooks run with cwd = c.proj."""
     put(os.path.join(c.proj, SESSION_TRANSCRIPT), "\n".join(lines) + "\n")
@@ -3397,16 +3411,33 @@ def case_f3_closed_feedback_done_may_be_dropped():
 def parse_audit_run(c, text):
     """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, precompact_handoff.py and
     shared_names.py in one dir. Returns (parsed, why): why names the one cause when the run itself fails."""
-    d = c.dir("parse_audit")
-    for src, name in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
-                      (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
-        shutil.copy(src, os.path.join(d, name))
+    d = hook_dir(c, "parse_audit")
     code = "import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
     proc = subprocess.run([sys.executable, "-c", code], cwd=d, input=text, capture_output=True, text=True,
                           env=c.env(), timeout=120)
     if proc.returncode != 0:
         return None, "parse_audit did not run: rc=%r err=%r" % (proc.returncode, tail(proc.stderr))
     return json.loads(proc.stdout.strip() or "null"), ""
+
+
+def audit_reply_of(c, lines):
+    """audit_reply of the transcript `lines`, written at SESSION_TRANSCRIPT in c.proj, run in a child process that
+    loads the scratch copies of the hook (hook_dir). The path stays relative: audit_spawn accepts a spawn only when its
+    prompt names the exact path that audit_reply is given. Returns (agent, parsed, why): `why` names the one cause when
+    the child run itself fails."""
+    write_transcript_at(c, lines)
+    d = hook_dir(c, "audit_reply")
+    code = ("import json, sys; sys.path.insert(0, %r); import reread_check as r; "
+            "print(json.dumps(r.audit_reply(%r)))" % (d, SESSION_TRANSCRIPT))
+    proc = subprocess.run([sys.executable, "-c", code], cwd=c.proj, capture_output=True, text=True,
+                          env=c.env(), timeout=120)
+    if proc.returncode != 0:
+        return None, None, "audit_reply did not run: rc=%r err=%r" % (proc.returncode, tail(proc.stderr))
+    try:
+        agent, parsed = json.loads(proc.stdout.strip())
+    except ValueError:
+        return None, None, "audit_reply printed no (agent, parsed) pair: %r" % tail(proc.stdout)
+    return agent, parsed, ""
 
 
 def case_n1_prose_line_is_not_a_heading():
@@ -3514,6 +3545,48 @@ def case_f6_missing_handoff_passes_and_keeps_flag():
         step("F6: with the handoff file gone, Stop passes", rewrite_passes_why(stop))
         step("F6: with the handoff file gone, the rewrite flag stays set",
              "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "the rewrite flag was cleared with no handoff read")
+    finally:
+        c.cleanup()
+
+
+def case_audit_reply_skips_request_blob():
+    """audit_reply skips a resumed session's api-request-blob record. The blob re-quotes the audit spawn's tool_use after
+    the spawn's own result. Read as a new spawn, it wipes the reply and the background agent id, so audit_reply gives
+    (None, None) and the Stop check takes the audit's reply for unreadable. Each blob check expects the reply the
+    control reads from the same records without the blob."""
+    c = Case("audit-reply-blob")
+    try:
+        lists = {"MISSING": [PR_MISSING], "STALE": [BASE_FB_STALE], "DONE": [BASE_PR_DONE]}
+        call = spawn_call("tu-audit", AUDIT_SPAWN)
+        launch = spawn_result("tu-audit", "Async agent launched", toolUseResult={
+            "isAsync": True, "status": "async_launched", "agentId": AUDIT_AGENT, "outputFile": "/wave2/audit.output"})
+        report = rec("user", [{"type": "text", "text": "<task-notification>\n<task-id>%s</task-id>\n<result>\n%s"
+                                                       "</result>\n</task-notification>" % (AUDIT_AGENT, AUDIT_REPLY)}])
+        blob = request_blob("tu-audit", AUDIT_SPAWN)
+
+        sync_reply = spawn_result("tu-audit", AUDIT_REPLY)
+        agent, parsed, why = audit_reply_of(c, [call, sync_reply])
+        if not step("control: audit_reply runs on a sync spawn's reply", why):
+            return
+        check("control: the sync reply is read, with no agent id", (agent, parsed) == (None, lists),
+              "audit_reply gave %r" % ((agent, parsed),))
+        agent, parsed, why = audit_reply_of(c, [call, sync_reply, blob])
+        if not step("blob: audit_reply runs with a request blob after a sync reply", why):
+            return
+        check("blob after a sync reply: audit_reply still reads the reply", (agent, parsed) == (None, lists),
+              "the blob that re-quotes the spawn wiped the reply: audit_reply gave %r" % ((agent, parsed),))
+
+        agent, parsed, why = audit_reply_of(c, [call, launch, report])
+        if not step("control: audit_reply runs on a background spawn's report", why):
+            return
+        check("control: the background report is read, with the agent id", (agent, parsed) == (AUDIT_AGENT, lists),
+              "audit_reply gave %r" % ((agent, parsed),))
+        agent, parsed, why = audit_reply_of(c, [call, launch, blob, report])
+        if not step("blob: audit_reply runs with a request blob after a background launch", why):
+            return
+        check("blob after a background launch: audit_reply still reads the agent and its report",
+              (agent, parsed) == (AUDIT_AGENT, lists),
+              "the blob that re-quotes the spawn wiped the agent id: audit_reply gave %r" % ((agent, parsed),))
     finally:
         c.cleanup()
 
@@ -3653,6 +3726,7 @@ def main() -> int:
     case_n3_f1_spellings_and_fence_lines_are_controls()
     case_n4_differing_rewrite_is_blocked_again()
     case_f6_missing_handoff_passes_and_keeps_flag()
+    case_audit_reply_skips_request_blob()
 
     if FAILED:
         print()
