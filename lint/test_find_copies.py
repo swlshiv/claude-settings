@@ -9,7 +9,8 @@ q_max's verbatim copy of a parent test with a header added, and the impeccable c
 ios-adblock, joyous and degen, which differ from the parent and from each other.
 FIND_COPIES_UNDER_TEST overrides the module path.
 """
-import ctypes  # imported before any os.name patch: ctypes' own import would take the Windows path under a faked "nt"
+# imported before any os.name patch: ctypes' own import would take the Windows path under a faked "nt" (merge.py boot_stamp imports it lazily)
+import ctypes  # noqa: F401
 import importlib.util
 import json
 import os
@@ -315,9 +316,10 @@ class DescendsFromTest(unittest.TestCase):
     is unknown, not False: the owner may sit above that ancestor, so the holder keeps its folder. A live pid whose parent cannot be read
     is unknown too."""
 
-    def fake_climb(self, alive):
+    def fake_climb(self, alive, fake_parent=True):
         """The merge tool and the sweep, with the parent reader and the liveness read faked. `parents` maps a pid to its parent. A pid it
-        does not name has no readable parent. Only the pids in `alive` are live. Each parent read lands in self.asked."""
+        does not name has no readable parent. Only the pids in `alive` are live. Each parent read lands in self.asked. With fake_parent
+        False the parent reader stays real, so its Windows read walks whatever process table the caller fakes."""
         tool, sweep, parents = merge_tool(), janitor_sweep(), {}
         self.asked = []
 
@@ -325,10 +327,10 @@ class DescendsFromTest(unittest.TestCase):
             self.asked.append(pid)
             return parents.get(pid)
 
-        for target, name, fake in (
-            (sweep, "_parent_pid", parent_of),
-            (tool, "pid_alive", lambda pid: pid in alive),
-        ):
+        fakes = [(tool, "pid_alive", lambda pid: pid in alive)]
+        if fake_parent:
+            fakes.insert(0, (sweep, "_parent_pid", parent_of))
+        for target, name, fake in fakes:
             patcher = mock.patch.object(target, name, side_effect=fake)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -458,6 +460,16 @@ class DescendsFromTest(unittest.TestCase):
 # The test-temp hold on Windows. The pids are fake: DescendsFromTest.fake_climb supplies the parent reader and the liveness read.
 WIN_DEAD_PARENT, WIN_DEAD_PARENT_B, WIN_OTHER_OWNER = 7000010, 7000011, 7000012  # two dead non-owner parents; a dead owner for a control
 WIN_REFUSED = [7100000 + i for i in range(300)]  # a full pile of refused pids, each under one of the two dead parents
+BULK_REFUSED = [7200000 + i for i in range(50)]  # fifty refused pids, each under its own 3-deep chain
+
+
+def chain_rows(pids):
+    """(pid, parent) process-table rows for PIDS: each pid's parent is a, a's parent is b, b's parent is c. c has exited, so no row names it."""
+    rows = []
+    for i, pid in enumerate(pids):
+        a, b = 7210000 + i, 7220000 + i
+        rows += [(pid, a), (a, b), (b, 7230000 + i)]
+    return rows
 
 
 class TempHoldWindowsTest(unittest.TestCase):
@@ -466,11 +478,14 @@ class TempHoldWindowsTest(unittest.TestCase):
     own parent cannot be read, holds nothing for the test-temp sweep. The merge callers that sweep dead folders and locked trees keep the
     wider read. The Windows shape is faked: the process reads are stubs, and os.name and sys.platform are patched. No process is read."""
 
-    def world(self, alive, unreadable=(), inside=(), os_name="nt", platform="win32"):
+    def world(self, alive, unreadable=(), inside=(), os_name="nt", platform="win32", table=None):
         """Fake the hold check's inputs and return (tool, parents). DescendsFromTest.fake_climb gives the merge tool, the parent reader
         (self.asked records its reads) and the liveness read. `parents` maps a pid to its parent; an unnamed pid has no readable parent.
-        self.processes_in is the process reader's mock."""
-        tool, sweep, parents = DescendsFromTest.fake_climb(self, alive)
+        With `table` (the (pid, parent) rows of a fake process table) the parent reader is the real one, which walks that table: each walk
+        is a fresh iterator, and self.walks counts the walks. self.processes_in is the process reader's mock."""
+        tool, sweep, parents = DescendsFromTest.fake_climb(self, alive, fake_parent=table is None)
+        if table is not None:
+            self.walks = self.patch(sweep, "_toolhelp_process_entries", side_effect=lambda: iter(table))
         self.processes_in = self.patch(sweep, "processes_in", return_value=(list(inside), list(unreadable)))
         self.patch(tool, "kernel_thread", return_value=False)
         self.patch(os, "name", os_name)
@@ -604,6 +619,33 @@ class TempHoldWindowsTest(unittest.TestCase):
         held = _test_temp.held(folder)
         self.assertIn(CLIMB_HOLDER, self.asked, "scope: the climb never read the holder's chain, so the case proves nothing")
         self.assertFalse(held, "off Windows a readable chain that reaches init without the owner holds nothing")
+
+    def test_test_temp_fifty_unsettled_refused_chains_walk_the_process_table_once(self):
+        """Fifty refused pids, each under a 3-deep chain that ends at an exited parent, cost one walk of the process table in one held()
+        call. The parent climb reads one pid-to-parent table per call; a walk per climb step puts the count far above one."""
+        self.world(alive=set(BULK_REFUSED), unreadable=BULK_REFUSED, table=chain_rows(BULK_REFUSED))
+        held = _test_temp.held(self.folder(CLIMB_OWNER))
+        walks = self.walks.call_count
+        self.assertTrue(self.processes_in.called, "scope: the process reader never ran, so the case proves nothing")
+        self.assertGreaterEqual(walks, 1, "scope: the fake process table was never walked, so the case proves nothing")
+        self.assertFalse(held, "fifty refused pids whose chains end unsettled at exited parents hold no folder for the test-temp sweep")
+        self.assertLessEqual(walks, 1, "one held() call walked the process table %d times; the parent climb needs one walk, not one per step" % walks)
+
+    def test_test_temp_refused_child_of_the_owner_holds_from_the_table(self):
+        """Green control for the walk bound: a refused child of the folder's owner holds the folder, read from the fake process table."""
+        self.world(alive={CLIMB_HOLDER}, unreadable=[CLIMB_HOLDER], table=[(CLIMB_HOLDER, CLIMB_OWNER)])
+        held = _test_temp.held(self.folder(CLIMB_OWNER))
+        self.assertGreaterEqual(self.walks.call_count, 1, "scope: the fake process table was never walked, so the case proves nothing")
+        self.assertTrue(held, "positive control: a refused child of the folder's owner holds the folder, read from the process table")
+
+    def test_test_temp_empty_process_table_holds_nothing_with_one_walk(self):
+        """Empty state: a refused pid that no table row names has an unsettled chain, so it holds nothing, and the table is read once."""
+        self.world(alive={CLIMB_HOLDER}, unreadable=[CLIMB_HOLDER], table=[])
+        held = _test_temp.held(self.folder(CLIMB_OWNER))
+        walks = self.walks.call_count
+        self.assertGreaterEqual(walks, 1, "scope: the fake process table was never walked, so the case proves nothing")
+        self.assertFalse(held, "a refused pid that no process-table row names holds no folder for the test-temp sweep")
+        self.assertLessEqual(walks, 1, "one held() call walked the empty process table %d times; the parent climb needs one walk" % walks)
 
 
 class FindCopiesTest(unittest.TestCase):
