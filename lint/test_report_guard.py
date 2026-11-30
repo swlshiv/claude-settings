@@ -4760,6 +4760,57 @@ class ConfigReportTests(unittest.TestCase):
         self.assertIn("git reset --hard HEAD", out["systemMessage"])
         self.assertIn("Name them in the report.", out["systemMessage"])
 
+    # The stall repro. `_log_line` reads the clock first and truncates it to whole seconds; `_turn`
+    # reads it again for the turn stamp. The synthetic clock fixes both reads, so a stall is exact.
+    STALL_BASE = datetime(2027, 1, 15, 8, 0, 0, tzinfo=timezone.utc)
+
+    @contextlib.contextmanager
+    def _synthetic_clock(self, log_ms, stall_ms):
+        reads = []
+        base = self.STALL_BASE
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                reads.append(tz)
+                if tz is None:  # the log stamp: naive local, read by _log_line
+                    return (base + timedelta(milliseconds=log_ms)).astimezone().replace(tzinfo=None)
+                return base + timedelta(milliseconds=log_ms + stall_ms)  # the turn stamp: UTC
+
+        with mock.patch.object(sys.modules[type(self).__module__], "datetime", Clock):
+            yield reads
+
+    def _run_stall_turn(self, log_ms, stall_ms):
+        with self._synthetic_clock(log_ms, stall_ms) as reads:
+            path, env = self._turn([self._log_line("subject-unread", "noted",
+                                                   "git reset --hard HEAD")])
+        self.assertEqual(reads, [None, timezone.utc],
+                         "the fixture must read the clock for the log stamp, then the turn stamp")
+        return run_config_report(self.hook_for(path), env=env)
+
+    def test_20_b_stall_past_a_whole_second_drops_the_unread_line(self):
+        # The log stamp is 0.999 s into its second, so it is written as that whole second. The
+        # 2 ms stall then carries the turn stamp past the next second, so collect_unread's bound
+        # (turn stamp minus 1 s) passes the line and the report prints nothing.
+        run = self._run_stall_turn(log_ms=999, stall_ms=2)
+        self.assertEqual(run.returncode, 0)
+        self.assertTrue(run.stdout.strip(),
+                        "the unread-subject line fell under the turn bound (turn stamp minus 1 s): "
+                        "its whole-second log stamp came from 0.999 s, then 2 ms passed")
+        out = json.loads(run.stdout)
+        self.assertIn("could not read the subject", out["systemMessage"])
+        self.assertIn("git reset --hard HEAD", out["systemMessage"])
+
+    def test_20_c_the_same_stall_from_a_low_fraction_keeps_the_line(self):
+        # Control: the same 2 ms stall with the log stamp 0.001 s into its second. The bound stays
+        # below the stamp, so the line is kept and named.
+        run = self._run_stall_turn(log_ms=1, stall_ms=2)
+        self.assertEqual(run.returncode, 0)
+        out = json.loads(run.stdout)
+        self.assertIn("could not read the subject", out["systemMessage"])
+        self.assertIn("git reset --hard HEAD", out["systemMessage"])
+        self.assertIn("Name them in the report.", out["systemMessage"])
+
     def test_21_unread_subject_from_an_older_turn_is_not_named(self):
         path, env = self._turn(
             [self._log_line("subject-unread", "noted", "git reset --hard HEAD",
