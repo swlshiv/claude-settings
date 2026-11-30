@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import time
 import uuid
@@ -70,6 +71,29 @@ def held(path):
         return True
 
 
+def _clear_read_only_and_retry(func, path, *_):
+    """rmtree's error step: on Windows a read-only file (git objects) fails its delete with WinError 5, and ignore_errors hid that, so the
+    folder stayed for every later sweep. Clear the bit and retry that one entry. A symlink or junction is left alone, since a chmod follows
+    it. A failed retry is swallowed, so rmtree goes on to the next entry."""
+    try:
+        if not os.path.islink(path):
+            os.chmod(path, stat.S_IMODE(os.lstat(path).st_mode) | stat.S_IWRITE)
+            func(path)
+    except OSError:
+        pass
+
+
+def rmtree_quiet(path):
+    """Remove `path` and never raise; what it cannot remove stays for the next sweep. The one home for the sweep and the exit step."""
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=_clear_read_only_and_retry)
+        else:
+            shutil.rmtree(path, onerror=_clear_read_only_and_retry)
+    except OSError:
+        pass
+
+
 def sweep(temp_root, own, now=None):
     """Remove each sibling run folder under `temp_root` whose mtime is over an hour old and whose pid is dead, or over a day old, unless a live
     process holds it (`held`). `own` stays."""
@@ -87,7 +111,7 @@ def sweep(temp_root, own, now=None):
         except OSError:
             continue
         if (age > MAX_AGE or (age > DEAD_MAX_AGE and not pid_alive(int(name.split("-", 1)[0])))) and not held(path):
-            shutil.rmtree(path, ignore_errors=True)
+            rmtree_quiet(path)
 
 
 def open_up(path):
@@ -110,7 +134,7 @@ def remove_at_exit(folder, pid):
     if os.getpid() != pid:
         return
     try:
-        shutil.rmtree(folder, ignore_errors=True)
+        rmtree_quiet(folder)
         if not os.path.lexists(folder) or not open_up(folder):
             return
         for root, dirs, files in os.walk(folder):  # top down, so each folder is opened before the walk reads it
@@ -118,7 +142,7 @@ def remove_at_exit(folder, pid):
             if os.name == "nt":  # only there does a read-only file block its delete; elsewhere a chmod could reach a hard link's other name
                 for name in files:
                     open_up(os.path.join(root, name))
-        shutil.rmtree(folder, ignore_errors=True)
+        rmtree_quiet(folder)
     except Exception:  # an exit step that raises prints a traceback over the run's own result
         pass
 
