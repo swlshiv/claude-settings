@@ -364,3 +364,61 @@ yeah agreed 9a is cool -- i didnt know we had such a unique git store system tha
 
 
 ```
+### 2026-11-30 12:07 CST (UTC-06:00)
+- fb-1207-1 [question] -> answered (no re-read of the handoff is forced after the session's own rewrite)
+- fb-1207-2 [question] -> answered (question 10: no planner or refuter had been sent; a Plan agent started 12:08, a refuter follows; 10b need not rest on memory, options as mechanisms are in the plan's brief)
+```
+<!-- reply 2 -->
+> OTHER: The handoff read. It forced the read here too: every call was refused until I had read the handoff. What it does not force, on either system, is waiting for the audit agent's report before the rewrite. That second part is the gap on the sheet.
+
+oh so then it never has you reread the handoff after the rewrite lands, is that right?
+
+<!-- reply -->
+> 10b: a rule that backups and built files never live in a worktree, with the sweep unchanged. Gain: no code change, cleanup stays as thorough. Lose: it rests on every session remembering, and the next slip loses data again.
+
+does this have to stay on sessions remembering? I just dont know if things that are gitignored ought to be living inunique worktrees -- i'm trying to think of scenarios on this -- ahve you sent a planner to think about this and a refuter?
+
+
+
+```
+### 2026-11-30 12:10 CST (UTC-06:00)
+- fb-1210-1 [note] -> noted (send a subagent to read how the post-compaction flow is built against how he meant it: frozen until the audit completes, then forced to read it; Explore audit started 12:11; gap on open sheet, In the works, AUDIT GUARD line) repeats inbox:fcd74fd0@2026-11-30 12:07
+- fb-1210-2 [note] -> noted (question 10: "ok let me know"; Plan agent running, refuter next) repeats inbox:fcd74fd0@2026-11-30 12:07
+- fb-1210-3 [note] -> noted (read the rewritten handoff in full: read 12:11, 82 lines; stale lines found and the whole file rewritten 12:14) repeats inbox:fcd74fd0@2026-11-30 12:07
+```
+<!-- reply 2 -->
+> The handoff re-read: right. After my own rewrite lands, nothing makes me read it again. The read is forced once, before any work. I have not read the code for why; the sheet holds a draft that says a session's own write owes no read (PR 3962, handoff write owes no read), so it looks deliberate: I wrote it, so I know it. The cost is what you saw: a rewrite can land before the audit's report and nothing checks it against the report except the Stop check on missing ids.
+
+send a subagent here to do so? the way it was supposed to work is that after compaction the sonnet audit occurs and in that time you're kinda frozen having to wait for it unable to delegate and then the audit complets, and then you're forced to read that, instead it seems some steps went loose or awry
+
+<!-- reply -->
+> It need not rest on sessions remembering. I asked the planner to treat every option as a mechanism: the sweep keeps such a tree; the sweep moves those files to one safe folder per repo before it removes the tree; a guard refuses a backup or built file being written into a worktree in the first place; or the worktree's local/ folder points at one shared place.
+
+ok let me know
+
+
+Please read the hadnoff that's been rewritten now btw if you can in full.
+```
+### 2026-11-30 12:24 CST (UTC-06:00)
+- fb-1224-1 [ruling] -> docs/decisions/when-a-worktree-may-be-removed.md (question 11: "approved" to 11a: measure the app's hook, then the removers keep a tree that holds an ignored file outside the throwaway folders, and the kit's scripts write to the main checkout; the record's lines 41 and 66 are rewritten in the build's PR; until then open sheet, In the works, BIT 11:49 line; fed to lane-machine 12:27, kit part relayed to the excel-ui-kit coordinator)
+- fb-1224-2 [ruling] -> docs/decisions/precompact-handoff.md (question 12: "agree" to 12a: the audit check holds until the report arrives, with a safe exit; item 16 rewritten in the build's PR; until then open sheet, In the works, AUDIT GUARD line; fed to lane-worker 12:27)
+- fb-1224-3 [question] -> answered (the logic behind the Nov 25 ruling that writing and reading a handoff are not tied)
+```
+<!-- reply 3 -->
+> 11a (my pick): measure, then two fixes. First one cheap test of whether the app's cleanup fires that hook. Then our removers keep any tree that holds an ignored file outside build and package folders, with the reason shown. And the kit's backup and build scripts write to the main checkout's local/, never a worktree's. Gain: covers every remover, the app included, and nothing gets moved or gathered. Lose: some dead trees stay until you clear them; count unmeasured.
+
+approved
+
+<!-- reply -->
+> 12a (my pick): hold until the report arrives. The session ends its turn and the agent's end wakes it. With a safe exit if the agent dies, so it cannot lock a session. Gain: your flow, enforced. Lose: about 7 idle minutes per compaction in every session, and about 30 lines of guard code.
+
+agree
+
+<!-- reply -->
+> that touches your Nov 25 ruling that writing and reading a handoff are not tied.
+
+ill need a little explanation on the logic behind this
+
+
+
+```
