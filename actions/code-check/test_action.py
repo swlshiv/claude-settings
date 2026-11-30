@@ -10,7 +10,8 @@ A .mjs file's broken or extensionless relative import, and TS-only syntax in it,
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
 astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Without astro-check the Astro tests
 skip and say so, except under CI, where they fail."""
-import functools, json, os, shlex, shutil, subprocess, sys, tempfile, unittest
+import functools, importlib.util, json, os, shlex, shutil, subprocess, sys, tempfile, unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
@@ -18,6 +19,10 @@ import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 RUN_FOLDER = _test_temp.run_folder()
 RUNNER = os.path.join(HERE, "code_check.py")
+# Loaded from its file: the runner's top level only builds constants, and its main runs under __main__ alone.
+_runner_spec = importlib.util.spec_from_file_location("code_check", RUNNER)
+code_check = importlib.util.module_from_spec(_runner_spec)
+_runner_spec.loader.exec_module(code_check)
 STANDARD = os.path.join(HERE, "..", "..", "lint", "code_check_standard.json")
 GOOD_PY = "def add(a: int, b: int) -> int:\n    return a + b\n"
 BAD_PY = "def add(a: int, b: int) -> int:\n    return str(a)\n"
@@ -591,9 +596,14 @@ def path_with(*tools):
     return folder
 
 
-def path_shim(name, body):
-    """A PATH folder holding one executable `name`, an sh script of `body`. Returns the folder."""
+def path_shim(name, body, cmd_body=None):
+    """A PATH folder holding one executable `name`, an sh script of `body`. Returns the folder. On Windows, given cmd_body, the
+    folder holds `name`.cmd, a batch file of cmd_body instead: the form a launcher such as npx has there."""
     folder = tempfile.mkdtemp(dir=RUN_FOLDER)
+    if cmd_body is not None and os.name == "nt":
+        with open(os.path.join(folder, name + ".cmd"), "w", newline="\r\n") as f:
+            f.write("@echo off\n" + cmd_body + "\n")
+        return folder
     path = os.path.join(folder, name)
     with open(path, "w", newline="\n") as f:
         f.write("#!/bin/sh\n" + body + "\n")
@@ -734,6 +744,40 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy==", asked(calls), out)
         self.assertEqual(rc, 1, out)
         self.assertIn("mypy found problems", out, out)
+
+
+class ShimLaunch(unittest.TestCase):
+    """sh() starts a launcher that PATH holds only as a .cmd shim, as npx is on Windows (npx.cmd, no npx.exe). CreateProcess
+    tries a bare name with .exe only, so sh() must resolve the name on PATH first. The control starts the same shim by full path."""
+
+    def setUp(self):
+        self.shim_dir = path_shim("fakel", "echo ok\nexit 0", cmd_body="echo ok\nexit /b 0")
+        self.cwd = tempfile.mkdtemp(dir=RUN_FOLDER)
+        patch = mock.patch.dict(os.environ, {"PATH": self.shim_dir + os.pathsep + os.environ.get("PATH", "")})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def resolved_fakel(self):
+        found = shutil.which("fakel") or ""
+        # Scope first: PATH resolves fakel to the shim in this folder, so a failure after this is sh()'s alone.
+        self.assertEqual(os.path.normcase(os.path.dirname(found)), os.path.normcase(self.shim_dir),
+                         "PATH does not resolve fakel to the shim")
+        return found
+
+    def test_sh_starts_a_launcher_that_exists_only_as_a_cmd_shim(self):
+        self.resolved_fakel()
+        try:
+            p = code_check.sh(["fakel"], self.cwd)
+        except FileNotFoundError as e:
+            self.fail("sh() could not start fakel, a launcher PATH holds only as a .cmd shim: %s" % e)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("ok", p.stdout)
+
+    def test_sh_starts_the_same_shim_given_its_full_path(self):
+        # Control: by full path the shim starts, so the case above fails on name resolution and nothing else.
+        p = code_check.sh([self.resolved_fakel()], self.cwd)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertIn("ok", p.stdout)
 
 
 class CommentCheck(unittest.TestCase):
