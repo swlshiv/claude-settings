@@ -11806,6 +11806,10 @@ IGNORED_KEPT_TREES = {
     "envelope": ({".envelope.xlsm": "x\n"}, [".envelope.xlsm"]),
     "env_archive": ({".env-archive/q.txt": "x\n"}, [".env-archive/"]),
     "env_bak": ({".env.bak-20260922": "x\n"}, [".env.bak-20260922"]),
+    "env_plain_bak": ({".env.bak": "x\n"}, [".env.bak"]),
+    "env_backup": ({".env.backup": "x\n"}, [".env.backup"]),
+    "env_old": ({".env.old": "x\n"}, [".env.old"]),
+    "env_orig": ({".env.orig": "x\n"}, [".env.orig"]),
     "near_modules": ({"local/node_modules_backup.xlsm": "x\n"}, ["local/node_modules_backup.xlsm"]),
     "near_build": ({"build-notes/backup.xlsm": "x\n"}, ["build-notes/backup.xlsm"]),
     "near_pycache": ({"my__pycache__notes.txt": "x\n"}, ["my__pycache__notes.txt"]),
@@ -11950,6 +11954,18 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
 
     def test_an_env_suffix_with_a_date_keeps_its_tree(self):
         self.assert_kept("env_bak", ".env.bak-20260922")
+
+    def test_a_plain_env_bak_file_keeps_its_tree(self):
+        self.assert_kept("env_plain_bak", ".env.bak")
+
+    def test_an_env_backup_file_keeps_its_tree(self):
+        self.assert_kept("env_backup", ".env.backup")
+
+    def test_an_env_old_file_keeps_its_tree(self):
+        self.assert_kept("env_old", ".env.old")
+
+    def test_an_env_orig_file_keeps_its_tree(self):
+        self.assert_kept("env_orig", ".env.orig")
 
     def test_a_node_modules_lookalike_in_a_folder_keeps_its_tree(self):
         self.assert_kept("near_modules", "local/node_modules_backup.xlsm")
