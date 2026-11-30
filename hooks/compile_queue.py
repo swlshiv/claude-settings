@@ -46,8 +46,10 @@ Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
-work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows when the Job Object join
-failed, `cpu_src=child` (the direct child only). A run whose CMD never started logs cpu_s=0.00 wall_s=0.00.
+work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows, `cpu_src=job` (the job total)
+or `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job). A job total cannot see a launcher that starts its
+program outside the job (the WindowsApps `python3` alias) when CMD's own handle was refused, so a low `cpu_src=job` number is a floor there.
+A run whose CMD never started logs cpu_s=0.00 wall_s=0.00; a stop during the start logs cpu_s=-.
 CPU: timed around CMD alone, on every path, so the queue's own git and `ps` starts never count. Mac: getrusage(RUSAGE_CHILDREN) before
 and after (each child the run waited for, grandchildren included). Windows: the run joins a Job Object before it starts CMD; the CPU is the
 job's accounting total over the window minus this process's own GetProcessTimes over the window.
@@ -545,7 +547,7 @@ def handling_signals():
 
 class CpuMeter:
     """The CPU seconds of CMD and its whole process tree, timed around CMD alone. `open` before the start, `started(proc)` after it,
-    `close` after the wait -> {"cpu": seconds or None, "wall": seconds, "src": "" or "child"}.
+    `close` after the wait -> {"cpu": seconds or None, "wall": seconds, "src": "", "job" or "child"}.
     POSIX: getrusage(RUSAGE_CHILDREN) before and after, which counts each child this run waited for, grandchildren included.
     Windows: this process joins a Job Object before CMD starts, so CMD's tree is in the job; the CPU is the job's accounting total over the
     window minus this process's own GetProcessTimes over the window. When the join fails, or CMD is not in the job (a launcher such as the
@@ -578,7 +580,7 @@ class CpuMeter:
             if on_windows():
                 after = self.windows_total()
                 if after is not None and self.before is not None and self.child_in_job() is not False:
-                    cpu = max(0.0, after - self.before)
+                    cpu, src = max(0.0, after - self.before), "job"
                 if cpu is None and self.api is not None and self.child is not None:
                     cpu, src = self.api.process_cpu(self.child), "child"
             else:
@@ -697,6 +699,11 @@ def run_cmd(cmd, slot, cost=None):
         say("cannot start %s: %s" % (cmd[0], err.strerror))
         meter.close()
         return 127
+    except Stopped:  # a stop inside Popen: the child may have started and is not waited for, so its CPU is unknown, never 0.00
+        measured = meter.close()
+        if cost is not None:
+            cost.update(measured, cpu=None, src="")
+        raise
     meter.started(proc)
     _child["proc"] = proc
     if _child["got"]:  # a signal landed between the grant and the start
