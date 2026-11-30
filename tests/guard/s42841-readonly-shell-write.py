@@ -245,6 +245,110 @@ ro_allow("readonly-shell-write: a call with an agent_id and no agent_type is not
          agent_type=None)
 
 
+# ---- H. E7, the git verbs. A read-only agent moves no checkout it does not own: its git verbs that change the files or the
+# branch are refused in a checkout that is not its own home or its own red-run folder. The verbs are SESSION_HOME_GIT_VERBS
+# (hooks/guard_checkout.py), read by the rule and not copied here. The stash reads pass (STASH_READ_ACTIONS), and so do the
+# git reads. Why: an Explore agent ran `git checkout -q --detach` in another session's clean checkout, and that session's
+# test run then read the moved code (incident about 10:44 CST, 2026-11-30).
+E7_HOME_AGENT = "e7b1home0000000001"          # a reviewer whose linked worktree is its recorded home
+E7_RED_AGENT = "e7c2red00000000002"           # a reviewer whose red-run folder sits under the primary
+E7_CLEAN = SUBJCLEAN                          # a real checkout, clean tree, no stash: the incident's kind of checkout
+E7_HOME_REPO = os.path.join(ROOT, "e7-home")  # the primary of the two folders below
+E7_HOME = os.path.join(E7_HOME_REPO, ".claude", "worktrees", "agent-" + E7_HOME_AGENT)
+E7_RED = os.path.join(E7_HOME_REPO, ".claude", "worktrees", "agent-" + E7_RED_AGENT + "-1")
+E7_TEMP_REPO = os.path.join(RO_TEMP, "e7-temp-repo")  # a repo under the temp folder: a throwaway, exempt
+E7_OUT = os.path.join(ROOT, "fetch-out")      # a fetcher's own output folder, outside every scratchpad
+
+
+def build_e7_home():
+    """The reviewer's linked worktree, under its primary's .claude/worktrees, and its red-run folder."""
+    make_repo(E7_HOME_REPO, {"f.txt": "base\n"})
+    run_vcs(E7_HOME_REPO, "worktree", "add", "-q", E7_HOME, "-b", "e7-home")
+    os.makedirs(E7_RED, exist_ok=True)
+
+
+def build_e7_temp():
+    """A repo under the temp folder, so the guard reads it as a throwaway."""
+    make_repo(E7_TEMP_REPO, {"f.txt": "base\n"})
+
+
+lazy_fixture([E7_HOME_REPO, E7_HOME, E7_RED], build_e7_home)
+lazy_fixture([E7_TEMP_REPO], build_e7_temp)
+
+
+def e7_refuse(name, command, tool="Bash", cwd=E7_CLEAN, rule=RO_RULE):
+    """One case: an Explore agent with no home runs `command` in `cwd`, and the call is refused under `rule`."""
+    sh(name, command, "deny", rule, tool=tool, cwd=cwd, agent_id=RO_AGENT, agent_type="Explore")
+
+
+def e7_allow(name, command, cwd=E7_CLEAN, tool="Bash", agent_type="Explore", agent_id=RO_AGENT):
+    """One case: the call is allowed, and prints nothing."""
+    sh(name, command, "allow", tool=tool, cwd=cwd, agent_id=agent_id, agent_type=agent_type, silent=True)
+
+
+# The verbs that change files or a branch, from an Explore with no home in a clean checkout it does not own.
+e7_refuse("readonly-shell-write: an Explore with no home runs git checkout --detach in a clean checkout, the E7 incident, is refused",
+          "git checkout -q --detach")
+e7_refuse("readonly-shell-write: an Explore with no home runs git switch to a branch is refused", "git switch main")
+e7_refuse("readonly-shell-write: an Explore with no home runs git checkout of a path is refused", "git checkout -- f.txt")
+e7_refuse("readonly-shell-write: an Explore with no home runs git reset is refused", "git reset")
+e7_refuse("readonly-shell-write: an Explore with no home runs git reset with a soft mode and a revision is refused",
+          "git reset --soft HEAD~1")
+e7_refuse("readonly-shell-write: an Explore with no home runs git stash is refused", "git stash")
+e7_refuse("readonly-shell-write: an Explore with no home runs git stash push is refused", "git stash push -m x")
+e7_refuse("readonly-shell-write: an Explore with no home runs git restore of a path is refused", "git restore f.txt")
+e7_refuse("readonly-shell-write: an Explore with no home runs git checkout inside bash -c is refused",
+          "bash -c 'git checkout --detach'")
+e7_refuse("readonly-shell-write: an Explore with no home runs git checkout in PowerShell is refused",
+          "git checkout -q --detach", tool="PowerShell")
+e7_refuse("readonly-shell-write: an Explore with no home runs git pull is refused", "git pull")
+e7_refuse("readonly-shell-write: an Explore with no home runs git commit is refused", "git commit -m x")
+# A worktree add inside the primary's .claude/worktrees is refused by hand-made-worktree, which runs before this rule.
+sh("hand-made-worktree: an Explore's git worktree add inside its primary's .claude/worktrees is refused",
+   "git worktree add %s -b probe" % slash(os.path.join(E7_CLEAN, ".claude", "worktrees", "probe")), "deny",
+   "hand-made-worktree", cwd=E7_CLEAN, agent_id=RO_AGENT, agent_type="Explore")
+
+# The git reads and the stash reads pass for an Explore with no home.
+e7_allow("readonly-shell-write: an Explore's git show of a revision is allowed", "git show HEAD")
+e7_allow("readonly-shell-write: an Explore's git diff is allowed", "git diff")
+e7_allow("readonly-shell-write: an Explore's git log is allowed", "git log --oneline -3")
+e7_allow("readonly-shell-write: an Explore's git status is allowed", "git status")
+e7_allow("readonly-shell-write: an Explore's git blame is allowed", "git blame f.txt")
+e7_allow("readonly-shell-write: an Explore's git fetch is allowed", "git fetch origin")
+e7_allow("readonly-shell-write: an Explore's git stash list is allowed", "git stash list")
+e7_allow("readonly-shell-write: an Explore's git stash show is allowed", "git stash show")
+e7_allow("readonly-shell-write: an Explore's git stash create is allowed", "git stash create")
+e7_allow("readonly-shell-write: an Explore's git worktree list is allowed", "git worktree list")
+e7_allow("readonly-shell-write: an Explore's git -h is allowed", "git -h")
+e7_allow("readonly-shell-write: an Explore's git --help is allowed", "git --help")
+e7_allow("readonly-shell-write: git checkout as text in an echo is allowed", 'echo "git checkout --detach"')
+e7_allow("readonly-shell-write: git checkout as a grep pattern is allowed", 'grep "git checkout" notes.txt')
+
+# The calls that may move a checkout: a reviewer in its own home or its own red-run folder, a builder, the main session,
+# and a repo under the temp folder.
+e7_allow("readonly-shell-write: a reviewer in its own worktree home checks out a detached head, allowed",
+         "git checkout --detach origin/x", cwd=E7_HOME, agent_type="reviewer", agent_id=E7_HOME_AGENT)
+e7_allow("readonly-shell-write: a reviewer in its home runs git -C its home switch, allowed",
+         "git -C %s switch b" % slash(E7_HOME), cwd=E7_HOME, agent_type="reviewer", agent_id=E7_HOME_AGENT)
+e7_allow("readonly-shell-write: a reviewer in its own red-run folder checks out, allowed",
+         "git checkout --detach origin/x", cwd=E7_RED, agent_type="reviewer", agent_id=E7_RED_AGENT)
+e7_allow("readonly-shell-write: a builder checks out a new branch, allowed", "git checkout -b feat", agent_type="builder")
+sh("readonly-shell-write: a main session with no agent checks out main, allowed", "git checkout main", "allow",
+   tool="Bash", cwd=E7_CLEAN, agent_id=None, agent_type=None, silent=True)
+e7_allow("readonly-shell-write: an Explore in a repo under the temp folder checks out, allowed",
+         "git checkout --detach", cwd=E7_TEMP_REPO)
+
+# Open false alarms of this rule, pinned as main judges them today: this change moves neither outcome. A fetcher (an
+# Explore agent, a read-only role) redirects a fetched page into its own output folder, which no scratchpad holds, so main
+# refuses it. A fix to that false alarm flips this row, and the row is re-pinned then.
+ro_refuse("readonly-shell-write: gripe, a fetcher's redirect of a page into its own output folder is refused, as on main",
+          "curl -sS https://example.test/doc.html > " + slash(os.path.join(E7_OUT, "doc.html")), agent_type="Explore",
+          cwd=NOGIT)
+# A reviewer's read-only loop whose substitution holds a descriptor duplicate before its `)`: main refuses it (the open
+# debt on a `)` after a descriptor duplicate). The same loop with no `)` is allowed on main, and is not pinned here.
+ro_refuse("readonly-shell-write: gripe, a reviewer's read-only loop with 2>&1 in a substitution is refused, as on main",
+          'for f in a.txt b.txt; do out=$(grep -n x "$f" 2>&1); echo "$out"; done', agent_type="reviewer", cwd=NOGIT)
+
 # ---- G. The owner override: a timed override reaches a read-only agent until it ends, a one-act override does not.
 RO_ROLES_LABEL = "readonly-shell-write: agent_brief's READ_ONLY set loads and names its roles"
 RO_TIMED_LABEL = "readonly-shell-write: a timed override lifts a read-only agent's write until it ends"
