@@ -3448,10 +3448,13 @@ def reap_husk(root: str, decision: dict, names):
 # trash name, and a detached child deletes it. The pattern and the scan live here, one home: the reap
 # (agent_end_reap.py) and the sweep below both call them.
 
-# Package and cache folders (`node_modules`, `__pycache__`, `.venv`) are throwaway beside the build
-# folders (decision when-a-worktree-may-be-removed). The set has one home: the agent-end
-# reap deletes these names and `_ignored_keep` lets a tree holding only these ignored entries go.
-DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData", "node_modules", "__pycache__", ".venv")
+DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData")
+# The one home for package and cache folder names. Only `_ignored_keep` reads it, to tell a throwaway
+# ignored entry from one worth keeping (decision when-a-worktree-may-be-removed). The build reap never reads
+# it, so it never deletes these folders from a live tree.
+# Not in DEFAULT_BUILD_DIRS because the agent-end build reap deletes those names from live trees, and packages
+# must survive in a live tree. That split is the machine lane's pick (12:19 CST Nov 30), not an owner word.
+PACKAGE_DIRS = ("node_modules", "__pycache__", ".venv")
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
 
 
@@ -3503,14 +3506,15 @@ def _is_throwaway_ignored(entry: str, names) -> bool:
 def _ignored_keep(where: str, path: str):
     """The keep decision for a clean tree PATH that holds a git-ignored entry outside the throwaway set,
     else None. One `git status --porcelain --ignored` read. A failed read keeps. An unreadable opt-out
-    file adds no throwaway names, so any ignored entry keeps (the safe side)."""
+    file leaves only the package and cache names throwaway, so an ignored build folder keeps (the safe side)."""
     lines = git_reads.porcelain(path, ignored=True)
     if lines is None:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     ignored = [line[3:] for line in lines if line.startswith("!! ")]
     if not ignored:
         return None
-    names = build_dir_names(read_optout(where)) or set()
+    build_names = build_dir_names(read_optout(where))
+    names = set(PACKAGE_DIRS) if build_names is None else build_names | set(PACKAGE_DIRS)
     outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names)]
     if not outside:
         return None
