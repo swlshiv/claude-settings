@@ -65,9 +65,16 @@ except Exception as e:
     sys.stderr.write("reread_check: cannot import precompact_handoff: %s\n" % e)
 
 try:
+    import importlib.util
     import shared_names
-    sys.path.insert(0, os.path.join(shared_names.install_root(os.path.dirname(os.path.realpath(__file__))), "lint"))
-    from _transcript import BLOB_TYPE  # the one home of the request-blob record type
+    # Loaded by file path, not by a sys.path entry: a lint/ entry left on sys.path would let question_form find
+    # lint/ before its own lookup runs, and hide a missing use_hooks_home call from the guard's mutant.
+    _spec = importlib.util.spec_from_file_location(
+        "_transcript", os.path.join(shared_names.install_root(os.path.dirname(os.path.realpath(__file__))),
+                                    "lint", "_transcript.py"))
+    _transcript = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_transcript)
+    BLOB_TYPE = _transcript.BLOB_TYPE  # the one home of the request-blob record type
 except Exception as e:
     BLOB_TYPE = None   # no skip without it; the rest of the audit read still runs
     sys.stderr.write("reread_check: cannot import _transcript: %s\n" % e)
