@@ -2368,6 +2368,13 @@ else:
         f.write("ready")
 threading.Event().wait()
 '''
+EXITED_ROOT_SCRIPT = r'''
+import os, subprocess, sys
+# The child takes this process's stdout and stderr pipes: the pipes stay open after the root exits, so a wait on them reaches its cap.
+child = subprocess.Popen([sys.executable, "-c", "import threading; threading.Event().wait()"], stdin=subprocess.DEVNULL, stdout=1, stderr=2)
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write("%d %d" % (os.getpid(), child.pid))
+'''
 PROCESS_TERMINATE, SYNCHRONIZE, WAIT_OBJECT_0 = 0x0001, 0x00100000, 0
 _KERNEL = {}
 
@@ -2513,16 +2520,47 @@ class WindowsTreeKill(unittest.TestCase):
 
     def test_run_tree_keeps_check_input_capture(self):
         """tree=True keeps check, input and capture_output: for an empty and a full-size stdin, on success and on a nonzero exit,
-        the same result or CalledProcessError as subprocess.run."""
+        the same result or CalledProcessError as subprocess.run. The timeout is set and does not fire, so run takes the tree path."""
         echo = [sys.executable, "-c",
                 "import sys; data = sys.stdin.buffer.read(); sys.stdout.buffer.write(data.upper()); "
                 "sys.stderr.buffer.write(b'warn'); sys.exit(int(sys.argv[1]))"]
         for data in (b"", b"ab" * 150000):
             for code in ("0", "3"):
                 with self.subTest(stdin_bytes=len(data), exit=code):
-                    want = self.checked(subprocess.run, echo + [code], data)
-                    got = self.checked(_nowindow.run, echo + [code], data, tree=True)
+                    want = self.checked(subprocess.run, echo + [code], data, timeout=TREE_CAP)
+                    got = self.checked(_nowindow.run, echo + [code], data, tree=True, timeout=TREE_CAP)
+                    expect = "raised" if code == "3" else "returned"
+                    self.assertEqual(got[0], expect, "run(tree=True, timeout=, check=True) on exit %s gave %s, want %s" % (code, got[0], expect))
                     self.assertEqual(got, want, "run(tree=True, check=True, input=, capture_output=True) differs from subprocess.run")
+
+    def test_run_tree_skips_taskkill_for_an_exited_root(self):
+        """The root exits before the timeout, and its child holds the stdout pipe, so the wait reaches the cap. _run_tree must not run
+        taskkill on the root's pid, which a later process may hold by then. The call still ends within its bound."""
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        script = os.path.join(d.name, "exited_root.py")
+        rec = os.path.join(d.name, "pids.txt")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(EXITED_ROOT_SCRIPT)
+        out = {}
+
+        def go():
+            try:
+                _nowindow.run([sys.executable, script, rec], timeout=TREE_TIMEOUT, tree=True, capture_output=True)
+            except BaseException as exc:  # a crash is re-raised below, so it stays a crash
+                out["exc"] = exc
+        with mock.patch.object(_nowindow, "taskkill_tree") as taskkill:
+            thread = threading.Thread(target=go, daemon=True)
+            thread.start()
+            thread.join(TREE_TIMEOUT + TREE_CAP)
+        self.assertFalse(thread.is_alive(), "run(tree=True) did not return within its timeout plus %s s: the wait after the cut hangs" % TREE_CAP)
+        self.assertIsInstance(out.get("exc"), subprocess.TimeoutExpired, "run(tree=True) did not raise TimeoutExpired at its timeout: %r" % (out.get("exc"),))
+        with open(rec, encoding="utf-8") as f:
+            root, child = (int(p) for p in f.read().split())
+        held = hold_process(child)
+        self.addCleanup(end_held, [held])  # the child outlives the run: this case ends it
+        ran = [c.args[0] for c in taskkill.call_args_list]
+        self.assertNotIn(root, ran, "run(tree=True) ran taskkill on pid %d after that root had exited, so the pid may name another process" % root)
 
     @staticmethod
     def checked(runner, cmd, data, **kw):
