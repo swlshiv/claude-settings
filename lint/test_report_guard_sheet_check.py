@@ -3,12 +3,15 @@
 
 A reply line that starts `Sheet check:` must rest on a search that ran earlier in the session. The search's pattern
 holds each word of the term, ignoring case, and its path covers the open sheet. A question to the owner that says
-"none" of a term must carry a `Sheet check: <term> -> none` line, so a prose "none" is refused. A grep that exits 1 is
+"none" of the sheet, the ledger or open work, or says "the repo has no" of a term, must carry a `Sheet check:` line that
+says none, so a prose "none" there is refused. A grep that exits 1 is
 a valid none. Exit 2, and a failed call, back nothing. A search by an agent the session spawned counts when its path
 covers the sheet. A quoted or blockquoted line, a template line with <...> placeholders and a line in a fence are no
 claim. A reply with no `Sheet check:` line reads no agent file (the cost pin).
 
-The red cases fail on the Stop run as it is now: no block comes. The green cases pass on it, and stay green once built.
+A red case checks a refusal, or a pass, that the Stop run must give. On fd46f16ab1 the bypass cases (a claim gets
+through) and the false-alarm cases (a reply that should pass is refused) fail. The other red cases pass there and guard
+the built check. A green case is a control or a cost pin: it passes there, and must stay green.
 Each case runs report_guard.py as the Stop hook does. The Stop runner, the transcript records and the run folder come
 from lint/test_report_guard.py, the audit wrapper from lint/test_report_guard_cannot.py, and the local surface env from
 hooks/test_refusal_note.py. This file adds only its cases.
@@ -48,6 +51,15 @@ NO_MATCH = "No matches found"
 EXIT_1 = "Exit code 1"  # grep found no match: a valid none
 EXIT_2 = "Exit code 2\ngrep: ledger/claude-settings-open-work.md: No such file or directory"  # grep failed: backs nothing
 GH_EMPTY = "[]"
+FETCH_CHAIN = 'git fetch origin ledger/sim-manager && grep -rn "merge queue" GLOSSARY.md'  # a ledger word, earlier segment
+LEDGER_PATH_GREP = 'grep -rn "merge queue" hooks/ledger_writer.py'  # a ledger word in the path the grep reads
+SHEET_PATH_CHAIN = 'git show %s:%s && grep -rn "merge queue" GLOSSARY.md' % (SHEET_REF, SHEET)  # the sheet path, earlier
+QUOTED_LINE = 'Sheet check: "merge queue" -> none'
+BOLD_LINE = "**Sheet check**: merge queue -> none"  # the bold label closes before the colon
+NUMBERED_LINE = "1. Sheet check: merge queue -> none"  # a numbered list item
+BRANCH_Q = "No, the branch has two commits ahead of main. Should I open a PR?"  # a none of a branch, asked
+PR_NO_Q = "The PR has no conflicts. Want me to merge it?"  # a none of a PR, asked
+SHEET_NONE_Q = "The open sheet has no line for merge queue. Should I add one?"  # a none of the sheet, asked
 # Opens of the session transcript that a reply with no Sheet check line may make: the one read in main() and the one
 # in last_reply(), which reads the file when the hook names no last reply. Measured on origin/main d161a76ce6.
 TRANSCRIPT_OPENS = 2
@@ -71,10 +83,14 @@ def shell_call(command, tid, output, error=False):
     return [trg.tool_use_msg("Bash", {"command": command}, id_=tid), trg.tool_result_msg(tid, output, is_error=error)]
 
 
+def none_search(command, tid):
+    """A shell search that found no match. grep exits 1 there, a valid none, and the harness flags the call as an error."""
+    return shell_call(command, tid, EXIT_1, error=True)
+
+
 def sheet_search(tid):
-    """A search of the open sheet that reads it from its ledger branch: git show piped to grep, which found no match.
-    grep exits 1 there, a valid none, and the harness flags the call as an error."""
-    return shell_call(SHEET_SEARCH, tid, EXIT_1, error=True)
+    """A search of the open sheet that reads it from its ledger branch: git show piped to grep, which found no match."""
+    return none_search(SHEET_SEARCH, tid)
 
 
 def sidechain(records):
@@ -122,6 +138,12 @@ class SheetCheckStopTests(unittest.TestCase):
             if line.startswith("OPENED "):
                 return json.loads(line[len("OPENED "):])
         self.fail("the audit line is missing from the Stop run: " + run.stderr[-300:])
+
+    def agent_opens(self, records):
+        """The files under the agent folder that the Stop run opens: the agent transcripts beside the session's own."""
+        opened = [os.path.normcase(os.path.abspath(p)) for p in self.opens(records)]
+        agent_folder = os.path.normcase(os.path.abspath(os.path.join(self.run_dir, "transcript", "subagents")))
+        return [p for p in opened if p.startswith(agent_folder + os.sep) or p == agent_folder]
 
     # ---- the assertions
 
@@ -181,6 +203,45 @@ class SheetCheckStopTests(unittest.TestCase):
         records = [trg.human("check the sheet"), trg.assistant_text("Owner's question comes first.\n" + LINE)]
         self.assert_blocked(self.stop(records), "a line after a lone apostrophe, with no search")
 
+    def test_sc_red_grep_of_glossary_after_a_ledger_fetch_is_blocked(self):
+        # Catches: a ledger word in an earlier segment (a git fetch of the ledger branch) covers a grep of GLOSSARY.md.
+        # Green control: test_sc_green_search_then_line_passes, the same line over the sheet.
+        records = [trg.human("check the sheet"), *none_search(FETCH_CHAIN, "tu_f1"), trg.assistant_text(QUOTED_LINE)]
+        self.assert_blocked(self.stop(records), "a line backed by a grep of GLOSSARY.md after a git fetch of the ledger")
+
+    def test_sc_red_grep_of_a_ledger_named_path_is_blocked(self):
+        # Catches: the word ledger in the path a grep reads (hooks/ledger_writer.py) covers the open sheet.
+        # Green control: test_sc_green_search_then_line_passes, the same line over the sheet.
+        records = [trg.human("check the sheet"), *none_search(LEDGER_PATH_GREP, "tu_f2"), trg.assistant_text(QUOTED_LINE)]
+        self.assert_blocked(self.stop(records), "a line backed by a grep of a code file with ledger in its path")
+
+    def test_sc_red_grep_of_glossary_after_the_sheet_path_is_blocked(self):
+        # Catches: the sheet's own path in an earlier segment covers a grep of GLOSSARY.md. A narrower sheet word alone
+        # does not close this: the scope is the segment, not the word.
+        # Green control: test_sc_green_search_then_line_passes, the same line over the sheet.
+        records = [trg.human("check the sheet"), *none_search(SHEET_PATH_CHAIN, "tu_f3"), trg.assistant_text(QUOTED_LINE)]
+        self.assert_blocked(self.stop(records), "a line backed by a grep of GLOSSARY.md after a read of the sheet path")
+
+    def test_sc_red_bold_label_line_with_no_search_is_blocked(self):
+        # Catches: a bold label that closes before the colon, `**Sheet check**:`, which the line reader misses.
+        records = [trg.human("check the sheet"), trg.assistant_text(BOLD_LINE)]
+        self.assert_blocked(self.stop(records), "a bold-label Sheet check line with no search before it")
+
+    def test_sc_red_numbered_line_with_no_search_is_blocked(self):
+        # Catches: a numbered list item, `1. Sheet check:`, which the line reader misses.
+        records = [trg.human("check the sheet"), trg.assistant_text(NUMBERED_LINE)]
+        self.assert_blocked(self.stop(records), "a numbered Sheet check line with no search before it")
+
+    def test_sc_red_none_of_a_branch_beside_a_question_is_allowed(self):
+        # Catches: any "?" in a reply arms the prose-none arm, so a none of a branch is refused beside a question.
+        records = [trg.human("should I open a PR?"), trg.assistant_text(BRANCH_Q)]
+        self.assert_passes(self.stop(records), "a none of a branch, with a question beside it")
+
+    def test_sc_red_none_of_a_pr_beside_a_question_is_allowed(self):
+        # Catches: any "?" in a reply arms the prose-none arm, so a none of a PR is refused beside a question.
+        records = [trg.human("is it ready to merge?"), trg.assistant_text(PR_NO_Q)]
+        self.assert_passes(self.stop(records), "a none of a PR, with a question beside it")
+
     # ---- green: each case passes on the Stop run as it is now, and must stay green once the check is built
 
     def test_sc_green_search_then_line_passes(self):
@@ -236,14 +297,27 @@ class SheetCheckStopTests(unittest.TestCase):
         records = [trg.human("show an example"), trg.assistant_text("An example:\n```\n" + LINE + "\n```")]
         self.assert_passes(self.stop(records), "a Sheet check line inside a fence")
 
+    def test_sc_green_bold_label_line_after_a_sheet_search_passes(self):
+        # Control for the bold-label red: the same line, after a search of the sheet. It must stay green once the form is read.
+        records = [trg.human("check the sheet"), *sheet_search("tu_s1"), trg.assistant_text(BOLD_LINE)]
+        self.assert_passes(self.stop(records), "a bold-label line after a search of the sheet")
+
+    def test_sc_green_numbered_line_after_a_sheet_search_passes(self):
+        # Control for the numbered red: the same line, after a search of the sheet. It must stay green once the form is read.
+        records = [trg.human("check the sheet"), *sheet_search("tu_s1"), trg.assistant_text(NUMBERED_LINE)]
+        self.assert_passes(self.stop(records), "a numbered line after a search of the sheet")
+
+    def test_sc_green_none_of_the_sheet_asked_with_no_search_stays_blocked(self):
+        # Control for the none-of-a-branch and none-of-a-PR reds: a none that names the sheet still needs its line.
+        records = [trg.human("is there a merge queue on the sheet?"), trg.assistant_text(SHEET_NONE_Q)]
+        self.assert_blocked(self.stop(records), "a none of the open sheet asked with no search")
+
     def test_sc_cost_reply_with_no_sheet_check_line_reads_no_agent_file(self):
         # The cost pin: no Sheet check line, so the Stop reads no agent file. The agent's file is present, so a check
         # that read the agent folder on every Stop would open it here.
         agent_file(self.run_dir, sheet_search("tu_a1"))
         records = [trg.human("should I merge the branch?"), trg.assistant_text("Should I merge the branch first?")]
-        opened = [os.path.normcase(os.path.abspath(p)) for p in self.opens(records)]
-        agent_folder = os.path.normcase(os.path.abspath(os.path.join(self.run_dir, "transcript", "subagents")))
-        read = [p for p in opened if p.startswith(agent_folder + os.sep) or p == agent_folder]
+        read = self.agent_opens(records)
         self.assertEqual(read, [], "a reply with no Sheet check line opened an agent file: %s" % read)
 
     def test_sc_cost_reply_with_no_sheet_check_line_reads_the_transcript_no_more_than_main_does(self):
@@ -255,6 +329,14 @@ class SheetCheckStopTests(unittest.TestCase):
         self.assertLessEqual(reads, TRANSCRIPT_OPENS,
                              "a reply with no Sheet check line opened the transcript %d times, over the main count %d"
                              % (reads, TRANSCRIPT_OPENS))
+
+    def test_sc_cost_line_backed_in_the_main_session_reads_no_agent_file(self):
+        # The cost pin: a line that the session's own search backs reads no agent file. The agent's file is present, so a
+        # check that read the agent folder whenever a line is present would open it here.
+        agent_file(self.run_dir, sheet_search("tu_a1"))
+        records = [trg.human("check the sheet"), *sheet_search("tu_s1"), trg.assistant_text(LINE)]
+        read = self.agent_opens(records)
+        self.assertEqual(read, [], "a line backed in the main session opened an agent file: %s" % read)
 
 
 if __name__ == "__main__":
