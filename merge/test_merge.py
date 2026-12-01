@@ -16005,7 +16005,7 @@ class RedMainBrake(Env):
     def assert_rerun_remedy(self, text, run_id):
         """The way out for a cancelled run is its own failed-only re-run, `gh run rerun <id> --failed`: it re-runs the failed and cancelled jobs, keeps the passed
         ones, and tests the run's own commit. The plain form (every job again, passed ones too) is not named.
-        Grant: owner, 15:38 CST Nov 25, 2026 ("had super well detailed plans and just need to be executed upon"), covers the `--failed` remedy and the job counts the cancelled segment prints.
+        Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner.
         A run with no failed or cancelled job gets the plain rerun: see the case that names it."""
         self.assertIn(f"gh run rerun {run_id} --failed", text, f"the cancelled run {run_id} is not named with its failed-only re-run, `gh run rerun {run_id} --failed`")
         self.assertNotRegex(text, rf"gh run rerun {run_id}\b(?! --failed)", "the cancelled run's re-run is named without --failed, which re-runs the passed jobs too")
@@ -16026,7 +16026,7 @@ class RedMainBrake(Env):
         self.assertNotIn(f"{merge.RERUN_REMEDY} {self.CAN_RED}", out, "the red run gets no re-run remedy: only a cancelled run does")
 
     def test_a_lone_cancelled_newest_run_is_unknown_and_names_its_rerun(self):
-        """Grant: owner, 15:38 CST Nov 25, 2026 ("had super well detailed plans and just need to be executed upon"): the cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
+        """Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner. The cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
         rc, out, before = self.go(*self.lone_cancelled())
         self.refused(rc, out, before)
         self.assertIn("UNKNOWN", out)
@@ -16034,7 +16034,7 @@ class RedMainBrake(Env):
         self.assert_rerun_remedy(out, self.CAN_CANCELLED)
 
     def test_base_verdict_names_the_rerun_of_the_cancelled_run_beside_a_red_run(self):
-        """Grant: owner, 15:38 CST Nov 25, 2026 ("had super well detailed plans and just need to be executed upon"): the cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
+        """Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner. The cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
         runs, jobs = self.cancelled_beside_red()
         self.host = MainRunsHost(self.co, self.other, runs, jobs)
         verdict, detail = merge.base_verdict(self.co, self.host, "main")
@@ -16043,7 +16043,7 @@ class RedMainBrake(Env):
         self.assert_rerun_remedy(detail, self.CAN_CANCELLED)
 
     def test_base_verdict_names_the_rerun_of_a_lone_cancelled_run(self):
-        """Grant: owner, 15:38 CST Nov 25, 2026 ("had super well detailed plans and just need to be executed upon"): the cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
+        """Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner. The cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
         runs, jobs = self.lone_cancelled()
         self.host = MainRunsHost(self.co, self.other, runs, jobs)
         verdict, detail = merge.base_verdict(self.co, self.host, "main")
@@ -16051,8 +16051,9 @@ class RedMainBrake(Env):
         self.assert_rerun_remedy(detail, self.CAN_CANCELLED)
 
     def test_a_lone_cancelled_run_with_no_job_names_the_plain_rerun_not_the_failed_only_one(self):
-        """Grant: owner, 15:38 CST Nov 25, 2026 ("had super well detailed plans and just need to be executed upon"): `--failed` re-runs only the failed and cancelled jobs.
-        A run cancelled before any job started has neither, and GitHub may refuse a failed-only re-run of it, so its remedy is the plain rerun."""
+        """Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner: `--failed` re-runs only the failed and cancelled jobs.
+        A run cancelled before any job started has neither, and GitHub may refuse a failed-only re-run of it, so its remedy is the plain rerun.
+        The plain form for a run with no jobs rests only on a code comment (merge/merge.py about line 2066) and is unmeasured."""
         runs, jobs = self.lone_cancelled(jobs=[])
         self.host = MainRunsHost(self.co, self.other, runs, jobs)
         verdict, detail = merge.base_verdict(self.co, self.host, "main")
@@ -16074,7 +16075,7 @@ class RedMainBrake(Env):
         self.assertNotIn("--confirm refuses it", line[0], "a red main is no refusal (ruling Q5 v)")
 
     def test_the_preview_line_names_the_rerun_of_a_lone_cancelled_run(self):
-        """Grant: owner, 15:38 CST Nov 25, 2026 ("had super well detailed plans and just need to be executed upon"): the cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
+        """Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner. The cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
         rc, out, before = self.go(*self.lone_cancelled(), confirm=False)
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.refs(), before)
@@ -16086,7 +16087,7 @@ class RedMainBrake(Env):
     def test_the_preview_refuses_a_red_base_beside_a_cancelled_run_even_with_its_revert_proven(self):
         """Decision no-merge-onto-red-main: a merged revert would lift the red, but a cancelled run beside it reads UNKNOWN, so the base refuses.
         The preview says confirm refuses it unless --base-red-ok, and confirm refuses it as UNKNOWN.
-        Grant: owner, 15:38 CST Nov 25, 2026 ("had super well detailed plans and just need to be executed upon"): the cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
+        Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner. The cancelled run's way out is its failed-only re-run (assert_rerun_remedy)."""
         B = self.land_breaking_merge()
         A = sh(self.other, "git", "rev-parse", f"{B}^1")
         R, M = self.land_revert(2651, B)
