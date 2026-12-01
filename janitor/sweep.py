@@ -928,6 +928,11 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if dirty:
         return {"path": path, "action": "keep", "reason": "dirty"}
+    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays
+    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.
+    kept_ignored = _ignored_keep(where, path)
+    if kept_ignored:
+        return kept_ignored
     # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh
     # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).
     # `remove_worktree` still has git refuse a locked tree.
@@ -3468,6 +3473,21 @@ def reap_husk(root: str, decision: dict, names):
 # (agent_end_reap.py) and the sweep below both call them.
 
 DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData")
+# The one home for package and tool-cache folder names. Only `_ignored_keep` reads it, to tell a throwaway
+# ignored entry from one worth keeping (decision when-a-worktree-may-be-removed). The build reap never reads
+# it, so it never deletes these folders from a live tree.
+# Not in DEFAULT_BUILD_DIRS because the agent-end build reap deletes those names from live trees, and packages
+# must survive in a live tree. That split is the machine lane's pick (12:19 CST Nov 30), not an owner word.
+# The three tool caches join it by the Sim Manager's pick (13:56 CST Nov 30, undoable, not an owner word).
+PACKAGE_DIRS = ("node_modules", "__pycache__", ".venv", ".ruff_cache", ".mypy_cache", ".pytest_cache")
+# Named ignored files that are throwaway, matched as a path from the tree root (same pick). A nested
+# `.claude/worktrees/` is not listed, so it keeps its tree.
+THROWAWAY_PATHS = (".claude/settings.local.json",)
+# An env file is throwaway only on an allow list, case-sensitive: exactly `.env`, or `.env.` plus one of `local`,
+# `development`, `test`, `production` or `staging`, optionally followed by `.local`. Narrower than the guard's `.env`
+# prefix test on purpose: `.env.bak`, `.env.save`, `.envelope.xlsm` and a `.env-archive/` folder are the owner's files
+# and keep the tree, since a backup of secrets may be the only copy (machine lane's pick, undoable, not an owner word).
+ENV_THROWAWAY_RE = re.compile(r"^\.env(\.(?:local|development|test|production|staging)(\.local)?)?$")
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
 
 
@@ -3484,6 +3504,55 @@ def build_dir_names(optout):
     """The folder names a reap deletes: the defaults plus `buildDirs`. None (delete nothing) when
     the opt-out file is unreadable or mis-shaped."""
     return None if optout is None else set(DEFAULT_BUILD_DIRS) | set(optout.get("buildDirs", []))
+
+
+IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
+
+
+def _is_throwaway_ignored(entry: str, names) -> bool:
+    """True when the git-ignored ENTRY (a status path, a folder with a trailing `/`) is build output,
+    a package or cache folder, a reap trash folder, or an env file. A name with `/` matches the path from
+    the tree root. A bare name matches any one folder in the path. NAMES is the set `build_dir_names`
+    gives, plus the package, cache and named-path sets. An env file is throwaway by `ENV_THROWAWAY_RE`, tested
+    here and not in the guard. A path that cannot be read as a plain name is not throwaway."""
+    if len(entry) >= 2 and entry[0] == entry[-1] == '"':
+        entry = entry[1:-1]
+    parts = [part for part in entry.rstrip("/").split("/") if part]
+    if not parts:
+        return False
+    whole = "/".join(parts)
+    for name in names:
+        if "/" in name:
+            if whole == name or whole.startswith(name.rstrip("/") + "/"):
+                return True
+        elif name in parts:
+            return True
+    if any(is_trash_name(part) for part in parts):
+        return True
+    return bool(ENV_THROWAWAY_RE.match(parts[-1]))
+
+
+def _ignored_keep(where: str, path: str):
+    """The keep decision for a clean tree PATH that holds a git-ignored entry outside the throwaway set,
+    else None. One `git status --porcelain --ignored` read. A failed read keeps. An unreadable opt-out
+    file leaves only the package and cache names throwaway, so an ignored build folder keeps (the safe side).
+    Throwaway also: `PACKAGE_DIRS` (with the tool caches), `THROWAWAY_PATHS` and `ENV_THROWAWAY_RE` env files
+    (Sim Manager picks, 13:56 CST Nov 30, undoable, not owner words). A nested `.claude/worktrees/` keeps."""
+    lines = git_reads.porcelain(path, ignored=True)
+    if lines is None:
+        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+    ignored = [line[3:] for line in lines if line.startswith("!! ")]
+    if not ignored:
+        return None
+    build_names = build_dir_names(read_optout(where))
+    names = set(PACKAGE_DIRS) | set(THROWAWAY_PATHS) | (build_names or set())
+    outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names)]
+    if not outside:
+        return None
+    shown = ", ".join(outside[:IGNORED_SHOWN])
+    if len(outside) > IGNORED_SHOWN:
+        shown += " and %d more" % (len(outside) - IGNORED_SHOWN)
+    return {"path": path, "action": "keep", "reason": "ignored-kept: " + shown}
 
 
 def scan_worktree(wt: str, names, stop_at=None):

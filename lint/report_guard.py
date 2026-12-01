@@ -4059,7 +4059,7 @@ SEARCH_CLAIM_REASON = owner_line(
     SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
 SEARCH_CLAIM_CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test: no match, no further read
 _SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
-                      r"builds?|defines?|records?|finds?|found|there\s+(?:is|are|was|were)|there['’]s)")
+                      r"builds?|defines?|records?|finds?|found|" + _clause.EXISTENTIAL_PATTERN + r")")
 SEARCH_NONE_RE = re.compile(
     r"\b" + _SEARCH_NONE_VERBS + r"\s+(?:no|none)\b|^\W*(?:no|none)\b[^.!?\n]*?\b" + _SEARCH_NONE_VERBS + r"\b"
     r"|\bnone\s+(?:found|exists?)\b", re.I)
