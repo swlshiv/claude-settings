@@ -22,7 +22,7 @@ Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Three flag files per
   --pre-read (PreToolUse, Read)  records the lines read when file_path is the session's own
       handoff, spelled as a full path, with forward slashes, as a short or long Windows
       name, or as ~/.claude/..., and clears the flag when they cover every line. The flag file holds
-      JSON, {"ranges": [[first, last], ...], "agent": bool}; the old text `1` means no ranges.
+      JSON, {"ranges": [[first, last], ...], "agent": bool, "digest": sha256 of the text read}; the text `1` means no ranges.
       Never refuses the read.
   unread_handoff(payload) (import, no flag)  the guard's PreToolUse check calls it. Returns the
       handoff path while the flag is set and the handoff exists, else "".
@@ -142,31 +142,49 @@ def too_big_estimate(result, path):
         return 0
 
 
-def read_flag(sid):
-    """(ranges, agent) from the session's re-read flag file: the line ranges read so far, and whether an agent's
-    rewrite set it. The old text `1`, or any file that is not that JSON, is no ranges and no agent."""
+def handoff_digest(lines):
+    """The sha256 of the handoff's text, from the lines `handoff_lines` returns. It names the text a flag's ranges
+    were read from."""
+    return hashlib.sha256(b"\n".join(lines)).hexdigest()
+
+
+def read_flag(sid, digest):
+    """(ranges, agent) from the session's re-read flag file: the line ranges read so far of the handoff text `digest`
+    names, and whether an agent's rewrite set the flag. Ranges stored for other text, or with no digest (the old file
+    shape), are ranges for text never read: none. The text `1`, or any file that is not that JSON, is no ranges and no
+    agent."""
     try:
         with open(ph.reread_flag_path(sid), "r", encoding="utf-8") as f:
             data = json.loads(f.read())
-        return [(int(a), int(b)) for a, b in data["ranges"]], data.get("agent") is True
+        agent = data.get("agent") is True
+        if data.get("digest") != digest:
+            return [], agent
+        return [(int(a), int(b)) for a, b in data["ranges"]], agent
     except Exception:
         return [], False
 
 
-def write_flag(sid, ranges=(), agent=False):
+def write_flag(sid, digest="", ranges=(), agent=False):
+    """Write the flag file: {"ranges": [[first, last], ...], "agent": bool, "digest": sha256 of the text they were
+    read from}."""
     flag = ph.reread_flag_path(sid)
     os.makedirs(os.path.dirname(flag), exist_ok=True)
     with open(flag, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"ranges": [list(r) for r in ranges], "agent": bool(agent)}))
+        f.write(json.dumps({"ranges": [list(r) for r in ranges], "agent": bool(agent), "digest": digest}))
+
+
+def split_lines(data):
+    """The lines of `data` (bytes), counted as the Read tool counts them: a final newline ends a line, it starts none."""
+    lines = data.split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    return lines
 
 
 def handoff_lines(handoff):
     """The handoff's lines as bytes, counted as the Read tool counts them: a final newline ends a line, it starts none."""
     with open(handoff, "rb") as f:
-        lines = f.read().split(b"\n")
-    if lines and lines[-1] == b"":
-        lines.pop()
-    return lines
+        return split_lines(f.read())
 
 
 def read_range(tool_input, lines):
@@ -212,23 +230,48 @@ def unread_note(payload):
     runs on a refusal only. Never raises."""
     try:
         sid = payload["session_id"]
-        ranges, agent = read_flag(sid)
-        return agent, span_text(unread_ranges(ranges, len(handoff_lines(ph.handoff_path(sid)))))
+        lines = handoff_lines(ph.handoff_path(sid))
+        ranges, agent = read_flag(sid, handoff_digest(lines))
+        return agent, span_text(unread_ranges(ranges, len(lines)))
     except Exception:
         return False, ""
 
 
+def written_digest(tool_name, tool_input, handoff):
+    """The digest of the handoff text a Write, Edit or MultiEdit leaves, worked out before the write runs: a Write's
+    content, or the handoff with each edit applied in order. "" when it cannot be worked out (no ranges are stored with
+    it, so a wrong digest costs nothing)."""
+    try:
+        if tool_name == "Write":
+            text = tool_input["content"]
+        else:
+            with open(handoff, "r", encoding="utf-8", newline="") as f:
+                text = f.read()
+            for edit in (tool_input["edits"] if tool_name == "MultiEdit" else [tool_input]):
+                old, new = edit["old_string"], edit["new_string"]
+                text = text.replace(old, new) if edit.get("replace_all") else text.replace(old, new, 1)
+        return handoff_digest(split_lines(text.encode("utf-8")))
+    except Exception:
+        return ""
+
+
 def agent_rewrite(payload):
     """Set the session's re-read flag, marked as an agent's rewrite, when an agent's Write, Edit or MultiEdit names the
-    session's handoff. The audit flag stays as it is. The main session's own write sets nothing. The guard calls this
-    once judge() has let the call through. Only a path compare runs on any other call. Never raises."""
+    session's handoff inside the post-compaction window (the audit flag or the rewrite flag is on disk). The flag holds
+    the digest of the new text. Outside the window the write is a pre-compaction checkpoint and sets nothing. The audit
+    flag stays as it is. The main session's own write sets nothing. The guard calls this once judge() has let the call
+    through. Only a tool-name test runs on any other call, and two flag stats on an agent's Write, Edit or MultiEdit
+    outside the window. Never raises."""
     try:
         if ph is None or payload.get("tool_name") not in ("Write", "Edit", "MultiEdit") or not from_agent(payload):
             return
         sid = payload.get("session_id")
-        fp = (payload.get("tool_input") or {}).get("file_path")
+        if not (os.path.isfile(ph.audit_flag_path(sid)) or os.path.isfile(ph.rewrite_flag_path(sid))):
+            return
+        tool_input = payload.get("tool_input") or {}
+        fp = tool_input.get("file_path")
         if sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid):
-            write_flag(sid, (), True)
+            write_flag(sid, written_digest(payload["tool_name"], tool_input, ph.handoff_path(sid)), (), True)
     except Exception:
         pass
 
@@ -730,14 +773,15 @@ def note_read(sid, flag, tool_input):
     that cannot be read clears the flag: there is nothing left to read."""
     try:
         lines = handoff_lines(ph.handoff_path(sid))
-        ranges, agent = read_flag(sid)
+        digest = handoff_digest(lines)
+        ranges, agent = read_flag(sid, digest)   # a rewrite changed the text: earlier reads count for none of it
         got = read_range(tool_input, lines)
         if got:
             ranges.append(got)
         if not unread_ranges(ranges, len(lines)):
             os.remove(flag)
-        elif got:
-            write_flag(sid, ranges, agent)
+        else:
+            write_flag(sid, digest, ranges, agent)
     except OSError:
         if os.path.isfile(flag):
             os.remove(flag)
