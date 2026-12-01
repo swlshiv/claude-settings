@@ -583,7 +583,7 @@ def block_reason(p):
     return None
 
 
-def stamp_of(header):
+def heading_time_of(header):
     return STAMP.search(header).group(0)
 
 
@@ -2523,7 +2523,7 @@ def expect_numbers_named(name, p, numbers):
 def expect_grant_block(name, p, text):
     reason = block_reason(p) or ""
     check(name + ": blocks", p.code == 0 and block_reason(p) is not None, p.desc())
-    check(name + ": names the message", names_message(reason, stamp_of(BLOCK_HEADER), text), reason)
+    check(name + ": names the message", names_message(reason, heading_time_of(BLOCK_HEADER), text), reason)
 
 
 # Chat picks: F46 and F43. A pick is a chat answer to a waiting-page item, so the owner's pick needs a send.
@@ -3107,7 +3107,7 @@ def case_long_or_bulleted_message_is_a_burst():
         expect_block("burst %s: blocks" % sid, p)
         block = read_blocks(read_file(inbox_of(cfg, sid)))[0]
         check("burst %s: the reason names the message" % sid,
-              names_message(block_reason(p) or "", stamp_of(block["header"]), text), block_reason(p))
+              names_message(block_reason(p) or "", heading_time_of(block["header"]), text), block_reason(p))
 
 
 def case_burst_jotted_passes():
@@ -3255,14 +3255,14 @@ def hold_opens(cfg, sid, transcript):
 def hold_names_each_message(name, sysmsg, cfg, sid):
     """Each message of the inbox is named in `sysmsg`, by its stamp or by the start of its text."""
     for block in read_blocks(read_or_empty(inbox_of(cfg, sid))):
-        stamp = stamp_of(block["header"])
-        check("%s: names the message stamped %s" % (name, stamp),
-              names_message(sysmsg, stamp, block["text"] or ""), sysmsg)
+        heading_time = heading_time_of(block["header"])
+        check("%s: names the message at %s" % (name, heading_time),
+              names_message(sysmsg, heading_time, block["text"] or ""), sysmsg)
 
 
 def case_held_hold_defers_a_burst_with_no_items():
-    """RED on main: while the audit hold reads held, a burst with no items gives no block. Its reasons go out as a
-    systemMessage that says the hold defers them."""
+    """While the audit hold reads held, a burst with no items gives no block. Its reasons go out in a systemMessage
+    that says the hold defers them, so the agent still hears them."""
     cfg, sid = new_cfg(), "hold-defer"
     transcript = hold_transcript(cfg, sid, "sent")
     hold_burst(cfg, sid)
@@ -3349,8 +3349,8 @@ def case_held_stop_with_every_message_jotted_prints_nothing():
 
 
 def case_stop_with_no_held_audit_reads_no_transcript_for_the_hold():
-    """Cost pin, GREEN on main: a Stop with no audit flag, or an owed one, opens the transcript for the hold 0 times. The
-    hold costs one flag read there."""
+    """Cost pin: a Stop with no audit flag, or an owed one, opens the transcript for the hold 0 times. The hold costs
+    one flag read there, so these Stops stay cheap."""
     for sid, flag, label in (("hold-cost-none", None, "no flag"), ("hold-cost-owed", "1", "owed flag")):
         cfg = new_cfg()
         transcript = hold_transcript(cfg, sid, flag)
@@ -3361,8 +3361,8 @@ def case_stop_with_no_held_audit_reads_no_transcript_for_the_hold():
 
 
 def case_held_stop_reads_the_transcript_for_the_hold_once():
-    """Cost control, RED on main: the counter sees the hold's read. A held Stop opens the transcript for the hold exactly
-    once. Main has no hold read, so it opens none."""
+    """Cost control: a held Stop opens the transcript for the hold exactly once, the one read the hold costs. A Stop
+    that skips that read counts 0 and fails here."""
     cfg, sid = new_cfg(), "hold-cost-held"
     transcript = hold_transcript(cfg, sid, "sent")
     hold_burst(cfg, sid)
