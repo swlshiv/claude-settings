@@ -191,7 +191,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
     PR opens can give both runs `draft=false`. One then cancels the other. Its cancelled check runs
     can stop the merge, even for an admin (PR 381, Sonnet prompt judges).
     After `gh pr ready`, a run of only skipped jobs proves nothing. Wait for a run on the head that
-    ran, or dispatch one. See `snippets.md`, section 5b. Never mark ready in the same second as the
+    ran, or start a manual run. See `snippets.md`, section 5b. Never mark ready in the same second as the
     create. The merge tool refuses an all-skipped head. Incidents: PR 352 (per-file checkout in a
     worktree) and PR 360 (rm rules beside a redirect).
 12. **Cheap checks first.** Give each expensive job `needs:` the cheap static job. A red static check

@@ -4,7 +4,7 @@
 
 **Where.** `hooks/mutate_guard.py`: `TARGETS` has no `guard_merge` entry. `GUARD_MODULE_FAMILIES` has the row `"hooks/guard_merge.py": ["merge", "dispatch-pr-head"]`.
 
-**Decision.** `dispatch-not-on-pr-head` (a dispatch run stays off an open PR's head; it defines rule `dispatch-pr-head`).
+**Decision.** `dispatch-not-on-pr-head` (a manual run stays off an open PR's head; it defines rule `dispatch-pr-head`).
 
 **Retire.** `hooks/test_mutate_ci.py`, with a case that is red while `merge` or `dispatch-pr-head` scores 0 mutants of `hooks/guard_merge.py`. The closing PR adds the target and at least one mutant per family. One of them breaks the in-progress refusal (decision `dispatch-not-on-pr-head`).
 

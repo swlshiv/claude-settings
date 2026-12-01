@@ -167,15 +167,16 @@ Read the head's runs first:
 gh run list --commit <head-sha> --json name,status,conclusion
 ```
 
-If no run has status `completed`, dispatch on the PR's branch:
+If the head shows no run at all, start a manual run on the PR's branch:
 
 ```sh
 gh workflow run <workflow-file> --ref <branch>
 ```
 
-If any run has status `completed`, whatever its conclusion, do not dispatch on the PR's branch. A
-dispatch run there marks the head, and a red job blocks the merge. Dispatch on a new branch instead.
-It has one empty commit on top of the head: the same tree, a different commit.
+If the head shows any run, queued, in progress or completed, whatever its conclusion (a skipped run
+too), do not start a manual run on the PR's branch. A manual run there marks the head, and a red job
+blocks the merge. Start the manual run on a new branch instead. It has one empty commit on top of the
+head: the same tree, a different commit.
 
 ```sh
 new=$(git commit-tree <head-sha>^{tree} -p <head-sha> -m "CI run only")
@@ -191,9 +192,9 @@ git push origin "origin/<new-branch>:refs/heads/archive/<new-branch>" && git pus
 ```
 
 A new branch at the same commit does not help. It marks the same commit. Decision
-`dispatch-not-on-pr-head` (a dispatch run stays off a PR head) holds this rule.
+`dispatch-not-on-pr-head` (a manual run stays off a PR head) holds this rule.
 
-`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A dispatch run skips
+`gh workflow run` needs a `workflow_dispatch` trigger in the workflow. A manual run skips
 `all-jobs-passed`, which runs only on a pull request. In a repo that requires it, run `gh pr ready`
 or push anew instead.
 

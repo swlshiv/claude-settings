@@ -722,18 +722,25 @@ def _ready_push_run(host, number: int, head: str):
 # (Host.runs reads every event; judge_runs keeps the newest run per workflow), so a red manual run blocks the merge until the head
 # moves. This guard stops the mistake that makes the run; the merge tool's counting is the owner's to change.
 # `gh workflow run <workflow> --ref X` is refused when X, or a local origin branch at X's commit, is the head of an open pull request
-# (a draft too) whose head already shows a completed run. A head that shows no completed run is allowed: it is the run the merge
-# tool's own remedy asks for. A failed read is allowed, with one stderr line, as ready-pr-push allows it (decision
-# dispatch-not-on-pr-head). No tag form, and no `gh api .../dispatches` form.
-# Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not the default branch, in a repo that uses the merge
-# tool and runs CI. Then: one open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), at
-# most one `git rev-parse` of the ref's tracking commit, and one run-list read per matched pull request head, so two gh calls for the
-# one pull request a ref names. One deadline each. No timer, no process left running.
+# (a draft too) whose head already shows any run: queued, in progress or completed, a skipped one too. A head that shows no run is
+# allowed. A failed read is allowed, with one stderr line, as ready-pr-push allows it
+# (decision dispatch-not-on-pr-head). No tag form, and no `gh api .../dispatches` form.
+# A ref of `$(git branch --show-current)` or `$(git rev-parse --abbrev-ref HEAD)` is read as the folder's current branch, with git. Any
+# other ref that holds `$` or a backtick cannot be read: it is allowed with one stderr line and no gh call.
+# `-R <repo>` names the repo to gate on: the folder's merge-tool stamp is not read for it, and the open-pull-request list is the gate.
+# Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not main or master. Then, in a repo that uses the merge
+# tool and runs CI, or in the repo `-R` names: local git reads (the folder's current branch, the default-branch lookup, the ref's tracking commit), one
+# open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), and one run-list read per matched
+# pull request head, so two gh calls for the one pull request a ref names. Each gh read has its own 10 s deadline. No timer, no process left running.
 DISPATCH_VALUE_FLAGS = ("-f", "-F", "--raw-field", "--field")  # flags whose next word is an input, never the ref
-DISPATCH_REPO_URL = re.compile(r"^https?://[^/]+/([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+DISPATCH_REPO_NAME = re.compile(r"^(?:https?://)?(?:[^/\s]+/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?$")  # OWNER/NAME, HOST/OWNER/NAME or a URL
+DISPATCH_BRANCH_READS = {  # the two refs read as the folder's current branch, and the git read that answers each
+    "$(git branch --show-current)": ("branch", "--show-current"),
+    "$(git rev-parse --abbrev-ref HEAD)": ("rev-parse", "--abbrev-ref", "HEAD"),
+}
 DISPATCH_PR_HEAD_REASON = (
     "Rule (Git, manual runs): this manual run goes to a ref whose commit is the head of open pull request #%s, and that head already "
-    "shows a finished run. The run's check runs attach to that commit, and the merge reads every check run on the head, so a red job "
+    "shows a run: queued, in progress or completed. The run's check runs attach to that commit, and the merge reads every check run on the head, so a red job "
     "in this run blocks that merge until the head moves. "
     "Remedy: to run these jobs on the same code, make a new branch for this run with one empty commit on top "
     "(`git commit --allow-empty`), push it, run the workflow on that new branch, and delete that branch when the run ends. "
@@ -743,6 +750,7 @@ DISPATCH_PR_HEAD_REASON = (
     + COMPLY_TAIL
 )
 DISPATCH_PR_HEAD_WARNING = "dispatch-pr-head: the %s read failed (%s), so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
+DISPATCH_REF_WARNING = "dispatch-pr-head: the ref of this manual run cannot be read, so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
 
 
 def _dispatch_call(rest):
@@ -761,7 +769,7 @@ def _dispatch_call(rest):
         if taken == 2:
             repo = args[index + 1] if index + 1 < len(args) else ""
         elif taken == 1:
-            repo = arg.split("=", 1)[1] if arg.startswith("--repo=") else arg[2:]
+            repo = arg.split("=", 1)[1] if arg.startswith("--repo=") else arg[2:].removeprefix("=")
         elif arg in ("--ref", "-r"):
             ref = args[index + 1] if index + 1 < len(args) else ""
             taken = 2
@@ -772,8 +780,22 @@ def _dispatch_call(rest):
         elif arg in DISPATCH_VALUE_FLAGS:
             taken = 2
         index += taken or 1
-    found = DISPATCH_REPO_URL.match(repo)
+    found = DISPATCH_REPO_NAME.match(repo)
     return ref, found.group(1) if found else repo
+
+
+def _dispatch_ref(where: str, ref: str):
+    """The branch name the call's ref reads as, or None when it cannot be read. `refs/heads/` is dropped. The two current-branch
+    substitutions read the folder's branch with git (None when git answers nothing, such as a detached HEAD); any other ref with
+    `$` or a backtick is a shell word the guard cannot resolve."""
+    ref = " ".join(ref.split())
+    if ref in DISPATCH_BRANCH_READS:
+        found = _git(where, *DISPATCH_BRANCH_READS[ref])
+        name = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+        return name if name and name != "HEAD" else None
+    if "$" in ref or "`" in ref:
+        return None
+    return ref.removeprefix("refs/heads/")
 
 
 def _dispatch_matches(where: str, ref: str, rows):
@@ -788,7 +810,7 @@ def _dispatch_matches(where: str, ref: str, rows):
 
 
 def _dispatch_run_shown(host, head: str):
-    """(True or False, "") when the head's run list says whether it shows a completed run, else (None, why) when the read cannot run."""
+    """(True or False, "") when the head's run list says whether it shows a run, of any status, else (None, why) when the read cannot run."""
     try:
         with merge_module().shared_deadline(READY_PUSH_LIST_SECONDS):
             runs = host.runs(head)
@@ -796,12 +818,12 @@ def _dispatch_run_shown(host, head: str):
         return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
     except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
         return None, " ".join(str(e).split()) or type(e).__name__
-    return any(r.get("status") == "completed" for r in runs), ""
+    return bool(runs), ""
 
 
 def shell_hit(call):
-    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a completed run (rule dispatch-pr-head).
-    A failed read lets the call through with one stderr line."""
+    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
+    A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
     stripped = getattr(call, "stripped", None)
     if not stripped or "workflow" not in stripped:
         return
@@ -812,9 +834,15 @@ def shell_hit(call):
         found = _dispatch_call(rest) if rest else None
         if not found or not found[0]:
             continue
-        ref, repo = found[0].removeprefix("refs/heads/"), found[1]
+        repo = found[1]
         where = push_target(segment, stripped, call.cwd)[0]
-        if not where or not uses_merge_tool(where) or runs_no_ci(where):
+        if repo:  # the repo `-R` names is the gate: the folder's stamp says nothing about it
+            where = where or call.cwd
+        elif not where or not uses_merge_tool(where) or runs_no_ci(where):
+            continue
+        ref = _dispatch_ref(where, found[0])
+        if ref is None:
+            warning = warning or DISPATCH_REF_WARNING
             continue
         if ref in DEFAULT_BRANCH_FALLBACK or ref == resolve_default_base(where):
             continue
