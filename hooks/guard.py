@@ -283,6 +283,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        request, a run with a red job, another branch, an archive push, a repo with no CI and the merge tool
                        pass. A failed pull request read passes with one stderr line. GitHub reads only on a push: a list read, and
                        a check-runs read when a ready pull request holds the branch.
+  dispatch-pr-head     deny. A `gh workflow run <workflow> --ref X` (Bash or PowerShell) when X, or a local origin branch at X's
+                       commit, is the head of an open pull request, a draft too, whose head already shows a run (any status), in a
+                       repo that uses the merge tool, or in the repo `-R` names. A bandaid: the manual run's check runs count
+                       against that head. A ref with no such pull request, a head with no run, main or master, no ref, and a failed
+                       read or a ref the guard cannot read (one stderr line) pass. GitHub reads only on such a run: a list read,
+                       and a run-list read per matched head.
   ready-mcp-mark-guard deny. Marking a pull request ready by MCP update_pull_request with draft false, or by the
                        shell `gh pr ready` without --undo, when this session's transcript shows no `merge <pr> --ready` run that passed its ready checks on the
                        pull request's current head, in a repo that uses the merge tool. A draft true or body-only
