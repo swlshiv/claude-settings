@@ -1400,7 +1400,7 @@ def agent_owned_worktree(root: str):
 from shared_names import (  # noqa: E402  the one home; lint/check_agent_models.py reads REMOTE_SERVER and LANE_EFFORT from here
     CREATE_SESSION_TOOL, LANE_EFFORT, REMOTE_OUTWARD_TOOLS, REMOTE_SERVER, is_lane_create_session, lane_tags,  # noqa: F401  REMOTE_SERVER and LANE_EFFORT re-exported: lint/check_agent_models.py reads guard.REMOTE_SERVER and guard.LANE_EFFORT
 )
-from shared_names import opens_fence, LANE_TAG  # noqa: E402, F401  re-export: hooks/test_shared_names.py reads guard.LANE_TAG; the one home of the lane tag, shared with guard_merge
+from shared_names import opens_fence  # noqa: E402
 
 
 def owner_names_model(payload, model, role=None) -> bool:

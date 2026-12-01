@@ -26,7 +26,9 @@ import hashlib
 import io
 import json
 import os
+import plistlib
 import random
+import re
 import shlex
 import shutil
 import signal
@@ -521,6 +523,10 @@ _TEMP_STEP_STUB = None
 def setUpModule():
     global _TEMP_STEP_STUB
     os.environ["CLAUDE_CONFIG_DIR"] = CFG
+    # The DerivedData root every full run in this file reads when a case sets none: an empty folder, never
+    # the real ~/Library/Developer/Xcode/DerivedData. The DerivedData cases below set their own root.
+    os.environ["JANITOR_DERIVED_DATA"] = os.path.join(ROOT, "derived-data-empty")
+    os.makedirs(os.environ["JANITOR_DERIVED_DATA"], exist_ok=True)
     build_main_fixture()
     # The step reads the real %LOCALAPPDATA%\Temp\claude. The full-mode `--confirm` cases here reach it
     # on Windows, so it is stubbed for the whole module. A case about the step patches it itself.
@@ -6417,6 +6423,241 @@ class OneLsofPerRunTests(_AgentEndFixture):
         self.assertIsNone(answers[missing], "a folder that does not exist was kept: %r" % answers)
 
 
+AGENT_RUN_TYPE = "sub" "agent"  # the harness payload's own type value, split as lint/test_retired_names.py OLD_WORD is
+
+
+class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
+    """A SubagentStop run keeps an orphan in the ending agent's tree while one of that agent's OWN background
+    tasks still runs: the harness wakes the agent on that task's notice, so the agent has not finished. An own
+    task is a running `shell` or `monitor` entry of `background_tasks` whose id is in the agent's transcript
+    under a launch line. A payload with no `background_tasks` list reads as nothing running. A keep arm reads
+    the orphan's own decision row after the scope check, so it cannot pass on a run that read nothing. Each
+    reap arm is a control that holds on the old code too."""
+
+    TASK = "bTESTtask01"
+    KEEP_CAUSE = "a running own background task did not keep its orphan"
+    REAP_CAUSE = "an orphan with no running own task was not reaped"
+    UNREADABLE_CAUSE = "an unreadable transcript did not keep an orphan for a listed own candidate"
+    MISSING_PATH_CAUSE = "a listed own task with no transcript path did not keep its orphan"
+    COMPLETED_CAUSE = "a completed own task kept its orphan"
+
+    @staticmethod
+    def launch_text(task_id, moved=False):
+        """The tool result a transcript holds for a background launch. MOVED is a foreground call that the
+        harness moved to the background after its timeout."""
+        if moved:
+            head = ("Command did not complete within its 120s timeout and was moved to the background (ID: %s)."
+                    % task_id)
+        else:
+            head = "Command running in background with ID: %s." % task_id
+        return head + " Output is being written to: tasks/%s.output" % task_id
+
+    @staticmethod
+    def task(task_id, kind="shell", status="running"):
+        """A `background_tasks` entry in the shape the payload logs: shell and monitor entries carry a
+        command and agent-run entries carry an agent_type. STATUS is running unless a case names another."""
+        entry = {"id": task_id, "type": kind, "status": status, "description": "fixture task"}
+        if kind in ("shell", "monitor"):
+            entry["command"] = "sleep 120"
+        else:
+            entry["agent_type"] = "general-purpose"
+        return entry
+
+    def write_transcript(self, agent, *texts):
+        """AGENT's transcript at the path the payload names: one JSON line per tool result, each holding a text."""
+        lines = [{"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_fixture%d" % number, "content": text}]}}
+            for number, text in enumerate(texts)]
+        path = self.agent_transcript(agent)
+        write(path, "".join(json.dumps(line) + "\n" for line in lines))
+        return path
+
+    def unreadable_transcript(self, agent):
+        """AGENT's transcript path with a folder where the file belongs, so the path exists and no read of it works."""
+        path = self.agent_transcript(agent)
+        os.makedirs(path)
+        with self.assertRaises(OSError):
+            open(path, encoding="utf-8").close()
+        return path
+
+    def spawn_orphan(self, wt):
+        """An orphan with its cwd in WT. The hook may stop it first, so the cleanup tolerates a process already gone."""
+        pid, _port, cleanup = spawn_orphaned_listener(wt)
+        self.addCleanup(self.stop_quietly, cleanup)
+        return pid
+
+    def spawn_live_parent(self, wt):
+        """A listener whose parent stays alive: the not-orphaned shape."""
+        pid, _port, cleanup = spawn_plain_listener(wt)
+        self.addCleanup(self.stop_quietly, cleanup)
+        return pid
+
+    @staticmethod
+    def stop_quietly(cleanup):
+        try:
+            cleanup()
+        except OSError:
+            pass  # the hook already stopped this process
+
+    def run_case(self, agent, wt, pids, background=MISSING, transcript=None):
+        """The SubagentStop run for AGENT in tree WT, with BACKGROUND and TRANSCRIPT in the payload (MISSING leaves
+        `background_tasks` out). Returns each PID's decision. The scope comes first: the run has no run-level
+        reason, and it read every PID."""
+        extra = {}
+        if background is not MISSING:
+            extra["background_tasks"] = background
+        if transcript is not None:
+            extra["agent_transcript_path"] = transcript
+        record = self.run_in_process(agent, wt, extra=extra)
+        self.assertIsNone(record.get("reason"), "the run stopped at a run-level reason: %r" % record.get("reason"))
+        by_pid = {}
+        for decision in record.get("decisions") or []:
+            by_pid.setdefault(decision.get("pid"), decision)
+        for pid in pids:
+            self.assertIn(pid, by_pid, "the run never read orphan pid %d in the agent's tree" % pid)
+        return by_pid
+
+    def assert_row(self, by_pid, pid, action, reason, cause):
+        row = by_pid[pid]
+        self.assertEqual((row.get("action"), row.get("reason")), (action, reason), "%s: %r" % (cause, row))
+
+    def test_a_running_own_shell_task_keeps_its_orphan(self):
+        wt = self.add("ownshell")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("ownshell", self.launch_text(self.TASK))
+        # The own task comes last, after a sibling's: a check that reads only the first entry cannot decide the case.
+        background = self.running_elsewhere() + [self.task("bSIBLING01"), self.task(self.TASK)]
+        by_pid = self.run_case("ownshell", wt, [pid], background=background, transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_a_task_moved_to_the_background_keeps_its_orphan(self):
+        wt = self.add("movedtask")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("movedtask", self.launch_text(self.TASK, moved=True))
+        by_pid = self.run_case("movedtask", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_an_empty_background_list_reaps_the_orphan(self):
+        wt = self.add("emptylist")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("emptylist", "Starting the review.")
+        by_pid = self.run_case("emptylist", wt, [pid], background=[], transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_running_sibling_tasks_not_in_the_transcript_reap_the_orphan(self):
+        wt = self.add("siblings")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("siblings", self.launch_text("bOTHERTASK"))
+        # Full size: 40 running entries, shell and agent-run, none of them this agent's.
+        siblings = [self.task("bSIB%05d" % number, "shell" if number % 2 else AGENT_RUN_TYPE) for number in range(40)]
+        by_pid = self.run_case("siblings", wt, [pid], background=siblings, transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_an_own_task_that_dropped_off_the_list_reaps_the_orphan(self):
+        wt = self.add("dropped")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("dropped", self.launch_text(self.TASK))
+        by_pid = self.run_case("dropped", wt, [pid], background=[self.task("bSIBLING01")], transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_a_completed_own_shell_task_does_not_keep_its_orphan(self):
+        # The id is in the transcript, so only the status says this task has ended. The running keep above is its control.
+        wt = self.add("completedtask")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("completedtask", self.launch_text(self.TASK))
+        by_pid = self.run_case("completedtask", wt, [pid], background=[self.task(self.TASK, status="completed")],
+                               transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.COMPLETED_CAUSE)
+
+    def test_an_unreadable_transcript_keeps_the_orphan_for_a_listed_own_candidate(self):
+        wt = self.add("unreadable")
+        pid = self.spawn_orphan(wt)
+        transcript = self.unreadable_transcript("unreadable")
+        by_pid = self.run_case("unreadable", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.UNREADABLE_CAUSE)
+
+    def test_a_payload_with_no_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
+        # run_case leaves the path key out, so the reaper has no transcript to read for the listed own task.
+        wt = self.add("nopath")
+        pid = self.spawn_orphan(wt)
+        by_pid = self.run_case("nopath", wt, [pid], background=[self.task(self.TASK)])
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
+
+    def test_an_empty_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
+        wt = self.add("emptypath")
+        pid = self.spawn_orphan(wt)
+        by_pid = self.run_case("emptypath", wt, [pid], background=[self.task(self.TASK)], transcript="")
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
+
+    def test_an_unreadable_transcript_reaps_when_no_own_candidate_is_listed(self):
+        # Control for the case above: with only agent entries listed, no shell or monitor task can be own.
+        wt = self.add("unreadablectl")
+        pid = self.spawn_orphan(wt)
+        transcript = self.unreadable_transcript("unreadablectl")
+        by_pid = self.run_case("unreadablectl", wt, [pid], background=self.running_elsewhere(), transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_a_windows_shaped_dead_parent_with_an_own_task_keeps_the_orphan(self):
+        wt = self.add("winshape")
+        pid = self.spawn_live_parent(wt)
+        real_is_orphan = sweep.is_orphan
+        self.assertIs(real_is_orphan(pid), False, "fixture: the live-parent listener already reads as orphaned")
+        transcript = self.write_transcript("winshape", self.launch_text(self.TASK))
+
+        def dead_parent_read(candidate):
+            return True if candidate == pid else real_is_orphan(candidate)
+
+        with mock.patch.object(sweep, "is_orphan", dead_parent_read):
+            self.assertIs(self.reap.tree_root_orphaned(pid, wt), True,
+                          "fixture: the patched read does not make the root orphaned")
+            by_pid = self.run_case("winshape", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_a_payload_with_no_background_tasks_field_reaps_as_before(self):
+        # The transcript holds a running launch line, so only the missing list can explain a reap.
+        wt = self.add("nofield")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("nofield", self.launch_text(self.TASK))
+        by_pid = self.run_case("nofield", wt, [pid], background=MISSING, transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_one_own_running_task_keeps_every_orphan_at_that_stop(self):
+        # A named trade-off: one own running task keeps every reap candidate at this stop, a true `cmd &`
+        # leftover included, until the agent's next stop. This pins that the keep covers the whole stop.
+        wt = self.add("tradeoff")
+        pids = [self.spawn_orphan(wt), self.spawn_orphan(wt)]
+        transcript = self.write_transcript("tradeoff", self.launch_text(self.TASK))
+        by_pid = self.run_case("tradeoff", wt, pids, background=[self.task(self.TASK)], transcript=transcript)
+        for pid in pids:
+            self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_a_running_monitor_task_counts_as_own(self):
+        wt = self.add("monitortask")
+        pid = self.spawn_orphan(wt)
+        monitor = "mTESTmon001"
+        transcript = self.write_transcript("monitortask", self.launch_text(monitor))
+        by_pid = self.run_case("monitortask", wt, [pid], background=[self.task(monitor, "monitor")],
+                               transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_an_agent_task_does_not_count_as_own(self):
+        wt = self.add("agenttype")
+        pid = self.spawn_orphan(wt)
+        child = "aTESTagent001"
+        transcript = self.write_transcript("agenttype", self.launch_text(child))
+        by_pid = self.run_case("agenttype", wt, [pid], background=[self.task(child, "agent")], transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_an_agent_run_task_does_not_count_as_own(self):
+        wt = self.add("agentruntype")
+        pid = self.spawn_orphan(wt)
+        child = "aTESTagentrun1"
+        transcript = self.write_transcript("agentruntype", self.launch_text(child))
+        by_pid = self.run_case("agentruntype", wt, [pid], background=[self.task(child, AGENT_RUN_TYPE)],
+                               transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+
 class AgentEndOwnWorktreeTests(_AgentEndFixture):
     """When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending agent's OWN
     worktree under `.claude/worktrees/agent-*`, whatever its state. Its row says it is kept for
@@ -8770,8 +9011,8 @@ class BuildDirReapTests(unittest.TestCase):
         _age_admin_files(quiet, 31 * 60)
         real = self.reap._decide
 
-        def then_start_build(target):
-            answer = real(target)
+        def then_start_build(target, payload=None):
+            answer = real(target, payload)
             proc = self.hold_cwd(late)  # the build's cwd is the worktree root
             if on_build is not None:
                 on_build(proc, late)
@@ -12481,6 +12722,420 @@ class DraftIdlePassTests(unittest.TestCase):
         self.assertEqual(preview.calls, [], "a preview started the merge tool: %s" % preview.calls)
         self.assertIn("WOULD run merge --draft-idle in %s" % github, out.getvalue(),
                       "a preview did not print WOULD run for the github root: " + out.getvalue())
+
+
+# ------------------------------------- Xcode DerivedData folders (janitor/sweep.py, full mode)
+#
+# An Xcode DerivedData folder sits under ~/Library/Developer/Xcode/DerivedData, or under JANITOR_DERIVED_DATA
+# when that is set. Its info.plist key `WorkspacePath` names the workspace it was built for. The sweep judges each
+# subfolder and prints one row for it, kind `derived-data`, REAP or KEEP with a reason. --confirm removes the REAP
+# folders; a preview removes nothing. A folder is REAP only when all of these hold: its info.plist parses and
+# WorkspacePath is an absolute path that does not exist, while that path's first two components exist (an unmounted
+# volume is unknown, not gone); the folder is not a link; no process has its cwd or an open file inside it; no live
+# session record's cwd is inside it; the folder and its info.plist are idle one hour or more. Decision
+# build-dirs-reaped-at-agent-end: build output is regenerable, so the process and session checks are the guard.
+#
+# Each case runs the real sweep as a child process, as LeftoverTempFolderTests does, with LEFTOVER_RUNNER's stubs
+# and a clock that starts at the fixture's moment. Every keep arm sits beside a control: a gone-workspace folder
+# idle two hours that the same run must remove, so a keep cannot pass over a sweep that judged nothing. Each
+# failure names one cause.
+
+DERIVED_IDLE_SECONDS = 2 * 3600  # over the one-hour idle limit, with a wide margin
+DERIVED_FRESH_SECONDS = 10 * 60  # under the one-hour idle limit, with a wide margin
+
+
+def derived_age(folder, seconds_old, now):
+    """Set FOLDER and every entry under it to SECONDS_OLD before NOW. Call it after the last write: a write moves
+    its folder's own mtime. A link is aged as a link, never through to its target. Where os.utime cannot take
+    follow_symlinks=False (Windows), the walk skips each link and never descends into one, so no target is aged."""
+    mtime = now - seconds_old
+    as_link = os.utime in os.supports_follow_symlinks
+    for dirpath, dirnames, filenames in os.walk(folder):
+        if not as_link:
+            # os.walk descends a junction, which os.path.islink does not see, so prune links before the walk does.
+            dirnames[:] = [name for name in dirnames if not sweep.is_link(os.path.join(dirpath, name))]
+        for name in dirnames + filenames:
+            path = os.path.join(dirpath, name)
+            if as_link:
+                os.utime(path, (mtime, mtime), follow_symlinks=False)
+            elif not sweep.is_link(path):
+                os.utime(path, (mtime, mtime))
+        os.utime(dirpath, (mtime, mtime))
+
+
+def derived_plant(folder, seconds_old, now, workspace=None, raw=None):
+    """FOLDER with one build file, and an info.plist that names WORKSPACE, or holds RAW bytes, or is absent when
+    neither is given. Every mtime is SECONDS_OLD before NOW."""
+    write(os.path.join(folder, "Build", "products.bin"), "built\n")
+    body = raw
+    if body is None and workspace is not None:
+        body = plistlib.dumps({"WorkspacePath": workspace})
+    if body is not None:
+        with open(os.path.join(folder, "info.plist"), "wb") as handle:
+            handle.write(body)
+    derived_age(folder, seconds_old, now)
+
+
+class DerivedDataReapTests(unittest.TestCase):
+    """The derived-data arm of the full sweep. Each case names the rule it holds; each keep arm has a control."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="dd-", dir=ROOT)
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.now = time.time()  # the fixture's moment: every age counts back from it
+        self.derived = os.path.join(self.base, "DerivedData")
+        self.home = os.path.join(self.base, "home")  # HOME of each run: empty, so the default root is missing
+        self.cfg = os.path.join(self.base, "cfg")  # CLAUDE_CONFIG_DIR of each run: its sessions folder is read
+        self.temp = os.path.join(self.base, "tmp")  # TMPDIR of each run: a fixture, never the real temp folder
+        for folder in (self.derived, self.home, self.cfg, self.temp):
+            os.makedirs(folder)
+        self.repo = os.path.join(self.base, "repo")
+        make_repo(self.repo, {"README.md": "fixture\n"})
+        self.restore_log = os.path.join(self.base, "restore.log")
+        self.run_log = os.path.join(self.base, "run.log")
+
+    # ---- fixtures
+
+    def gone_workspace(self):
+        """A workspace path that was made, then deleted. Its first two components, under the temp root, exist."""
+        made = os.path.join(self.base, "gone-%s" % uuid.uuid4().hex[:10], "App.xcodeproj")
+        os.makedirs(made)
+        shutil.rmtree(os.path.dirname(made))
+        require(not os.path.exists(made), "the workspace %s was not deleted" % made)
+        return made
+
+    def live_workspace(self):
+        made = os.path.join(self.base, "live-%s" % uuid.uuid4().hex[:10], "App.xcodeproj")
+        os.makedirs(made)
+        return made
+
+    def derived_folder(self, tag, workspace=None, raw=None, seconds_old=DERIVED_IDLE_SECONDS):
+        folder = os.path.join(self.derived, "%s-%s" % (tag, uuid.uuid4().hex[:10]))
+        derived_plant(folder, seconds_old, self.now, workspace=workspace, raw=raw)
+        return folder
+
+    def control(self):
+        """A gone-workspace folder idle two hours, beside a keep arm. The run must remove it."""
+        return self.derived_folder("Control", workspace=self.gone_workspace())
+
+    def hold_child(self, code, args=(), cwd=None):
+        """A child process this case starts and stops: `python -c CODE ARGS`, in CWD."""
+        child = subprocess.Popen([sys.executable, "-c", code, *args], cwd=cwd, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(self.stop_child, child)
+        return child
+
+    @staticmethod
+    def stop_child(child):
+        child.kill()
+        child.wait(timeout=30)
+        child.stdout.close()
+
+    def session_record(self, cwd):
+        """A live session record whose cwd is CWD: this test process, with its real start time, so it reads as live."""
+        write(os.path.join(self.cfg, "sessions", "dd-live-%s.json" % uuid.uuid4().hex[:10]),
+              json.dumps({"pid": os.getpid(), "startedAt": this_process_start_ms(), "cwd": cwd}))
+
+    # ---- the run
+
+    def sweep_run(self, confirm=True, derived_root=True):
+        """The real sweep over the fixture repo, as a child process. Its root is self.derived; without DERIVED_ROOT
+        the variable is unset and HOME is the empty folder. LEFTOVER_RUNNER stubs the machine-wide reads, so no
+        case reaches the real machine's servers or temp folders."""
+        runner = os.path.join(self.base, "runner.py")
+        write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
+                                         "now": self.now, "link_names": [], "eperm_pids": []})
+        env = dict(os.environ)
+        env.update(TMPDIR=self.temp, TEMP=self.temp, TMP=self.temp, HOME=self.home, USERPROFILE=self.home,
+                   CLAUDE_CONFIG_DIR=self.cfg, JANITOR_RUN_LOG=self.run_log)
+        if derived_root:
+            env["JANITOR_DERIVED_DATA"] = self.derived
+        else:
+            env.pop("JANITOR_DERIVED_DATA", None)
+        flags = ["--confirm"] if confirm else []
+        return subprocess.run([sys.executable, runner, "--restore-log", self.restore_log, *flags, self.repo],
+                              cwd=self.base, env=env, capture_output=True, text=True, timeout=120)
+
+    def confirm_with_control(self):
+        """One --confirm run over every folder planted so far, plus a control. Returns (report, control, proc)."""
+        control = self.control()
+        proc = self.sweep_run(confirm=True)
+        return self.judged(proc, "confirm run"), control, proc
+
+    @staticmethod
+    def tail(proc):
+        return "  exit %s\n  stdout tail: %s\n  stderr tail: %s" % (proc.returncode, proc.stdout[-500:],
+                                                                  proc.stderr[-300:])
+
+    def judged(self, proc, cause):
+        """Scope first: the run exited 0, printed no traceback, and reached its summary. A row is read only after
+        this. Returns the report: stdout and stderr together."""
+        self.assertNotIn("Traceback", proc.stderr, "%s\n  the sweep crashed\n%s" % (cause, self.tail(proc)))
+        self.assertEqual(proc.returncode, 0, "%s\n  the sweep exited %s\n%s" % (cause, proc.returncode, self.tail(proc)))
+        self.assertIn("== summary ==", proc.stdout, "%s\n  the sweep never reached its summary\n%s"
+                      % (cause, self.tail(proc)))
+        return proc.stdout + proc.stderr
+
+    @staticmethod
+    def derived_rows(report):
+        return [line for line in report.splitlines() if "derived-data" in line]
+
+    def assert_row(self, folder, want, report, cause):
+        """The one derived-data row that names FOLDER reads WANT and gives a reason. Returns the reason."""
+        name = os.path.basename(folder)
+        rows = [line for line in self.derived_rows(report) if name in line]
+        if len(rows) != 1:
+            self.fail("%s\n  want one derived-data row for %s, found %d\n  report tail: %s"
+                      % (cause, name, len(rows), report[-600:]))
+        row = rows[0]
+        found = "REAP" if re.search(r"\bREAP\b", row) else "KEEP" if re.search(r"\bKEEP\b", row) else "neither"
+        self.assertEqual(found, want, "%s\n  row for %s reads %s, want %s: %s" % (cause, name, found, want, row))
+        reason = row.split(want, 1)[1].strip(" \t-:|,()[]")
+        self.assertTrue(reason, "%s\n  row for %s gives no reason: %s" % (cause, name, row))
+        return reason
+
+    def assert_control_removed(self, control, proc):
+        with self.subTest(control="gone-workspace folder in the same run"):
+            self.assertFalse(os.path.exists(control), "--confirm kept the control %s\n%s"
+                             % (control, self.tail(proc)))
+
+    # ---- the cases
+
+    def test_a_gone_workspace_folder_idle_two_hours_is_removed_by_confirm(self):
+        folder = self.derived_folder("Gone", workspace=self.gone_workspace())
+        proc = self.sweep_run(confirm=True)
+        self.judged(proc, "confirm run")
+        self.assertFalse(os.path.exists(folder), "--confirm kept a gone-workspace folder idle two hours: %s\n%s"
+                         % (folder, self.tail(proc)))
+
+    def test_a_preview_reads_a_gone_workspace_folder_as_reap_and_removes_nothing(self):
+        folder = self.derived_folder("Gone", workspace=self.gone_workspace())
+        proc = self.sweep_run(confirm=False)
+        report = self.judged(proc, "preview run")
+        self.assert_row(folder, "REAP", report, "a preview of a gone-workspace folder")
+        self.assertTrue(os.path.isdir(folder), "a preview removed %s" % folder)
+
+    def test_a_folder_whose_workspace_still_exists_is_kept(self):
+        kept = self.derived_folder("Live", workspace=self.live_workspace())
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="workspace exists"):
+            self.assert_row(kept, "KEEP", report, "a folder whose workspace exists")
+            self.assertTrue(os.path.isdir(kept), "a folder whose workspace exists was removed: %s" % kept)
+
+    def test_a_folder_with_no_info_plist_is_kept_with_an_unknown_reason(self):
+        kept = self.derived_folder("Bare")
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="no info.plist"):
+            reason = self.assert_row(kept, "KEEP", report, "a folder with no info.plist")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a folder with no info.plist does not name unknown: %r" % reason)
+            self.assertTrue(os.path.isdir(kept), "a folder with no info.plist was removed: %s" % kept)
+
+    def test_a_malformed_info_plist_or_one_with_no_workspace_path_is_kept(self):
+        junk = self.derived_folder("Junk", raw=b"<plist>not closed\n")
+        keyless = self.derived_folder("Keyless", raw=plistlib.dumps({"Scheme": "App"}))
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        for folder, cause in ((junk, "a malformed info.plist"), (keyless, "an info.plist with no WorkspacePath")):
+            with self.subTest(arm=cause):
+                self.assert_row(folder, "KEEP", report, cause)
+                self.assertTrue(os.path.isdir(folder), "%s was removed: %s" % (cause, folder))
+
+    def test_a_workspace_on_an_unmounted_volume_is_kept(self):
+        volume = "/Volumes/no-such-volume-%s/x.xcodeproj" % uuid.uuid4().hex[:10]
+        unmounted = self.derived_folder("Unmounted", workspace=volume)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="workspace on an unmounted volume"):
+            self.assert_row(unmounted, "KEEP", report, "a workspace on an unmounted volume")
+            self.assertTrue(os.path.isdir(unmounted), "a folder on an unmounted volume was removed: %s" % unmounted)
+
+    def test_a_live_process_with_its_cwd_inside_keeps_the_folder(self):
+        busy = self.derived_folder("Busy", workspace=self.gone_workspace())
+        self.hold_child("import time; time.sleep(600)", cwd=busy)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a live process with its cwd inside"):
+            self.assert_row(busy, "KEEP", report, "a folder with a live process's cwd inside")
+            self.assertTrue(os.path.isdir(busy), "a folder with a live process's cwd inside was removed: %s" % busy)
+
+    def test_a_live_process_with_a_file_open_inside_keeps_the_folder(self):
+        held = self.derived_folder("Held", workspace=self.gone_workspace())
+        child = self.hold_child(HOLD_CHILD, args=[os.path.join(held, "Build", "products.bin")])
+        ready = child.stdout.readline()
+        require(ready.strip() == "ready", "the child did not open the file inside %s: %r" % (held, ready))
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a live process with a file open inside"):
+            self.assert_row(held, "KEEP", report, "a folder with a file open inside by a live process")
+            self.assertTrue(os.path.isdir(held), "a folder with a file open inside was removed: %s" % held)
+
+    def test_a_live_session_with_its_cwd_inside_keeps_the_folder(self):
+        busy = self.derived_folder("Session", workspace=self.gone_workspace())
+        self.session_record(busy)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a live session record with its cwd inside"):
+            self.assert_row(busy, "KEEP", report, "a folder with a live session's cwd inside")
+            self.assertTrue(os.path.isdir(busy), "a folder under a live session's cwd was removed: %s" % busy)
+
+    def test_a_folder_modified_ten_minutes_ago_is_kept(self):
+        fresh = self.derived_folder("Fresh", workspace=self.gone_workspace(), seconds_old=DERIVED_FRESH_SECONDS)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="modified ten minutes ago"):
+            self.assert_row(fresh, "KEEP", report, "a folder modified ten minutes ago")
+            self.assertTrue(os.path.isdir(fresh), "a folder modified ten minutes ago was removed: %s" % fresh)
+
+    def test_a_link_to_a_gone_workspace_folder_is_kept_and_its_target_untouched(self):
+        target = os.path.join(self.base, "elsewhere-%s" % uuid.uuid4().hex[:10])
+        derived_plant(target, DERIVED_IDLE_SECONDS, self.now, workspace=self.gone_workspace())
+        link = os.path.join(self.derived, "Linked-%s" % uuid.uuid4().hex[:10])
+        require(temp_make_link(link, target, junction=sys.platform.startswith("win")) is None,
+                "could not make the link %s" % link)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a link named as a derived-data folder"):
+            self.assert_row(link, "KEEP", report, "a link")
+        with self.subTest(arm="the link's target"):
+            self.assertTrue(os.path.lexists(link), "the link was removed: %s" % link)
+            self.assertTrue(os.path.isfile(os.path.join(target, "info.plist")), "the link's target lost its info.plist")
+            self.assertTrue(os.path.isfile(os.path.join(target, "Build", "products.bin")),
+                            "the link's target lost a build file")
+
+    def test_with_the_variable_unset_and_no_default_root_there_is_no_row_and_no_error(self):
+        proc = self.sweep_run(confirm=True, derived_root=False)
+        report = self.judged(proc, "confirm run with JANITOR_DERIVED_DATA unset and an empty HOME")
+        self.assertEqual(self.derived_rows(report), [],
+                         "a run with no DerivedData root printed a derived-data row:\n%s" % report[-600:])
+
+    def test_an_empty_root_gives_no_row_and_no_error(self):
+        proc = self.sweep_run(confirm=True)
+        report = self.judged(proc, "confirm run over an empty root")
+        self.assertEqual(self.derived_rows(report), [],
+                         "an empty DerivedData root printed a derived-data row:\n%s" % report[-600:])
+
+    def test_a_root_of_twelve_gone_workspace_folders_and_three_keeps_is_judged_row_by_row(self):
+        reaped = [self.derived_folder("Many%02d" % number, workspace=self.gone_workspace()) for number in range(12)]
+        live = self.derived_folder("ManyLive", workspace=self.live_workspace())
+        bare = self.derived_folder("ManyBare")
+        fresh = self.derived_folder("ManyFresh", workspace=self.gone_workspace(), seconds_old=DERIVED_FRESH_SECONDS)
+        proc = self.sweep_run(confirm=True)
+        report = self.judged(proc, "confirm run over fifteen folders")
+        for folder in reaped:
+            with self.subTest(arm="gone workspace", folder=os.path.basename(folder)):
+                self.assert_row(folder, "REAP", report, "a gone-workspace folder in the full root")
+                self.assertFalse(os.path.exists(folder), "--confirm kept %s" % folder)
+        for folder, cause in ((live, "workspace exists"), (bare, "no info.plist"), (fresh, "modified ten minutes ago")):
+            with self.subTest(arm=cause):
+                self.assert_row(folder, "KEEP", report, cause)
+                self.assertTrue(os.path.isdir(folder), "%s was removed: %s" % (cause, folder))
+
+    # ---- the WorkspacePath shapes the one read cannot resolve, and the summary's unknown count
+
+    def test_a_workspace_through_a_dangling_link_is_kept_as_unknown(self):
+        """An ancestor of WorkspacePath is a link whose target is missing. The workspace may sit on a volume that
+        is not mounted, so the folder is unknown, never gone."""
+        ancestor = os.path.join(self.base, "Dev-%s" % uuid.uuid4().hex[:10])
+        on_windows = sys.platform.startswith("win")
+        if on_windows:
+            # mklink /J needs a target that exists, so make it, link it, then remove the target.
+            missing = os.path.join(self.base, "gone-target-%s" % uuid.uuid4().hex[:10])
+            os.mkdir(missing)
+        else:
+            missing = "/Volumes/no-such-%s" % uuid.uuid4().hex[:10]
+        require(temp_make_link(ancestor, missing, junction=on_windows) is None,
+                "could not make the dangling link %s" % ancestor)
+        if on_windows:
+            os.rmdir(missing)
+        dangling = self.derived_folder("Dangling", workspace=os.path.join(ancestor, "App.xcodeproj"))
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a workspace through a dangling link"):
+            reason = self.assert_row(dangling, "KEEP", report, "a workspace through a dangling link")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a workspace through a dangling link does not name unknown: %r"
+                          % reason)
+            self.assertTrue(os.path.isdir(dangling), "a folder under a dangling link was removed: %s" % dangling)
+
+    def test_a_workspace_path_with_a_nul_byte_is_kept_as_unknown_and_the_run_goes_on(self):
+        """os.stat raises ValueError on a NUL byte. The folder is unknown, and the same run still reaches its
+        summary and removes its control."""
+        nul = os.path.join(self.base, "nul-%s" % uuid.uuid4().hex[:10], "App.xcodeproj") + "\x00"
+        nul_folder = self.derived_folder("Nul", raw=plistlib.dumps({"WorkspacePath": nul}, fmt=plistlib.FMT_BINARY))
+        control = self.control()
+        proc = self.sweep_run(confirm=True)
+        report = self.judged(proc, "confirm run with a NUL byte in a WorkspacePath")
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a NUL byte in a WorkspacePath"):
+            reason = self.assert_row(nul_folder, "KEEP", report, "a WorkspacePath with a NUL byte")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a WorkspacePath with a NUL byte does not name unknown: %r" % reason)
+            self.assertTrue(os.path.isdir(nul_folder), "a folder with a NUL byte in WorkspacePath was removed: %s"
+                            % nul_folder)
+
+    def test_a_relative_empty_or_non_string_workspace_path_is_kept_as_unknown(self):
+        shapes = (("relative", "Dev/App.xcodeproj"), ("empty", ""), ("integer", 42), ("data", b"/Users/x/App.xcodeproj"))
+        planted = [(cause, self.derived_folder(cause.title(), raw=plistlib.dumps({"WorkspacePath": value})))
+                   for cause, value in shapes]
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        for cause, folder in planted:
+            with self.subTest(arm=cause):
+                reason = self.assert_row(folder, "KEEP", report, "a %s WorkspacePath" % cause)
+                self.assertIn("unknown", reason.lower(),
+                              "the KEEP reason for a %s WorkspacePath does not name unknown: %r" % (cause, reason))
+                self.assertTrue(os.path.isdir(folder), "a folder with a %s WorkspacePath was removed: %s"
+                                % (cause, folder))
+
+    def test_a_workspace_path_with_dot_dot_is_kept(self):
+        """The path climbs through an existing folder into a gone one. Its normal form is gone, but the path is not
+        a plain absolute path, so the folder is kept."""
+        live = self.live_workspace()  # <base>/live-x/App.xcodeproj: the folder <base>/live-x exists
+        gone = self.gone_workspace()  # <base>/gone-y/App.xcodeproj: the folder <base>/gone-y was removed
+        dotted = os.path.join(os.path.dirname(live), "..", os.path.basename(os.path.dirname(gone)), "App.xcodeproj")
+        dots = self.derived_folder("Dots", workspace=dotted)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a WorkspacePath with .."):
+            self.assert_row(dots, "KEEP", report, "a WorkspacePath with ..")
+            self.assertTrue(os.path.isdir(dots), "a folder whose WorkspacePath has .. was removed: %s" % dots)
+
+    def test_the_summary_counts_an_unmounted_volume_keep_as_unknown(self):
+        bare = self.derived_folder("Bare")  # no info.plist: already counted as unknown
+        unmounted = self.derived_folder("Unmounted",
+                                        workspace="/Volumes/no-such-volume-%s/x.xcodeproj" % uuid.uuid4().hex[:10])
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="the rows"):
+            self.assert_row(bare, "KEEP", report, "a folder with no info.plist")
+            self.assert_row(unmounted, "KEEP", report, "a workspace on an unmounted volume")
+        with self.subTest(arm="the summary count"):
+            found = re.search(r"(\d+) kept as unknown", report)
+            self.assertIsNotNone(found, "the summary has no kept-as-unknown count\n  report tail: %s" % report[-600:])
+            self.assertEqual(int(found.group(1)), 2,
+                             "the summary counts %s kept as unknown, want 2 (the folder with no info.plist, and the "
+                             "folder on an unmounted volume)\n  summary: %s" % (found.group(1), found.group(0)))
+
+    def test_a_link_inside_a_reaped_folder_is_removed_with_it_and_its_target_is_untouched(self):
+        folder = self.derived_folder("Holds", workspace=self.gone_workspace())
+        target = os.path.join(self.base, "outside-%s" % uuid.uuid4().hex[:10])
+        write(os.path.join(target, "keep.txt"), "outside the root\n")
+        link = os.path.join(folder, "Build", "outside")
+        require(temp_make_link(link, target, junction=sys.platform.startswith("win")) is None,
+                "could not make the link %s" % link)
+        derived_age(folder, DERIVED_IDLE_SECONDS, self.now)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="the reaped folder"):
+            self.assert_row(folder, "REAP", report, "a folder with a link inside")
+            self.assertFalse(os.path.lexists(folder), "--confirm kept the reaped folder %s\n%s"
+                             % (folder, self.tail(proc)))
+        with self.subTest(arm="the link's target"):
+            self.assertTrue(os.path.isfile(os.path.join(target, "keep.txt")),
+                            "removing a folder with a link inside it removed the link's target: %s" % target)
 
 
 if __name__ == "__main__":
