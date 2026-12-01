@@ -1518,6 +1518,10 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_merge_beat.py
 
+      - name: Merge tool ready-pass suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_ready_pass.py
+
       - name: Merge tool review rows fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_review_policy.py
