@@ -53,11 +53,14 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the five steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
+from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 WORKFLOW = ".github/workflows/checks.yml"
 JOB = "checks"
-SPLIT_JOBS = ("checks", "checks-hooks", "checks-rest")  # the old checks job split into these three; the rest of CHECKS_SUITE_JOBS were never part of it
+# The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
+# that moves into it is covered here too.
+SPLIT_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest")
 PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
 PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ github\.event_name == 'pull_request' && needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
@@ -65,7 +68,7 @@ STE_LINT = "STE lint"
 DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
-LINUX_SUITE_JOBS = ("checks", "checks-hooks", "checks-rest", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
+LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
                     "checks-shoot", "checks-waiting-page")
 FALLBACK = "github.event_name != 'pull_request'"
 
@@ -91,6 +94,7 @@ NO_MD = [
     'Waiting export check suite',
     'Page link check suite',
     'Git mailbox suite',
+    'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
@@ -379,6 +383,7 @@ MAIN_STEPS = [
     'Daily note fixture suite',
     'Git mailbox suite',
     'Git mailbox wait suite',
+    'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
@@ -622,7 +627,11 @@ def value(st, key):
 
 def identity(st):
     name = value(st, "name")
-    return name if name is not None else "uses: " + value(st, "uses")
+    if name is not None:
+        return name
+    uses = value(st, "uses")
+    # checks-2's Code-check tools setup step is unnamed on purpose (a step name is the key of a ready check): it is no `uses:` step either.
+    return "uses: " + uses if uses is not None else "(no name, no uses)"
 
 
 def if_of(st):
@@ -874,7 +883,7 @@ class ChecksStepBase(unittest.TestCase):
         for st in steps:
             if identity(st) == name:
                 return st
-        self.fail("step %r is not in the %s job" % (name, JOB))
+        self.fail("step %r is in none of the jobs %s" % (name, ", ".join(SPLIT_JOBS)))
 
 
 class ScopeConditionOnNoMdSteps(ChecksStepBase):
@@ -1346,34 +1355,48 @@ def keeps_running(expr):
     return KEEP_RUNNING in top_level_conjuncts(expr)
 
 
+def family_steps(text):
+    """The steps of each lint family job (LINT_FAMILY), job by job in family order. A job the workflow lacks adds none; the
+    presence test names it."""
+    steps = []
+    for job in LINT_FAMILY:
+        block = ws.job_block(text, job)
+        if block is not None:
+            steps += ws.step_blocks(block)
+    return steps
+
+
 class KeepRunningAfterFailure(unittest.TestCase):
-    """On checks.yml: every step of the `checks` job after the checkout and setup steps keeps running after a failure, and no
+    """On checks.yml: every step of the lint family jobs after the checkout and setup steps keeps running after a failure, and no
     step is allowed to go green past one (continue-on-error). Each case reads the real file."""
 
     def steps(self):
-        block = ws.job_block(read_repo(WORKFLOW), JOB)
-        self.assertIsNotNone(block, "%s has no `%s` job" % (WORKFLOW, JOB))
-        return ws.step_blocks(block)
+        text = read_repo(WORKFLOW)
+        for job in LINT_FAMILY:
+            self.assertIsNotNone(ws.job_block(text, job), "%s has no `%s` job" % (WORKFLOW, job))
+        return family_steps(text)
 
     def test_each_step_after_setup_carries_the_keep_running_condition(self):
         # Named failure: a step with no `if:`, or an `if:` without `!cancelled()` as a top-level part, stops at the first failed step.
         missing = [step_label(st) for st in self.steps()
                    if step_label(st) not in KEEP_RUNNING_EXEMPT and not keeps_running(ws.step_key(st, "if"))]
-        self.assertEqual(missing, [], "%d step(s) of the %s job lack %s as a top-level part of their if:, so a failure stops them: %s"
-                         % (len(missing), JOB, KEEP_RUNNING, missing))
+        self.assertEqual(missing, [], "%d step(s) of the lint family lack %s as a top-level part of their if:, so a failure stops them: %s"
+                         % (len(missing), KEEP_RUNNING, missing))
 
     def test_no_step_of_the_checks_job_uses_continue_on_error(self):
         # Named failure: continue-on-error on a step, or on the job, lets a red step leave the job green.
         found = [step_label(st) for st in self.steps() if ws.step_key(st, "continue-on-error") is not None]
         self.assertEqual(found, [], "these steps set continue-on-error, so a red step leaves the job green: %s" % found)
-        job_level = re.search(r"^    continue-on-error:", ws.job_block(read_repo(WORKFLOW), JOB), re.M)
-        self.assertIsNone(job_level, "the %s job sets continue-on-error at job level, so a red step leaves it green" % JOB)
+        text = read_repo(WORKFLOW)
+        for job in LINT_FAMILY:
+            job_level = re.search(r"^    continue-on-error:", ws.job_block(text, job) or "", re.M)
+            self.assertIsNone(job_level, "the %s job sets continue-on-error at job level, so a red step leaves it green" % job)
 
     def test_the_exemption_names_only_steps_of_the_checks_job_and_each_once(self):
-        # Named failure: an exemption names no step of the job, so it is stale, or it repeats, so it is no one list.
+        # Named failure: an exemption names no step of the family, so it is stale, or it repeats, so it is no one list.
         labels = [step_label(st) for st in self.steps()]
         stale = [n for n in KEEP_RUNNING_EXEMPT if n not in labels]
-        self.assertEqual(stale, [], "these exempt labels name no step of the %s job: %s" % (JOB, stale))
+        self.assertEqual(stale, [], "these exempt labels name no step of the lint family: %s" % stale)
         self.assertEqual(len(set(KEEP_RUNNING_EXEMPT)), len(KEEP_RUNNING_EXEMPT), "the exemption list repeats a label")
 
     def test_the_keep_running_reader_takes_only_a_top_level_conjunct(self):
@@ -1399,7 +1422,7 @@ class CodeCheckToolsKeepRunning(unittest.TestCase):
     def test_code_check_tools_carries_the_keep_running_condition(self):
         # Named failure: "Code-check tools" has no `if:`, so it does not keep running after a failed step.
         found = [st for st in self.steps() if step_label(st) == "Code-check tools"]
-        self.assertEqual(len(found), 1, "the %s job has %d steps labelled Code-check tools, want one" % (JOB, len(found)))
+        self.assertEqual(len(found), 1, "the lint family has %d steps labelled Code-check tools, want one" % len(found))
         raw = ws.step_key(found[0], "if")
         self.assertTrue(keeps_running(raw), "Code-check tools does not keep running after a failed step: its if is %r" % raw)
 
