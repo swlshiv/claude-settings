@@ -8,7 +8,7 @@ FAMILY = "compaction-audit"
 # to end its turn. A spawn that was denied owes the audit again.
 # The cases run the real guard as a subprocess (ca_call), and reread_check's --stop and its file hooks (ca_hook, ca_stop).
 # Every case runs on a synthetic clock: LOCAL_TIME_NOW, which local_time.clock() reads. Each case's first step asserts that
-# the flag holds right after the spawn, which the current guard fails: it clears the flag in the spawn's own call.
+# the flag holds right after the spawn (ah_spawn_held): a guard that clears the flag in the spawn's own call fails it.
 # Helpers: ca_copy, ca_config, ca_owed, ca_call, ca_hook, ca_crash_line, CA_* (section 43700); _decision, ov_want (35642,
 # 36421); hu_config (37949); _hu_reread (37949); cd_call, CD_FULL, CD_SWEEP (43721).
 AH_RULE = "compaction-audit"
@@ -194,6 +194,7 @@ def ah_rewrite_flow(name, lines, folder=None):
     why = ov_want(wrote[0], wrote[1], "allow", AH_RULE)
     if why:
         return None, None, None, None, "the session's rewrite of its handoff after the report was refused: %s" % why
+    write(handoff, AH_HANDOFF)   # the guard judges the Write and writes nothing: the rewrite lands on disk here
     return folder, cfg, where, handoff, ""
 
 
@@ -553,6 +554,7 @@ def _ah_second_rewrite_same_window_sets_no_flag():
     why = ov_want(wrote[0], wrote[1], "allow", AH_RULE)
     if why:
         return False, "a second rewrite in the same window was refused: %s" % why
+    write(handoff, AH_HANDOFF + "- `#40004` line\n")
     if os.path.isfile(ah_paths(cfg)["reread"]):
         return False, "a second rewrite in the same window set the read flag again"
     return True, "a second rewrite in the same window sets no read flag; one whole Read is the only read owed"
