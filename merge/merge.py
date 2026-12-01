@@ -3281,7 +3281,7 @@ def kernel_thread(pid, proc="/proc"):
         return False
 
 
-def held_by_live_process(path, owner=None, windows_settled_only=False):
+def held_by_live_process(path, owner=None, windows_settled_only=False, unsettled=None):
     """True when a live process has its working folder, or an open file, in PATH or under it, or when that cannot be read (unknown keeps the folder,
     except an unreadable pid whose chain stays unsettled on Windows under windows_settled_only, below).
     The working folder comes from the janitor's `sweep.processes_in`, the one reader of it. That reader skips open files, so on Linux each
@@ -3290,8 +3290,11 @@ def held_by_live_process(path, owner=None, windows_settled_only=False):
     kernel thread (kernel_thread): the other unreadable pids (pid 1, another user's) are no holder of this folder. OWNER defaults to the pid in the folder's name
     (folder_owner). A folder with no owner pid keeps for no unreadable pid.
     One call reads the pid-to-parent table once (sweep.parent_table_once): every climb of its unreadable pids reads that one table, never a fresh walk per step.
-    windows_settled_only (the test-temp sweep sets it): on Windows an unreadable pid holds only when its chain settles at OWNER, because there almost
-    every such chain ends at an exited parent and counts as a holder, so the sweep never removed a stale folder. Other callers keep the wider read."""
+    windows_settled_only (every production caller sets it: the test-temp sweep and both scratch cleaners): on Windows an unreadable pid holds only when its
+    chain settles at OWNER, because there almost every such chain ends at an exited parent and counts as a holder, so a stale folder was never removed.
+    Off Windows the flag changes nothing. Left unset, an unsettled chain also holds.
+    UNSETTLED, a list, collects each live unreadable pid that windows_settled_only dropped because its chain did not settle. It changes no verdict.
+    A caller whose removal of PATH then leaves something behind reads it to name the debt WINDOWS_DEAD_PID_DEBT (sweep_dead_folders, sweep_dead_trees)."""
     owner = folder_owner(path) if owner is None else owner
     if owner is not None and owner <= 1:
         owner = None  # init is every process's ancestor, so it ties none of them to this folder
@@ -3327,14 +3330,32 @@ def held_by_live_process(path, owner=None, windows_settled_only=False):
     settled_only = windows_settled_only and os.name == "nt"
     try:
         with sweep.parent_table_once():
-            return any(pid != owner and not kernel_thread(pid) and (_descends_from(sweep, pid, owner) in ((True,) if settled_only else (True, None))) and pid_alive(pid) for pid in unreadable)  # a pid that ended since the read holds nothing
+            dropped = []
+            for pid in unreadable:
+                if pid == owner or kernel_thread(pid):
+                    continue
+                chain = _descends_from(sweep, pid, owner)
+                if chain is True and pid_alive(pid):  # a pid that ended since the read holds nothing
+                    return True
+                if chain is None and pid_alive(pid):
+                    if not settled_only:
+                        return True
+                    dropped.append(pid)
+            if unsettled is not None:
+                unsettled.extend(dropped)
+            return False
     except Exception:
         return True
 
 
+WINDOWS_DEAD_PID_DEBT = "windows-merge-dead-pid-trees"  # the debt record a partial removal names when it rested on an unsettled refused pid
+
+
 def sweep_dead_folders(temp):
     """Remove each ci-job-lint, ci-job-pin and mutate_guard folder directly in TEMP whose name carries a dead pid: a run that died left it.
-    A live pid and a name with no pid stay, and so does a folder a live process holds (held_by_live_process)."""
+    A live pid and a name with no pid stay, and so does a folder a live process holds (held_by_live_process).
+    The hold read is settled-only on Windows: an unreadable pid holds a folder only when its chain settles at the dead owner, else no stale folder would ever go.
+    A folder that stays after the removal, with an unsettled refused pid behind the read, prints one line naming it and the debt: on Windows a live process's working folder survives rmtree."""
     try:
         names = os.listdir(temp)
     except OSError:
@@ -3342,8 +3363,11 @@ def sweep_dead_folders(temp):
     for name in names:
         m = RUN_FOLDER.match(name)
         path = os.path.join(temp, name)
-        if m and os.path.isdir(path) and not os.path.islink(path) and not pid_alive(int(next(g for g in m.groups() if g))) and not held_by_live_process(path):
+        unsettled = []
+        if m and os.path.isdir(path) and not os.path.islink(path) and not pid_alive(int(next(g for g in m.groups() if g))) and not held_by_live_process(path, windows_settled_only=True, unsettled=unsettled):
             shutil.rmtree(path, ignore_errors=True)
+            if unsettled and os.path.exists(path):
+                say(f"merge: could not remove {path}: it stays, and a process it could not read, with a parent chain it could not climb, was alive ... {WINDOWS_DEAD_PID_DEBT}")
 
 
 def sweep_dead_trees(root):
@@ -3362,9 +3386,10 @@ def sweep_dead_trees(root):
         elif line.startswith("locked") and path:
             m = MERGE_LOCK.fullmatch(line[len("locked"):].strip())
             tmp = os.path.dirname(path)
+            unsettled = []
             if (m and os.path.basename(path) == "tree" and os.path.basename(tmp).startswith(("merge-wt-", "merge-fresh-"))
-                    and os.path.dirname(tmp) == temp and not pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)))):
-                drop_worktree(root, tmp, path)
+                    and os.path.dirname(tmp) == temp and not pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)), windows_settled_only=True, unsettled=unsettled)):  # settled-only on Windows, else an unsettled chain would keep every stale tree
+                drop_worktree(root, tmp, path, debt=WINDOWS_DEAD_PID_DEBT if unsettled else None)  # a refusal names the debt only when an unsettled refused pid stood behind the hold read
 
 
 def add_worktree(root, head):
@@ -3554,9 +3579,10 @@ def queue_hint(root, host, n, info):
     combine_hint(root, host, trigger=f"the CI queue holds {depth} queued run{'s' if depth != 1 else ''}", exclude={"number": n, "head": info["head"]})
 
 
-def drop_worktree(root, tmp, wt):
+def drop_worktree(root, tmp, wt, debt=None):
     """Remove the tree WT and its folder TMP. -> True when the folder is gone. False, after one line naming the tree, git's exit code and the first
-    line of its output, when git refused the removal of a tree that was there or the folder stays: a caller must not read that tree as swept."""
+    line of its output, when git refused the removal of a tree that was there or the folder stays: a caller must not read that tree as swept.
+    DEBT, a debt record name, ends that refusal line when given (sweep_dead_trees, for a removal that rested on an unsettled refused pid)."""
     was_there = os.path.exists(wt)  # git refuses a tree that is already gone, and that is no failure
     git(root, "worktree", "unlock", wt)
     code, out = git(root, "worktree", "remove", "--force", wt)
@@ -3566,7 +3592,8 @@ def drop_worktree(root, tmp, wt):
     if (code and was_there) or left:
         first = out.splitlines()[0] if out.strip() else "no output"
         say(f"merge: could not remove the worktree {os.path.basename(tmp)}: git worktree remove exited {code}: {first}"
-            + (f". The folder {tmp} stays." if left else "."))
+            + (f". The folder {tmp} stays." if left else ".")
+            + (f" ... {debt}" if debt else ""))
         return False
     return True
 
