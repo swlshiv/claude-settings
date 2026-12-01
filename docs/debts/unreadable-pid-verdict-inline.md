@@ -15,7 +15,7 @@
   Likely to be hit in normal work: yes, whenever either rule changes.
 - **Where.** `janitor/sweep.py`, on main at c6b368930d. The seven sites, by function and line.
   Counted by grep for the `processes_in` and `processes_in_before_removal` calls that bind the
-  unreadable list to `_`: seven. The same lines hold on this PR's head.
+  unreadable list to a discarded name: seven. `_` at `husk_verdict` (3162) and `trash_verdict` (3363); `_unreadable` at the other five. The same lines hold on this PR's head.
   `decide_worktree` (986), `decide_listener` (1862), `_live_process_inside` (2242),
   `_busy_reasons` (2252), `_restore_cut_short` (2924), `husk_verdict` (3162) and `trash_verdict` (3363).
   The other home is `held_by_live_process` in `merge/merge.py` (line 3277).
