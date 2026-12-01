@@ -3327,7 +3327,8 @@ def held_by_live_process(path, owner=None, windows_settled_only=False):
 
 def sweep_dead_folders(temp):
     """Remove each ci-job-lint, ci-job-pin and mutate_guard folder directly in TEMP whose name carries a dead pid: a run that died left it.
-    A live pid and a name with no pid stay, and so does a folder a live process holds (held_by_live_process)."""
+    A live pid and a name with no pid stay, and so does a folder a live process holds (held_by_live_process).
+    Ruling 20a (owner, 00:30 CST Dec 1): the hold read uses windows_settled_only, so on Windows an unreadable pid holds only when its chain settles at the dead owner."""
     try:
         names = os.listdir(temp)
     except OSError:
@@ -3335,7 +3336,7 @@ def sweep_dead_folders(temp):
     for name in names:
         m = RUN_FOLDER.match(name)
         path = os.path.join(temp, name)
-        if m and os.path.isdir(path) and not os.path.islink(path) and not pid_alive(int(next(g for g in m.groups() if g))) and not held_by_live_process(path):
+        if m and os.path.isdir(path) and not os.path.islink(path) and not pid_alive(int(next(g for g in m.groups() if g))) and not held_by_live_process(path, windows_settled_only=True):
             shutil.rmtree(path, ignore_errors=True)
 
 
@@ -3356,7 +3357,7 @@ def sweep_dead_trees(root):
             m = MERGE_LOCK.fullmatch(line[len("locked"):].strip())
             tmp = os.path.dirname(path)
             if (m and os.path.basename(path) == "tree" and os.path.basename(tmp).startswith(("merge-wt-", "merge-fresh-"))
-                    and os.path.dirname(tmp) == temp and not pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)))):
+                    and os.path.dirname(tmp) == temp and not pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)), windows_settled_only=True)):  # ruling 20a (owner, 00:30 CST Dec 1)
                 drop_worktree(root, tmp, path)
 
 
