@@ -13,10 +13,12 @@
   The count on the owner's PC is unmeasured.
   Main shows no red, because its push runs skip the Windows merge shards (PR 3777 body).
   That is unmeasured on Nov 25.
-- **Symptom.** On Windows, when a scratch cleaner removes a folder or tree whose only doubt was an unopenable process with a parent chain that cannot be climbed, the merge tool prints one line naming the path and `windows-merge-dead-pid-trees`. A later "my checkout vanished mid-run" then traces to this debt in one read. Cost: one printed line, in a process already running. No log file, no watcher.
-  On Windows the line is near-constant: the unreadable pid list does not depend on the path, so most dead-owner removals print it.
-  Measure: 247 of 255 unreadable pids landed in the unsettled list, read-only probe on the owner's Windows PC, 09:30 CST Dec 1, 2026 (PR 4126 fix check).
-  So the line names the path and this debt, but its presence alone does not prove the rare case happened.
+- **Symptom.** On Windows the merge tool prints one line only when a scratch removal is partial: something survived it. The line names the path and `windows-merge-dead-pid-trees`. There are two cases.
+  Folder: after `sweep_dead_folders` runs `rmtree`, the folder still exists, and the hold read had dropped an unreadable pid whose parent chain it could not climb.
+  Tree: when the folder stays, `drop_worktree`'s refusal line, "could not remove the worktree ... The folder ... stays.", also names `windows-merge-dead-pid-trees`.
+  A partial removal marks the rare case. On Windows a live process's working folder cannot be deleted, so a folder in use survives `rmtree`. A full removal means nothing held it. A later "my checkout vanished mid-run" then traces to this debt in one read. The line marks the case. It does not prove the rare case happened.
+  A line on every removal is not used. The unreadable pid list does not depend on the path, so on Windows nearly every dead-owner removal would print one. Measure: 243-247 of about 255-262 unreadable pids land unsettled, read-only run of `processes_in` against a nonexistent path, on the owner's Windows PC, 09:30 CST Dec 1, 2026.
+  Cost: at most one printed line per partial removal, in a process already running. No log file, no watcher.
 - **Where.** The removal step is `drop_worktree` in `merge/merge.py`, which `sweep_dead_trees` calls only for a tree that no live process holds (read from code). Two candidate causes below skip it: the short-name or case difference, and `pid_alive`.
   It ignores the return codes of `git worktree unlock` and `git worktree prune`.
   It reads the return code of `git worktree remove --force`, then runs `shutil.rmtree(tmp, ignore_errors=True)`.
@@ -46,3 +48,4 @@ Owner, 13:26 CST Nov 22, typed in session session_013NEJKz5AWFJhGvmCUoi6wQ: "giv
 - Owner, 23:50 CST Nov 30, 2026, question 18 pick a: "18. a is approved that only makes sense of an answer inwould pick with my desired mandate of shared savings or learnings right?" Superseded by question 20.
 - Owner, 23:59 CST Nov 30, 2026: "also in making that fix for the merge tool that wont break it for mac side right". Read as: the fix is Windows only, with a Linux-job test that pins Mac and Linux.
 - Owner, 00:30 CST Dec 1, 2026, question 20 pick a: "20a is fine. Stepping out again and will check in in the monring". The option: the two cleaners use PR 4120's careful form; a process they cannot open is ignored only when its link to the folder's dead owner is ruled out. Gain: dead leftovers still get cleaned, and a checkout with a live child of a dead launcher is kept. Lose: a few dead folders stay until the doubt clears.
+- Owner, 11:02 CST Dec 1, 2026: "did you send one planner to go check at least and verify".
