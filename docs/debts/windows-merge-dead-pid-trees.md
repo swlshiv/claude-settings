@@ -22,7 +22,7 @@
 - **Where.** The removal step is `drop_worktree` in `merge/merge.py`, which `sweep_dead_trees` calls only for a tree that no live process holds (read from code). Two candidate causes below skip it: the short-name or case difference, and `pid_alive`.
   It ignores the return codes of `git worktree unlock` and `git worktree prune`.
   It reads the return code of `git worktree remove --force`, then runs `shutil.rmtree(tmp, ignore_errors=True)`.
-  When that removal was refused on a tree that was there, or the folder stays, it prints one line naming the tree, git's exit code and git's first output line, and returns False.
+  When that removal was refused on a tree that was there, or the folder stays, it prints one line naming the tree, git's exit code and git's first output line, and returns False. When `sweep_dead_trees` read an unsettled refused pid behind the hold check, that same refusal line also names this debt.
   A tree already gone prints nothing and returns True (`test_dropping_a_tree_that_is_already_gone_prints_no_line_and_returns_true` in `merge/test_merge.py`).
   Candidate causes, all unmeasured: read-only pack and object files that rmtree skips; an open handle from a scanner; a short-name or case difference in the temp path, so `sweep_dead_trees` skips the tree; `pid_alive` reads alive when `OpenProcess` is refused.
   The hold check is `held_by_live_process` and `_descends_from` in `merge/merge.py`. The process reader is `janitor/sweep.py`.
