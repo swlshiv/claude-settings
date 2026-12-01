@@ -3330,6 +3330,35 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(out.splitlines(), want, "the output lines or their order changed (exit %d)" % code)
         self.assertEqual(code, 1, "a stale page and a broken page should exit 1, got %d" % code)
 
+    def test_a_git_read_that_failed_once_does_not_mark_the_next_page_unknown(self):
+        """Two pages cite one record at one commit. The first record read git makes fails once, so page one prints an
+        unknown line for the record. Page two reads the same record at the same commit and git answers, so page two
+        prints no unknown line for it: a failed read is not held for the rest of the run."""
+        first, second = "docs/concepts/a-first.md", "docs/concepts/b-second.md"
+        files = {rel: concept_page(["record: concept-decision"]) for rel in (first, second)}
+        files[self.RECORD] = self.RECORD_TEXT
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build both pages")
+        records = {hook_catalog.recorded_records_commit(read(os.path.join(root, *rel.split("/")))) for rel in (first, second)}
+        self.assertEqual(len(records), 1, "scope: the two pages should record one records commit, got %r" % records)
+        real, failed = hook_catalog.ruled_store._git, []
+
+        def first_record_read_fails(repo_dir, args, text=None):
+            # The first cat-file of the run reads the store, so the failure is keyed to the first one that names the record.
+            if not failed and list(args) == ["cat-file", "--batch"] and text and self.RECORD.encode() in text:
+                failed.append(list(args))
+                return 128, b""
+            return real(repo_dir, args, text)
+
+        with mock.patch.object(hook_catalog.ruled_store, "_git", first_record_read_fails):
+            code, pieces = self.run_check(root)
+        self.assertEqual(len(failed), 1, "scope: the injected failure never reached a record read (exit %d, output %r)" % (code, pieces))
+        self.assertTrue(any(first in piece and "unknown" in piece for piece in pieces),
+                        "scope: page one should read the failed record as unknown (exit %d, output %r)" % (code, pieces))
+        held = [piece for piece in pieces if second in piece and "unknown" in piece]
+        self.assertEqual(held, [], "page two printed an unknown line for a record git reads at its commit, carried over from "
+                         "page one's failed read: %r" % pieces)
+
 
 if __name__ == "__main__":
     unittest.main()
