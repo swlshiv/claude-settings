@@ -47,12 +47,42 @@ class BranchNameError(LayoutError):
     """The extras file reads, and its "record-branch" key is not a branch name."""
 
 
+_LAYOUT_TEXT = None  # ((path, st_mtime_ns, st_size), text) of the last read of the layout file, or None
+
+
+def _reset():
+    """Forget the memo of the layout file's text, so the next read opens the file."""
+    global _LAYOUT_TEXT
+    _LAYOUT_TEXT = None
+
+
+def _layout_key(path):
+    """(path, st_mtime_ns, st_size) when `path` is the layout file and it stats, else None. A file changed at the same
+    mtime and size is not seen; the extras files are never memoized, since set_waiting_page writes them."""
+    if path != LAYOUT_PATH:
+        return None
+    try:
+        seen = os.stat(path)
+    except OSError:
+        return None  # the open below names the failure, as it always has
+    return (path, seen.st_mtime_ns, seen.st_size)
+
+
 def _read(path, extras=False):
+    """The file at `path` as a dict. The layout file's text is held by its stat key; the text is parsed again on each
+    call, so no caller shares a dict with another."""
+    global _LAYOUT_TEXT
+    key, held = _layout_key(path), _LAYOUT_TEXT
+    if key is not None and held is not None and held[0] == key:
+        return _parse(held[1], path, extras)
     try:
         with open(path, encoding="utf-8") as handle:
-            return _parse(handle.read(), path, extras)
+            text = handle.read()
     except OSError as err:
         raise LayoutError("cannot read %s: %s" % (path, err)) from err
+    if key is not None:
+        _LAYOUT_TEXT = (key, text)
+    return _parse(text, path, extras)
 
 
 def _parse(text, path, extras=False):
