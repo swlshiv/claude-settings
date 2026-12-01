@@ -2571,6 +2571,166 @@ class WindowsTreeKill(unittest.TestCase):
         return ("returned", done.args, done.returncode, done.stdout, done.stderr)
 
 
+# The Windows hang stop of bin/verdict (decision hang-stop): a step with no output and no CPU in its tree for N s is stopped. Each case runs
+# verdict over a real child tree with VERDICT_HANG_SECONDS=4. Liveness is read through process handles (hold_process, has_ended), never by
+# alive() or os.kill(pid, 0), where signal 0 is CTRL_C_EVENT. Output goes to a file, never a pipe, so a grandchild that outlives its step
+# cannot hold a read open. Each fixture process writes its own pid file, so the cleanup can end it.
+WIN_HANG_SKIP = "the Windows hang stop reads the process table and CPU through ctypes: it runs on Windows only"
+HANG_WIN_N = 4  # VERDICT_HANG_SECONDS for every case here
+HANG_WIN_STOP_CAP = 40  # s a stop must land in: a silent tree is stopped about N + 2 s after silence, and this sits under case 1's 60 s child
+HANG_WIN_RUN_CAP = 120  # s a run that must not be stopped may take: its busy part is 10 s
+CNW = _nowindow.CREATE_NO_WINDOW  # a fixture child opens no console window
+HANG_WIN_NOTE = ("import os\n"
+                 "def note(path, pid=None):  # the pid, written under a tmp name and renamed, so a reader sees it whole\n"
+                 "    tmp = path + '.tmp'\n"
+                 "    with open(tmp, 'w') as f: f.write(str(os.getpid() if pid is None else pid))\n"
+                 "    os.replace(tmp, path)\n")
+BUSY_BODY = "end = time.time() + 10\nwhile time.time() < end: pass\n"  # a silent child that burns CPU for 10 s
+
+
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as h:
+        return h.read()
+
+
+@unittest.skipUnless(os.name == "nt", WIN_HANG_SKIP)
+class WindowsHangStop(unittest.TestCase):
+    def setUp(self):
+        self.held = []
+
+    def run_folder(self):
+        """One folder per case, under RUN_FOLDER. Cleanups run last-in first-out: the processes the case holds end first, then the folder goes."""
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        self.addCleanup(self.end_held_processes)
+        return d.name
+
+    def hold(self, pid):
+        """A handle to pid, held until the case ends. The handle reads the pid's end, and keeps the pid from being reused."""
+        self.held.append(hold_process(pid))
+        return self.held[-1]
+
+    def end_held_processes(self):
+        """Cleanup: ends each process the case holds and waits for its end, so no file it holds keeps the run folder."""
+        k = win_kernel32()
+        for h in self.held:
+            k.TerminateProcess(h, 1)
+            has_ended(h, TREE_CAP)
+            k.CloseHandle(h)
+        self.held = []
+
+    def script(self, d, name, body):
+        """Writes one fixture script into d. The pid-file helper comes first; body is Python source."""
+        path = os.path.join(d, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(HANG_WIN_NOTE + "import subprocess, sys, time\n" + body)
+        return path
+
+    def start(self, d, script):
+        """Starts verdict over script with VERDICT_HANG_SECONDS=4 and its log in d. Its handle is held. -> (the Popen, the output file, the log)."""
+        env = dict(os.environ)
+        for name in ("VERDICT_HEARTBEAT", "STALL_WATCH_BEAT", "VERDICT_FULL_LOG", "VERDICT_LOG"):
+            env.pop(name, None)  # the caller's values must not reach these runs (rule: set or strip each variable the code reads)
+        env["VERDICT_HANG_SECONDS"] = str(HANG_WIN_N)
+        env["VERDICT_LOG"] = os.path.join(d, "v.log")
+        out = os.path.join(d, "out.txt")
+        with open(out, "wb") as fh:
+            proc = subprocess.Popen([sys.executable, V, sys.executable, script], stdin=subprocess.DEVNULL, stdout=fh,
+                                    stderr=subprocess.STDOUT, env=env, creationflags=CNW)
+        self.hold(proc.pid)
+        return proc, out, env["VERDICT_LOG"]
+
+    def await_pid(self, proc, path, what):
+        """The pid that a fixture process wrote to path. Fails when the file does not appear before verdict ends."""
+        if not wait_for(path, HANG_WIN_STOP_CAP, proc):
+            self.fail("fixture: %s never wrote its pid file, so the case cannot reach its subject" % what)
+        return int(read_text(path))
+
+    def finish(self, proc, cap, what):
+        """verdict's rc once it returns within cap seconds. A verdict still running at cap fails the case."""
+        try:
+            proc.wait(timeout=cap)
+        except subprocess.TimeoutExpired:
+            self.fail("verdict did not %s within %d s with VERDICT_HANG_SECONDS=%d" % (what, cap, HANG_WIN_N))
+        return proc.returncode
+
+    @staticmethod
+    def hang_lines(text):
+        """The output lines that match bin/verdict's HANG line, read from the one home (hooks/_nowindow.py)."""
+        return [l for l in text.splitlines() if _nowindow.HANG_LINE.search(l)]
+
+    def test_idle_silent_child_is_stopped(self):
+        """An idle child that prints nothing and sleeps 60 s is stopped at N = 4 s. verdict prints one HANG line and exits HANG_EXIT
+        well before the child's 60 s (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        script = self.script(d, "fx.py", "note(%r)\ntime.sleep(60)\n" % child)
+        proc, out, _ = self.start(d, script)
+        self.hold(self.await_pid(proc, child, "the child"))
+        rc = self.finish(proc, HANG_WIN_STOP_CAP, "stop a silent idle child")
+        text = read_text(out)
+        self.assertEqual(len(self.hang_lines(text)), 1, "verdict printed no HANG line for a silent idle child: " + text)
+        self.assertEqual(rc, _nowindow.HANG_EXIT, "verdict exited %s for a silent idle child, not HANG_EXIT: %s" % (rc, text))
+
+    def test_silent_busy_child_is_not_stopped(self):
+        """Control, green on today's code. A child that prints nothing and burns CPU for 10 s advances its CPU, so at N = 4 s it is not
+        stopped: verdict reads PASS, rc 0, and the child reaches its end marker (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        script = self.script(d, "fx.py", "note(%r)\n" % child + BUSY_BODY + "print('END-MARK', flush=True)\n")
+        proc, out, log = self.start(d, script)
+        self.hold(self.await_pid(proc, child, "the child"))
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent busy child")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a silent busy child as a hang: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a silent busy child, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the silent busy child was stopped before its end")
+
+    def test_silent_busy_grandchild_keeps_an_idle_child_running(self):
+        """Control, green on today's code. The child waits on a grandchild that burns CPU for 10 s and prints nothing. The child is idle,
+        so only the CPU of the tree keeps the run from a stop: verdict reads PASS, rc 0, and the child reaches its end (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        grand = os.path.join(d, "grand.pid")
+        busy = self.script(d, "busy.py", BUSY_BODY)
+        body = ("note(%r)\n"
+                "g = subprocess.Popen([sys.executable, %r], creationflags=%d)\n"
+                "note(%r, g.pid)\n"
+                "g.wait()\n"
+                "print('END-MARK', flush=True)\n") % (child, busy, CNW, grand)
+        proc, out, log = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, child, "the child"))
+        g = self.hold(self.await_pid(proc, grand, "the grandchild"))
+        self.assertFalse(has_ended(g, 0), "scope: the busy grandchild ended before the run, so the case proves nothing")
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end an idle child with a busy grandchild")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped an idle child whose grandchild was busy: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for an idle child with a busy grandchild, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the idle child was stopped before its busy grandchild ended")
+
+    def test_after_a_hang_stop_the_silent_grandchild_is_gone(self):
+        """An idle child with a silent idle grandchild is stopped at N = 4 s. After the HANG line and HANG_EXIT, the grandchild's own
+        pid file names a process that has ended, read through its handle (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        grand = os.path.join(d, "grand.pid")
+        sleepy = self.script(d, "sleepy.py", "note(%r)\ntime.sleep(300)\n" % grand)
+        body = ("note(%r)\n"
+                "subprocess.Popen([sys.executable, %r], creationflags=%d)\n"
+                "time.sleep(300)\n") % (child, sleepy, CNW)
+        proc, out, _ = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, child, "the child"))
+        g = self.hold(self.await_pid(proc, grand, "the grandchild"))
+        self.assertFalse(has_ended(g, 0), "scope: the silent grandchild ended before the stop, so the case proves nothing")
+        rc = self.finish(proc, HANG_WIN_STOP_CAP, "stop a silent idle tree")
+        text = read_text(out)
+        self.assertEqual(len(self.hang_lines(text)), 1, "verdict printed no HANG line for a silent idle tree: " + text)
+        self.assertEqual(rc, _nowindow.HANG_EXIT, "verdict exited %s for a silent idle tree, not HANG_EXIT: %s" % (rc, text))
+        self.assertTrue(has_ended(g, HANG_WIN_STOP_CAP), "the HANG stop left the silent grandchild %d running" % int(read_text(grand)))
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
