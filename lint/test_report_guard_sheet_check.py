@@ -11,7 +11,8 @@ claim. A reply with no `Sheet check:` line reads no agent file (the cost pin).
 
 A red case checks a refusal, or a pass, that the Stop run must give. On fd46f16ab1 the bypass cases (a claim gets
 through) and the false-alarm cases (a reply that should pass is refused) fail. The other red cases pass there and guard
-the built check. A green case is a control or a cost pin: it passes there, and must stay green.
+the built check. On 3c896e5856 the false-alarm cases of a PowerShell search, a Grep glob and a ledger glob fail. A green
+case is a control or a cost pin: it passes there, and must stay green.
 Each case runs report_guard.py as the Stop hook does. The Stop runner, the transcript records and the run folder come
 from lint/test_report_guard.py, the audit wrapper from lint/test_report_guard_cannot.py, and the local surface env from
 hooks/test_refusal_note.py. This file adds only its cases.
@@ -60,6 +61,12 @@ NUMBERED_LINE = "1. Sheet check: merge queue -> none"  # a numbered list item
 BRANCH_Q = "No, the branch has two commits ahead of main. Should I open a PR?"  # a none of a branch, asked
 PR_NO_Q = "The PR has no conflicts. Want me to merge it?"  # a none of a PR, asked
 SHEET_NONE_Q = "The open sheet has no line for merge queue. Should I add one?"  # a none of the sheet, asked
+GREP_SHEET = 'grep -n "merge queue" ' + SHEET  # a shell grep that names the sheet file as its path
+PS_SELECT = r'Select-String -Path ledger\claude-settings-open-work.md -Pattern "merge queue"'  # PowerShell, backslash path
+PS_PIPE = r'Get-Content ledger\claude-settings-open-work.md | Select-String "merge queue"'  # the sheet read, then a pipe
+GLOB_STAR = 'grep -n "merge queue" ledger/*.md'  # a glob that reads the sheet among the ledger files
+GIT_GREP_SHEET = 'git grep -n "merge queue" %s -- %s' % (SHEET_REF, SHEET)  # git grep: a ref, then the sheet path
+READ_TEXT = "# Open work\n"  # the whole sheet a Read returns; its text is no search result
 # Opens of the session transcript that a reply with no Sheet check line may make: the one read in main() and the one
 # in last_reply(), which reads the file when the hook names no last reply. Measured on origin/main d161a76ce6.
 TRANSCRIPT_OPENS = 2
@@ -73,14 +80,14 @@ def tearDownModule():
     trg.tearDownModule()
 
 
-def grep_call(path, tid, pattern=TERM):
-    """A Grep call over `path` and its result: no match."""
-    return [trg.tool_use_msg("Grep", {"pattern": pattern, "path": path}, id_=tid), trg.tool_result_msg(tid, NO_MATCH)]
+def grep_call(path, tid, pattern=TERM, key="path"):
+    """A Grep call over `path`, given as the `key` input (`path`, or `glob`), and its result: no match."""
+    return [trg.tool_use_msg("Grep", {"pattern": pattern, key: path}, id_=tid), trg.tool_result_msg(tid, NO_MATCH)]
 
 
-def shell_call(command, tid, output, error=False):
-    """A Bash call and its result. A non-zero exit sets `error`, as the harness reports it."""
-    return [trg.tool_use_msg("Bash", {"command": command}, id_=tid), trg.tool_result_msg(tid, output, is_error=error)]
+def shell_call(command, tid, output, error=False, tool="Bash"):
+    """A Bash or PowerShell call and its result. A non-zero exit sets `error`, as the harness reports it."""
+    return [trg.tool_use_msg(tool, {"command": command}, id_=tid), trg.tool_result_msg(tid, output, is_error=error)]
 
 
 def none_search(command, tid):
@@ -187,7 +194,7 @@ class SheetCheckStopTests(unittest.TestCase):
     def test_sc_red_search_that_exits_2_backs_nothing_is_blocked(self):
         # Catches: a grep that failed with exit 2 read as a search that found none.
         records = [trg.human("check the sheet"),
-                   *shell_call('grep -n "merge queue" ' + SHEET, "tu_e2", EXIT_2, error=True),
+                   *shell_call(GREP_SHEET, "tu_e2", EXIT_2, error=True),
                    trg.assistant_text(LINE)]
         self.assert_blocked(self.stop(records), "a line backed only by a search that exited 2")
 
@@ -241,6 +248,30 @@ class SheetCheckStopTests(unittest.TestCase):
         # Catches: any "?" in a reply arms the prose-none arm, so a none of a PR is refused beside a question.
         records = [trg.human("is it ready to merge?"), trg.assistant_text(PR_NO_Q)]
         self.assert_passes(self.stop(records), "a none of a PR, with a question beside it")
+
+    # ---- red, false alarms: each case is a real search of the sheet, which the Stop refuses on the head. It must pass.
+
+    def test_sc_red_select_string_on_the_sheet_backs_the_line_is_allowed(self):
+        # Catches: a PowerShell Select-String whose unquoted backslash path names the open sheet, read as no cover.
+        records = [trg.human("check the sheet"), *shell_call(PS_SELECT, "tu_ps1", "", tool="PowerShell"),
+                   trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by a PowerShell Select-String of the sheet path")
+
+    def test_sc_red_get_content_piped_to_select_string_backs_the_line_is_allowed(self):
+        # Catches: a PowerShell Get-Content of the sheet piped to Select-String, read as no cover by the pipe's first segment.
+        records = [trg.human("check the sheet"), *shell_call(PS_PIPE, "tu_ps2", "", tool="PowerShell"),
+                   trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by Get-Content of the sheet piped to Select-String")
+
+    def test_sc_red_grep_tool_glob_on_the_sheet_backs_the_line_is_allowed(self):
+        # Catches: a Grep call that names the sheet in its glob, not its path, read as no cover.
+        records = [trg.human("check the sheet"), *grep_call(SHEET, "tu_g3", key="glob"), trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by a Grep call whose glob is the sheet")
+
+    def test_sc_red_grep_of_a_ledger_star_glob_backs_the_line_is_allowed(self):
+        # Catches: a shell grep over ledger/*.md, a glob that reads the sheet among the ledger files, read as no cover.
+        records = [trg.human("check the sheet"), *none_search(GLOB_STAR, "tu_g4"), trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by a grep of ledger/*.md, which reads the sheet")
 
     # ---- green: each case passes on the Stop run as it is now, and must stay green once the check is built
 
@@ -311,6 +342,27 @@ class SheetCheckStopTests(unittest.TestCase):
         # Control for the none-of-a-branch and none-of-a-PR reds: a none that names the sheet still needs its line.
         records = [trg.human("is there a merge queue on the sheet?"), trg.assistant_text(SHEET_NONE_Q)]
         self.assert_blocked(self.stop(records), "a none of the open sheet asked with no search")
+
+    def test_sc_green_grep_tool_path_on_the_sheet_backs_the_line_passes(self):
+        # Pin: a Grep call whose path is the sheet file covers the sheet. It passes on the head and must stay green.
+        records = [trg.human("check the sheet"), *grep_call(SHEET, "tu_g5"), trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by a Grep call whose path is the sheet")
+
+    def test_sc_green_grep_of_the_sheet_path_backs_the_line_passes(self):
+        # Pin: a shell grep that names the sheet file as its path covers the sheet.
+        records = [trg.human("check the sheet"), *none_search(GREP_SHEET, "tu_g6"), trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by a grep of the sheet path")
+
+    def test_sc_green_git_grep_of_a_ref_and_the_sheet_path_backs_the_line_passes(self):
+        # Pin: git grep over a ref, with the sheet path after --, covers the sheet.
+        records = [trg.human("check the sheet"), *none_search(GIT_GREP_SHEET, "tu_g7"), trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by git grep of a ref and the sheet path")
+
+    def test_sc_green_whole_read_of_the_sheet_backs_the_line_passes(self):
+        # Pin: a whole Read of the sheet file holds every word, so it covers the sheet.
+        records = [trg.human("check the sheet"), trg.tool_use_msg("Read", {"file_path": SHEET}, id_="tu_r8"),
+                   trg.tool_result_msg("tu_r8", READ_TEXT), trg.assistant_text(LINE)]
+        self.assert_passes(self.stop(records), "a none backed by a whole Read of the sheet")
 
     def test_sc_cost_reply_with_no_sheet_check_line_reads_no_agent_file(self):
         # The cost pin: no Sheet check line, so the Stop reads no agent file. The agent's file is present, so a check
