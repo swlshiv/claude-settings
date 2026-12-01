@@ -5,24 +5,42 @@ block runs, is put back after it (also when the block raises), and HOME and USER
 changes nothing, and lint/_test_temp_leaky_stub_test.py never puts anything back. The red runs use them. Without it, the cases run
 against lint/_test_temp.py. The caller's environment is never read: a stray value there changes nothing.
 
+RunFolderExit cases: run_folder() removes its folder when the process that made it exits. Each case runs a child Python, so the exit is
+the child's own. The child's temp dir is a folder of this run, so a leftover cannot reach the system temp dir.
+
+SweepStaleReadOnly cases: sweep() removes a stale run folder that holds a read-only file. That pins the Windows fault; see the class.
+
 Run: python3 lint/test_test_temp.py [--stand-in PATH]
 """
 import atexit
 import importlib.util
 import os
+import re
 import shutil
+import stat
+import subprocess
 import sys
+import tempfile
 import unittest
+import uuid
 from unittest import mock
 
 import _test_temp
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LINT = os.path.dirname(os.path.abspath(__file__))  # the copy's lint folder under red-run, so a red run tests the copy's _test_temp
 STAND_IN = None  # the __main__ block sets it from --stand-in; the caller's environment is never read
 RUN = _test_temp.run_folder()  # this run's one folder (test-temp-standard); removed when the process exits
 atexit.register(shutil.rmtree, RUN, True)
 VAR = "CLAUDE_CONFIG_DIR"
 PRIOR = "/prior/config/the/block/must/restore"  # what a caller sets before the block
+CHILD_TIMEOUT = 120  # a hang guard well above one child's run; no case waits on a clock
+CHILD_PRELUDE = "import os, shutil, sys\nsys.path.insert(0, sys.argv[1])\nimport _test_temp\n"
+FOLDER_TAG = "FOLDER "  # a child prints each run folder it made on a line of this form
+RUN_FOLDER_NAME = re.compile(r"[0-9]+-[0-9a-f]{32}")  # test-temp-standard: <pid>-<UUID hex>
+KEEP_ONE = ("folder = _test_temp.run_folder()\n"
+            "open(os.path.join(folder, 'kept.txt'), 'w').close()\n"
+            "print('FOLDER ' + folder)\n")
 
 
 def isolated_config_under_test():
@@ -108,6 +126,211 @@ class IsolatedConfig(unittest.TestCase):
                 self.assertTrue(under(os.environ.get(VAR) or "", RUN),
                                 "a stand-in named in the caller's environment changes what the suite tests: CLAUDE_CONFIG_DIR is %r inside the block"
                                 % os.environ.get(VAR))
+
+
+def inside(path, root):
+    """True when `path` is strictly under `root`, both resolved. Unlike under(), `path` need not exist: a case checks what is gone."""
+    real, base = os.path.realpath(path), os.path.realpath(root)
+    return real != base and os.path.commonpath([real, base]) == base
+
+
+def make_writable(path):
+    """Restore the write and search bits under `path`, so a case's cleanup can remove what the case made read-only. A symlink is
+    left alone: a chmod would reach its target, which may be outside the case."""
+    for root, _, files in os.walk(path):
+        os.chmod(root, 0o700)
+        for name in files:
+            if not os.path.islink(os.path.join(root, name)):
+                os.chmod(os.path.join(root, name), 0o600)
+
+
+class RunFolderExit(unittest.TestCase):
+    def setUp(self):
+        self.case_root = tempfile.mkdtemp(prefix="exit-", dir=RUN)
+        self.addCleanup(shutil.rmtree, self.case_root, True)
+        self.addCleanup(make_writable, self.case_root)  # runs first, so the read-only folders of a failed case come out
+
+    def child(self, body):
+        """Run `body` in a child Python whose temp dir is this case's root: TMPDIR, TEMP and TMP, the names tempfile reads on each OS."""
+        env = dict(os.environ)
+        for name in ("TMPDIR", "TEMP", "TMP"):
+            env[name] = self.case_root
+        return subprocess.run([sys.executable, "-I", "-c", CHILD_PRELUDE + body, LINT], env=env, capture_output=True, text=True,
+                              timeout=CHILD_TIMEOUT)
+
+    def folders(self, proc, count):
+        """The run folders the child printed. Checks their scope first: each is <pid>-<UUID> under this case's root."""
+        found = [line[len(FOLDER_TAG):] for line in proc.stdout.splitlines() if line.startswith(FOLDER_TAG)]
+        self.assertEqual(len(found), count, "the child printed %d run folder(s), not %d; its stderr: %s" % (len(found), count, proc.stderr))
+        for folder in found:
+            self.assertTrue(RUN_FOLDER_NAME.fullmatch(os.path.basename(folder)) and inside(folder, self.case_root),
+                            "the child's run folder %r is not a <pid>-<UUID> folder under its temp dir %r" % (folder, self.case_root))
+        return found
+
+    def assertGone(self, folders, how):
+        for folder in folders:
+            self.assertFalse(os.path.exists(folder), "run_folder() left %r after the process that made it ended by %s" % (folder, how))
+
+    def test_normal_end_removes_folder(self):
+        proc = self.child(KEEP_ONE)
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        self.assertGone(self.folders(proc, 1), "a normal end")
+
+    def test_empty_folder_removed(self):
+        # Most leftovers are empty run folders, so the empty folder gets its own case.
+        proc = self.child("folder = _test_temp.run_folder()\nprint('FOLDER ' + folder)\n")
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        self.assertGone(self.folders(proc, 1), "a normal end, with nothing written in it")
+
+    def test_sys_exit_nonzero_removes_folder(self):
+        proc = self.child(KEEP_ONE + "sys.exit(3)\n")
+        self.assertEqual(proc.returncode, 3, "the child's sys.exit(3) did not set its exit code: %s" % proc.stderr)
+        self.assertGone(self.folders(proc, 1), "sys.exit(3)")
+
+    def test_uncaught_exception_removes_folder(self):
+        proc = self.child(KEEP_ONE + "raise RuntimeError('case-own error')\n")
+        self.assertEqual(proc.returncode, 1, "the child with an uncaught exception did not exit 1: %s" % proc.stderr)
+        self.assertIn("case-own error", proc.stderr, "the child did not reach its own raise: %s" % proc.stderr)
+        self.assertGone(self.folders(proc, 1), "an uncaught exception")
+
+    def test_read_only_contents_removed(self):
+        proc = self.child(
+            "folder = _test_temp.run_folder()\n"
+            "ro = os.path.join(folder, 'ro.txt')\nopen(ro, 'w').close()\nos.chmod(ro, 0o444)\n"
+            "sub = os.path.join(folder, 'ro_dir')\nos.mkdir(sub)\n"
+            "open(os.path.join(sub, 'inner.txt'), 'w').close()\nos.chmod(sub, 0o555)\n"
+            "print('FOLDER ' + folder)\n")
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        self.assertGone(self.folders(proc, 1), "a normal end, with a read-only file and a read-only subfolder in it")
+
+    def require_symlinks(self):
+        probe = os.path.join(self.case_root, "probe-link")
+        try:
+            os.symlink(self.case_root, probe)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest("symlinks cannot be made here, so the no-follow case has nothing to test: %s" % exc)
+        os.unlink(probe)
+
+    def test_symlinks_to_an_outside_folder_are_not_followed(self):
+        # The symlinks sit in a read-only subfolder. The first removal cannot reach them there, so the permission pass is what meets them.
+        self.require_symlinks()
+        outside = tempfile.mkdtemp(prefix="outside-", dir=RUN)
+        self.addCleanup(shutil.rmtree, outside, True)
+        self.addCleanup(make_writable, outside)
+        target = os.path.join(outside, "target.txt")
+        with open(target, "w") as handle:
+            handle.write("outside")
+        os.chmod(target, 0o555)
+        os.chmod(outside, 0o555)
+        proc = self.child(
+            "folder = _test_temp.run_folder()\n"
+            "sub = os.path.join(folder, 'ro_dir')\nos.mkdir(sub)\n"
+            "os.symlink(%r, os.path.join(sub, 'link_dir'), target_is_directory=True)\n"
+            "os.symlink(%r, os.path.join(sub, 'link_file'))\n"
+            "open(os.path.join(sub, 'inner.txt'), 'w').close()\nos.chmod(sub, 0o555)\n"
+            "print('FOLDER ' + folder)\n" % (outside, target))
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        found = self.folders(proc, 1)
+        self.assertEqual(stat.S_IMODE(os.stat(outside).st_mode), 0o555,
+                         "the exit changed the mode of the outside folder a symlink names")
+        self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o555,
+                         "the exit changed the mode of the outside file a symlink names")
+        self.assertEqual(sorted(os.listdir(outside)), ["target.txt"], "the exit changed the contents of the outside folder")
+        with open(target) as handle:
+            self.assertEqual(handle.read(), "outside", "the exit changed the contents of the outside file")
+        self.assertGone(found, "a normal end, with symlinks to an outside folder and file in a read-only subfolder")
+
+    def test_two_calls_both_removed(self):
+        proc = self.child(
+            "first = _test_temp.run_folder()\nsecond = _test_temp.run_folder()\n"
+            "print('FOLDER ' + first)\nprint('FOLDER ' + second)\n")
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        self.assertGone(self.folders(proc, 2), "a normal end after two calls")
+
+    @unittest.skipUnless(hasattr(os, "fork"), "os.fork is absent (Windows CI): there is no forked child to exit")
+    def test_forked_child_exit_keeps_parent_folder(self):
+        # The forked child ends by sys.exit, so its exit hooks run in the child. The parent must still hold its folder after that,
+        # and its own normal end must remove it.
+        proc = self.child(
+            "folder = _test_temp.run_folder()\nprint('FOLDER ' + folder, flush=True)\n"
+            "pid = os.fork()\n"
+            "if pid == 0:\n    sys.exit(0)\n"
+            "os.waitpid(pid, 0)\n"
+            "print('HELD ' + str(os.path.isdir(folder)), flush=True)\n")
+        self.assertEqual(proc.returncode, 0, "the parent did not end cleanly: %s" % proc.stderr)
+        found = self.folders(proc, 1)
+        self.assertIn("HELD True", proc.stdout.splitlines(),
+                      "a forked child's normal exit removed the run folder of its parent, which is still running")
+        self.assertGone(found, "the parent's normal end, after its forked child exited")
+
+    def test_caller_removed_its_folder_exits_clean(self):
+        proc = self.child("folder = _test_temp.run_folder()\nprint('FOLDER ' + folder)\nshutil.rmtree(folder)\n")
+        self.assertEqual(proc.returncode, 0, "the child did not end cleanly: %s" % proc.stderr)
+        found = self.folders(proc, 1)
+        self.assertEqual(proc.stderr, "", "a caller that removed its own folder got error text at exit: %s" % proc.stderr)
+        self.assertGone(found, "a normal end after the caller removed it")
+
+
+SYNTHETIC_NOW = 1000000000.0  # a fixed clock: no case here reads the real time
+FILE_NAME = "object.txt"  # the one file a stale folder holds
+
+
+def dead_pid():
+    """The pid of a child that has exited and been waited for, so no live process has it."""
+    child = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+    child.wait(timeout=CHILD_TIMEOUT)
+    return child.pid
+
+
+def stale_sibling(root, read_only):
+    """A run folder under `root`, named <dead pid>-<UUID> like a real one, holding FILE_NAME, which is read-only when `read_only`.
+    Its mtime is set last, since making the file moves the folder's mtime."""
+    folder = os.path.join(root, "%d-%s" % (dead_pid(), uuid.uuid4().hex))
+    os.mkdir(folder)
+    with open(os.path.join(folder, FILE_NAME), "w") as handle:
+        handle.write("object")
+    if read_only:
+        os.chmod(os.path.join(folder, FILE_NAME), stat.S_IREAD)
+    os.utime(folder, (SYNTHETIC_NOW, SYNTHETIC_NOW))
+    return folder
+
+
+class SweepStaleReadOnly(unittest.TestCase):
+    """sweep() removes a stale run folder that holds a read-only file. On Windows rmtree cannot unlink a read-only file, and the sweep's
+    rmtree(ignore_errors=True) hides that error, so the folder stays and each later sweep checks it again. The read-only case pins that
+    Windows fault, and is green on Linux and macOS, where a writable folder unlinks its read-only files. The writable
+    case is the control: green on every OS."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="sweep-", dir=RUN)
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(make_writable, self.root)  # runs first, so a read-only file comes out before the rmtree
+
+    def sweep_stale(self, read_only):
+        """Sweep one stale sibling under this case's root, with `held` stubbed to False, and return the sibling's path."""
+        folder = stale_sibling(self.root, read_only)
+        file_path = os.path.join(folder, FILE_NAME)
+        own = os.path.join(self.root, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+        now = SYNTHETIC_NOW + _test_temp.MAX_AGE + 60
+        self.assertIsNotNone(_test_temp.RUN_FOLDER_RE.fullmatch(os.path.basename(folder)),
+                             "the case's folder %r is not named like a run folder" % folder)
+        self.assertGreater(now - os.path.getmtime(folder), _test_temp.MAX_AGE, "the case's folder is not over the age limit")
+        writable = bool(os.stat(file_path).st_mode & stat.S_IWUSR)
+        self.assertEqual(writable, not read_only, "the case's file is %s, not %s" % ("writable" if writable else "read-only",
+                                                                                     "read-only" if read_only else "writable"))
+        with mock.patch.object(_test_temp, "held", return_value=False) as held:
+            _test_temp.sweep(self.root, own, now=now)
+        held.assert_called_once_with(folder)
+        return folder
+
+    def test_stale_folder_with_read_only_file_is_removed(self):
+        folder = self.sweep_stale(read_only=True)
+        self.assertFalse(os.path.exists(folder),
+                         "sweep left a stale run folder that holds a read-only file, so the folder stays and each later sweep checks it again")
+
+    def test_stale_folder_with_writable_file_is_removed(self):
+        folder = self.sweep_stale(read_only=False)
+        self.assertFalse(os.path.exists(folder), "sweep left a stale run folder that holds a writable file: the sweep did not remove it")
 
 
 if __name__ == "__main__":

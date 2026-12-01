@@ -73,10 +73,32 @@ def tgt_get(tool_id, sid, tags):
             role_result(tool_id, role_wrapped(role_record(tags, sid, "a lane")))]
 
 
-def tgt_create(tool_id, tags, sid):
-    """A create_session call with `tags`, and its result naming the new session `sid`."""
-    return [role_use(tool_id, CREATE_SESSION, {"tags": tags}), role_result(tool_id, json.dumps({"id": sid}))]
+def tgt_create(tool_id, tags, sid, line=False):
+    """A create_session call with `tags`, and its result naming the new session `sid`: as JSON, or as the
+    `Created session <id>` line when `line` is set."""
+    body = "Created session " + sid if line else json.dumps({"id": sid})
+    return [role_use(tool_id, CREATE_SESSION, {"tags": tags}), role_result(tool_id, body)]
 
+
+# ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
+# so no reader depends on one form of session id. The uuids here are made up.
+ROSTER_LOCAL_ID = "local_6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b36"  # a local standing session's roster row
+ROSTER_LOCAL_NEAR = "local_6b1d0c2e-93a4-4f7e-8d25-0a4c7e9f1b37"  # that id with its last character changed
+ROSTER_LOCAL_LANE = "local_c04e7a19-2f6d-4b8e-9a31-5d7b2e8c4f60"  # a lane's local id, in no roster row
+ROSTER_ROW_LOCAL = ('- Batch runner, desktop (a standing session on this Mac): "batch runner 10 desktop", %s, since '
+                    '2026-11-20 09:00 CST.' % ROSTER_LOCAL_ID)
+ROSTER_LOCAL = os.path.join(ROOT, "roster-local")  # the roster with a local row beside the three cloud rows
+
+
+def build_local_roster():
+    roster_repo(ROSTER_LOCAL, roster_claude_md([ROSTER_ROW_COORD, ROSTER_ROW_TRIAGE, ROSTER_ROW_RUNNER,
+                                                ROSTER_ROW_LOCAL]))
+    text = roster_reads(ROSTER_LOCAL)
+    if text is None or ROSTER_LOCAL_ID not in text:
+        sys.exit("fixture setup failed in build_local_roster: %r does not hold its local row" % ROSTER_LOCAL)
+
+
+lazy_fixture([ROSTER_LOCAL], build_local_roster)
 
 TGT_OWN = role_call("own", ["cs-build:coordinator", TGT_REPO_TAG], session=TGT_SELF, title="the sender")
 TGT_LINES = {
@@ -87,6 +109,8 @@ TGT_LINES = {
     "get-same": TGT_OWN + tgt_get("g1", ROSTER_LANE, ["cs-build:lane", TGT_REPO_TAG]),
     "create-same": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LANE),
     "create-other": TGT_OWN + tgt_create("c1", ["cs-build:lane", TGT_OTHER_TAG], ROSTER_LANE),
+    "list-local-same": TGT_OWN + tgt_list("l2", [(ROSTER_LOCAL_LANE, ["cs-build:lane", TGT_REPO_TAG])]),
+    "create-local-line-same": TGT_OWN + tgt_create("c2", ["cs-build:lane", TGT_REPO_TAG], ROSTER_LOCAL_LANE, line=True),
 }
 TGT_PARENT = "session_PARENT01"  # the parent_session_id that role_record writes into every own record
 
@@ -147,6 +171,21 @@ tgt_send("target-id-in-roster: the parent id that the sender's own get_session n
 # A lane the sender created passes whatever cs-repo tag it carries: the create_session result is the sender's own sighting.
 tgt_send("target-id-in-roster: a lane the sender created, tagged with another repo's cs-repo, is allowed", "allow",
          ROSTER_LANE, transcript=tgt_path("create-other"), env=TGT_SELF_ENV)
+# Local ids. A local row that a roster names passes, as a cloud row does. A local id one character off a row, or in no
+# roster source, is refused, as an unlisted cloud id is.
+tgt_send("target-id-in-roster: a local id that a roster row names is allowed", "allow", ROSTER_LOCAL_ID, cwd=ROSTER_LOCAL)
+tgt_send("target-id-in-roster: a local id one character off a roster row is refused", "deny", ROSTER_LOCAL_NEAR,
+         cwd=ROSTER_LOCAL, carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_NEAR,))
+tgt_send("target-id-in-roster: a local id in no roster source is refused", "deny", ROSTER_LOCAL_LANE, cwd=ROSTER_LOCAL,
+         carries=TGT_RECORD_ROWS, lacks=(ROSTER_LOCAL_LANE,))
+# The refusal of a cloud id against the mixed roster prints the local row too, so the listing holds every row.
+tgt_send("target-id-in-roster: a wrong cloud id against a roster with a local row is refused, and the refusal prints the local row",
+         "deny", ROSTER_WRONG, cwd=ROSTER_LOCAL, carries=(ROSTER_LOCAL_ID,), lacks=(ROSTER_WRONG,))
+# A local lane the sender saw on a list row, or made with a Created session line, passes as a cloud lane does.
+tgt_send("target-id-in-roster: a local lane seen on a list row tagged with the sender's repo is allowed", "allow",
+         ROSTER_LOCAL_LANE, transcript=tgt_path("list-local-same"), env=TGT_SELF_ENV)
+tgt_send("target-id-in-roster: a local lane the sender created, its result a Created session line, is allowed", "allow",
+         ROSTER_LOCAL_LANE, transcript=tgt_path("create-local-line-same"), env=TGT_SELF_ENV)
 
 # Fail open: neither source can be read. The send is allowed, and one stderr line says the roster is unknown. decide
 # drops a run's stderr, so this check runs the guard through a wrapper that writes its stderr to a file, and reads it.

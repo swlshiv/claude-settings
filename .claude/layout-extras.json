@@ -25,6 +25,7 @@
     "actions": {"path": "actions"},
     "agents": {"path": "agents"},
     "bin": {"path": "bin"},
+    "concepts": {"path": "docs/concepts"},
     "githooks": {"path": "githooks"},
     "hooks": {"path": "hooks"},
     "janitor": {"path": "janitor"},
@@ -37,7 +38,7 @@
     "tests-guard": {"path": "tests/guard"},
     "tools": {"path": "tools"}
   },
-  "page-writer": "session_013NEJKzyLYRTQKeLpis8JKJ",
+  "page-writer": "none",
   "rolled-out": true,
   "visibility": "public",
   "waiting-page": "https://claude.ai/artifact/RddcgXbB6SvTrFZHPmsvFx"

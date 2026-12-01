@@ -20,7 +20,8 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$HERE/.." && pwd)"
 SETUP_SH="${CLOUD_SETUP_SH_UNDER_TEST:-$REPO_ROOT/cloud-setup.sh}"
-ORIGIN="https://github.com/shivinate7/claude-settings.git"
+ORIGIN="https://github.com/swlshiv/claude-settings.git"
+RAW_REPO="https://raw.githubusercontent.com/swlshiv/claude-settings"  # the org repo cloud-setup.sh fetches from (its REPO)
 DEAD_RAW="http://127.0.0.1:9/raw"
 DEAD_PROXY="http://127.0.0.1:9"
 BASE_PATH="$PATH"
@@ -39,6 +40,8 @@ if [ -z "$RUN" ]; then
   echo "FAIL - run folder: lint/_test_temp.py made no run folder"
   exit 1
 fi
+# The python step above exits before this suite writes into the folder, and its exit may remove the folder: make it here.
+mkdir -p "$RUN" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }
 trap 'rm -rf "$RUN"' EXIT
 
 # shellcheck source=../testing/tracked_tree.sh
@@ -527,7 +530,10 @@ for path in (old, keep):
 print("OLD " + old)
 print("NEW " + new)
 print("KEEP " + keep)
-print("OWN " + _test_temp.run_folder(root))
+# The probe checks its own folder before it exits: run_folder() removes that folder at the probe's exit.
+own = _test_temp.run_folder(root)
+print("OWN " + own)
+print("OWN_HELD " + str(os.path.isdir(own)))
 PY
 
 # ---- v: with no CLAUDE_SETTINGS_RAW, the raw install.sh is fetched from the stable branch, not main ----
@@ -538,7 +544,7 @@ caseV() {
   fake_curl "$c" fail
   # An empty CLAUDE_SETTINGS_RAW is unset for the script's ${VAR:-default}, so the default RAW applies.
   run_setup "$c" v "CLAUDE_SETTINGS_RAW="
-  if ! grep -qF "raw.githubusercontent.com/shivinate7/claude-settings/stable/install.sh" "$c/curl.log" 2>/dev/null; then
+  if ! grep -qF "$RAW_REPO/stable/install.sh" "$c/curl.log" 2>/dev/null; then
     bad "$name" "the raw install.sh was not fetched from the stable branch; curl was called with: $(brief "$c/curl.log")"
   else
     ok "$name"
@@ -571,7 +577,7 @@ caseVF1() {
   c=$(new_case caseVF1)
   stable_404_curl "$c"
   run_setup "$c" vf1 "CLAUDE_SETTINGS_RAW="
-  if ! grep -qF "raw.githubusercontent.com/shivinate7/claude-settings/main/install.sh" "$c/curl.log" 2>/dev/null; then
+  if ! grep -qF "$RAW_REPO/main/install.sh" "$c/curl.log" 2>/dev/null; then
     bad "$name" "no fetch of main's install.sh after the stable 404; curl was called with: $(brief "$c/curl.log")"
   else
     ok "$name"
@@ -600,9 +606,9 @@ caseVREF() {
   c=$(new_case caseVREF)
   fake_curl "$c" fail
   run_setup "$c" vref "CLAUDE_SETTINGS_RAW= CLAUDE_SETTINGS_REF=main"
-  if grep -qF "raw.githubusercontent.com/shivinate7/claude-settings/stable/install.sh" "$c/curl.log" 2>/dev/null; then
+  if grep -qF "$RAW_REPO/stable/install.sh" "$c/curl.log" 2>/dev/null; then
     bad "$name" "the stable branch's install.sh was fetched under CLAUDE_SETTINGS_REF=main; curl was called with: $(brief "$c/curl.log")"
-  elif ! grep -qF "raw.githubusercontent.com/shivinate7/claude-settings/main/install.sh" "$c/curl.log" 2>/dev/null; then
+  elif ! grep -qF "$RAW_REPO/main/install.sh" "$c/curl.log" 2>/dev/null; then
     bad "$name" "no fetch of main's install.sh under CLAUDE_SETTINGS_REF=main; curl was called with: $(brief "$c/curl.log")"
   else
     ok "$name"
@@ -618,6 +624,7 @@ caseSweep() {
   new=$(printf '%s\n' "$out" | sed -n 's/^NEW //p')
   keep=$(printf '%s\n' "$out" | sed -n 's/^KEEP //p')
   own=$(printf '%s\n' "$out" | sed -n 's/^OWN //p')
+  own_held=$(printf '%s\n' "$out" | sed -n 's/^OWN_HELD //p')
   if [ "$prc" -ne 0 ]; then
     bad "$name" "probe exited $prc: $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)"
   elif [ -z "$old" ] || [ -z "$new" ] || [ -z "$keep" ] || [ -z "$own" ]; then
@@ -628,8 +635,8 @@ caseSweep() {
     bad "$name" "new sibling run folder was removed"
   elif [ ! -d "$keep" ]; then
     bad "$name" "a folder that is not a run folder was removed"
-  elif [ ! -d "$own" ]; then
-    bad "$name" "the probe's own run folder is missing"
+  elif [ "$own_held" != True ]; then
+    bad "$name" "the probe's own run folder was missing while the probe ran"
   else
     ok "$name"
   fi

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # The shared push-skip action's fixture suite. Static: action.yml is a composite with one decide step, which runs push-skip.py
 # from the action path, is not continue-on-error, and reads WORKFLOW from inputs.workflow. Pinned: the script runs from a copy
-# that holds only actions/push-skip, lint/, hooks/required_check.py (lint/ imports the required check's name from it),
-# .github/scripts/nightly-skip.py and this repo's checks.yml. That checks.yml is a decoy: a pinned child must never read it.
+# that holds only what it loads: actions/push-skip (the script and its action), lint/ (all_jobs_passed_rules.py and the readers it
+# imports), hooks/shared_names.py (all_jobs_passed_rules.py imports the repo owner from it), .github/scripts/nightly-skip.py (the API
+# reader push-skip.py loads by path) and this repo's checks.yml. That checks.yml is a decoy: a pinned child must never read it.
+# hooks/required_check.py is not copied: no module the pinned run loads imports it.
 # The calling workspace holds the child's checks.yml, CHILD_GOOD from lint/test_all_jobs_passed.py. api_get answers canned
 # reads, so nothing reaches the network. Each case prints ok or FAIL, and the exit is 0 only when every case is ok.
 set -u
@@ -11,6 +13,7 @@ root="$(cd "$here/../.." && pwd)"
 # One run folder per test run (test-temp-standard): lint/_test_temp.py makes it under the repo's one temp root.
 work=$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import _test_temp; print(_test_temp.run_folder())' "$root/lint") || work=""
 [ -n "$work" ] || { echo "FAIL - run folder: lint/_test_temp.py made no run folder"; exit 1; }
+mkdir -p "$work" || { echo "FAIL - run folder: the folder could not be made"; exit 1; }  # the python step above may have removed it at its exit
 trap 'rm -rf "$work"' EXIT
 bad=0
 ok() { echo "ok   $1"; }
@@ -32,7 +35,7 @@ grep -qF 'WORKFLOW: ${{ inputs.workflow }}' "$action" && ok "static: WORKFLOW is
 pin="$work/pin"; caller="$work/caller"
 mkdir -p "$pin/actions" "$pin/.github/scripts" "$pin/.github/workflows" "$caller/.github/workflows"
 cp -r "$here" "$pin/actions/push-skip" && cp -r "$root/lint" "$pin/lint" \
-  && mkdir -p "$pin/hooks" && cp "$root/hooks/required_check.py" "$pin/hooks/" \
+  && mkdir -p "$pin/hooks" && cp "$root/hooks/shared_names.py" "$pin/hooks/" \
   && cp "$root/.github/scripts/nightly-skip.py" "$pin/.github/scripts/" && cp "$root/.github/workflows/checks.yml" "$pin/.github/workflows/checks.yml" \
   || { echo "FAIL - pin: the copy of the action and its readers failed"; exit 1; }
 python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import test_all_jobs_passed as t; sys.stdout.write(t.CHILD_GOOD)' "$root/lint" \
@@ -57,7 +60,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 import test_all_jobs_passed as t
 anchor = "          needs: ${{ toJSON(needs) }} # every job above\n"
-pinned_uses = "shivinate7/claude-settings/actions/all-jobs-passed@" + t.CHILD_PIN
+pinned_uses = "swlshiv/claude-settings/actions/all-jobs-passed@" + t.CHILD_PIN
 assert t.CHILD_GOOD.count(anchor) == 1 and t.CHILD_GOOD.count(pinned_uses) == 1, "the all-jobs-passed step changed: the map must follow it"
 text = t.CHILD_GOOD.replace(pinned_uses, "$/actions/all-jobs-passed").replace(anchor, anchor + "          scope-skips: '{\"lint\": [\"code\"]}'\n", 1)
 sys.stdout.write(text)

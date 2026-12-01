@@ -157,9 +157,10 @@ def cd_bash(folder, cfg, reading, command, tag):
     return cd_call(folder, cfg, reading, "Bash", {"command": command}, tag)
 
 
-# THE AUDIT SPAWN AT A FULL MEMORY. A pending audit must be able to clear when memory is over 95%: its spawn is the one
-# call that clears it, and a recovery control must not depend on the state it recovers (verification-recovery-independent-of-state).
-# The spawn is judged by the whole guard, so these cases hold wherever the exemption is placed.
+# THE AUDIT SPAWN AT A FULL MEMORY. A pending audit must be able to clear when memory is over 95%: its spawn marks it sent,
+# and the next call opens the hold and clears it. A recovery control must not depend on the state it recovers
+# (verification-recovery-independent-of-state). The spawn is judged by the whole guard, so these cases hold wherever the
+# exemption is placed.
 def cd_spawn_allowed_check(name, reading, label):
     """The Audit: spawn while the audit is owed, as the whole guard judges it under `reading`: allowed."""
     folder, cfg, _flag, why = cd_owed(name)
@@ -176,8 +177,8 @@ def cd_spawn_allowed_check(name, reading, label):
 
 def cd_pathless_refused_check(name, reading, label):
     """An owed Audit: brief that names no transcript path is refused by compaction-audit under `reading`, and the audit
-    stays owed. The brief with the path (CA_AUDIT) clears it, as cd_spawn_clears_check holds. On the unchanged guard
-    the stray brief clears the flag, so this check is the red."""
+    stays owed. The brief with the path (CA_AUDIT) marks it sent, as cd_spawn_marks_sent_check holds. On the unchanged
+    guard the stray brief clears the flag, so this check is the red."""
     folder, cfg, flag, why = cd_owed(name)
     if why:
         return False, why
@@ -193,18 +194,30 @@ def cd_pathless_refused_check(name, reading, label):
     return True, "the Audit: brief with no transcript path is refused and the audit stays owed, %s" % label
 
 
-def cd_spawn_clears_check(name, reading, label):
-    """The Audit: spawn under `reading` clears the audit flag, so the audit is no longer owed."""
+def cd_spawn_marks_sent_check(name, reading, label):
+    """The Audit: spawn under `reading` is allowed and marks the audit flag `sent` (the hold: no clear at the spawn), and
+    the next call opens the hold: it is allowed and clears the flag. ca_sent_why is the one home of the mark's test."""
     folder, cfg, flag, why = cd_owed(name)
     if why:
         return False, why
     decision, reason, _side, why = cd_call(folder, cfg, reading, "Agent", CA_AUDIT, name)
     if why:
         return False, why
+    problem = ov_want(decision, reason, "allow", "compaction-audit")
+    if problem:
+        return False, "the Audit: spawn was not allowed, %s: %s" % (label, problem)
+    why = ca_sent_why(flag)
+    if why:
+        return False, "%s, %s" % (why, label)
+    decision, reason, _side, why = cd_bash(folder, cfg, reading, CD_ORDINARY, name + "-next")
+    if why:
+        return False, why
+    problem = ov_want(decision, reason, "allow", "compaction-audit")
+    if problem:
+        return False, "the call after the Audit: spawn was not allowed, %s: %s" % (label, problem)
     if os.path.isfile(flag):
-        return False, "the audit flag is still set after the Audit: spawn, %s (decision %s: %s)" % (
-            label, decision, reason[:70])
-    return True, "the Audit: spawn clears the audit flag, %s" % label
+        return False, "the call after the Audit: spawn was allowed, but the audit flag is still on disk, %s" % label
+    return True, "the Audit: spawn marks the audit flag sent, and the next call opens the hold, %s" % label
 
 
 def cd_spawn_then_bash_check(name, reading, label):
@@ -420,12 +433,12 @@ CD_CHECKS = (
      lambda: cd_pathless_refused_check("spawn-mem-pathless", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
     ("compaction-audit: an owed audit at memory over 95% and a fine disk lets the Audit: spawn through",
      lambda: cd_spawn_allowed_check("spawn-mem-allowed", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: an Audit: spawn that passes at memory over 95% clears the audit flag",
-     lambda: cd_spawn_clears_check("spawn-mem-clears", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
+    ("compaction-audit: an Audit: spawn that passes at memory over 95% marks the audit flag sent, and the next call opens the hold",
+     lambda: cd_spawn_marks_sent_check("spawn-mem-marks", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
     ("compaction-audit: after an Audit: spawn that passes at memory over 95%, an ordinary Bash call is allowed",
      lambda: cd_spawn_then_bash_check("spawn-mem-bash", CD_MEMORY_FULL, "at memory 96% and a fine disk")),
-    ("compaction-audit: control, an owed audit at memory 40% lets the Audit: spawn through and clears the flag",
-     lambda: cd_spawn_clears_check("spawn-fine", CD_FINE, "at memory 40% and a fine disk")),
+    ("compaction-audit: control, an owed audit at memory 40% lets the Audit: spawn through, marks the flag sent, and the next call opens the hold",
+     lambda: cd_spawn_marks_sent_check("spawn-fine", CD_FINE, "at memory 40% and a fine disk")),
     ("compaction-audit: an owed Audit: spawn at a full disk is refused by load-brake, and the audit stays owed",
      lambda: cd_spawn_refused_check("spawn-disk", CD_FULL, "disk", CA_AUDIT, "at memory 40% and a full disk")),
     ("compaction-audit: an owed Audit: spawn at a full memory and a full disk is refused by load-brake, and the audit stays owed",

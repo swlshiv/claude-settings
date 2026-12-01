@@ -10,9 +10,9 @@ import re
 import shlex
 
 from guard_core import (
-    DURATION, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute, _pwsh_script, _skip_assignments_and_keywords,
+    ASSIGNMENT, DURATION, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute, _pwsh_script, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
-    is_powershell, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    is_powershell, redirect_width, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
 from merge_options import MERGE_OPTIONS
@@ -118,25 +118,10 @@ def narrating_stage(segment: str) -> str:
 
 # The interpreter flags that take the next word as their value, so `python -W ignore run.py` skips `ignore`.
 INTERPRETER_VALUE_FLAGS = ("-W", "-X")
-# A redirect word the shell strips before the interpreter runs: `2>&1`, `2>/dev/null`, `>file`, `>>file`,
-# `<file`, `&>file`. Group 1 is what follows the operator, empty for a bare `>` or `2>`, whose target is
-# the next word.
-REDIRECT_WORD = re.compile(r"^(?:\d*|&)(?:>>|<<<|<<|>&|<&|>|<|&>)(.*)$")
-
-
-def _redirect_width(tokens, at: int) -> int:
-    """How many words the redirect at `at` takes (1 for `2>&1`, 2 for a bare `>` and its target), 0 when
-    the word at `at` is no redirect."""
-    redirect = REDIRECT_WORD.match(tokens[at])
-    if not redirect:
-        return 0
-    return 1 if redirect.group(1) else 2
-
-
 def _skip_redirects(tokens, at: int) -> int:
     """The index of the first word from `at` on that is no redirect word. A redirect before the command
     (`2>/dev/null python3 lint/x.py`) is stripped by the shell, so the command is the word after it."""
-    while at < len(tokens) and (width := _redirect_width(tokens, at)):
+    while at < len(tokens) and (width := redirect_width(tokens, at)):
         at += width
     return at
 
@@ -167,7 +152,7 @@ def _script_operand(tokens, index: int) -> str:
     roster and lint tails judge it as they judge the path. '' for `-c <code>`, which runs no script."""
     at = index + 1
     while at < len(tokens):
-        width = _redirect_width(tokens, at)
+        width = redirect_width(tokens, at)
         if width:
             at += width
         elif tokens[at].startswith("-"):
@@ -821,6 +806,155 @@ VERDICT_PIPE_REASON = (
 )
 
 
+# A PIPE OUT OF A GIT WRITE. A pipeline's exit is its last stage's, so `git switch x 2>&1 | tail -3; git merge y`
+# reads the filter's exit 0 when the switch failed, and the merge runs on the wrong checkout (decision pipe-hides-git-failure).
+# It counts only when a later command runs after the pipeline. The pipeline is covered when `pipefail` is set
+# earlier and every join from it to the end of the call is `&&` (a failed git stops the list), or when `-e` and
+# `pipefail` are both set earlier and the join right after it is not `&&` or `||` (those two disarm errexit for the
+# pipeline, so a failed git would not end the shell). `-e` alone or `pipefail` alone, joined by `;`, is no cover.
+# A command substitution that pipes a git write feeds its status to an assignment (`X=$(git merge | tail)`); that
+# assignment is judged as the pipeline is. Each command text is read by itself, as verdict_pipe_hit reads it, and a
+# shell's script (`bash -c`) starts with no option set.
+GIT_WRITE_VERBS = ("switch", "checkout", "merge", "commit", "push", "pull", "rebase", "reset", "cherry-pick",
+                   "revert", "tag", "branch", "stash", "worktree")
+# Forms of `branch` and `tag` that only list: a piped listing is no incident.
+_GIT_LIST_FLAGS = {
+    "branch": ("-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
+               "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"),
+    "tag": ("-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"),
+}
+
+
+def _git_write_verb(segment: str) -> str:
+    """The write verb of the git call this segment runs as its command, else ''."""
+    tokens = segment_tokens(segment)
+    if not tokens:
+        return ""
+    at = resolve_command(tokens)
+    if at is None or basename(tokens[at].lstrip("(")) not in ("git", "git.exe"):
+        return ""
+    calls = git_calls(segment)
+    if not calls or calls[0][0] not in GIT_WRITE_VERBS:
+        return ""
+    verb, args = calls[0]
+    if verb == "stash":
+        return verb if not args or args[0] not in ("list", "show") else ""
+    if verb == "worktree":
+        return verb if args and args[0] in ("add", "remove") else ""
+    if verb in _GIT_LIST_FLAGS and (not args or any(arg in _GIT_LIST_FLAGS[verb] for arg in args)):
+        return ""
+    return verb
+
+
+def _set_options(segment: str, state: dict) -> None:
+    """Fold a `set` segment into `state`: its `-e`, `-o errexit` and `-o pipefail`, and their `+` forms."""
+    tokens = segment_tokens(segment)
+    at = resolve_command(tokens) if tokens else None
+    if at is None or tokens[at] != "set":
+        return
+    args = tokens[at + 1:]
+    for number, arg in enumerate(args):
+        if len(arg) < 2 or arg[0] not in "-+" or arg.startswith("--"):
+            continue
+        on = arg[0] == "-"
+        if "e" in arg[1:]:
+            state["errexit"] = on
+        if arg.endswith("o") and number + 1 < len(args) and args[number + 1] in ("errexit", "pipefail"):
+            state[args[number + 1]] = on
+
+
+def _pipe_covered(state: dict, joins: list, pipefail: bool = False) -> bool:
+    """True when a failed git write in a pipeline, or in a substitution feeding an assignment, ends or gates
+    what follows. `joins` are the operators from that command to the end of the call. `pipefail` is a cover the
+    command set for itself."""
+    if not (pipefail or state["pipefail"]):
+        return False
+    between = [join for join in joins if join != "|"]   # a pipe inside a later command is no join between commands
+    if all(join == "&&" for join in between):
+        return True
+    return state["errexit"] and joins[0] not in ("&&", "||")
+
+
+def _piped_write_pipefail(text: str):
+    """(verb, whether `text` sets pipefail before it) for the first piped git write in this one command text,
+    last command included, else None. A substitution's own text is read this way."""
+    ends = []
+    segments = split_segments(text, ends)
+    state = {"errexit": False, "pipefail": False}
+    index = 0
+    while index < len(segments):
+        close = index
+        while close < len(segments) - 1 and ends[close] == "|":
+            close += 1
+        verb = next((v for v in map(_git_write_verb, segments[index:close]) if v), "")
+        if verb and close > index:
+            return verb, state["pipefail"]
+        for segment in segments[index:close + 1]:
+            _set_options(segment, state)
+        index = close + 1
+    return None
+
+
+# The placeholder `x` for a substitution, as guard_env leaves it: not inside a longer word such as `next` or `index.html`.
+_SUBSTITUTION_PLACEHOLDER = re.compile(r"(?<![\w.\-/])x(?![\w.\-/])")
+
+
+def _feeds_status(segment: str) -> bool:
+    """True when this segment is only variable assignments, one of them holding a substitution placeholder."""
+    tokens = segment_tokens(segment)
+    return bool(tokens) and all(ASSIGNMENT.match(token) for token in tokens) and any(
+        _SUBSTITUTION_PLACEHOLDER.search(token.split("=", 1)[1]) for token in tokens)
+
+
+def _pipe_hides_git_failure_in(text: str, subs=()) -> str:
+    """One command text, no substitution left in it: the `git <verb> |` match, else ''. `subs` are the
+    (verb, pipefail) pairs of piped git writes in the substitutions of the whole call."""
+    ends = []
+    segments = split_segments(text, ends)
+    state = {"errexit": False, "pipefail": False}
+    last = max((n for n, segment in enumerate(segments) if segment_tokens(segment)), default=-1)
+    index = 0
+    while index < len(segments):
+        close = index
+        while close < len(segments) - 1 and ends[close] == "|":
+            close += 1
+        verb = next((v for v in map(_git_write_verb, segments[index:close]) if v), "")
+        if verb and last > close:
+            if not _pipe_covered(state, ends[close:last]):
+                return "git " + verb + " |"
+        if subs and close == index and last > index and _feeds_status(segments[index]):
+            for sub_verb, sub_pipefail in subs:
+                if not _pipe_covered(state, ends[index:last], sub_pipefail):
+                    return "git " + sub_verb + " |"
+        for segment in segments[index:close + 1]:
+            _set_options(segment, state)
+        index = close + 1
+    scripts = [inner for segment in segments for inner in inner_commands(segment_tokens(segment) or [])]
+    return next((hit for inner in scripts if (hit := pipe_hides_git_failure_hit(inner))), "")
+
+
+def pipe_hides_git_failure_hit(stripped: str) -> str:
+    """The matched text when a git write is piped into another command and a later command runs after that
+    pipeline, with no pipefail cover, else ''. Each command substitution is its own text (guard_env); one
+    that pipes a git write also counts when an assignment it feeds has a later command after it."""
+    texts, too_deep = _substitutions(stripped, powershell=is_powershell(stripped))
+    if too_deep:   # the env layer refuses a nest this deep; read the command as it stands
+        texts = [(stripped, False)]
+    found = next((hit for text, _in_message in texts if (hit := _pipe_hides_git_failure_in(text))), "")
+    subs = [hit for text, _in_message in texts[:-1] if (hit := _piped_write_pipefail(text))]
+    if found or not subs:
+        return found
+    return next((hit for text, _in_message in texts if (hit := _pipe_hides_git_failure_in(text, subs))), "")
+
+
+PIPE_HIDES_GIT_FAILURE_REASON = (
+    "a git write's output is piped, so the pipe's exit status is the filter's: the next command runs even when git "
+    "failed, on the wrong branch or tree (decision pipe-hides-git-failure, rule git-never-discard-output). "
+    "Remedy: run the git write alone, then the next command. To keep the pipe, set -o pipefail first "
+    "and join every later command with &&."
+)
+
+
 # ------------------------------------------------------------------ a waiter loop
 #
 # Rule 9, approved by the owner: a shell segment whose command word is a sleep-and-poll turns
@@ -1459,8 +1593,61 @@ def _fg_tokens_hit(tokens, depth: int) -> str:
     return next((hit for seg in split_segments(script) if (hit := fg_long_segment(seg, depth + 1))), "") if script else ""
 
 
+# The short merge tool options, named from MERGE_OPTIONS (hooks/merge_options.py, the one home of the tool's option
+# names; importing merge/merge.py for its parser would load the whole tool on each long-capable call). Whether an
+# option takes a value is read from build_parser() in merge/merge.py: -C/--repo-dir, --session and --head do;
+# --ready, --confirm and --express do not. A renamed option drops out of these sets, so the call is refused, never exempt.
+FG_MERGE_EXEMPT_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--ready", "--confirm", "--express"))
+FG_MERGE_EXEMPT_VALUE_FLAGS = frozenset(name for name in MERGE_OPTIONS if name in ("--repo-dir", "--session", "--head")) | {"-C"}
+
+
+def _fg_merge_exempt(segment: str) -> bool:
+    """True when the segment runs a short merge tool call: one PR number, with `--ready`, `--confirm`, `--express`,
+    `--head SHA`, `--session NAME` and `-C PATH` (or `--repo-dir PATH`) in any order. guard_merge's one reader says which
+    segment runs the merge tool (a git merge, or merge text in a string or heredoc, is not one). Any other option, such as
+    `--lane-lint` (a long local test run), or a value that is missing or starts with `-`, is not exempt."""
+    import guard_merge  # Lazy: only a call that can run long pays to load the merge tool reader.
+    args = guard_merge.merge_tool_args(segment)
+    if not args:
+        return False
+    number, at = None, 0
+    while at < len(args):
+        arg = args[at]
+        name, equals, value = arg.partition("=")
+        if arg in FG_MERGE_EXEMPT_FLAGS:
+            pass
+        elif equals and name.startswith("--") and name in FG_MERGE_EXEMPT_VALUE_FLAGS:
+            if not value or value.startswith("-"):
+                return False
+        elif arg in FG_MERGE_EXEMPT_VALUE_FLAGS:
+            at += 1
+            if at >= len(args) or args[at].startswith("-"):
+                return False
+        elif arg.startswith("-"):
+            return False
+        elif number is None and arg.isdigit():
+            number = arg
+        # Any other word is a value split off a substitution (`$(git rev-parse HEAD)`); _fg_merge_inner_hit judges what it runs.
+        at += 1
+    return number is not None
+
+
+def _fg_merge_inner_hit(segment: str, depth: int) -> str:
+    """The matched text when a command substitution, backtick or process substitution inside a merge tool
+    segment runs a long command, else ''. The segment's own words stay exempt; the long part does not.
+    A cut too deep to read is judged as a refusal."""
+    found, too_deep = _substitutions(segment)
+    if too_deep:
+        return "merge nested substitution"
+    return next((hit for text, _in_message in found[:-1] for part in split_segments(text)
+                 if (hit := fg_long_segment(part, depth + 1))), "")
+
+
 def fg_long_segment(segment: str, depth: int = 0) -> str:
-    """The matched text when one segment can run long, else ''."""
+    """The matched text when one segment can run long, else ''. A short merge tool call is exempt, but a long
+    command inside it is not; the other segments of the same call are still judged."""
+    if _fg_merge_exempt(segment):
+        return _fg_merge_inner_hit(segment, depth)
     tokens = segment_tokens(segment)
     return _fg_tokens_hit(tokens, depth) if tokens else ""
 

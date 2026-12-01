@@ -1,0 +1,1 @@
+- finish-sigkill-no-start-check: `finish` in hooks/test_guard_beat.py sends SIGKILL to every pid that `holders_alive` lists, with no start-time check. Those pids come from the run's record, its process group and its cwd. `stop_holders` checks the start time first, so a pid that a later process took can be killed here. Seen: 2026-11-28 x1

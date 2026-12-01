@@ -1,0 +1,66 @@
+# Concept: building
+
+Building covers four principles: one home per capability, a port keeps behaviour, recovery independent of state, and uniform over variants. A record or ruling is a member below if it states, scopes or excepts one of the four, if its Home line names one, or if its stated reason is to merge duplicates into one home. Each ruling or record is a member below: a ruling by its id in the ruled store, a record by its slug. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: shared-savings-mandate
+- record: port-keeps-behaviour
+- record: recovery-independent-of-state
+- record: uniform-over-variants
+- record: checks-share-the-clause-parser
+- record: one-shared-record-stamp
+- record: hooks-share-the-transcript-reader
+- record: restated-text-follows-home
+- record: item-field-rendered
+- record: opt-in-ci-templates-composite
+- record: one-layout-every-repo
+- record: all-repos-switch-together
+- record: child-cites-not-copies
+- record: spawn-searches-existing-builds
+- record: where-else-judge-prints-places
+- ruling: own-goal-max-efficiency-accurate-fast
+- ruling: r29
+- ruling: own-shared-savings-widened
+- ruling: widening-guideline-278
+- ruling: load-def-shared-304a
+- ruling: own-search-before-spawn
+- ruling: r28
+- ruling: r44
+- ruling: ow-01-r42-part-2-the-mer
+- ruling: own-degen-home-switch-now
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+Built from records commit 5c1c242131fc2e12a68b75ff1a50a93ffd1a0077
+
+- owner, 2026-11-15T18:18:00-06:00: `"im 10000% sure a pr already exists that rors that. u need to (abd all standing sessions frankly)) eed to first see if what they dpawn hasnt already been built somewhere before just starting it again | this guidance itself needs to be mechanized via a hook thats prob alrdy been built and if not u build it w subagents and see it thru main"` — store own-search-before-spawn, step spawn-searches-existing-builds
+- owner, 2026-11-14T20:17:00-06:00: `"I want max efficiency with no waste and remaining accurate at the fastest outcome possible that’s it."` — store own-goal-max-efficiency-accurate-fast
+- owner, 2026-11-13T23:27:00-06:00: `"A yes"` — store own-shared-savings-widened, step shared-job-finder
+- owner, 2026-11-13T22:13:32-06:00: `"ya switch degen now (and home repo too)"` — store own-degen-home-switch-now, step merge-flow-after-anthropic
+- owner, 2026-11-11T14:05:00-06:00: `"on r44 yea agreed A build all 3; i don't want it to be that the repoos like Q_max have adopted a ton of old rules and they just stick in them and claude-settings comes and is unable to bring that lift immediately; no bot, no schedule; Check how far each child repo is from claude-settings main; audits feel more like one-timey than they are mechanical ... i'd allow for example one quick scan of a part of q_max; npm run lint runs the same lint, at the same pinned commit"` — store r44, step child-repo-gap
+- owner, 2026-11-11T10:22:00-06:00: `"it would be optimal if something identified shared savings opportunities like this in a sense across my repos retroactively and proactively;  (file it after R28's deeper audit). Today lint/find_copies.py finds only word-for-word copies of this repo's files, and only in the compliance check; the plan refuter reads only its own repo. 1. Looking back: at each compliance check, a meaning match finds the same job built twice across repos. Each find goes to this repo's triage as a candidate for one shared home. 2. Looking ahead: the plan refuter asks"` — store r29, step shared-job-finder
+- owner, 2026-11-11T10:19:00-06:00: `"everything that marks prose should share the same ;  mechanism ... it should be more uniform, standardized, and shared as much as possible to avoid stale duplication and to ensure shared best practrices; i agree the fix is in r28; still true?; is the live page being used correctly then if the data in there needs to be manually copied in and out? i figured it's just temporally same as with git? it feels weird that it's partitioned steps; ya if anything the actual page gets its database disableed if that's possible and then it's never an issue ... remember ij just care about the outcomes not the"` — store r28, step page-data-one-store
+- owner, 2026-11-06T15:24:00-06:00: `"a"` — store load-def-shared-304a, step one-load-definition
+- owner, 2026-11-06T12:41:00-06:00: `"the word "never" does too much firm heavy lifting, it should be moreso guindeliney-- a repo should change to fit the shared tool than the other way around etc"` — store widening-guideline-278, step widening-rule-guideline
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 1, 2026-11-12T09:42:00-06:00, store text: Q1, 09:42 CST: option a. All repos, the child repos too, switch to per-lane merge together; each child repo — store ow-01-r42-part-2-the-mer
+- record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
+- record, 2026-10-27: A port keeps the existing app's behaviour, ruling text: `Owner, 2026-10-27 15:32 CDT: when a session ports or redesigns an existing app, the working app already answers most questions.` — port-keeps-behaviour, no step
+- record, no date: "Rule 1b, pointer-head." — recovery-independent-of-state, no step
+- record, no date: "The clone is not frozen." — recovery-independent-of-state, no step
+- record, 2026-10-27: A repo matches a shared format; the shared tool never grows a second form, ruling text: `Owner, 2026-10-27 12:51 CDT, topic t18 (one home, then variants): when a repo differs from a shared format, the repo changes to match it.` — uniform-over-variants, no step
+- record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
+- record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings handles every repo's record format.` — one-shared-record-stamp, no step
+- record, no date: Hooks share the transcript reader, ruling text: `` The Stop hooks read the transcript through one module, `lint/_transcript.py`. `` — hooks-share-the-transcript-reader, no step
+- record, 2026-11-25: Restated text follows its home, ruling text: `Owner, 2026-11-25 10:02 CST:…` — restated-text-follows-home, no step
+- record, 2026-10-30: A waiting item names only fields the page renders, ruling text: `A field on a waiting item is for the owner to read.` — item-field-rendered, no step
+- record, 2026-08-29: Opt-in CI templates are composite actions, ruling text: `` Eight templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. `` — opt-in-ci-templates-composite, no step
+- record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
+- record, 2026-11-12: Degen and home switch to per-lane merge now; other child repos switch together, ruling text: `` Owner ruling Q1 a (the cutover), 2026-11-12 09:42 CST, relayed by the coordinator at 09:50 CST: the per-lane merge target of R42 part 2 (`docs/plans/restart-pla… `` — all-repos-switch-together, no step
+- record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
+- record, 2026-11-15: A build spawn names the prior work it searched, ruling text: `` Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. `` — spawn-searches-existing-builds, no step
+- record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
+<!-- concept-rulings:end -->

@@ -1,0 +1,166 @@
+# Concept: records-prose
+
+Records and prose covers how written records and prose are shaped, placed, cited, kept true and worded: decision records, debts and notes, the ruled store, cites to code or records, claim backing, and the plain-word rules. A merge-tool or guard step that only acts on records is listed here and on its own page. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: claims-carry-backing
+- record: cant-claim-needs-probe
+- record: cost-line-pinned
+- record: facts-line-checks-state
+- record: premise-format
+- record: record-cites-live-code
+- record: restated-text-follows-home
+- record: stale-cites-at-merge
+- record: stale-cites-whole-tree
+- record: rewrite-cite-predates-ruling
+- record: prompt-rule-ids-have-anchors
+- record: ruled-store-one-home
+- record: rulings-declare-kind
+- record: rulings-land-once-per-sitting
+- record: memory-is-never-a-rulings-only-home
+- record: outbox-ruling-home-check
+- record: notes-merge-union
+- record: lists-one-line-per-item
+- record: one-shared-record-stamp
+- record: debt-close-runs-retire
+- record: plain-prose-lint
+- record: ste-guard-fixes-not-nags
+- record: source-prose-lint-ships-dark
+- record: fewest-words-mandate
+- record: glossary-meets-owner-halfway
+- record: claude-md-shrink
+- record: claude-md-change-is-flagged
+- record: skill-edits-follow-work
+- record: child-cites-not-copies
+- record: cite-by-id-refuses-unread-file
+- record: plan-needs-refuter
+- record: records-index-at-merge
+- record: where-else-judge-prints-places
+- record: brief-claim-has-probe
+- record: audit-rework-order
+- record: cull-rules
+- record: one-layout-every-repo
+- record: docs-only-prs-skip-review
+- record: checks-share-the-clause-parser
+- record: guard-split-by-family
+- ruling: r28
+- ruling: r19
+- ruling: r37
+- ruling: r35
+- ruling: r48
+- ruling: r59
+- ruling: r6
+- ruling: r7
+- ruling: r39
+- ruling: r51
+- ruling: ow-14-q-max-past-rates-a
+- ruling: ack-check-reads-briefs
+- ruling: past-ruling-one-fix-445a
+- ruling: tending-covers-debts-and-docs
+- ruling: rule-anchor-counts-as-home
+- ruling: words-probe-keep-names
+- ruling: one-term-lint-warn-only
+- ruling: scope-moves-four-accepted
+- ruling: roadmap-vs-landed-sweep
+- ruling: own-mechanical-before-cleanup
+- ruling: own-notes-new-only
+- ruling: own-ruling-names-overtaken-a
+- ruling: own-881-b-supersedes-check-via-diff
+- ruling: own-aligned-scope-agents-skills-b
+- ruling: own-rules-checked-line-a
+- ruling: own-records-page-fresh-review
+- ruling: own-926-a-merge-writes-records-page
+- ruling: notes-fix-guard-itself
+- ruling: notes-fix-line-picks
+- ruling: fix-none-14d-360b
+- ruling: coord-debt-close-route-a
+- ruling: own-855-a-keep-debt-close-route-a
+- ruling: keep-merge-commit-skips-debt
+- ruling: retire-run-lane-tip-deferred
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+Built from records commit d8674dd19a456667460abd9351aadb837eec59a6
+
+- owner, 2026-11-16T14:34:28-06:00: `"whatever is faster -- ask consultant to decide off that outcome"` — store own-926-a-merge-writes-records-page, step records-page-before-ready
+- owner, 2026-11-15T19:13:00-06:00: `"Freeze the old file; new notes only get their own files"` — store own-notes-new-only, step notes-new-only-layout
+- owner, 2026-11-15T11:52:54-06:00: `"b"` — store own-881-b-supersedes-check-via-diff, step supersedes-names-an-id
+- owner, 2026-11-15T11:39:47-06:00: `"a"` — store own-855-a-keep-debt-close-route-a, step debt-close-reads-ci
+- owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-ruling-names-overtaken-a, step record-vs-later-ruling-check
+- owner, 2026-11-15T11:33:40-06:00: `"b"` — store own-aligned-scope-agents-skills-b, step rules-decisions-aligned
+- owner, 2026-11-15T11:33:40-06:00: `"a"` — store own-rules-checked-line-a, step rules-decisions-aligned
+- owner, 2026-11-15T11:07:00-06:00: `"it doesnt get its one time bandaids it needs the mechanical fixes first so that way the one time cleanup doesnt result in things immediately going stale again"` — store own-mechanical-before-cleanup
+- owner, 2026-11-14T23:45:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-records-page-fresh-review, step records-page-before-ready
+- owner, 2026-11-13T12:51:00-06:00: `"after all the drains occur we'll need to check the roadmap against what's landed to confirm there's nothing that says pending but has actually landed"` — store roadmap-vs-landed-sweep, step roadmap-vs-landed-sweep
+- owner, 2026-11-13T11:51:00-06:00: `"keep the debt"` — store keep-merge-commit-skips-debt, step pr-backlog-clear
+- owner, 2026-11-12T21:59:00-06:00: `"q2 A"` — store words-probe-keep-names, step words-probe-skips-kept-names
+- owner, 2026-11-12T21:49:13-06:00: `"per-debt records and docs prose stores are in the contract (a later step)"` — store tending-covers-debts-and-docs, step prose-tending-contract
+- owner, 2026-11-12T21:32:01-06:00: `"triage ruled it counts as a home (rule git-cite-by-id)"` — store rule-anchor-counts-as-home, step prose-tending-contract
+- owner, 2026-11-12T15:05:00-06:00: `"ruling governs the guard right away"` — store r59, step ruled-store-one-home
+- owner, 2026-11-12T12:35:00-06:00: `"it's weird that ure making half-baked calls; sure approved; A pick reads its ruling before it is sent; no ruling found: <search>"` — store ow-14-q-max-past-rates-a
+- owner, 2026-11-12T12:33:00-06:00: `"it's weird that ure making half-baked calls; sure approved; no ruling found: <search>"` — store r51, step pick-ack-past-ruling
+- owner, 2026-11-12T11:29:00-06:00: `"how did my rulings never get marked anywhere or get a step?; probably both is fine -- and note that the id's probably need good tagging right slugs or whatever or that won't matter here?"` — store r48, step ruling-parts-cite-steps
+- owner, 2026-11-11T13:10:00-06:00: `"yes on r39; my rules are to be challenged/questioned and never read as absolutes given im imperfect; how can we fix the defference in claude.md or whever it is taht's causing it; the owner is never asked twice; a re-ask the ruling allows; maybe the judge hooks that run on our sesisons should identify it frankly just like how it identifies when shared mistakes and other stuff happens"` — store r39, step ruling-challenge-passes
+- owner, 2026-11-11T12:54:00-06:00: `"i thought i eliminated all STE requirements from everywhere in the repo weeks ago (along with hard limits like 30 vs 31 words etc ...) given my disdain for hard arbitrary static numeric limits; A -- and im sure this 30 word thing is only one of many stale digit level hooks; on fixed numbers A"` — store r37, step fixed-number-limits-census
+- owner, 2026-11-11T12:38:00-06:00: `"im wondering whether i properly keep claude.md's just at the repo level and claude-settings level as its parent and no where further; yes that's fine it would need my sign off (the actual results of the review) but just marking it as an item for review is good to dos onow"` — store r35, step global-claude-md-scope-audit
+- owner, 2026-11-11T10:19:00-06:00: `"everything that marks prose should share the same ;  mechanism ... it should be more uniform, standardized, and shared as much as possible to avoid stale duplication and to ensure shared best practrices; i agree the fix is in r28; still true?; is the live page being used correctly then if the data in there needs to be manually copied in and out? i figured it's just temporally same as with git? it feels weird that it's partitioned steps; ya if anything the actual page gets its database disableed if that's possible and then it's never an issue ... remember ij just care about the outcomes not the"` — store r28, step page-data-one-store
+- owner, 2026-11-10T17:00:00-06:00: `"need to know if triage is properly reviewing and adjusting the debts and notes lists just like i have it adjust the roadmap/questions posted or i have all my sessions rewrite their handoff entirely in place rather than just append; does this make sense? in general something like notes/debts probably should be visible from the artifact itself too; why it's so hard for AI to track the time; approved"` — store r19, step triage-owns-debts-notes
+- owner, 2026-11-10T15:22:00-06:00: `"yes but it's tbd if an outbox is the right spot right? but for rn it only make senses that it is read"` — store r6, step outbox-ruling-home-check
+- owner, 2026-11-10T14:12:00-06:00: `"if we develop some sorta express pass for the entirety of prose to be fast to review i'd be open to considering that; this is very key yes"` — store r7, step express-pass-owner-quotes
+- owner, 2026-11-08T15:04:00-06:00: `"a"` — store past-ruling-one-fix-445a, step past-ruling-s1-block
+- owner, 2026-11-07T20:03:00-06:00: `"a deferred lane-tip cite (coordinator ruling, 20:03 CST; design approved 20:04 CST)."` — store retire-run-lane-tip-deferred, step silent-undo-reads-retire-run
+- owner, 2026-11-07T14:41:00-06:00: `"b"` — store fix-none-14d-360b, step notes-name-their-fix
+- owner, 2026-11-07T13:58:00-06:00: `"Coordinator picks, 13:30 CST Nov 7 and 13:58 CST Nov 7 (undoable)"` — store notes-fix-line-picks, step notes-name-their-fix
+- owner, 2026-11-07T13:25:00-06:00: `"I want the guard itself"` — store notes-fix-guard-itself, step notes-name-their-fix
+- coordinator 21:20 CST Nov 14 (from the lane's 21:20 read), 2026-11-14T21:23:00-06:00, store text: Coordinator 21:20 CST Nov 14 (data; triage read neither #3251 nor any code), its own pick, undoable, under the owner's 15:06 CST Nov 14 chat question (verbatim on step debt-close-reads-ci; not a filed ruling), his 20:17 goal (own-goal-max-efficiency-accurate-fast) and his 20:18 words (own-goal-dont-wait-on-me). Route A, the lane's read 21:20 CST: rebuild on top of #3251 once it merges; `--ready` defers the debt close for a draft ("deferred to confirm: no run exists yet"); the ready PR's CI step judges every close; `confirm` refuses a missing, running, red, wrong-head or unreadable result. It changes #3251's own commit 7cd0adf3 and its test for drafts (re-pointed red then green, not deleted). Design point kept: a close that cannot read CI stays refused. The coordinator reads it as not a pass on weaker evidence at the merge, so it asks no owner question; that reading is the coordinator's and unverified by triage. This is the coordinator's pick, not the owner's, and covers the act it names (route A), never a variant. — store coord-debt-close-route-a, step debt-close-reads-ci
+- waiting/answers/pick-check-briefs-too.json; outbox old line 950, 2026-11-12T15:22:18-06:00, store text: Owner page save, 15:22 CST Nov 12, item 644 (pick-check-briefs-too), pick b: the check that a pick acknowledges a past ruling also reads lane briefs and agent messages. The known limit of PR 2932 becomes work. The lane was told 15:24 CST. — store ack-check-reads-briefs, step pick-ack-past-ruling
+- waiting/answers/note-one-term-check.json; outbox old line 808, 2026-11-12T11:59:44-06:00, store text: Owner page save, 11:59 CST Nov 12, item 533 (note-one-term-check, a check for two terms that name one thing), pick a: build a lint that only warns. The debt note one-term-per-meaning-unchecked gets that as its Fix line. — store one-term-lint-warn-only, step notes-keep-reverify
+- waiting/answers/scope-output.json, scope-git.json, scope-verification.json, scope-building.json; outbox old line 809, 2026-11-12T11:59:44-06:00, store text: Owner page save, 11:59 CST Nov 12, items 534 (scope-output), 535 (scope-git), 536 (scope-verification) and 538 (scope-building), pick a on each: all four moves of a rule group out of the global CLAUDE.md are accepted. Re-check notes carried: for 538 only the 47-word guards-need-incidents rule fits a hooks and lint rule file; for 534 agent text still needs a plain-writing rule. (Item 537 is not in this save.) — store scope-moves-four-accepted, step global-claude-md-scope-audit
+- record, 2026-11-06: A definitive prose claim carries its backing or a route row, ruling text: `Owner goal, 2026-11-06 11:36 CST: every definitive prose claim is backed and verifiable.` — claims-carry-backing, no step
+- record, 2026-11-15: A cannot-claim for an act outside the table needs one probe, ruling text: `` A reply that says this session cannot do an act outside the table must run one probe in its turn, or say `unchecked`. `` — cant-claim-needs-probe, no step
+- record, no date: A Cost line backs each file and count it states, ruling text: `A Cost sentence may name a file or state a count only when the same sentence backs it:` — cost-line-pinned, no step
+- record, 2026-11-15: A record's Facts line is checked against live facts, ruling text: `Owner, 2026-11-15 11:27 CST, option b, on the consultant's design question.` — facts-line-checks-state, no step
+- record, 2026-10-21: A premise names its source, ruling text: `A premise is a statement, not a fact.` — premise-format, no step
+- record, 2026-11-08: A claim about code cites a live code name, ruling text: `Owner ruling, waiting-page item 386, titled "Make merges keep pace with reviews: which parts do you want?", answered 2026-11-08T04:25:43Z, which is 2026-11-07 2…` — record-cites-live-code, no step
+- record, 2026-11-25: Restated text follows its home, ruling text: `Owner, 2026-11-25 10:02 CST:…` — restated-text-follows-home, no step
+- record, 2026-11-01: A PR that removes a name also fixes each prose line that names it, ruling text: `The ste-lint CI step refuses a pull request that leaves stale prose of one kind.` — stale-cites-at-merge, no step
+- record, no date: An opt-in run checks every tracked cite, not only the range, ruling text: `` `lint/stale_cites.py --tree [REV]` reads every tracked Markdown file at REV. `` — stale-cites-whole-tree, no step
+- record, 2026-11-01: A reply never says a record was rewritten for a ruling it predates, ruling text: `` The report guard (`lint/report_guard.py`) checks each landed turn's reply. `` — rewrite-cite-predates-ruling, no step
+- record, no date: A rule id that a prompt names must have an anchor, ruling text: `Question: does every rule id that a judge prompt names have a home anchor?` — prompt-rule-ids-have-anchors, no step
+- record, 2026-11-15: An owner ruling not yet on main lives in one store, read by one module, ruling text: `` The owner's rulings that main has not taken in sit in one store: `roadmap/rulings/<slug>.json` on `origin/roadmap`, one file per ruling. `` — ruled-store-one-home, no step
+- record, no date: Each ruling declares its kind, ruling text: `A decision record that a pull request adds or changes must say what kind each ruling is: a build task, or a process change.` — rulings-declare-kind, no step
+- record, 2026-11-02: Several rulings on one question in one sitting land as one rewrite, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — rulings-land-once-per-sitting, no step
+- record, no date: Memory is never a ruling's only home, ruling text: `The owner's rulings must reach a tracked file.` — memory-is-never-a-rulings-only-home, no step
+- record, 2026-11-10: A check reads triage's outbox against main, ruling text: `When triage reports status, a check lists each owner ruling in the outbox.` — outbox-ruling-home-check, no step
+- record, 2026-11-15: One file per note; the old notes file is frozen, ruling text: `` Owner pick, waiting-page item 904, pick a (2026-11-15 19:13 CST): the old notes file, `docs/debts/notes.md`, takes deletes only. `` — notes-merge-union, no step
+- record, no date: Files that many lanes edit hold one entry per line, ruling text: `The owner's words are quoted below.` — lists-one-line-per-item, no step
+- record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings handles every repo's record format.` — one-shared-record-stamp, no step
+- record, 2026-11-06: A debt close runs its Retire check, ruling text: `` A PR closes a debt when it deletes the debt file, or renames it out of `docs/debts/`. `` — debt-close-runs-retire, no step
+- record, 2026-11-02: The STE lint is a plain-prose lint, ruling text: `The STE lint is a plain-prose lint.` — plain-prose-lint, no step
+- record, 2026-10-22: No STE hook runs on a write; CI carries the lint, ruling text: `` Owner, 2026-10-22 10:10 CDT: `settings.json` wires no STE write guard (`ste_gate.py`) and no markdown sweep (`md_sweep.py`). `` — ste-guard-fixes-not-nags, no step
+- record, no date: The new source-prose mode ships dark, ruling text: `` The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). `` — source-prose-lint-ships-dark, no step
+- record, 2026-11-01: The glossary meets the owner halfway, ruling text: `Owner, 2026-11-01 18:46 CST: a session reads what the owner types by meaning, and the glossary keeps one name per thing.` — glossary-meets-owner-halfway, no step
+- record, 2026-10-16: CLAUDE.md drops the prose of a rule that a guard or check enforces, ruling text: `Owner, 2026-10-16 23:53 CDT and 2026-10-17 00:40 CDT:` — claude-md-shrink, no step
+- record, 2026-10-16: A CLAUDE.md change is flagged, ruling text: `Owner, 2026-10-16: report only, no hold.` — claude-md-change-is-flagged, no step
+- record, 2026-11-24: A held skill edit never holds up real work, ruling text: `A held skill edit never holds up real work.` — skill-edits-follow-work, no step
+- record, 2026-11-02: A child repo names a claude-settings record and never copies it, ruling text: `Owner, 2026-11-02 10:41 CST, ruling fb-1041-2 ("Stop rule churn and drift in the other repos"):` — child-cites-not-copies, no step
+- record, 2026-10-17: cite-by-id refuses a message file the guard cannot read, ruling text: `` Owner, 2026-10-17 11:40 CDT (guard audit, finding 7): the guard refuses `git commit -F <file>` when it cannot read the file at hook time. `` — cite-by-id-refuses-unread-file, no step
+- record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
+- record, 2026-11-14: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
+- record, no date: The merge asks where else a landed ruling applies, ruling text: `When a pull request lands a ruling, rule or guard, the merge tool asks the model once where else in the repo the same mistake class or principle applies.` — where-else-judge-prints-places, no step
+- record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for an inp… `` — brief-claim-has-probe, no step
+- record, 2026-10-16: Audit findings are reworked in a fixed order, ruling text: `Owner, 2026-10-16 10:50 CDT.` — audit-rework-order, no step
+- record, 2026-10-17: How a cull runs, ruling text: `Owner ruling, 2026-10-17 11:56 CDT.` — cull-rules, no step
+- record, 2026-10-22: One layout for every repo, ruling text: `Every repo keeps each kind of file in the same place.` — one-layout-every-repo, no step
+- record, 2026-09-26: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step
+- record, 2026-11-08: Checks share the clause parser, ruling text: `` The checks that read prose by sentence and clause use one module, `lint/_clause.py`. `` — checks-share-the-clause-parser, no step
+- record, 2026-10-12: "One flat module per rule family; guard.py stays the entry point." — guard-split-by-family, no step
+- record, 2026-11-25: "Family moves should be mechanizable, not one-time." — guard-split-by-family, no step
+- record, 2026-11-25: "Owner refused a size budget and a growth check." — guard-split-by-family, no step
+- record, 2026-11-25: "Owner approved merging four overlapping rule pairs." — guard-split-by-family, no step
+- unknown: record fewest-words-mandate has no ruling section
+<!-- concept-rulings:end -->

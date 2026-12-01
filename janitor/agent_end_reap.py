@@ -15,6 +15,16 @@ A process is stopped only when all of these answer a confirmed yes:
   live parent whose cwd is also inside the target, then `sweep.is_orphan` on the last one.
   A live parent outside the target (a harness, a terminal) means keep.
 - it is owned by the current user (`sweep.is_current_user_process`)
+- the ending agent has no background task of its own still running (`own_task_running`): the payload's
+  `background_tasks` lists a `shell` or `monitor` entry with status `running`, and the agent's transcript
+  (`agent_transcript_path`) holds its launch line, "Command running in background with ID: <id>" or "...
+  was moved to the background (ID: <id>)". The harness wakes the agent on that task's notice, so it has
+  not finished, and a Windows orphan read cannot tell this case (a dead parent reads as orphaned). A
+  missing list reads as nothing running. A listed candidate with an unreadable transcript keeps. Cost: at
+  most one transcript read per stop, none when nothing would be reaped. Accepted gap (owner, 14:00 CST
+  Nov 30, 2026, question 14 option a): one own running task keeps every reap candidate at that stop, and an
+  agent that truly finishes while its own task runs on is kept at its stop; on Windows nothing later
+  reaps it, since Windows reads no marker and the sweep skips `.claude/worktrees`.
 
 Any read that cannot tell means keep. One signal, by pid, through `sweep.send_signal`.
 
@@ -54,6 +64,7 @@ Every run appends the raw payload and the decisions to
 leave unmeasured get measured. The file keeps the last 200 lines. Always exits 0: exit 2 on SubagentStop keeps the agent running.
 """
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -75,6 +86,7 @@ AGENT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 MAX_LOG_LINES = 200  # the payload log keeps the last 200 runs
 LOG_WAIT_SECONDS = 30  # one log() call waits at most this long for the lock, the read and the replace together
 LOG_RETRY_SECONDS = 0.02  # pause between two tries at the lock, the read or the replace
+CURSOR_MAX_CHARS = 4096  # the cursor file holds one path; a longer read is cut
 LOG_DONE_BY = 58  # seconds after the hook started by which the done row stops waiting; the hook's own limit is 60
 
 
@@ -84,6 +96,52 @@ class LogWaitTimeout(OSError):
 
 def log_path() -> str:
     return os.path.join(git_reads.config_dir(), "state", "agent-end-payloads.jsonl")
+
+
+def cursor_path(root: str) -> str:
+    """The one-line file, beside the payload log, that holds where the last worktree stage of repo ROOT stopped."""
+    key = hashlib.sha1(os.path.normcase(os.path.realpath(root)).encode("utf-8", "replace")).hexdigest()[:16]
+    return os.path.join(git_reads.config_dir(), "state", "agent-end-cursor-%s.txt" % key)
+
+
+def _tree_key(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def read_cursor(root: str):
+    """The tree path the last stage of ROOT stopped at, or None when the file is missing or unreadable."""
+    try:
+        with open(cursor_path(root), encoding="utf-8", errors="replace") as handle:
+            return handle.read(CURSOR_MAX_CHARS).strip() or None
+    except OSError:
+        return None
+
+
+def write_cursor(root: str, last: str) -> None:
+    """Replace ROOT's cursor with the one path LAST. A failed write leaves the old cursor and raises nothing."""
+    path = cursor_path(root)
+    temp = "%s.%d.tmp" % (path, os.getpid())
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(temp, "w", encoding="utf-8") as handle:
+            handle.write(last[:CURSOR_MAX_CHARS] + "\n")
+        os.replace(temp, path)
+    except OSError:
+        try:
+            os.remove(temp)
+        except OSError:
+            pass
+
+
+def resume_after_cursor(queue: list, cursor):
+    """QUEUE (git's list order) rotated to start past the tree CURSOR names. A cursor that is None or names
+    no tree in QUEUE leaves git's order from the top."""
+    if cursor is None:
+        return queue
+    for i, entry in enumerate(queue):
+        if _tree_key(entry["path"]) == cursor:
+            return queue[i + 1:] + queue[:i + 1]
+    return queue
 
 
 @contextlib.contextmanager
@@ -260,14 +318,46 @@ def tree_root_orphaned(pid: int, target: str, cwd_of=None):
     return None
 
 
-def decide(target: str):
-    """Return (reason, decisions). REASON is set when nothing in TARGET may be touched."""
-    return _decide(target)
+OWN_TASK_TYPES = ("shell", "monitor")  # `background_tasks` types a launching agent owns; the agent-run types are not
+# The two launch lines the harness writes into the launching agent's transcript, ID after the phrase.
+LAUNCH_ID = re.compile(r"(?:Command running in background with ID: |was moved to the background \(ID: )([A-Za-z0-9_-]+)")
+
+
+def own_task_running(payload):
+    """True when a background task the ending agent launched is still listed as running: the harness
+    wakes the agent on that task's notice, so the agent has not finished. False when the payload lists
+    no running `shell` or `monitor` task (a missing list reads as nothing running) or none of them is
+    in the agent's transcript. None when a task is listed and the transcript cannot be read.
+    `background_tasks` is session-wide and has no owner field, so the owner is the transcript: it holds
+    a launch line with the task's id."""
+    tasks = payload.get("background_tasks") if isinstance(payload, dict) else None
+    if not isinstance(tasks, list):
+        return False
+    listed = {task["id"] for task in tasks if isinstance(task, dict) and task.get("type") in OWN_TASK_TYPES
+              and task.get("status") == "running" and isinstance(task.get("id"), str)}
+    if not listed:
+        return False
+    path = payload.get("agent_transcript_path")
+    if not isinstance(path, str) or not path:
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except (OSError, ValueError):
+        return None
+    return any(found in listed for found in LAUNCH_ID.findall(text))
+
+
+def decide(target: str, payload=None):
+    """Return (reason, decisions). REASON is set when nothing in TARGET may be touched. PAYLOAD is the
+    SubagentStop payload; without it no own-task read runs."""
+    return _decide(target, payload)
 
 
 def cwd_reader(timeout=BATCH_TIMEOUT):
     """`(pids, cwd_of)` for every process but this one, or None when the enumeration failed.
-    CWD_OF(pid) is that pid's cwd, or None when its own read failed."""
+    CWD_OF(pid) is that pid's cwd, or None when its own read failed. The batch table is the run's
+    shared read (`sweep.shared_process_table`)."""
     pids = sweep.list_all_pids()
     if pids is None:
         return None
@@ -275,7 +365,7 @@ def cwd_reader(timeout=BATCH_TIMEOUT):
     if sys.platform == "darwin":
         # One `lsof` for every pid: 1,300 per-pid reads at 27 ms overran the 60 s hook limit.
         # A failed batch keeps everything; it never falls back to per-pid reads.
-        table = sweep._read_all_cwds_macos(timeout)
+        table = sweep._all_cwds_macos(timeout)
         if table is None:
             return None
         cwd_of = sweep._first_cwd_by_pid(table).get
@@ -291,7 +381,7 @@ def all_cwds(timeout=BATCH_TIMEOUT):
     return [cwd for cwd in map(cwd_of, pids) if cwd is not None]
 
 
-def _decide(target: str):
+def _decide(target: str, payload=None):
     primary = sweep._is_primary_checkout(target)
     if primary is None:
         return "unreadable-subject", []
@@ -307,6 +397,7 @@ def _decide(target: str):
         return "unreadable-subject", []
     pids, cwd_of = read
     decisions = []
+    own = []  # the own-task read, made at the first reap candidate and shared by the rest of the run
     for pid in pids:
         cwd = cwd_of(pid)
         if cwd is None or not sweep._cwd_under_checkout(cwd, target):
@@ -325,6 +416,14 @@ def _decide(target: str):
             continue
         if not owner:
             decisions.append(dict(base, action="keep", reason="not-current-user"))
+            continue
+        if not own:
+            own.append(own_task_running(payload))
+        if own[0] is None:
+            decisions.append(dict(base, action="keep", reason="unreadable-subject"))
+            continue
+        if own[0]:
+            decisions.append(dict(base, action="keep", reason="agent-task-running"))
             continue
         decisions.append(dict(base, action="reap", reason="agent-ended"))
     return None, decisions
@@ -514,6 +613,15 @@ def build_keep(entry: dict, idle, deadline: float):
         return "unreadable-subject: processes", None
     if any(sweep._cwd_under_checkout(c, path) for c in cwds):
         return "process-in-worktree", cwds
+    if sweep.table_is_shared():
+        # The shared read may be old, and the caller renames folders next: read again, fresh.
+        with sweep.fresh_process_reads():
+            again = all_cwds(max(1, min(BATCH_TIMEOUT, deadline - time.monotonic())))
+        if again is None:
+            return "unreadable-subject: processes", None
+        if any(sweep._cwd_under_checkout(c, path) for c in again):
+            return "process-in-worktree", again
+        cwds = again
     return None, cwds
 
 
@@ -617,7 +725,8 @@ def stop_and_settle(path: str, decision: dict, deadline: float):
     `processes_in` does not list."""
     decision["signalled"] = [sweep.send_signal(pid) for pid in decision["stop_pids"]]
     while True:
-        inside, _unreadable = sweep.processes_in(path)
+        with sweep.fresh_process_reads():
+            inside, _unreadable = sweep.processes_in(path)
         if inside is not None and not inside:
             return None
         if inside is None:
@@ -647,6 +756,10 @@ def reap_worktrees(target: str, deadline: float, payload=None):
     own = os.path.normcase(os.path.realpath(target))
     queue = [e for e in entries if os.path.normcase(os.path.realpath(e["path"])) != own
              and sweep._is_agent_worktree(root, e["path"])]
+    # The budget can cut a run short, so each run resumes past the last tree the previous run judged and kept: every
+    # tree gets judged within a few runs, and the order changes no tree's keep-or-remove verdict.
+    queue = resume_after_cursor(queue, read_cursor(root))
+    last_kept = None  # newest tree judged that stays; a reaped tree is gone and cannot name the cursor
     sweep._LIVE_HEADS = {}  # one remote listing per remote for the whole stage
     stopped = stopped_agents()  # one read of the payload log for the stage
     try:
@@ -686,8 +799,12 @@ def reap_worktrees(target: str, deadline: float, payload=None):
                 else:
                     decision["buildDirs"] = reap_build_dirs(entry["path"], cwds, deadline)
             rows.append(decision)
+            if decision["action"] != "reap" or decision.get("error"):  # a failed removal leaves the tree on disk
+                last_kept = _tree_key(entry["path"])
     finally:
         sweep._LIVE_HEADS = None
+    if last_kept is not None:  # a run that kept no tree leaves the old cursor: it still marks where to resume
+        write_cursor(root, last_kept)
     return rows
 
 
@@ -702,16 +819,17 @@ def handle(raw: str, started=None):
     record = {"raw": raw, "target": target}
     if not target:
         return record
-    reason, decisions = _decide(target)
-    for decision in decisions:
-        if decision["action"] == "reap":
-            decision["signalled"] = sweep.send_signal(decision["pid"])
-    # claudePid: whether the harness sets CLAUDE_PID in a SubagentStop hook's env is not measured.
-    record.update(reason=reason, decisions=decisions, claudePid=os.environ.get("CLAUDE_PID"))
-    if reason is None:
-        now = time.monotonic()
-        deadline = min(now + WORKTREE_SECONDS, (now if started is None else started) + HOOK_BUDGET)
-        record["worktrees"] = reap_worktrees(target, deadline, payload)
+    with sweep.shared_process_table():  # one batch cwd read for the whole run; a removal reads fresh
+        reason, decisions = _decide(target, payload)
+        for decision in decisions:
+            if decision["action"] == "reap":
+                decision["signalled"] = sweep.send_signal(decision["pid"])
+        # claudePid: whether the harness sets CLAUDE_PID in a SubagentStop hook's env is not measured.
+        record.update(reason=reason, decisions=decisions, claudePid=os.environ.get("CLAUDE_PID"))
+        if reason is None:
+            now = time.monotonic()
+            deadline = min(now + WORKTREE_SECONDS, (now if started is None else started) + HOOK_BUDGET)
+            record["worktrees"] = reap_worktrees(target, deadline, payload)
     return record
 
 

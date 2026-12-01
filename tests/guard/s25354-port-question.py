@@ -254,7 +254,8 @@ def broken_qf_build():
 lazy_fixture([QF_BROKEN], broken_qf_build)
 add("port question: a copy whose question_form.py will not import refuses a port item as guard-crash",
     "deny", "guard-crash", carries=("guard-crash",), tool="ArtifactData", cwd=PQ_REPO, url=PQ_URL, action="set",
-    collection="items", doc_id="suspense-cards", data=pq_item(), guard=os.path.join(QF_BROKEN, "hooks", "guard.py"))
+    collection="items", doc_id="suspense-cards", data=pq_item(), guard=os.path.join(QF_BROKEN, "hooks", "guard.py"),
+    crash=True)   # the refusal logs its guard-crash row, which decide reads as a crash unless the case declares it
 add("port question: an unreadable file_path fails open", "allow", tool="ArtifactData", cwd=PQ_REPO,
     url=PQ_URL, action="set", collection="items", doc_id="suspense-cards",
     file_path=os.path.join(ROOT, "pq", "missing.json"))
@@ -278,7 +279,7 @@ def port_get_logs_nothing_case():
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_CONFIG_DIR"] = LOGDIR
     run = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "ArtifactData", "cwd": PQ_REPO,
                           "tool_input": {"action": "get", "url": PQ_URL, "collection": "items",
                                          "doc_id": "suspense-cards"}}),

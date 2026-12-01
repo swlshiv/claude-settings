@@ -1,0 +1,41 @@
+# A read-only agent moves no checkout it does not own
+
+## The ruling
+
+Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not make. The agent types are the `READ_ONLY` set of `hooks/agent_brief.py` (reviewer, Explore, Plan, claude-code-guide, design-reviewer, refuter), a plugin prefix dropped. The verbs are `SESSION_HOME_GIT_VERBS` of `hooks/guard_checkout.py`, read from that constant and never copied (rule `building-allow-list-is-the-constant`). A stash read (`STASH_READ_ACTIONS`: list, show, help, create) and a `clean` that deletes nothing pass. The check is `shell_hit(call)`, which the dispatcher already calls for each shell call, so no line of `hooks/guard.py` changes. It reads the verb's own folder (a leading `cd`, or `git -C <path>`), a `bash -c` or `ssh` text, and each `$( )` text, in Bash and PowerShell.
+
+- A folder the agent made passes: its own recorded home (`agent_worktree_home`, status "home"), its own red-run folder (`_own_red_run`), a repo under the temp folder, and its own session's scratchpad. A "no-record" or "unknown" home gives no home, so only the other three places pass.
+- A call with no `agent_id`, a builder, and any agent type outside `READ_ONLY` are not judged. If `READ_ONLY` fails to load, every agent is judged (fail closed, as `readonly_agent` in `hooks/guard.py` does).
+- `git worktree add` is not a second arm here. `hand_made_worktree_hit` already refuses it, and it runs first.
+- An owner override lifts it, as it lifts the rest of the rule (`owner-override`).
+
+## The mistake and the harm
+
+About 10:44 CST on 2026-11-30, an Explore agent (Sonnet; its brief began `Audit:` and said read-only, no git write, do not switch branch) ran `git checkout -q --detach` in a checkout that another session owned. No hook refused it. HEAD sat detached on main's commit for about 5 minutes, the tree clean, until that session ran `git switch main`. Harm: a switch under another session's live test run changes the code that run reads, so a green or red result describes code the owner never ran.
+
+Why no rule fired (read from the code at origin/main of that day; the agent's cwd is inferred): `two-worktrees` reads only `-B`, `-C`, `--ignore-other-worktrees` and a forced add, and `--detach` names no branch. `other-checkout` compares the target with the checkout that holds the cwd, and an agent with no isolation most likely stood in that very checkout. `worktree-home` allows every call of an agent with no home record. `session-home` returns at once for any call with an `agent_id`. `readonly-shell-write` read only redirects, `tee`, `touch` and `mktemp`. `shared-tree` judges lost work, and a clean tree lost none. The SubagentStart rules forbid stash, a hard reset and a path checkout, not a branch switch.
+
+Test (`guard-guards-mistakes-only`): could Claude do this by mistake in normal work? Yes, once an audit brief says "look at the code at main". So the guard covers it.
+
+## False alarms it can raise
+
+- An Explore, Plan or refuter agent told to "check out the head". Intended. The remedy points at `git show <rev>:<path>` and `git diff`, or at a reviewer, who works in its own worktree.
+- A read-only agent whose home record cannot be read (status "unknown") and which switches its own worktree: refused unless the folder is temp, its scratchpad or its red-run folder. A reviewer in its own tool-made worktree (`agent-<agent_id>`) has a record, so it passes.
+- A read-only agent in a linked worktree not named `agent-<agent_id>`, such as one made by EnterWorktree, reads as "no-record", so its git writes there are refused. Agent spawns with `isolation: worktree` get the `agent-<agent_id>` name, so normal work does not hit this.
+- A verb-level read of a refused verb, such as `git switch --help` or `git apply --check`, is refused: only stash and clean read their arguments.
+- An unquoted `git checkout` word after another command word (`echo git checkout x`) is read as the verb, as `session-home` reads it. Quoted text is not.
+- A failed `READ_ONLY` load judges builders with no isolation too.
+
+Not hit: a reviewer in its recorded home or red-run folder, a builder in its worktree, the main session, a throwaway repo under the temp folder or the agent's scratchpad, and every git read (`show`, `diff`, `log`, `status`, `blame`, `fetch`, `stash list`, `worktree list`, `-h`).
+
+## The duplicate, and why
+
+`_read_only_agent` in `hooks/guard_readonly.py` repeats the role gate `readonly_agent` in `hooks/guard.py` (rule `building-one-home-per-capability`). Reason: a family module cannot import `hooks/guard.py` (it loads the modules), and `hooks/guard.py` is out of this change's slot while the guard-split pull request (PR 4107) edits it. Both read `READ_ONLY` from `agent_brief.py`, the one home of the role list, so the list is not copied. The dedupe, queued on Sim Manager's open sheet for after that pull request lands: `hooks/guard.py` calls the family's gate, or the gate moves to a shared home, and one copy goes.
+
+## Cost
+
+Text work inside the guard call already running, for a shell call that holds the word `git` and comes from a read-only agent. Git reads (the primary checkout, and the agent's home record) and a first-call home-record write by `agent_worktree_home` happen only when such an agent runs a git write verb outside the temp folder and its scratchpad. No new process, log or timer.
+
+Kind: process
+Home: hooks/guard_readonly.py
+Check: tests/guard/s42841-readonly-shell-write.py

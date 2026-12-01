@@ -42,6 +42,7 @@ at exit. Every process a report names is killed at exit, with its descendants. T
 those processes themselves.
 """
 
+import ast
 import atexit
 import contextlib
 import importlib.util
@@ -209,10 +210,10 @@ def module_or_fail():
         raise Fail(f"{MODULE} is missing")
 
 
-def hook(command, os_name=None, quiet="2", agent_id=None, background=True):
+def hook(command, os_name=None, quiet="2", agent_id=None, background=True, cwd=None):
     """Run the hook on one Bash call, with STALL_WATCH_QUIET set to quiet. Return (rc, stdout, stderr).
     agent_id, when not None, is sent as the payload's top-level agent_id, whatever its type, so a
-    malformed value can be sent too."""
+    malformed value can be sent too. cwd, when not None, is sent as the payload's cwd."""
     module_or_fail()
     payload = {
         "session_id": "test-stall-watch",
@@ -222,6 +223,8 @@ def hook(command, os_name=None, quiet="2", agent_id=None, background=True):
     }
     if agent_id is not None:
         payload["agent_id"] = agent_id
+    if cwd is not None:
+        payload["cwd"] = cwd
     # TMPDIR makes the hook name its log under SCRATCH (case 7b): a stalled job's log is never
     # removed by the wrapper, so the run's cleanup must remove it. Every caller goes through here.
     env = dict(os.environ, STALL_WATCH_QUIET=quiet, TMPDIR=SCRATCH)
@@ -1921,6 +1924,158 @@ def settings_add_no_bash_hook_process():
     named = [c[:80] for c in every if re.search("mark", c, re.I)]
     problems += expect(not named, f"a PreToolUse command names a marker: {named}")
     return problems
+
+
+def literal_names(path, names):
+    """(line, text) of each string or bytes literal in `path` that equals one of `names`. The parser reads the literals,
+    so a comment or a longer string never counts."""
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, (str, bytes)):
+            text = node.value.decode("utf-8", "replace") if isinstance(node.value, bytes) else node.value
+            if text in names:
+                found.append((node.lineno, text))
+    return found
+
+
+@case
+def ci_keys_hold_no_literal_copy_of_the_checkin_tools():
+    """14. hooks/stall_watch.py holds no literal copy of a check-in tool name. Its CI key list is built from
+    shared_names.CI_CHECKIN_TOOLS, the one home. The same scan of shared_names.py is the control: it finds every name
+    there as a literal, so the scan is not blind."""
+    from shared_names import CI_CHECKIN_TOOLS  # the one home of the check-in tools (hooks/shared_names.py)
+    names = set(CI_CHECKIN_TOOLS)
+    homes = {text for _, text in literal_names(os.path.join(HERE, "shared_names.py"), names)}
+    missing = sorted(names - homes)
+    problems = expect(not missing, f"scope: shared_names.py holds no literal for {missing}, so the scan is blind")
+    copies = literal_names(MODULE, names)
+    problems += expect(not copies, "literal copies of a check-in tool name in %s at lines %s: %s"
+                       % (MODULE, sorted({ln for ln, _ in copies}), sorted({text for _, text in copies})))
+    return problems
+
+
+def git(cwd, *args):
+    """Run git in cwd with a fixed identity and no signing, for a fixture checkout."""
+    subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True, timeout=30)
+
+
+def agent_fixture(agent_id):
+    """Return (primary, worktree): a fresh git checkout, and the worktree the harness makes for agent_id at
+    `<primary>/.claude/worktrees/agent-<agent_id>`, on branch `worktree-agent-<agent_id>`."""
+    primary = os.path.join(new_dir(), "primary")
+    os.makedirs(primary)
+    git(primary, "init", "-q")
+    git(primary, "commit", "-q", "--allow-empty", "-m", "init")
+    worktree = os.path.join(primary, ".claude", "worktrees", "agent-" + agent_id)
+    git(primary, "worktree", "add", "-q", "-b", "worktree-agent-" + agent_id, worktree)
+    return primary, worktree
+
+
+def skip_problems(orig, primary, cwd):
+    """Problems with a background call from a worktree agent (agent_id AGENT_ID, payload cwd `cwd`). Scope first: a
+    top-level call from the primary checkout is still rewritten, so the hook is live and a silent answer below is a
+    skip. Then the agent call must give no rewrite: no updatedInput, or the original command back unchanged."""
+    if updated_command(hook(orig, cwd=primary)[1]) is None:
+        return ["scope: a top-level background call from the primary checkout is not rewritten"]
+    rc, out, err = hook(orig, agent_id=AGENT_ID, cwd=cwd)
+    problems = expect(rc == 0, f"hook exit {rc}, want 0: {err.strip()[:200]}")
+    cmd = updated_command(out)
+    if cmd is not None and cmd != orig:
+        problems += [f"worktree agent's background call was rewritten: command starts {cmd[:60]!r}, want no rewrite"]
+    return problems
+
+
+@posix_case
+def worktree_agent_background_call_is_not_rewritten():
+    """15a. a background call from a worktree agent (agent_id A, payload cwd its own `.claude/worktrees/agent-A`)
+    gets no rewrite: the hook gives no updatedInput, so the harness runs the command as typed"""
+    orig = "echo worktree-bg"
+    primary, worktree = agent_fixture(AGENT_ID)
+    return skip_problems(orig, primary, worktree)
+
+
+@posix_case
+def worktree_agent_nested_cwd_is_not_rewritten():
+    """15b. the same agent call from a folder inside its worktree (`<worktree>/hooks`) gets no rewrite either"""
+    orig = "echo worktree-nested"
+    primary, worktree = agent_fixture(AGENT_ID)
+    nested = os.path.join(worktree, "hooks")
+    os.makedirs(nested)
+    return skip_problems(orig, primary, nested)
+
+
+@posix_case
+def top_level_background_call_is_rewritten():
+    """15c. a background call with no agent_id (a top-level session), cwd in a checkout: the rewrite it gets with no cwd"""
+    orig = "echo top-bg"
+    primary, _worktree = agent_fixture(AGENT_ID)
+    plain = updated_command(hook(orig)[1])
+    if plain is None:
+        return ["scope: a background call with no cwd is not rewritten"]
+    cmd = updated_command(hook(orig, cwd=primary)[1])
+    if cmd is None:
+        return ["top-level background call from a checkout: no updatedInput"]
+    return expect(same_wrapper(cmd, plain), "top-level background call from a checkout: the rewrite differs from the one with no cwd")
+
+
+@posix_case
+def non_isolated_agent_background_call_is_rewritten():
+    """15d. a background call with agent_id A from a checkout, not an agent worktree (a non-isolated agent): the
+    rewrite it gets with no cwd, agent marker line included"""
+    orig = "echo nonisolated-bg"
+    primary, _worktree = agent_fixture(AGENT_ID)
+    plain = updated_command(hook(orig, agent_id=AGENT_ID)[1])
+    if plain is None:
+        return ["scope: a background agent call with no cwd is not rewritten"]
+    cmd = updated_command(hook(orig, agent_id=AGENT_ID, cwd=primary)[1])
+    if cmd is None:
+        return ["non-isolated agent background call: no updatedInput"]
+    return expect(cmd.startswith(export_line(AGENT_ID)), "non-isolated agent background call: the agent marker line is gone") \
+        + expect(same_wrapper(cmd, plain), "non-isolated agent background call: the rewrite differs from the one with no cwd")
+
+
+@posix_case
+def cwd_alone_does_not_skip_the_rewrite():
+    """15e. no agent_id, cwd inside an agent worktree: a cwd alone is not the signal, so the call is rewritten as with no cwd"""
+    orig = "echo spoof-bg"
+    _primary, worktree = agent_fixture(AGENT_ID)
+    plain = updated_command(hook(orig)[1])
+    if plain is None:
+        return ["scope: a background call with no cwd is not rewritten"]
+    cmd = updated_command(hook(orig, cwd=worktree)[1])
+    if cmd is None:
+        return ["no agent_id, cwd in an agent worktree: no updatedInput"]
+    return expect(same_wrapper(cmd, plain), "no agent_id, cwd in an agent worktree: the rewrite differs from the one with no cwd")
+
+
+@posix_case
+def worktree_agent_foreground_call_is_unchanged():
+    """15f. a foreground call from a worktree agent gets no output, as before: the original runs as typed"""
+    orig = "echo worktree-fg"
+    _primary, worktree = agent_fixture(AGENT_ID)
+    rc, out, err = hook(orig, agent_id=AGENT_ID, cwd=worktree, background=False)
+    return expect(rc == 0, f"hook exit {rc}, want 0: {err.strip()[:200]}") \
+        + expect(out == "", f"foreground agent call in its worktree: output {out[:120]!r}, want none")
+
+
+@posix_case
+def sibling_folder_named_after_the_agent_id_is_rewritten():
+    """15g. agent_id A from `.claude/worktrees/agent-<A>0`, a folder whose name only starts with the agent's own:
+    not the agent's worktree, so the call is rewritten as with no cwd"""
+    orig = "echo sibling-bg"
+    primary, _worktree = agent_fixture(AGENT_ID)
+    sibling = os.path.join(primary, ".claude", "worktrees", "agent-" + AGENT_ID + "0")
+    os.makedirs(sibling)
+    plain = updated_command(hook(orig, agent_id=AGENT_ID)[1])
+    if plain is None:
+        return ["scope: a background agent call with no cwd is not rewritten"]
+    cmd = updated_command(hook(orig, agent_id=AGENT_ID, cwd=sibling)[1])
+    if cmd is None:
+        return ["agent_id with cwd in a sibling folder: no updatedInput"]
+    return expect(same_wrapper(cmd, plain), "agent_id with cwd in a sibling folder: the rewrite differs from the one with no cwd")
 
 
 if __name__ == "__main__":

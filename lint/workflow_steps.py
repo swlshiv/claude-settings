@@ -8,11 +8,11 @@ import os
 import re
 import sys
 
-# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`), the hooks/
-# suites (checks-hooks), the other suites (checks-rest), the merge and install suites (checks-merge-install), the install.sh
-# checkout-detection suite (checks-install-checkout, in 3 shard jobs) and the merge tool git-half suite (checks-merge-git).
+# The Linux jobs that hold the suites of the one old `checks` job, split for wall time: the lint family (`checks`, `checks-2` and
+# `checks-3`, named by merge.lintJobs in .github/stamp.json), the hooks/ suites (checks-hooks), the other suites (checks-rest), the
+# merge and install suites (checks-merge-install), the install.sh checkout-detection suite (checks-install-checkout, in 3 shard jobs) and the merge tool git-half suite (checks-merge-git).
 # lint/test_windows_split.py checks that each suite runs in one of them.
-CHECKS_SUITE_JOBS = ("checks", "checks-hooks", "checks-rest", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-merge-git")
+CHECKS_SUITE_JOBS = ("checks", "checks-2", "checks-3", "checks-hooks", "checks-rest", "checks-merge-install", "checks-install-checkout", "checks-install-checkout-2", "checks-install-checkout-3", "checks-merge-git", "checks-debt-retire")
 
 
 def job_re(name):

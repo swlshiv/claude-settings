@@ -3,13 +3,23 @@
 build_parser() in merge/merge.py builds the parser, and a test compares its long options with MERGE_OPTIONS. The guard
 (hooks/guard_stream.py) reads it to tell which option a prefix names, as `--lane` for
 `--lane-lint`, without importing the merge tool. The tool itself accepts no prefix. Standard library only, no side effect.
+The CI wait (hooks/stall_watch.py ci_events) reads MERGE_OPTIONS to see an unknown flag, which errors and merges
+nothing, and MERGE_CHECK_MODES to see a call that reads or marks but merges no pull request.
 """
 
 MERGE_OPTIONS = (
     "--help", "--repo-dir", "--confirm", "--express", "--lane-lint", "--base", "--lint-unknown-ok", "--with",
     "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--unlock", "--undo-check-unknown-ok",
     "--base-red-ok", "--session", "--config", "--idle-lanes", "--draft-idle", "--live", "--reviewed", "--json", "--ledger", "--out",
-    "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--root", "--release-check",
+    "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--labels", "--root", "--release-check",
     "--lint", "--review-record", "--head", "--kind", "--guard", "--round", "--fix-check", "--grant", "--accepted",
     "--net-value", "--touches", "--run", "--main-run", "--case", "--file",
 )
+
+# The modes that merge no pull request: each reads, lints, lists or marks ready, or drops a lock (main() in merge/merge.py
+# gives each its own branch before the merge path). `-h` is the short form of --help.
+MERGE_CHECK_MODES = (
+    "--help", "--lane-lint", "--ready", "--fast-checks", "--unlock", "--idle-lanes", "--draft-idle", "--reviewed",
+    "--ledger", "--review-tally", "--audit-prs", "--release-check", "--review-record", "--touches", "--main-run",
+)
+assert set(MERGE_CHECK_MODES) <= set(MERGE_OPTIONS)

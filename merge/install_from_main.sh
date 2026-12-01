@@ -37,6 +37,8 @@
 # ponytail: this lock code copies install.sh's, because install.sh runs on load and cannot be
 # sourced; one shared lock file is the one home. A shared lock script is the upgrade.
 # Every pinned worktree is locked, so the janitor sweep never removes it.
+# A run from a clone other than the one the live settings.json link names is refused before the lock; a dangling or
+# missing link does not refuse.
 fail() { [ -z "$saved_keys" ] || report_saved_settings; echo "install not run: $1" >&2; exit 1; }
 
 clone=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
@@ -299,6 +301,23 @@ sync_main() {
   fi
 }
 
+# Refuses a run from a clone the live install does not name (a scratchpad clone must not repoint ~/.claude). Runs before
+# take_lock, so nothing moves. It refuses only when the link's target folder is the root of a working git checkout whose
+# common dir is not this clone's. No link (first install), a Windows copy (no link), a dangling link, a non-git target
+# (the cloud's installs/<id>) and a broken worktree (a moved clone's old pin) all proceed, so a reinstall recovers.
+refuse_other_clone() {
+  live="$CLAUDE_DIR/settings.json"
+  [ -L "$live" ] || return 0
+  t=$(readlink "$live") && [ -n "$t" ] || return 0
+  case "$t" in /*) ;; *) t="$CLAUDE_DIR/$t" ;; esac
+  n=$(canon "${t%/*}"); [ -n "$n" ] || return 0
+  top=$(git -C "$n" rev-parse --show-toplevel 2>/dev/null) && [ "$(canon "$top")" = "$n" ] || return 0
+  a=$(canon "$(common "$n")"); [ -n "$a" ] || return 0
+  [ "$a" != "$(canon "$(common "$clone")")" ] || return 0
+  fail "the live install ($live) names another clone's pin, so this run would repoint it; nothing was moved. Run merge/install_from_main.sh from the clone that install names"
+}
+
+refuse_other_clone
 take_lock
 sync_main
 # Said after sync_main, so a refusal (which exits inside it) stays the one line it prints.

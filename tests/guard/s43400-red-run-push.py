@@ -537,6 +537,37 @@ def rr_shell_neutral_remedy_case():
     return True, "each printed git command starts with git and ends in no caret"
 
 
+# 12. A redirect after a commit's args is no pathspec. `2>&1 | tail -3`, `>file`, `2>file`, `&>file` and `<file` name no
+# path, so the commit takes what is staged, and the push after it sends the untrailered test commit: it is refused. Each
+# form has a trailer control, allowed on the same fixture. A real pathspec still narrows the commit, so it is allowed.
+RR_ADD_TEST = VCS + " add " + RR_TEST + " && "         # the test file joins the commit in the same call
+RR_PUSH_FRESH = " && " + VCS + " push origin fresh"     # the push of RR_CHAIN's fresh branch
+RR_REDIRECT_FORMS = ("2>&1 | tail -3", ">out.txt", "2>err.txt", "&>out.txt", "<msg.txt")
+# pipe-hides-git-failure refuses a piped git write that a later command follows, unless pipefail is set before it and
+# joined by && (or -e and pipefail are both set before it). The allow controls for a pipe set both, so the red-run
+# verdict is what they test.
+RR_PIPE_COVER = "set -euo pipefail; "
+for redirect_form in RR_REDIRECT_FORMS:
+    rr_refuse("add a test file, then a commit -m with no Red-run line and %s, then a push of a fresh branch"
+              % redirect_form, RR_ADD_TEST + VCS + ' commit -m "add test" ' + redirect_form + RR_PUSH_FRESH, RR_CHAIN)
+    rr_cover = RR_PIPE_COVER if "|" in redirect_form else ""
+    rr_allow("add a test file, then a commit -m with a Red-run line and %s, then a push of a fresh branch"
+             % redirect_form, rr_cover + RR_ADD_TEST + VCS + ' commit -m "add test" -m "%s" ' % RR_RED_LINE + redirect_form
+             + RR_PUSH_FRESH, RR_CHAIN)
+rr_allow("add a test file, then a commit -- docs/x.md, a real pathspec with no test path, then a push of a fresh branch",
+         RR_ADD_TEST + VCS + ' commit -m "docs" -- docs/x.md' + RR_PUSH_FRESH, RR_CHAIN)
+rr_allow("add a docs file, then a commit -m with 2>&1 | tail -3, then a push of a fresh branch",
+         RR_PIPE_COVER + VCS + " add docs/x.md && " + VCS + ' commit -m "docs" 2>&1 | tail -3' + RR_PUSH_FRESH, RR_CHAIN)
+# A spaced redirection puts its target in the next word: `>> log.txt` is an operator and a file, not one word. Each form
+# is refused; the control keeps the same fixture with a Red-run line, and is allowed.
+RR_SPACED_FORMS = (">> log.txt", ">| log.txt", "&>> log.txt", ">& log.txt", "2> log.txt", '>"run log.txt"')
+for spaced_form in RR_SPACED_FORMS:
+    rr_refuse("add a test file, then a commit -m with no Red-run line and %s, then a push of a fresh branch"
+              % spaced_form, RR_ADD_TEST + VCS + ' commit -m "add test" ' + spaced_form + RR_PUSH_FRESH, RR_CHAIN)
+rr_allow("add a test file, then a commit -m with a Red-run line and >> log.txt, then a push of a fresh branch",
+         RR_ADD_TEST + VCS + ' commit -m "add test" -m "%s" >> log.txt' % RR_RED_LINE + RR_PUSH_FRESH, RR_CHAIN)
+
+
 LOG_CHECKS = LOG_CHECKS + ((RR_BELOW_CONTROL_LABEL, rr_below_control_case), (RR_MERGE_TIP_LABEL, rr_merge_tip_remedy_case),
                            (RR_MERGE_BELOW_LABEL, rr_merge_below_remedy_case), (RR_REWRITTEN_LABEL, rr_rewritten_remedy_case),
                            (RR_SHELL_NEUTRAL_LABEL, rr_shell_neutral_remedy_case))

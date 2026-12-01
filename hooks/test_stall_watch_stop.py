@@ -194,27 +194,30 @@ def flagged(job_id, desc="test"):
             started(cid, job_id, win_path(job_id), False)]
 
 
-def task_notification(job_id, status, summary=None):
+def task_notification(job_id, status, summary=None, note=None, result=None):
     """The text of a completion notice: a <task-notification> block. The summary defaults to the
-    command name and the status."""
+    command name and the status. note and result, when given, are the harness note and the result body that
+    follow the summary, as a real notice holds them. Left out, neither element is written."""
     if summary is None:
         summary = 'Background command "sleep 600" ' + status
+    extra = ("<note>%s</note>\n" % note if note is not None else "") + (
+        "<result>%s</result>\n" % result if result is not None else "")
     return ("<task-notification>\n<task-id>%s</task-id>\n<tool-use-id>toolu_%s</tool-use-id>\n"
             "<output-file>%s</output-file>\n<status>%s</status>\n"
-            "<summary>%s</summary>\n</task-notification>"
-            % (job_id, job_id, win_path(job_id), status, summary))
+            "<summary>%s</summary>\n%s</task-notification>"
+            % (job_id, job_id, win_path(job_id), status, summary, extra))
 
 
-def notice(job_id, status="completed", summary=None):
+def notice(job_id, status="completed", summary=None, note=None, result=None):
     """A completion notice as the transcript holds it: a user message whose content is a string."""
     return {"type": "user", "message": {"role": "user",
-                                        "content": task_notification(job_id, status, summary)}}
+                                        "content": task_notification(job_id, status, summary, note, result)}}
 
 
-def attachment_notice(job_id, status="completed", summary=None):
+def attachment_notice(job_id, status="completed", summary=None, note=None, result=None):
     """The same notice as a queued_command attachment record. It has no message key."""
     return {"type": "attachment", "attachment": {
-        "type": "queued_command", "prompt": task_notification(job_id, status, summary)}}
+        "type": "queued_command", "prompt": task_notification(job_id, status, summary, note, result)}}
 
 
 def stop_call(call_id, job_id):
@@ -2722,6 +2725,386 @@ def A18m_unread_row_names_the_exception_type():
     return problems
 
 
+# ---- The waiting text in a completed notice (decision stall-watch, "The Stop-time check") ----
+# A completed notice closes its agent unless its <summary> says the agent is waiting. The phrase in the <result> body
+# or in a <note> element does not make the agent wait. REAL_NOTE is the harness note of a real waiting notice; it never
+# holds the waiting text.
+
+REAL_NOTE = ("This agent stopped with background work of its own still running. It may resume on its own when that "
+             "work completes or reports, and the same task-id notifies again if it does; the result below may be interim.")
+INTERIM = "Still building. Waiting for the completion notice."
+FINISHED = 'Agent "review the diff" finished'
+INCIDENT_AGES = (24540, 27000, 30000, 33000, 36120)  # seconds: 409 to 602 minutes, the ages the incident ran at
+
+
+def real_waiting_notice(aid, result=INTERIM):
+    """The record of a real waiting notice: the waiting phrase in its summary, the harness note, an interim result."""
+    return notice(aid, "completed", summary='Agent "review the diff" ' + WAITING, note=REAL_NOTE, result=result)
+
+
+def scope_problems(mod):
+    """Scope before subject (P7): the module reads the harness's waiting text and the notice tag. Without them the
+    check prints nothing, so a case about the subject would pass for the wrong reason."""
+    return (expect(mod.AGENT_WAITING_TEXT == WAITING, f"module waiting text is {mod.AGENT_WAITING_TEXT!r}, want {WAITING!r}")
+            + expect(bool(mod.TASK_NOTIFICATION_TAG), "module has no task notice tag"))
+
+
+def pair_session(folder, ago, done, live, done_records):
+    """A session in folder with two background agents, launched ago seconds before the Stop and still writing: done,
+    which has done_records after its launch (already stamped), and live, which has no notice. Return the path."""
+    ld, sd = background_agent(folder, done, agent_step("pd"), 10)
+    ll, sl = background_agent(folder, live, agent_step("pl"), 10)
+    return transcript(stamped(ld + ll, ago) + list(done_records), agents=[sd, sl], folder=folder)
+
+
+def live_named_done_not(out, live, done, label):
+    """Scope first: the live agent is named in the one block. Then the finished agent is named nowhere in the output."""
+    problems = [f"{label}: {p}" for p in agent_block(out, live)]
+    problems += expect(done not in out, f"{label}: the finished agent {done} is named, though its notice closed it: {out[:200]!r}")
+    return problems
+
+
+@case
+def A19_finished_notice_quoting_waiting_text_in_result_closes_the_agent():
+    """A19. a completed notice whose summary says the agent finished, and whose result quotes the waiting text, closes
+    the agent: closed_by_notice(keep_waiting=True) holds its id and waiting_ids does not. Fails on the current tree: the whole notice
+    carries the phrase, so the agent reads as waiting. Scope first: the phrase is in the result, not the summary"""
+    mod = load_module("stall_watch_a19")
+    aid = agent_id(90)
+    text = task_notification(aid, "completed", summary=FINISHED, result='The notice reads "%s" in quotes.' % WAITING)
+    problems = scope_problems(mod)
+    problems += expect(("<summary>%s</summary>" % FINISHED) in text and WAITING in text,
+                       f"scope: the notice does not hold the phrase in its result under a finished summary: {text!r}")
+    closed = mod.closed_by_notice(text, keep_waiting=True)
+    problems += expect(aid in closed, f"closed_by_notice(keep_waiting=True) does not close {aid}, whose notice says it finished: {closed}")
+    problems += expect(aid not in mod.waiting_ids(text), f"waiting_ids names {aid}, a finished agent")
+    return problems
+
+
+@case
+def A19a_finished_notice_quoting_waiting_text_prints_no_block_at_any_age():
+    """A19a. a finished agent whose result quotes the waiting text is closed at 31 min, 409 min and 602 min, the ages
+    the incident ran at, so the Stop names it in no block. Scope first: a live agent launched the same time, with no
+    notice, is named in the block. Fails on the current tree: the quoting notice keeps the agent open"""
+    problems = []
+    done, live = agent_id(91), agent_id(92)
+    quote = notice(done, "completed", summary=FINISHED, result='The notice reads "%s" in quotes.' % WAITING)
+    for ago in (1860, 24540, 36120):
+        rc, out, err = run_stop(pair_session(new_dir(), ago, done, live, [quote]))
+        problems += expect(rc == 0, f"{ago} s: exit {rc}, want 0: {err.strip()[:200]}")
+        problems += live_named_done_not(out, live, done, f"{ago} s")
+    return problems
+
+
+@case
+def A19b_waiting_text_in_note_element_only_does_not_keep_the_agent_open():
+    """A19b. a finished agent whose <note> element holds the waiting text, and whose summary does not: the note is not
+    the summary, so the agent is closed at 31 min, and the live control is named. Fails on the current tree. No real harness note
+    holds the phrase, so this guards a form no real notice has yet; the real note is case A19i. Scope first: the phrase
+    is in the note under a finished summary"""
+    mod = load_module("stall_watch_a19b")
+    aid, live = agent_id(93), agent_id(94)
+    note = REAL_NOTE + " The agent " + WAITING + "."
+    rec = notice(aid, "completed", summary=FINISHED, note=note, result="done")
+    text = rec["message"]["content"]
+    problems = scope_problems(mod)
+    problems += expect(("<summary>%s</summary>" % FINISHED) in text and ("<note>%s</note>" % note) in text,
+                       f"scope: the phrase is not in the note element under a finished summary: {text!r}")
+    closed = mod.closed_by_notice(text, keep_waiting=True)
+    problems += expect(aid in closed, f"closed_by_notice(keep_waiting=True) does not close {aid}, whose note alone holds the waiting text: {closed}")
+    problems += expect(aid not in mod.waiting_ids(text), f"waiting_ids names {aid}, a finished agent whose summary lacks the waiting text")
+    rc, out, err = run_stop(pair_session(new_dir(), 1860, aid, live, [rec]))
+    problems += expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    problems += live_named_done_not(out, live, aid, "note-only phrase")
+    return problems
+
+
+@case
+def A19c_real_waiting_notice_keeps_the_agent_open_and_blocks_at_30_min():
+    """A19c. control, passing on the current tree. A real waiting notice: the phrase in its summary, the harness note, an interim
+    result. The agent stays open: closed_by_notice(keep_waiting=True) holds no id and waiting_ids holds it. The Stop
+    blocks on it at 1800 s, and the block says it is waiting on its own background work. Scope first: the phrase is in
+    the summary"""
+    mod = load_module("stall_watch_a19c")
+    aid = agent_id(95)
+    rec = real_waiting_notice(aid)
+    text = rec["message"]["content"]
+    problems = scope_problems(mod)
+    problems += expect(("<summary>Agent \"review the diff\" %s</summary>" % WAITING) in text,
+                       f"scope: the phrase is not in the summary of the real waiting notice: {text!r}")
+    closed = mod.closed_by_notice(text, keep_waiting=True)
+    problems += expect(closed == [], f"a real waiting notice closes its agent: {closed}")
+    problems += expect(mod.waiting_ids(text) == [aid], f"waiting_ids of a real waiting notice is {mod.waiting_ids(text)}, want [{aid}]")
+    folder = new_dir()
+    launch, spec = background_agent(folder, aid, agent_step("cw"), 10)
+    rc, out, err = run_stop(transcript(stamped(launch, LONG_AGE) + [rec], agents=[spec], folder=folder))
+    problems += expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    problems += agent_block(out, aid)
+    problems += expect(WAITING in block_text(out),
+                       f"the block does not say the agent is waiting on its own background work: {block_text(out)!r}")
+    return problems
+
+
+@case
+def A19d_waiting_notice_then_finished_notice_for_the_same_id_closes_the_agent():
+    """A19d. control, passing on the current tree. An agent sends a waiting notice 600 s before the Stop, then a finished notice for
+    the same id 300 s before it. Scope first: the waiting notice alone keeps the agent open and the Stop blocks on it.
+    With the finished notice after it, the agent is closed and named in no block, and the live agent is still named"""
+    aid, live = agent_id(96), agent_id(97)
+    waiting = real_waiting_notice(aid)
+    finished = notice(aid, "completed", summary=FINISHED, result="done")
+    rc, out, err = run_stop(pair_session(new_dir(), 1860, aid, live, stamped([waiting], 600)))
+    problems = expect(rc == 0, f"waiting only: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += agent_block(out, aid)
+    rc, out, err = run_stop(pair_session(new_dir(), 1860, aid, live,
+                                         stamped([waiting], 600) + stamped([finished], 300)))
+    problems += expect(rc == 0, f"waiting then finished: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += live_named_done_not(out, live, aid, "waiting then finished")
+    return problems
+
+
+@case
+def A19e_scanner_traps_in_a_finished_result_do_not_keep_the_agent_open():
+    """A19e. a finished agent whose result holds the waiting text in a shape a scanner can trip on: the phrase in a
+    quoted string; a whole summary element that says the agent is waiting; the phrase on a later line after a lone <
+    and a lone quote. Each closes the agent at 31 min, so only the live agent is named. Control, passing on the current tree: a real
+    waiting notice whose result holds a </summary> tag, a lone < and a lone quote stays open and is named"""
+    live = agent_id(98)
+    traps = [
+        ("phrase in a quoted string", 'The log read "Agent x %s" and stopped.' % WAITING),
+        ("a whole summary element", '<summary>Agent "fix" %s</summary> is the line quoted.' % WAITING),
+        ("lone < and lone quote", 'check x < 3 and he said "no\nthe last line: %s.' % WAITING),
+    ]
+    problems = []
+    for n, (label, result) in enumerate(traps):
+        aid = agent_id(99 + n)
+        rec = notice(aid, "completed", summary=FINISHED, result=result)
+        rc, out, err = run_stop(pair_session(new_dir(), 1860, aid, live, [rec]))
+        problems += expect(rc == 0, f"{label}: exit {rc}, want 0: {err.strip()[:200]}")
+        problems += live_named_done_not(out, live, aid, label)
+    ctl = agent_id(102)
+    rec = notice(ctl, "completed", summary='Agent "review the diff" ' + WAITING, note=REAL_NOTE,
+                 result='parsed </summary> then x < 3 and he said "no"')
+    rc, out, err = run_stop(pair_session(new_dir(), 1860, ctl, live, [rec]))
+    problems += expect(rc == 0, f"control: exit {rc}, want 0: {err.strip()[:200]}")
+    problems += [f"control: {p}" for p in agent_block(out, ctl)]
+    return problems
+
+
+@case
+def A19f_finished_agent_whose_description_holds_the_waiting_text_is_closed():
+    """A19f. a finished agent whose description, which its summary carries, holds the waiting text. The summary ends
+    with 'finished', so the agent is closed and the Stop names only the live agent at 31 min. Fails on the current tree: the whole
+    notice carries the phrase. A check that the summary merely contains the phrase would keep it open, so this stops it"""
+    aid, live = agent_id(103), agent_id(104)
+    summary = 'Agent "check the fix is waiting on its own background work" finished'
+    rec = notice(aid, "completed", summary=summary, result="done")
+    problems = expect(WAITING in summary and summary.endswith("finished"),
+                      f"scope: the summary does not hold the phrase in a finished description: {summary!r}")
+    rc, out, err = run_stop(pair_session(new_dir(), 1860, aid, live, [rec]))
+    problems += expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    problems += live_named_done_not(out, live, aid, "description holds the phrase")
+    return problems
+
+
+@case
+def A19g_five_finished_agents_quoting_the_waiting_text_at_incident_ages_are_all_closed():
+    """A19g. full size: five finished agents, each launched at one of the incident's ages (409 to 602 minutes), each with
+    a result that quotes the waiting text. None is named in the block, and a live agent launched 602 minutes before is
+    named. Fails on the current tree: each quoting notice keeps its agent open"""
+    folder = new_dir()
+    launches, specs, notices, dones = [], [], [], []
+    for n, ago in enumerate(INCIDENT_AGES):
+        aid = agent_id(110 + n)
+        dones.append(aid)
+        launch, spec = background_agent(folder, aid, agent_step("g%d" % n), 10)
+        launches += stamped(launch, ago)
+        specs.append(spec)
+        notices.append(notice(aid, "completed", summary=FINISHED, result='The notice reads "%s" in quotes.' % WAITING))
+    live = agent_id(119)
+    ll, sl = background_agent(folder, live, agent_step("gl"), 10)
+    launches += stamped(ll, INCIDENT_AGES[-1])
+    specs.append(sl)
+    rc, out, err = run_stop(transcript(launches + notices, agents=specs, folder=folder))
+    problems = expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}")
+    problems += [f"live control: {p}" for p in agent_block(out, live)]
+    for aid in dones:
+        problems += expect(aid not in out, f"finished agent {aid} is named, though its notice closed it: {out[:200]!r}")
+    return problems
+
+
+@case
+def A19h_finished_notice_with_an_empty_result_closes_the_agent():
+    """A19h. the empty state: a finished notice whose result is empty closes its agent, so closed_by_notice(keep_waiting=True)
+    holds its id. Passing on the current tree, since no phrase is present; it is the control for the empty case"""
+    mod = load_module("stall_watch_a19h")
+    aid = agent_id(120)
+    text = task_notification(aid, "completed", summary=FINISHED, result="")
+    problems = scope_problems(mod)
+    problems += expect("<result></result>" in text, f"scope: the notice has no empty result element: {text!r}")
+    problems += expect(aid in mod.closed_by_notice(text, keep_waiting=True),
+                       f"closed_by_notice(keep_waiting=True) does not close {aid} with an empty result")
+    return problems
+
+
+@case
+def A19i_real_harness_note_on_a_finished_notice_does_not_keep_the_agent_open():
+    """A19i. control, passing on the current tree. A finished notice that carries the real harness note, whose words do not hold the
+    waiting text: the note does not keep the agent open. closed_by_notice(keep_waiting=True) holds its id and waiting_ids
+    does not. Scope first: the note is the real harness note, under a finished summary"""
+    mod = load_module("stall_watch_a19i")
+    aid = agent_id(121)
+    text = task_notification(aid, "completed", summary=FINISHED, note=REAL_NOTE, result="done")
+    problems = scope_problems(mod)
+    problems += expect(("<note>%s</note>" % REAL_NOTE) in text and WAITING not in REAL_NOTE,
+                       "scope: the harness note is not the real one, or it holds the waiting text")
+    problems += expect(aid in mod.closed_by_notice(text, keep_waiting=True),
+                       f"closed_by_notice(keep_waiting=True) does not close {aid} whose note is the real harness note")
+    problems += expect(aid not in mod.waiting_ids(text), f"waiting_ids names {aid}, a finished agent")
+    return problems
+
+
+@case
+def A19j_real_waiting_notice_whose_summary_holds_an_opening_result_tag_keeps_the_agent_open():
+    """A19j. a real waiting notice whose agent description holds a literal <result> tag: the summary reads 'Agent "fix
+    <result> parse" is waiting on its own background work'. The agent stays open: says_waiting is true for the notice,
+    closed_by_notice(keep_waiting=True) holds no id, and waiting_ids holds it. Fails on the current tree: the first
+    <result> cuts the summary before its closing tag, so the notice reads as finished. Scope first: the tag and the
+    phrase are in the summary, and the summary ends with the phrase"""
+    mod = load_module("stall_watch_a19j")
+    aid = agent_id(122)
+    summary = 'Agent "fix <result> parse" ' + WAITING
+    rec = notice(aid, "completed", summary=summary, note=REAL_NOTE, result=INTERIM)
+    text = rec["message"]["content"]
+    problems = scope_problems(mod)
+    problems += expect(("<summary>%s</summary>" % summary) in text and "<result>" in summary and summary.endswith(WAITING),
+                       f"scope: the summary does not hold the opening result tag and end with the phrase: {text!r}")
+    segment = text.split(mod.TASK_NOTIFICATION_TAG)[1] if mod.TASK_NOTIFICATION_TAG else text  # what closed_by_notice reads
+    problems += expect(mod.says_waiting(segment),
+                       f"says_waiting is false for a real waiting notice whose summary holds <result>: {segment[:300]!r}")
+    closed = mod.closed_by_notice(text, keep_waiting=True)
+    problems += expect(aid not in closed, f"closed_by_notice(keep_waiting=True) closes {aid}, whose notice says it is waiting: {closed}")
+    problems += expect(aid in mod.waiting_ids(text), f"waiting_ids is {mod.waiting_ids(text)}, does not hold {aid}")
+    return problems
+
+
+@case
+def A19k_real_waiting_notice_whose_summary_holds_a_closing_summary_tag_keeps_the_agent_open():
+    """A19k. a real waiting notice whose agent description holds a literal </summary> tag: the summary reads 'Agent "fix
+    </summary> parse" is waiting on its own background work'. The agent stays open: says_waiting is true for the notice,
+    closed_by_notice(keep_waiting=True) holds no id, and waiting_ids holds it. Fails on the current tree: the lazy summary
+    match stops at the description's closing tag, so the notice reads as finished. Scope first: the closing tag and the
+    phrase are in the summary, and the summary ends with the phrase"""
+    mod = load_module("stall_watch_a19k")
+    aid = agent_id(123)
+    summary = 'Agent "fix </summary> parse" ' + WAITING
+    rec = notice(aid, "completed", summary=summary, note=REAL_NOTE, result=INTERIM)
+    text = rec["message"]["content"]
+    problems = scope_problems(mod)
+    problems += expect(("<summary>%s</summary>" % summary) in text and "</summary>" in summary and summary.endswith(WAITING),
+                       f"scope: the summary does not hold the closing summary tag and end with the phrase: {text!r}")
+    segment = text.split(mod.TASK_NOTIFICATION_TAG)[1] if mod.TASK_NOTIFICATION_TAG else text  # what closed_by_notice reads
+    problems += expect(mod.says_waiting(segment),
+                       f"says_waiting is false for a real waiting notice whose summary holds </summary>: {segment[:300]!r}")
+    closed = mod.closed_by_notice(text, keep_waiting=True)
+    problems += expect(aid not in closed, f"closed_by_notice(keep_waiting=True) closes {aid}, whose notice says it is waiting: {closed}")
+    problems += expect(aid in mod.waiting_ids(text), f"waiting_ids is {mod.waiting_ids(text)}, does not hold {aid}")
+    return problems
+
+
+@case
+def A19l_finished_notice_whose_result_quotes_a_closing_summary_tag_then_a_result_tag_closes_the_agent():
+    """A19l. a finished notice, summary 'Agent "review the diff" finished', whose result body holds the waiting text, then a
+    literal closing summary tag, a newline, a literal opening result tag and z. The summary ends at the notice's own closing
+    summary tag, the first one a result, note or notice end follows, so the quoted tag in the result does not reach it.
+    Says_waiting is false, closed_by_notice(keep_waiting=True) closes the agent, and waiting_ids holds none. Fails on the
+    current tree: the last qualifying closing tag is the quoted one, so the summary runs into the result and ends with the
+    phrase. Scope first: the summary is the finished one, and the result holds the quoted tag"""
+    mod = load_module("stall_watch_a19l")
+    aid = agent_id(124)
+    result = "q " + WAITING + "</summary>\n<result>z"
+    text = task_notification(aid, "completed", summary=FINISHED, result=result)
+    problems = scope_problems(mod)
+    problems += expect(("<summary>%s</summary>" % FINISHED) in text and ("<result>%s</result>" % result) in text,
+                       f"scope: the notice does not hold the finished summary and the quoted tag in its result: {text!r}")
+    segment = text.split(mod.TASK_NOTIFICATION_TAG)[1] if mod.TASK_NOTIFICATION_TAG else text  # what closed_by_notice reads
+    problems += expect(not mod.says_waiting(segment),
+                       f"says_waiting is true for a finished notice whose result quotes a closing summary tag: {segment[:300]!r}")
+    problems += expect(aid in mod.closed_by_notice(text, keep_waiting=True),
+                       f"closed_by_notice(keep_waiting=True) does not close {aid}, a finished agent")
+    problems += expect(mod.waiting_ids(text) == [], f"waiting_ids is {mod.waiting_ids(text)}, want none for a finished agent")
+    return problems
+
+
+@case
+def A19m_finished_notice_whose_result_quotes_a_closing_summary_tag_then_a_note_tag_closes_the_agent():
+    """A19m. as A19l, but the quoted closing summary tag is followed at once by a literal opening note tag, then z. The
+    notice's own closing summary tag comes first and is followed by the result tag, so it is the summary's end. Says_waiting
+    is false, closed_by_notice(keep_waiting=True) closes the agent, and waiting_ids holds none. Fails on the current tree,
+    where the quoted tag, followed by the note tag, is the last qualifying closing tag. Scope first: the summary is the
+    finished one, and the result holds the quoted tag followed by the note tag"""
+    mod = load_module("stall_watch_a19m")
+    aid = agent_id(125)
+    result = "q " + WAITING + "</summary><note>z"
+    text = task_notification(aid, "completed", summary=FINISHED, result=result)
+    problems = scope_problems(mod)
+    problems += expect(("<summary>%s</summary>" % FINISHED) in text and ("<result>%s</result>" % result) in text,
+                       f"scope: the notice does not hold the finished summary and the quoted tag in its result: {text!r}")
+    segment = text.split(mod.TASK_NOTIFICATION_TAG)[1] if mod.TASK_NOTIFICATION_TAG else text  # what closed_by_notice reads
+    problems += expect(not mod.says_waiting(segment),
+                       f"says_waiting is true for a finished notice whose result quotes a closing summary tag: {segment[:300]!r}")
+    problems += expect(aid in mod.closed_by_notice(text, keep_waiting=True),
+                       f"closed_by_notice(keep_waiting=True) does not close {aid}, a finished agent")
+    problems += expect(mod.waiting_ids(text) == [], f"waiting_ids is {mod.waiting_ids(text)}, want none for a finished agent")
+    return problems
+
+
+@case
+def A19n_finished_notice_whose_result_quotes_a_closing_summary_tag_then_the_notice_end_closes_the_agent():
+    """A19n. as A19l, but the quoted closing summary tag is followed at once by the notice's own closing tag. The notice's
+    own closing summary tag comes first and is followed by the result tag, so it is the summary's end. Says_waiting is
+    false, closed_by_notice(keep_waiting=True) closes the agent, and waiting_ids holds none. Fails on the current tree,
+    where the quoted tag, followed by the notice's closing tag, is the last qualifying closing tag. Scope first: the summary
+    is the finished one, and the result holds the quoted tag followed by the notice's closing tag"""
+    mod = load_module("stall_watch_a19n")
+    aid = agent_id(126)
+    result = "q " + WAITING + "</summary></task-notification>"
+    text = task_notification(aid, "completed", summary=FINISHED, result=result)
+    problems = scope_problems(mod)
+    problems += expect(("<summary>%s</summary>" % FINISHED) in text and ("<result>%s</result>" % result) in text,
+                       f"scope: the notice does not hold the finished summary and the quoted tag in its result: {text!r}")
+    segment = text.split(mod.TASK_NOTIFICATION_TAG)[1] if mod.TASK_NOTIFICATION_TAG else text  # what closed_by_notice reads
+    problems += expect(not mod.says_waiting(segment),
+                       f"says_waiting is true for a finished notice whose result quotes a closing summary tag: {segment[:300]!r}")
+    problems += expect(aid in mod.closed_by_notice(text, keep_waiting=True),
+                       f"closed_by_notice(keep_waiting=True) does not close {aid}, a finished agent")
+    problems += expect(mod.waiting_ids(text) == [], f"waiting_ids is {mod.waiting_ids(text)}, want none for a finished agent")
+    return problems
+
+
+@case
+def A19o_real_waiting_notice_whose_result_quotes_a_closing_summary_tag_then_a_result_tag_keeps_the_agent_open():
+    """A19o. a real waiting notice, summary 'Agent "review the diff" is waiting on its own background work', whose result body
+    is the interim text, then a literal closing summary tag, a newline, a literal opening result tag and z. The summary ends
+    at the notice's own closing summary tag, so the quoted tag does not move the end. The agent stays open: says_waiting is
+    true, closed_by_notice(keep_waiting=True) holds no id, and waiting_ids holds it. Fails on the current tree: the last
+    qualifying closing tag is the quoted one, so the summary ends at the interim text and reads as finished. Scope first:
+    the summary ends with the phrase, and the result holds the quoted tag"""
+    mod = load_module("stall_watch_a19o")
+    aid = agent_id(127)
+    text = real_waiting_notice(aid, result=INTERIM + "</summary>\n<result>z")["message"]["content"]
+    problems = scope_problems(mod)
+    problems += expect(("<summary>Agent \"review the diff\" %s</summary>" % WAITING) in text and "</summary>\n<result>z</result>" in text,
+                       f"scope: the summary does not end with the phrase, or the result lacks the quoted tag: {text!r}")
+    segment = text.split(mod.TASK_NOTIFICATION_TAG)[1] if mod.TASK_NOTIFICATION_TAG else text  # what closed_by_notice reads
+    problems += expect(mod.says_waiting(segment),
+                       f"says_waiting is false for a real waiting notice whose result quotes a closing summary tag: {segment[:300]!r}")
+    problems += expect(aid not in mod.closed_by_notice(text, keep_waiting=True),
+                       f"closed_by_notice(keep_waiting=True) closes {aid}, whose notice says it is waiting")
+    problems += expect(aid in mod.waiting_ids(text), f"waiting_ids is {mod.waiting_ids(text)}, does not hold {aid}")
+    return problems
+
+
 # ---- The CI-wait check of this mode (decision ci-wait-reads-run-status, "The fallback") ----
 # A wait opens at the newest ready call and closes at a green or cancelled verdict, or a merge or close of its own
 # PR. A wait that a bare ready call opens (no PR number) closes at a merge or close of any PR. A red verdict keeps
@@ -2800,9 +3183,22 @@ def checkin(name):
     return tool_call(name, {"message": "CI check on PR %s" % CI_PR})
 
 
-def checkin_answered(name, is_error):
+RET_A = "5c1e0a11"  # the id a CronCreate check-in returns in these cases
+FIRED_AHEAD, UNFIRED_AHEAD = -60, 600  # seconds from NOW: a check-in's fire time, before or after the Stop
+
+
+def checkin_answered(name, is_error, returned=None, fires_in=UNFIRED_AHEAD, pr=CI_PR):
     """A check-in call and its result, in file order. An error result carries its text as toolUseResult, as a
-    failed call does in a transcript."""
+    failed call does in a transcript. A CronCreate with returned takes the measured form: its input, and a result
+    text with no CI_KEYS word, so only toolUseResult carries the id and nextFireAt (epoch ms, fires_in s from NOW)."""
+    if name == "CronCreate" and returned is not None:
+        call_rec = tool_call(name, {"cron": "14 22 24 11 *", "recurring": False, "prompt": "CI check on PR %s" % pr})
+        call_id = call_rec["message"]["content"][0]["id"]
+        text = ("Scheduled one-shot task %s (14 22 24 11 *). Session-only (not written to disk, dies when Claude "
+                "exits). It will fire once then auto-delete." % returned)
+        fields = {"id": returned, "humanSchedule": "14 22 24 11 *", "recurring": False, "durable": False,
+                  "nextFireAt": (NOW + fires_in) * 1000}
+        return [call_rec, tool_result(call_id, text, tool_use_result=fields)]
     call_rec = checkin(name)
     call_id = call_rec["message"]["content"][0]["id"]
     text = "send_later failed: no session" if is_error else "scheduled"
@@ -2831,10 +3227,11 @@ def text_blocks(text):
     return {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": text}]}}
 
 
-def ci_run(source, stop_hook_active=False, base=None):
-    """Run the Stop check on a transcript, given as a list of records or as a path. Return (problems, stdout)."""
+def ci_run(source, stop_hook_active=False, base=None, path_first=None):
+    """Run the Stop check on a transcript, given as a list of records or as a path. Return (problems, stdout).
+    path_first, when given, is a folder put first on PATH (gh_open_path, for a case whose check may read PR state)."""
     path = source if isinstance(source, str) else transcript(source)
-    rc, out, err = run_stop(path, base, stop_hook_active=stop_hook_active)
+    rc, out, err = run_stop(path, base, stop_hook_active=stop_hook_active, path_first=path_first)
     return expect(rc == 0, f"exit {rc}, want 0: {err.strip()[:200]}"), out
 
 
@@ -2882,9 +3279,9 @@ def block_problems(out, pr=CI_PR, not_named=()):
     return problems
 
 
-def expect_silent(source, stop_hook_active=False, base=None):
+def expect_silent(source, stop_hook_active=False, base=None, path_first=None):
     """The check prints nothing."""
-    problems, out = ci_run(source, stop_hook_active, base)
+    problems, out = ci_run(source, stop_hook_active, base, path_first)
     return problems + expect(out.strip() == "", f"the CI check printed where it should be silent: {out[:200]!r}")
 
 
@@ -4230,6 +4627,548 @@ def CI110_two_refused_ready_calls_in_one_message_restore_the_earlier_wait():
     wait is back on the earlier PR, so the Stop blocks and names it only"""
     items = ready_mark(CI_EARLIER_PR, refused=False) + ready_marks_together((CI_PR, True), (CI_OTHER_PR, True))
     return expect_block(items, pr=CI_EARLIER_PR, not_named=[CI_PR, CI_OTHER_PR])
+
+
+def wrapped_closer(wrapped, other, plain, label):
+    """closer_pair for a merge form with a wrapper in front (verdict, env, cd). wrapped names the waited PR and
+    closes the wait; other names another PR and blocks. plain is the same merge with the wrapper left out: it must
+    be silent, so the red is the wrapper alone. label names the form in each problem."""
+    return closer_pair(wrapped, other, label) + [
+        "%s without the wrapper (control): %s" % (label, p) for p in expect_silent([ready(), plain])]
+
+
+@case
+def CI111_verdict_wrapper_merge_closes_the_wait_only_for_its_own_pr():
+    """CI111. verdict merge N --confirm closes the wait only when it names the waited PR, as the merge tool does
+    without the wrapper. Another PR's merge blocks, and the reason names only the waited PR. Controls: merge N
+    --confirm without the wrapper is silent; verdict merge N --ready and verdict merge N --lane-lint are not
+    merges, and echo merge N --confirm is text: each blocks"""
+    problems = wrapped_closer(merge_bin(CI_PR, cmd="verdict merge"), merge_bin(CI_OTHER_PR, cmd="verdict merge"),
+                              merge_bin(CI_PR, cmd="merge"), "verdict merge")
+    for command in ("verdict merge %s --ready" % CI_PR, "verdict merge %s --lane-lint" % CI_PR,
+                    "echo merge %s --confirm" % CI_PR):
+        problems += ["%s: %s" % (command, p) for p in expect_block([ready(), shell(command)])]
+    return problems
+
+
+@case
+def CI112_absolute_path_verdict_and_merge_close_the_wait_only_for_its_own_pr():
+    """CI112. /Users/x/.claude/bin/verdict /Users/x/.claude/bin/merge N --confirm, with made-up absolute paths,
+    closes the wait only when it names the waited PR. Another PR's merge blocks, and the reason names only the
+    waited PR. Control: /Users/x/.claude/bin/merge N --confirm without the verdict wrapper is silent"""
+    both = "/Users/x/.claude/bin/verdict /Users/x/.claude/bin/merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=both), merge_bin(CI_OTHER_PR, cmd=both),
+                          merge_bin(CI_PR, cmd="/Users/x/.claude/bin/merge"), "absolute-path verdict merge")
+
+
+@case
+def CI113_env_unset_then_verdict_merge_closes_the_wait_only_for_its_own_pr():
+    """CI113. env -u AI_AGENT -u CLAUDECODE verdict merge N --confirm, the form of the Nov 28 incident, closes the
+    wait only when it names the waited PR. Another PR's merge blocks, and the reason names only the waited PR.
+    Control: merge N --confirm without the wrapper is silent"""
+    form = "env -u AI_AGENT -u CLAUDECODE verdict merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=form), merge_bin(CI_OTHER_PR, cmd=form),
+                          merge_bin(CI_PR, cmd="merge"), "env -u verdict merge")
+
+
+@case
+def CI114_env_unset_then_bare_merge_closes_the_wait_only_for_its_own_pr():
+    """CI114. env -u A merge N --confirm closes the wait only when it names the waited PR. Another PR's merge
+    blocks, and the reason names only the waited PR. Control: merge N --confirm without the env wrapper is silent"""
+    form = "env -u A merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=form), merge_bin(CI_OTHER_PR, cmd=form),
+                          merge_bin(CI_PR, cmd="merge"), "env -u merge")
+
+
+@case
+def CI115_cd_then_verdict_merge_closes_the_wait_only_for_its_own_pr():
+    """CI115. cd /tmp/x && verdict merge N --confirm closes the wait only when it names the waited PR. Another PR's
+    merge blocks, and the reason names only the waited PR. Control: cd /tmp/x && merge N --confirm without the
+    verdict wrapper is silent"""
+    form = "cd /tmp/x && verdict merge"
+    return wrapped_closer(merge_bin(CI_PR, cmd=form), merge_bin(CI_OTHER_PR, cmd=form),
+                          merge_bin(CI_PR, cmd="cd /tmp/x && merge"), "cd then verdict merge")
+
+
+@case
+def CI116_env_then_gh_pr_merge_closes_the_wait_only_for_its_own_pr():
+    """CI116. env gh pr merge N closes the wait only when it names the waited PR. Another PR's merge blocks, and the
+    reason names only the waited PR. Control: gh pr merge N without the env wrapper is silent"""
+    return wrapped_closer(shell("env gh pr merge %s" % CI_PR), shell("env gh pr merge %s" % CI_OTHER_PR),
+                          shell("gh pr merge %s" % CI_PR), "env gh pr merge")
+
+
+# The merge tool's check modes merge nothing, so a wait for PR N stays open after one of them, wrapped or bare.
+# CI_FULL_SHA has letters, so the value of --head is never read as an all-digit PR word.
+CI_FULL_SHA = "9f8e7d6" + "c" * 33
+CHECK_MODE_TAILS = ("--fast-checks", "--reviewed", "--review-record --head " + CI_FULL_SHA,
+                    "--release-check " + CI_PR, "--idle-lanes", "--draft-idle", "--audit-prs")
+
+
+def owed_wait_problems(forms):
+    """Each form, after a bare ready call for CI_PR, leaves the wait open: the Stop blocks, names CI_PR and names no
+    other PR. One problem per form that does not."""
+    return ["%s: %s" % (form, p)
+            for form in forms
+            for p in expect_block([ready(), shell(form)], pr=CI_PR, not_named=[CI_OTHER_PR])]
+
+
+def ready_mode_controls():
+    """Green controls beside the owed forms. verdict merge N --confirm closes the wait for its own PR, and
+    verdict merge N --ready, a check mode the skip list already holds, still blocks."""
+    return (["control, verdict merge --confirm: " + p
+             for p in expect_silent([ready(), shell("verdict merge %s --confirm" % CI_PR)])]
+            + ["control, verdict merge --ready: " + p
+               for p in expect_block([ready(), shell("verdict merge %s --ready" % CI_PR)], pr=CI_PR)])
+
+
+@case
+def CI117_check_mode_flags_leave_the_wait_open_wrapped_or_bare():
+    """CI117. verdict merge N and bare merge N with a check-mode flag (--fast-checks, --reviewed, --review-record
+    --head SHA, --release-check N, --idle-lanes, --draft-idle, --audit-prs) merge nothing, so the wait for PR N
+    stays open: the Stop blocks and names PR N only. Controls: verdict merge N --confirm closes the wait, and
+    verdict merge N --ready still blocks"""
+    forms = ["verdict merge %s %s" % (CI_PR, tail) for tail in CHECK_MODE_TAILS]
+    forms += ["merge %s %s" % (CI_PR, tail) for tail in CHECK_MODE_TAILS]
+    return owed_wait_problems(forms) + ready_mode_controls()
+
+
+@case
+def CI118_read_prefix_of_ready_leaves_the_wait_open():
+    """CI118. merge N --read, wrapped or bare, merges nothing. merge.py turns argparse prefixes off (allow_abbrev),
+    so --read is an unknown flag that errors, not a prefix of --ready. The wait for PR N stays open: the Stop
+    blocks and names PR N only. Controls: as CI117"""
+    return owed_wait_problems(["verdict merge %s --read" % CI_PR, "merge %s --read" % CI_PR]) + ready_mode_controls()
+
+
+@case
+def CI119_command_lookup_of_merge_leaves_the_wait_open():
+    """CI119. command -v merge N only looks up the merge tool and runs nothing, so the wait for PR N stays open: the
+    Stop blocks and names PR N only. Control: command merge N --confirm, the same wrapper on a real merge, closes
+    the wait for its own PR. Controls: as CI117"""
+    return (owed_wait_problems(["command -v merge %s" % CI_PR]) + ready_mode_controls()
+            + ["control, command merge --confirm: " + p
+               for p in expect_silent([ready(), shell("command merge %s --confirm" % CI_PR)])])
+
+
+@case
+def CI120_sudo_timeout_nohup_and_time_in_front_of_a_merge_close_the_wait_only_for_its_own_pr():
+    """CI120. sudo, timeout 60, nohup and time in front of a merge N --confirm are read through, as the merge is:
+    each closes the wait only when it names the waited PR. Another PR's merge blocks, and the reason names only the
+    waited PR"""
+    problems = []
+    for prefix in ("sudo merge", "timeout 60 verdict merge", "nohup merge", "time merge"):
+        problems += closer_pair(merge_bin(CI_PR, cmd=prefix), merge_bin(CI_OTHER_PR, cmd=prefix), prefix)
+    return problems
+
+
+def gh_open_path():
+    """A folder holding a gh that answers `open` to every call, for path_first: a PR-state read that a Stop check
+    starts gets that answer and no network. Posix only, as the read is."""
+    folder = new_dir()
+    stub = os.path.join(folder, "gh")
+    with open(stub, "w") as f:
+        f.write("#!/bin/sh\necho open\n")
+    os.chmod(stub, 0o755)
+    return folder
+
+
+def gh_merge(number=CI_PR):
+    """A Bash call of gh pr merge for the PR."""
+    return shell("gh pr merge %s --squash" % number)
+
+
+def answered(call_rec, text):
+    """A Bash call and its stdout, in file order."""
+    return [call_rec, bash_result(call_rec["message"]["content"][0]["id"], text)]
+
+
+def cron_set(returned, fires_in=UNFIRED_AHEAD, pr=CI_PR):
+    """A CronCreate check-in with its result (checkin_answered), and the call's own tool_use id."""
+    recs = checkin_answered("CronCreate", False, returned=returned, fires_in=fires_in, pr=pr)
+    return recs, recs[0]["message"]["content"][0]["id"]
+
+
+def stop_notice(out, problems):
+    """The text of the one notice line the Stop check prints: hookSpecificOutput.additionalContext of a JSON object
+    whose hookSpecificOutput names hookEventName "Stop". A problem is added when the output is not one such line.
+    '' when the output is empty or is not such a line."""
+    if out.strip() == "":
+        return ""
+    if len(out.strip().splitlines()) != 1:
+        problems.append(f"the Stop output is not one line: {out[:200]!r}")
+    try:
+        body = json.loads(out)
+    except ValueError:
+        problems.append(f"the Stop output is not JSON: {out[:200]!r}")
+        return ""
+    spec = body.get("hookSpecificOutput") if isinstance(body, dict) else None
+    if not isinstance(spec, dict) or spec.get("hookEventName") != "Stop" \
+            or not isinstance(spec.get("additionalContext"), str):
+        problems.append("the Stop output has no hookSpecificOutput with hookEventName \"Stop\" and an "
+                        f"additionalContext string: {out[:200]!r}")
+        return ""
+    return spec["additionalContext"]
+
+
+def cancel_text_problems(msg, pr, ids=(), tool="", not_named=(), says=()):
+    """The problems with the text of a cancel line: it names pr as a whole token, names each id in ids as the tool
+    returned it, names tool, has each phrase in says (case-blind), and names no id in not_named."""
+    problems = expect(re.search(r"\b%s\b" % pr, msg) is not None, f"cancel line does not name PR {pr}: {msg!r}")
+    for rid in ids:
+        problems += expect(rid in msg, f"cancel line does not name check-in id {rid} as the tool returned it: {msg!r}")
+    problems += expect(tool in msg, f"cancel line does not name the tool {tool} that set the check-in: {msg!r}")
+    for phrase in says:
+        problems += expect(phrase.lower() in msg.lower(), f"cancel line does not say {phrase!r}: {msg!r}")
+    for other in not_named:
+        problems += expect(other not in msg, f"cancel line names {other}, which is not this check-in's call: {msg!r}")
+    return problems
+
+
+def cancel_problems(out, pr, ids=(), tool="", not_named=(), says=()):
+    """The problems with out as the cancel line of pr: one Stop notice (see stop_notice) that holds the cancel text
+    (cancel_text_problems), and no block. The line tells the session; it does not stop it."""
+    problems = []
+    msg = stop_notice(out, problems)
+    if msg == "":
+        return problems or ["no cancel line printed, but the PR's CI wait closed with an unfired check-in: %r" % out[:200]]
+    if '"decision"' in out:
+        problems.append("the cancel line blocks the Stop, want a notice only: %r" % out[:200])
+    return problems + cancel_text_problems(msg, pr, ids=ids, tool=tool, not_named=not_named, says=says)
+
+
+def cancel_line(source, pr, **want):
+    """Run the Stop check on source, with no network (path_first), and return the problems with its output as the
+    cancel line of pr."""
+    problems, out = ci_run(source, path_first=gh_open_path())
+    return problems + cancel_problems(out, pr, **want)
+
+
+@case
+def CI121_gh_pr_merge_names_the_pr_and_the_id_the_tool_returned():
+    """CI121. a gh pr merge that closes a CI wait with an unfired CronCreate check-in prints one notice line in
+    hookSpecificOutput.additionalContext that names the PR, the id the tool returned (and not the call's own tool_use
+    id), and CronCreate, and says to delete it. Control: the same session without the merge prints nothing, so the
+    merge is what prints the line"""
+    recs, call_id = cron_set(RET_A)
+    base = [ready()] + recs
+    problems = cancel_line(base + [gh_merge()], CI_PR, ids=[RET_A], tool="CronCreate",
+                           not_named=[call_id], says=["delete"])
+    return problems + ["control: " + p for p in expect_silent(base, path_first=gh_open_path())]
+
+
+@case
+def CI122_merge_tool_names_the_pr_and_the_id_the_tool_returned():
+    """CI122. the merge tool (bin/merge N --confirm) that closes a CI wait with an unfired CronCreate check-in prints
+    the same line, though its result reads "merged as <sha>": open_ci_wait reads the call, not that result. Control:
+    the same session without the merge prints nothing"""
+    recs, call_id = cron_set(RET_A)
+    base = [ready()] + recs
+    problems = cancel_line(base + answered(merge_bin(CI_PR), "merged as %s" % CI_SHA), CI_PR, ids=[RET_A],
+                           tool="CronCreate", not_named=[call_id], says=["delete"])
+    return problems + ["control: " + p for p in expect_silent(base, path_first=gh_open_path())]
+
+
+@case
+def CI127_block_names_every_checkin_tool_from_the_constant():
+    """CI127. a ready call with no check-in blocks, and the block's reason names every tool in CI_CHECKIN_TOOLS, read
+    from the module under test (hooks/stall_watch.py), not send_later alone. The block itself is CI02's control, which
+    passes on the code as it is"""
+    names = load_module("stall_watch_names").CI_CHECKIN_TOOLS
+    problems = expect(len(names) > 0, "CI_CHECKIN_TOOLS is empty, so the block has no tool to name")
+    run_problems, out = ci_run([prompt("merge when green"), ready()])
+    problems += run_problems
+    reason = block_reason(out, problems)
+    if reason is None:
+        return problems
+    for tool in names:
+        problems += expect(tool in reason, f"block reason does not name check-in tool {tool}: {reason!r}")
+    return problems
+
+
+PR_REF = "%s/%s#%s" % (CI_OWNER, CI_REPO, CI_PR)  # how the app names the PR in its results
+OTHER_REF = "%s/%s#%s" % (CI_OWNER, CI_REPO, CI_OTHER_PR)
+PR_URL = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, CI_PR)
+OTHER_URL = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, CI_OTHER_PR)
+
+
+def desktop(items):
+    """The records of a desktop session: each carries "entrypoint": "claude-desktop", as the app writes them."""
+    return [dict(rec, entrypoint="claude-desktop") if isinstance(rec, dict) else rec for rec in items]
+
+
+def app_call(name, inp, text, is_error=False):
+    """A call of the app's PR watcher (mcp__ccd_pr__<name>) and its result, in file order. text is the one text block
+    the app returns."""
+    rec = tool_call("mcp__ccd_pr__" + name, inp)
+    call_id = rec["message"]["content"][0]["id"]
+    result = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call_id, "content": [{"type": "text", "text": text}],
+         "is_error": is_error}]}}
+    return [rec, result]
+
+
+def bind_text(ref):
+    """bind_pr's result for a PR ref (owner/repo#n), as the app words it."""
+    return ("Bound %s to this session. To have the app watch it, turn on Auto-fix with set_monitor if the user asked "
+            "for that." % ref)
+
+
+def monitor_text(ref):
+    """set_monitor's result for a PR ref, as the app words it."""
+    return ("Auto-fix is on for %s: the app will wake this session with a `<ci-monitor-event>` on CI failures, merge "
+            "conflicts and new review comments. No need to poll CI." % ref)
+
+
+def status_text(monitored):
+    """get_status's result for the bound PR: the keys the app returns, with auto_fix on or off."""
+    return json.dumps({"bound": True, "pr": {"number": int(CI_PR), "url": PR_URL, "repo": "%s/%s" % (CI_OWNER, CI_REPO),
+                                             "host": "github.com", "state": "open", "draft": False},
+                       "monitor": {"auto_fix": monitored, "address_comments": monitored, "auto_merge": False,
+                                   "auto_archive_on_close": False}}, indent=2)
+
+
+def desktop_wait(*app, ready_rec=None):
+    """A desktop session: the prompt, the PR opened and marked ready (ready_rec, or a bare gh pr ready), then the
+    app's records in app."""
+    return desktop([prompt("merge when green"), ready() if ready_rec is None else ready_rec] + list(app))
+
+
+@case
+def CI128_bind_of_this_pr_alone_still_blocks():
+    """CI128. a desktop session whose app binds this PR (mcp__ccd_pr__bind_pr, no error) and turns nothing on has no
+    watcher: the bind's own result says Auto-fix needs set_monitor. So the Stop still blocks for this PR"""
+    return expect_block(desktop_wait(*app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))), pr=CI_PR)
+
+
+@case
+def CI129_set_monitor_of_this_pr_in_a_desktop_session_asks_no_timer():
+    """CI129. a desktop session whose app turns on Auto-fix for this PR (mcp__ccd_pr__set_monitor, no error) has the
+    app watch it, so the Stop asks for no timer and prints nothing. Control: the same desktop session with no watcher
+    call blocks"""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(PR_REF))))
+    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+
+
+@case
+def CI130_pr_merged_by_hand_closes_the_wait_before_the_ask():
+    """CI130. the owner merged the PR by hand, so no merge is in the transcript. A wait with an unfired check-in reads
+    the PR's state once (pr_state, injected here): merged closes the wait, so no block prints and the check-in gets the
+    cancel line. Control: a wait with no check-in starts no read, and its block prints"""
+    recs, call_id = cron_set(RET_A)
+    reads = []
+
+    def merged(repo, number):
+        reads.append(str(number))
+        return "merged"
+
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": merged})
+    problems = expect('"block"' not in out, f"a block printed for a PR merged by hand: {out[:200]!r}")
+    problems += expect(reads == [CI_PR], f"the PR state was read {reads!r}, want one read of PR {CI_PR}")
+    problems += cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])
+    bare_reads = []
+
+    def still_open(repo, number):
+        bare_reads.append(str(number))
+        return "open"
+
+    _, bare_out, _, _ = stop_in_process(transcript([ready()]), patch={"pr_state": still_open})
+    problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
+    problems += expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
+    return problems
+
+
+@case
+def CI131_get_status_bound_and_monitored_asks_no_timer():
+    """CI131. a desktop session whose get_status (mcp__ccd_pr__get_status, no error) reports this PR bound with
+    monitor.auto_fix on has the app watch it, so the Stop prints nothing. Control: the same desktop session with no
+    watcher call blocks"""
+    problems = expect_silent(desktop_wait(*app_call("get_status", {}, status_text(True))))
+    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+
+
+@case
+def CI132_bind_of_another_pr_still_blocks_this_one():
+    """CI132. a desktop session that binds a different PR does not watch this one, so the Stop still blocks for this PR
+    and does not name the other"""
+    return expect_block(desktop_wait(*app_call("bind_pr", {"url": OTHER_URL}, bind_text(OTHER_REF))),
+                        pr=CI_PR, not_named=[CI_OTHER_PR])
+
+
+@case
+def CI133_errored_bind_of_this_pr_still_blocks():
+    """CI133. a desktop session whose bind_pr of this PR returned an error did not bind it, so the Stop still blocks"""
+    rec = app_call("bind_pr", {"url": PR_URL}, "bind_pr failed: no access to %s" % PR_REF, is_error=True)
+    return expect_block(desktop_wait(*rec))
+
+
+@case
+def CI134_get_status_with_nothing_bound_still_blocks():
+    """CI134. a desktop session whose get_status reports no PR bound (bound false) has no watcher, so the Stop blocks"""
+    text = json.dumps({"bound": False, "message": "No pull request is bound to this session.",
+                       "monitor": {"auto_archive_on_close": False}}, indent=2)
+    return expect_block(desktop_wait(*app_call("get_status", {}, text)))
+
+
+@case
+def CI135_bound_pr_without_auto_fix_still_blocks():
+    """CI135. a desktop session whose get_status reports this PR bound with monitor.auto_fix off is bound but not
+    watched, so the Stop still blocks"""
+    return expect_block(desktop_wait(*app_call("get_status", {}, status_text(False))))
+
+
+@case
+def CI136_bind_outside_a_desktop_session_still_blocks():
+    """CI136. the same bind of this PR in a session with no "entrypoint": "claude-desktop" is not the app's watcher,
+    so the Stop blocks as it does today"""
+    items = [prompt("merge when green"), ready()] + app_call("bind_pr", {"url": PR_URL}, bind_text(PR_REF))
+    return expect_block(items)
+
+
+@case
+def CI137_open_wait_in_a_desktop_session_with_no_watcher_call_blocks():
+    """CI137. an open CI wait, no check-in and no app watcher call, in a desktop session: the block still fires. This
+    is the control for CI128 to CI131, and it passes on the code as it is"""
+    return expect_block(desktop_wait())
+
+
+def monitor_off_text(ref):
+    """set_monitor's result when Auto-fix is turned off for a PR ref. No real sample was found in local transcripts, so
+    this wording is a fixture, unverified against the app."""
+    return "Auto-fix is off for %s; the app will not wake this session on CI or review events." % ref
+
+
+def state_reader(state, log):
+    """A pr_state stand-in that answers state and records each PR number it is asked for in log."""
+    def read(repo, number):
+        log.append(str(number))
+        return state
+    return read
+
+
+@case
+def CI138_set_monitor_turning_auto_fix_off_still_blocks():
+    """CI138. a desktop session whose set_monitor turns Auto-fix off for this PR leaves no watcher, so the Stop still
+    blocks for this PR. The off result's wording is a fixture (see monitor_off_text). The Auto-fix-on case is CI129"""
+    off = {"url": PR_URL, "auto_fix": False, "address_comments": False}
+    return expect_block(desktop_wait(*app_call("set_monitor", off, monitor_off_text(PR_REF))), pr=CI_PR)
+
+
+@case
+def CI139_errored_set_monitor_of_this_pr_still_blocks():
+    """CI139. a desktop session whose set_monitor of this PR returned an error did not turn the watcher on, so the Stop
+    still blocks for this PR"""
+    inp = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    rec = app_call("set_monitor", inp, "set_monitor failed: no access to %s" % PR_REF, is_error=True)
+    return expect_block(desktop_wait(*rec), pr=CI_PR)
+
+
+@case
+def CI140_pr_closed_by_hand_prints_no_cancel_line():
+    """CI140. the PR was closed by hand, so no close is in the transcript, and pr_state reads it closed. The owner's
+    rule is that a close prints no line (merge only), so the Stop prints nothing: no block and no cancel line.
+    Control: a closed PR with no check-in starts no read, and its block prints"""
+    recs, _ = cron_set(RET_A)
+    reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("closed", reads)})
+    problems = expect(out.strip() == "", f"a PR closed by hand printed output, want none: {out[:200]!r}")
+    bare_reads = []
+    _, bare_out, _, _ = stop_in_process(transcript([ready()]),
+                                        patch={"pr_state": state_reader("closed", bare_reads)})
+    problems += ["control, no check-in: " + p for p in block_problems(bare_out, pr=CI_PR)]
+    return problems + expect(bare_reads == [], f"a wait with no check-in read the PR state: {bare_reads!r}")
+
+
+@case
+def CI141_gh_pr_close_and_return_to_draft_print_no_cancel_line():
+    """CI141. a gh pr close, or an MCP update_pull_request with draft true, closes or returns the PR while its CI wait
+    holds an unfired check-in, and prints no cancel line: the line is for a merge only (owner task, 11:15 CST Nov 25).
+    The merge that prints the line is CI121's case"""
+    recs, _ = cron_set(RET_A)
+    base = [ready()] + recs
+    problems = ["gh pr close: " + p
+                for p in expect_silent(base + [shell("gh pr close %s" % CI_PR)], path_first=gh_open_path())]
+    return problems + ["return to draft: " + p
+                       for p in expect_silent(base + [mcp_pr(MCP_READY, draft=True)], path_first=gh_open_path())]
+
+
+@case
+def CI142_fired_checkin_prints_no_cancel_line_and_no_gh_read():
+    """CI142. a check-in whose fire time has passed (FIRED_AHEAD) is no timer still to delete: a live wait that holds
+    it reads the PR's state for nothing and prints nothing, and a merge that closes that wait prints no cancel line
+    for it. Control: the same live wait with an unfired check-in reads the state once and prints the cancel line"""
+    problems = []
+    recs, _ = cron_set(RET_A, fires_in=FIRED_AHEAD)
+    reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)})
+    problems += expect(out.strip() == "", f"a fired check-in printed output on a live wait, want none: {out[:200]!r}")
+    problems += expect(reads == [], f"a fired check-in read the PR state on a live wait: {reads!r}")
+    merged_reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs + [gh_merge()]),
+                                   patch={"pr_state": state_reader("merged", merged_reads)})
+    problems += expect(out.strip() == "", f"a merge closed a wait with a fired check-in and printed: {out[:200]!r}")
+    problems += expect(merged_reads == [], f"a merge with a fired check-in read the PR state: {merged_reads!r}")
+    recs, call_id = cron_set(RET_A)
+    reads = []
+    _, out, _, _ = stop_in_process(transcript([ready()] + recs), patch={"pr_state": state_reader("merged", reads)})
+    problems += ["control, unfired check-in: " + p
+                 for p in cancel_problems(out, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])]
+    return problems + expect(reads == [CI_PR], f"control: the PR state was read {reads!r}, want one read of PR {CI_PR}")
+
+
+@case
+def CI143_app_watch_of_another_repos_pr_with_the_same_number_does_not_silence_a_named_ready():
+    """CI143. a desktop session whose ready call names its repo (gh pr ready N -R owner/repo, or an MCP
+    update_pull_request with owner and repo) and whose app watches another repo's PR with the same number (set_monitor
+    or get_status of other-org/other-repo#N, auto_fix on) does not watch this repo's PR, so the Stop still blocks for
+    this PR. Control: the same set_monitor for this repo's PR is silent"""
+    other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
+    other_ref = "other-org/other-repo#%s" % CI_PR
+    inp = {"url": other_url, "auto_fix": True, "address_comments": True}
+    status = json.dumps({"bound": True, "pr": {"number": int(CI_PR), "url": other_url, "repo": "other-org/other-repo",
+                                               "host": "github.com", "state": "open", "draft": False},
+                         "monitor": {"auto_fix": True, "address_comments": True, "auto_merge": False,
+                                     "auto_archive_on_close": False}}, indent=2)
+    named = [("gh pr ready -R", ready(command="gh pr ready %s -R %s/%s" % (CI_PR, CI_OWNER, CI_REPO))),
+             ("MCP update_pull_request", mcp_pr(MCP_READY, draft=False))]
+    problems = []
+    for label, rec in named:
+        problems += ["%s, set_monitor: %s" % (label, p)
+                     for p in expect_block(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref)),
+                                                        ready_rec=rec), pr=CI_PR)]
+        problems += ["%s, get_status: %s" % (label, p)
+                     for p in expect_block(desktop_wait(*app_call("get_status", {}, status), ready_rec=rec), pr=CI_PR)]
+    own = {"url": PR_URL, "auto_fix": True, "address_comments": True}
+    return problems + ["control, this repo's PR: " + p
+                       for p in expect_silent(desktop_wait(*app_call("set_monitor", own, monitor_text(PR_REF)),
+                                                           ready_rec=named[0][1]))]
+
+
+@case
+def CI144_cron_delete_after_the_merge_ends_the_cancel_line():
+    """CI144. after a merge prints the cancel line for an unfired CronCreate check-in, a CronDelete of that id ends
+    it: the next Stop prints nothing. Control: the Stop before the CronDelete prints the line"""
+    recs, call_id = cron_set(RET_A)
+    base = [ready()] + recs + [gh_merge()]
+    problems = cancel_line(base, CI_PR, ids=[RET_A], tool="CronCreate", not_named=[call_id], says=["delete"])
+    delete = tool_call("CronDelete", {"id": RET_A})
+    result = tool_result(delete["message"]["content"][0]["id"], "Cancelled scheduled task %s." % RET_A)
+    return problems + ["after CronDelete: " + p
+                       for p in expect_silent(base + [delete, result], path_first=gh_open_path())]
+
+
+@case
+def CI145_bare_ready_call_matches_the_number_in_any_repo():
+    """CI145. a bare gh pr ready N names no repo, so the app's set_monitor of another repo's PR with the same number
+    (auto_fix on) matches it and the Stop prints nothing for this PR. This is the known gap of decision
+    ci-wait-reads-run-status, pinned so that a change to it is a deliberate one. Control: the same bare ready call
+    with no watcher call blocks"""
+    other_url = "https://github.com/other-org/other-repo/pull/%s" % CI_PR
+    other_ref = "other-org/other-repo#%s" % CI_PR
+    inp = {"url": other_url, "auto_fix": True, "address_comments": True}
+    problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))))
+    return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
 
 
 def paused_job(job_id, command):

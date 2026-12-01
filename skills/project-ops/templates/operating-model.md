@@ -118,7 +118,7 @@ A spawner is a session that starts its own agents. Each session role is a set of
   each ruling to triage. A finding about another repo goes to that repo's triage. It builds what the owner asks of it and
   merges its own pull requests under the standing merge role. It decides nothing: an arbiter decides, and a consultant helps the owner decide. It ends when its plan lands. The name
   "advisor" is not used, since the built-in advisor (`advisorModel`) has it (decision `session-tiers`, Consultant).
-- **Batch runner's duty: a rolling combine train, by the situation.** In every repo, the batch runner combines when the situation calls for it (the owner's 10:23 CST Nov 20 ruling: the first ready item goes alone, and a backlog of 10 or more ready drafts combines in parallel pairs, 8>4>2>1). This record's reading of the 10:23 ruling: it supersedes the switch gate of ruling `own-826-a-now-build-b`. Ruled, not in force or built; both routes stay, picked by speed per situation
+- **Batch runner's duty: a rolling combine train, by the situation.** In every repo, the batch runner combines when the situation calls for it (the owner's 10:23 CST Nov 20 ruling: the first ready item goes alone, and a backlog combines in parallel pairs, 8>4>2>1, when the batch verdict says so; no fixed count, owner 15:27 CST Nov 25, relayed; the batch verdict, `combine_train.batch_verdict`, decides, and an unknown measure goes alone). This record's reading of the 10:23 ruling: it supersedes the switch gate of ruling `own-826-a-now-build-b`. Ruled, not in force or built; both routes stay, picked by speed per situation
   (claude-settings decision `session-tiers`, the session roles decision, bullet "Rolling combine train": the levels L1 to L4, what is
   frozen, what keeps folding, what a fold owes, the pre-merge reads and the fold checks (both relayed, not checked), and the per-batch report numbers).
 
@@ -168,8 +168,8 @@ parent, or miss a message while busy.
      that reads the answer, so an item left with the old `owner` gets no reader. If it takes over
      the writer role, it also sets `writer` in `meta/page` to its own session title, as the roster
      gives it. It reads `meta/page` first, then updates `writer` pinned with `if_version`
-     (`ArtifactData`). In a repo whose extras file holds the `page-writer` key, it also updates that
-     key to its own session id. The key sits in a committed file, so the update goes in a PR. For each
+     (`ArtifactData`). In a repo whose extras file holds the `page-writer` key with a session id, it also updates that
+     key to its own session id; a key of `none` stays. The key sits in a committed file, so the update goes in a PR. For each
      ask with no `reply` whose `owner` is the old writer, it reads the
      ask, then updates `owner` to itself, pinned with `if_version`. Only the incoming writer writes
      `writer`, since the outgoing one is archived at step 4.

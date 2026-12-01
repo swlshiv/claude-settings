@@ -175,7 +175,8 @@ ARCHDRAFT_INTEG = os.path.join(ROOT, "archdraft-integ")        # an open draft b
 ARCHDRAFT_LANE_BEHIND = os.path.join(ROOT, "archdraft-lane-behind")  # an open draft on the lane/<slug> head, head behind main
 # The branch read (lane-closes-after-records). The incident: a lane tagged for claude-settings and q_max, its branch pushed
 # to q_max alone. Its fakes name both repos (make_fake_gh's `repos`), and each repo answers for itself.
-ARCH_REPO_SETTINGS = "shivinate7/claude-settings"
+from shared_names import SETTINGS_REPO  # noqa: E402  the settings repo's one home (hooks/shared_names.py)
+ARCH_REPO_SETTINGS = SETTINGS_REPO
 ARCH_REPO_QMAX = "shivinate7/q_max"
 ARCH_BRANCH = "claude/qmax-hosted-db-gate-notes"  # ahead of main in q_max, on no pull request
 ARCH_BRANCH_OTHER = "claude/other-y1"             # another branch of q_max, on an open pull request
@@ -371,8 +372,9 @@ PUSHSTACK = os.path.join(ROOT, "pushstack")    # lane/fix cut from origin/lane/b
 # PUSHOWNREF is `lane-x`, tracking origin/batch-1, and origin/lane-x exists too. The stray rule
 # reads that ref as a destination already on the remote, so an implied push to its own name is silent there.
 PUSHOWNREF = os.path.join(ROOT, "pushownref")
-# Rule push-main reads the remote a push names (ruling 207 a, judged on its URL). Every push fixture's origin is
-# PUSHREMOTE, a network URL the guard never contacts, so the existing push-main asks keep their meaning.
+# Rule force-push reads the remote a push names to refuse a non-forced push of the default branch (ruling 207 a, judged
+# on its URL). Every push fixture's origin is PUSHREMOTE, a network URL the guard never contacts, so those refusals keep
+# their meaning.
 # PUSHLOCAL has a local origin (a bare path), PUSHSSH an scp-form origin, and PUSHNOREMOTE no remote at all.
 # PUSHLOCALSTRAY has the same local origin, and its branch `feat` tracks origin/other, so an implied destination
 # on it is a stray push. PUSHLOCAL's `feat` has no upstream.
@@ -420,7 +422,7 @@ PUSHALLAGENTAHEAD = os.path.join(ROOT, "pushallagentahead")    # plus agent-<hex
 PUSHALLBROKEN = os.path.join(ROOT, "pushallbroken")            # PUSHALLAGENT, whose listing of refs/heads/ fails
 # The rule ids the push asks name. Each is the one home for its id in this file.
 PUSH_STRAY_RULE = "push-stray-branch"   # ruling 206 a: a push with an implied destination off its upstream
-PUSH_MAIN_RULE = "push-main"            # ruling 207 a: a non-forced push whose destination is main or master
+PUSH_MAIN_RULE = "force-push"           # ruling 207 a: a non-forced push whose destination is main or master (refused under force-push)
 PUSH_AGENT_RULE = "push-agent-branch"   # a non-forced push whose destination is an agent-worktree branch name
 # The remedy a push-agent-branch refusal prints: the lane's own branch, by name. It never names the agent's
 # branch (rule git-remedy-never-names-target). A deny has no approval prompt, so its reason never offers one.
@@ -919,9 +921,16 @@ else:
                 api_error(404, "Not Found")
             print("<html>a page that is not JSON</html>")
             sys.exit(0)
-        others = [dict(state["pr"], number=o["number"], draft=o.get("draft", False), head={"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]},
-                       base={"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}},
-                       state=o.get("state", "open"), merged=o.get("merged", False)) for o in state["others"]]
+        full = state.get("repo_name")  # a case that names the repos gives each row its full name; an unnamed fake keeps the old rows
+        others = []
+        for o in state["others"]:
+            row = dict(state["pr"], number=o["number"], draft=o.get("draft", False), state=o.get("state", "open"), merged=o.get("merged", False))
+            row["head"] = {"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]}
+            row["base"] = {"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}}
+            if full:
+                row["head"]["repo"] = {"full_name": o.get("head_repo", full)}
+                row["base"]["repo"]["full_name"] = full
+            others.append(row)
         rows = ([] if state.get("repo_mode") else [dict(state["pr"], number=state["number"])]) + others  # a repo scope holds its own rows only
         if fields.get("state") == "open":  # GitHub lists a closed or merged pull request only when the read asks for it
             rows = [row for row in rows if row["state"] == "open"]
@@ -982,7 +991,7 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False):
+                 draft=False, repo_name=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
 
     `count_file`, when given, is a path the stand-in appends one line to per call (the call's argv as
@@ -1006,6 +1015,10 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     check runs of its head and the commit statuses of its head. `statuses` are commit statuses in
     the check-row form; a head with none has the combined state "pending" on GitHub, as here.
     `page_cap` is the page size GitHub gives: a list read takes one page unless it asks for all.
+
+    `repo_name`, when given, is the full name ("owner/name") of the repo the pull requests sit in. Each pull request then
+    names it as its head and base repo, the two fields a fork check reads. An `others` row may name its own `head_repo`
+    (a fork's full name). Unnamed, the rows carry no repo, as they always did.
 
     `delay_s` is a plain float number of seconds, slept inside the fake's own Python process
     before it answers. It needs no external `sleep`/`ping` and so has none of the whole-second or
@@ -1064,6 +1077,10 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     if head_sha:  # the pull request's own head, when a case names a real commit (records-page-ready); its draft flag too
         state["pr"]["head"] = {"ref": head_ref or "feat", "sha": head_sha}
         state["pr"]["draft"] = draft
+    if repo_name:  # a case that tells a fork from its own repo names the repo: Host.info reads head.repo and base.repo
+        state["repo_name"] = repo_name
+        state["pr"]["head"]["repo"] = {"full_name": repo_name}
+        state["pr"]["base"]["repo"] = {"full_name": repo_name}
     write(os.path.join(folder, "state.json"), json.dumps(state))
     write(os.path.join(folder, "ghfake.py"), FAKE_GH_PY)
     fake_py = os.path.join(folder, "ghfake.py")

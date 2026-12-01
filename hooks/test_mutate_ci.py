@@ -1987,6 +1987,93 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertTrue(reason.strip(), "guard_core.py's exemption has a blank reason")
         self.assertNotIn("hooks/guard_core.py", guard_table(), "guard_core.py is exempt, not a family row")
 
+    def test_guard_write_has_a_row_that_names_the_write_family(self):
+        """The silent-write family moved to hooks/guard_write.py, so its mutants meet the write section from its own row."""
+        families = guard_table().get("hooks/guard_write.py") or []
+        self.assertIn("write", families, "hooks/guard_write.py needs a GUARD_MODULE_FAMILIES row that names the write "
+                                         "family, the family of its silent-write mutants")
+
+    def test_guard_impeccable_has_a_row_that_names_the_impeccable_family(self):
+        """The impeccable family moved to hooks/guard_impeccable.py, so its mutants meet the impeccable section from its own row."""
+        families = guard_table().get("hooks/guard_impeccable.py") or []
+        self.assertIn("impeccable", families, "hooks/guard_impeccable.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                              "impeccable family, the family of its review-only rule")
+
+    def test_guard_readonly_has_a_row_that_names_the_readonly_shell_write_family(self):
+        """The readonly family moved to hooks/guard_readonly.py, so its mutants meet the readonly-shell-write section from its own row."""
+        families = guard_table().get("hooks/guard_readonly.py") or []
+        self.assertIn("readonly-shell-write", families, "hooks/guard_readonly.py needs a GUARD_MODULE_FAMILIES row that names "
+                                                        "the readonly-shell-write family, the family of its read-only write rule")
+
+    def test_guard_checkout_has_a_row_that_names_the_checkout_families(self):
+        """The checkout family moved to hooks/guard_checkout.py, so its mutants meet the worktree-home, session-home and hand-made-worktree sections from its own row."""
+        families = guard_table().get("hooks/guard_checkout.py") or []
+        for family in ("worktree-home", "session-home", "hand-made-worktree"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_checkout.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, one of the families of its checkout rules" % family)
+
+    def test_guard_workflow_args_has_a_row_that_names_the_workflow_args_family(self):
+        """The workflow-args family moved to hooks/guard_workflow_args.py, so its mutants meet the Workflow args section from its own row."""
+        families = guard_table().get("hooks/guard_workflow_args.py") or []
+        self.assertIn("workflow-args", families, "hooks/guard_workflow_args.py needs a GUARD_MODULE_FAMILIES row that names "
+                                                 "the workflow-args family, the family of its placeholder-args mutants")
+
+    def test_guard_ci_wait_has_a_row_that_names_the_ci_wait_cap_family(self):
+        """The ci-wait cap family moved to hooks/guard_ci_wait.py, so its mutants meet the send_later CI-wait section from its own row."""
+        families = guard_table().get("hooks/guard_ci_wait.py") or []
+        self.assertIn("ci-wait-cap", families, "hooks/guard_ci_wait.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                               "ci-wait-cap family, the family of its CI-wait cap mutants")
+
+    def test_guard_model_cap_has_a_row_that_names_the_model_cap_family(self):
+        """The model-cap family moved to hooks/guard_model_cap.py, so its mutants meet the model-cap and ask-alone sections from its own row."""
+        families = guard_table().get("hooks/guard_model_cap.py") or []
+        self.assertIn("model-cap", families, "hooks/guard_model_cap.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                             "model-cap family, the family of its agent-model cap write")
+
+    def test_guard_paths_has_a_row_that_names_the_paths_families(self):
+        """The paths and diff rules moved to hooks/guard_paths.py, with builder-refuse, so its mutants meet those three sections from its own row."""
+        families = guard_table().get("hooks/guard_paths.py") or []
+        for family in ("paths", "diff", "builder-refuse"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_paths.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
+    def test_guard_rule9_has_a_row_that_names_the_rule9_families(self):
+        """The rule 9 family moved to hooks/guard_rule9.py, so its mutants meet the rule9 and agent-no-mcp-tools sections from its own row."""
+        families = guard_table().get("hooks/guard_rule9.py") or []
+        for family in ("rule9", "agent-no-mcp-tools"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_rule9.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
+    def test_guard_load_brake_has_a_row_that_names_the_load_brake_family(self):
+        """The load-brake family moved to hooks/guard_load_brake.py, so its mutants meet the load-brake section from its own row."""
+        families = guard_table().get("hooks/guard_load_brake.py") or []
+        self.assertIn("load-brake", families, "hooks/guard_load_brake.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                              "load-brake family, the family of its mutants")
+
+    def test_guard_scratchpad_owner_has_a_row_that_names_the_scratchpad_owner_family(self):
+        """The scratchpad-owner family moved to hooks/guard_scratchpad_owner.py, so its mutants meet that section from its own row."""
+        families = guard_table().get("hooks/guard_scratchpad_owner.py") or []
+        self.assertIn("scratchpad-owner", families, "hooks/guard_scratchpad_owner.py needs a GUARD_MODULE_FAMILIES row that "
+                                                    "names the scratchpad-owner family, the family of its mutants")
+
+    def test_guard_simulator_has_a_row_that_names_the_simulator_family(self):
+        """The simulator family moved to hooks/guard_simulator.py, so its mutants meet the simulator section from its own row."""
+        families = guard_table().get("hooks/guard_simulator.py") or []
+        self.assertIn("simulator", families, "hooks/guard_simulator.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                             "simulator family, the family of its boot and hold mutants")
+
+    def test_guard_handoff_has_a_row_that_names_the_handoff_families(self):
+        """The handoff rules moved to hooks/guard_handoff.py, so its mutants meet the compaction-audit, handoff-too-big and
+        scratchpad-owner sections from its own row. The other three handoff families have no mutant in that module."""
+        families = guard_table().get("hooks/guard_handoff.py") or []
+        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_handoff.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
     def test_every_row_is_a_non_empty_list(self):
         table = guard_table()
         self.assertIn("hooks/guard_kill.py", table, "GUARD_MODULE_FAMILIES has no row for hooks/guard_kill.py")
@@ -2006,9 +2093,10 @@ class GuardModuleFamilyTests(unittest.TestCase):
         code, out, err = run_cli(["--tests-for", "hooks/guard_kill.py"])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
         self.assertEqual(out.splitlines(), ["hooks/test_checks_never_raise.py", "hooks/test_guard.py::git-env",
-                                            "hooks/test_guard.py::kill"],
+                                            "hooks/test_guard.py::kill", "hooks/test_guard_kill.py"],
                          "guard_kill.py's suites are the git-env and kill family lines, plus the import walk's "
-                         "test_checks_never_raise.py, which reaches the kill checks the families miss, sorted")
+                         "test_checks_never_raise.py, which reaches the kill checks the families miss, and "
+                         "hooks/test_guard_kill.py, the suite beside it, sorted")
 
     def test_tests_for_guard_env_prints_its_family_lines_and_its_import_walk_suite(self):
         code, out, err = run_cli(["--tests-for", "hooks/guard_env.py"])

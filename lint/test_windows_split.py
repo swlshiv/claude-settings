@@ -43,7 +43,22 @@ from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, 
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
+MERGE_CONFIG = os.path.join(HERE, "..", ".github", "stamp.json")
 MIN_JOBS = 3
+
+
+def read_lint_family(path):
+    """merge.lintJobs of the stamp at `path`: the checks.yml jobs of the lint family, as bin/ci-job reads them. A stamp with no list
+    names the one job `checks`, as bin/ci-job's LINT_JOBS_DEFAULT does. So does no stamp at all: a pinned copy that holds lint/ but no
+    .github/stamp.json (actions/push-skip/test_action.sh imports this module from one) reads the default, as bin/ci-job's lint_jobs does."""
+    if not os.path.exists(path):
+        return ("checks",)
+    with open(path, encoding="utf-8") as f:
+        jobs = json.load(f).get("merge", {}).get("lintJobs")
+    return tuple(jobs) if isinstance(jobs, list) and jobs else ("checks",)
+
+
+LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 
 # The shard count of each split suite: the one home of the counts. A family is its base job and `<base>-2` to `<base>-<n>`, one job
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
@@ -164,6 +179,7 @@ LINUX_SUITES = {
     "python3 hooks/test_page_link_check.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_daily_note.py": (None, None),
     "python3 hooks/test_nowindow.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_compile_queue_cpu.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_auto_mode_allow.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch_stop.py": (NO_MD_SCOPE_CONDITION, None),
@@ -422,9 +438,11 @@ EXPORT_IF = "needs.scope.outputs.shoot == 'true'"
 WAITING_PAGE_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/waiting-page/tests/page.test.mjs skills/waiting-page/tests/test_check_designs.mjs'
 WAITING_PAGE_JOB = "checks-waiting-page"
 ROADMAP_CMD = 'NODE_PATH="$PWD/.github/shoot/node_modules" node --test skills/roadmap/tests/page.test.mjs'
+# The opt-in fixtureless family runs the guard runner in its own job, on the guard flag as the checks-guard shards are.
+FIXTURELESS_JOB = "checks-fixtureless"
 # The scope flag each job skips on when the flag is not its own name.
 FLAG_OF = {GUARD_JOB: "guard", MUTATE_JOB: "guard", SHOOT_JOB: "shoot", "checks-macos-b": "checks_macos",
-           **{name: "checks_guard" for name in LINUX_GUARD_JOBS[1:]}}
+           **{name: "checks_guard" for name in LINUX_GUARD_JOBS[1:]}, FIXTURELESS_JOB: "checks_guard"}
 FLAG_OF[WAITING_PAGE_JOB] = "shoot"
 FLAG_OF.update({name: "guard" for name in MUTATE_JOBS})
 # The lint jobs run on every PR with no scope condition: the Linux jobs, read from their one home CHECKS_SUITE_JOBS.
@@ -1026,8 +1044,9 @@ def scope_needs_of(text):
 
 def scope_problems(text):
     """A `scope` job on ubuntu with every flag as a job output; every other job passes job_check_problems
-    (the lint jobs in LINT_JOBS need scope but run always). checks has its own needs and if rules (checks_needs_problems,
-    checks_if_problems), so it is skipped here."""
+    (the lint jobs in LINT_JOBS need scope but run always). The lint family (LINT_FAMILY) has its own needs and if rules
+    (test_scope_job_checks_every_other_job reads them with checks_if_problems), and the Debt retire job its needs
+    (checks_needs_problems, DebtRetireJob), so each is skipped here."""
     jobs = all_jobs(text)
     problems = []
     sc = jobs.get("scope")
@@ -1045,7 +1064,7 @@ def scope_problems(text):
     for name, job in jobs.items():
         # ci-done is the fan-in that comments when a run ends red: it needs every job, not scope
         # alone (actions/ci-done-comment/test_comment.py checks its needs and if). The two skip jobs have their own checks.
-        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, CHECKS_JOB):
+        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, CHECKS_JOB, CHECKS_DEBT_JOB, *LINT_FAMILY):
             problems += job_check_problems(name, job, FLAG_OF.get(name))
     return problems
 
@@ -1130,10 +1149,18 @@ def guard_problems(text):
     if g != len(homes) or any(h not in (GUARD_JOB, MACOS_SLICE_JOB) for h in homes):
         problems.append(f"GUARD_TESTS appears {g} times in checks.yml, in {homes}: want one slice step's env per slice, "
                         f"in {GUARD_JOB} or {MACOS_SLICE_JOB}")
-    # CI runs the whole guard suite. A GUARD_FAMILY here would make CI run one family and call it green.
+    # The opt-in fixtureless family is the one family a job may set, and only in a step that runs the guard runner with that value.
+    # A family in any other step would make CI run one family and call it green. Every mention must sit in such a step's env.
     f = text.count("GUARD_FAMILY")
-    if f:
-        problems.append(f"GUARD_FAMILY appears {f} times in checks.yml, want 0 (CI runs every case)")
+    homes = [(n, st) for n, j in all_jobs(text).items() for st in j["steps"] if "GUARD_FAMILY" in (st.get("env") or {})]
+    if f != len(homes):
+        problems.append(f"GUARD_FAMILY appears {f} times in checks.yml, in {len(homes)} step envs: want each mention in a step's env")
+    for n, st in homes:
+        value = yaml_scalar(str(st["env"]["GUARD_FAMILY"]))
+        if value != "fixtureless" or st.get("run") != "python3 hooks/test_guard.py":
+            problems.append(f"{n}: GUARD_FAMILY={value} with run {st.get('run')}, want fixtureless with python3 hooks/test_guard.py")
+    if len(homes) > 1:
+        problems.append(f"GUARD_FAMILY is set in {len(homes)} steps, want one: {[n for n, _ in homes]}")
     return problems
 
 
@@ -1362,22 +1389,37 @@ LINUX_GUARD = "python3 hooks/test_guard.py"
 LINUX_GUARD_IF = "needs.scope.outputs.checks_guard == 'true'"
 LINUX_GUARD_ENV = {"NODE_PATH": "${{ github.workspace }}/.github/shoot/node_modules", "GUARD_CHROMIUM": '"1"'}
 PLAYWRIGHT_USES = "$/actions/playwright-setup"
+# The fixtureless family's one job sets this variable on its guard step, and no shard does.
+FAMILY_VAR = "GUARD_FAMILY"
+FAMILY_VALUE = "fixtureless"
+
+
+def linux_guard_family_jobs(text):
+    """The jobs with a step whose env sets GUARD_FAMILY. The Linux split counts the one such job beside the shards."""
+    return sorted(n for n, j in all_jobs(text).items() if any(FAMILY_VAR in (st.get("env") or {}) for st in j["steps"]))
 
 
 def linux_guard_split_problems(text):
-    """The Linux guard split: the guard suite runs in exactly the LINUX_GUARD_SHARD jobs, one shard each, and in no other Linux
-    job. Each shard step is pinned by pin_problems. A job-level GUARD_SHARD reaches every step of its job, so job_env_problems
-    flags it; a workflow-level one is hardening_problems' to flag."""
-    problems = job_env_problems(text, tuple(LINUX_GUARD_SHARD))
+    """The Linux guard split: the guard suite runs in exactly the LINUX_GUARD_SHARD jobs, one shard each, plus the one job that sets
+    GUARD_FAMILY=fixtureless, and in no other Linux job. Each shard step is pinned by pin_problems, and so is the family step, with
+    the family value in place of a shard value. A job-level GUARD_SHARD reaches every step of its job, so job_env_problems flags it;
+    a workflow-level one is hardening_problems' to flag."""
+    family = linux_guard_family_jobs(text)
+    problems = job_env_problems(text, tuple(LINUX_GUARD_SHARD) + tuple(family))
     linux = [n for n, j in all_jobs(text).items() if (j["os"] or "").startswith("ubuntu")]
     homes = split_homes(text, linux, LINUX_GUARD)
     names = sorted(job for job, _ in homes)
-    if names != sorted(LINUX_GUARD_SHARD):
-        problems.append(f"{LINUX_GUARD!r} runs in {names}, want one shard in each of {sorted(LINUX_GUARD_SHARD)}")
+    if len(family) != 1:
+        problems.append(f"{FAMILY_VAR} is set in {family}, want one job: the fixtureless family")
+    want = sorted(list(LINUX_GUARD_SHARD) + family)
+    if names != want:
+        problems.append(f"{LINUX_GUARD!r} runs in {names}, want one shard in each of {sorted(LINUX_GUARD_SHARD)} and the family job {family}")
     for job, st in homes:
         if job in LINUX_GUARD_SHARD:
             problems += pin_problems(job, st, LINUX_GUARD, LINUX_GUARD_IF, None,
                                      {**LINUX_GUARD_ENV, "GUARD_SHARD": LINUX_GUARD_SHARD[job]})
+        elif job in family:
+            problems += pin_problems(job, st, LINUX_GUARD, LINUX_GUARD_IF, None, {**LINUX_GUARD_ENV, FAMILY_VAR: FAMILY_VALUE})
     return problems
 
 
@@ -1491,14 +1533,23 @@ class WindowsSplit(unittest.TestCase):
         self.assertEqual(scope_problems(self.text), [])
         # checks has its own home (CHECKS_JOB): assert the job exists first, so a missing job names only that cause.
         self.assertIsNotNone(job_block(self.text, CHECKS_JOB), "checks.yml has no checks job")
-        # checks needs scope and every Linux guard shard, the shard names derived from SHARD_COUNTS (checks_needs_problems).
-        self.assertEqual(checks_needs_problems(job_needs_of(self.text, CHECKS_JOB)), [])
         # checks' if begins with !cancelled(), so a failed guard shard cannot skip checks and hide its own lint failures. checks_if_problems
         # reads always() as the same run, so the first term is pinned on its own.
         if_raw = unwrap(job_if_of(self.text, CHECKS_JOB))
         self.assertTrue(if_raw and if_raw.startswith("!cancelled() && "), f"checks: its if does not begin with !cancelled(): {if_raw}")
         # checks runs iff scope succeeded and the records-only skip is not set, whatever the guard shards did (checks_if_problems).
         self.assertEqual(checks_run_problems(self.text), [])
+        # The other lint family jobs (checks-2, checks-3) need scope and run on the same condition, each read with its own delta
+        # clauses off (delta_off names the job's clauses). Named failure: a family job's if lets it run on a failed scope or on the
+        # records-only skip. checks-3 carries the comment-delta clause, so this reading is what covers its if.
+        for job in LINT_FAMILY:
+            if job == CHECKS_JOB:
+                continue
+            with self.subTest(job=job):
+                self.assertIsNotNone(job_block(self.text, job), f"lint family job {job} is not in checks.yml")
+                self.assertEqual(job_needs_of(self.text, job), ["scope"], f"{job}: needs are not [scope]")
+                self.assertEqual(checks_if_problems(["scope"], delta_off(job, job_if_of(self.text, job)), job), [],
+                                 f"{job}: its run condition is not checks' condition (its if: {job_if_of(self.text, job)})")
         self.assertEqual(condition_problems(self.text), [], "a run step does not carry the records-only condition the spec gives it")
         # The guard and mutate jobs skip on the
         # guard flag. Named failure: a cut job runs or never runs on push, schedule and dispatch.
@@ -1840,12 +1891,22 @@ class WindowsSplit(unittest.TestCase):
                     self.assertEqual(rest, unwrap(IF_PIN[GUARD_CMD]),
                                      f"{name}: the full guard step's condition is not the pinned text (it lacks windows_guard)")
 
-    def test_checks_sets_no_guard_family(self):
+    def test_checks_sets_fixtureless_family_only(self):
+        # Re-pointed: the old claim (no job sets a family) is stale, since the opt-in fixtureless family now runs in one job. The new
+        # claim: exactly one job sets GUARD_FAMILY, to fixtureless, and no job sets another family. Named failure: the fixtureless
+        # family runs in no job, so its fresh check never runs in CI.
         self.assertEqual([p for p in guard_problems(self.text) if "GUARD_FAMILY" in p], [])
-        # The red run: the checker flags a
-        # guard family set in checks. Named failure: a guard family runs in checks and CI goes green.
+        homes = sorted(n for n, j in all_jobs(self.text).items() for st in j["steps"] if "GUARD_FAMILY" in (st.get("env") or {}))
+        self.assertEqual(len(homes), 1, f"want exactly one job to set GUARD_FAMILY, found {homes}")
+        # The red runs: a family other than fixtureless, a second job that sets one, and a mention outside a step's env. Each is flagged.
+        self.assertIn("GUARD_FAMILY: fixtureless", self.text)
+        other = self.text.replace("GUARD_FAMILY: fixtureless", "GUARD_FAMILY: shared-tree", 1)
+        self.assertTrue([p for p in guard_problems(other) if "GUARD_FAMILY" in p], "a family other than fixtureless is not flagged")
+        second = self.text + ("\n  extra-family:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Extra\n        env:\n"
+                              "          GUARD_FAMILY: fixtureless\n        run: python3 hooks/test_guard.py\n")
+        self.assertTrue([p for p in guard_problems(second) if "GUARD_FAMILY" in p], "a second job that sets a family is not flagged")
         bad = [p for p in guard_problems(self.text + "\n# GUARD_FAMILY=shared-tree\n") if "GUARD_FAMILY" in p]
-        self.assertTrue(bad)
+        self.assertTrue(bad, "a mention outside a step's env is not flagged")
 
     def test_checker_sees_the_guard_slice_and_mutate_defects(self):
         scope_condition = DRAFT_GUARD  # R62: the draft guard is the scope condition; the code condition rides in the full step
@@ -1918,13 +1979,21 @@ def linux_guard_shard(value, if_=LINUX_GUARD_IF, shell=None, env=None):
     return (LINUX_GUARD, if_, shell, {**LINUX_GUARD_ENV, "GUARD_SHARD": value, **(env or {})})
 
 
-def linux_guard_doc(a=None, b=None, extra=None):
+def linux_guard_family_step():
+    """The fixtureless family's guard step for split_doc: the suite with GUARD_FAMILY=fixtureless and no shard value."""
+    return (LINUX_GUARD, LINUX_GUARD_IF, None, {**LINUX_GUARD_ENV, FAMILY_VAR: FAMILY_VALUE})
+
+
+def linux_guard_doc(a=None, b=None, extra=None, family=True):
     """checks.yml text for the planned Linux guard split: every LINUX_GUARD_JOBS shard runs its GUARD_SHARD value from
-    LINUX_GUARD_SHARD. The step lists a and b replace checks-guard's and checks-guard-2's steps, and extra jobs are added as given."""
+    LINUX_GUARD_SHARD, and the family job (FIXTURELESS_JOB) runs the family step unless family is False. The step lists a and b
+    replace checks-guard's and checks-guard-2's steps, and extra jobs are added as given."""
     jobs = {name: ("ubuntu-latest", [linux_guard_shard(LINUX_GUARD_SHARD[name])]) for name in LINUX_GUARD_JOBS}
     jobs["checks-guard"] = ("ubuntu-latest", [linux_guard_shard(LINUX_GUARD_SHARD["checks-guard"])] if a is None else a)
     if b is not None:
         jobs["checks-guard-2"] = ("ubuntu-latest", b)
+    if family:
+        jobs[FIXTURELESS_JOB] = ("ubuntu-latest", [linux_guard_family_step()])
     return split_doc({**jobs, **(extra or {})})
 
 
@@ -1994,10 +2063,10 @@ class SplitJobs(unittest.TestCase):
                          if "lint/test_guard_outcome.py" in p or "Guard outcome claims" in p],
                         "an if: that drops the records-only skip from the guard outcome suite is not flagged (%s)" % PUSH_RULING)
 
-    def test_every_lint_form_step_stays_in_the_checks_job(self):
-        """`merge --lane-lint` runs the `checks` job by name (bin/ci-job checks --lint), so a lint step moved into another Linux
-        split job would run in CI but never in lane lint. What counts as a lint step is bin/ci-job's one definition (is_lint),
-        read from it, never copied. Three times a merge of main put one in checks-hooks or checks-rest."""
+    def test_every_lint_form_step_stays_in_the_lint_family(self):
+        """`merge --lane-lint` runs the lint family (merge.lintJobs, read by bin/ci-job checks --lint), so a lint step moved into a
+        Linux split job outside the family would run in CI but never in lane lint. What counts as a lint step is bin/ci-job's one
+        definition (is_lint), read from it, never copied. Three times a merge of main put one in checks-hooks or checks-rest."""
         import importlib.machinery
         import importlib.util
         loader = importlib.machinery.SourceFileLoader("ci_job_for_split", os.path.join(HERE, "..", "bin", "ci-job"))
@@ -2005,7 +2074,7 @@ class SplitJobs(unittest.TestCase):
         loader.exec_module(ci_job)
         stray = []
         for job in CHECKS_SUITE_JOBS:
-            if job == "checks":
+            if job in LINT_FAMILY:
                 continue
             for step in step_blocks(job_block(self.text, job)):
                 if ci_job.is_lint(step):
@@ -2120,9 +2189,11 @@ class SplitJobs(unittest.TestCase):
                 self.assertTrue([p for p in check(text) if "check_unknown_reads_contract" in p], label)
 
     def test_the_linux_guard_runs_in_its_counted_shard_jobs(self):
-        # Named failure: the guard suite runs in one Linux job, or in more or fewer than LINUX_GUARD_JOBS, or in neither, so its cases
-        # do not each run once.
+        # The guard runner's homes are the counted shard jobs plus the one job that sets GUARD_FAMILY=fixtureless (the fixtureless
+        # family). Named failure: the guard suite runs in one Linux job, in a shard missing, in a sixth job, in a second
+        # family job, or in neither, so its cases do not each run once.
         self.assertEqual(linux_guard_split_problems(self.text), [], PUSH_RULING)
+        self.assertEqual(linux_guard_family_jobs(self.text), [FIXTURELESS_JOB], "want one family job, the fixtureless one")
 
     def test_the_linux_guard_shards_install_playwright(self):
         # Named failure: a guard shard job has no Playwright install, so the guard's checker has no browser to render with.
@@ -2136,8 +2207,12 @@ class SplitJobs(unittest.TestCase):
             "the second shard missing": split_doc({"checks-guard": ("ubuntu-latest", [linux_guard_shard(first)])}),
             "the second shard's value dropped": linux_guard_doc(b=[(LINUX_GUARD, LINUX_GUARD_IF, None, dict(LINUX_GUARD_ENV))]),
             "both shards carry the first value": linux_guard_doc(b=[linux_guard_shard(first)]),
-            "a fifth Linux job runs the guard": linux_guard_doc(
+            "a sixth Linux job runs the guard": linux_guard_doc(
                 extra={f"checks-guard-{len(LINUX_GUARD_JOBS) + 1}": ("ubuntu-latest", [linux_guard_shard(first)])}),
+            "the family job removed": linux_guard_doc(family=False),
+            "a second family job": linux_guard_doc(extra={"checks-fixtureless-2": ("ubuntu-latest", [linux_guard_family_step()])}),
+            "the family job's if changed": linux_guard_doc(extra={FIXTURELESS_JOB: ("ubuntu-latest", [(
+                LINUX_GUARD, "needs.scope.outputs.checks_macos == 'true'", None, {**LINUX_GUARD_ENV, FAMILY_VAR: FAMILY_VALUE})])}),
             "the guard in neither shard job": linux_guard_doc(a=[], b=[]),
             "no job at all": "jobs:\n",
             "GUARD_SHARD in a job's env": linux_guard_doc().replace(
@@ -3115,8 +3190,7 @@ MOD_JOBS = ["checks-rest", "checks-windows", "checks-macos"]
 MOD_SCRIPT_NAME = "mod-tests.sh"
 MOD_CMD = "bash .github/scripts/mod-tests.sh"
 MOD_SCRIPT = os.environ.get("MOD_TESTS_SH") or os.path.join(HERE, "..", ".github", "scripts", MOD_SCRIPT_NAME)
-STAMP = os.path.join(HERE, "..", ".github", "stamp.json")
-CHECKOUT = re.compile(r"^(?:      - |        )uses:[ \t]*actions/checkout@", re.M)
+CHECKOUT =re.compile(r"^(?:      - |        )uses:[ \t]*actions/checkout@", re.M)
 # A copy of either suite in a run command: the mod glob, a bare `node --test`, or the skill folder.
 INLINE_COPY = re.compile(r"\*\.test\.m?js|\bnode\s+--test\s*$|plain-english-map")
 
@@ -3262,7 +3336,7 @@ class ModTestStep(unittest.TestCase):
     def test_main_config_requires_first_proof_and_mods_adds_no_name(self):
         """Ruling own-merge-on-lint-pass: main's stamp pins merge.requiredChecks "first-proof", so a local confirm needs a proof of the head
         (decision merge-needs-current-base). The mod step adds no name to that pin, so a name added there would show as a list."""
-        with open(STAMP, encoding="utf-8") as f:
+        with open(MERGE_CONFIG, encoding="utf-8") as f:
             required = json.load(f)["merge"]["requiredChecks"]
         self.assertEqual(required, "first-proof", 'main\'s stamp must pin requiredChecks "first-proof" (decision merge-needs-current-base)')
 
@@ -4282,11 +4356,15 @@ class VerdictWrappedShards(unittest.TestCase):
         self.assertTrue(self.shard_env_problems(step, INSTALL_CMD), "a wrapped step's other VERDICT_ key passes the env pin")
 
 
-# ---- The Debt retire check takes the Linux guard suite's proof from the guard shards (decision ci-cut-in-steps). checks waits for every guard shard in LINUX_GUARD_JOBS, the family
+# ---- The Debt retire check takes the Linux guard suite's proof from the guard shards (decision ci-cut-in-steps). Its job waits for every guard shard in LINUX_GUARD_JOBS, the family
 # SHARD_COUNTS sets, so a count change moves the proof's shard list with it and no shard list is written here. A skip that trusts half the shards
 # proves half the suite.
 CHECKS_JOB = "checks"
-CHECKS_NEEDS = {"scope", *LINUX_GUARD_JOBS}
+# The job that holds the Debt retire check, and the needs it reads its proof from. The step is found by its name (debt_job_of), so each
+# test reads whichever job holds it. The cut moves the step to CHECKS_DEBT_JOB, and DebtRetireJob pins that name.
+CHECKS_DEBT_JOB = "checks-debt-retire"
+DEBT_STEP_NAME = "Debt retire check"
+DEBT_NEEDS = {"scope", *LINUX_GUARD_JOBS}
 JOB_RESULTS = ("success", "failure", "skipped", "cancelled")
 EVENT_NAMES = ("pull_request", "push", "schedule")
 # The env name the Debt retire check step sets and lint/check_debt_retire.py reads. test_check_debt_retire.py repeats the literal,
@@ -4324,17 +4402,19 @@ def condition_of(expr):
     return "${{ success() && (%s) }}" % inner
 
 
-def checks_needs_problems(needs):
-    """checks needs scope and every Linux guard shard, so it can read their results. One problem per name it lacks or adds."""
-    return ([f"{CHECKS_JOB}: needs no {name}, so it cannot read that shard's result" for name in sorted(CHECKS_NEEDS - set(needs))]
-            + [f"{CHECKS_JOB}: needs {name}, which is neither scope nor a guard shard" for name in sorted(set(needs) - CHECKS_NEEDS)])
+def checks_needs_problems(needs, job):
+    """Job `job` (the one that holds the Debt retire check) needs scope and every Linux guard shard, so it can read their results.
+    One problem per name it lacks or adds."""
+    return ([f"{job}: needs no {name}, so it cannot read that shard's result" for name in sorted(DEBT_NEEDS - set(needs))]
+            + [f"{job}: needs {name}, which is neither scope nor a guard shard" for name in sorted(set(needs) - DEBT_NEEDS)])
 
 
-def checks_if_problems(needs, expr):
+def checks_if_problems(needs, expr, job=CHECKS_JOB):
     """checks runs iff scope succeeded and the records-only skip is not set, whatever the guard shards did, on each event. The run
     is not cancelled. A shard that fails must not skip checks, or its lint suite is lost. A scope that did not succeed must skip
     checks: its steps skip on a pull request when the flags are empty, and a job whose steps all skip reads success (a silent pass).
-    `needs` is the job's needs as written; `expr` is its job-level if: as written, None for no if:."""
+    `needs` is the job's needs as written; `expr` is its job-level if: as written, None for no if:. `job` names the job in the
+    problems (checks by default; a lint family job reads the same condition)."""
     names = sorted(set(needs) | {"scope"})
     cond = condition_of(expr if expr is not None else "${{ success() }}")
     bad = []
@@ -4343,11 +4423,11 @@ def checks_if_problems(needs, expr):
         try:
             ran = bool(eval_value(cond, event, "true", results=results, needs=names, values={"records_only_skip": records}))
         except (KeyError, NameError, SyntaxError, TypeError) as e:
-            return [f"{CHECKS_JOB}: its if does not read as a condition over its needs: {e!r}"]
+            return [f"{job}: its if does not read as a condition over its needs: {e!r}"]
         if ran != (results["scope"] == "success" and records != "true"):
             bad.append(f"{results}, records-only {records}, {event}: ran={ran}")
     if bad:
-        return [f"{CHECKS_JOB}: wrong run condition in {len(bad)} cases, first: {bad[0]}"]
+        return [f"{job}: wrong run condition in {len(bad)} cases, first: {bad[0]}"]
     return []
 
 
@@ -4376,9 +4456,20 @@ def proof_wrong(expr):
     return wrong
 
 
-def checks_steps(text):
-    """The step blocks of checks, in order."""
-    return step_blocks(job_block(text, CHECKS_JOB) or "")
+def debt_homes(text):
+    """The sorted names of the jobs with a step named DEBT_STEP_NAME: checks on main, CHECKS_DEBT_JOB once the step moves."""
+    return sorted(name for name, job in all_jobs(text).items() if any(st.get("name") == DEBT_STEP_NAME for st in job["steps"]))
+
+
+def debt_job_of(text):
+    """The one job that holds the Debt retire check, or "" when there is no single home. "" reads as a failure, not a crash."""
+    homes = debt_homes(text)
+    return homes[0] if len(homes) == 1 else ""
+
+
+def debt_job_steps(text):
+    """The step blocks of the job that holds the Debt retire check, in order."""
+    return step_blocks(job_block(text, debt_job_of(text)) or "")
 
 
 def tree_repo(folder, merge_of):
@@ -4409,9 +4500,13 @@ def tree_repo(folder, merge_of):
 def run_step_script(script, folder, head_sha):
     """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. Returns (the outputs
     the script wrote, the process)."""
+    from git_bash import find_git_bash  # hooks/git_bash.py, the one home of the Git Bash lookup (on sys.path from line 41)
+    bash = find_git_bash()  # a bare "bash" on Windows is the WSL launcher, which cannot see $GITHUB_OUTPUT
+    if bash is None:
+        raise AssertionError("Git Bash not found: find_git_bash() returned None (hooks/git_bash.py)")
     out = os.path.join(folder, "github-output.txt")
     env = {**os.environ, "HEAD_SHA": head_sha, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
-    got = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
+    got = subprocess.run([bash, "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
     if not os.path.exists(out):
         return {}, got
     with open(out, encoding="utf-8") as f:
@@ -4504,17 +4599,20 @@ def shard_tree_proof_wrong(expr):
 
 
 class ChecksShardCases(unittest.TestCase):
-    """checks waits for every Linux guard shard, and the Debt retire check takes its proof from them. A shard job's result alone is
-    no proof: a job whose steps all skip reads success. So the var is set only when every shard succeeded and the scope flag says
+    """The job that holds the Debt retire check waits for every Linux guard shard, and the check takes its proof from them.
+    A shard job's result alone is no proof: a job whose steps all skip reads success. So the var is set only when every shard succeeded and the scope flag says
     the shards ran, and the merge commit they checked out holds the PR head's tree (TREE_STEP)."""
 
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
             self.text = f.read()
         self.assertIsNotNone(job_block(self.text, CHECKS_JOB), "scope: checks.yml has no checks job")
+        homes = debt_homes(self.text)
+        self.assertEqual(len(homes), 1, "scope: the Debt retire check sits in %s, want one job" % homes)
+        self.debt_job = homes[0]
 
     def debt_step(self):
-        steps = [st for st in step_blocks(job_block(self.text, CHECKS_JOB)) if RETIRE_RUN.search(run_body(st) or "")]
+        steps = [st for st in step_blocks(job_block(self.text, self.debt_job)) if RETIRE_RUN.search(run_body(st) or "")]
         self.assertEqual(len(steps), 1, "scope: checks.yml has %d steps in checks that run the Debt retire check, want 1" % len(steps))
         return steps[0]
 
@@ -4523,8 +4621,8 @@ class ChecksShardCases(unittest.TestCase):
         self.assertIn(DEBT_PROOF_VAR, env, "checks.yml: the Debt retire check sets no %s, so the guard shards' proof never reaches it" % DEBT_PROOF_VAR)
         return env[DEBT_PROOF_VAR]
 
-    def test_g1_checks_needs_scope_and_every_guard_shard(self):
-        self.assertEqual(checks_needs_problems(job_needs_of(self.text, CHECKS_JOB)), [])
+    def test_g1_the_debt_retire_job_needs_scope_and_every_guard_shard(self):
+        self.assertEqual(checks_needs_problems(job_needs_of(self.text, self.debt_job), self.debt_job), [])
 
     def test_g2_checks_runs_iff_scope_succeeded_and_records_only_is_not_set(self):
         self.assertEqual(checks_run_problems(self.text), [])
@@ -4534,8 +4632,8 @@ class ChecksShardCases(unittest.TestCase):
         self.assertFalse(wrong, "%s is set wrongly in %d cases, first: %s" % (DEBT_PROOF_VAR, len(wrong), wrong[:1]))
 
     def test_g4_the_run_condition_check_refuses_each_wrong_if(self):
-        """g2 is a real check: each wrong run condition for checks fails it, and the form the design uses passes."""
-        needs = sorted(CHECKS_NEEDS)
+        """g4 is a real check: each wrong run condition for the Debt retire job's needs fails it, and the form the design uses passes."""
+        needs = sorted(DEBT_NEEDS)
         for label, expr in (
             ("always() runs checks when scope is skipped or failed", "${{ always() }}"),
             ("!cancelled() alone runs checks when scope is skipped or failed", "${{ !cancelled() }}"),
@@ -4563,7 +4661,7 @@ class ChecksShardCases(unittest.TestCase):
                             "checks accepts the record-folder clause, so a decision, notes or debts file starts it on the skip")
 
     def test_g5_a_tree_step_in_checks_runs_before_the_debt_step_and_reads_the_pr_head(self):
-        steps = checks_steps(self.text)
+        steps = debt_job_steps(self.text)
         ids = [step_key(st, "id") for st in steps]
         self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s), so nothing compares the merge commit's tree with the PR head's"
                         % (TREE_STEP, [i for i in ids if i]))
@@ -4574,7 +4672,7 @@ class ChecksShardCases(unittest.TestCase):
         self.assertIn("HEAD_SHA", step_env(tree), "the tree step has no HEAD_SHA, so it cannot read the PR head's tree")
 
     def test_g6_the_tree_step_reads_equal_only_when_the_merge_commit_and_the_pr_head_hold_one_tree(self):
-        steps = checks_steps(self.text)
+        steps = debt_job_steps(self.text)
         ids = [step_key(st, "id") for st in steps]
         self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s (ids present: %s)" % (TREE_STEP, [i for i in ids if i]))
         script = run_body(steps[ids.index(TREE_STEP)])
@@ -4651,7 +4749,7 @@ class ChecksShardCases(unittest.TestCase):
                                  "%s writes tree %r, not the tree of its checked-out HEAD: %s" % (shard, outs.get(SHARD_TREE_OUT), got.stderr[-300:]))
 
     def test_g12_the_debt_check_tree_step_writes_the_tree_of_its_checkout(self):
-        steps = checks_steps(self.text)
+        steps = debt_job_steps(self.text)
         ids = [step_key(st, "id") for st in steps]
         self.assertTrue(TREE_STEP in ids, "checks.yml: no step in checks has id %s, so the Debt retire proof has no tree to compare" % TREE_STEP)
         folder = tempfile.mkdtemp(prefix="debt-tree-", dir=_test_temp.run_folder())
@@ -4696,6 +4794,54 @@ class ChecksShardCases(unittest.TestCase):
         ref = reference_proof()
         self.assertEqual(shard_tree_proof_wrong(ref), [], "the tree rule refuses a proof that reads every tree it names")
         self.assertEqual(proof_wrong(ref), [], "the older proof sweep refuses a proof that reads every tree it names")
+
+
+# ---- The Debt retire check moves to its own job, CHECKS_DEBT_JOB, which needs scope and every Linux guard shard (the shards it reads
+# its proof from). checks then needs scope alone, so a red guard shard no longer holds back checks' lint suites. The job name is a
+# literal here: before the job exists these cases fail on the assert, not on a crash over a missing name.
+class DebtRetireJob(unittest.TestCase):
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+
+    def test_a_checks_needs_only_scope(self):
+        needs = job_needs_of(self.text, CHECKS_JOB)
+        self.assertEqual(sorted(needs), ["scope"], "checks needs %s, want only scope: a guard shard still holds back its lint suites" % needs)
+
+    def test_b_the_debt_retire_step_sits_only_in_its_job_and_that_job_needs_scope_and_the_shards(self):
+        homes = debt_homes(self.text)  # the scope first: which job holds the step
+        self.assertEqual(homes, [CHECKS_DEBT_JOB], "the %s step sits in %s, want only %s" % (DEBT_STEP_NAME, homes, CHECKS_DEBT_JOB))
+        self.assertEqual(checks_needs_problems(job_needs_of(self.text, CHECKS_DEBT_JOB), CHECKS_DEBT_JOB), [])
+
+    def test_c_the_debt_retire_job_joins_the_suite_split_and_both_fan_ins(self):
+        for label, names in (("CHECKS_SUITE_JOBS", CHECKS_SUITE_JOBS),
+                             ("the needs of all-jobs-passed", job_needs_of(self.text, ALL_JOBS_PASSED_JOB)),
+                             ("the needs of ci-done", job_needs_of(self.text, "ci-done"))):
+            with self.subTest(home=label):
+                self.assertIn(CHECKS_DEBT_JOB, names, "%s does not name %s" % (label, CHECKS_DEBT_JOB))
+
+    def test_d_the_debt_retire_job_has_checks_job_level_if_word_for_word(self):
+        # checks' if is the run condition, with the comment delta clause. A comment-only run sets records_only_skip and
+        # skip_comment_delta both; checks runs then, so the Debt retire check must run then too (its if is read from checks here).
+        self.assertIsNotNone(job_block(self.text, CHECKS_DEBT_JOB), "checks.yml has no %s job" % CHECKS_DEBT_JOB)
+        want = job_if_of(self.text, CHECKS_JOB)
+        self.assertIsNotNone(want, "checks.yml: checks has no job-level if to copy")
+        got = job_if_of(self.text, CHECKS_DEBT_JOB)
+        self.assertEqual(got, want, "%s if differs from checks' if, so a comment-only run skips the Debt retire check: %s" % (CHECKS_DEBT_JOB, got))
+
+
+class FixturelessFamilyJob(unittest.TestCase):
+    """F2. The fixtureless family is opt-in: an unfiltered run does not reach its fresh check, so one job must name the family
+    as GUARD_FAMILY=fixtureless and run the guard runner. Named failure: no job runs the family, so the fresh check never runs
+    in CI, and a member that reads an unbuilt fixture goes unseen."""
+
+    def test_one_step_runs_the_fixtureless_family(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            jobs = all_jobs(f.read())
+        homes = [(name, st) for name, job in jobs.items() for st in job["steps"]
+                 if (st.get("env") or {}).get("GUARD_FAMILY") == "fixtureless" and st.get("run") == "python3 hooks/test_guard.py"]
+        self.assertEqual(len(homes), 1, "want one step that runs python3 hooks/test_guard.py with GUARD_FAMILY=fixtureless, "
+                                        "found %d: %s" % (len(homes), [name for name, _ in homes]))
 
 
 if __name__ == "__main__":

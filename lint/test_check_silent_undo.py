@@ -17,6 +17,9 @@ sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+sys.path.append(os.path.join(HERE, "..", "hooks"))
+import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
+import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
 
 RUN = os.path.realpath(_test_temp.run_folder())  # every temp repo of this run lives under it, removed at exit
 atexit.register(shutil.rmtree, RUN, True)
@@ -1334,7 +1337,7 @@ class RenamedFile(unittest.TestCase):
         self.assertEqual(self.r.verdict(), [])
 
 
-ALLPASS = "      - uses: shivinate7/claude-settings/actions/all-jobs-passed@1cc47f015bdaf073d8cb0f043a988c28d09aa3e1 # main, Oct %d\n"
+ALLPASS = "      - uses: swlshiv/claude-settings/actions/all-jobs-passed@1cc47f015bdaf073d8cb0f043a988c28d09aa3e1 # main, Oct %d\n"
 
 
 class PinComment:
@@ -2827,6 +2830,247 @@ class RecordsPage(unittest.TestCase):
         self.assertTrue(any("docs/records.md" in p for p in got), (got, notes))
 
 
+class ConceptBlock(unittest.TestCase):
+    """A concept page holds hand-written lines (title, purpose, `## Members`) and a generated block between the
+    generator's markers. Regenerating the block is no undo: the check renders it from the commits the page records.
+    Dropping a hand line that main wrote is an undo, and so is a block that is no longer that render. A page whose
+    markers are not one pair gets no exemption. The markers, the folder and the block's text come from
+    lint/hook_catalog.py, never from a copy here."""
+
+    HAND = (("title", "# Concept: merging\n\n"), ("purpose", "Purpose: keep the merge pilot small.\n\n"),
+            ("members", "## Members\n\n"))
+    R_ONE = {"id": "r-one", "at": "2026-11-10T09:00:00-06:00", "ruling": "Keep the pilot small.", "source": "owner"}
+    R_ONE_OLD = dict(R_ONE, ruling="Keep the pilot.")  # the wording the older store commit holds
+    R_TWO = {"id": "r-two", "at": "2026-11-20T09:00:00-06:00", "ruling": "Gate the merge.", "source": "owner"}
+    MEMBERS = ("ruling: r-one", "ruling: r-two")
+
+    def setUp(self):
+        import hook_catalog as gen  # the one home of the markers, the folder and render_concept
+        self.gen = gen
+        self.path = "%s/merging.md" % gen.CONCEPTS_DIR
+
+    def page(self, root, drop=None, store=None, records=None, members=()):
+        """The page with its hand lines but `drop`, its `members` listed under the heading, and its block from the
+        generator's render for the commits `store` and `records` (None: no built line). The rulings of `members` are
+        read from the store at `store`, as the ruled store holds that commit. The block is always a render."""
+        hand = "".join(text for name, text in self.HAND if name != drop)
+        listed = "".join("- %s\n" % m for m in members) + ("\n" if members else "")
+        bare = hand + listed + self.gen.CONCEPT_BEGIN + "\n" + self.gen.CONCEPT_END + "\n"
+        entries = self.gen.ruled_store.read_store(root, store)[0] if store and members else []
+        return self.gen.render_concept(bare, root, entries=entries, commit=store, records_commit=records)
+
+    def git_in(self, r, *args, text=None):
+        return subprocess.run(["git", "-C", r.dir, *args], input=text, capture_output=True, text=True, check=True).stdout.strip()
+
+    def store_commit(self, r, rulings, parent=None):
+        """A commit whose tree holds each ruling as a file in the ruled store's folder. Built with plumbing, so the working
+        tree and main keep their own files. Returns its sha, which a concept page records as its store commit."""
+        tree = self.git_in(r, "mktree", text="".join("100644 blob %s\t%s.json\n" % (
+            self.git_in(r, "hash-object", "-w", "--stdin", text=json.dumps(e)), e["id"]) for e in rulings))
+        for name in reversed(self.gen.ruled_store.STORE_DIR.strip("/").split("/")):
+            tree = self.git_in(r, "mktree", text="040000 tree %s\t%s\n" % (tree, name))
+        return self.git_in(r, "commit-tree", tree, "-m", "store", *(["-p", parent] if parent else []))
+
+    def land(self, r, msg, text):
+        """Commit the page to main and push it. Returns main's tip."""
+        r.commit(msg, **{self.path: text})
+        r.push()
+        return r.sh("rev-parse", "HEAD")
+
+    def main_regenerates(self, r, base):
+        """The base page with its block empty, then main's regeneration of it: the built lines main wrote. Returns main's
+        tip. A branch cut from there is the case under test."""
+        self.land(r, "concept page", self.page(r.dir))
+        return self.land(r, "main regenerates the block", self.page(r.dir, store=base, records=base))
+
+    def test_a_regenerated_block_that_drops_the_records_line_main_wrote_is_not_an_undo(self):
+        """The branch regenerates the block from its own store commit and records no records commit: the page is an
+        old-form page, so the check renders it with no records line too. Main's records line goes, and that is the
+        generator's own output for the page, not an undo."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        main_text = r.sh("show", "%s:%s" % (tip, self.path))
+        self.assertIsNotNone(self.gen.CONCEPT_BUILT_RECORDS.search(main_text))  # premise: main's page holds the records line
+        head = self.page(r.dir, store=tip)
+        self.assertIsNone(self.gen.CONCEPT_BUILT_RECORDS.search(head))  # premise: the branch's page has none
+        r.commit("regenerate the block from the branch's store commit", **{self.path: head})
+        got = r.verdict()
+        self.assertEqual(got, [], (got, r.notes))
+
+    def test_a_regenerated_block_that_swaps_both_built_lines_is_not_an_undo(self):
+        """Control: the branch regenerates both built lines with new commits. The same-shape swap reads as a rewrite,
+        not an undo, so the check must stay clean on it."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate both built lines from the branch's own commits", **{self.path: self.page(r.dir, store=tip, records=tip)})
+        got = r.verdict()
+        self.assertEqual(got, [], (got, r.notes))
+
+    def main_adds_then_branch_drops(self, drop):
+        """Main inserts the hand line `drop` into the page. A branch cut from there regenerates the block, which is fine,
+        and leaves that line out, which is an undo: the finding names main's commit that the branch undoes."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        self.land(r, "concept page", self.page(r.dir, drop=drop, store=base, records=base))
+        tip = self.land(r, "main adds the hand line", self.page(r.dir, store=base, records=base))
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate the block and leave the hand line out",
+                 **{self.path: self.page(r.dir, drop=drop, store=tip, records=tip)})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p and "main adds the hand line" in p for p in got), (got, r.notes))
+
+    def test_dropping_a_title_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("title")
+
+    def test_dropping_a_purpose_paragraph_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("purpose")
+
+    def test_dropping_a_members_heading_main_wrote_is_still_an_undo(self):
+        self.main_adds_then_branch_drops("members")
+
+    def malformed_regen(self, broken):
+        """The twin of the first case with its markers broken. `broken` turns that regeneration into a page whose
+        markers are not one pair, which gets no exemption."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        page = broken(self.page(r.dir, store=tip))
+        with self.assertRaises(self.gen.ConceptError):  # the premise: the markers are not one pair
+            self.gen.concept_block_span(page)
+        r.commit("regenerate the block, with its markers broken", **{self.path: page})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def test_a_page_with_a_second_begin_marker_gets_no_exemption(self):
+        self.malformed_regen(lambda text: text + self.gen.CONCEPT_BEGIN + "\n")
+
+    def test_a_page_with_a_second_end_marker_gets_no_exemption(self):
+        self.malformed_regen(lambda text: text + self.gen.CONCEPT_END + "\n")
+
+    def test_a_hand_edited_block_that_drops_the_records_line_main_wrote_is_still_an_undo(self):
+        """The block no longer equals the render: a line typed into it, on top of the regeneration above. Only the
+        render is exempt, so the check refuses it. An edit that loses no main line is not this check's; --check owns it."""
+        r = base_repo()
+        base = r.sh("rev-parse", "HEAD")
+        tip = self.main_regenerates(r, base)
+        r.sh("checkout", "-q", "-b", "oops")
+        fresh = self.page(r.dir, store=tip)
+        typed = fresh.replace(self.gen.CONCEPT_BEGIN + "\n", self.gen.CONCEPT_BEGIN + "\nTyped by hand.\n", 1)
+        self.assertNotEqual(typed, fresh)  # the premise: the block no longer equals the render
+        r.commit("hand-edit the block after regenerating it", **{self.path: typed})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def commit_files(self, r, msg, files):
+        """Commit each path in `files` (path -> text) as it is, with no key mangling. Returns the tip."""
+        for path, text in files.items():
+            r.put(path, text)
+        r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", msg)
+        r.push()
+        return r.sh("rev-parse", "HEAD")
+
+    def test_a_page_regenerated_from_an_older_store_commit_still_drops_the_rulings_main_wrote(self):
+        """Main's page records the newer store commit, which adds the second ruling. The branch's page records the older
+        commit, which lacks it, so its block drops the line main wrote. The page is its own exact render, so only the
+        undo check can refuse it."""
+        r = base_repo()
+        old = self.store_commit(r, [self.R_ONE])
+        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
+        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
+        tip = self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
+        self.assertIn(self.R_TWO["ruling"], r.sh("show", "%s:%s" % (tip, self.path)))  # premise: main's page holds the second line
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate from the older store commit", **{self.path: self.page(r.dir, store=old, members=self.MEMBERS)})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def test_a_page_regenerated_from_an_older_records_commit_still_drops_the_record_lines_main_wrote(self):
+        """Main's page records the newer records commit, where the record has a second ruling bullet. The branch's page
+        records the older commit, where it has one bullet, so its block drops the line main wrote. Only the undo check
+        can refuse it."""
+        r = base_repo()
+        path = "%s/rec-x.md" % self.gen.layout.layout()["kinds"]["decisions"]["path"]
+
+        def record(*bullets):
+            return "# Rec X\n\n## The ruling\n\n" + "".join("- **%s.** Keep the pilot small. %s\n" % b for b in bullets)
+
+        older = self.commit_files(r, "a record with one ruling", {path: record(("First head", "2026-11-10"))})
+        self.land(r, "concept page", self.page(r.dir, records=older, members=("record: rec-x",)))
+        newer = self.commit_files(r, "the record gains a second ruling",
+                                  {path: record(("First head", "2026-11-10"), ("Second head", "2026-11-20"))})
+        tip = self.land(r, "main regenerates from the newer records", self.page(r.dir, records=newer, members=("record: rec-x",)))
+        self.assertIn("Second head", r.sh("show", "%s:%s" % (tip, self.path)))  # premise: main's page holds the second bullet
+        r.sh("checkout", "-q", "-b", "oops")
+        r.commit("regenerate from the older records commit", **{self.path: self.page(r.dir, records=older, members=("record: rec-x",))})
+        got = r.verdict()
+        self.assertTrue(any(self.path in p for p in got), (got, r.notes))
+
+    def head_drops_rulings(self, r, members, store, records=None):
+        """The head edits the generator so render_concept writes no ruling lines, regenerates the page with that generator
+        at `store` and `records`, and commits both. The rulings of `members` are read from `store`."""
+        import importlib.util
+        source = os.path.join(r.dir, "lint", "hook_catalog.py")
+        with open(source, encoding="utf-8") as f:
+            text = f.read()
+        writes_rulings = "_concept_store_lines(ruling_ids, entries) + "
+        self.assertEqual(text.count(writes_rulings), 1)  # premise: the one expression that writes the ruling lines
+        r.put("lint/hook_catalog.py", text.replace(writes_rulings, ""))
+        spec = importlib.util.spec_from_file_location("head_hook_catalog", source)
+        head_gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(head_gen)
+        entries = self.gen.ruled_store.read_store(r.dir, store)[0]
+        head = head_gen.render_concept(self.page(r.dir, members=members), r.dir, entries=entries, commit=store, records_commit=records)
+        self.assertNotIn(self.R_TWO["ruling"], head)  # premise: the head's own render drops the rulings
+        r.put(self.path, head)
+        r.sh("add", "-A")
+        r.sh("commit", "-q", "-m", "drop the rulings in the generator, and regenerate the page with it")
+
+    def check_cli(self, r):
+        """(exit code, output) of the checker run as a script in the fixture, as CI runs the head's checkout."""
+        run = subprocess.run([sys.executable, os.path.join(r.dir, "lint", "check_silent_undo.py"), "--repo", r.dir],
+                             cwd=r.dir, capture_output=True, text=True, env=dict(os.environ, PYTHONDONTWRITEBYTECODE="1"))
+        return run.returncode, run.stdout + run.stderr
+
+    def test_a_head_generator_that_drops_the_rulings_does_not_excuse_its_own_render(self):
+        """The head edits the generator so render_concept drops the ruling lines, regenerates the page with it, and commits
+        both. Its store commit is an older one than main's, so the ancestry rule refuses it first. The exemption must
+        still render with upstream's generator, which writes the lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        old = self.store_commit(r, [self.R_ONE])
+        new = self.store_commit(r, [self.R_ONE, self.R_TWO], parent=old)
+        self.land(r, "concept page", self.page(r.dir, store=old, members=("ruling: r-one",)))
+        self.land(r, "main regenerates from the newer store", self.page(r.dir, store=new, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, old)
+        code, out = self.check_cli(r)
+        self.assertNotIn("UNKNOWN", out, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.path, out, out)
+
+    def test_a_head_generator_that_drops_the_rulings_still_fails_at_the_same_commits_as_main(self):
+        """The head's page records the same store and records commits as main's page, so the ancestry rule passes it.
+        Only the render with upstream's generator can refuse it: its own generator writes no ruling lines."""
+        r = base_repo()
+        self.commit_files(r, "the checker and its generator", tracked_tree.read_tracked("lint", "hooks"))
+        store = self.store_commit(r, [self.R_ONE, self.R_TWO])
+        records = self.git_in(r, "rev-parse", "HEAD")
+        self.land(r, "concept page", self.page(r.dir, store=store, records=records, members=("ruling: r-one",)))
+        self.land(r, "main adds the second ruling", self.page(r.dir, store=store, records=records, members=self.MEMBERS))
+        r.sh("checkout", "-q", "-b", "oops")
+        self.head_drops_rulings(r, self.MEMBERS, store, records)
+        code, out = self.check_cli(r)
+        self.assertNotIn("UNKNOWN", out, out)
+        self.assertEqual(code, 1, out)
+        self.assertIn(self.path, out, out)
+
+
 NO_EXCUSE = "check() takes no run_state: a Retire-run cite cannot excuse a debt close (decision debt-close-runs-retire)"
 
 
@@ -3950,6 +4194,351 @@ class DefaultBase(unittest.TestCase):
                         "no --upstream: the base is not origin/main, so the own copy was taken as the base. Output: %r" % text)
         self.assertTrue(self.undoes_main_revert(text),
                         "no --upstream: the revert of Q, undone by the local merge, was not caught. Output: %r" % text)
+
+
+# ------------------------------------------------------------------ lost quotes and Mistake/Harm lines
+
+
+def units(text):
+    """The units of a file as the lost-quote read takes them: paragraphs, split on blank lines."""
+    return [u.strip() for u in text.split("\n\n") if u.strip()]
+
+
+def owner_dated(unit):
+    """True when the imported owner-date regexes read `unit` as dated: the check's own readers, never a copy."""
+    return bool(QF._OWNER_DATE.search(unit) or AC.OWNER_CITE.search(unit))
+
+
+def record(title, home, *units_):
+    """A record file: its title, its Home: line, then each unit as a paragraph."""
+    return "\n\n".join(["# " + title, "Home: " + home] + list(units_)) + "\n"
+
+
+class LostQuote(unittest.TestCase):
+    """A range that deletes a record keeps the record's owner quotes and its Mistake/Harm lines, or the check is red
+    (decision silent-undo-check-design). Each case first reads the fixture's old record, so the unit it probes is reached."""
+
+    QUOTE = "Keep the ruled store whole across every merge."
+    OWNER = '- owner, 2026-11-20 14:46 CST: "%s"' % QUOTE
+    MISTAKE = "Mistake: the agent pushed a red commit to main."
+    HARM = "Harm: main stayed red for an hour."
+    KEEP = "docs/decisions/keep-store.md"
+    COPY = "docs/decisions/copy-keep.md"
+    CURLY = "docs/decisions/curly-keep.md"
+    SHORT = "docs/decisions/short-keep.md"
+    ECHO = "docs/decisions/echo-rule.md"
+    PLACEHOLDER = "docs/decisions/placeholder-rule.md"
+    RULE = "docs/decisions/rule-keep.md"
+    GUARD = "docs/decisions/guard-keep.md"
+    HOME = "hooks/keep_store.py"
+    GUARD_HOME = "hooks/guard_keep.py"
+    GUARD_FORM = "docs/decisions/guard-form.md"
+    STRAY = "docs/decisions/stray-quote.md"
+    DESK = "docs/decisions/desk-note.md"
+    FENCED = "docs/decisions/fence-open.md"
+    NESTED = "docs/decisions/nested-quote.md"
+    KEPT_ENTRY = "docs/decisions/kept-entry.md"
+    HEADED = "docs/decisions/heading-quote.md"
+    OPENER = "docs/decisions/stray-opener.md"
+    KEPT_QUOTE = "docs/decisions/kept-quote.md"
+
+    def setUp(self):
+        self.r = Repo(origin_head=True)
+        self.add_main({
+            self.KEEP: record("Keep the ruled store whole", self.HOME, self.OWNER),
+            self.HOME: '"""Keeps the ruled store whole."""\n\nKEEP = 1\n',
+            self.GUARD: record("Guard keeps main green", self.GUARD_HOME, self.MISTAKE, self.HARM),
+            self.GUARD_HOME: "GUARD = 1\n",
+            "CLAUDE.md": "# Rules\n\nSpeak plainly.\n",
+            "docs/decisions/older-rule.md": record("Older rule", "rule:speak-plainly",
+                                                   '- owner, 2026-11-01 09:00 CST: "Old text."'),
+            "docs/decisions/newer-rule.md": record("Newer rule", "rule:speak-plainly",
+                                                   '- owner, 2026-11-25 10:00 CST: "New text."'),
+        }, "base")
+
+    def add_main(self, files, msg):
+        """Commits `files` to main, then a filler commit, and pushes: the base the case's branch is cut from. The filler
+        is the fork commit, so the reversal read, which takes the fork commit, never reads the commit that added a record."""
+        for path, text in files.items():
+            self.r.put(path, text)
+        self.r.commit(msg)
+        self.r.put("fork.txt", msg + "\n")
+        self.base = self.r.commit("fork point after " + msg)
+        self.r.push()
+
+    def pr(self, delete=None, edits=None, msg="drop the record"):
+        """Branch pr1 from main: deletes `delete` (default: the lost-quote record), writes `edits`, commits `msg`."""
+        r = self.r
+        r.sh("checkout", "-q", "-b", "pr1")
+        for path in ((self.KEEP,) if delete is None else delete):
+            r.sh("rm", "-q", path)
+        for path, text in (edits or {}).items():
+            r.put(path, text)
+        r.commit(msg)
+
+    def excuse(self, slug, path=None):
+        """A commit message whose last paragraph excuses the deleted record with `superseded by <slug>`."""
+        return "drop the record\n\nDrops-lines: %s -- superseded by %s" % (path or self.KEEP, slug)
+
+    def reached(self, path, probe, dated=True):
+        """Scope before subject (P7): the range deletes `path`, and its old text holds `probe` in one unit. `dated`
+        True: that unit carries an owner date; False: it carries none; None: the case asserts no date."""
+        r = self.r
+        self.assertEqual(r.sh("diff", "--name-status", self.base, "HEAD", "--", path), "D\t" + path,
+                         "the range does not delete %s, so the case probes nothing" % path)
+        hit = [u for u in units(r.sh("show", "%s:%s" % (self.base, path))) if probe in u]
+        self.assertTrue(hit, "the old record of %s holds no unit with %r" % (path, probe))
+        if dated is not None:
+            self.assertEqual(owner_dated(hit[0]), dated, "the unit with %r has the wrong owner-date reading" % probe)
+
+    def flagged(self, path, got, cause):
+        self.assertTrue([p for p in got if p.startswith(path + ":")],
+                        "%s: the read let %s through, verdict %r" % (cause, path, got))
+
+    def clean(self, got, cause):
+        self.assertEqual(got, [], "%s: the read flagged a case its rule allows, verdict %r" % (cause, got))
+
+    # red: the range loses a protected unit
+
+    def test_a_lost_owner_quote_is_red(self):
+        self.pr()
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote is in no surviving file")
+
+    def test_a_quote_missing_from_the_home_file_is_red(self):
+        self.pr(edits={"hooks/other_keep.py": '# owner, 2026-11-20 14:46 CST: "%s"\n\nOTHER = 2\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote sits in a code file that is not the record's Home file")
+
+    def test_a_short_quote_with_no_matching_date_is_red(self):
+        self.add_main({self.SHORT: record("Short", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep it."')},
+                      "add a short record")
+        self.pr(delete=(self.SHORT,), edits={self.ECHO: record("Echo", self.HOME, '- owner, 2026-11-25 10:00 CST: "Keep it."')})
+        self.reached(self.SHORT, "Keep it.")
+        self.flagged(self.SHORT, self.r.verdict(), "a two-word quote survives only in a unit with another date")
+
+    def test_a_quote_surviving_only_in_the_records_index_is_red(self):
+        self.pr(edits={"docs/records.md": "# Records\n\n%s\n" % self.OWNER})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in docs/records.md, an index, not a record")
+
+    def test_a_quote_surviving_only_in_a_note_is_red(self):
+        self.pr(edits={"docs/notes/keep-note.md": '- keep-note: owner, 2026-11-20 14:46 CST: "%s"\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in a note, which is not a record")
+
+    def test_a_quote_surviving_only_in_a_test_is_red(self):
+        self.pr(edits={"lint/test_keep_store.py": 'QUOTE = "%s"\n' % self.QUOTE})
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the quote survives only in a test, which is not a record")
+
+    def test_a_quote_surviving_only_in_another_file_the_range_deletes_is_red(self):
+        self.add_main({self.COPY: record("Copy", self.HOME, self.OWNER)}, "add a copy")
+        self.pr(delete=(self.KEEP, self.COPY))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the only other copy of the quote is in a file the range deletes too")
+
+    def test_a_plain_drops_lines_reason_does_not_excuse_a_lost_quote_is_red(self):
+        self.pr(msg="drop the record\n\nDrops-lines: %s -- cleanup" % self.KEEP)
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "a plain Drops-lines reason excused a lost quote")
+
+    def test_a_guard_record_whose_mistake_line_is_not_in_its_home_is_red(self):
+        self.pr(delete=(self.GUARD,))
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.flagged(self.GUARD, self.r.verdict(), "a guard's Mistake line has no copy in its Home file")
+
+    def test_a_guard_record_whose_harm_line_is_not_in_its_home_is_red(self):
+        self.add_main({self.GUARD_HOME: '"""Guard.\n\n%s\n"""\n\nGUARD = 1\n' % self.MISTAKE}, "home keeps the mistake")
+        self.pr(delete=(self.GUARD,))
+        self.reached(self.GUARD, self.HARM, dated=None)
+        self.flagged(self.GUARD, self.r.verdict(), "a guard's Harm line has no copy in its Home file, though its Mistake line has one")
+
+    def test_a_superseded_by_excuse_naming_a_missing_record_is_red(self):
+        self.pr(msg=self.excuse("no-such-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the superseded-by excuse names a record that is not on the merged tree")
+
+    def test_a_superseded_by_excuse_naming_an_older_record_is_red(self):
+        self.pr(msg=self.excuse("older-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.flagged(self.KEEP, self.r.verdict(), "the superseded-by excuse names a record older than the one it excuses")
+
+    # green: the rule's own allowed cases
+
+    def test_a_quote_rewrapped_in_another_record_passes(self):
+        self.pr(edits={"docs/decisions/wrapped-rule.md": record(
+            "Wrapped", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep the ruled store whole\n  across every merge."')})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a quote rewrapped in a kept record")
+
+    def test_a_curly_quoted_span_surviving_with_straight_quotes_passes(self):
+        curly = "“%s”" % self.QUOTE
+        self.add_main({self.CURLY: record("Curly", self.HOME, "- owner, 2026-11-20 14:46 CST: " + curly)}, "add a curly record")
+        self.pr(delete=(self.CURLY,), edits={"docs/decisions/straight-rule.md": record("Straight", self.HOME, self.OWNER)})
+        self.reached(self.CURLY, curly)
+        self.clean(self.r.verdict(), "a curly-quoted span whose straight-quoted copy survives")
+
+    def test_a_quote_in_the_home_file_docstring_passes(self):
+        self.pr(edits={self.HOME: '"""Keeps the ruled store whole.\n\n%s\n"""\n\nKEEP = 1\n' % self.OWNER})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a quote in the Home file's docstring")
+
+    def test_the_challenger_placeholder_with_no_date_passes(self):
+        self.add_main({self.PLACEHOLDER: record("Placeholder", self.HOME, 'Use "Challenger" as the stand-in name in the example.')},
+                      "add a placeholder record")
+        self.pr(delete=(self.PLACEHOLDER,))
+        self.reached(self.PLACEHOLDER, '"Challenger"', dated=False)
+        self.clean(self.r.verdict(), "the Challenger placeholder, which carries no date, was read as an owner quote")
+
+    def test_a_valid_superseded_by_excuse_passes(self):
+        self.pr(msg=self.excuse("newer-rule"))
+        self.reached(self.KEEP, self.QUOTE)
+        self.assertIn("2026-11-25", self.r.sh("show", "HEAD:docs/decisions/newer-rule.md"),
+                      "the excused record lost its later owner date")
+        self.clean(self.r.verdict(), "a superseded-by excuse naming a later record")
+
+    def test_an_edit_with_no_file_deleted_passes(self):
+        self.pr(delete=(), edits={self.KEEP: record("Keep the store", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep the store."')})
+        self.assertEqual(self.r.sh("diff", "--name-status", self.base, "HEAD", "--", self.KEEP), "M\t" + self.KEEP,
+                         "the case edits no deletion, so it probes nothing")
+        self.assertIn(self.QUOTE, self.r.sh("show", "%s:%s" % (self.base, self.KEEP)), "the old record lost its quote")
+        self.clean(self.r.verdict(), "an edit that drops a quote from a kept file")
+
+    def test_a_mistake_line_moved_into_the_home_docstring_passes(self):
+        self.pr(delete=(self.GUARD,), edits={self.GUARD_HOME: '"""Guard keeps main green.\n\n%s\n\n%s\n"""\n\nGUARD = 1\n' % (self.MISTAKE, self.HARM)})
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.clean(self.r.verdict(), "a guard's Mistake and Harm lines moved into its Home file's docstring")
+
+    def test_a_home_rule_anchor_with_the_quote_in_claude_md_passes(self):
+        self.add_main({self.RULE: record("Rule keep", "rule:speak-plainly", self.OWNER)}, "add a rule-homed record")
+        self.pr(delete=(self.RULE,), edits={"CLAUDE.md": "# Rules\n\nSpeak plainly.\n\n%s\n" % self.OWNER})
+        self.reached(self.RULE, self.QUOTE)
+        self.assertIn("Home: rule:speak-plainly", self.r.sh("show", "%s:%s" % (self.base, self.RULE)),
+                      "the case's record is not homed on a rule anchor")
+        self.clean(self.r.verdict(), "a rule-anchored record whose quote survives in CLAUDE.md")
+
+    def test_a_short_quote_with_a_matching_date_passes(self):
+        self.add_main({self.SHORT: record("Short", self.HOME, '- owner, 2026-11-20 14:46 CST: "Keep it."')}, "add a short record")
+        self.pr(delete=(self.SHORT,), edits={self.ECHO: record("Echo", self.HOME, '- owner, 2026-11-20 09:30 CST: "Keep it."')})
+        self.reached(self.SHORT, "Keep it.")
+        self.clean(self.r.verdict(), "a short quote whose surviving unit shares its date")
+
+    # Guard forms the read must take, survivors wrapped over comment lines, a stray quote, an unclosed fence.
+
+    def guard_form_case(self, probe, cause, *units_):
+        """A guard record whose units are `units_`, in a guard form, deleted; its Home file holds none of them."""
+        self.add_main({self.GUARD_FORM: record("Guard it stops", self.GUARD_HOME, *units_)}, "add a guard record")
+        self.pr(delete=(self.GUARD_FORM,))
+        self.reached(self.GUARD_FORM, probe, dated=None)
+        self.flagged(self.GUARD_FORM, self.r.verdict(), cause)
+
+    def test_a_mistake_it_stops_label_loss_is_red(self):
+        unit = "Mistake it stops: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's `Mistake it stops:` unit is in no surviving place", unit)
+
+    def test_a_mistake_it_guards_label_loss_is_red(self):
+        unit = "Mistake it guards: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's `Mistake it guards:` unit is in no surviving place", unit)
+
+    def test_a_harm_it_stops_heading_loss_is_red(self):
+        # the form of docs/decisions/two-worktrees-one-branch.md: a `## Harm it stops` heading, then its text
+        text = "A commit from the stale tree reverts work silently, and the diff looks like a normal edit."
+        self.guard_form_case(text, "a guard's `## Harm it stops` text is in no surviving place", "## Harm it stops", text)
+
+    def test_a_bold_mistake_label_loss_is_red(self):
+        unit = "**Mistake**: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's bold `**Mistake**:` unit is in no surviving place", unit)
+
+    def test_a_mistake_label_after_a_sentence_loss_is_red(self):
+        unit = "Main went red for an hour. Mistake: the agent pushed a red commit to main."
+        self.guard_form_case(unit, "a guard's Mistake label after a sentence is in no surviving place", unit)
+
+    def test_a_mistake_line_wrapped_in_home_comments_passes(self):
+        self.pr(delete=(self.GUARD,), edits={self.GUARD_HOME: "# Guard keeps main green.\n#\n# Mistake: the agent pushed a red\n"
+                                                              "# commit to main.\n#\n# Harm: main stayed red for an hour.\n\nGUARD = 1\n"})
+        self.reached(self.GUARD, self.MISTAKE, dated=None)
+        self.clean(self.r.verdict(), "a Mistake line wrapped over the Home file's comment lines")
+
+    def test_an_owner_quote_wrapped_in_home_comments_passes(self):
+        self.pr(edits={self.HOME: '# owner, 2026-11-20 14:46 CST: "Keep the ruled store\n# whole across every merge."\n\nKEEP = 1\n'})
+        self.reached(self.KEEP, self.QUOTE)
+        self.clean(self.r.verdict(), "a 3+ word owner quote wrapped over the Home file's comment lines")
+
+    def test_a_stray_quote_does_not_hide_the_owner_quote_after_it_is_red(self):
+        # the stray inch mark pairs with the quote's opening mark, so the span it makes is a text that a kept record holds
+        quote = "Keep the desk monitor wide at all times."  # its own quote: no kept record holds it
+        self.add_main({
+            self.STRAY: record("Stray quote", self.HOME, '- owner, 2026-11-20 14:46 CST: the 5" monitor, the one on the desk, is "%s"' % quote),
+            self.DESK: record("Desk note", self.HOME, "The monitor, the one on the desk, is the wide one."),
+        }, "add a stray-quote record")
+        self.pr(delete=(self.STRAY,))
+        self.reached(self.STRAY, quote)
+        self.assertIn('5"', self.r.sh("show", "%s:%s" % (self.base, self.STRAY)), "the case lost its stray inch mark")
+        self.flagged(self.STRAY, self.r.verdict(), "a stray quote hid the owner quote after it")
+
+    def test_an_unclosed_code_fence_does_not_hide_a_later_owner_quote_is_red(self):
+        quote = "Close every fence before the owner speaks."  # its own quote: no kept record holds it
+        self.add_main({self.FENCED: "# Fence left open\n\nHome: hooks/keep_store.py\n\n```\nx = 1\n\n"
+                                    '- owner, 2026-11-20 14:46 CST: "%s"\n' % quote},
+                      "add a record with an unclosed fence")
+        self.pr(delete=(self.FENCED,))
+        self.reached(self.FENCED, quote)
+        self.flagged(self.FENCED, self.r.verdict(), "an unclosed code fence hid the owner quote after it")
+
+    def test_a_nested_quote_loses_its_outer_span_is_red(self):
+        # the form of docs/decisions/auto-mode-owner-acts.md: an outer quote with an inner pair of marks; the inner entry name survives
+        outer = 'Amend settings.json autoMode.allow entry "Merge Tool Read Checks" now, without the refusal words'
+        self.add_main({
+            self.NESTED: record("Nested quote", self.HOME, '- owner, 2026-11-15 11:30 CST: "%s"' % outer),
+            self.KEPT_ENTRY: record("Kept entry", self.HOME, 'The entry "Merge Tool Read Checks" stays.'),
+        }, "add a nested-quote record")
+        self.pr(delete=(self.NESTED,))
+        self.reached(self.NESTED, outer)
+        self.flagged(self.NESTED, self.r.verdict(), "a nested quote lost its outer span, and only the inner span was read")
+
+    def guard_mistake_case(self, unit, cause):
+        self.guard_form_case(unit, cause, unit)
+
+    def test_a_mistake_with_a_date_label_loss_is_red(self):
+        unit = "Mistake, 2026-11-20: the agent pushed a red commit to main."
+        self.guard_mistake_case(unit, "a guard's `Mistake, <date>:` unit is in no surviving place")
+
+    def test_a_mistake_reported_label_loss_is_red(self):
+        unit = "Mistake, reported: the agent pushed a red commit to main."
+        self.guard_mistake_case(unit, "a guard's `Mistake, reported:` unit is in no surviving place")
+
+    def test_a_mistake_dated_in_words_loss_is_red(self):
+        # the form of docs/decisions/gh-api-budget.md, line 19
+        unit = "Mistake, Nov 24, 2026: every merge-tool PR read read unknown."
+        self.guard_mistake_case(unit, "a guard's `Mistake, <date in words>:` unit is in no surviving place")
+
+    def test_a_heading_directly_above_an_owner_quote_loss_is_red(self):
+        # the owner line is a paragraph, not a list item: only the heading's own unit keeps it from being hidden under the heading
+        quote = "Keep the desk lamp off during reviews."
+        self.add_main({self.HEADED: "# Heading case\n\nHome: %s\n\n## Keep the store\nowner, 2026-11-20 14:46 CST: \"%s\"\n"
+                                    % (self.HOME, quote)}, "add a heading-above-quote record")
+        self.pr(delete=(self.HEADED,))
+        self.reached(self.HEADED, quote)
+        self.flagged(self.HEADED, self.r.verdict(), "a heading directly above an owner quote hid the quote")
+
+    def test_a_stray_opener_before_a_real_quote_loss_is_red(self):
+        quote = "Keep the hall light on until nine."
+        self.add_main({self.OPENER: record("Stray opener", self.HOME, '- owner, 2026-11-20 14:46 CST: a "stray "%s"' % quote)},
+                      "add a stray-opener record")
+        self.pr(delete=(self.OPENER,))
+        self.reached(self.OPENER, quote)
+        self.flagged(self.OPENER, self.r.verdict(), "a stray opener before a real quote hid the quote")
+
+    def test_a_stray_opener_before_a_real_quote_that_survives_passes(self):
+        quote = "Keep the hall light on until nine."
+        self.add_main({
+            self.OPENER: record("Stray opener", self.HOME, '- owner, 2026-11-20 14:46 CST: a "stray "%s"' % quote),
+            self.KEPT_QUOTE: record("Kept quote", self.HOME, "The hall rule stands: %s" % quote),
+        }, "add a stray-opener record and a kept copy of its quote")
+        self.pr(delete=(self.OPENER,))
+        self.reached(self.OPENER, quote)
+        self.clean(self.r.verdict(), "a stray opener before a real quote that a kept record holds")
 
 
 if __name__ == "__main__":

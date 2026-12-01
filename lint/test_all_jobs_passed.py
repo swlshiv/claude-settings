@@ -22,12 +22,14 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from test_windows_split import CHECKS, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, yaml_scalar  # noqa: E402  the one home of the checks.yml path and the guard shards
+from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
 from test_windows_split import ALL_JOBS_PASSED_JOB, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SUITE_FLAG, unwrap  # noqa: E402  the one home of the rollup job name, the shard list, the records-only skip and the suite flags
 from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, all_problems,  # noqa: E402  the one home of the rules
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
                                    scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
+from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
+from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run folder (testing/tracked_tree.py)
@@ -502,7 +504,7 @@ jobs:
       # - retired-job
       - test-mac # the mac job
     steps:
-      - uses: shivinate7/claude-settings/actions/all-jobs-passed@@PIN@ # v1.2.0
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@@PIN@ # v1.2.0
         with:
           needs: ${{ toJSON(needs) }} # every job above
 """.replace("@PIN@", CHILD_PIN)
@@ -634,7 +636,7 @@ CHILD_FALSE_ALARMS = [
      "    needs:\n        - lint\n        # - retired-job\n        - test-mac # the mac job\n"),
     ("block-list needs at the key's indent", NEEDS_BLOCK,
      "    needs:\n    - lint\n    # - retired-job\n    - test-mac # the mac job\n"),
-    ("a comment after steps:", "    steps:\n      - uses: shivinate7", "    steps: # note\n      - uses: shivinate7"),
+    ("a comment after steps:", "    steps:\n      - uses: swlshiv", "    steps: # note\n      - uses: swlshiv"),
     ("CRLF line endings", "\n", "\r\n"),
 ]
 
@@ -787,10 +789,53 @@ class ExemptionCases(unittest.TestCase):
                 self.assertIsNotNone(text, "scope: checks.yml has no single job-level if line in checks to swap")
                 self.assertTrue(off_problems(text), "checks with %s passes the rules: a skipped scope would still run its lint" % label)
 
+    def test_a3_the_debt_retire_job_with_checks_job_level_if_is_not_flagged(self):
+        # The Debt retire job runs on checks' own if, so the rules exempt it as they exempt checks. The if is read from checks, not copied.
+        want = job_if_of(self.text, CHECKS_JOB)
+        self.assertIsNotNone(want, "scope: checks has no job-level if to copy")
+        text = with_job_if(self.text, CHECKS_DEBT_JOB, want)
+        self.assertIsNotNone(text, "scope: %s has no single job-level if line to swap" % CHECKS_DEBT_JOB)
+        problems = off_problems(text)
+        self.assertEqual(problems, [], "%s with checks' if is flagged: %s" % (CHECKS_DEBT_JOB, problems))
+
     def test_d_another_needed_job_with_a_different_job_level_if_is_still_flagged(self):
         text = with_job_if(self.text, "checks-hooks", "${{ needs.scope.outputs.code == 'true' }}")
         self.assertIsNotNone(text, "scope: checks-hooks has no single job-level if line to swap")
         self.assertTrue(off_problems(text), "checks-hooks with a job-level if that is not the records-only skip passes the rules")
+
+
+class LintJobsNeeded(unittest.TestCase):
+    """merge.lintJobs in .github/stamp.json names the lint family: the checks.yml jobs that lane lint reads. Each one is needed by
+    all-jobs-passed and by ci-done, so its red blocks the merge and posts the comment. The family names checks and at least two more."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        with open(MERGE_CONFIG, encoding="utf-8") as f:
+            self.merge = json.load(f).get("merge", {})
+
+    def family(self):
+        """The family's job names. Scope first: the list must name checks and at least two more before any job is probed."""
+        jobs = self.merge.get("lintJobs")
+        self.assertIsInstance(jobs, list, "stamp merge.lintJobs is missing or not a list, so lane lint names no job family")
+        self.assertGreaterEqual(len(jobs), 3, "stamp merge.lintJobs names %d job(s), want at least 3" % len(jobs))
+        self.assertIn(CHECKS_JOB, jobs, "stamp merge.lintJobs does not name %s" % CHECKS_JOB)
+        return jobs
+
+    def test_the_family_names_checks_and_at_least_two_more(self):
+        self.family()
+
+    def test_every_family_job_is_needed_by_all_jobs_passed(self):
+        # Named failure: a lint job is missing from all-jobs-passed's needs, so its red cannot block the merge.
+        needed = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB)) or []
+        for job in self.family():
+            self.assertIn(job, needed, "lint job %s is not in %s's needs: its red would not block the merge" % (job, ALL_JOBS_PASSED_JOB))
+
+    def test_every_family_job_is_needed_by_ci_done(self):
+        # Named failure: a lint job is missing from ci-done's needs, so its red posts no comment.
+        needed = needs_of(job_block(self.text, FAN_IN)) or []
+        for job in self.family():
+            self.assertIn(job, needed, "lint job %s is not in %s's needs: its red would post no comment" % (job, FAN_IN))
 
 
 if __name__ == "__main__":

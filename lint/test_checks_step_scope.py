@@ -53,11 +53,14 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
 from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the five steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
+from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 WORKFLOW = ".github/workflows/checks.yml"
 JOB = "checks"
-SPLIT_JOBS = ("checks", "checks-hooks", "checks-rest")  # the old checks job split into these three; the rest of CHECKS_SUITE_JOBS were never part of it
+# The old checks job split into the lint family and the two suite jobs. The lint family is read from merge.lintJobs, so a job
+# that moves into it is covered here too.
+SPLIT_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest")
 PR_ONLY_IF = "${{ github.event_name == 'pull_request' }}"
 # The same if, narrowed by one lint flag that ci-scope.sh sets (step ci-skip-untouched-steps slice 1).
 PR_ONLY_LINT_IF = re.compile(r"^\$\{\{ github\.event_name == 'pull_request' && needs\.scope\.outputs\.lint_\w+ == 'true' \}\}$")
@@ -65,7 +68,7 @@ STE_LINT = "STE lint"
 DOC = "docs/decisions/x.md"
 # The Linux jobs whose steps a push run reads: the checks job and its split, and the guard and shoot jobs. The mutate-guard jobs and
 # mutation-report stay out: their job-level `if:` skips every push (`github.event_name != 'push'`), so no push run reads a step of theirs.
-LINUX_SUITE_JOBS = ("checks", "checks-hooks", "checks-rest", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
+LINUX_SUITE_JOBS = (*LINT_FAMILY, "checks-hooks", "checks-rest", "checks-guard", "checks-guard-2", "checks-guard-3", "checks-guard-4",
                     "checks-shoot", "checks-waiting-page")
 FALLBACK = "github.event_name != 'pull_request'"
 
@@ -91,6 +94,7 @@ NO_MD = [
     'Waiting export check suite',
     'Page link check suite',
     'Git mailbox suite',
+    'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
@@ -108,6 +112,7 @@ NO_MD = [
     'Stop-hook stamped copy suite',
     'Stop-hook route row falsifier suite',
     'Stop-hook hand-off cite suite',
+    'Stop-hook model line suite',
     'Clause parser suite',
     'Stop-hook landing fixture suite',
     'Ruling home fixture suite',
@@ -115,10 +120,14 @@ NO_MD = [
     'Ruled store fixture suite',
     'Guard log report fixture suite',
     'Pace numbers fixture suite',
+    'Zero-case runs suite',
+    'Suites have main suite',
+    'Suites have main check',
     'Guard outcome claims fixture suite',
     'Verdict runner fixture suite',
     'Wait-pid helper fixture suite',
     'Wait-until helper fixture suite',
+    'Outline helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
     'Test-run signing opt-out fixture suite',
@@ -133,6 +142,7 @@ NO_MD = [
     'Stand-in signature fixture suite',
     'Test temp helper fixture suite',  # reads lint/_test_temp.py and lint/test_test_temp.py only: no .md at run time
     'Tests set config fixture suite',  # reads lint/check_tests_set_config.py and .py test files only: no .md at run time
+    'Merge config layout fixture suite',  # reads .github/stamp.json and its own file only: no .md at run time
     'Tests set config check',  # walks the repo and parses test_*.py files only (no .md read). It names no file, so not NAMES_ONLY
     'Plan refuter fixture suite',
     'Copy finder fixture suite',
@@ -247,7 +257,9 @@ DOC_STEPS = {
     'Retired repo fixture suite': ("any",),
     'Record slug length': ("any",),
     'Cost line pins': ("any",),
+    'Prompt rule-id lint': ("any",),
     'Cost line pin fixture suite': ("any",),
+    'Prompt rule-id fixture suite': ("any",),
     'Hook catalog fixture suite': ("any",),
     'Hook catalog check': ("any",),
     'Stale prose check fixture suite': ("any",),
@@ -371,6 +383,7 @@ MAIN_STEPS = [
     'Daily note fixture suite',
     'Git mailbox suite',
     'Git mailbox wait suite',
+    'Compile queue CPU log suite',
     'No-window helper fixture suite',
     'Tree export symlink fixture suite',
     'Auto-mode allow entry suite',
@@ -393,6 +406,7 @@ MAIN_STEPS = [
     'Stop-hook stamped copy suite',
     'Stop-hook route row falsifier suite',
     'Stop-hook hand-off cite suite',
+    'Stop-hook model line suite',
     'Clause parser suite',
     'Stop-hook cannot-claim suite',
     'Stop-hook landing fixture suite',
@@ -408,10 +422,15 @@ MAIN_STEPS = [
     'Route judge measure fixture suite',
     'Guard log report fixture suite',
     'Pace numbers fixture suite',
+    'Case runner suite',
+    'Zero-case runs suite',
+    'Suites have main suite',
+    'Suites have main check',
     'Guard outcome claims fixture suite',
     'Verdict runner fixture suite',
     'Wait-pid helper fixture suite',
     'Wait-until helper fixture suite',
+    'Outline helper fixture suite',
     'Now-central helper fixture suite',
     'sim-lease fixture suite',
     'Fixture copy helper suite',
@@ -439,9 +458,11 @@ MAIN_STEPS = [
     'Stand-in signature fixture suite',
     'Test temp helper fixture suite',
     'Tests set config fixture suite',
+    'Merge config layout fixture suite',
     'Tests set config check',
     'Record slug fixture suite',
     'Cost line pin fixture suite',
+    'Prompt rule-id fixture suite',
     'Red-run trailer fixture suite',
     'Plan refuter fixture suite',
     'Copy finder fixture suite',
@@ -454,6 +475,7 @@ MAIN_STEPS = [
     'Hook dup-name check',
     'Record slug length',
     'Cost line pins',
+    'Prompt rule-id lint',
     'Mutant anchor census',
     'Mutant anchor census fixture suite',
     'Red-run trailer',
@@ -575,7 +597,7 @@ TRANSITIVE_MD_READERS = ["skills/impeccable/SKILL.md", "test_guard.py", "drive_t
 # A reader named in a file that does not read it at run time, with one reason. The ALLOWED rule, for these names.
 TRANSITIVE_ALLOWED = {
     "lint/test_ci_scope.py": (["test_guard.py"], "a changed path the scope detector is given; no file is run"),
-    "hooks/guard.py": (["skills/impeccable/SKILL.md"], "impeccable_command_verbs opens it only when a command verb check runs; an in-process audit hook over the 83 scoped python suites saw no open (read 13:32 CST Nov 14; a suite's own child processes were not watched)"),
+    "hooks/guard_impeccable.py": (["skills/impeccable/SKILL.md"], "impeccable_command_verbs opens it only when a command verb check runs; an in-process audit hook over the 83 scoped python suites saw no open (read 13:32 CST Nov 14; a suite's own child processes were not watched)"),
     "lint/rule_audit.py": (["test_guard.py"], "section_dir and _with_sections only parse hooks/test_guard.py and tests/guard/*.py as Python; nothing runs them or opens skills/impeccable"),
     "lint/test_rule_audit.py": (["test_guard.py", "tests/guard"], "builds its own hooks/test_guard.py and tests/guard fixture in a temp tree"),
     "lint/test_check_hook_dup_names.py": (["tests/guard"], "writes its own tests/guard fixture sections in a temp tree; the check parses them as Python and opens no .md"),
@@ -583,8 +605,14 @@ TRANSITIVE_ALLOWED = {
     "hooks/test_mutate_ci.py": (["test_guard.py"], "strace, round 1 review: no open of skills/impeccable at run time"),
     "lint/check_unknown_reads_contract.py": (["test_guard.py"], "strace, round 1 review: no open of skills/impeccable at run time"),
 }
-# A shell or JS line that runs or reads something. A line without one (a case pattern, a comment) names no read.
-INVOKE = re.compile(r"\b(python3?|node|bash|sh|source|cat|readFileSync|readFile|spawnSync|spawn|execFileSync|execFile|exec)\b")
+# A shell or JS line that runs or reads something: a command word, or a shell file in command position (COMMAND_PATH). The `sh` after
+# a dot is a file extension (merge/install_from_main.sh), not the command.
+INVOKE = re.compile(r"\b(python3?|node|bash|zsh|dash|source|cat|readFileSync|readFile|spawnSync|spawn|execFileSync|execFile|exec)\b|(?<!\.)\bsh\b")
+# A .sh or .py path run as a command: first on a line, after a separator, an open paren, a backtick, `{`, `!` or `$(`, optionally
+# after `.`, exec, then, do or else.
+COMMAND_PATH = re.compile(r"(?:^|[;&|(`{!]|\$\()\s*(?:(?:\.|exec|then|do|else)\s+)?[\w.\-/]*\.(?:py|sh|mjs)\b")
+# A case arm's pattern: the words before its `)`. Those words name no read; the arm's body after the `)` is looked at.
+CASE_PATTERN = re.compile(r"^\s*(?:[^\s()'\"$`;&|]+\|)*[^\s()'\"$`;&|]+\)")
 
 
 def read_repo(rel):
@@ -599,7 +627,11 @@ def value(st, key):
 
 def identity(st):
     name = value(st, "name")
-    return name if name is not None else "uses: " + value(st, "uses")
+    if name is not None:
+        return name
+    uses = value(st, "uses")
+    # checks-2's Code-check tools setup step is unnamed on purpose (a step name is the key of a ready check): it is no `uses:` step either.
+    return "uses: " + uses if uses is not None else "(no name, no uses)"
 
 
 def if_of(st):
@@ -737,10 +769,23 @@ def read_strings(arg):
     return out
 
 
+def invoke_lines(text):
+    """The lines of a non-Python file that run or read something, each as the text a read is looked for in. A comment names
+    nothing. A case arm's pattern is cut off before its `)`, so a path that only names a file in a pattern is no read."""
+    names = []
+    for ln in text.splitlines():
+        if ln.lstrip().startswith(("#", "//")):
+            continue
+        body = CASE_PATTERN.sub("", ln, count=1)
+        if INVOKE.search(body) or COMMAND_PATH.search(body):
+            names.append(body)
+    return names
+
+
 def scan_file(rel, text, index):
     """(files reached, names read) for one file. A Python file is read with ast: its imports, and the strings and names
     of its read calls, so a comment or a docstring names nothing. Any other file, or a Python file that does not parse,
-    is read line by line: an INVOKE line, not a comment. A name ALLOWED for the file reaches no file either."""
+    is read line by line: an invoke line (invoke_lines), not a comment. A name ALLOWED for the file reaches no file either."""
     here = os.path.dirname(rel)
     allowed = TRANSITIVE_ALLOWED.get(rel, ([], ""))[0]
 
@@ -755,7 +800,7 @@ def scan_file(rel, text, index):
             tree = None
     reaches, names = set(), []
     if tree is None:
-        names = [ln for ln in text.splitlines() if INVOKE.search(ln) and not ln.lstrip().startswith(("#", "//"))]
+        names = invoke_lines(text)
     else:
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -838,7 +883,7 @@ class ChecksStepBase(unittest.TestCase):
         for st in steps:
             if identity(st) == name:
                 return st
-        self.fail("step %r is not in the %s job" % (name, JOB))
+        self.fail("step %r is in none of the jobs %s" % (name, ", ".join(SPLIT_JOBS)))
 
 
 class ScopeConditionOnNoMdSteps(ChecksStepBase):
@@ -1072,6 +1117,79 @@ class TransitiveWalkFixtures(unittest.TestCase):
         self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.mjs")[0]], ["test_guard.py"],
                          "a read on a template or a quoted line is not seen")
 
+    def test_a_case_pattern_that_names_a_md_file_is_no_read(self):
+        # ci-scope.sh's case arm lists skills/impeccable/SKILL.md to set the guard flag, beside merge/install_from_main.sh. A pattern runs
+        # no file, and the .sh of the second name is an extension, not a command word.
+        files = {"a/entry.sh": "case \"$f\" in\n  merge/install_from_main.sh|skills/impeccable/SKILL.md) on=\"$on guard\" ;;\nesac\n"}
+        self.assertEqual(self.walk(files, entry="a/entry.sh")[0], [], "a case pattern that names a .md file counts as a read")
+
+    def test_a_shell_line_that_reads_a_md_file_is_a_hit(self):
+        files = {"a/entry.sh": "cat skills/impeccable/SKILL.md\n"}
+        self.assertEqual([m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]], ["skills/impeccable/SKILL.md"],
+                         "a read in a shell line is not seen")
+
+    def test_an_absolute_python_path_is_a_read(self):
+        files = {"a/entry.sh": "/usr/bin/python3 hooks/test_guard.py\n"}
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+                      "a python3 run under an absolute path is not seen")
+
+    def test_an_absolute_bash_path_is_a_read(self):
+        files = {"a/entry.sh": "/bin/bash hooks/test_guard.py\n"}
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+                      "a bash run under an absolute path is not seen")
+
+    def test_a_versioned_python_name_is_a_read(self):
+        files = {"a/entry.sh": "python3.11 hooks/test_guard.py\n"}
+        self.assertIn("test_guard.py", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+                      "a versioned python3 name is not seen")
+
+    def test_an_absolute_cat_path_is_a_read(self):
+        files = {"a/entry.sh": "/bin/cat skills/impeccable/SKILL.md\n"}
+        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.sh")[0]],
+                      "a cat under an absolute path is not seen")
+
+    def test_a_read_file_sync_method_call_in_a_mjs_file_is_a_read(self):
+        files = {"a/entry.mjs": 'const s = fs.readFileSync("skills/impeccable/SKILL.md")\n'}
+        self.assertIn("skills/impeccable/SKILL.md", [m for m, _, _ in self.walk(files, entry="a/entry.mjs")[0]],
+                      "a readFileSync method call is not seen")
+
+    def test_an_absolute_bash_run_of_a_shell_file_follows_that_file(self):
+        files = {"a/entry.sh": "/bin/bash lint/helper.sh\n", "lint/helper.sh": "cat skills/impeccable/SKILL.md\n"}
+        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")[0]],
+                      "a bash run under an absolute path does not follow the shell file it runs")
+
+    def follows_helper(self, line):
+        files = {"a/entry.sh": line + "\n", "lint/helper.sh": "cat skills/impeccable/SKILL.md\n"}
+        self.assertIn(("skills/impeccable/SKILL.md", "lint/helper.sh"), [(m, rel) for m, rel, _ in self.walk(files, entry="a/entry.sh")[0]],
+                      "%r does not follow the shell file it runs" % line)
+
+    def test_a_bare_shell_file_run_is_a_read(self):
+        self.follows_helper("lint/helper.sh")
+
+    def test_a_dot_sourced_shell_file_is_a_read(self):
+        self.follows_helper(". lint/helper.sh")
+
+    def test_a_shell_file_in_command_substitution_is_a_read(self):
+        self.follows_helper("$(lint/helper.sh)")
+
+    def test_a_zsh_run_of_a_shell_file_is_a_read(self):
+        self.follows_helper("zsh lint/helper.sh")
+
+    def test_a_dash_run_of_a_shell_file_is_a_read(self):
+        self.follows_helper("dash lint/helper.sh")
+
+    def test_a_command_after_a_case_arm_is_a_read(self):
+        self.follows_helper("  merge/x.sh) bash lint/helper.sh ;;")
+
+    def test_a_case_arm_naming_a_shell_file_is_no_read(self):
+        # The arm of ci-scope.sh line 205, copied: a pattern that names a .sh path and a .md path, and a body with no command.
+        arm = ('      bin/sim-test|docs/decisions/agent-model-cap.md|merge/install_from_main.sh|janitor/sweep.py|janitor/temp_sweep.py|'
+               'lint/_guard_sections.py|lint/check_record_slugs.py|lint/check_red_run.py|lint/check_skill_model_rows.py|lint/hook_catalog.py|'
+               'lint/rule_audit.py|lint/ruled_store.py|lint/stale_cites.py|skills/impeccable/SKILL.md|testing/shallow_clone.py) '
+               'on="$on guard checks_guard " ;;\n')
+        files = {"a/entry.sh": 'case "$f" in\n' + arm + "esac\n"}
+        self.assertEqual(self.walk(files, entry="a/entry.sh")[0], [], "a case arm that names a .sh and a .md path counts as a read")
+
     def test_an_empty_file_reaches_and_reads_nothing(self):
         self.assertEqual(self.walk({"a/entry.py": ""}), ([], False))
 
@@ -1237,34 +1355,48 @@ def keeps_running(expr):
     return KEEP_RUNNING in top_level_conjuncts(expr)
 
 
+def family_steps(text):
+    """The steps of each lint family job (LINT_FAMILY), job by job in family order. A job the workflow lacks adds none; the
+    presence test names it."""
+    steps = []
+    for job in LINT_FAMILY:
+        block = ws.job_block(text, job)
+        if block is not None:
+            steps += ws.step_blocks(block)
+    return steps
+
+
 class KeepRunningAfterFailure(unittest.TestCase):
-    """On checks.yml: every step of the `checks` job after the checkout and setup steps keeps running after a failure, and no
+    """On checks.yml: every step of the lint family jobs after the checkout and setup steps keeps running after a failure, and no
     step is allowed to go green past one (continue-on-error). Each case reads the real file."""
 
     def steps(self):
-        block = ws.job_block(read_repo(WORKFLOW), JOB)
-        self.assertIsNotNone(block, "%s has no `%s` job" % (WORKFLOW, JOB))
-        return ws.step_blocks(block)
+        text = read_repo(WORKFLOW)
+        for job in LINT_FAMILY:
+            self.assertIsNotNone(ws.job_block(text, job), "%s has no `%s` job" % (WORKFLOW, job))
+        return family_steps(text)
 
     def test_each_step_after_setup_carries_the_keep_running_condition(self):
         # Named failure: a step with no `if:`, or an `if:` without `!cancelled()` as a top-level part, stops at the first failed step.
         missing = [step_label(st) for st in self.steps()
                    if step_label(st) not in KEEP_RUNNING_EXEMPT and not keeps_running(ws.step_key(st, "if"))]
-        self.assertEqual(missing, [], "%d step(s) of the %s job lack %s as a top-level part of their if:, so a failure stops them: %s"
-                         % (len(missing), JOB, KEEP_RUNNING, missing))
+        self.assertEqual(missing, [], "%d step(s) of the lint family lack %s as a top-level part of their if:, so a failure stops them: %s"
+                         % (len(missing), KEEP_RUNNING, missing))
 
     def test_no_step_of_the_checks_job_uses_continue_on_error(self):
         # Named failure: continue-on-error on a step, or on the job, lets a red step leave the job green.
         found = [step_label(st) for st in self.steps() if ws.step_key(st, "continue-on-error") is not None]
         self.assertEqual(found, [], "these steps set continue-on-error, so a red step leaves the job green: %s" % found)
-        job_level = re.search(r"^    continue-on-error:", ws.job_block(read_repo(WORKFLOW), JOB), re.M)
-        self.assertIsNone(job_level, "the %s job sets continue-on-error at job level, so a red step leaves it green" % JOB)
+        text = read_repo(WORKFLOW)
+        for job in LINT_FAMILY:
+            job_level = re.search(r"^    continue-on-error:", ws.job_block(text, job) or "", re.M)
+            self.assertIsNone(job_level, "the %s job sets continue-on-error at job level, so a red step leaves it green" % job)
 
     def test_the_exemption_names_only_steps_of_the_checks_job_and_each_once(self):
-        # Named failure: an exemption names no step of the job, so it is stale, or it repeats, so it is no one list.
+        # Named failure: an exemption names no step of the family, so it is stale, or it repeats, so it is no one list.
         labels = [step_label(st) for st in self.steps()]
         stale = [n for n in KEEP_RUNNING_EXEMPT if n not in labels]
-        self.assertEqual(stale, [], "these exempt labels name no step of the %s job: %s" % (JOB, stale))
+        self.assertEqual(stale, [], "these exempt labels name no step of the lint family: %s" % stale)
         self.assertEqual(len(set(KEEP_RUNNING_EXEMPT)), len(KEEP_RUNNING_EXEMPT), "the exemption list repeats a label")
 
     def test_the_keep_running_reader_takes_only_a_top_level_conjunct(self):
@@ -1290,7 +1422,7 @@ class CodeCheckToolsKeepRunning(unittest.TestCase):
     def test_code_check_tools_carries_the_keep_running_condition(self):
         # Named failure: "Code-check tools" has no `if:`, so it does not keep running after a failed step.
         found = [st for st in self.steps() if step_label(st) == "Code-check tools"]
-        self.assertEqual(len(found), 1, "the %s job has %d steps labelled Code-check tools, want one" % (JOB, len(found)))
+        self.assertEqual(len(found), 1, "the lint family has %d steps labelled Code-check tools, want one" % len(found))
         raw = ws.step_key(found[0], "if")
         self.assertTrue(keeps_running(raw), "Code-check tools does not keep running after a failed step: its if is %r" % raw)
 
@@ -1445,7 +1577,7 @@ HANG_SHORT_CAPS = (
     ("pointer-windows", "Install bin eol test, Windows PowerShell 5.1", "3"),
     ("checks-macos", "Record stamp engine fixture suite", "5"),
     ("checks-windows", "Session start freshness cases (caseF1, caseG1)", "3"),
-    ("checks-mutate-guard", "Guard progress beat suite", "5"),
+    ("checks-mutate-guard", "Guard progress beat suite", "8"),
     ("checks-windows-rest-2", "Record stamp engine fixture suite", "5"),
 )
 MUTATION_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-guard-c", "mutation-report")

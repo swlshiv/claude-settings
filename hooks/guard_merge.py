@@ -16,13 +16,14 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from guard_core import (
-    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
+    COMPLY_TAIL, SHELL_TOOLS, WRITE_TOOLS, _absolute, ASSIGNMENT, GIT_WRITES, _git, _git_subcommand_index, _segment_git_c_target, redirect_width, basename, cap_safe, command_root, GIT_WORK_TREE_RE,
     REPLAY_MARKS, command_indexes, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
+import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, STEP_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -236,7 +237,10 @@ def merge_check(selector, repo: str, where: str):
     if module is None:
         return "unknown", "the merge tool's check reader could not be loaded"
     where = os.path.normpath(where) if where else ""   # a `cd` target may carry either separator
-    host = module.Host(required=pinned_required(where) or "protection", repo=repo or None, cwd=where or None)
+    pinned = pinned_required(where)
+    if isinstance(pinned, UnknownPin):
+        return "unknown", pinned.reason()
+    host = module.Host(required=pinned or "protection", repo=repo or None, cwd=where or None)
     # No ignore list: this head counts every check, so an ignored red check on it still refuses.
     # The other ready pull requests on the base may not have CI running (decision no-merge-during-batch-ci), but an ignored check or run never counts.
     try:
@@ -254,9 +258,19 @@ MERGE_CHECK_REASON = (
     "Remedy: run the merge tool, `merge <pr> --confirm`, which waits on the required checks, then "
     "merges the head it waited on."
 )
+UNKNOWN_PIN_CAUSE = " is not a string the loaded merge tool pins"  # UnknownPin.reason's tail, the one home merge_check_reason reads it from
+MERGE_CHECK_UNKNOWN_PIN_REASON = (
+    "Rule (Git): this head is not settled: %s. A merge waits for every check and workflow run on "
+    "the head, required or not, and a read that could not run counts as not settled. "
+    "A string the merge tool cannot read is refused as unknown (decision stable-branch, the guard section). "
+    "Remedy: the merge tool the guard loaded does not know this string yet, so the merge tool refuses it too. "
+    "Wait for the installed merge tool to move to a version that pins it, or land the reader for the string first, then retry."
+)
 
 
 def merge_check_reason(verdict: str, detail: str) -> str:
+    if verdict == "unknown" and UNKNOWN_PIN_CAUSE in detail:  # `merge <pr> --confirm` fails on the same string, so it is no remedy
+        return MERGE_CHECK_UNKNOWN_PIN_REASON % ("unknown (" + cap_safe(detail, 160) + ")")
     return MERGE_CHECK_REASON % (verdict + (" (" + cap_safe(detail, 160) + ")" if detail else ""))
 
 
@@ -289,9 +303,20 @@ def uses_merge_tool(where: str) -> bool:
     return bool(_merge_configs(where))
 
 
+class UnknownPin:
+    """A stamp `merge.requiredChecks` string the loaded merge tool does not pin. The merge tool the guard loaded may be older
+    than the stamp, so the string's meaning is unread: a read that cannot run is unknown, never "no pin"."""
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def reason(self) -> str:
+        return "merge.requiredChecks %r" % self.name + UNKNOWN_PIN_CAUSE
+
+
 def pinned_required(where: str):
     """The repo's pinned `merge.requiredChecks`: the string "none", another of the merge tool's PINNED_STRINGS ("first-proof"), or a non-empty list of names; else None,
-    and the batch read takes the names from the branch protection. "none" is the merge tool's value for a repo
+    and the batch read takes the names from the branch protection. Any other string is an UnknownPin, which merge_check refuses as unknown. "none" is the merge tool's value for a repo
     that requires no check (decision private-repos-no-ci), so a head with no check and no run reads green here too: it is read with no load of the tool.
     "first-proof" is its value for a repo whose CI is live: the merge tool's own head_read then needs the rollup (decision merge-needs-current-base).
     That string is the merge tool's constant, never a copy: with the tool unloadable it is not pinned, and merge_check reads that as unknown."""
@@ -302,20 +327,16 @@ def pinned_required(where: str):
             return names
         if isinstance(names, str) and names != "protection":  # the default pins nothing and loads nothing
             module = merge_module()
-            if module is not None and names in module.PINNED_STRINGS:
-                return names
+            if module is not None:  # an unloadable tool stays None: merge_check reads that as unknown
+                return names if names in getattr(module, "PINNED_STRINGS", ()) else UnknownPin(names)
         if isinstance(names, list) and names and all(isinstance(k, str) and k for k in names):
             return names
     return None
 
 
-def waits_on_no_ci(where: str) -> bool:
-    """True when the repo pins a merge.requiredChecks string that waits on no check: "none", or what the merge tool's waits_on_no_check says of the other pinned string. A repo with "none" loads no tool here."""
-    pinned = pinned_required(where)
-    if pinned == "none":
-        return True
-    module = merge_module()
-    return isinstance(pinned, str) and module is not None and module.waits_on_no_check(pinned)
+def runs_no_ci(where: str) -> bool:
+    """True when the repo pins merge.requiredChecks "none": no CI run exists, so a push has no run to cancel. "first-proof" is no such pin: CI is live, and a ready branch still merges on the first proof of its head, so a push moves the head under that proof. Reads no merge tool: "none" is the one string pinned_required returns before a load."""
+    return pinned_required(where) == "none"
 
 
 def ignored_checks(module, where: str):
@@ -480,29 +501,30 @@ READY_PAGE_UNKNOWN_REASON = (
 
 READY_PAGE_BEHIND_REASON = (
     "Rule (Git, guard-hooks-fail-closed): the records page on the head of this pull request could not be read, so it is "
-    "unknown whether it is stale: %s. The merge tool the guard loaded is behind origin/main, and a tool that old can "
+    "unknown whether it is stale: %s. The merge tool the guard loaded is behind %s, and a tool that old can "
     "fail this read. A read that cannot run refuses the ready mark. "
-    "Remedy: from the claude-settings clone, run merge/install_from_main.sh (the reinstall from main), then retry. "
+    "Remedy: from the claude-settings clone, run merge/install_from_main.sh, which moves the install to that ref, then retry. "
     "(decision guard-hooks-fail-closed, a guard that cannot run its read refuses)"
 )
 
 
-def merge_tool_behind_main() -> bool:
-    """True when the checkout that holds the loaded merge tool is behind origin/main (its HEAD is an ancestor of
-    origin/main and not equal to it). Any read that fails is False: the plain unknown reason then stands."""
+def merge_tool_behind_followed_ref() -> str:
+    """The name of the ref (stale_install.followed_ref's) when the checkout that holds the loaded merge tool is behind it
+    (its HEAD is an ancestor of that ref's local tip and not equal to it), else "". The ref is the install record's ref,
+    else the pin's own. Any read that fails is "": the plain unknown reason then stands."""
     module = merge_module()
     path = getattr(module, "__file__", None)
     if not path:
-        return False
+        return ""
     root = os.path.dirname(os.path.dirname(os.path.realpath(path)))
-    ref = resolve_default_base(root) or "origin/main"  # the short ref name already holds the remote
-    if not ref.startswith("origin/"):
-        return False
-    head, tip = _git(root, "rev-parse", "HEAD"), _git(root, "rev-parse", ref)
-    if not head or not tip or head.returncode or tip.returncode or head.stdout.strip() == tip.stdout.strip():
-        return False
-    ancestor = _git(root, "merge-base", "--is-ancestor", "HEAD", ref)
-    return ancestor is not None and ancestor.returncode == 0
+    try:
+        import stale_install  # the one home of "the ref the installed copy follows"; imported here, so a call with no unknown read loads nothing
+        record, _ = stale_install.load_record()
+        _, name, tip = stale_install.followed_ref({"source": root, "ref": record["ref"] if record else stale_install.PIN_REF})
+        head = stale_install.local_sha(root, "HEAD")
+        return name if tip and head and head != tip and stale_install.covered(root, head, tip) else ""
+    except Exception:  # an unreadable ref is the plain unknown reason
+        return ""
 
 
 def ready_page_calls(tool: str, tool_input: dict, command: str):
@@ -554,8 +576,10 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str):
             remedy = merge_module().stale_page_remedy(int(detail))
             return READY_PAGE_STALE_REASON % (detail, remedy), "ready on a stale page #" + detail
         if state == "unknown":
-            reason = READY_PAGE_BEHIND_REASON if merge_tool_behind_main() else READY_PAGE_UNKNOWN_REASON
-            return reason % cap_safe(detail, 200), "ready, page read unknown"
+            behind = merge_tool_behind_followed_ref()
+            cause = cap_safe(detail, 200)
+            reason = READY_PAGE_BEHIND_REASON % (cause, behind) if behind else READY_PAGE_UNKNOWN_REASON % cause
+            return reason, "ready, page read unknown"
     return None
 
 
@@ -569,18 +593,36 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str):
 # is out of reach. The merge tool's own pushes run as subprocesses no hook sees; a segment that runs the tool is skipped.
 # Cost: only a call that holds a `git push` reads GitHub, and only in a repo that uses the merge tool. Per such
 # push: one open-pull-request list read (a draft, no pull request or another branch ends there), and, when a ready pull request
-# holds the branch, one read of its head's check runs. Two gh calls at most, one deadline each. No other tool call reads anything.
+# holds the branch, one read of its head's check runs. Each read pages by 100 (host.pages: one gh call per 100 items), so a
+# repo with 100 open pull requests or fewer, and a head with 100 check runs or fewer, costs two gh calls; one deadline each
+# read. No other tool call reads anything.
 READY_PUSH_RED = ("failure", "timed_out", "startup_failure")  # a check run conclusion that is a red job; cancelled and skipped are not
 READY_PUSH_LIST_SECONDS = 10  # the list read's share of the hook's budget; head_read keeps its own MERGE_READ_TIMEOUT
 READY_PUSH_REASON = (
     "Rule (Git, one CI run per pull request): this push goes to the branch of #%s, a ready pull request whose CI run is %s. "
     "A push cancels that run, and the merge needs the run to finish on this head. "
-    "Remedy: wait for the run to finish. To push before then, return the pull request to draft with `gh pr ready --undo %s`, "
-    "push, and mark it ready again with the merge tool. When the run has a red job, a push may go ahead and fix it. "
+    "Remedy: %s "
+    "When the run has a red job, a push may go ahead and fix it. "
     "(decision standing-merge-grant, a ready pull request takes no push; owner ruling 13:05 CST Nov 23, 2026) "
     + COMPLY_TAIL
 )
+READY_PUSH_REMEDY_PENDING = "wait for the run to finish. To push before then, %s, push, and mark it ready again with the merge tool."
+READY_PUSH_REMEDY_GREEN = (
+    "the run has finished green, so there is nothing to wait for: merge this head with the merge tool. "
+    "To push first, %s, push, and mark it ready again with the merge tool; the push starts a new run."
+)
 READY_PUSH_WARNING = "ready-pr-push: the pull request list read failed (%s), so the push is allowed unchecked (decision standing-merge-grant)"
+READY_PUSH_PIN_WARNING = "ready-pr-push: %s, so the push was judged as under the protection pin (decision standing-merge-grant)"
+
+
+def ready_push_remedy(number, verdict: str) -> str:
+    """The remedy text for a push refused in state `verdict` ("pending" or "green"). The way back to draft is the one the merge
+    tool takes (Host.to_draft): a cloud session is refused `gh pr ready --undo` (GraphQL, HTTP 403), so it gets the merge tool's
+    own DRAFT_ROUTES text; a computer gets the command."""
+    module = merge_module()
+    routes = getattr(module, "DRAFT_ROUTES", None) if is_cloud() else None
+    way = "return the pull request to draft (%s)" % routes if routes else "return the pull request to draft with `gh pr ready --undo %s`" % number
+    return (READY_PUSH_REMEDY_PENDING if verdict == "pending" else READY_PUSH_REMEDY_GREEN) % way
 
 
 def _ready_push_branches(args, where: str, overrides):
@@ -597,6 +639,7 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
     guard.py's test for a dry run, which writes nothing. One list read serves every push of the call."""
     pulls = {}  # where -> (host, open pull requests) or the failure text: one read per folder
     warning = None
+    pin_warning = None  # an unknown pin string is reported, and never loosens the judgment
     for segment in split_segments(stripped):
         if merge_tool_args(segment) is not None:
             continue
@@ -604,10 +647,13 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
             if not where or read_verb("push", args) or not uses_merge_tool(where):
                 continue
             branches, archive_only = _ready_push_branches(args, where, overrides)
-            if archive_only or waits_on_no_ci(where):  # a repo that runs no CI has no run to cancel
+            if archive_only or runs_no_ci(where):  # a repo that runs no CI has no run to cancel
                 continue
             if where not in pulls:
                 pulls[where] = _ready_push_pulls(where)
+                pin = pinned_required(where)
+                if isinstance(pin, UnknownPin) and pin_warning is None:
+                    pin_warning = READY_PUSH_PIN_WARNING % pin.reason()
             host, rows = pulls[where]
             if host is None:
                 if warning is None:
@@ -622,18 +668,23 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
                             warning = ("warn", READY_PUSH_WARNING % cap_safe(detail, 120), "")
                     elif verdict != "red":
                         state = "running or queued" if verdict == "pending" else "finished green"
-                        return "deny", READY_PUSH_REASON % (number, state, number), "push to ready #%d" % number
+                        return "deny", READY_PUSH_REASON % (number, state, ready_push_remedy(number, verdict)), "push to ready #%d" % number
+    if pin_warning:
+        return ("warn", warning[1] + "; " + pin_warning, "") if warning else ("warn", pin_warning, "")
     return warning
 
 
-def _ready_push_pulls(where: str):
-    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run."""
+def _ready_push_pulls(where: str, repo: str = ""):
+    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run. `repo` is the
+    OWNER/NAME a `-R` flag names; empty reads the repo of `where`."""
     module = merge_module()
     if module is None:
         return None, "the merge tool could not be loaded"
+    pinned = pinned_required(where)
+    required = "protection" if isinstance(pinned, UnknownPin) else pinned or "protection"  # an unread pin judges the push as on main: the list read needs no pin, and ready_push_hit reports the string
     try:
         with module.shared_deadline(READY_PUSH_LIST_SECONDS):
-            host = module.Host(required=pinned_required(where) or "protection", cwd=os.path.normpath(where))
+            host = module.Host(required=required, cwd=os.path.normpath(where), repo=repo or None)
             return host, host.open_prs()
     except subprocess.TimeoutExpired:  # its text names the resolved program path
         return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
@@ -664,6 +715,151 @@ def _ready_push_run(host, number: int, head: str):
         return "red", ""
     done = rows and all(r.get("status") == "completed" for r in rows)
     return ("green" if done else "pending"), ""
+
+
+# ---- a manual workflow run on the head of an open pull request (rule dispatch-pr-head)
+# A BANDAID. The cause is that the merge tool counts a workflow_dispatch run on a pull request's head as that pull request's own run
+# (Host.runs reads every event; judge_runs keeps the newest run per workflow), so a red manual run blocks the merge until the head
+# moves. This guard stops the mistake that makes the run; the merge tool's counting is the owner's to change.
+# `gh workflow run <workflow> --ref X` is refused when X, or a local origin branch at X's commit, is the head of an open pull request
+# (a draft too) whose head already shows any run: queued, in progress or completed, a skipped one too. A head that shows no run is
+# allowed. A failed read is allowed, with one stderr line, as ready-pr-push allows it
+# (decision dispatch-not-on-pr-head). No tag form, and no `gh api .../dispatches` form.
+# A ref of `$(git branch --show-current)` or `$(git rev-parse --abbrev-ref HEAD)` is read as the folder's current branch, with git. Any
+# other ref that holds `$` or a backtick cannot be read: it is allowed with one stderr line and no gh call.
+# `-R <repo>` names the repo to gate on: the folder's merge-tool stamp is not read for it, and the open-pull-request list is the gate.
+# Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not main or master. Then, in a repo that uses the merge
+# tool and runs CI, or in the repo `-R` names: local git reads (the folder's current branch, the default-branch lookup, the ref's tracking commit), one
+# open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), and one run-list read per matched
+# pull request head, so two gh calls for the one pull request a ref names. Each gh read has its own 10 s deadline. No timer, no process left running.
+DISPATCH_VALUE_FLAGS = ("-f", "-F", "--raw-field", "--field")  # flags whose next word is an input, never the ref
+DISPATCH_REPO_NAME = re.compile(r"^(?:https?://)?(?:[^/\s]+/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?$")  # OWNER/NAME, HOST/OWNER/NAME or a URL
+DISPATCH_BRANCH_READS = {  # the two refs read as the folder's current branch, and the git read that answers each
+    "$(git branch --show-current)": ("branch", "--show-current"),
+    "$(git rev-parse --abbrev-ref HEAD)": ("rev-parse", "--abbrev-ref", "HEAD"),
+}
+DISPATCH_PR_HEAD_REASON = (
+    "Rule (Git, manual runs): this manual run goes to a ref whose commit is the head of open pull request #%s, and that head already "
+    "shows a run: queued, in progress or completed. The run's check runs attach to that commit, and the merge reads every check run on the head, so a red job "
+    "in this run blocks that merge until the head moves. "
+    "Remedy: to run these jobs on the same code, make a new branch for this run with one empty commit on top "
+    "(`git commit --allow-empty`), push it, run the workflow on that new branch, and delete that branch when the run ends. "
+    "A new branch at the same commit does not help: it marks the same commit. "
+    "The new branch is not on main, so deleting it goes through the archive push and leaves an archive branch. "
+    "(decision dispatch-not-on-pr-head) "
+    + COMPLY_TAIL
+)
+DISPATCH_PR_HEAD_WARNING = "dispatch-pr-head: the %s read failed (%s), so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
+DISPATCH_REF_WARNING = "dispatch-pr-head: the ref of this manual run cannot be read, so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
+
+
+def _dispatch_call(rest):
+    """(ref, repo) of a `gh workflow run` call read by gh_call_of, else None. The last `--ref`, `--ref=X`, `-r X`, `-rX` or `-r=X`
+    wins. A `-f ref=X` input is an input, never the ref. `repo` is the `-R` value, or "" when the call names none."""
+    if rest[:2] != ["workflow", "run"]:
+        return None
+    args = rest[2:]
+    if "-h" in args or "--help" in args:
+        return None  # help runs nothing
+    ref = repo = ""
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        taken = _gh_root_repo_flag(args, index)
+        if taken == 2:
+            repo = args[index + 1] if index + 1 < len(args) else ""
+        elif taken == 1:
+            repo = arg.split("=", 1)[1] if arg.startswith("--repo=") else arg[2:].removeprefix("=")
+        elif arg in ("--ref", "-r"):
+            ref = args[index + 1] if index + 1 < len(args) else ""
+            taken = 2
+        elif arg.startswith("--ref="):
+            ref = arg[len("--ref="):]
+        elif arg.startswith("-r") and not arg.startswith("--"):
+            ref = arg[2:].removeprefix("=")
+        elif arg in DISPATCH_VALUE_FLAGS:
+            taken = 2
+        index += taken or 1
+    found = DISPATCH_REPO_NAME.match(repo)
+    return ref, found.group(1) if found else repo
+
+
+def _dispatch_ref(where: str, ref: str):
+    """The branch name the call's ref reads as, or None when it cannot be read. `refs/heads/` is dropped. The two current-branch
+    substitutions read the folder's branch with git (None when git answers nothing, such as a detached HEAD); any other ref with
+    `$` or a backtick is a shell word the guard cannot resolve."""
+    ref = " ".join(ref.split())
+    if ref in DISPATCH_BRANCH_READS:
+        found = _git(where, *DISPATCH_BRANCH_READS[ref])
+        name = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+        return name if name and name != "HEAD" else None
+    if "$" in ref or "`" in ref:
+        return None
+    return ref.removeprefix("refs/heads/")
+
+
+def _dispatch_matches(where: str, ref: str, rows):
+    """The (number, head) of each open pull request the ref names, branch match first: the one whose branch is the ref in this repo
+    (a fork's pull request on the same name does not match), and the one whose head is the commit of the local origin branch of that
+    name. One local git read, for the second."""
+    found = _git(where, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/%s^{commit}" % ref)
+    tip = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+    hits = [(n, i["head"]) for n, i in rows if i["branch"] == ref and i["head_repo"] in (None, i["base_repo"])]
+    hits += [(n, i["head"]) for n, i in rows if tip and i["head"] == tip and (n, i["head"]) not in hits]
+    return hits
+
+
+def _dispatch_run_shown(host, head: str):
+    """(True or False, "") when the head's run list says whether it shows a run, of any status, else (None, why) when the read cannot run."""
+    try:
+        with merge_module().shared_deadline(READY_PUSH_LIST_SECONDS):
+            runs = host.runs(head)
+    except subprocess.TimeoutExpired:  # its text names the resolved program path
+        return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
+    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
+        return None, " ".join(str(e).split()) or type(e).__name__
+    return bool(runs), ""
+
+
+def shell_hit(call):
+    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
+    A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "workflow" not in stripped:
+        return
+    pulls = {}  # (folder, repo) -> (host, open pull requests) or the failure text: one list read per folder and repo
+    warning = None
+    for segment in split_segments(stripped):
+        rest = None if merge_tool_args(segment) is not None else gh_call_of(segment)
+        found = _dispatch_call(rest) if rest else None
+        if not found or not found[0]:
+            continue
+        repo = found[1]
+        where = push_target(segment, stripped, call.cwd)[0]
+        if repo:  # the repo `-R` names is the gate: the folder's stamp says nothing about it
+            where = where or call.cwd
+        elif not where or not uses_merge_tool(where) or runs_no_ci(where):
+            continue
+        ref = _dispatch_ref(where, found[0])
+        if ref is None:
+            warning = warning or DISPATCH_REF_WARNING
+            continue
+        if ref in DEFAULT_BRANCH_FALLBACK or ref == resolve_default_base(where):
+            continue
+        if (where, repo) not in pulls:
+            pulls[where, repo] = _ready_push_pulls(where, repo)
+        host, rows = pulls[where, repo]
+        if host is None:
+            warning = warning or DISPATCH_PR_HEAD_WARNING % ("pull request list", cap_safe(rows, 120))
+            continue
+        for number, head in _dispatch_matches(where, ref, rows):
+            shown, why = _dispatch_run_shown(host, head)
+            if shown:
+                guard_core.refuse(call.tool, "deny", "dispatch-pr-head", DISPATCH_PR_HEAD_REASON % number, "manual run on #%s" % number)
+            elif shown is None:
+                warning = warning or DISPATCH_PR_HEAD_WARNING % ("workflow run list", cap_safe(why, 120))
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 # ---- a lane commit of the generated records page (decision records-index-at-merge)
@@ -709,10 +905,15 @@ _ADD_ALL_FLAGS = {"-A", "--all", "-u", "--update"}
 
 def _commit_shape(args):
     """Return (all_flag, pathspecs) of a `git commit` call: `-a` or `--all` (also in a short
-    cluster such as `-am`), and the pathspecs. A value flag's value is never a pathspec."""
+    cluster such as `-am`), and the pathspecs. A value flag's value is never a pathspec, and neither is a shell
+    redirection (`2>&1`, `>out`, `< in`): it names a stream, not a path. A pipe or `&&` already ended the segment."""
     all_flag, specs, index, only_paths = False, [], 0, False
     while index < len(args):
         arg = args[index]
+        skipped = redirect_width(args, index)
+        if skipped:
+            index += skipped
+            continue
         index += 1
         if only_paths:
             specs.append(arg)
@@ -1133,13 +1334,67 @@ def _red_run_present():
     return True
 
 
-def _red_run_found(where, source, base, memo, is_test_rel, virtual):
+def _judge_unsent(check_red_run, where, base, source, exclude, refs, extra):
+    """`check_red_run.judge` for the commits a push sends: the range less every commit a remote-tracking ref in
+    `refs` holds (a `--remotes=<name>` option, or '' for none). A read that fails with that exclusion is read once
+    more without it, a wider range, so a failed read of the remote refs never lets a commit through."""
+    try:
+        return check_red_run.judge(where, base, source, exclude, remotes=refs, **extra)
+    except (check_red_run.Unknown, OSError):
+        if not refs:
+            raise
+        return check_red_run.judge(where, base, source, exclude, **extra)
+
+
+def _judge_range(check_red_run, where, base, source, refs, extra, memo):
+    """`(found, last)` of `_judge_unsent` over base..source. A push that carries a gap is read again without the
+    commits the default base holds, which are not the lane's: a merge or a rebase brings them in. The default base is
+    read only then, once per push in `memo`. A default base that cannot be read is no hit, for the push would judge
+    main's commits."""
+    found, last = _judge_unsent(check_red_run, where, base, source, "", refs, extra)
+    if found:
+        if "default" not in memo:
+            memo["default"] = resolve_default_base(where) or ""
+        default = memo["default"]
+        if not default:
+            return [], ""
+        if default != base.removeprefix("refs/remotes/"):
+            found, last = _judge_unsent(check_red_run, where, base, source, default, refs, extra)
+    return found, last
+
+
+def _pushed_remote(where, remote):
+    """The configured remote a push names, else ''. A plain word is taken as a configured name, with no read. A word
+    with a `/`, `:`, `\\`, `.` or `~` in it may be a URL or a path: it is a configured name when `remote.<word>.url`
+    exists, else the name of the configured remote whose url it equals, else '' (two `git config` reads at most)."""
+    if not _NOT_A_PLAIN_NAME.search(remote):
+        return remote
+    done = _git(where, "config", "--get", "remote." + remote + ".url")
+    if done is not None and done.returncode == 0:
+        return remote
+    done = _git(where, "config", "--get-regexp", r"^remote\..*\.url$")
+    for line in (done.stdout.splitlines() if done is not None and done.returncode == 0 else []):
+        key, _, url = line.partition(" ")
+        if url == remote:
+            return key[len("remote."):-len(".url")]
+    return ""
+
+
+def _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, tracking=""):
     """`(found, last)` from check_red_run.judge for the commits a push of `source` sends from `base` (the one the
     conflict check accepted), else `([], '')`. `virtual` holds the commits of the same call that have not landed.
-    A push that carries a gap is read again without the commits the default base holds, which are not the
-    lane's: a merge or a rebase brings them in. The default base is read only then, once per push in `memo`. A
-    default base that cannot be read is no hit, for the push would judge main's commits. So is a failed read in
-    either pass, a message the guard cannot read, and a copy of the hooks with no check_red_run beside it."""
+    A commit that a remote-tracking ref of the pushed remote already holds (`refs/remotes/<name>/*`, and no other
+    remote's) was sent before, so it is not judged. A push by URL or path names that remote only when the URL equals a
+    configured remote's url (`_pushed_remote`); any other URL excludes nothing. The range is read first with no
+    exclusion, so a clean push costs one read. On a hit that holds a landed commit the range is read again less the
+    pushed remote's refs. A clone's tracking refs can lag the remote, or hold a branch the remote deleted, so then
+    the tracking refs of that configured remote are refreshed once per push in `memo`, with a prune
+    (`git_reads.fetch_remote`), and the range is read a third time. A refresh that fails keeps the wide hit when the
+    exclusion alone let the push through, as does a range that cannot be read after the refresh. Before the refresh,
+    `memo[("rewritten", tracking)]` takes `_rewritten` of the destination's `tracking` ref: a refresh can move that ref past `source`
+    with other people's commits, which is no rewrite of the branch.
+    A default base that cannot be read is no hit, so is a failed read before the refresh, a message the guard
+    cannot read, and a copy of the hooks with no check_red_run beside it."""
     if is_test_rel is None or virtual["unreadable"]:
         return [], ""
     try:
@@ -1148,18 +1403,28 @@ def _red_run_found(where, source, base, memo, is_test_rel, virtual):
         return [], ""
     extra = {"is_test_rel": is_test_rel, "tip": virtual["tip"], "pending": virtual["pending"]}
     try:
-        found, last = check_red_run.judge(where, base, source, **extra)
-        if found:
-            if "default" not in memo:
-                memo["default"] = resolve_default_base(where) or ""
-            default = memo["default"]
-            if not default:
-                return [], ""
-            if default != base.removeprefix("refs/remotes/"):
-                found, last = check_red_run.judge(where, base, source, default, **extra)
+        wide, wide_last = _judge_range(check_red_run, where, base, source, "", extra, memo)
+        name = _pushed_remote(where, remote) if wide else ""
+        if not name or all(row[0] == "new" for row in wide):
+            return wide, wide_last
+        refs = "--remotes=" + name
+        found, last = _judge_range(check_red_run, where, base, source, refs, extra, memo)
+        key = ("fetched", name)
+        first = key not in memo
+        if first:
+            memo[("rewritten", tracking)] = _rewritten(where, tracking, base, source)
+            import git_reads  # the one home of a git call and its timeout
+            memo[key] = git_reads.fetch_remote(where, name, prune=True)
+        if not memo[key]:
+            return (found, last) if found else (wide, wide_last)
+        if first:
+            try:
+                found, last = _judge_range(check_red_run, where, base, source, refs, extra, memo)
+            except (check_red_run.Unknown, OSError):
+                return wide, wide_last
+        return found, last
     except (check_red_run.Unknown, OSError):
         return [], ""
-    return found, last
 
 
 def red_run_reason(matched, commit=False):
@@ -1200,28 +1465,55 @@ def _rewritten(where, tracking, base, source):
     return git_reads.branch_is_ancestor(where, source, base) is False
 
 
+def _red_run_base(where, source, base, remote, memo):
+    """The base of the red-run range. The conflict check accepts the source's upstream as a base when the destination
+    has no tracking ref. An upstream on another remote than the pushed one holds commits this push does not send to
+    the pushed remote, so its tip is no base: the default base stands in for it (one `git rev-parse` more, only when the
+    base is an upstream). An upstream on the pushed remote, a local branch, or no readable default base keeps `base`."""
+    if base != source + "@{upstream}":
+        return base
+    done = _git(where, "rev-parse", "--symbolic-full-name", base)
+    full = done.stdout.strip() if done is not None and done.returncode == 0 else ""
+    if not full.startswith("refs/remotes/"):
+        return base
+    name = _pushed_remote(where, remote)
+    if name and full.startswith("refs/remotes/%s/" % name):
+        return base
+    if "default" not in memo:
+        memo["default"] = resolve_default_base(where) or ""
+    return memo["default"] or base
+
+
 def _push_hit(segment, stripped, cwd, args, is_test_rel=None, virtual=None):
     """Return `("push", file)` for the first file a `git push` would send with all three conflict markers,
     else `("red-run", (found, last, rewritten))` for the first ref that sends a test commit with no valid Red-run trailer
     (`_red_run_found`), else `("", "")`. For each ref the push names, the range is the merge base with the
     destination's remote-tracking tip, else the source's upstream, else the default base, up to the local
     source ref: in the usual case one `git diff --check`, with no read of the top folder, the source or a base
-    first. The red-run check then adds one `git log` over the same base, and on a hit one `git rev-parse` of the
-    source (the tip an amend reaches) and one `git merge-base --is-ancestor`, plus one shallow probe when that says
-    no: a destination tracking ref the source no longer holds is a branch rewritten since its push."""
+    first. The red-run check then adds one `git log` over the same base (`_red_run_base`: the source's upstream on another
+    remote is no base), and when it hits, a second less the pushed remote's refs (`_red_run_found`, with `_pushed_remote`:
+    one `git config` more for a remote named by a URL or a path). A hit that holds a landed commit also runs one `git fetch
+    --prune` of the remote and a third read, then one `git rev-parse` of the
+    source (the tip an amend reaches) and one `git merge-base --is-ancestor` (before that fetch, so a ref the fetch moves is no rewrite), plus one shallow
+    probe when that says no: a destination tracking ref the source no longer holds is a branch rewritten since its push."""
     virtual = virtual or {"tip": None, "pending": [], "unreadable": False}
-    for where, source, _dest, tracking, _remote, memo in _push_refs(segment, stripped, cwd, args):
+    for where, source, _dest, tracking, remote, memo in _push_refs(segment, stripped, cwd, args):
         done, source, base = _checked_range(where, source, tracking, memo)
         if done is None:
             continue
         name = _triplet_file(_kinds_of(done, where, source))
         if name:
             return "push", name
-        found, last = _red_run_found(where, source, base, memo, is_test_rel, virtual)
+        base = _red_run_base(where, source, base, remote, memo)
+        found, last = _red_run_found(where, source, base, memo, is_test_rel, virtual, remote, tracking)
         if found:
             # `last` is the newest non-merge commit, which a merge at the tip sits above; an amend reaches only the tip.
             tip = last if last == "new" else _ref_sha(where, source)[:7]
-            return "red-run", (found, tip, _rewritten(where, tracking, base, source))
+            # Read before any refresh: a refresh that moves the tracking ref past `source` is not a rewrite.
+            rewritten = memo.get(("rewritten", tracking), None)
+            if rewritten is None:
+                rewritten = _rewritten(where, tracking, base, source)
+            return "red-run", (found, tip, rewritten)
     return "", ""
 
 
@@ -1260,7 +1552,7 @@ def _octopus_hit(segment, stripped, cwd, args):
     hit, and only then, the tracking refs of a configured remote are refreshed once (`git_reads.fetch_remote`, once per
     directory and remote in the call) and the range is read again; the refusal stands only when the hit survives. A
     refresh that fails or times out keeps the refusal, with `stale` True so the reason says so. A destination named
-    like the default branch is skipped before any read: push-main asks about that push, and a deny from here would
+    like the default branch is skipped before any read: force-push refuses that push, and a deny from here would
     win over the ask. One `git rev-list` for each ref, one `git config` more for a remote named by a URL or a path
     (`_remote_refs`), and on a hit one `git fetch` of a plain remote name (a URL or a path has no tracking refs)."""
     refreshed = {}
@@ -1738,7 +2030,7 @@ LOCAL_ROLE_TIERS = ("batch-runner",)  # glossary-ok: the name a test reads; the 
 ROLE_WITH_STEP = "lane"  # the role whose call also names a step (--step), proved by a cs-step tag of the own record
 STANDING_ROLE = "standing"  # ruling own-tiny-fixes-b: a standing session, not a batch runner, merges its own pull request
 STANDING_HOLDERS = ("coordinator", "triage", CONSULTANT_TAG.split(":", 1)[1])  # the cs-build tags that prove the standing session role (decision session-tiers)  # glossary-ok: session-tiers is the decision
-LANE_MERGE_REPO = "shivinate7/claude-settings"  # the one repo whose lanes hold the lane merge role; agrees with merge.py LANE_MERGE_REPO, which this module cannot import
+LANE_MERGE_REPO = SETTINGS_REPO  # the one repo whose lanes hold the lane merge role; merge.py LANE_MERGE_REPO reads the same constant
 ROLE_TAG_PREFIX = BUILD_TAG
 ROLE_REASON = (
     "merge-role-proof: this session's own record does not prove the merge tier it claims. "
@@ -2338,7 +2630,12 @@ READY_MARK_REASON = (
     "Rule (Git, ready-mcp-mark-guard): no `merge %(n)s --ready` run in this session passed its ready checks on %(head)s. A ready mark made without that pass "
     "skips the ready checks and the records step, so the confirm refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15). "
     "Remedy: run `merge %(n)s --ready` in this session and let it pass, then retry this call once its draft run shows. "
-    "(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
+    "%(bg)s(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
+)
+# Added when a background `merge <pr> --ready` run of this session has an output file that nothing read yet: the pass counts only once the transcript reads it.
+READY_MARK_BG_NOTE = (
+    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s and no read of it shows: "
+    "Read that output file once the run finishes, then repeat the call. "
 )
 
 
@@ -2357,11 +2654,24 @@ def _ready_stood_shas(text: str, merge) -> set:
     return shas
 
 
-def _ready_pass_shas(transcript: str, merge):
+READY_BACKGROUND_MARKERS = ("Command running in background with ID:", "moved to the background")  # the harness text of a call started in, or moved to, the background
+
+
+def _started_in_background(tool_input, rec, text: str) -> bool:
+    """True when a ready call's start result shows a background run: the call asked for run_in_background, the result carries a backgroundTaskId (the
+    field stall_watch scan_jobs reads, which also holds for a call the Bash timeout moved to the background), or the result text carries a harness marker."""
+    tur = rec.get("toolUseResult")
+    return (tool_input.get("run_in_background") is True or (isinstance(tur, dict) and isinstance(tur.get("backgroundTaskId"), str))
+            or any(marker in text for marker in READY_BACKGROUND_MARKERS))
+
+
+def _ready_pass_shas(transcript: str, merge, unread=None):
     """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
-    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output: a Read of the output file, or a
+    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there, _started_in_background): a Read of the output file, or a
     Bash or PowerShell command that names it, whose result holds the run's lines. The output path is the one the run's start result names
-    (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file."""
+    (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file.
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run whose file no call read.
+    That only feeds the refusal's text and never changes the shas."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
     lint = lint_dir()
     if lint not in sys.path:
@@ -2372,9 +2682,10 @@ def _ready_pass_shas(transcript: str, merge):
         result_path = importlib.import_module("stall_watch").RESULT_PATH
     except Exception:
         return None
-    ready_calls = set()
+    ready_calls = {}  # ready call id -> its input: only a background start result names an output file
     read_calls = set()
-    outputs = set()  # output files of the background ready runs seen so far
+    outputs = {}  # output file of each background ready run seen so far -> its start command
+    read_paths = set()
     shas = set()
     for rec in records:
         for use in _transcript.tool_uses(rec):
@@ -2384,11 +2695,13 @@ def _ready_pass_shas(transcript: str, merge):
                 continue
             shell = use.get("name") in ("Bash", "PowerShell") and isinstance(command, str)
             if shell and any(flag in command for flag in READY_RUN_FLAGS):
-                ready_calls.add(use["id"])
+                ready_calls[use["id"]] = tool_input
             elif use.get("name") == "Read" and tool_input.get("file_path") in outputs:
                 read_calls.add(use["id"])
+                read_paths.add(tool_input["file_path"])
             elif shell and any(path in command for path in outputs):
                 read_calls.add(use["id"])
+                read_paths.update(path for path in outputs if path in command)
         for result in _transcript.tool_results(rec):
             content = result.get("content")
             text = content if isinstance(content, str) else " ".join(
@@ -2397,10 +2710,23 @@ def _ready_pass_shas(transcript: str, merge):
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
                 shas |= _ready_stood_shas(text, merge)
-                started = result_path.search(text)
+                started = result_path.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
-                    outputs.add(started.group(1))
+                    outputs[started.group(1)] = ready_calls[result["tool_use_id"]].get("command")
+    if unread is not None:
+        unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
     return shas
+
+
+def _ready_bg_note(unread: dict, number: str) -> str:
+    """READY_MARK_BG_NOTE for the latest unread background ready run on pull request `number` (a whole token of its start command), else ''.
+    It only adds text to the refusal; no verdict reads it."""
+    if not number.isdigit():
+        return ""
+    for path, command in reversed(list(unread.items())):
+        if number in (token.lstrip("#") for token in command.split()):
+            return READY_MARK_BG_NOTE % {"n": number, "path": path}
+    return ""
 
 
 def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = ""):
@@ -2422,7 +2748,8 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     module = merge_module()
     if module is None:
         return None
-    shas = _ready_pass_shas(transcript, module)
+    unread = {}
+    shas = _ready_pass_shas(transcript, module, unread)
     if shas is None:
         return None
     for selector, repo in calls:
@@ -2446,7 +2773,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
             if any(head.startswith(sha) for sha in shas):
                 continue
         named = "its current head " + head[:9] if head else "its current head"
-        return READY_MARK_REASON % {"n": number, "head": named}, "ready mark with no ready pass #" + number
+        return READY_MARK_REASON % {"n": number, "head": named, "bg": _ready_bg_note(unread, number)}, "ready mark with no ready pass #" + number
     return None
 
 

@@ -66,6 +66,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
+import ruled_store  # noqa: E402  the one home of the ruled store's reader and the roadmap steps' status
 
 ROOT = os.path.abspath(os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
 PAGE = "docs/catalog.md"
@@ -581,9 +582,10 @@ def raw_of(block):
     return "\n".join([first] + lines[1:])
 
 
-def sentence(text):
-    """The first sentence of flat text: up to the first '. ', '? ' or '! ', else all of it. A code span never ends it."""
-    found = re.search(r"[.?!](?=\s)", mask_code(text))
+def sentence(text, end=r"[.?!](?=\s)"):
+    """The first sentence of flat text: up to the first match of `end`, else all of it. By default that is the first
+    '. ', '? ' or '! '. A code span never ends it."""
+    found = re.search(end, mask_code(text))
     return text[:found.end()] if found else text
 
 
@@ -688,9 +690,10 @@ def decision_section(text):
     return {frozenset(["process"]): "Rulings", frozenset(["build"]): "Build designs"}.get(frozenset(kinds), "Unsorted decisions")
 
 
-def listed_folders():
-    """(kind, folder) for each kind the records page lists, in layout order."""
-    return [(kind, layout.path(ROOT, kind)) for kind, found in layout.kinds(ROOT).items() if found.get("listed")]
+def listed_folders(root=None):
+    """(kind, folder) for each kind the records page lists, in layout order. `root` defaults to the generator's root."""
+    root = root or ROOT
+    return [(kind, layout.path(root, kind)) for kind, found in layout.kinds(root).items() if found.get("listed")]
 
 
 def collect_records():
@@ -749,6 +752,419 @@ def render_records():
     return page.rstrip("\n") + "\n", problems
 
 
+CONCEPT_BEGIN = "<!-- concept-rulings:begin -->"
+CONCEPT_END = "<!-- concept-rulings:end -->"
+CONCEPTS_DIR = "docs/concepts"
+CONCEPT_DASH = "—"
+CONCEPT_MEMBER = re.compile(r"^-\s+(ruling|record):\s*(\S+)\s*$")
+CONCEPT_CUT = "\u2026"  # the cut marker
+CONCEPT_BUILT = re.compile(r"^Built from store commit ([0-9a-f]{40})$", re.M)
+CONCEPT_BUILT_RECORDS = re.compile(r"^Built from records commit ([0-9a-f]{40})$", re.M)
+
+
+class ConceptError(Exception):
+    """A concept page cannot be rendered: its markers are wrong, or the ruled store cannot be read."""
+
+
+def concept_members(page_text):
+    """[(kind, id or the unread line)] for each list line between the `## Members` heading and the block's begin
+    marker, the next `## ` heading or the end. A line `- ruling: <id>` or `- record: <slug>` is a member; any other
+    list line has kind "other". A heading or list line inside a code fence is not read."""
+    members, inside_members = [], False
+    for _n, line in lines_outside_fences(page_text):
+        if line is None:
+            continue
+        if line.startswith("## "):
+            inside_members = line.strip() == "## Members"
+        elif CONCEPT_BEGIN in line:
+            inside_members = False
+        elif inside_members and line.startswith("- "):
+            found = CONCEPT_MEMBER.match(line)
+            members.append((found.group(1), found.group(2)) if found else ("other", line[2:].strip()))
+    return members
+
+
+def _text_lines(text):
+    """The lines of `text` that hold something, each stripped."""
+    return [line.strip() for line in str(text).splitlines() if line.strip()]
+
+
+def _first_line(text):
+    return next(iter(_text_lines(text)), "")
+
+
+def _quoted(entry):
+    """True when the entry holds the owner's own words: a non-empty `quote` (lint/ruled_store.py, module docstring)."""
+    return bool(_text_lines(entry.get("quote") or ""))
+
+
+def _who(entry):
+    """`owner` for an entry with a quote. Any other entry prints its source whole: its first line, then ` (+N lines)`
+    for the N lines after it. Nothing is cut."""
+    if _quoted(entry):
+        return "owner"
+    lines = _text_lines(entry.get("source") or "")
+    if not lines:
+        return "unknown source"
+    return lines[0] + (" (+%d lines)" % (len(lines) - 1) if len(lines) > 1 else "")
+
+
+def _code_span(text):
+    """`text` as one inline code span, so the STE lint and the markdown reader leave its bytes alone. The fence is one
+    backtick longer than the longest backtick run in the text, with a space pad when the text holds a backtick."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    fence = "`" * (longest + 1)
+    return "%s %s %s" % (fence, text, fence) if longest else fence + text + fence
+
+
+def _concept_store_lines(ids, entries):
+    """The lines of the `- ruling:` members found in `entries`: entries with a quote first, newest instant first in each
+    group (a tie keeps the member order), then an `- unknown:` line for each id no entry carries. A line ends at its
+    store id, with the step ids the entry names after it; it holds no built state, so it does not change with a step.
+    A line ends with ` — newer ruling: <id>` when ruled_store.superseder_of finds an open, checked, newer entry in
+    `entries` that names the ruling. The pointer says where a newer ruling is; the page claims nothing about force,
+    so a closed entry gets no mark."""
+    by_id = {}
+    for entry in entries:
+        by_id.setdefault(entry.get("id"), entry)
+    found = [by_id[i] for i in ids if i in by_id]
+    found.sort(key=lambda e: (not _quoted(e), -ruled_store.entry_instant(e).timestamp()))
+    lines = []
+    for entry in found:
+        slugs = ruled_store.steps_of(entry)
+        home = "store %s" % entry["id"] + (", %s %s" % ("step" if len(slugs) == 1 else "steps", ", ".join(slugs)) if slugs else "")
+        who, when = _who(entry), entry.get("at", "undated")
+        newer = ruled_store.superseder_of(entry, entries)
+        pointer = " %s newer ruling: %s" % (CONCEPT_DASH, newer.get("id", "?")) if newer else ""
+        if _quoted(entry):
+            quote = _text_lines(entry["quote"])
+            more = " (+%d lines)" % (len(quote) - 1) if len(quote) > 1 else ""
+            lines.append("- %s, %s: %s%s %s %s%s" % (who, when, _code_span('"%s"' % quote[0]), more, CONCEPT_DASH, home, pointer))
+        else:  # the store holds no owner quote, so the ruling text is the store's own, and is not shown as a quote
+            lines.append("- %s, %s, store text: %s %s %s%s" % (who, when, _first_line(entry.get("ruling") or ""), CONCEPT_DASH, home, pointer))
+    return lines + ["- unknown: ruling %s is not in the ruled store" % i for i in ids if i not in by_id]
+
+
+CONCEPT_RULING_HEADS = ("## The ruling", "## Ruling")
+CONCEPT_BOLD_BULLET = re.compile(r"^- \*\*(.+?)\*\*")
+CONCEPT_DATE = re.compile(r"\b20\d\d-\d\d-\d\d")
+CONCEPT_SENTENCE_CUT = 160  # characters of a record's first ruling sentence on its summary line
+
+
+def ruling_section(text):
+    """The lines of a record's ruling sections, the ones headed `## The ruling` or `## Ruling`, each to the next
+    heading; None when the record has neither heading. A line inside a code fence is not read."""
+    lines, inside, seen = [], False, False
+    for _n, line in lines_outside_fences(text):
+        if line is None:
+            continue
+        if line.startswith("#"):
+            inside = line.strip() in CONCEPT_RULING_HEADS
+            seen = seen or inside
+        elif inside:
+            lines.append(line)
+    return lines if seen else None
+
+
+def ruling_bullets(section):
+    """[(bold head, first date or "")] for each bullet of `section` (ruling_section lines), in order. A bullet is a
+    list line that opens with a bold head, and runs to the next blank line or list line; its date is the first
+    YYYY-MM-DD in it."""
+    bullets, open_bullet = [], None
+    for line in section:
+        found = CONCEPT_BOLD_BULLET.match(line)
+        if found:
+            open_bullet = [found.group(1), line]
+            bullets.append(open_bullet)
+        elif not line.strip() or line.startswith("- "):
+            open_bullet = None
+        elif open_bullet:
+            open_bullet[1] += "\n" + line
+    return [(head, (CONCEPT_DATE.search(body) or [""])[0]) for head, body in bullets]
+
+
+def _first_sentence(section):
+    """The first sentence of `section`, in the text of its first block: up to the first full stop that a space and a
+    capital letter, or the end, follows. It never ends inside an open double quote: it runs to the quote's close, and
+    past CONCEPT_SENTENCE_CUT characters it ends at the cut marker, before the open quote."""
+    found = blocks("\n".join(section))
+    text = flat(raw_of(found[0])) if found else ""
+    # `sentence`'s default end would stop at "e.g. the", so the summary asks for a capital letter after the stop.
+    first = sentence(text, r"[.!?](?=\s+[A-Z]|$)")
+    if first.count('"') % 2:
+        close = text.find('"', len(first))
+        first = text[:close + 1] if close >= 0 else first
+    cut = len(first) > CONCEPT_SENTENCE_CUT or first.count('"') % 2
+    if cut:
+        first = first[:CONCEPT_SENTENCE_CUT]
+        if first.count('"') % 2:
+            first = first[:first.rindex('"')].rstrip()
+        first += CONCEPT_CUT
+    return first
+
+
+class RecordsUnreadable(Exception):
+    """git cannot read the records commit's files: the check is unknown, not stale."""
+
+
+def _record_text(slug, root, records_commit):
+    """(found, text) of the record `slug`: the first listed record folder that holds it, read from the working tree, or
+    from `records_commit` when one is given. found is False when no folder holds it; text is None when it is there and
+    cannot be read. Raises RecordsUnreadable when git cannot read the commit's files."""
+    paths = ["%s/%s.md" % (folder, slug) for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind)]
+    if records_commit:
+        blobs, state = ruled_store.files_at_commit(root, records_commit, paths)
+        if state != "ok":
+            raise RecordsUnreadable(records_commit)
+        for rel in paths:
+            if rel in blobs:
+                try:
+                    return True, blobs[rel].decode("utf-8-sig").replace("\r\n", "\n")
+                except UnicodeDecodeError:
+                    return True, None
+        return False, None
+    for rel in paths:
+        path = os.path.join(root, *rel.split("/"))
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8-sig") as handle:
+                    return True, handle.read().replace("\r\n", "\n")
+            except (OSError, UnicodeDecodeError):
+                return True, None
+    return False, None
+
+
+def _concept_record_lines(slugs, root, records_commit=None):
+    """The lines of the `- record:` members, in the record's order. A record with bold bullets under its ruling
+    section gives one line per bullet: the bold head, the slug, the bullet's first date. Without one it gives one
+    summary line: the record's title, the first sentence of the section, the section's first date, the slug. A slug
+    with no record file, an unreadable record, or a record with no ruling heading gives an `- unknown:` line. With
+    `records_commit` each record is read as that commit holds it, not from the working tree."""
+    lines = []
+    for slug in slugs:
+        found, text = _record_text(slug, root, records_commit)
+        if not found:
+            lines.append("- unknown: record %s has no file in a listed record folder" % slug)
+            continue
+        if text is None:
+            lines.append("- unknown: record %s cannot be read" % slug)
+            continue
+        section = ruling_section(text)
+        if section is None:
+            lines.append("- unknown: record %s has no ruling section" % slug)
+            continue
+        bullets = ruling_bullets(section)
+        for head, date in bullets:
+            lines.append('- record, %s: "%s" %s %s, no step' % (date or "no date", head, CONCEPT_DASH, slug))
+        if not bullets:
+            date = CONCEPT_DATE.search("\n".join(section))
+            sentence = _first_sentence(section)
+            title = next((line[2:].strip() for _n, line in lines_outside_fences(text) if line is not None and line.startswith("# ")), slug)
+            lines.append("- record, %s: %s, ruling text: %s %s %s, no step"
+                         % (date.group(0) if date else "no date", title, (_code_span(sentence) if sentence else "no text"), CONCEPT_DASH, slug))
+    return lines
+
+
+def concept_block_span(page_text):
+    """(begin, end): the index of CONCEPT_BEGIN and of CONCEPT_END. Raises ConceptError unless the page has one marker pair, begin first."""
+    begin, end = page_text.find(CONCEPT_BEGIN), page_text.find(CONCEPT_END)
+    if page_text.count(CONCEPT_BEGIN) != 1 or page_text.count(CONCEPT_END) != 1 or begin > end:
+        raise ConceptError("the page needs one %s, then one %s" % (CONCEPT_BEGIN, CONCEPT_END))
+    return begin, end
+
+
+def recorded_commit(page_text):
+    """The store commit a page records on its `Built from store commit <40-hex>` line inside the block, or None."""
+    begin, end = concept_block_span(page_text)
+    found = CONCEPT_BUILT.search(page_text[begin:end])
+    return found.group(1) if found else None
+
+
+def recorded_records_commit(page_text):
+    """The commit a page records on its `Built from records commit <40-hex>` line inside the block, or None (a page
+    built before the line existed)."""
+    begin, end = concept_block_span(page_text)
+    found = CONCEPT_BUILT_RECORDS.search(page_text[begin:end])
+    return found.group(1) if found else None
+
+
+def render_concept(page_text, repo_root, entries=None, steps=None, commit=None, records_commit=None):
+    """The text of a concept page with its block regenerated: the lines between CONCEPT_BEGIN and CONCEPT_END. Each
+    byte outside the markers stays. The members are the list lines under `## Members`. A `- ruling: <id>` member is
+    one line from the ruled store entry that `entries` holds (the store read through lint/ruled_store.py when None);
+    a `- record: <slug>` member is one line per bold bullet of that record's ruling section (or one summary line), after the store lines. A member that
+    resolves to nothing is a `- unknown:` line. With `commit`, the block opens with its `Built from store commit` line. With `records_commit`, the record members are read from
+    that commit (git show), and a `Built from records commit` line follows the store line; without it they are read from the working tree.
+    `steps` is accepted and not read: the render does not depend on step status, so a ruling that lands changes no
+    line. A ruling line does depend on the store: a newer open, checked entry that supersedes the ruling adds a
+    pointer to it (see _concept_store_lines). The page claims nothing about whether a ruling is in force. Raises ConceptError on a page without one marker pair, or on a store that cannot be read."""
+    begin, end = concept_block_span(page_text)
+    members = concept_members(page_text)
+    ruling_ids = list(dict.fromkeys(i for kind, i in members if kind == "ruling"))
+    record_slugs = list(dict.fromkeys(i for kind, i in members if kind == "record"))
+    if entries is None:
+        entries, state = ruled_store.read_store(repo_root)
+        if state != "ok":
+            raise ConceptError("the ruled store at %s is %s" % (ruled_store.STORE_REF, state))
+    lines = _concept_store_lines(ruling_ids, entries) + _concept_record_lines(record_slugs, repo_root, records_commit)
+    lines.sort(key=lambda line: line.startswith("- unknown:"))  # stable: the unknown lines go last
+    lines += ["- unknown: member %s is not a ruling or a record" % text for kind, text in members if kind == "other"]
+    built = ("Built from store commit %s\n\n" % commit if commit else "") + ("Built from records commit %s\n\n" % records_commit if records_commit else "")
+    return page_text[:begin + len(CONCEPT_BEGIN)] + "\n" + built + "".join(line + "\n" for line in lines) + page_text[end:]
+
+
+def is_concept_page(rel):
+    """True for a concept page: a .md file directly under CONCEPTS_DIR, but not its README.md. `rel` is a repo-relative path."""
+    folder, _, name = rel.replace("\\", "/").rpartition("/")
+    return folder == CONCEPTS_DIR and name.endswith(".md") and name != "README.md"
+
+
+def concept_pages():
+    """The concept pages under the root, as relative paths: each file of docs/concepts that is_concept_page accepts."""
+    base = os.path.join(ROOT, *CONCEPTS_DIR.split("/"))
+    try:
+        names = sorted(os.listdir(base)) if os.path.isdir(base) else []
+    except OSError as err:
+        raise Unreadable(CONCEPTS_DIR) from err
+    return [rel for rel in ("%s/%s" % (CONCEPTS_DIR, n) for n in names) if is_concept_page(rel)]
+
+
+def listed_record_paths(pages):
+    """The repo-relative path of each record file that a page in `pages` lists as a `- record:` member, in each listed
+    record folder that could hold it (a path with no file is still named, so a deleted record counts)."""
+    return record_paths_of(i for rel in pages for kind, i in concept_members(read(rel)) if kind == "record")
+
+
+def record_paths_of(slugs):
+    """The repo-relative path of each record file that could hold one of `slugs`, in each listed record folder."""
+    folders = dict.fromkeys(folder for kind, _folder in listed_folders(ROOT) for folder in layout.candidates(ROOT, kind))
+    return ["%s/%s.md" % (folder, slug) for slug in dict.fromkeys(slugs) for folder in folders]
+
+
+def _deleted_members(page_text):
+    """The `- record:` slugs of a page with no file in the working tree that a commit on HEAD once touched: a member
+    deleted or renamed, not a slug that never named a record. A glob or a typo has no touching commit, so it stays an
+    `- unknown:` line. A git log that fails counts the slug as not deleted; run_concepts has already read that log."""
+    slugs = dict.fromkeys(i for kind, i in concept_members(page_text) if kind == "record")
+    gone = [slug for slug in slugs if not _record_text(slug, ROOT, None)[0]]
+    return [slug for slug in gone
+            if ruled_store.last_commit_touching(ROOT, "HEAD", record_paths_of([slug]))[0]]
+
+
+def run_concepts(check):
+    """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and, per page, from the
+    newest commit on HEAD that touched one of that page's own `- record:` member files (a page with no record member
+    records none), or with `check` render each page from the commits it records and compare. 1 on a stale page, a page
+    that cannot render, a page with no recorded store commit, a page whose member record is gone from the working tree
+    since its recorded records commit (deleted or renamed), or listed record files with uncommitted changes (write
+    mode: HEAD would not hold what the write read), 2 when the ruled store or HEAD cannot be read, EXIT_UNKNOWN when a
+    recorded commit cannot be read, and, in write mode, when the clone is shallow and a page lists records (git log
+    would name the boundary commit, not the last toucher) or when a page's git log of its member files fails. A page whose recorded commits are behind the store's tip or the live records
+    passes, with a note. A page with no records commit line reads the live record files."""
+    pages = concept_pages()
+    if not pages:
+        return 0
+    tip = ruled_store.store_commit(ROOT)
+    if not check:
+        entries, state = ruled_store.read_store(ROOT, tip) if tip else ([], "absent")
+        if state != "ok":
+            emit("hook_catalog: the ruled store at %s is %s\n" % (ruled_store.STORE_REF, state))
+            return 2
+        dirty = ruled_store.uncommitted_paths(ROOT, listed_record_paths(pages))
+        if dirty is None:
+            emit("unknown: git could not say whether the listed record files have uncommitted changes\n")
+            return ruled_store.EXIT_UNKNOWN
+        if dirty:
+            emit("hook_catalog: not writing the concept pages, since listed record files have uncommitted changes (%s): "
+                 "commit the record edits first, so HEAD holds what the pages read\n" % ", ".join(dirty))
+            return 1
+        if ruled_store.store_commit(ROOT, "HEAD") is None:
+            emit("hook_catalog: HEAD names no commit, so the pages cannot record their records commit\n")
+            return 2
+        if listed_record_paths(pages):
+            shallow = ruled_store.is_shallow(ROOT)
+            if shallow is None:
+                emit("unknown: git could not say whether this clone is shallow\n")
+                return ruled_store.EXIT_UNKNOWN
+            if shallow:
+                emit("unknown: this clone is shallow, so git log names its boundary commit, not the commit that last touched a "
+                     "member record: not writing the concept pages; fetch the full history first\n")
+                return ruled_store.EXIT_UNKNOWN
+    code, stores = 0, {}
+    for rel in pages:
+        text = read(rel)
+        try:
+            records_commit, note_records = None, False
+            if check:
+                commit = recorded_commit(text)
+                if commit is None:
+                    emit("%s records no store commit: run %s --concepts\n" % (rel, REGEN))
+                    code = max(code, 1)
+                    continue
+                if commit not in stores:
+                    stores[commit] = ruled_store.read_store_at_commit(ROOT, commit)
+                    tip = tip or ruled_store.store_commit(ROOT)
+                entries, state = stores[commit]
+                if state != "ok":
+                    emit("unknown: %s records store commit %s, which cannot be read here\n" % (rel, commit))
+                    code = max(code, ruled_store.EXIT_UNKNOWN)
+                    continue
+                records_commit = recorded_records_commit(text)
+                if records_commit and not ruled_store.store_commit(ROOT, records_commit):
+                    # No fetch: the store's fetch reads the roadmap ref, which cannot hold a main commit.
+                    emit("unknown: %s records records commit %s, which cannot be read here\n" % (rel, records_commit))
+                    code = max(code, ruled_store.EXIT_UNKNOWN)
+                    continue
+                if records_commit:
+                    slugs = list(dict.fromkeys(i for kind, i in concept_members(text) if kind == "record"))
+                    gone = [slug for slug in slugs if _record_text(slug, ROOT, records_commit)[0] and not _record_text(slug, ROOT, None)[0]]
+                    if gone:
+                        emit("%s: member record %s was in the records commit %s and is gone from the working tree (deleted or renamed): "
+                             "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(gone), records_commit, REGEN))
+                        code = max(code, 1)
+                        continue
+                    note_records = _concept_record_lines(slugs, ROOT) != _concept_record_lines(slugs, ROOT, records_commit)
+            else:
+                commit = tip
+                paths = listed_record_paths([rel])
+                if paths:  # a page with no record member records none: no record bytes depend on any commit
+                    records_commit, state = ruled_store.last_commit_touching(ROOT, "HEAD", paths)
+                    if state != "ok":
+                        emit("unknown: git could not say which commit last touched the record files of %s\n" % rel)
+                        code = max(code, ruled_store.EXIT_UNKNOWN)
+                        continue
+                    deleted = _deleted_members(text)
+                    if deleted:
+                        emit("%s: member record %s has no file in the working tree, though a commit touched it (deleted or renamed): "
+                             "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(deleted), REGEN))
+                        code = max(code, 1)
+                        continue
+            page = render_concept(text, ROOT, entries=entries, commit=commit, records_commit=records_commit)
+        except ConceptError as err:
+            emit("%s: %s\n" % (rel, err))
+            code = max(code, 1)
+            continue
+        except RecordsUnreadable as err:
+            emit("unknown: %s records records commit %s, whose files git cannot read here\n" % (rel, err))
+            code = max(code, ruled_store.EXIT_UNKNOWN)
+            continue
+        if check and text != page:
+            emit("%s is stale: run %s --concepts\n" % (rel, REGEN))
+            code = max(code, 1)
+        elif check:
+            if tip and tip != commit:
+                emit("note: %s was built from store commit %s, and the store is now at %s: run %s --concepts to catch up\n"
+                     % (rel, commit, tip, REGEN))
+            if note_records:
+                emit("note: %s was built from records commit %s, and the records in the working tree have moved since: run %s --concepts to catch up\n"
+                     % (rel, records_commit, REGEN))
+        elif text != page:
+            with open(os.path.join(ROOT, *rel.split("/")), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(page)
+            emit("wrote %s\n" % rel)
+    return code
+
+
 def pull_request_run():
     """True on a pull request run in Actions, as the stamp engine reads it (onDefaultBranch), or on a dispatched
     run of any branch other than main. A lane's dispatched run needs the waiver for its retire run."""
@@ -774,14 +1190,19 @@ def main(argv):
     parser = argparse.ArgumentParser(description="Write docs/catalog.md and docs/records.md.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--print", action="store_true", dest="show", help="write the catalog page to stdout, exit 1 on a problem")
-    mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text")
+    mode.add_argument("--check", action="store_true", help="exit 1 when a page is stale or a source is empty or keeps overruled text; it also checks each docs/concepts page, as --concepts --check does")
+    parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
     args = parser.parse_args(argv)
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
+    if args.concepts and (args.show or args.records_only):
+        parser.error("--concepts writes the concept pages alone, so it cannot go with --print or --records-only")
     ROOT = os.path.abspath(args.root or os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
     try:
+        if args.concepts:
+            return run_concepts(args.check)
         pages, problems = {}, []
         if has_catalog_parts() and not args.records_only:
             pages[PAGE], problems = render()
@@ -799,9 +1220,11 @@ def main(argv):
                 # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.
                 if state and not (rel == RECORDS_PAGE and pull_request_run()):
                     problems.append("%s is %s: run %s" % (rel, state, REGEN))
+        # The plain check also checks every concept page, the way --concepts --check does, so one CI step covers both.
+        concept_code = run_concepts(True) if args.check and not args.records_only else 0
         if problems:
             emit("".join(p + "\n" for p in problems))
-            return 1
+            return max(1, concept_code)
         if not args.check:
             for rel, page in pages.items():
                 if has_file(rel) and read(rel) == page:
@@ -811,7 +1234,7 @@ def main(argv):
                 with open(target, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(page)
                 emit("wrote %s\n" % rel)
-        return 0
+        return concept_code
     except Unreadable as err:
         emit("hook_catalog: cannot read %s\n" % err)
         return 2

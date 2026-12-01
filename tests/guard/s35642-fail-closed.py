@@ -3,12 +3,19 @@ FAMILY = "fail-closed"
 
 
 def _guard_siblings(folder):
-    """The guard_* modules in `folder`, by name: every guard_*.py, so a new module cannot be missed.
+    """The guard_* modules in `folder`, by name: every guard_*.py, so a new module cannot be missed. The launcher is
+    launch_guard.py, outside that pattern: it starts guard.py from its bytecode cache and judges no call.
     Test files start with test_, so they are never listed. _guard_copy copies these and every other module in the folder."""
-    return sorted(e[:-3] for e in os.listdir(folder) if e.startswith("guard_") and e.endswith(".py"))
+    return sorted(e[:-3] for e in os.listdir(folder)
+                  if e.startswith("guard_") and e.endswith(".py"))
 
 
-FAILCLOSED_MODULES = tuple(_guard_siblings(os.path.dirname(GUARD)))
+# The modules the write-family move adds (decision guard-split-by-family). This section is their one home: the
+# fail-closed, order, load and stamp checks below read this list. Each one is a guard_*.py that guard.py imports.
+FAMILY_MOVE_MODULES = ("guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                       "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
+                       "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait")
+FAILCLOSED_MODULES = tuple(sorted(set(_guard_siblings(os.path.dirname(GUARD))) | set(FAMILY_MOVE_MODULES)))
 FAILCLOSED_REMEDY = ("install.sh", "install.ps1")
 FAILCLOSED_CALL = "ls"                # harmless: a refusal can only come from the missing module
 FAILCLOSED_CONTROL = "pkill -f node"  # an intact copy denies it, so its exit code is the deny's
@@ -52,7 +59,7 @@ def _run_copy(folder, command, name, pythonpath=None):
     """One Bash call through the copy's guard.py, with a config folder of its own. The script's own folder
     is on the path, so the sibling imports resolve there."""
     payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}, "cwd": NOGIT})
-    return subprocess.run([sys.executable, os.path.join(folder, "guard.py")], input=payload,
+    return subprocess.run(guard_start(os.path.join(folder, "guard.py")), input=payload,
                           capture_output=True, text=True, env=_copy_env(name, pythonpath), timeout=120)
 
 
@@ -210,7 +217,7 @@ LOG_CHECKS_EXTRA.append(("audit-high fail-closed list: FAILCLOSED_MODULES matche
 
 
 def _constant_drop_goes_red():
-    """Drop guard_wsl from a copy of the guard's own module constant, the one the guard loads. The list
+    """Drop guard_rule9 from a copy of the guard's own module constant, the one the guard loads. The list
     check must go red on that copy. The copy is a scratch folder under ROOT, and GUARD is swapped only
     for the call, then restored."""
     global GUARD
@@ -218,22 +225,22 @@ def _constant_drop_goes_red():
     path = os.path.join(folder, "guard.py")
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
-    needle = '"guard_mask_script", "guard_wsl")'
+    needle = '"guard_rule9", "guard_load_brake")'
     if text.count(needle) != 1:
         return False, "the guard's constant no longer reads %s once, so the drop cannot be made" % needle
     with open(path, "w", encoding="utf-8") as handle:
-        handle.write(text.replace(needle, '"guard_mask_script")'))
+        handle.write(text.replace(needle, '"guard_load_brake")'))
     saved, GUARD = GUARD, path
     try:
         ok, note = _list_names_every_sibling()
     finally:
         GUARD = saved
     if ok:
-        return False, "the list check stays green with guard_wsl dropped from the guard's constant"
-    return True, "red on the copy with guard_wsl dropped: %s" % note
+        return False, "the list check stays green with guard_rule9 dropped from the guard's constant"
+    return True, "red on the copy with guard_rule9 dropped: %s" % note
 
 
-LOG_CHECKS_EXTRA.append(("audit-high fail-closed list: a guard constant without guard_wsl turns the list red",
+LOG_CHECKS_EXTRA.append(("audit-high fail-closed list: a guard constant without guard_rule9 turns the list red",
                          _constant_drop_goes_red))
 
 
@@ -282,7 +289,7 @@ PLACEHOLDER_LINE = '# INSTALL_ID = "uninstalled"'
 def _every_loaded_module_carries_the_placeholder():
     """guard.py and each module of its load list hold the placeholder line, so an install stamps every one."""
     folder = os.path.dirname(GUARD)
-    names = ("guard",) + _guard_family_constant(GUARD)
+    names = tuple(sorted(set(("guard",) + _guard_family_constant(GUARD) + FAMILY_MOVE_MODULES)))
     bare = []
     for name in names:
         try:
@@ -293,7 +300,7 @@ def _every_loaded_module_carries_the_placeholder():
         if PLACEHOLDER_LINE not in lines:
             bare.append(name)
     if bare:
-        return False, "no placeholder line in %s: an installed copy leaves them unstamped" % ", ".join(sorted(bare))
+        return False, "no placeholder line, or no file, in %s: an installed copy leaves them unstamped" % ", ".join(sorted(bare))
     return True, "guard.py and the %d modules it loads each carry the placeholder line" % (len(names) - 1)
 
 
@@ -328,3 +335,41 @@ LOG_CHECKS_EXTRA.append(("install-stamp: every module the guard loads carries th
                          _every_loaded_module_carries_the_placeholder))
 LOG_CHECKS_EXTRA.append(("install-stamp: a stamped copy allows the plain call, not guard-crash",
                          stamped_install_check))
+
+
+def _moved_modules_load_in_list_order():
+    """The moved modules sit in guard._FAMILY_MODULES, in FAMILY_MOVE_MODULES' order, just before guard_mask_script.
+    The tuple still ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake: the tail the list pin above reads."""
+    order = _guard_family_constant(GUARD)[1:]
+    absent = [name for name in FAMILY_MOVE_MODULES if name not in order]
+    if absent:
+        return False, "not in guard._FAMILY_MODULES: %s" % ", ".join(absent)
+    stop = order.index("guard_mask_script")
+    if order[stop - len(FAMILY_MOVE_MODULES):stop] != FAMILY_MOVE_MODULES:
+        return False, "not directly before guard_mask_script, in list order"
+    if order[-4:] != ("guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake"):
+        return False, "the tuple no longer ends guard_mask_script, guard_wsl, guard_rule9, guard_load_brake"
+    return True, "the %d moved modules sit just before guard_mask_script, in list order" % len(FAMILY_MOVE_MODULES)
+
+
+def _loader_imports_moved_modules():
+    """guard.py's module-level retry loop imports each moved module by name. A load that misses one retries and fails closed."""
+    with open(GUARD, encoding="utf-8") as handle:
+        tree = ast.parse(handle.read(), filename=GUARD)
+    imported = set()
+    for loop in (node for node in tree.body if isinstance(node, ast.While)):
+        for node in ast.walk(loop):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module)
+    absent = [name for name in FAMILY_MOVE_MODULES if name not in imported]
+    if absent:
+        return False, "the loader's retry loop does not import %s" % ", ".join(absent)
+    return True, "the loader's retry loop imports each of the %d moved modules" % len(FAMILY_MOVE_MODULES)
+
+
+LOG_CHECKS_EXTRA.append(("write family move: the moved modules sit in _FAMILY_MODULES in list order, before guard_mask_script",
+                         _moved_modules_load_in_list_order))
+LOG_CHECKS_EXTRA.append(("write family move: the retry loop imports each moved module by name",
+                         _loader_imports_moved_modules))

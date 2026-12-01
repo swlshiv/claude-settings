@@ -114,7 +114,7 @@ add("lane-start-settings: lane tag with a no-break-space-only source_url is deni
     model="sonnet", source_url="\u00a0")
 add("lane-start-settings: upper-case lane tag with no model is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:shivinate7/claude-settings"], source_url=LANE_SOURCE_URL)
+    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS], source_url=LANE_SOURCE_URL)
 add("lane-start-settings: a denied lane with no source_url names source_url in its reason", "deny",
     "lane-start-settings", tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags=OWN_LANE_TAGS,
     model="sonnet", carries="source_url")
@@ -130,7 +130,7 @@ LANE_START_GH = os.path.join(ROOT, "lanestart-gh")
 
 def build_lane_start_gh():
     """The stand-in pull request tool for claude-settings: it answers only that repo, and holds no open pull request."""
-    make_fake_gh(LANE_START_GH, "main", need=["shivinate7/claude-settings"])
+    make_fake_gh(LANE_START_GH, "main", need=[ARCH_REPO_SETTINGS])
 
 
 lazy_fixture([LANE_START_GH], build_lane_start_gh)
@@ -139,11 +139,11 @@ lazy_fixture([LANE_START_GH], build_lane_start_gh)
 # and no open pull request, so lane-start-settings is the one broken rule and its refusal prints.
 add("lane-start-settings: lane tag among several tags with no source_url is denied", "deny", "lane-start-settings",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:shivinate7/claude-settings", "cs-step:lane-start-settings", "cs-build:lane"], model="sonnet",
+    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"], model="sonnet",
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
 add("lane-start-settings: lane tag among several tags with a model and a source_url is allowed", "allow",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["cs-repo:shivinate7/claude-settings", "cs-step:lane-start-settings", "cs-build:lane"],
+    tags=["cs-repo:" + ARCH_REPO_SETTINGS, "cs-step:lane-start-settings", "cs-build:lane"],
     model="sonnet", source_url=LANE_SOURCE_URL,
     transcript=role_path("lane-start-listed"), env_path=fake_gh_path(LANE_START_GH))
 add("lane-start-settings: coordinator call with no model and no source_url is allowed", "allow",
@@ -211,7 +211,7 @@ add("floor lane: a lane refused below the floor names source_url in its reason",
     model="haiku", source_url=LANE_SOURCE_URL, carries="source_url")
 add("floor lane: an upper-case lane tag on haiku gets the lane remedy", "deny", "agent-model-floor",
     tool=LANE_TOOL, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD,
-    tags=["CS-BUILD:LANE", "cs-repo:shivinate7/claude-settings"],
+    tags=["CS-BUILD:LANE", "cs-repo:" + ARCH_REPO_SETTINGS],
     model="haiku", source_url=LANE_SOURCE_URL, carries="model sonnet", lacks=LANE_FLOOR_LACKS)
 add("floor lane: a lane tag given as one string on haiku gets the lane remedy", "deny", "agent-model-floor",
     tool=LANE_TOOL, title=LANE_TITLE, cwd=LANE_REPO, prompt=LANE_PROMPT, effort=LANE_EFFORT_FIELD, tags="cs-build:lane",
@@ -303,6 +303,8 @@ FORBIDDEN_IN_A_REASON = (ENV, ROOT, slash(ROOT),"settings.json", "CLAUDE.md", "g
 # rule 8's reason too.
 REASON_MAY_NAME = {
     "agent-model-cap": (ROOT, slash(ROOT), "settings.json", ".claude"),
+    # The role row names the owner's held haiku ceiling: haiku is the remedy here, not the forbidden target.
+    "agent-role-model": ("haiku",),
     # The refusal names the handoff the session must read: under the config folder, which is ROOT here
     # and ~/.claude in a session. That path is the remedy, so the rule may name its folder.
     "handoff-unread": (ROOT, slash(ROOT), ".claude"),
@@ -318,6 +320,9 @@ REASON_MAY_NAME = {
     # The refusal names the premises it refuses and their Source tokens, and may name the handoff it judges, under the
     # config folder, as handoff-sections does.
     "handoff-checked-stamp": (ROOT, slash(ROOT), ".claude"),
+    # The refusal names the output file of a background `merge <pr> --ready` run the session never read. That file is
+    # the remedy, and it sits under the run folder, which is ROOT here, as the handoff sits under ROOT for handoff-unread.
+    "ready-mcp-mark-guard": (ROOT, slash(ROOT)),
 }
 
 
@@ -345,6 +350,10 @@ def playwright_remedy_case():
     if named:
         return False, "the remedy names %r, a forbidden target or another path" % named[0]
     return True, "refused, and the remedy names the stale __dirlock and pgrep -f playwright"
+
+
+# decide names no lazy fixture for this case, so it reads none: the result is the same with every fixture built.
+FIXTURELESS_CHECKS.add(playwright_remedy_case)
 
 
 def powershell_backslash_case():
@@ -421,7 +430,7 @@ def merge_tool_missing_case():
     env["CLAUDE_CONFIG_DIR"] = os.path.join(folder, "cfg")
     env["PATH"] = GHMAIN + os.pathsep + PY_PATH
     result = subprocess.run(
-        [sys.executable, copy],
+        guard_start(copy),
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 12"},
                           "cwd": NOGIT}),
         capture_output=True, text=True, env=env, timeout=60)
@@ -429,7 +438,7 @@ def merge_tool_missing_case():
         return False, "expected a deny that names the unloadable tool, got %r" % result.stdout[:120]
     # The same copy cannot read the record folders either. The cite rule stands down, and the log says so.
     result = subprocess.run(
-        [sys.executable, copy],
+        guard_start(copy),
         input=json.dumps({"tool_name": "Bash", "cwd": NOGIT, "tool_input": {
             "command": VCS + ' commit -m "cites decisions/one-shared-record-stamp.md"'}}),
         capture_output=True, text=True, env=env, timeout=60)
@@ -468,7 +477,7 @@ def merge_import_exits_case():
     env["CLAUDE_CONFIG_DIR"] = os.path.join(folder, "cfg")
     env["PATH"] = GHPEND + os.pathsep + PY_PATH
     result = subprocess.run(
-        [sys.executable, os.path.join(hooks, "guard.py")],
+        guard_start(os.path.join(hooks, "guard.py")),
         input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 12"},
                           "cwd": NOGIT}),
         capture_output=True, text=True, env=env, timeout=60)
@@ -622,7 +631,7 @@ def log_env_case():
     env.pop("CLAUDE_CODE_REMOTE", None)
     env["CLAUDE_CONFIG_DIR"] = folder
     result = subprocess.run(
-        [sys.executable, GUARD],
+        guard_start(GUARD),
         input=json.dumps({"tool_name": "Write",
                           "tool_input": {"file_path": "C:/repo/" + ENV},
                           "cwd": "C:/repo"}),
@@ -1707,7 +1716,7 @@ def worktree_home_scratchpad_case():
         # a. Incident 2's shape, top-level. A leading variable names the own worktree, and the
         # branch, mkdir, cp, add and commit run inside it, then the shell returns to the primary.
         def incident_2(worktree):
-            return ('W=%s; cd "$W" && git branch --show-current && mkdir -p docs/plans/trial-briefs'
+            return ('W=%s; set -euo pipefail; cd "$W" && git branch --show-current && mkdir -p docs/plans/trial-briefs'
                     ' && cp %s docs/plans/trial-briefs/q.md && git add docs/plans/trial-briefs/q.md'
                     ' && git commit -m "x" 2>&1 | tail -2; git rev-parse --short HEAD; cd %s'
                     % (slash(worktree), slash(brief), slash(primary)))
@@ -2655,14 +2664,20 @@ def _slash_c_builder_hit(name, target):
     primary = _c_form_fixture(name)
     cwd = "/c/" + os.path.basename(primary)
     guard = _load_guard_module()
-    real_expanded, real_name = guard._expanded, os.name
-    guard._expanded = _slash_c_expanded(real_expanded, ROOT)
+    # role_write_hit reads `_expanded` in guard_paths, where the move put it, and drive_form_cwd reads
+    # the one in guard_checkout.py. Both are wrapped, so the probe and the target read the `/c/` cwd the same way.
+    paths = guard.role_write_hit.__globals__
+    checkout = guard.drive_form_cwd.__globals__
+    real_expanded, real_checkout, real_name = paths["_expanded"], checkout["_expanded"], os.name
+    paths["_expanded"] = _slash_c_expanded(real_expanded, ROOT)
+    checkout["_expanded"] = _slash_c_expanded(real_checkout, ROOT)
     os.name = "nt"
     try:
         return guard.role_write_hit("builder", {"content": "x"}, target, cwd, "")
     finally:
         os.name = real_name
-        guard._expanded = real_expanded
+        paths["_expanded"] = real_expanded
+        checkout["_expanded"] = real_checkout
 
 
 def worktree_home_cwd_builder_refuse_case():

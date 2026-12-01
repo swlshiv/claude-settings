@@ -1,0 +1,1 @@
+- kill-reap-proc-refuse-untested: The Linux /proc fallback runs only in StopHoldersWithoutPs, and only on ubuntu. Its assert (`ended or reasons`) passes on a None start, so the refuse path is untested. Seen: 2026-11-29 x1

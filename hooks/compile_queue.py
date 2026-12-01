@@ -1,0 +1,1009 @@
+#!/usr/bin/env python3
+"""compile-queue: the one Mac-wide queue for compiles (a build or a test run that fills the CPUs).
+
+Usage:
+  compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD...
+  compile-queue waits
+
+run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
+       CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
+       after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
+       (a push the store refused, a slot that kept changing, a full disk, a bad argument). A run that waits prints one stderr line
+       starting `waiting:`.
+waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
+       its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
+       `cpu_src=floor` has a lower bound for CPU, so it is left out of both and named as `floor runs N`.
+--work LABEL names the kind of work (default `compile`; letters, digits, `.`, `_` and `-`). It reaches only the log: `kind=` still
+       names the grant.
+
+Slots: COMPILE_SLOTS when a positive integer, else a quarter of the CPUs; never fewer than 3 and never more than the CPU count
+(`slot_count`). COMPILE_QUEUE_CPUS stands in for os.cpu_count(). Slot `compile-<hosthash>-<n>` belongs to one host (COMPILE_QUEUE_HOST,
+else the hardware id, else the hostname, hashed), so a holder of another host is never judged or taken over.
+Order: strict first come, first served. A run that cannot take a slot at once files a ticket in one of the host's waiter cells
+`compile-<hosthash>-w<k>`, and only the earliest live ticket may take a free slot; a newcomer behind a live ticket files its own.
+Past 16 waiters a run waits with no ticket. A ticket of a dead run is ignored.
+Liveness: a holder is live when its pid is alive and its start time is the one its record holds: `ps -o lstart=` on a Mac (bin/sim-lease
+`is_live`, the one home), the process creation time (hooks/git_reads.py `_process_start_ms`) on Windows. A slot whose holder is dead is
+taken over, and the log says so. SIGKILL is recovered at the next take.
+Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
+No-op (`queue_off`, which loads no sim-lease): CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`).
+Also a cloud session (CLAUDE_CODE_REMOTE is `true`) and every Windows run, which has no store yet: CMD runs at once, nothing is taken
+and no store is touched. The CPU of CMD is still timed and logged on every one of those paths.
+Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
+a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run. The command is read as the outer guard
+reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time`), `sh -c` and `bash -c` strings with several commands, and
+`( ... )` and `$(...)`; a comment or a quoted text boots nothing. A command with no word `simctl` or `xcodebuild` is no boot, so a skip
+run (the no-op modes) loads no guard_simulator; the refusal still comes before the skip check.
+Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
+Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
+read (decision lease, unknown reads; compile kind only). An older bin/sim-lease, without the compile cells, reads as an unread store. A refused push and a slot that kept changing still refuse.
+
+Store: two backends behind one interface (read the host's cells, take a cell, give a cell back). With no --repo-dir or --remote, a Mac run
+keeps its cells in bin/sim-lease's state (SimLeaseStore): lease entries of device `compile` named `compile-<hosthash>-<n>` in leases.json, under
+sim-lease's flock, with its State class, its liveness test and its state folder. --repo-dir or --remote names the git one: a cell is the
+lease ref lease/<cell> on that remote (hooks/lease.py), with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname,
+user name, path or calling repo. A git home can replace the default store later: the interface is read, take and give.
+Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 1 s (sim-lease) or 5 s (git).
+
+Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
+`t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
+work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows, `cpu_src=job` (the job total,
+and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
+`cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
+saw it, so the number is a lower bound). `waits` leaves the `floor` lines out of its CPU and cores and counts them apart.
+A run whose CMD never started logs cpu_s=0.00 wall_s=0.00; a stop during the start logs cpu_s=-.
+CPU: timed around CMD alone, on every path, so the queue's own git and `ps` starts never count. Mac: getrusage(RUSAGE_CHILDREN) before
+and after (each child the run waited for, grandchildren included). Windows: the run joins a Job Object before it starts CMD; the CPU is the
+job's accounting total over the window minus this process's own GetProcessTimes over the window.
+A fault of the queue itself logs kind=error exit=1 and its traceback reaches stderr.
+A run ended by SIGKILL writes none. Reader: `waits`.
+Cost per run (one run of `true`): `uname`, `ioreg` and `ps` once each, 0.6 s wall with the guard import, and no git on the sim-lease store.
+A take is one locked read and one locked write of leases.json, a give back one locked write; a poll while waiting is one locked read
+(every 1 s) and one `ps` per live holder or ticket. The git store adds 13 git starts for a take and its give back (one `ls-remote`; 6 for
+the take's push; 6 for the give back's push), plus 2 (`fetch`, `log`) per record on the remote that this process has not read, and a take
+of a cell that holds a released record reads it; each poll is one `ls-remote` (every 5 s).
+The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
+one log line about 37 bytes longer. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s. A Windows run starts no process of its own (no `uname`, `ioreg` or `ps`).
+Files written: the log line (on Windows too, under a byte lock), and for the sim-lease store leases.json (rewritten on a change) and its lock file. No daemon and no timer.
+"""
+import argparse
+import contextlib
+import hashlib
+import inspect
+import importlib.machinery
+import importlib.util
+import os
+import re
+import shlex
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import time
+from collections import namedtuple
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
+
+SLOT_FLOOR = 3
+WAITER_CELLS = 16
+DEFAULT_WAIT_S = 540  # inside one 600 s foreground call
+LOCAL_POLL_S = 1.0
+GIT_POLL_S = 5.0
+LOST_TAKES_MAX = 5  # takes lost in a row with no wait between: the cell keeps changing
+KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
+LOG_MAX = 2000
+STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
+
+Cell = namedtuple("Cell", "entry token")  # entry: dict of the live record, None when free; token: what a take must still find
+
+
+class StoreUnread(Exception):
+    """The store could not be read: the run is granted over the cap, as the lease decision rules for a compile."""
+
+
+class Refused(Exception):
+    """A push the store refused, or a cell that kept changing: the run exits 2."""
+
+
+class Stopped(Exception):
+    """INT, TERM or HUP reached the run before its CMD started."""
+
+    def __init__(self, signum):
+        super().__init__(signum)
+        self.signum = signum
+
+
+# ---------------------------------------------------------------- helpers
+
+def slot_count(env, cpus):
+    """The slot count: COMPILE_SLOTS when a positive integer, else a quarter of the CPUs, floored at SLOT_FLOOR and capped at the CPU count."""
+    cpus = max(1, int(cpus))
+    raw = env.get("COMPILE_SLOTS", "")
+    wanted = int(raw) if re.fullmatch(r"[0-9]+", raw) and int(raw) > 0 else cpus // 4
+    return min(cpus, max(SLOT_FLOOR, wanted))
+
+
+def cpu_count(env):
+    raw = env.get("COMPILE_QUEUE_CPUS", "")
+    return int(raw) if re.fullmatch(r"[0-9]+", raw) and int(raw) > 0 else (os.cpu_count() or 1)
+
+
+_sim_lease_module = []
+
+
+def sim_lease():
+    """bin/sim-lease, loaded by path as hooks/guard_simulator.py sim_lease_holds loads it: the one home of start_time and is_live."""
+    if not _sim_lease_module:
+        keep = sys.dont_write_bytecode
+        try:
+            sys.dont_write_bytecode = True
+            path = os.path.join(HERE, "..", "bin", "sim-lease")
+            loader = importlib.machinery.SourceFileLoader("sim_lease", path)
+            spec = importlib.util.spec_from_loader("sim_lease", loader)
+            module = importlib.util.module_from_spec(spec)
+            loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = keep
+        _sim_lease_module.append(module)
+    return _sim_lease_module[0]
+
+
+def on_windows():
+    return sys.platform.startswith("win")
+
+
+def uname_s():
+    """`uname -s`, or '' when it cannot be read. Not bin/sim-lease's `out`: that module imports fcntl, which Windows lacks, and the
+    off-switch must answer before any sim-lease load."""
+    try:
+        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def queue_off():
+    """True when the queue is off for this host: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows. Loads no
+    sim-lease (bin/sim-lease is_noop reads the same two variables and `uname -s`, but imports fcntl). Windows starts no process here."""
+    if "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+        return True
+    return False if on_windows() else uname_s() != "Darwin"
+
+
+def process_start(pid):
+    """Windows: the pid's creation time (git_reads._process_start_ms, epoch ms) as text; None when the pid is confirmed dead;
+    git_reads.PROCESS_START_UNREADABLE when the read could not tell."""
+    import git_reads
+    start = git_reads._process_start_ms(pid)
+    return start if start is None or start is git_reads.PROCESS_START_UNREADABLE else str(start)
+
+
+def start_time(pid):
+    """The start-time text a record holds for pid: sim-lease's `ps -o lstart=` text on a Mac, the creation time in ms on Windows.
+    '' when the pid is dead or the read failed."""
+    if on_windows():
+        start = process_start(pid)
+        return start if isinstance(start, str) else ""
+    return sim_lease().start_time(pid)
+
+
+def alive(entry):
+    try:
+        pid = int(entry.get("pid"))
+    except (TypeError, ValueError):
+        return False
+    if not on_windows():
+        return sim_lease().is_live({"pid": pid, "start": entry.get("start")})
+    if not entry.get("start"):
+        return False
+    start = process_start(pid)
+    # Dead only when confirmed dead or the start time changed: a read that could not tell counts as live.
+    return start is not None and (not isinstance(start, str) or start == entry["start"])
+
+
+def host_hash():
+    """A short hash of the host's id, so no cell or record names the host: COMPILE_QUEUE_HOST, else the Mac's hardware id, else the hostname."""
+    raw = os.environ.get("COMPILE_QUEUE_HOST")
+    if not raw:
+        found = None
+        if sys.platform == "darwin":
+            found = re.search(r'"IOPlatformUUID" = "([0-9A-Fa-f-]+)"', sim_lease().out(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]))
+        raw = found.group(1) if found else socket.gethostname()
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
+
+
+def cell_name(host, tail):
+    return "compile-%s-%s" % (host, tail)
+
+
+def now_utc():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def say(text):
+    print("compile-queue: " + text, file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------- the log
+
+def log_path():
+    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "compile-queue.log")
+
+
+LOG_LOCK_OFFSET = 1 << 40  # Windows byte lock: a byte past any log data, so a reader never meets it (hooks/guard_core.py _log_lock)
+LOG_LOCK_WAIT_S = 2.0  # then the line is written unlocked, never dropped
+WORK_LABEL = re.compile(r"[A-Za-z0-9_.-]+")
+NO_COST = {"cpu": 0.0, "wall": 0.0, "src": ""}  # a run whose CMD never started
+
+
+def lock_log(fd):
+    """One writer at a time: flock on POSIX (dropped when the descriptor closes), a byte lock past the data on Windows (msvcrt)."""
+    if not on_windows():
+        import fcntl
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return True
+    import msvcrt
+    deadline = time.monotonic() + LOG_LOCK_WAIT_S
+    while True:
+        try:
+            os.lseek(fd, LOG_LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(0.005)
+        finally:
+            os.lseek(fd, 0, os.SEEK_SET)  # the data is read and written from the start
+
+
+def unlock_log(fd):
+    if on_windows():
+        import msvcrt
+        with contextlib.suppress(OSError):
+            os.lseek(fd, LOG_LOCK_OFFSET, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+
+def log_line(slot, waited, kind, code, work, cost):
+    cpu = "-" if cost["cpu"] is None else "%.2f" % cost["cpu"]
+    return "t=%s slot=%s waited=%d kind=%s exit=%d work=%s cpu_s=%s wall_s=%.2f%s\n" % (
+        now_utc(), slot or "-", waited, kind, code, work, cpu, cost["wall"], " cpu_src=%s" % cost["src"] if cost["src"] else "")
+
+
+def write_log(slot, waited, kind, code, work="compile", cost=NO_COST):
+    """Append this run's line and keep the last LOG_MAX lines. A log that cannot be written never changes the run's exit."""
+    line = log_line(slot, waited, kind, code, work, cost)
+    try:
+        path = log_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        # O_BINARY: Windows would otherwise turn each \n into \r\n under the descriptor.
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o644)
+        try:
+            locked = lock_log(fd)
+            with os.fdopen(os.dup(fd), "r+", encoding="utf-8", newline="\n") as handle:
+                lines = handle.read().splitlines(keepends=True)
+                if len(lines) < LOG_MAX:
+                    handle.seek(0, os.SEEK_END)
+                    handle.write(line)
+                else:
+                    handle.seek(0)
+                    handle.write("".join(lines[len(lines) - LOG_MAX + 1:]) + line)
+                    handle.truncate()
+            if locked:
+                unlock_log(fd)
+        finally:
+            os.close(fd)
+    except (OSError, ImportError):
+        pass
+
+
+def cmd_waits():
+    waited, skipped, work = [], 0, {}
+    try:
+        with open(log_path(), encoding="utf-8") as handle:
+            for line in handle:
+                found = re.search(r"\bwaited=(\d+) kind=(\w+)", line)
+                if not found:
+                    continue
+                if found.group(2) == "skip":
+                    skipped += 1
+                else:
+                    waited.append(int(found.group(1)))
+                label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
+                if label:
+                    floor = re.search(r"\bcpu_src=floor\b", line) is not None
+                    work.setdefault(label.group(1), []).append((*label.groups()[1:], floor))
+    except OSError:
+        pass
+    print("runs: %d" % len(waited))
+    print("runs that waited: %d" % sum(1 for w in waited if w > 0))
+    print("median wait: %s s" % ("%g" % statistics.median(waited) if waited else "0"))
+    print("longest wait: %d s" % (max(waited) if waited else 0))
+    print("skipped (no queue on this host): %d" % skipped)
+    for label in sorted(work):
+        runs, cpu_total, cores = work[label], 0.0, []
+        for cpu, wall, floor in runs:
+            if floor:
+                continue
+            if re.fullmatch(r"[0-9]+(\.[0-9]+)?", cpu):
+                cpu_total += float(cpu)
+                if re.fullmatch(r"[0-9]+(\.[0-9]+)?", wall) and float(wall) > 0:
+                    cores.append(float(cpu) / float(wall))
+        floors = sum(1 for _, _, floor in runs if floor)
+        print("work %s: runs %d, CPU %.1f s, median cores %s, max cores %s%s" % (
+            label, len(runs), cpu_total, "%.2f" % statistics.median(cores) if cores else "-", "%.2f" % max(cores) if cores else "-",
+            ", floor runs %d (not in the CPU or cores)" % floors if floors else ""))
+    return 0
+
+
+# ---------------------------------------------------------------- the stores
+
+class SimLeaseStore:
+    """The default store on a Mac: compile cells in bin/sim-lease's own state (leases.json under its flock), as lease entries of device
+    `compile` whose slot is the cell's name. The state class, the liveness test and the state folder are sim-lease's. Reads do not reap, so
+    a dead holder's cell is still there for the take that logs it as a takeover; bin/sim-lease reaps it on its own calls like a device lease."""
+    poll_s = LOCAL_POLL_S
+
+    def __init__(self):
+        self.sim = sim_lease()
+        # An older bin/sim-lease has no `reap` option and no compile cells: read as an unreadable store, not a TypeError mid-run.
+        self.skew = None
+        if "reap" not in inspect.signature(self.sim.State).parameters or not hasattr(self.sim, "is_compile"):
+            self.skew = "bin/sim-lease is older than the compile queue (no compile cells); update it"
+
+    def read(self, host):
+        if self.skew:
+            raise StoreUnread(self.skew)
+        prefix = cell_name(host, "")
+        try:
+            with self.sim.State(create=False, reap=False) as state:
+                return {e["slot"]: Cell(e, e) for e in state.data["leases"] if self.sim.is_compile(e) and e["slot"].startswith(prefix)}
+        except OSError as err:
+            raise StoreUnread("cannot read the sim-lease state: %s" % err.strerror) from None
+
+    def take(self, name, entry, token):
+        try:
+            with self.sim.State(create=True, reap=False) as state:
+                current = next((e for e in state.data["leases"] if self.sim.is_compile(e) and e["slot"] == name), None)
+                # A cell the caller read as a dead holder's may be gone by now, reaped by a sim-lease call: still the take of that cell.
+                if current != token and not (current is None and token is not None and not self.sim.is_live(token)):
+                    return False
+                state.data["leases"] = [e for e in state.data["leases"] if e is not current]
+                state.data["leases"].append(dict(entry, slot=name, device="compile"))
+                return True
+        except OSError as err:
+            raise StoreUnread("cannot write the sim-lease state: %s" % err.strerror) from None
+
+    def give(self, name, holder):
+        try:
+            with self.sim.State(create=False, reap=False) as state:
+                state.data["leases"] = [e for e in state.data["leases"]
+                                        if not (self.sim.is_compile(e) and e["slot"] == name and e.get("holder") == holder)]
+        except OSError as err:
+            raise StoreUnread("cannot write the sim-lease state: %s" % err.strerror) from None
+
+
+class GitStore:
+    """The lease family on a git remote (hooks/lease.py): a cell is the ref lease/<cell>. The cells stay a fixed set per host, since a lease
+    ref is never deleted."""
+    poll_s = GIT_POLL_S
+
+    def __init__(self, repo_dir, remote):
+        import lease
+        self.lease, self.repo, self.remote = lease, repo_dir, remote
+        self.mine = {}  # cell -> the sha of the record this run pushed, so its give back needs no read
+
+    def read(self, host):
+        lease = self.lease
+        try:
+            cells = {}
+            for name, sha in lease.tips(self.repo, self.remote, cell_name(host, "")).items():
+                record = lease.record_of(self.repo, self.remote, name, sha)
+                fields = record.fields
+                entry = None
+                if not record.released and fields.get("holder"):
+                    entry = {"holder": fields["holder"], "pid": fields.get("pid"), "start": fields.get("start"),
+                             "at": fields.get("at"), "seq": int(fields.get("seq") or 0)}
+                    entry["pid"] = int(entry["pid"]) if re.fullmatch(r"[0-9]+", entry["pid"] or "") else None
+                cells[name] = Cell(entry, record.sha)
+            return cells
+        except lease.Unknown as err:
+            raise StoreUnread(str(err)) from None
+
+    def take(self, name, entry, token):
+        lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq") if key in entry]
+        try:
+            sha = self.lease.put(self.repo, self.remote, name, token or "", "\n".join(lines))
+        except self.lease.Refused as err:
+            raise Refused(str(err)) from None
+        except self.lease.Unknown as err:
+            raise StoreUnread(str(err)) from None
+        if sha:
+            self.mine[name] = sha
+        return bool(sha)
+
+    def give(self, name, holder):
+        if name not in self.mine:
+            return
+        try:
+            self.lease.release(self.repo, self.remote, name, self.mine.pop(name))
+        except self.lease.Unknown as err:
+            say("could not give back %s (%s); the next take recovers it, as its holder is dead by then" % (name, err))
+
+
+# ---------------------------------------------------------------- the queue
+
+Grant = namedtuple("Grant", "slot kind")
+
+
+class Timeout(Exception):
+    def __init__(self, text):
+        super().__init__(text)
+        self.text = text
+
+
+def holders_text(cells, slot_names):
+    parts = []
+    for name in slot_names:
+        cell = cells.get(name)
+        if cell and cell.entry:
+            parts.append("%s held by pid %s" % (name, cell.entry.get("pid")))
+    return "; ".join(parts) or "no holder could be read"
+
+
+def acquire(store, host, nslots, entry, wait_s):
+    """Take a slot for `entry`, strictly in the order runs arrived. -> Grant. Raises Timeout past wait_s, Refused, StoreUnread, Stopped."""
+    deadline = time.monotonic() + wait_s
+    slot_names = [cell_name(host, str(n)) for n in range(1, nslots + 1)]
+    waiter_names = [cell_name(host, "w%d" % k) for k in range(1, WAITER_CELLS + 1)]
+    ticket, my_key, told, lost = None, None, False, 0
+    try:
+        while True:
+            cells = store.read(host)
+            ahead = False  # a live ticket of an earlier run: it, not this run, takes the next free slot
+            slot_holders = {cells[n].entry.get("holder") for n in slot_names if n in cells and cells[n].entry}
+            for name in waiter_names:
+                cell = cells.get(name)
+                # A run that holds a slot is no longer waiting: its ticket is a leftover of a give back that failed.
+                if not cell or not cell.entry or cell.entry.get("holder") == entry["holder"] or cell.entry.get("holder") in slot_holders:
+                    continue
+                theirs = (cell.entry.get("seq") or 0, cell.entry["holder"])
+                if (my_key is None or theirs < my_key) and alive(cell.entry):
+                    ahead = True
+                    break
+            if not ahead:
+                for name in slot_names:
+                    cell = cells.get(name, Cell(None, None))
+                    dead = cell.entry is not None and not alive(cell.entry)
+                    if cell.entry is not None and not dead:
+                        continue
+                    if store.take(name, {k: v for k, v in entry.items() if k != "seq"}, cell.token):
+                        return Grant(name, "takeover" if dead else "taken")
+                    lost += 1
+                    break
+                else:
+                    lost = 0
+                if lost:
+                    if lost >= LOST_TAKES_MAX:
+                        raise Refused("slot %s kept changing while it was taken" % name)
+                    continue
+            else:
+                lost = 0
+            if time.monotonic() >= deadline:
+                raise Timeout(holders_text(cells, slot_names))
+            if ticket is None:
+                seq = time.time_ns()
+                for name in waiter_names:
+                    cell = cells.get(name, Cell(None, None))
+                    if (cell.entry is None or not alive(cell.entry)) and store.take(name, dict(entry, seq=seq), cell.token):
+                        ticket, my_key = name, (seq, entry["holder"])
+                        break
+            if not told:
+                told = True
+                free = [n for n in slot_names if cells.get(n, Cell(None, None)).entry is None or not alive(cells[n].entry)]
+                why = ("every slot is held (%s)" % holders_text(cells, slot_names) if not free else
+                       "an earlier waiter takes the next free slot first (%d of %d slots free; %s)" % (
+                           len(free), len(slot_names), holders_text(cells, slot_names)))
+                print("waiting: %s%s" % (why, "" if ticket else "; no ticket free, waiting unqueued"), file=sys.stderr, flush=True)
+            time.sleep(max(0.0, min(store.poll_s, deadline - time.monotonic())))
+    finally:
+        if ticket is not None:
+            try:
+                store.give(ticket, entry["holder"])
+            except (StoreUnread, Refused):
+                pass  # a ticket of a dead run is ignored by the next one
+
+
+# ---------------------------------------------------------------- running CMD
+
+_child = {"proc": None, "got": 0, "kill_at": None, "busy": False}
+
+
+def _on_signal(signum, _frame):
+    if _child["busy"]:
+        return
+    _child["got"] = signum
+    proc = _child["proc"]
+    if proc is None:
+        raise Stopped(signum)
+    if _child["kill_at"] is None:
+        _child["kill_at"] = time.monotonic() + KILL_GRACE_S
+        with contextlib.suppress(OSError):
+            proc.terminate()  # TERM, whatever signal reached the run: a child may have inherited an ignored INT
+
+
+@contextlib.contextmanager
+def handling_signals():
+    """INT, TERM and HUP end the run through its `finally`, which gives the slot back; the old handlers return with the run."""
+    old = {}
+    _child.update(proc=None, got=0, kill_at=None, busy=False)
+    for sig in STOP_SIGNALS:
+        with contextlib.suppress(ValueError, OSError):  # not the main thread: nothing to install
+            old[sig] = signal.signal(sig, _on_signal)
+    try:
+        yield
+    finally:
+        _child["busy"] = True
+        for sig, handler in old.items():
+            signal.signal(sig, handler)
+
+
+class CpuMeter:
+    """The CPU seconds of CMD and its whole process tree, timed around CMD alone. `open` before the start, `started(proc)` after it,
+    `look` on each tick of the wait, `close` after the wait -> {"cpu": seconds or None, "wall": seconds, "src": "", "job", "child" or "floor"}.
+    POSIX: getrusage(RUSAGE_CHILDREN) before and after, which counts each child this run waited for, grandchildren included.
+    Windows: this process joins a Job Object before CMD starts, so CMD's tree is in the job; the CPU is the job's accounting total over the
+    window minus this process's own GetProcessTimes over the window. A launcher such as the WindowsApps `python3` alias starts its program
+    outside every job, even when the shell that ran it is in the job, so the job total misses that program. `look` reads the process list on
+    each tick and follows CMD's descendants by parent pid; it holds each one outside the job, and `close` adds its CPU. src is then `floor`:
+    a lower bound, since a program that started and ended between two looks was not seen. src is `child`, the direct child's
+    GetProcessTimes, when the join failed or CMD itself is outside the job. None when no read worked."""
+
+    TICK_S = 0.25  # the wait's tick on Windows, where `look` has work to do
+
+    def __init__(self):
+        self.job = self.child = self.api = None
+        self.start_wall = self.before = None
+        self.tree = {}  # pid -> (handle, outside the job) for CMD and each live descendant seen; a held handle keeps its pid from reuse
+        self.root_pid = None
+        self.escaped = False  # a descendant outside the job was seen
+        self.extra = 0.0  # the CPU of the descendants outside the job that have ended
+
+    def open(self):
+        if on_windows():
+            with contextlib.suppress(Exception):  # no job: the child's own times stand in
+                self.api = _WinTimes()
+                self.job = self.api.join_new_job()
+            self.before = self.windows_total()
+        else:
+            self.before = self.children_cpu()
+        self.start_wall = time.monotonic()
+
+    def started(self, proc):
+        if self.api is not None:
+            with contextlib.suppress(Exception):
+                self.child = self.api.open_process(proc.pid)  # held until `close`: the pid cannot be reused meanwhile
+                if self.job is not None:
+                    self.root_pid = proc.pid
+                    self.tree[proc.pid] = (self.child, False)
+
+    def look(self):
+        """Adopt each new descendant of CMD and settle each that ended. A failed look loses a sample, never the run."""
+        if self.root_pid is not None:
+            with contextlib.suppress(Exception):
+                self.follow()
+
+    def follow(self):
+        for pid in [pid for pid, (handle, _) in self.tree.items() if not self.api.alive(handle)]:
+            self.settle(pid)
+        parents = self.api.parent_pids()
+        grew = True
+        while grew:  # a grandchild is found in the same look as its parent
+            grew = False
+            for pid, parent in parents.items():
+                if parent in self.tree and pid not in self.tree:
+                    grew = self.adopt(pid) or grew
+
+    def adopt(self, pid):
+        try:
+            handle = self.api.open_process(pid)
+        except OSError:  # a protected or just ended process: neither counted nor followed
+            return False
+        try:
+            outside = not self.api.in_job(handle, self.job)
+        except OSError:
+            self.api.close(handle)
+            return False
+        self.tree[pid] = (handle, outside)
+        self.escaped = self.escaped or outside
+        return True
+
+    def settle(self, pid):
+        """A descendant ended: its CPU joins the extra when it ran outside the job. CMD's own handle is closed by `close`."""
+        handle, outside = self.tree.pop(pid)
+        if pid != self.root_pid:
+            if outside:
+                self.extra += self.api.process_cpu(handle)
+            self.api.close(handle)
+
+    def close(self):
+        wall = time.monotonic() - self.start_wall
+        cpu, src = None, ""
+        try:
+            if on_windows():
+                after = self.windows_total()
+                if after is not None and self.before is not None and self.child_in_job() is not False:
+                    cpu, src = max(0.0, after - self.before), "job"
+                if cpu is None and self.api is not None and self.child is not None:
+                    cpu, src = self.api.process_cpu(self.child), "child"
+                if cpu is not None and self.escaped:
+                    cpu, src = cpu + self.extra + self.live_outside_cpu(), "floor"
+            else:
+                cpu = max(0.0, self.children_cpu() - self.before)
+        except Exception:  # a failed read leaves cpu_s unset; it never changes the run
+            cpu = None
+        if self.api is not None:
+            self.api.close(self.job, self.child, *[handle for pid, (handle, _) in self.tree.items() if pid != self.root_pid])
+        return {"cpu": cpu, "wall": wall, "src": src if cpu is not None else ""}
+
+    def live_outside_cpu(self):
+        """The CPU of each descendant outside the job that `look` has not settled."""
+        return sum(self.api.process_cpu(handle) for pid, (handle, outside) in self.tree.items() if outside and pid != self.root_pid)
+
+    def child_in_job(self):
+        """True or False once CMD's handle and the job are known, else None."""
+        if self.job is None or self.child is None:
+            return None
+        try:
+            return self.api.in_job(self.child, self.job)
+        except Exception:
+            return None
+
+    def windows_total(self):
+        """Job CPU minus this process's own CPU, now. None when there is no job or a read failed."""
+        if self.job is None:
+            return None
+        try:
+            return self.api.job_cpu(self.job) - self.api.process_cpu(self.api.current)
+        except Exception:
+            return None
+
+    @staticmethod
+    def children_cpu():
+        import resource
+        usage = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return usage.ru_utime + usage.ru_stime
+
+
+class _WinTimes:
+    """The few kernel32 calls CpuMeter needs on Windows (ctypes, no process start). Handles are typed, so none is cut to 32 bits."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self.ctypes, self.wintypes = ctypes, wintypes
+        k = self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+        H, D, B = wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL
+        k.GetCurrentProcess.restype = H
+        k.CreateJobObjectW.argtypes, k.CreateJobObjectW.restype = [ctypes.c_void_p, wintypes.LPCWSTR], H
+        k.AssignProcessToJobObject.argtypes, k.AssignProcessToJobObject.restype = [H, H], B
+        k.QueryInformationJobObject.argtypes = [H, ctypes.c_int, ctypes.c_void_p, D, ctypes.c_void_p]
+        k.QueryInformationJobObject.restype = B
+        k.OpenProcess.argtypes, k.OpenProcess.restype = [D, B, D], H
+        k.GetProcessTimes.argtypes, k.GetProcessTimes.restype = [H, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p], B
+        k.IsProcessInJob.argtypes, k.IsProcessInJob.restype = [H, H, ctypes.POINTER(B)], B
+        k.CloseHandle.argtypes = [H]
+        k.GetExitCodeProcess.argtypes, k.GetExitCodeProcess.restype = [H, ctypes.POINTER(D)], B
+        k.CreateToolhelp32Snapshot.argtypes, k.CreateToolhelp32Snapshot.restype = [D, D], H
+        k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [H, ctypes.c_void_p]
+        k.Process32FirstW.restype = k.Process32NextW.restype = B
+        self.current = k.GetCurrentProcess()
+
+        class ProcessEntry(ctypes.Structure):  # PROCESSENTRY32W
+            _fields_ = [("dwSize", D), ("cntUsage", D), ("th32ProcessID", D), ("th32DefaultHeapID", ctypes.c_size_t),
+                        ("th32ModuleID", D), ("cntThreads", D), ("th32ParentProcessID", D), ("pcPriClassBase", ctypes.c_long),
+                        ("dwFlags", D), ("szExeFile", wintypes.WCHAR * 260)]
+        self.ProcessEntry = ProcessEntry
+
+        class JobBasicAccounting(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+            _fields_ = [("TotalUserTime", ctypes.c_longlong), ("TotalKernelTime", ctypes.c_longlong),
+                        ("ThisPeriodTotalUserTime", ctypes.c_longlong), ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+                        ("TotalPageFaultCount", D), ("TotalProcesses", D), ("ActiveProcesses", D), ("TotalTerminatedProcesses", D)]
+        self.JobBasicAccounting = JobBasicAccounting
+
+    def join_new_job(self):
+        """A new Job Object that this process has joined. Raises OSError when it cannot, e.g. an outer job that forbids a nested one."""
+        job = self.k.CreateJobObjectW(None, None)
+        if not job:
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        if not self.k.AssignProcessToJobObject(job, self.current):
+            error = self.ctypes.get_last_error()
+            self.k.CloseHandle(job)
+            raise self.ctypes.WinError(error)
+        return job
+
+    def job_cpu(self, job):
+        info = self.JobBasicAccounting()
+        if not self.k.QueryInformationJobObject(job, 1, self.ctypes.byref(info), self.ctypes.sizeof(info), None):  # 1: BasicAccountingInformation
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return (info.TotalUserTime + info.TotalKernelTime) / 1e7  # 100 ns ticks
+
+    def in_job(self, process, job):
+        result = self.wintypes.BOOL()
+        if not self.k.IsProcessInJob(process, job, self.ctypes.byref(result)):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return bool(result.value)
+
+    def parent_pids(self):
+        """{pid: parent pid} for every process, from one Toolhelp snapshot (TH32CS_SNAPPROCESS)."""
+        snapshot = self.k.CreateToolhelp32Snapshot(2, 0)
+        if not snapshot or snapshot == self.wintypes.HANDLE(-1).value:  # INVALID_HANDLE_VALUE
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        found = {}
+        try:
+            entry = self.ProcessEntry()
+            entry.dwSize = self.ctypes.sizeof(entry)
+            more = self.k.Process32FirstW(snapshot, self.ctypes.byref(entry))
+            while more:
+                found[entry.th32ProcessID] = entry.th32ParentProcessID
+                more = self.k.Process32NextW(snapshot, self.ctypes.byref(entry))
+        finally:
+            self.k.CloseHandle(snapshot)
+        return found
+
+    def alive(self, handle):
+        code = self.wintypes.DWORD()
+        if not self.k.GetExitCodeProcess(handle, self.ctypes.byref(code)):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return code.value == 259  # STILL_ACTIVE
+
+    def open_process(self, pid):
+        handle = self.k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return handle
+
+    def process_cpu(self, handle):
+        times = [self.wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
+        if not self.k.GetProcessTimes(handle, *[self.ctypes.byref(t) for t in times]):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        ticks = lambda t: (t.dwHighDateTime << 32) | t.dwLowDateTime  # noqa: E731
+        return (ticks(times[2]) + ticks(times[3])) / 1e7
+
+    def close(self, *handles):
+        for handle in handles:
+            if handle:
+                self.k.CloseHandle(handle)
+
+
+def run_cmd(cmd, slot, cost=None):
+    """Run CMD to its end. -> its exit code; 128+N when it died of signal N or the run took a stop signal. 127 when it cannot start.
+    `cost`, when given, is filled with CpuMeter's CPU and wall seconds of CMD."""
+    env = dict(os.environ)
+    if slot:
+        env["COMPILE_SLOT_HELD"] = slot
+    meter = CpuMeter()
+    meter.open()
+    try:
+        # nowindow: CMD is the caller's build or test run and needs the caller's terminal; the wrapper's no-window flag and empty stdin would break it
+        proc = subprocess.Popen(cmd, env=env)
+    except OSError as err:
+        say("cannot start %s: %s" % (cmd[0], err.strerror))
+        meter.close()
+        return 127
+    except Stopped:  # a stop inside Popen: the child may have started and is not waited for, so its CPU is unknown, never 0.00
+        measured = meter.close()
+        if cost is not None:
+            cost.update(measured, cpu=None, src="")
+        raise
+    meter.started(proc)
+    _child["proc"] = proc
+    if _child["got"]:  # a signal landed between the grant and the start
+        proc.terminate()
+        _child["kill_at"] = time.monotonic() + KILL_GRACE_S
+    while True:
+        try:
+            code = proc.wait(timeout=meter.TICK_S if on_windows() else 0.5)
+            break
+        except subprocess.TimeoutExpired:
+            meter.look()
+            if _child["kill_at"] is not None and time.monotonic() >= _child["kill_at"]:
+                with contextlib.suppress(OSError):
+                    proc.kill()
+    meter.look()
+    measured = meter.close()
+    if cost is not None:
+        cost.update(measured)
+    _child["proc"] = None
+    if _child["got"]:
+        return 128 + _child["got"]
+    return 128 - code if code < 0 else code
+
+
+# ---------------------------------------------------------------- run
+
+def disk_refusal():
+    """The brake's own disk reading (hooks/guard_load_brake.py read_load, load_full), as text when the disk is full, else ''. An unread disk counts as normal."""
+    import guard
+    try:
+        return ", ".join(guard.load_full(guard.read_load(), disk_only=True))
+    except Exception:  # the brake's rule: a reading that fails reads as normal
+        return ""
+
+
+SIM_MARKER = "COMPILE_QUEUE_FROM_SIM_TEST"  # set by bin/sim-test on its own `compile-queue run`, which holds the Mac lock and the sim lease
+XCODEBUILD_VALUE_FLAGS = frozenset("-scheme -project -workspace -destination -configuration -derivedDataPath -sdk -testPlan -only-testing "
+                                   "-skip-testing -resultBundlePath -xctestrun -arch -toolchain -jobs -test-iterations "
+                                   "-parallel-testing-worker-count -archivePath -exportPath -exportOptionsPlist".split())
+
+
+def sim_commands(cmd):
+    """(command word, its arguments) for each command CMD runs: past prefix words (`env VAR=x`, `nice`, `time`), into `sh -c` and `bash -c`
+    strings split by `;`, `&&` or a newline, and into `$(...)`. The walk is the outer guard's own (hooks/guard_simulator.py `_sim_commands`,
+    over hooks/guard_core.py `split_segments`), which reads a comment, a quoted text and an echoed text as no command and a lone quote
+    as text. Imported, not copied; the underscore name is the guard's one walk of the simulator rules and has no public twin."""
+    import guard_core
+    import guard_simulator
+    for segment in guard_core.split_segments(shlex.join(cmd)):
+        yield from guard_simulator._sim_commands(segment)
+
+
+def tests_on_a_simulator(args):
+    """True when the arguments of an `xcodebuild` run a `test` or `test-without-building` action against an iOS Simulator destination.
+    A generic destination only builds, so it does not count."""
+    action, destinations = False, []
+    for at, word in enumerate(args):
+        before = args[at - 1] if at else ""
+        if before == "-destination":
+            destinations.append(word)
+        elif word.startswith("-destination="):
+            destinations.append(word.split("=", 1)[1])
+        elif before not in XCODEBUILD_VALUE_FLAGS and word in ("test", "test-without-building"):
+            action = True
+    # a shell operator glued after a closing quote reads into the value (`'id=X'&`): cut it, as the guard's `_xcodebuild_boot_names` does
+    destinations = [re.split(r"[&<>|;]", value, maxsplit=1)[0] for value in destinations]
+    return action and any("platform=iOS Simulator" in value and not value.startswith("generic/") for value in destinations)
+
+
+def may_boot_a_simulator(cmd):
+    """The cheap first pass: False when no word of CMD holds `simctl` or `xcodebuild`, so the command boots nothing and a skip run
+    never loads guard_simulator. A substring test over the joined argv, so a word inside `sh -c` text counts."""
+    text = " ".join(cmd).lower()
+    return "simctl" in text or "xcodebuild" in text
+
+
+def boots_a_simulator(cmd):
+    """True when a command in CMD boots a simulator: `simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator
+    destination (`xcrun xcodebuild` too). The command word is read as the outer guard reads it (guard_core.basename: a glued `(` or `$(`
+    goes, a path and the case go). bin/sim-test is the one path that boots one (decision sim-test-is-the-one-boot-path)."""
+    import guard_core
+    import guard_simulator
+    for command, rest in sim_commands(cmd):
+        word = guard_core.basename(command)
+        if word == "xcrun" and "xcodebuild" in rest:
+            word, rest = "xcodebuild", rest[rest.index("xcodebuild") + 1:]
+        if guard_simulator._simctl_boot_args(word, rest) is not None or (word == "xcodebuild" and tests_on_a_simulator(rest)):
+            return True
+    return False
+
+
+def cmd_run(args):
+    cmd = args.cmd
+    wait_s = args.wait if args.wait is not None else float(os.environ.get("COMPILE_QUEUE_WAIT_S") or DEFAULT_WAIT_S)
+    held = os.environ.get("COMPILE_SLOT_HELD")
+    if os.environ.get(SIM_MARKER) != "1" and may_boot_a_simulator(cmd) and boots_a_simulator(cmd):
+        say("refused: this command boots a simulator; run it with sim-test, the one path that boots one")
+        write_log("", 0, "refused", 2, args.work)
+        return 2
+    with handling_signals():
+        # Windows has no store yet (a later step): it takes the skip path. queue_off loads no sim-lease, which imports fcntl.
+        noop = queue_off() or on_windows()
+        if not noop:
+            import guard_core  # the one home of the cloud check
+            noop = guard_core.is_cloud()
+        kind = "skip" if noop else "nested" if held else None
+        if kind:
+            cost = dict(NO_COST)
+            code = run_cmd(cmd, held if kind == "nested" else None, cost)
+            write_log(held if kind == "nested" else "", 0, kind, code, args.work, cost)
+            return code
+        full = disk_refusal()
+        if full:
+            say("refused: the disk is full (%s). Free space (the machine load brake reads the same floor), then retry." % full)
+            write_log("", 0, "refused", 2, args.work)
+            return 2
+        return queued(args, cmd, wait_s)
+
+
+def queued(args, cmd, wait_s):
+    try:
+        host = host_hash()
+        nslots = slot_count(os.environ, cpu_count(os.environ))
+        store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
+                 else SimLeaseStore())
+        start = start_time(os.getpid())
+        entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
+                 "pid": os.getpid(), "start": start, "at": now_utc()}
+    except Exception:  # a fault before the grant: logged as an error, never run as if granted; the traceback reaches stderr, exit 1
+        write_log("", 0, "error", 1, args.work)
+        raise
+    slot, kind, code, waited, owned, cost = None, None, 0, 0, False, dict(NO_COST)
+    asked = time.monotonic()
+    try:
+        try:
+            grant = acquire(store, host, nslots, entry, wait_s)
+            slot, kind = grant.slot, grant.kind
+            owned = kind in ("taken", "takeover")
+        except StoreUnread as err:
+            slot, kind = cell_name(host, "1"), "unread"
+            say("the store cannot be read (%s); running with no slot" % " ".join(str(err).split()))
+        except Timeout as err:
+            say("no slot within %ds: %s" % (wait_s, err.text))
+            code, kind = 1, "timeout"
+        except Refused as err:
+            say("refused: %s" % err)
+            code, kind = 2, "refused"
+        waited = int(time.monotonic() - asked)
+        if code == 0:
+            code = run_cmd(cmd, slot, cost)
+    except Stopped as err:
+        waited = int(time.monotonic() - asked)
+        code, kind = 128 + err.signum, kind or "stopped"
+    except Exception:
+        code, kind = 1, "error"  # a fault of the queue itself: logged as such, and the traceback still reaches stderr
+        raise
+    finally:
+        _child["busy"] = True  # the slot goes back whatever else arrives
+        if owned:
+            with contextlib.suppress(StoreUnread, Refused):
+                store.give(slot, entry["holder"])
+        write_log(slot or "", waited, kind or "stopped", code, args.work, cost)
+    return code
+
+
+# ---------------------------------------------------------------- command line
+
+class OneLineParser(argparse.ArgumentParser):
+    """A bad argument prints one usage line on stderr and exits 2."""
+
+    def error(self, message):
+        print("usage: compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD... | waits; " + message.replace("\n", " "),
+              file=sys.stderr)
+        sys.exit(2)
+
+
+def work_label(text):
+    if not WORK_LABEL.fullmatch(text):
+        raise argparse.ArgumentTypeError("--work takes letters, digits, '.', '_' and '-'")
+    return text
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    cmd = []
+    if "--" in argv:
+        cut = argv.index("--")
+        argv, cmd = argv[:cut], argv[cut + 1:]
+    p = OneLineParser(prog="compile-queue", description="The Mac-wide queue for compiles.")
+    sub = p.add_subparsers(dest="verb", required=True)
+    run = sub.add_parser("run")
+    run.add_argument("--repo-dir")
+    run.add_argument("--remote")
+    run.add_argument("--wait", type=float)
+    run.add_argument("--work", default="compile", type=work_label)
+    sub.add_parser("waits")
+    args = p.parse_args(argv)
+    if args.verb == "waits":
+        return cmd_waits()
+    if not cmd:
+        p.error("say the command after --")
+    args.cmd = cmd
+    return cmd_run(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

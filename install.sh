@@ -21,7 +21,7 @@ set -u
 # install.ps1 is the Windows installer. Write nothing first.
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) echo "install.sh does not run on Windows. Use install.ps1: powershell -ExecutionPolicy Bypass -File ./install.ps1"; exit 0;; esac
 
-REPO="shivinate7/claude-settings"
+REPO="swlshiv/claude-settings"
 REF="${CLAUDE_SETTINGS_REF:-stable}"   # stable: the branch sessions install from. CLAUDE_SETTINGS_REF=main is the recovery.
 RAW="https://raw.githubusercontent.com/${REPO}/${REF}"
 TARBALL="https://github.com/${REPO}/archive/refs/heads/${REF}.tar.gz"
@@ -38,11 +38,12 @@ log() { printf 'claude-settings: %s\n' "$*"; }
 # not host-agnostic. Trims trailing whitespace/newline and a trailing slash, drops a
 # trailing ".git", then requires the host to be exactly "github.com" and the remaining
 # path to be exactly "$REPO" (not merely to end with it). Matches:
-#   https://github.com/shivinate7/claude-settings.git   (and without .git)
-#   git@github.com:shivinate7/claude-settings.git       (and without .git)
-#   ssh://git@github.com:22/shivinate7/claude-settings.git
-# and rejects a different host (gitlab.com), extra leading path segments
-# (github.com/mirror/shivinate7/claude-settings), and anything with no recognizable
+#   https://github.com/swlshiv/claude-settings.git      (and without .git)
+#   git@github.com:swlshiv/claude-settings.git          (and without .git)
+#   ssh://git@github.com:22/swlshiv/claude-settings.git
+# and rejects the old owner's name (shivinate7), a different host (gitlab.com),
+# extra leading path segments
+# (github.com/mirror/swlshiv/claude-settings), and anything with no recognizable
 # host at all (a bare relative path, a file:// URL). Case is not folded: an origin
 # spelled "GITHUB.COM" is rejected too, the safe direction for a mismatch.
 origin_matches_repo() {
@@ -286,6 +287,9 @@ fi
 # $StampPlaceholder in install.ps1 (sh cannot share that code); an optional CR before the line end is kept.
 INSTALL_ID_VALUE="$(date +%Y%m%d%H%M%S)$$"
 STAMP_PLACEHOLDER='# INSTALL_ID = "uninstalled"'
+# The launcher settings.json runs in place of guard.py. It is no guard module (no guard_ name), yet it carries the
+# stamp, so its landing logs the id. install.ps1 holds the same name ($LauncherName).
+LAUNCHER_NAME='launch_guard.py'
 STAMP_CR="$(printf '\r')"
 INSTALL_FAILED=0
 # mv_retry SRC DEST: mv -f, retried 25 times at 0.1 s (the budget of Move-OverFile in install.ps1), because
@@ -982,27 +986,42 @@ gen_abort() {
 }
 
 # stage_file SRC DEST: DEST is in the stage, which no reader sees yet, so it is written in place. In guard.py and
-# guard_*.py only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its post-merge
+# guard_*.py and the launcher only, the whole placeholder line gets this run's id, the same stamp install.ps1 and its post-merge
 # hook write, so hooks/guard.py can tell a half-installed set from a whole one. No other line is touched.
 # STAMP_PLACEHOLDER is the same literal as $StampPlaceholder in install.ps1 (sh cannot share that code); an
 # optional CR before the line end is kept.
 stage_file() {
   case "$1" in
-    */guard.py|*/guard_*.py)
+    */guard.py|*/guard_*.py|*/"$LAUNCHER_NAME")
       sed "s/^$STAMP_PLACEHOLDER\($STAMP_CR\{0,1\}\)\$/INSTALL_ID = \"$INSTALL_ID_VALUE\"\1/" "$1" > "$2" ;;
     *) cp "$1" "$2" ;;
   esac
 }
 
 # stage_guard_set SRC_HOOKS STAGE_HOOKS: the guard set goes in the generation's hooks/guard.d/<id>/: every guard
-# file, stamped, and shared_names.py, git_reads.py, question_form.py, own_session.py, precompact_handoff.py, merge_options.py, override.py, _nowindow.py, proc_env.py, reread_check.py, call_judge.py, decision_watch.py, feedback_guard.py, local_time.py, ruling_home.py, route_match.py, reply_judge.py, stall_watch.py, agent_brief.py, mail.py, ci_wait_cap.py, ci_wake.py, required_check.py, session_role.py, ci_wait_cap.json, route_rows.json precompact_handoff_prompt.md and wait_common.py,
-# which the guard imports or reads beside itself, and the tools a launcher in bin runs (lease.py). hooks/guard.py finds it by its own real path, so it is the set of its generation.
+# file (guard.py and guard_*.py), stamped, and each file hooks/guard-set.txt names (the one list of the guard set: the
+# modules which the guard imports or reads beside itself, and the tools a launcher in bin runs). hooks/guard.py finds
+# it by its own real path, so it is the set of its generation. A manifest with no entry fails the stage when a
+# guard.py is in the source: a set built from the globs alone would land a guard that cannot import. A source with
+# no manifest at all stages the guard files alone.
 stage_guard_set() {
   sg_dir="$2/guard.d/$INSTALL_ID_VALUE"
+  sg_names=""
+  if [ -f "$1/guard-set.txt" ]; then
+    sg_names=$(tr -d '\r' < "$1/guard-set.txt" | sed 's/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | grep -v '^$')
+    if [ -z "$sg_names" ] && [ -f "$1/guard.py" ]; then
+      log "hooks/guard-set.txt names no file, so the guard set would be empty"
+      return 1
+    fi
+  fi
   mkdir -p "$sg_dir" || return 1
-  for gf in "$1"/guard.py "$1"/guard_*.py "$1"/shared_names.py "$1"/git_reads.py "$1"/question_form.py "$1"/own_session.py "$1"/precompact_handoff.py "$1"/merge_options.py "$1"/override.py "$1"/_nowindow.py "$1"/proc_env.py "$1"/reread_check.py "$1"/call_judge.py "$1"/decision_watch.py "$1"/feedback_guard.py "$1"/local_time.py "$1"/ruling_home.py "$1"/route_match.py "$1"/reply_judge.py "$1"/stall_watch.py "$1"/agent_brief.py "$1"/mail.py "$1"/ci_wait_cap.py "$1"/ci_wake.py "$1"/required_check.py "$1"/session_role.py "$1"/lease.py "$1"/answered_claims.py "$1"/ci_wait_cap.json "$1"/route_rows.json "$1"/precompact_handoff_prompt.md "$1"/wait_common.py; do
+  for gf in "$1"/guard.py "$1"/guard_*.py; do
     [ -f "$gf" ] || continue
     stage_file "$gf" "$sg_dir/$(basename "$gf")" || return 1
+  done
+  for sg_name in $sg_names; do
+    [ -f "$1/$sg_name" ] || continue
+    stage_file "$1/$sg_name" "$sg_dir/$sg_name" || return 1
   done
 }
 

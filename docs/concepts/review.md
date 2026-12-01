@@ -1,0 +1,193 @@
+# Concept: review
+
+Review covers review rounds, fix verifiers, refuters, and review records. A ruling or record belongs here when its subject is how a change is reviewed: the round count and order, fix verifiers, the net-value hold, and owner grants of extra rounds. It also covers the review record's form, its carry across a merge and its posting, refuter and challenger agents, the models that review, and the classes of change that skip review. Each ruling or record that governs these is a member below: a ruling by its id in the ruled store, a record by its slug. The list under "Rulings" is generated from those members and is never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: pr-review-record
+- record: hold-unsafe-after-round-3
+- record: plan-refuter
+- record: plan-needs-refuter
+- record: docs-only-prs-skip-review
+- record: review-log-hand-form
+- record: session-tiers
+- record: agent-model-cap
+- ruling: r9
+- ruling: own-round1-branch-a
+- ruling: own-833-a-done-at-fix-check
+- ruling: own-741-a-lint-fix-no-r3
+- ruling: own-858-a-fix-verifier-ends-review
+- ruling: own-3020-fix-pass-stands-a
+- ruling: fresh-chain-no-second-fix-check
+- ruling: fresh-record-after-lint-edit
+- ruling: guard-pr-rounds-at-live-head
+- ruling: round-1-sonnet-finding-labels
+- ruling: own-r3-reviewer-sonnet-high
+- ruling: own-round3-builder-sonnet
+- ruling: own-758-b-third-try-builder-row
+- ruling: haiku-round-1-counts
+- ruling: own-review-any-model
+- ruling: own-spawn-model-below-role-pick
+- ruling: own-832-a-merge-3005-as-is
+- ruling: failed-extra-round-held
+- ruling: freeze-is-lane-reading
+- ruling: own-780-c-round-4-3288
+- ruling: own-789-a-round-5-one-fix
+- ruling: own-794-c-park-3288
+- ruling: own-749-a-one-fix-lane
+- ruling: own-3381-a
+- ruling: own-3381-replacing-pr-same-act
+- ruling: own-3476-successor-a
+- ruling: page-red-ci-split-routing
+- ruling: r1
+- ruling: own-846-a-clean-merge-main-no-verifier
+- ruling: own-847-a-line-19-same-exception
+- ruling: own-849-a-replacement-carry-clean-merge
+- ruling: own-850-a-lane-lint-carries-clean-main-merge
+- ruling: own-868-a-lift-carry-limit
+- ruling: own-840-a-ready-merges-main-skip-page-commits
+- ruling: own-835-b-into-a
+- ruling: own-2701-record-cover-pick
+- ruling: own-762-a-hand-post-stopgap
+- ruling: own-764-b-fail-only-record
+- ruling: own-774-b-record-form-grant
+- ruling: own-790-a-any-head-3264
+- ruling: own-839-a-review-record-allow-entry
+- ruling: own-879-a-record-print-override
+- ruling: record-first-needs-shas
+- ruling: record-own-rounds-withdrawn
+- ruling: record-post-one-guard-1805
+- ruling: record-slice-own-round-line
+- ruling: review-record-drop-mcp-edit
+- ruling: past-head-fail-own-commit
+- ruling: reviewed-sends-back-ask
+- ruling: lint-fix-ok-1706-0941
+- ruling: r7
+- ruling: own-reinstall-no-review
+- ruling: refuter-is-the-glossary-word
+- ruling: refuters-all-sonnet-for-now
+- ruling: coordinator-spawns-refuter
+- ruling: challenger-places-284
+- ruling: challenger-page-case-against
+- ruling: reviewer-brief-blind-279
+- ruling: reviewer-brief-unread-299
+- ruling: coordinator-fix-1958-notes
+- ruling: coordinator-routes-1848-notes
+- ruling: coordinator-routes-1900-round3
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+Built from records commit 901345d5aa1f32153a57f9c7046c5e5ce0cfc2cb
+
+- owner, 2026-11-16T15:37:00-06:00: `"ya you shouldn't have mentioned osnnet there  -- A is correct."` — store own-review-any-model, step review-gate-any-reviewer-model
+- owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet
+- owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
+- owner, 2026-11-15T11:39:47-06:00: `"a"` — store own-858-a-fix-verifier-ends-review, step review-record-fix-check-reads
+- owner, 2026-11-15T11:39:47-06:00: `"a"` — store own-868-a-lift-carry-limit, step lint-carries-page-commit-no-stamp
+- owner, 2026-11-15T11:39:00-06:00: `"A is better than B but arent both bending for rules rather than thinking from outcomes"` — store own-2701-record-cover-pick, step merge-role-raw-paths
+- owner, 2026-11-15T11:30:50-06:00: `"a"` — store own-3476-successor-a, step question-checks-rulings-first
+- owner, 2026-11-15T07:07:00-06:00: `"A same-tree replacing PR is the same act as the owner's 'a' (01:43 CST Nov 15, item 865). The owner's 'a' granted landing #3381's change as is; a new PR number with the identical tree and nothing wider lands exactly that change."` — store own-3381-replacing-pr-same-act, step start-session-not-pretooluse
+- owner, 2026-11-15T02:04:00-06:00: `"(a), as the consultant's pick under the owner's 20:18 words, not in his name: write the round-1 branch (round 1 FAIL and every fix verifier FAIL opens round 3, as the tool and pr-review-record:58 do) into the decision and CLAUDE.md, labelled "consultant pick 02:04 CST Nov 15, undoable", and fix line 15 vs 38 to agree."` — store own-round1-branch-a, step claude-md-round3-stale
+- owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
+- owner, 2026-11-15T01:21:43-06:00: `"refuse a guard-marked round 1 reviewer spawn on haiku; unmarked briefs stay allowed"` — store own-spawn-model-below-role-pick, step spawn-model-below-role
+- owner, 2026-11-15T00:09:16-06:00: `"a"` — store own-849-a-replacement-carry-clean-merge, step carry-forgives-main-merge
+- owner, 2026-11-14T23:04:25-06:00: `"850 a"` — store own-850-a-lane-lint-carries-clean-main-merge, step carry-forgives-main-merge
+- owner, 2026-11-14T19:56:45-06:00: `"a"` — store own-847-a-line-19-same-exception, step grant-line-clean-merge-no-verifier
+- owner, 2026-11-14T19:56:45-06:00: `"a"` — store own-840-a-ready-merges-main-skip-page-commits, step ready-push-merges-main
+- owner, 2026-11-14T18:30:17-06:00: `"a"` — store own-846-a-clean-merge-main-no-verifier, step grant-line-clean-merge-no-verifier
+- owner, 2026-11-14T15:02:30-06:00: `"its not even wrong. message retrospective theres just a bug that needs patching here its transcript has it"` — store own-832-a-merge-3005-as-is, step unknown-reads-lint-linux-only
+- owner, 2026-11-14T15:01:58-06:00: `"a"` — store own-833-a-done-at-fix-check, step root-clause-done-at-fix-check
+- owner, 2026-11-14T14:59:19-06:00: `"a"` — store own-839-a-review-record-allow-entry, step review-record-allow-entry
+- owner, 2026-11-14T14:56:00-06:00: `"835 approved b into a"` — store own-835-b-into-a, step review-carries-by-tree
+- owner, 2026-11-13T22:58:00-06:00: `"A: Yes: the same command form covers any head of PR #3264 (recommended)"` — store own-790-a-any-head-3264, step review-record-restart-on-doc-nit
+- owner, 2026-11-13T20:15:00-06:00: `"all sessions, now, insta merged to main no review needed"` — store own-reinstall-no-review, step reinstall-from-stable-allow
+- owner, 2026-11-13T20:09:00-06:00: `"C: Park the PR"` — store own-794-c-park-3288, step gh-quota-budget
+- owner, 2026-11-13T19:21:41-06:00: `"a"` — store own-789-a-round-5-one-fix, step gh-quota-budget
+- owner, 2026-11-13T19:21:41-06:00: `"b"` — store own-774-b-record-form-grant, step review-record-restart-on-doc-nit
+- owner, 2026-11-13T18:35:00-06:00: `"that's correct"` — store r9, step rounds-rules-one-record
+- owner, 2026-11-13T18:24:00-06:00: `"c"` — store own-780-c-round-4-3288, step gh-quota-budget
+- owner, 2026-11-13T15:01:57-06:00: `"764 b"` — store own-764-b-fail-only-record, step record-post-runs-lane-lint
+- owner, 2026-11-13T14:24:00-06:00: `"758 b"` — store own-758-b-third-try-builder-row, step model-layout-to-table
+- owner, 2026-11-13T14:24:00-06:00: `"762 a"` — store own-762-a-hand-post-stopgap, step review-record-failed-post
+- owner, 2026-11-13T14:05:00-06:00: `"i shuld never be prompted we shd change this -- no opus round 3 here just sonnnet high | case 2: that should be part of our brief fixes | 14:07 CST: i mean, it shouldn't even try, the prose shouldn't say it can have round 3 opus and get it confused.."` — store own-r3-reviewer-sonnet-high, step model-layout-to-table
+- owner, 2026-11-13T13:21:00-06:00: `"741 a (pretty sure all skip after the round that passes them? message retrospective)"` — store own-741-a-lint-fix-no-r3, step rounds-rules-one-record
+- owner, 2026-11-13T13:20:00-06:00: `"749 a"` — store own-749-a-one-fix-lane, step inbox-dup-heading-merge
+- owner, 2026-11-12T22:00:00-06:00: `"b"` — store haiku-round-1-counts, step review-record-usage-line
+- owner, 2026-11-12T15:46:25-06:00: `"as long as its flagged to me and doesn't go to sleep idling quietlky"` — store failed-extra-round-held, step review-fix-check-round
+- owner, 2026-11-10T14:12:00-06:00: `"if we develop some sorta express pass for the entirety of prose to be fast to review i'd be open to considering that; this is very key yes"` — store r7, step express-pass-owner-quotes
+- owner, 2026-11-10T14:07:00-06:00: `"i agree on letting it survive a clean merge where batch ci sees the problem rather than asecond review; i agree it shd be mechanical tooo"` — store r1
+- owner, 2026-11-10T03:32:00-06:00: `"Coordinator 2026-11-10 03:32 CST, under rule roles-review-cap-three: design findings F2 and F3 go to step page-narrow-breaks-rest (917). | coordinator 2026-11-10 06:04 CST: a record that cannot chain a second fix check is one tool record at the live head | the split ruled by the coordinator at 2026-11-10 09:00 CST, under rule roles-review-cap-three: red CI after round 3."` — store page-red-ci-split-routing, step notes-fix-page
+- owner, 2026-11-09T13:09:33-06:00: `"a"` — store coordinator-spawns-refuter, step coordinator-refuter-spawn
+- owner, 2026-11-08T18:53:00-06:00: `"Coordinator pick Q2 a, 18:53 CST Nov 8, not owner's words: a slice is recorded as another line in its round; the round reads passed only when every line passes. A PARTIAL keeps the same-head refusal."` — store record-slice-own-round-line, step review-record-past-head
+- owner, 2026-11-08T17:35:00-06:00: `"Coordinator pick Q1 a, 17:35 CST Nov 8, not the owner's words: a first record needs shas on its Round lines."` — store record-first-needs-shas, step review-record-past-head
+- owner, 2026-11-08T15:56:00-06:00: `` "The scope changed at 15:56 and 16:03 CST (coordinator). The earlier rule on this branch, "lower rounds must sit in earlier records", is withdrawn: decision `pr-review-record` lets a record list rounds that read earlier heads. ... A new round reads a new head (coordinator readings, 15:18 CST)." `` — store record-own-rounds-withdrawn, step review-record-past-head
+- owner, 2026-11-08T11:43:00-06:00: `"The coordinator ruled at 11:43 CST Nov 8: do not widen this to PASS or PARTIAL rounds, and label a past round on stderr with no new line in the record."` — store past-head-fail-own-commit, step review-record-past-head
+- owner, 2026-11-08T11:34:00-06:00: `"The merge tool takes no second fix check, so a fresh chain from round 1 runs on the whole diff at the live head (coordinator ruling, 11:34 CST Nov 8)."` — store fresh-chain-no-second-fix-check, step lane-lint-hook-suites
+- owner, 2026-11-08T10:15:00-06:00: `"the batch runner isnt archiving and reviewing as well as it should ... mechanical flaw"` — store reviewed-sends-back-ask, step reviewed-sends-back
+- owner, 2026-11-08T09:41:00-06:00: `"This fix makes lane lint pass (coordinator 2026-11-08 09:41 CST)."` — store lint-fix-ok-1706-0941, step review-record-post-parses
+- owner, 2026-11-08T07:22:00-06:00: `"Fixes the gaps the #1958 review rounds left as notes (coordinator, 2026-11-08 07:22 CST)."` — store coordinator-fix-1958-notes, step timing-tests
+- owner, 2026-11-08T06:50:00-06:00: `"The coordinator (06:50 CST, owner items 386 and 410 a) routed back two items from #1900's round 3"` — store coordinator-routes-1900-round3, step runner-repos-in-parallel
+- owner, 2026-11-08T06:28:00-06:00: `"coordinator ruling 2026-11-08 06:28 CST: a guard or check PR runs rounds 1-3 at its live head"` — store guard-pr-rounds-at-live-head, step merge-lock-expired-delete-race
+- owner, 2026-11-08T03:49:00-06:00: `"coordinator 03:49 CST: owner 13:20 ruling and item 386 say a found gap gets a fix"` — store coordinator-routes-1848-notes, step runner-repos-in-parallel
+- owner, 2026-11-08T01:52:00-06:00: `"That part is the lane's reading of the decision, approved by the coordinator at 01:52 CST Nov 8, not the owner's words."` — store freeze-is-lane-reading, step backlog-drain
+- owner, 2026-11-07T23:36:00-06:00: `"A lint-only change at 96f4fcc4f could not take a second fix check, so this record starts fresh (coordinator 23:36 CST)."` — store fresh-record-after-lint-edit, step notes-fix-large-3
+- owner, 2026-11-07T18:59:00-06:00: `"Coordinator ruling 2026-11-07 18:59 CST: drop the MCP edit branch (mcp__github__update_issue_comment, REVIEW_EDIT_TOOL). #1687 (lane mcp-tools-in-guard-matcher) will judge that tool with the full head check. The shell PATCH route and review_form_hit stay. ... Coordinator ruling 2026-11-07 19:15 CST: a new PR at round 1."` — store review-record-drop-mcp-edit, step notes-fix-large-3
+- owner, 2026-11-07T18:05:00-06:00: `"Coordinator ruling 2026-11-07 18:05 CST: one guard judges a record post, built on #1601's guard."` — store record-post-one-guard-1805, step review-record-post-parses
+- owner, 2026-11-07T14:41:00-06:00: `"a, b and c"` — store round-1-sonnet-finding-labels, step review-rounds-rework
+- owner, 2026-11-06T15:24:00-06:00: `"should we run a version of B but also improve the reviewer agent so that way erviewr agents already start building things the rigth way"` — store reviewer-brief-unread-299, step reviewer-brief-blind
+- owner, 2026-11-06T13:59:40-06:00: `"for now let's do sonnet for all"` — store refuters-all-sonnet-for-now, step challenger-page-against
+- owner, 2026-11-06T13:08:48-06:00: `"b"` — store refuter-is-the-glossary-word, step debate-glossary-word
+- owner, 2026-11-06T13:08:48-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-page-case-against, step challenger-page-against
+- owner, 2026-11-06T13:08:00-06:00: `"these are good, i feel like certain debators should be opus btw not all shuold be sonnet and that there are probably more areas this can be used"` — store challenger-places-284, step check-line-reader
+- owner, 2026-11-06T12:43:00-06:00: `"a, b, d"` — store reviewer-brief-blind-279, step reviewer-brief-blind
+- waiting/answers/pick-3020-unposted-fail-fix.json (2026-11-15T17:34:32Z, choice a), read by triage (answers record); owner typed on the page., 2026-11-15T11:34:32-06:00, store text: Owner, page item 866 (pick-3020-unposted-fail-fix), option a, "The posted fix-check PASS stands (recommended by the lane)", saved on the page at 11:34 CST Nov 15 (2026-11-15T17:34:32Z), no note. ACT COVERED: PR 3020 (step merge-mail-refreshes-sessions) is handed in on the PASS fix check at head 9f8d1ead. The earlier FAIL is named in the PR and its note and was never posted as a record. The owner did not take option b (the coordinator's recommendation: one fresh full review at head 9f8d1ead). Covers that act only: no other PR, no other unposted result (rule outcomes-grant-covers-named-act). Decision pr-review-record holds the record form. Item owner: lane cloud-hooks-stale-copy (session_013NEJKzpBdiBYXja9cj5CoP) via the coordinator. — store own-3020-fix-pass-stands-a, step merge-mail-refreshes-sessions
+- record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
+- record, 2026-10-15: A passing round or fix check ends the review, and a guard or check change whose round 3 fails gets the net-value test, ruling text: `Owner, 2026-10-15 12:00 CDT.` — hold-unsafe-after-round-3, no step
+- record, 2026-11-06: A plan gets a refuter, ruling text: `Owner, 2026-11-06 12:43 CST, waiting-page item 279, pick d.` — plan-refuter, no step
+- record, 2026-11-06: Records in the plans home need a refuter line, ruling text: `Ruling: coordinator, 2026-11-06 12:37 CST, pick a.` — plan-needs-refuter, no step
+- record, 2026-09-26: Docs-only pull requests skip the full review, ruling text: `A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review.` — docs-only-prs-skip-review, no step
+- record, 2026-11-18: A review log comment must be one the merge tool reads, and name a commit that exists, ruling text: `Coordinator brief for the lane that builds PR #3634, 2026-11-18.` — review-log-hand-form, no step
+- record, 2026-11-02: "Child repos." — session-tiers, no step
+- record, 2026-11-10: "Session roles" — session-tiers, no step
+- record, 2026-11-10: "Plain names" — session-tiers, no step
+- record, 2026-11-10: "Rounds are numbered by the review they answer" — session-tiers, no step
+- record, 2026-11-10: "Roles are hats" — session-tiers, no step
+- record, 2026-10-30: "A coordinator in another repo" — session-tiers, no step
+- record, 2026-11-02: "Where a ruling lands." — session-tiers, no step
+- record, no date: "Who starts which session" — session-tiers, no step
+- record, 2026-10-29: "Compaction of standing sessions" — session-tiers, no step
+- record, no date: "No coordinator succession" — session-tiers, no step
+- record, no date: "Coordinator." — session-tiers, no step
+- record, 2026-11-24: "Triage." — session-tiers, no step
+- record, 2026-10-31: "A fork's own page and record branch" — session-tiers, no step
+- record, 2026-10-31: "First triage makes the page" — session-tiers, no step
+- record, 2026-11-03: "Lane." — session-tiers, no step
+- record, 2026-11-08: "Lane model" — session-tiers, no step
+- record, 2026-11-10: "Lane start and effort" — session-tiers, no step
+- record, 2026-11-25: "Overlapping files." — session-tiers, no step
+- record, 2026-11-07: "Batch runner." — session-tiers, no step
+- record, 2026-11-13: "Rolling combine train" — session-tiers, no step
+- record, 2026-11-20: "Merge alone or combine, by the situation" — session-tiers, no step
+- record, 2026-10-29: "Arbiter" — session-tiers, no step
+- record, 2026-10-29: "Merge grant" — session-tiers, no step
+- record, 2026-11-02: "Lane the owner starts." — session-tiers, no step
+- record, 2026-11-02: "Who started a session decides its merge path" — session-tiers, no step
+- record, 2026-11-02: "A coordinator starts lanes" — session-tiers, no step
+- record, 2026-11-12: "A lane's handoff" — session-tiers, no step
+- record, no date: "Wrong session." — session-tiers, no step
+- record, 2026-11-15: "Delegation duties" — session-tiers, no step
+- record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
+- record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
+- record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step
+- record, 2026-10-29: "Opus grants live on the roadmap step" — session-tiers, no step
+- record, 2026-10-29: "Coordinator or batch runner" — session-tiers, no step
+- record, 2026-10-30: "Trust card" — session-tiers, no step
+- record, 2026-11-02: "Lane closes after records" — session-tiers, no step
+- record, 2026-11-03: "Lane one topic" — session-tiers, no step
+- record, 2026-11-08: "Lane step dup" — session-tiers, no step
+- record, 2026-10-26: Agent model cap, ruling text: `Each agent role runs the model and effort of its row in the table below.` — agent-model-cap, no step
+<!-- concept-rulings:end -->

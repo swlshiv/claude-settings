@@ -13,6 +13,11 @@ GUARD_FAMILY=<name> runs only one family of cases (FAMILIES, at the top of this 
 name, or a filter that matches no case, fails the run. GUARD_TIMING=1 prints what each fixture
 block cost.
 
+GUARD_HOLDER_RECORD=<path> names the file the run writes the pid of each holder the kill cases start to, as its
+reap starts and before it signals any holder (test_guard_beat.py reads it). The holders are stopped on a normal
+return, sys.exit, an uncaught exception, KeyboardInterrupt, SIGTERM (which exits 143) and SIGHUP (which exits 129, unless the run started with HUP ignored). SIGKILL, os._exit and any other fatal signal
+run no code, so they leave the holders running. A holder that cannot be stopped is named on stderr.
+
 Rule matching is exact. A deny or ask case passes only when the rule its reason prints (the text before the reason's
 first ": ") is the case's rule, and a deny or ask case that names no rule fails. GUARD_RULE_EXACT=report is the
 non-failing read: it fails no rule check, so a case whose rule does not match still passes or fails on its verdict
@@ -50,6 +55,7 @@ Two literals are assembled from parts, so that this file cannot trip the guard i
 """
 
 import ast  # noqa: F401  the section files use it
+import atexit
 import contextlib  # noqa: F401  the section files use it
 import hashlib  # noqa: F401  the section files use it
 import io  # noqa: F401  the section files use it
@@ -77,14 +83,34 @@ REPO = os.path.dirname(HERE)
 # one mutation. A mutation test then needs no copy of this file, so the cases cannot drift from the
 # cases that pass.
 GUARD = os.environ.get("GUARD_UNDER_TEST") or os.path.join(HERE, "guard.py")
+
+
+def guard_start(guard=None):
+    """The argv that starts a guard the way settings.json does: hooks/launch_guard.py beside it when that file is
+    there, else the guard itself. Every case that starts a guard calls this, so the suite and the live hook cannot
+    drift (test_guard_beat.py pins the command string to the launcher)."""
+    guard = guard or GUARD
+    launcher = os.path.join(os.path.dirname(guard), "launch_guard.py")
+    return [sys.executable, launcher if os.path.isfile(launcher) else guard]
+
+
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
+import _test_temp  # noqa: E402  test-temp-standard: this runner's own run folder (lint/_test_temp.py)
+# The runner's imports of the guard and its modules take a cache root of this run's own. The loader cases of
+# hooks/test_guard_beat.py count the guard starts' compiles in the cache root they name, so the runner must neither
+# write that cache nor read it: a corrupt cache there would stop this import before any case.
+RUNNER_RUN = _test_temp.run_folder()
+sys.pycache_prefix = os.path.join(RUNNER_RUN, "pyc")
+atexit.register(shutil.rmtree, RUNNER_RUN, True)
 from precompact_handoff import PREMISE_KINDS  # noqa: E402,F401  the one home of the premise kinds
 import precompact_handoff as ph  # noqa: E402,F401  the one home of the handoff and flag paths
 import local_time  # noqa: E402,F401  the one home of the inbox paths
 import mutate_shared  # noqa: E402,F401  module_files: every module a copied guard may import
 import _guard_sections  # noqa: E402  the one home of the section folder, header read and faults
+sys.path.insert(0, os.path.join(HERE, "..", "testing", "case_times"))
+import case_times  # noqa: E402  the one home of per-case times (testing/case_times/, decision per-case-times)
 
 # Assembled, so this file never holds the token whole.
 ENV = "." + "env"
@@ -142,6 +168,7 @@ FAMILIES = {
     "write": "the silent write",
     "readonly-shell-write": "a read-only agent's shell write: a redirect, tee, touch or mktemp, in the shell or inside an ssh command, is refused; its own scratchpad, the null devices, the reads, a writing role and a call with no agent pass",
     "push-delete": "push and delete",
+    "force-push-main": "the default-branch forms: a non-forced push that writes the default branch is refused under force-push, its reason names the default branch and the lane-branch remedy and carries no lease retry; the forced pushes to other branches, a delete of the default branch, the agent and all-branch refusals, and the passes keep their own rules",
     "linked-node-modules": "a dependency install or a recursive delete through a node_modules that is a link",
     "env": "environment files",
     "argv": "process arguments: a ps, pgrep or /proc form that prints other processes' full arguments is refused; pid-and-name forms, quoted or heredoc text and the guard's own readers pass",
@@ -159,11 +186,13 @@ FAMILIES = {
     "sendmessage-session-id": "SendMessage whose to starts session_: refused, since a session_ id is not an agent name and delivery to one is unmeasured; mcp__claude-code-remote__send_message takes the session_id. Any other to, and that tool, pass this rule",
     "records-page": "a lane commit of the generated records page: refused unless the page is the base's",
     "records-page-ready": "a ready pull request whose head holds a stale records page is refused, on the MCP draft:false call and on gh pr ready in each form; a current, non-default, claim-holding, behind-the-base, empty, undo, draft, title-only or non-merge-tool call is allowed; a read that cannot run, or an ancestry unknown in a shallow clone, is refused unknown, and the unknown reason names no --confirm",
+    "pinned-string-unknown": "a stamp's merge.requiredChecks string that the loaded merge tool does not pin is refused unknown, and the refusal names the string; the protection string and a pinned list keep their verdicts",
     "ready-mcp-mark-guard": "a ready mark by the MCP update tool (draft false) or by the shell gh pr ready (Bash or PowerShell; a number, branch or URL selector) is refused unless the merge tool's ready checks passed on the pull request's current head, read from the session transcript; a shell mark chained after the ready run in one call is refused; a draft true call, a body-only update, gh pr ready --undo, the ready run itself and a gh pr ready in a comment, quoted string or heredoc are allowed",
     "ready-pr-push": "a git push whose branch has an open pull request that is ready (not a draft) is refused while that run is running, green or not yet reported, naming why a push cancels it and the way out; a red job, a draft, no pull request for the branch, another branch, an archive name, the merge tool's own call and a push written in a string or heredoc are allowed; a pull request read that cannot run is allowed, with one stderr line that names the read; a push reads GitHub once when no ready pull request holds its branch and twice when one does, and a call that is no push reads it not at all",
+    "dispatch-pr-head": "a gh workflow run whose ref, or a local branch at its commit, is the head of an open pull request that already shows a completed run is refused, naming the empty-commit route and why a new branch at the same commit does not help, and never the branch; a dispatch with no ref, the default branch, a ref with no open pull request, a head with no completed run, a fork's pull request on the same branch name, an echo, a quoted string, a view or a repo with no merge tool is allowed; a pull request read that cannot run is allowed, with one stderr line that names the read; a matched dispatch makes at most two gh calls",
     "pr-create-session-link": "an MCP create_pull_request call in a merge-tool repo, from a cloud session with a known id, is refused unless its body holds this session's Session link; a draft false create still gets the draft-pr refusal first; a local session, a repo with no merge tool and the update tool pass; an override lifts the refusal once",
     "conflict-markers": "a git commit or --continue judged on the index and the files its adds or paths name, and a git push judged on the net change it sends: all three markers in one file's added lines are refused; a blind step before a commit, with a push after it, is refused only when the commit covers a triplet already in the tree; a chain that makes a conflict is refused, and a clean, whitespace-only, unstaged or half-marked file is allowed",
-    "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by push-main",
+    "octopus-push": "a git push whose range adds a merge commit of more than two parents is refused, with a two-parent remedy; a push that writes main is denied by force-push",
     "red-run": "a git push judged on the test commits it sends: a test commit with no valid Red-run trailer (missing, malformed, or a none trailer with no colon) is refused; a valid red-run or none trailer, a push of docs only, a merge or rebase onto main, an empty push and an unreadable range pass; the refusal names only commit and push, and the check runs one git log and no diff per push",
     "cite": "cite by id",
     "scratchpad-message": "a git commit whose -F message file sits in a session scratchpad: an agent's call is refused in every flag form, through a link into the scratchpad, and an orchestrator's call, a heredoc, -m and a gh body file pass",
@@ -200,24 +229,31 @@ FAMILIES = {
     "handoff-sections": "a write that leaves a session's handoff without a section the prompt's marker names is refused, naming the sections; the marker is the one list; the fail-open copies; and the cost",
     "handoff-checked-stamp": "a write to a session handoff that restamps a premise's Checked value is refused without evidence in the session's transcript after its last compact boundary: the incident, the evidence forms, the boundary, the agent and handoff reads, the fail-open copies, the non-handoff files, and the cost",
     "handoff-too-big": "a write that leaves a session handoff over HANDOFF_MAX_TOKENS (10000 estimated tokens, ceil(bytes / 3.5)) is refused, naming the estimate and the limit: a Write one byte over, a Write of an over-limit handoff's size, and a Write, Edit or MultiEdit that grows an over-limit handoff on disk; a Write at the limit, and a Write or Edit that shrinks an over-limit handoff on disk, pass",
-    "compaction-audit": "after compaction, an Audit: spawn that the guard allows clears the audit flag, also when a later rule crashes and fails open; a refused spawn and a spawn with no Audit: first line clear nothing",
+    "compaction-audit": "after compaction, an Audit: spawn that the guard allows marks the audit flag sent, also when a later rule crashes and fails open; while the agent runs the hold refuses each call but the helper, a disk cleanup and a second spawn, and a reply, a terminal notice, an old or unreadable spawn opens it; a denied spawn owes the audit again; a refused spawn and a spawn with no Audit: first line mark nothing",
     "layout-reach": "lint/layout.py is reached from the install's guard.d set (the installed guard's own path to guard_core), from the hooks folder, and from agent_brief; an installed guard's Audit: spawn clears the flag through that path",
     "wsl": "the WSL launch allow list, the refused WSL forms, and quoted or commented text",
     "browser-keychain": "a Chromium launched with no mock keychain: a shell command, a script a command runs or writes, the Playwright CLI and a Chromium binary are refused without both switches; a Write, Edit or MultiEdit of a script is judged on the launches it adds; the flagged, other-browser, --version, commented and quoted forms pass",
     "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, no CPU read or wait, the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
     "agent-remote-tools": "an agent's call to an outward claude-code-remote tool is refused; the session's own call, an agent_type with no agent_id, and the read tools keep their verdict",
+    "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",
     "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), no model is a reason to flag (a Haiku start included), and any other start prints nothing",
     "ci-wait-cap": "the CI-wait cap: a send_later whose message says it waits on CI (the word CI or checks, PR run or PR runs, workflow run or workflow runs, check run, pipeline, or GitHub Actions) is refused past the cap in cap_minutes(), by delay_minutes (a number or a digit string) or an at time (with or without an offset); a call that is not about CI, a CI call at the cap, and a copy whose data file moves the limit are judged against that cap",
     "workflow-args": "a Workflow call whose args is, or holds as an array or object value, a placeholder (an all-caps word with an underscore, or __X__) is refused, naming it and the fix; an absent, empty or real args passes, and so does a short all-caps word or a sentence with an env var name",
     "sections": "the section files: a set the loader refuses (no section file, two files with one number, a name whose number disagrees with its header, a log check appended after the LOG_CHECKS_EXTRA join) stops a run before any case",
     "fg-bash-while-bg": "a foreground Bash call that can run long (a test, lint, merge, build or install, or a time limit over 60000 ms) is refused while this session's background command or agent runs; the run_in_background form, a quick read and a call with no background work pass",
     "review-log": "a PR comment whose first line is the review marker: refused when merge/merge.py parse_review refuses its body (review-log-form), and when a 40-hex sha on its Head or Fix check line does not resolve in the call's checkout (review-log-sha); the add and update comment tools, a body with no marker, and a check that cannot run pass",
+    "family-hit": "a rule family module's hit(call) and shell_hit(call), in _FAMILY_MODULES order: judge calls hit after its own rules and before each tool's own tail rules, and judge_shell calls shell_hit after its own rules and before settle_ask; a Read, a Grep or a SubagentStop calls neither; a module with neither passes; an earlier refusal stands; a refusal by hit is the hook's deny; a raise in hit fails open with one guard-crash line",
+    "fixtureless": "the fixtureless set, checked fresh: each member gives the result it gives with every lazy fixture built, in a fresh process with only its named fixtures built",
+    "pipe-hides-git-failure": "a git write (switch, checkout, merge, rebase, cherry-pick, revert, tag, branch, stash and the other write verbs) whose output is piped, with a later command after that pipeline in the same call (;, &&, a newline, || ): refused, since the pipeline's status is the filter's, unless covered; covered is pipefail set earlier with every join to the end of the call &&, or -e and pipefail both set earlier with no || right after the pipeline (set -euo pipefail, set -e -o pipefail, set -o errexit -o pipefail); pipefail or -e alone joined by ; is refused; a bare stash is a write, while stash list and show are reads; a piped git read, a piped write that is last in the call, a write that is not piped, and the form only mentioned in quoted, heredoc or multi-line text pass",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")
 if GUARD_FAMILY and GUARD_FAMILY not in FAMILIES:
     sys.exit("GUARD_FAMILY=%r is not a family. Want one of: %s"
              % (GUARD_FAMILY, ", ".join(sorted(FAMILIES))))
+# An opt-in family runs only when GUARD_FAMILY names it. An unfiltered run and every shard skip it, with one SKIP row
+# that gives the command which runs it, so its minutes of checks are never paid by a run that did not ask for them.
+OPT_IN = {"fixtureless": "GUARD_FAMILY=fixtureless python3 hooks/test_guard.py"}
 # Unset or exact: a deny or ask case passes only when its printed rule (the text before the reason's first ": ") is its
 # rule, and a case with no rule fails. report: the same report lines print, and no rule check fails a case.
 RULE_EXACT_MODES = ("", "report", "exact")
@@ -326,7 +362,19 @@ class _TaggedLogs(list):
 SKIP_ROWS = []
 # A log check in this set builds its own folders and reads none of the lazy fixtures, so a run that
 # selects only such checks (GUARD_FAMILY=load-brake) skips the fixture build, which takes minutes.
-FIXTURELESS_CHECKS = set()
+class _OrderedSet(dict):
+    """A set that keeps insertion order. A fresh child process names a member by its position, which is the
+    same in every process that loads the same sections."""
+
+    def add(self, item):
+        self[item] = None
+
+    def update(self, items):
+        for item in items:
+            self[item] = None
+
+
+FIXTURELESS_CHECKS = _OrderedSet()
 NO_PS = "Windows has no ps, so ownership reads unknown and this case does not run here"
 NO_STAND_IN = "a POSIX stand-in git does not reach CreateProcess, so this case does not run here"
 NO_ORPHAN = "needs a PPID-1 orphan from ps, which this host does not give"
@@ -345,6 +393,7 @@ def skip_case(label, reason):
 # import, and each lazy block the first time a case needs it. Unset, a run prints nothing extra.
 GUARD_TIMING = os.environ.get("GUARD_TIMING") == "1"
 TIMINGS = []
+_FIXTURE_S = [0.0]  # the net seconds of every _timed block, kept whether or not GUARD_TIMING is set: run_cases nets them out
 _TIMED_LAST = [time.perf_counter()]
 
 
@@ -369,6 +418,7 @@ def _timed(label, build):
     inner = _TIMED_INNER.pop()
     if _TIMED_INNER:
         _TIMED_INNER[-1] += took
+    _FIXTURE_S[0] += took - inner
     if GUARD_TIMING:
         TIMINGS.append((label, took - inner))
 
@@ -413,7 +463,7 @@ def windows_shaped(*parts):
 # and a ps, lsof or launchctl argument list. Each arm is read in a hooks module the guard suite reaches.
 MACOS_COMMANDS = ("ps", "lsof", "launchctl")
 MACOS_REACH = {
-    ("hooks/guard.py", "_read_memory"): lambda family, session: family == "load-brake",
+    ("hooks/guard_load_brake.py", "_read_memory"): lambda family, session: family == "load-brake",
     ("hooks/guard_rm_var.py", "_rm_real"): lambda family, session: family == "rm-var",
     ("hooks/proc_env.py", "_entries"): lambda family, session: session is not None,
     ("hooks/git_reads.py", "_process_start_ms"): lambda family, session: family in ("kill", "branch-worktree"),
@@ -524,11 +574,29 @@ def macos_arm_problems():
     return problems
 
 
+# Where each case was registered, by its name: `file:line` of the section line that called add. A name
+# registered twice is refused at load, since MUTATE_ONLY and a mutant's required name each pick a case by its name,
+# so a twin would answer for the first.
+CASE_SITES = {}
+_THIS_FILE = os.path.abspath(__file__)
+
+
+def _registration_site():
+    """`file:line` of the section line that called add (directly, or through sh or chained_ask): the first frame outside this file."""
+    frame = sys._getframe(1)
+    while frame is not None and os.path.abspath(frame.f_code.co_filename) == _THIS_FILE:
+        frame = frame.f_back
+    return "%s:%d" % (os.path.basename(frame.f_code.co_filename), frame.f_lineno) if frame else "(unknown)"
+
+
 def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=None,
         session=None, carries=(), lacks=(), config=None, agent_id=None, no_root=False, silent=False,
         agent_type=None, event=None, stop_active=False, windows=False, transcript=None,
-        max_seconds=None, env=None, guard=None, **tool_input):
+        max_seconds=None, env=None, guard=None, crash=False, **tool_input):
     """Register one case.
+
+    `crash` declares that this case's guard run may log a `crash` row (a fail-open or fail-closed crash, see decide).
+    Any other case that logs one fails, because an allow that a crash let through is not a verdict.
 
     `guard` is the path of a copy of hooks/guard.py to run in place of this repository's, for the
     cases that need a checkout whose origin/main they control (see the page-stale section). None runs
@@ -548,8 +616,15 @@ def add(name, expected, rule=None, raw=None, tool="Bash", cwd=None, env_path=Non
     `agent_id`, when given, rides on the payload the same way the harness sends it for a
     agent's own tool call: alongside `tool_name` and `tool_input`, never inside either.
     """
+    site = _registration_site()
+    if name in CASE_SITES:
+        sys.exit("fixture setup failed: case name %r is registered at %s and again at %s; a second case under one name "
+                 "answers for the first in MUTATE_ONLY and in a mutant's required name" % (name, CASE_SITES[name], site))
+    CASE_SITES[name] = site
     CASES.append({
         "name": name,
+        "where": site,
+        "crash": bool(crash),
         "expected": expected,
         "rule": rule,
         "raw": raw,
@@ -639,6 +714,165 @@ def load_sections(section_dir):
         exec(compile(text, os.path.join(section_dir, name), "exec"), globals())
 
 
+# The holders the kill section starts outlive a run unless the run stops them. The sections load at import, so the
+# reap is set up before the first section runs: a sys.exit or an exception in a later section ends the run through the
+# interpreter's exit, which runs atexit. SIGTERM or SIGHUP runs _on_term, which reaps and exits with 128 + the
+# signal number.
+HOLDER_RECORD = os.environ.get("GUARD_HOLDER_RECORD", "")  # the pids the run started, read by test_guard_beat.py
+HOLDER_WAIT = 10.0  # seconds, in all, for the holders to end once signalled: a hang cap, never a pause
+ORPHAN_PIDS = []  # the holders' pids, in the order they started (note_holder)
+HOLDER_STARTS = {}  # pid -> its start time as ps reads it at its start: the reap signals only a pid that still has it
+HOLDERS_STOPPED = []  # one entry once the reap has run, so the atexit call after main's finally does nothing
+
+
+def note_holder(pid):
+    """Record a holder the kill cases start, with its start time now."""
+    HOLDER_STARTS[pid] = holder_start(pid)  # read first: a pid is recorded only once its start time is known
+    ORPHAN_PIDS.append(pid)
+
+
+def proc_fields(pid):
+    """The fields of /proc/<pid>/stat after its command name: [] once no process has the pid, None when this system has
+    no /proc. The command name is in parentheses and may hold spaces, so the split starts after the last ')'."""
+    if not os.path.isdir("/proc/self"):
+        return None
+    try:
+        with open("/proc/%d/stat" % pid, encoding="utf-8") as stat:
+            text = stat.read()
+    except OSError:
+        return []
+    return text[text.rfind(")") + 2:].split()
+
+
+def holder_start(pid):
+    """The start time of `pid` as ps prints it: "" when no process has the pid, None when ps cannot tell. With ps missing
+    from PATH the start time is read from /proc where that exists, so a holder is recorded and reaped in the same form."""
+    try:
+        done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:  # ps missing from PATH
+        fields = proc_fields(pid)
+        if fields is None:
+            return None
+        return fields[19] if fields else ""  # field 22 of /proc/<pid>/stat: the start time, in clock ticks since boot
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def holder_ended(pid):
+    """True once `pid` has ended: no process has it, or it is a zombie, whose exit waits only to be collected. It is
+    never called ended when ps cannot tell, so the wait on it runs to its cap."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False  # alive, but not ours to signal
+    try:
+        state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                               timeout=10).stdout.strip()
+    except FileNotFoundError:  # ps missing from PATH: the state is read from /proc where that exists
+        fields = proc_fields(pid)
+        if fields is None:
+            return False
+        return not fields or fields[0].startswith("Z")  # field 3 of /proc/<pid>/stat: the state
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return not state or state.startswith("Z")
+
+
+def ps_on_path():
+    """True when an executable ps is on PATH. The reap names it when a holder's start time cannot be read."""
+    folders = os.environ.get("PATH", "").split(os.pathsep)
+    return any(os.access(os.path.join(folder, "ps"), os.X_OK) for folder in folders if folder)
+
+
+def stop_holders():
+    """Stop every holder the kill cases started, and wait up to HOLDER_WAIT for each to end. A holder is signalled only
+    while ps still gives the start time it had when note_holder recorded it, so a pid that a later process took is left
+    alone. A holder that called setsid leads its own group, and its group goes with it. It runs once. It never raises:
+    a step that fails is reported on stderr and the rest still runs, so the run's exit code does not change."""
+    if HOLDERS_STOPPED:
+        return
+    try:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second TERM or INT must not cut this reap short
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if os.name != "nt":  # a HUP during the reap must not cut it short either; Windows has no SIGHUP
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    except (OSError, ValueError, KeyboardInterrupt):
+        pass  # an interrupt that lands here ends the ignores early; the reap below still runs
+    # Set after the ignores: a flag set first lets an INT in the gap leave atexit nothing to reap.
+    HOLDERS_STOPPED.append(True)
+    try:
+        reap_holders()
+    except Exception as err:  # last guard: the reap is never the reason a run fails
+        print("stop_holders: the reap failed: %s" % err, file=sys.stderr, flush=True)
+
+
+def reap_holders():
+    if HOLDER_RECORD:
+        try:
+            with open(HOLDER_RECORD, "w", encoding="utf-8") as record:
+                record.write("".join("%d\n" % pid for pid in ORPHAN_PIDS))
+        except OSError as err:
+            print("stop_holders: cannot write the holder record %s: %s" % (HOLDER_RECORD, err),
+                  file=sys.stderr, flush=True)
+    owned = globals().get("OWNED")  # the sleep the kill section holds, a child of this run
+    if owned is not None:
+        try:
+            owned.kill()
+            owned.wait(timeout=HOLDER_WAIT)
+        except (OSError, subprocess.SubprocessError):
+            pass
+    signalled = []
+    for pid in list(ORPHAN_PIDS):
+        if os.name != "nt":  # no ps on Windows: each holder is ended by its own pid there
+            now = holder_start(pid)
+            if now == "":
+                continue  # it has ended
+            if now is None:
+                reason = "ps missing from PATH" if not ps_on_path() else "ps gave no start time"
+                print("stop_holders: holder pid %d not signalled: %s, so its start time is unconfirmed"
+                      % (pid, reason), file=sys.stderr, flush=True)
+                continue
+            if now != HOLDER_STARTS.get(pid):
+                print("stop_holders: holder pid %d not signalled: ps does not confirm the start time it had "
+                      "when it started" % pid, file=sys.stderr, flush=True)
+                continue
+        try:
+            if os.name == "nt":
+                os.kill(pid, signal.SIGTERM)
+            elif os.getpgid(pid) == pid and pid != os.getpgrp():
+                os.killpg(pid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass  # it has ended already
+        signalled.append(pid)
+    if os.name == "nt":  # no waiting here: holder_ended would send Ctrl+C (os.kill with 0 is CTRL_C_EVENT on Windows)
+        return
+    deadline = time.monotonic() + HOLDER_WAIT
+    for pid in signalled:
+        while not holder_ended(pid) and time.monotonic() < deadline:
+            time.sleep(0.02)
+    for pid in signalled:
+        if not holder_ended(pid):
+            print("stop_holders: holder pid %d is still alive %.0f s after its signal" % (pid, HOLDER_WAIT),
+                  file=sys.stderr, flush=True)
+
+
+def _on_term(signum, frame):
+    """SIGTERM or SIGHUP stops the holders, then the run exits with the conventional code for the signal
+    (128 + its number)."""
+    stop_holders()
+    sys.exit(128 + signum)
+
+
+atexit.register(stop_holders)  # every exit that runs the interpreter's exit code
+signal.signal(signal.SIGTERM, _on_term)
+if os.name != "nt":  # Windows has no SIGHUP
+    if signal.getsignal(signal.SIGHUP) is signal.SIG_DFL:  # a closed terminal sends HUP; a run that starts with HUP ignored (nohup) keeps the ignore
+        signal.signal(signal.SIGHUP, _on_term)
 load_sections(os.environ.get("GUARD_SECTION_DIR") or SECTION_DIR)
 # A log check appended to LOG_CHECKS_EXTRA after its join is in no run. Refuse that, rather than drop it.
 UNJOINED = [label for label, check in LOG_CHECKS_EXTRA if (label, check) not in LOG_CHECKS]
@@ -864,10 +1098,39 @@ if _UNNAMED or _BAD_LOG:
 SKIP = "skip"
 
 
+GUARD_SUITE = "hooks/test_guard.py"  # the suite name every guard row carries; its group is the case's family
+
+
+def _record_case(name, family, took, fixture, ok):
+    """Hands one case or log check to the case-times home: its own seconds, its fixture seconds apart.
+    `ok` is True, False or SKIP (a skip is shown and counted, never a pass)."""
+    outcome = "skip" if ok == SKIP else "pass" if ok else "fail"
+    case_times.record(GUARD_SUITE, family, name, took - fixture, fixture, outcome)
+
+
 def printed_rule(reason):
     """The rule a printed reason leads with: the text before its first ": ", or "(none)" when it has no ": "."""
     head, sep, _ = reason.partition(": ")
     return " ".join(head.split()) if sep else "(none)"
+
+
+def case_input(case):
+    """The input a case judges, on one line: its raw payload, else its command, else its tool input as JSON."""
+    if case["raw"] is not None:
+        text = str(case["raw"])
+    elif "command" in case["tool_input"]:
+        text = str(case["tool_input"]["command"])
+    else:
+        text = json.dumps(case["tool_input"], sort_keys=True, default=str)
+    return " ".join(text.split())[:160]
+
+
+def fail_note(note, case):
+    """The trailing note of a FAIL line: its cause, then the case's section line and its input, in one pair of
+    parentheses. merge.py's GUARD_NOTE reads that pair as the note, so the case text it reads stays the name alone."""
+    cause = note.strip()[1:-1] if note.strip() else ""
+    where = "at %s, input: %s" % (case["where"], case_input(case))
+    return "  (%s; %s)" % (cause, where) if cause else "  (%s)" % where
 
 
 RULE_EXACT_SEEN = {"rule": 0, "mismatch": 0, "mismatch_right": 0, "unset": 0}
@@ -910,7 +1173,7 @@ def run_cases():
             if (not mode or (tag == "windows" and check in WINDOWS_CHECKERS)
                 or (tag == "macos" and check not in WINDOWS_CHECKERS
                     and macos_reached(LOG_FAMILY.get(label), None)))
-            and (not fam or LOG_FAMILY.get(label) == fam)]
+            and (LOG_FAMILY.get(label) == fam if fam else LOG_FAMILY.get(label) not in OPT_IN)]
     total = len(cases) + len(logs)
     if mode and not total:
         say("GUARD_TESTS=%s: no case is tagged. Nothing ran." % mode)
@@ -928,6 +1191,11 @@ def run_cases():
     failed = 0
     ran = 0
     skipped = 0
+    if not fam:  # one row per opt-in family that has checks here, shard or not, so no run drops it silently
+        for name in sorted(OPT_IN):
+            if any(LOG_FAMILY.get(label) == name for label, _ in LOG_CHECKS):
+                skipped += 1
+                say("SKIP  %s  (opt-in family, not run unless named: %s)" % (name, OPT_IN[name]))
     # MUTATE_ONLY: set by hooks/mutate_shared.py's first stage, run only the named cases.
     only = os.environ.get("MUTATE_ONLY")
     for case in cases:
@@ -935,7 +1203,9 @@ def run_cases():
             continue
         ran += 1
         beat("case %d of %d, before it runs" % (ran, len(cases)))
+        fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
         got, reason = decide(case)
+        took = time.perf_counter() - clock0
         beat("case %d of %d, after it ran" % (ran, len(cases)))
         rule_exact_report(case, got, reason)
         ok = got == case["expected"]
@@ -963,7 +1233,10 @@ def run_cases():
                 reason, case["rule"])
         elif not ok:
             note = "  (%s)" % reason[:110] if reason else ""
+        _record_case(case["name"], case["family"], took, _FIXTURE_S[0] - fixture0, ok)
         failed += 0 if ok else 1
+        if not ok:
+            note = fail_note(note, case)
         say("%s  %-6s(want %-6s)  [%-11s] %s%s" % (
             "PASS" if ok else "FAIL", got, case["expected"], case["tool"], case["name"], note))
     say("rule-total\t%d mismatches in %d cases with a rule, %d of them on a verdict that was right; "
@@ -975,8 +1248,11 @@ def run_cases():
         if only and only not in label:
             continue
         beat("log check, before it runs")
+        fixture0, clock0 = _FIXTURE_S[0], time.perf_counter()
         ok, note = checker()
+        took = time.perf_counter() - clock0
         beat("log check, after it ran")
+        _record_case("log: " + label, _family(label), took, _FIXTURE_S[0] - fixture0, ok)
         if ok == SKIP:  # cannot run on this platform: shown and counted, never a PASS, never a failure
             skipped += 1
             say("SKIP  %s  (%s)" % (label, note))
@@ -986,13 +1262,6 @@ def run_cases():
         say("%s  %-6s(want %-6s)  [%-11s] %s  (%s)" % (
             "PASS" if ok else "FAIL", "logged" if ok else "wrong", "logged", "Bash", label, note))
     say("")
-    shutil.rmtree(ROOT, ignore_errors=True)
-    OWNED.kill()
-    for orphan in ORPHAN_PIDS:   # the sleeps this file started, by their own pids
-        try:
-            os.kill(orphan, signal.SIGTERM)
-        except OSError:
-            pass
     if (mode or fam or only or GUARD_SHARD != (1, 1)) and not ran:
         say("test_guard FAIL: ran 0 cases (GUARD_TESTS=%s, GUARD_FAMILY=%s, MUTATE_ONLY=%s, "
             "GUARD_SHARD=%d/%d matched none, or matched only skips: %d skipped)" % (
@@ -1008,7 +1277,11 @@ def run_cases():
 
 def main():
     _mark("case registration (module code after the fixtures)")
-    rc = run_cases()
+    try:
+        rc = run_cases()
+    finally:
+        stop_holders()  # atexit runs it again, which does nothing
+        shutil.rmtree(ROOT, ignore_errors=True)
     _timing_report()
     return rc
 

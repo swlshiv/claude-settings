@@ -2,14 +2,20 @@
 
 One temp root for this repo, one run folder per test run named `<pid>-<UUID>`, and a sweep of
 sibling run folders: one whose pid is dead goes after an hour, and one whose pid is alive goes
-after a day. A folder that a live process holds stays, whatever its age: bin/red-run's copy is a
-run folder, and its test command runs inside it. hooks/test_guard.py keeps the same root and name,
-so each sweep also cleans the other's crashed runs.
+after a day. The sweep keeps a folder that a live process holds, whatever its age: bin/red-run's
+copy is a run folder, and its test command runs inside it. hooks/test_guard.py keeps the same root
+and name, so each sweep also cleans the other's crashed runs.
+
+run_folder also removes its folder when the process that made it exits. SIGKILL, os._exit and an
+unhandled SIGTERM run no exit step, so those folders stay the sweep's job, after the hour above.
 """
+import atexit
 import contextlib
 import os
 import re
 import shutil
+import stat
+import sys
 import tempfile
 import time
 import uuid
@@ -48,7 +54,8 @@ _MERGE = []  # [the merge tool's module, or None when it did not load]: loaded o
 
 def held(path):
     """True when a live process holds `path` (merge.py held_by_live_process, the one reader of that hold), and when that cannot be read:
-    the merge tool did not load, or the read raised. Unknown keeps the folder: the safe side, since a removed copy kills a running red-run."""
+    the merge tool did not load, or the read raised. Unknown keeps the folder: the safe side, since a removed copy kills a running red-run.
+    One exception: on Windows an unreadable pid whose chain stays unsettled holds nothing here (windows_settled_only), or no stale folder would ever go."""
     if not _MERGE:
         try:
             spec = importlib.util.spec_from_file_location("merge_tool", MERGE_TOOL)
@@ -60,9 +67,40 @@ def held(path):
     if _MERGE[0] is None:
         return True
     try:
-        return bool(_MERGE[0].held_by_live_process(path))
+        return bool(_MERGE[0].held_by_live_process(path, windows_settled_only=True))
     except Exception:
         return True
+
+
+def _is_link(info):
+    """True for a symlink or a Windows junction, given an lstat result: a chmod or a walk through either reaches a target outside the run folder."""
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0))
+
+
+def _clear_read_only_and_retry(func, path, *_):
+    """rmtree's error step. On Windows a read-only file (git objects) fails its delete with WinError 5, so clear the bit and retry that one
+    entry. Elsewhere only a folder's own mode blocks a delete and a chmod could reach a hard link's other name, so nothing is retried. A link is
+    left alone. A failed retry is swallowed, so rmtree goes on to the next entry."""
+    if os.name != "nt":
+        return
+    try:
+        info = os.lstat(path)
+        if not _is_link(info):
+            os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IWRITE)
+            func(path)
+    except OSError:
+        pass
+
+
+def rmtree_quiet(path):
+    """Remove `path` and never raise; what it cannot remove stays for the next sweep. The one home for the sweep and the exit step."""
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=_clear_read_only_and_retry)
+        else:
+            shutil.rmtree(path, onerror=_clear_read_only_and_retry)
+    except OSError:
+        pass
 
 
 def sweep(temp_root, own, now=None):
@@ -82,14 +120,48 @@ def sweep(temp_root, own, now=None):
         except OSError:
             continue
         if (age > MAX_AGE or (age > DEAD_MAX_AGE and not pid_alive(int(name.split("-", 1)[0])))) and not held(path):
-            shutil.rmtree(path, ignore_errors=True)
+            rmtree_quiet(path)
+
+
+def open_up(path):
+    """Give the owner full access to `path`, and say whether that worked. A link (see `_is_link`) is left alone and reads False."""
+    try:
+        info = os.lstat(path)
+        if _is_link(info):
+            return False
+        os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IRWXU)
+    except OSError:
+        return False
+    return True
+
+
+def remove_at_exit(folder, pid):
+    """Remove `folder` if this is the process `pid` that made it: a forked child inherits the exit step while its parent still uses the folder.
+    It never raises, and what it cannot remove is left to the sweep. testing/tracked_tree.py rm_tree does not serve here: it fails on a
+    read-only subfolder on POSIX, and its chmod follows a symlink."""
+    if os.getpid() != pid:
+        return
+    try:
+        rmtree_quiet(folder)
+        if not os.path.lexists(folder) or not open_up(folder):
+            return
+        for root, dirs, files in os.walk(folder):  # top down, so each folder is opened before the walk reads it
+            dirs[:] = [name for name in dirs if open_up(os.path.join(root, name))]
+            if os.name == "nt":  # only there does a read-only file block its delete; elsewhere a chmod could reach a hard link's other name
+                for name in files:
+                    open_up(os.path.join(root, name))
+        rmtree_quiet(folder)
+    except Exception:  # an exit step that raises prints a traceback over the run's own result
+        pass
 
 
 def run_folder(temp_root=TEMP_ROOT):
-    """Make this run's folder, sweep old siblings, and return the folder. The caller removes it."""
+    """Make this run's folder, sweep old siblings, and return the folder. The folder goes when this process exits, so another process may
+    use it only while this one lives."""
     os.makedirs(temp_root, exist_ok=True)
     own = os.path.join(temp_root, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
     os.makedirs(own)
+    atexit.register(remove_at_exit, os.path.abspath(own), os.getpid())  # absolute: the process may change folder before it exits
     sweep(temp_root, own)
     return own
 

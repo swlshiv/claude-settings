@@ -33,6 +33,15 @@ REMOTE_OUTWARD_TOOLS = tuple(REMOTE_SERVER + "__" + short for short in (
     "unsubscribe_pr_activity", "add_repo", "register_repo_root", "confirm_repository_trust",
     "request_computer_folder"))
 
+# The tools that set a check-in: a scheduled wake the session sets for itself. The one home: hooks/stall_watch.py reads
+# a CI-wait check-in from it, and lint/report_guard.py reads the check-in that confirms a queued desktop send.
+CI_CHECKIN_TOOLS = ("send_later", "create_trigger", "CronCreate", "ScheduleWakeup")
+
+# The one home of the model families, lowest to highest by the order roles run them (opus and fable sit above sonnet; the
+# guard ranks fable above opus). The guard's role rank, the owner's model word (hooks/override.py), the turn-end model
+# line and the agent self-model scan read this tuple, never a copy of it.
+MODEL_FAMILIES = ("haiku", "sonnet", "opus", "fable")
+
 # A prompt that starts with one of these is a notice from a tool or an agent, never the owner.
 TASK_NOTIFICATION_TAG = "<task-notification>"
 # The words of the completed notice for a background agent that ended its turn while its own background
@@ -51,7 +60,10 @@ MACHINE_TAGS = ("<system-reminder>", TASK_NOTIFICATION_TAG) + _HAND_BACK_TAGS + 
     for tag in _HAND_BACK_TAGS) + _PEER_FRAME_TAGS
 # More notice frames that the plain Opus ask cuts (hooks/override.py). Kept apart from MACHINE_TAGS: the inbox skip
 # of MACHINE_TAGS is ruled one tag at a time (debt inbox-saves-other-notices), and test_shared_names pins its copy.
-NOTICE_FRAMES = tuple(tag + end for tag in ("<webhook-payload", "<wake", "<teammate-message")
+# The desktop app's own frames are here too: a <side-sessions-event> frame that follows an app block, and a bare
+# <ci-monitor-event> frame. Their words are the app's, never the owner's.
+NOTICE_FRAMES = tuple(tag + end
+                      for tag in ("<webhook-payload", "<wake", "<teammate-message", "<side-sessions-event", "<ci-monitor-event")
                       for end in "> \t\n\r") + ("[SYSTEM NOTIFICATION",)
 
 # An Explore may run Sonnet, above its Haiku row, only when its brief's first non-blank line carries this marker
@@ -98,7 +110,14 @@ GH_DEFAULT_LOGIN = "shivinate7"
 GH_FALLBACK_LOGIN = "ssemwal-cdc"
 # The repo that holds the shared waiting-page template, and the folder of it (rule page-form-to-template: a page
 # comment is rewritten into the template, never answered by a thread reply). The one home of both strings.
-SETTINGS_REPO = GH_DEFAULT_LOGIN + "/claude-settings"
+# The GitHub org that owns the settings repo and its child repos. The gh logins above name the person and stay; these
+# two name the repo owner, and a matcher and an emitter both use them.
+SETTINGS_ORG = "swlshiv"
+SETTINGS_REPO = SETTINGS_ORG + "/claude-settings"
+# The names the settings repo had before the move: the person's account, whose login is GH_DEFAULT_LOGIN. GitHub redirects
+# them here, so an old checkout's origin still names one. lint/children.py reads it as this repo (refused as a child);
+# no matcher accepts it.
+PRE_MOVE_SETTINGS_REPOS = (GH_DEFAULT_LOGIN + "/claude-settings",)
 TEMPLATE_DIR = "skills/waiting-page"
 
 # The tags a session carries (decision session-tiers, Tier tags). The roadmap build reads them from live sessions and
