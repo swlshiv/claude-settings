@@ -1,0 +1,1 @@
+- rerun-line-tests-pin-little: merge/test_merge.py:16071 `assertTrue(merge.RERUN_REMEDY)` passes on the constant's value and goes red only if someone blanks it (merge/merge.py:391). No test pins "Cancelled beside it:" (merge/merge.py:5494).

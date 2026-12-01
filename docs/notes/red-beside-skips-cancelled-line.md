@@ -1,0 +1,1 @@
+- red-beside-skips-cancelled-line: decision no-merge-onto-red-main says the red-base line prints "Cancelled beside it:". That holds only when no run sits beside the red (merge/merge.py:5490-5494). Beside a red, merge/merge.py:5501 raises the Liftable with the cancelled runs in its detail instead.
