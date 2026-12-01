@@ -1522,11 +1522,35 @@ def _process_running_windows(pid: int):
         kernel32.CloseHandle(handle)
 
 
+_PARENT_TABLE = []  # [] outside a `parent_table_once` scope; inside, [None] until the first read, then [{pid: parent}]
+
+
+@contextlib.contextmanager
+def parent_table_once():
+    """Within this scope the Windows parent read (`_parent_pid_windows`) walks the process table once, at its first read, and answers
+    every later read from that table: one climb of many pids costs one walk, not one per step. The table is a snapshot, so a pid that
+    exits mid-scope still answers; the callers already treat a reused parent number as unknown. Off Windows the scope changes nothing."""
+    previous = _PARENT_TABLE[:]
+    _PARENT_TABLE[:] = [None]
+    try:
+        yield
+    finally:
+        _PARENT_TABLE[:] = previous
+
+
 def _parent_pid_windows(pid: int):
     """One `Process32First`/`Process32Next` walk of a `CreateToolhelp32Snapshot(
     TH32CS_SNAPPROCESS)` table, the same table `_list_all_pids_windows` below walks for every
     pid at once. `None` when the pid is not found in the table at all (it exited between being
-    listed and being asked about here) or the snapshot itself could not be taken."""
+    listed and being asked about here) or the snapshot itself could not be taken.
+    Inside a `parent_table_once` scope the walk is made once and kept."""
+    if _PARENT_TABLE:
+        if _PARENT_TABLE[0] is None:
+            table = {}
+            for entry_pid, entry_ppid in _toolhelp_process_entries():
+                table.setdefault(entry_pid, entry_ppid)  # the first row of a pid wins, as the plain walk below returns it
+            _PARENT_TABLE[0] = table
+        return _PARENT_TABLE[0].get(pid)
     for entry_pid, entry_ppid in _toolhelp_process_entries():
         if entry_pid == pid:
             return entry_ppid

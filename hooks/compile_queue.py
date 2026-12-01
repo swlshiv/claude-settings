@@ -28,7 +28,7 @@ a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_F
 reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time`), `sh -c` and `bash -c` strings with several commands, and
 `( ... )` and `$(...)`; a comment or a quoted text boots nothing. A command with no word `simctl` or `xcodebuild` is no boot, so a skip
 run (the no-op modes) loads no guard_simulator; the refusal still comes before the skip check.
-Disk: before a take, the brake's own disk floor (hooks/guard.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
+Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). An older bin/sim-lease, without the compile cells, reads as an unread store. A refused push and a slot that kept changing still refuse.
 
@@ -459,7 +459,7 @@ def run_cmd(cmd, slot):
 # ---------------------------------------------------------------- run
 
 def disk_refusal():
-    """The brake's own disk reading (hooks/guard.py read_load, load_full), as text when the disk is full, else ''. An unread disk counts as normal."""
+    """The brake's own disk reading (hooks/guard_load_brake.py read_load, load_full), as text when the disk is full, else ''. An unread disk counts as normal."""
     import guard
     try:
         return ", ".join(guard.load_full(guard.read_load(), disk_only=True))

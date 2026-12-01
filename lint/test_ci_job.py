@@ -40,7 +40,9 @@ RerunCache: a rerun at the same key runs no passing step and prints PASS (cached
   the next save (the Cost line names that bound, and its size).
 ScopeLint: --lint with a base reads each needs.scope.outputs flag from the repo's .github/scripts/ci-scope.sh, the script CI's scope
   job runs, on the diff to the base. A step gated on a false flag is skipped. A flag the script does not give, or a script that
-  fails, leaves its step to run, and the log says UNKNOWN scope.
+  fails, leaves its step to run, and the log says UNKNOWN scope. --step with --scoped (the ready pass) reads the same flags for its
+  named steps: a skipped step is one unknown line with the scope-skip text, exit 2. The cases plan the real checks.yml on a docs/decisions
+  diff, and check the four rows it skips and the always rows it never skips.
 LintListedSuites: merge.lintSuites in .github/stamp.json names checks.yml steps. --lint runs a listed step the change reaches and takes its
   verdict; a listed name the workflow lacks is a FAIL that names it; an unlisted, absent or empty list keeps the old read.
   ScopeLint also covers a suite step lint cannot select (`sh hooks/test_*.sh`, `node lint/test_*.mjs`, `python3 skills/**/test_*.py`):
@@ -78,6 +80,7 @@ from workflow_steps import job_block, run_body, step_blocks, step_env, step_key,
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, and of the debt job's name
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash may be the WSL launcher, which drops the env
 RUN_FOLDER = _test_temp.run_folder()
 CHECKOUT = os.path.abspath(os.path.join(HERE, ".."))
 CI_JOB = os.path.join(HERE, "..", "bin", "ci-job")
@@ -775,6 +778,12 @@ class StepSelect(Job):
         rc, lines, out = self.run_job(step("one", "true"), step("two", "true"))
         self.assertEqual((rc, self.verdicts(lines)), (0, ["PASS", "PASS"]), out)
 
+    def test_step_without_scoped_still_reads_a_false_if_as_unknown(self):  # the control: a named step whose if reads false stays unknown, exit 2
+        rc, lines, out = self.run_job(step("push", "echo push > push.txt", **{"if": "${{ github.event_name != 'pull_request' }}"}),
+                                      args=("--step", "push", "--base", "origin/main"))
+        self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
+        self.assertFalse(os.path.exists(os.path.join(self.root, "push.txt")), out)
+
 
 class SteAction(Job):
     """The checks STE step is a `uses:` action. ci-job runs bin/ste-changed in its place (one home: run.sh).
@@ -1180,6 +1189,97 @@ class DebtRetireInLint(unittest.TestCase):
                          "a plain plan of %s no longer plans the debt Retire step" % CHECKS_DEBT_JOB)
 
 
+def merge_config_text(merge):
+    """The text of a repo's .github/stamp.json whose merge block is `merge`."""
+    return json.dumps({"merge": merge})
+
+
+class LintFamily(Job):
+    """merge.lintJobs in the repo's .github/stamp.json names the lint family. A --lint plan of one family job plans the lint CI steps of
+    every family job, so a lint step that checks-2 holds is planned by the checks run and no sibling pass has to drop it. With no lintJobs
+    the lint steps of another job stay out of the plan, as they are today. The fixture: checks holds one plain step, other one plain step,
+    and checks-2 one lint step. The run cases (--lint, not --plan) write the lint files NotRunLines and SuiteSteps use: checks holds a
+    passing lint step, and checks-2 the steps a case gives it. A lint run of the family exits with the family's own verdict, and a
+    merge.lintJobs that cannot be read is unknown, never the default."""
+
+    OWN = step("own noise", "true")
+    OTHER = [step("other noise", "true")]
+    TWO = (("checks-2", "ubuntu-latest", [step("two lint", "python3 lint/check_two.py")]),)
+    TWO_PASSES = [step("two passes", "python3 lint/check_clean.py")]
+    TWO_FAILS = [step("two fails", "python3 lint/check_fails.py")]
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(os.path.join(self.root, "lint"))
+        for rel, body in (NotRunLines.FAILS_FILE, SuiteSteps.LINT_FILE):  # the one home of each file: NotRunLines and SuiteSteps
+            with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
+                f.write(body)
+
+    def write_merge_config(self, merge):
+        """The fixture's .github/stamp.json with `merge` as its merge block; no file when merge is None."""
+        if merge is None:
+            return
+        os.makedirs(os.path.join(self.root, ".github"), exist_ok=True)
+        with open(os.path.join(self.root, ".github", "stamp.json"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(merge_config_text(merge))
+
+    def run_family(self, merge, two, args=("--lint",)):
+        """(rc, lines, output) of one run of job checks over the fixture: checks holds one passing lint step, and checks-2 holds the
+        steps `two`, a list of step texts. merge: the stamp's merge block, or None for no stamp file."""
+        self.write_merge_config(merge)
+        return self.run_job(SuiteSteps.LINT_STEP, args=args, job="checks", other=self.OTHER, extra=(("checks-2", "ubuntu-latest", two),))
+
+    def plan(self):
+        """({step name: verdict word}, output) of `checks --lint --plan` over the fixture."""
+        rc, lines, out = self.run_job(self.OWN, args=("--lint", "--plan"), job="checks", other=self.OTHER, extra=self.TWO)
+        return by_step(lines), out
+
+    def test_a_lint_step_of_a_family_job_is_planned_by_the_checks_run(self):
+        self.write_merge_config({"lintJobs": ["checks", "checks-2"]})
+        states, out = self.plan()
+        self.assertIn("own noise", states, "scope: the plan names no step of checks, so it read no job: %s" % out)  # scope before the subject
+        self.assertEqual(states.get("two lint"), "would run",
+                         "merge.lintJobs names checks-2, but its lint step two lint is not planned by the checks run:\n" + out)
+
+    def test_control_with_no_lint_jobs_a_lint_step_of_another_job_stays_out_of_the_plan(self):
+        """Control: with no lintJobs, the checks plan plans no step of checks-2, and a merge block with no lintJobs key plans
+        the same output as no stamp file."""
+        self.write_merge_config(None)
+        no_file_states, no_file_out = self.plan()
+        self.write_merge_config({"method": "merge"})
+        keyless_states, keyless_out = self.plan()
+        self.assertIn("own noise", keyless_states, "scope: the plan names no step of checks, so it read no job: %s" % keyless_out)  # scope before the subject
+        self.assertNotEqual(keyless_states.get("two lint"), "would run",
+                            "a lint step of checks-2 is planned by the checks run with no lintJobs:\n" + keyless_out)
+        self.assertEqual(keyless_out, no_file_out, "a stamp with no lintJobs key changes the plan")
+        self.assertEqual(keyless_states, no_file_states)
+
+    def test_a_passing_lint_step_of_a_family_job_runs_and_the_lint_run_exits_zero(self):  # the control for the failing case below
+        rc, lines, out = self.run_family({"lintJobs": ["checks", "checks-2"]}, self.TWO_PASSES)
+        self.assertEqual(by_step(lines).get("two passes"), "PASS", "scope: the family job's lint step did not run and pass\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_failing_lint_step_of_a_family_job_makes_the_lint_run_exit_one(self):
+        rc, lines, out = self.run_family({"lintJobs": ["checks", "checks-2"]}, self.TWO_FAILS)
+        self.assertEqual(by_step(lines).get("two fails"), "FAIL",
+                         "a lint run of checks did not read the family job's failing lint step as FAIL\n" + out)
+        self.assertEqual(rc, 1, "a FAIL in a family job's lint step did not make the lint run exit 1\n" + out)
+
+    def test_a_family_list_that_does_not_start_with_checks_is_not_passed_silently(self):
+        rc, lines, out = self.run_family({"lintJobs": ["checks-2", "checks"]}, self.TWO_FAILS)
+        self.assertEqual(by_step(lines).get("Python lint"), "PASS", "scope: the checks run read no lint step of its own\n" + out)
+        self.assertNotEqual(rc, 0, "a lint run of checks exits 0 while merge.lintJobs holds a checks-2 lint step that fails\n" + out)
+        named = [ln for ln in lines if "checks-2" in ln]
+        self.assertTrue(named, "a lint run of checks, with merge.lintJobs naming checks-2, prints no line that names checks-2\n" + out)
+
+    def test_a_lint_jobs_value_that_is_no_list_reads_unknown_and_exits_two_not_the_default(self):
+        rc, lines, out = self.run_family({"lintJobs": "checks-2"}, self.TWO_PASSES)
+        self.assertEqual(by_step(lines).get("Python lint"), "PASS", "scope: the checks run read no lint step of its own\n" + out)
+        unknown = [ln for ln in lines if ln.startswith("unknown") and "merge.lintJobs" in ln]
+        self.assertTrue(unknown, "a merge.lintJobs that is no list prints no unknown line that names it\n" + out)
+        self.assertEqual(rc, 2, "a merge.lintJobs that is no list did not exit 2: it read the default and passed\n" + out)
+
+
 class OtherJobEnv(unittest.TestCase):
     """A local run runs one job alone, so a step env over other jobs' results (needs.*) or earlier steps' outputs (steps.*) reads
     as '' and the step plans as a run. A secrets.* term still reads unknown, and so does a mixed expression holding one. No such
@@ -1377,20 +1477,30 @@ LINT_SCRIPT = ("import os, sys\n"
 VERDICT_WORDS = ("would run", "not run locally", "not run", "skipped", "unknown", "PASS", "SKIP", "FAIL")
 
 
-def by_step(lines):
-    """{step name: verdict word} from a job's lines: each line is a verdict word, the step's name, then ': detail'.
-    The summary line names no step, so it is no entry."""
-    found = {}
+def verdicts(lines):
+    """[(step name, verdict word, line)] of a job's lines, in order: each line is a verdict word, the step's name, then ': detail'.
+    The summary line names no step, so it is no entry. A name that two lines give keeps both here; by_step keeps the last."""
+    out = []
     for ln in lines:
         word = next((w for w in VERDICT_WORDS if ln.startswith(w + " ")), None)
         if word and not SUMMARY_ANY.match(ln):
-            found[ln[len(word):].strip().split(": ", 1)[0]] = word
-    return found
+            out.append((ln[len(word):].strip().split(": ", 1)[0], word, ln))
+    return out
+
+
+def by_step(lines):
+    """{step name: verdict word} from a job's lines: a name that two lines give takes the last word. See verdicts."""
+    return {name: word for name, word, _ in verdicts(lines)}
 
 
 def step_line(lines, name):
     """The line that names the step `name` ('' when none does): its verdict word, the name, then ': detail'."""
     return next((ln for ln in lines if ln.partition(": ")[0].split()[-1:] == [name]), "")
+
+
+def line_named(lines, name):
+    """The verdict line of the step `name` (a name may hold spaces), or '' when no line names it."""
+    return next((ln for n, _, ln in verdicts(lines) if n == name), "")
 
 
 def would_run(lines):
@@ -1873,26 +1983,32 @@ class SuiteSteps(Job):
         counts how many times the suite ran, whichever job ran it."""
         return "with open('suite-runs.txt', 'a', encoding='utf-8') as f:\n    f.write('ran\\n')\n" + text
 
-    def suite_runs(self):
-        """How many times a counted suite ran in this repo."""
+    def suite_runs(self, log="suite-runs.txt"):
+        """How many times a counted file ran in this repo: suite-runs.txt, the file a counted suite appends to, by default."""
         try:
-            with open(os.path.join(self.root, "suite-runs.txt"), encoding="utf-8") as f:
+            with open(os.path.join(self.root, log), encoding="utf-8") as f:
                 return len(f.read().split())
         except OSError:
             return 0
 
-    def sibling_repo(self, code=0, records_only_skip=None):
+    def sibling_repo(self, code=0, records_only_skip=None, lint_jobs=None, extra=None):
         """The repo of the sibling-pass cases: the diff holds only hooks/bridge.py, which the counted suite hooks/test_wiring.py
         opens, so the selector picks that suite and LINT_STEP runs and passes. The suite exits `code`. `records_only_skip`,
         when given ("true" or "false"), adds the scope script of ScopeLint.SCOPE to the base: it gives code=true and that
-        flag, so a step gated on them reads the flag's value, not the no-flags default."""
+        flag, so a step gated on them reads the flag's value, not the no-flags default. `lint_jobs`, when given, is the base's
+        merge.lintJobs (the lint family). `extra` adds more base files, path -> text."""
         base = {"hooks/bridge.py": "V = 1\n", "hooks/test_wiring.py": self.counted(suite_text(("bridge.py",), code=code))}
         if records_only_skip is not None:
             base[ScopeLint.SCOPE] = 'echo "code=true" >> "$GITHUB_OUTPUT"\necho "records_only_skip=%s" >> "$GITHUB_OUTPUT"\n' % records_only_skip
+        if lint_jobs is not None:
+            base[".github/stamp.json"] = merge_config_text({"lintJobs": lint_jobs})
+        base.update(extra or {})
         self.make_repo(base, {"hooks/bridge.py": "V = 2\n"}, lint=True)
         self.assertEqual(self.diff(), ["hooks/bridge.py"], "the scope: the diff holds only the file the suite opens")
 
     DOCS = step("Docs", "echo docs")  # a step of the linted job that is neither lint nor suite
+    COUNTED_LINT = {"lint/check_counted.py": "with open('lint-runs.txt', 'a', encoding='utf-8') as f:\n    f.write('ran\\n')\nprint('counted lint ran')\n"}
+    COUNTED_STEP = step("Counted lint", "python3 lint/check_counted.py")  # a lint step of a lint family job, counted in lint-runs.txt
     UNREADABLE = (("an if:", {"if": "${{ github.ref == 'refs/heads/main' }}"}),  # the runner cannot read either key
                   ("an env:", {"env": {"TOKEN": "${{ secrets.TOKEN }}"}}))
 
@@ -1945,6 +2061,48 @@ class SuiteSteps(Job):
         self.assertEqual(rc, 0, out)
         later = [ln for ln in lines if NOT_RUN.match(ln) and "job third" in ln]
         self.assertEqual(len(later), 1, "the second job must print one not-run line that names it, for the suite that already ran\n" + out)
+
+    def test_a_suite_held_by_the_linted_job_and_a_lint_family_job_runs_once(self):
+        self.sibling_repo(lint_jobs=["checks", "checks-2"])
+        rc, lines, out = self.run_job(self.WIRING, self.LINT_STEP, job="checks", other=[self.DOCS], args=self.LINT,
+                                      extra=[("checks-2", "ubuntu-latest", [self.WIRING])])
+        held = [(word, ln) for name, word, ln in verdicts(lines) if name == "Wiring suite"]  # the head pass's line, then the family pass's
+        self.assertEqual([word for word, _ in held if word == "PASS"], ["PASS"],
+                         "the linted job's picked suite must PASS once, and the family pass must not run it again\n" + out)
+        rest = [ln for word, ln in held if word != "PASS"]
+        self.assertTrue(len(rest) <= 1 and all(ln.startswith("not run ") and "already ran" in ln for ln in rest),
+                        "the family pass may print one 'not run ... already ran' line for the suite, and no other line for it\n" + out)
+        self.assertEqual((rc, self.suite_runs()), (0, 1),
+                         "a suite held by the linted job and by lint family job checks-2 ran more than once: the family pass ran it again\n" + out)
+
+    def test_a_picked_suite_held_only_by_a_lint_family_job_runs_once(self):  # the control: the family pass runs a picked suite of its own
+        self.sibling_repo(lint_jobs=["checks", "checks-2"])
+        rc, lines, out = self.run_job(self.DOCS, self.LINT_STEP, job="checks", other=[self.DOCS], args=self.LINT,
+                                      extra=[("checks-2", "ubuntu-latest", [self.WIRING])])
+        self.assertEqual((rc, self.suite_runs()), (0, 1), "a picked suite that only lint family job checks-2 holds must run once\n" + out)
+
+    def test_a_lint_step_of_a_lint_family_job_runs_once_when_that_job_also_holds_a_picked_suite(self):  # the control: the family pass runs the lint step once
+        self.sibling_repo(lint_jobs=["checks", "checks-2"], extra=self.COUNTED_LINT)
+        rc, lines, out = self.run_job(self.DOCS, self.LINT_STEP, job="checks", other=[self.DOCS], args=self.LINT,
+                                      extra=[("checks-2", "ubuntu-latest", [self.WIRING, self.COUNTED_STEP])])
+        self.assertEqual(by_step(lines).get("Counted lint"), "PASS", "scope: the lint family job's lint step did not pass\n" + out)
+        self.assertEqual((rc, self.suite_runs("lint-runs.txt")), (0, 1),
+                         "a lint step of lint family job checks-2 must run once, in the family pass, not again through the sibling pass\n" + out)
+
+    SECOND_SUITE = step("Second suite", "python3 hooks/test_second.py")  # a picked suite only job other holds: it keeps the sibling pass running
+
+    def test_a_sibling_step_of_a_picked_suite_already_run_keeps_its_other_lines(self):
+        # with no lintJobs the sibling pass runs this step whole, its non-suite line too: a skip here would drop that line
+        self.sibling_repo(extra={"hooks/test_second.py": suite_text(("bridge.py",))})
+        rc, lines, out = self.run_job(self.WIRING, self.LINT_STEP, job="checks", args=self.LINT,
+                                      other=[step("Wiring and tool", "python3 hooks/test_wiring.py\ntouch tool-ran.txt"), self.SECOND_SUITE])
+        self.assertTrue(any(ln.startswith("job other: picked") and "running its suite steps" in ln for ln in lines),
+                        "scope: the sibling pass did not start for job other\n" + out)
+        self.assertEqual(by_step(lines).get("Second suite"), "PASS", "scope: the sibling pass did not run job other's second picked suite\n" + out)
+        self.assertEqual(by_step(lines).get("Wiring and tool"), "PASS",
+                         "--lint skipped a sibling step whose picked suite the linted job ran, though the step holds another line\n" + out)
+        self.assertTrue(os.path.exists(os.path.join(self.root, "tool-ran.txt")),
+                        "the sibling step's non-suite line did not run, so the step was skipped as already run\n" + out)
 
     def test_a_sibling_jobs_picked_suite_step_with_an_if_or_env_the_runner_cannot_read_is_unknown(self):
         # the control is test_the_same_unreadable_key_on_a_picked_suite_step_of_the_linted_job_reads_unknown
@@ -4822,9 +4980,11 @@ class ScopeLint(Job):
 
     def commit_base(self, script):
         """main holds the probe, the two lists the script reads, the guard set's manifest (the list the script's guard arm reads;
-        without it every flag is on), and the scope script the repo holds (its text)."""
+        without it every flag is on), and the scope script the repo holds (its text; None: the repo holds no script)."""
         files = {self.PROBE: self.PROBE_SRC, "landed-dirs.txt": "landed-probe-dir\n",
-                 ".github/guard-inputs.txt": "no-such-path/*\n", self.SCOPE: script}
+                 ".github/guard-inputs.txt": "no-such-path/*\n"}
+        if script is not None:
+            files[self.SCOPE] = script
         guard_set = os.path.join(HERE, "..", "hooks", "guard-set.txt")
         if os.path.isfile(guard_set):
             with open(guard_set, encoding="utf-8", newline="") as f:
@@ -4852,7 +5012,7 @@ class ScopeLint(Job):
                               text=True, env=ENV).stdout.strip()
         env = {k: v for k, v in ENV.items() if k not in self.SCOPE_ENV}
         env.update(EVENT="pull_request", BASE_SHA=base, GITHUB_OUTPUT=out)
-        done = subprocess.run(["bash", self.SCOPE], cwd=self.root, env=env, capture_output=True, text=True, timeout=120)
+        done = subprocess.run([find_git_bash() or "bash", self.SCOPE], cwd=self.root, env=env, capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, "scope: the script failed on the fixture\n" + done.stdout + done.stderr)
         with open(out, encoding="utf-8") as f:
             return dict(ln.strip().split("=", 1) for ln in f if "=" in ln)
@@ -4928,6 +5088,144 @@ class ScopeLint(Job):
         self.assertTrue(os.path.exists(os.path.join(self.root, "scope-stub-ran.txt")),
                         "scope: ci-job did not run .github/scripts/ci-scope.sh of the repo under test\n" + out)
         self.assertEqual(by_step(lines).get("flag code"), "skipped", out)
+
+    # --step with --scoped (the ready pass): the same flags, read for the named steps. A step the scope script turns off prints ci-job's
+    # scope-skip text, wrapped by its --step line as an unknown, and the run exits 2. Each case names its steps with one probe each.
+    SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # if_held's text; merge.py reads the same words
+    SCOPE_SKIP_LINE = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT
+    ALWAYS_ROWS = ("Rules and records move together", "Silent undo check", "Code check")  # gated on the event or on !cancelled(): no scope flag
+    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite")
+
+    def scoped(self, names, *steps):
+        """ci-job with --step NAME for each of `names`, --scoped and --base main: the ready pass's run of those steps on the lane's diff."""
+        args = [arg for name in names for arg in ("--step", name)]
+        return self.run_job(*steps, args=(*args, "--scoped", "--base", "main"))
+
+    def plan_ready(self, names, job):
+        """`ci-job <job> --plan --scoped --base main` with a --step per name, on the real checks.yml, in the lane's repo: (stdout lines, stdout and stderr)."""
+        argv = [sys.executable, CI_JOB, job, "--workflow", CHECKS, "--plan", "--scoped", "--base", "main",
+                *[arg for name in names for arg in ("--step", name)]]
+        done = subprocess.run(argv, cwd=self.root, capture_output=True, text=True, env={**ENV, "VERDICT_LOG": self.log}, timeout=120)
+        return done.stdout.splitlines(), done.stdout + done.stderr
+
+    def ready_by_job(self):
+        """The real stamp's merge.readyChecks split by job as the ready pass splits it: `<job>:<step>` names its job, a bare name is job
+        checks. -> {job: [(declared entry, step name)]}."""
+        with open(os.path.join(HERE, "..", ".github", "stamp.json"), encoding="utf-8") as f:
+            entries = json.load(f)["merge"]["readyChecks"]
+        groups = {}
+        for entry in entries:
+            m = re.match(r"^([a-z][a-z0-9_-]*):(.+)$", entry)
+            job, name = (m.group(1), m.group(2)) if m else ("checks", entry)
+            groups.setdefault(job, []).append((entry, name))
+        return groups
+
+    def test_step_scoped_prints_the_scope_skip_on_a_docs_only_diff(self):
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs-only diff")
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (2, "unknown"),
+                         "scope: --step --scoped did not read the scope skip on a docs-only diff\n" + out)
+        self.assertIn(self.SCOPE_SKIP_LINE, line_named(lines, "flag code"), out)
+        self.assertFalse(self.ran("code"), "scope: a step the scope script turns off ran on a docs-only diff\n" + out)
+
+    def test_step_scoped_runs_a_step_whose_flag_is_true(self):
+        self.commit_base(self.real_script())
+        self.lane({"hooks/guard.py": "x = 1\n"})
+        self.assertEqual(self.flags_of_script()["code"], "true", "scope: the script sets code false for a hooks/guard.py change")
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: --step --scoped did not run a step whose flag is true\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a step whose flag is true did not run\n" + out)
+
+    def test_step_scoped_with_no_scope_script_runs_every_step(self):
+        self.commit_base(None)  # the repo holds no ci-scope.sh
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a repo with no scope script left a step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a repo with no scope script left a step unrun\n" + out)
+
+    def test_step_scoped_with_a_script_that_fails_runs_every_step(self):
+        self.commit_base(self.FAILS)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a scope script that fails left a step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a scope script that fails left a step unrun\n" + out)
+
+    def test_step_scoped_flag_the_script_omits_runs_the_step(self):
+        self.commit_base(self.OMITS_CODE)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.scoped(["flag code"], self.probe("code"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a flag the script omits left its step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a flag the script omits left its step unrun\n" + out)
+
+    def test_step_scoped_negated_flag_the_script_omits_runs_the_step(self):
+        self.commit_base(self.OMITS_CODE)
+        self.lane({"docs/notes/x.md": "a note\n"})
+        that_step = step("flag code", "python3 %s code" % self.PROBE, **{"if": "${{ !(needs.scope.outputs.code == 'true') }}"})
+        rc, lines, out = self.scoped(["flag code"], that_step)
+        self.assertNotIn(self.SCOPE_SKIP_LINE, line_named(lines, "flag code"),
+                         "scope: a negated flag the script omits read as a scope skip\n" + out)
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"),
+                         "scope: a negated flag the script omits left its step unrun\n" + out)
+        self.assertTrue(self.ran("code"), "scope: a negated flag the script omits left its step unrun\n" + out)
+
+    def test_step_scoped_skips_exactly_the_steps_lint_skips_on_the_same_diff(self):  # the one-home pin: the ready pass reads the flags lint reads
+        with open(CHECKS, encoding="utf-8") as f:
+            names = sorted(set(re.findall(r"needs\.scope\.outputs\.([\w-]+)", f.read())))
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        probes = [self.probe(n) for n in names]
+        rc, lint_lines, out = self.lint(*probes)
+        want = sorted(n for n in names if by_step(lint_lines).get("flag " + n) == "skipped")
+        self.assertTrue(want, "precondition: the docs-only diff skips no flag probe under --lint, so the case probes nothing\n" + out)
+        rc, step_lines, out = self.scoped(["flag " + n for n in names], *probes)
+        got = sorted(n for n in names if self.SCOPE_SKIP_LINE in line_named(step_lines, "flag " + n))
+        self.assertEqual(got, want, "scope: --step --scoped skips other steps than --lint skips on the same diff\n" + out)
+
+    def test_scoped_with_no_step_is_a_usage_error_and_runs_no_step(self):  # --scoped alone is a usage error and runs nothing
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--scoped", "--base", "main"))
+        self.assertEqual(rc, 2, out)
+        self.assertFalse(self.ran("code"), out)
+
+    def test_step_without_scoped_still_runs_a_code_gated_step_on_a_docs_only_diff(self):  # the control: only the ready pass reads the flags
+        self.commit_base(self.real_script())
+        self.lane({"docs/notes/x.md": "a note\n"})
+        rc, lines, out = self.run_job(self.probe("code"), args=("--step", "flag code", "--base", "main"))
+        self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"), out)
+        self.assertTrue(self.ran("code"), out)
+
+    def test_a_docs_decisions_diff_skips_exactly_four_ready_rows(self):  # the real checks.yml, planned: the four skips a docs-only PR gets
+        self.commit_base(self.real_script())
+        self.lane({"docs/decisions/x.md": "a decision\n"})
+        self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs/decisions diff")
+        skipped, missing = [], []
+        for job, rows in self.ready_by_job().items():
+            lines, text = self.plan_ready([name for _, name in rows], job)
+            for entry, name in rows:
+                line = line_named(lines, name)
+                if not line:
+                    missing.append(entry)
+                elif self.SCOPE_SKIP_LINE in line:
+                    skipped.append(name)
+        self.assertEqual(missing, [], "scope: the ready pass's plan printed no line for these rows\n" + text)
+        self.assertEqual(sorted(skipped), sorted(self.SCOPE_SKIPPED_ROWS),
+                         "scope: a docs/decisions diff skips other ready rows than the four\n" + text)
+
+    def test_the_always_rows_of_the_real_checks_yml_read_no_scope_flag(self):
+        self.commit_base(self.real_script())
+        self.lane({"docs/decisions/x.md": "a decision\n"})
+        lines, text = self.plan_ready(list(self.ALWAYS_ROWS), "checks")
+        for name in self.ALWAYS_ROWS:
+            line = line_named(lines, name)
+            self.assertTrue(line, "scope: the ready pass's plan printed no line for %r\n%s" % (name, text))
+            self.assertNotIn(self.SCOPE_SKIP_LINE, line, "scope: a row with no scope flag reads the scope skip on a docs-only diff\n" + text)
 
     # A suite step lint cannot select runs under --lint when the selector picks it for the change or the change touches its file, and
     # a picked or touched suite that fails makes lint FAIL. Any other reached suite that lint cannot run prints one `not run` line that

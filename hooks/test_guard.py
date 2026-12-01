@@ -462,7 +462,7 @@ def windows_shaped(*parts):
 # and a ps, lsof or launchctl argument list. Each arm is read in a hooks module the guard suite reaches.
 MACOS_COMMANDS = ("ps", "lsof", "launchctl")
 MACOS_REACH = {
-    ("hooks/guard.py", "_read_memory"): lambda family, session: family == "load-brake",
+    ("hooks/guard_load_brake.py", "_read_memory"): lambda family, session: family == "load-brake",
     ("hooks/guard_rm_var.py", "_rm_real"): lambda family, session: family == "rm-var",
     ("hooks/proc_env.py", "_entries"): lambda family, session: session is not None,
     ("hooks/git_reads.py", "_process_start_ms"): lambda family, session: family in ("kill", "branch-worktree"),
