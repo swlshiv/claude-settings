@@ -277,6 +277,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `question-form` | Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one guard, for the chat question box (`AskUserQuestion`) and for a waiting-page item write. | [`docs/decisions/question-form.md`](../docs/decisions/question-form.md) |
 | `question-reviewer-agent-hook` | Owner rulings, 2026-10-22 10:18 CDT: | [`docs/decisions/question-reviewer-agent-hook.md`](../docs/decisions/question-reviewer-agent-hook.md) |
 | `questions-go-to-owner` | Owner, 2026-10-26: a session with a question brings it to the owner. | [`docs/decisions/questions-go-to-owner.md`](../docs/decisions/questions-go-to-owner.md) |
+| `readonly-agent-moves-no-checkout` | Rule `readonly-shell-write` in `hooks/guard_readonly.py` also refuses a git verb that changes files or a branch, run by a read-only agent in a folder it did not make. | [`docs/decisions/readonly-agent-moves-no-checkout.md`](../docs/decisions/readonly-agent-moves-no-checkout.md) |
 | `recovery-independent-of-state` | A recovery control exists for the moment its own precondition is false. | [`docs/decisions/recovery-independent-of-state.md`](../docs/decisions/recovery-independent-of-state.md) |
 | `red-run-copies-in-temp` | Owner, 2026-11-20 13:26 CST: a red-run or mutant copy of an old commit is made where the guards allow and the sweep knows, and is removed when its run ends. | [`docs/decisions/red-run-copies-in-temp.md`](../docs/decisions/red-run-copies-in-temp.md) |
 | `red-run-trailer-on-test-commits` | `lint/check_red_run.py` is the one home. | [`docs/decisions/red-run-trailer-on-test-commits.md`](../docs/decisions/red-run-trailer-on-test-commits.md) |
@@ -406,6 +407,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 
 | Slug | Gist | Link |
 |---|---|---|
+| `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](../docs/debts/agent-bash-handoff-write.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](../docs/debts/agent-reports-with-live-watcher.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](../docs/debts/agent-session-tools.md) |
 | `aligned-skips-agents-skills` | Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. | [`docs/debts/aligned-skips-agents-skills.md`](../docs/debts/aligned-skips-agents-skills.md) |
@@ -414,6 +416,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `arbiter-merge-tag-unknown` | Owner pick c (waiting-page item 867, 2026-11-15 11:37 CST) lets the arbiter merge under the standing merge role. | [`docs/debts/arbiter-merge-tag-unknown.md`](../docs/debts/arbiter-merge-tag-unknown.md) |
 | `archive-guard-child-repo-read` | The archive guard cannot read a child lane's repo until `add_repo` attaches that repo to the session. | [`docs/debts/archive-guard-child-repo-read.md`](../docs/debts/archive-guard-child-repo-read.md) |
 | `ask-defaults-write-apple` | Between 02:55 and 03:15 CST on 2026-11-29, a builder probe ran `defaults write com.apple.dt.Xcode IDECustomDerivedDataLocation ...` with `CFFIXED_USER_HOME` set. | [`docs/debts/ask-defaults-write-apple.md`](../docs/debts/ask-defaults-write-apple.md) |
+| `audit-lock-needs-agent-tool` | After a compaction the guard refuses every main-session call until an `Audit:` spawn passes. | [`docs/debts/audit-lock-needs-agent-tool.md`](../docs/debts/audit-lock-needs-agent-tool.md) |
 | `banchi-build-steps` | A pending Banchi step is a line `` 0. `step <slug>` `` in a file in `docs/gates/steps/`. | [`docs/debts/banchi-build-steps.md`](../docs/debts/banchi-build-steps.md) |
 | `base-read-diff-only-check` | A ready check that reads only the diff from the base to the head passes on the merge base of HEAD and origin/<base>, because its diff there is empty. | [`docs/debts/base-read-diff-only-check.md`](../docs/debts/base-read-diff-only-check.md) |
 | `bg-end-false-alarms` | The rule splits script names on `:` and `-`, so `build:dev` and `test-watch-ci` read as servers. | [`docs/debts/bg-end-false-alarms.md`](../docs/debts/bg-end-false-alarms.md) |
