@@ -723,8 +723,8 @@ def _ready_push_run(host, number: int, head: str):
 # moves. This guard stops the mistake that makes the run; the merge tool's counting is the owner's to change.
 # `gh workflow run <workflow> --ref X` is refused when X, or a local origin branch at X's commit, is the head of an open pull request
 # (a draft too) whose head already shows a completed run. A head that shows no completed run is allowed: it is the run the merge
-# tool's own remedy asks for. A failed read is allowed, with one stderr line, as ready-pr-push allows it. Ruling: Sim Manager,
-# 00:07 CST Dec 1, 2026, pick a. No tag form, and no `gh api .../dispatches` form.
+# tool's own remedy asks for. A failed read is allowed, with one stderr line, as ready-pr-push allows it (decision
+# dispatch-not-on-pr-head). No tag form, and no `gh api .../dispatches` form.
 # Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not the default branch, in a repo that uses the merge
 # tool and runs CI. Then: one open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), at
 # most one `git rev-parse` of the ref's tracking commit, and one run-list read per matched pull request head, so two gh calls for the
@@ -739,10 +739,10 @@ DISPATCH_PR_HEAD_REASON = (
     "(`git commit --allow-empty`), push it, run the workflow on that new branch, and delete that branch when the run ends. "
     "A new branch at the same commit does not help: it marks the same commit. "
     "The new branch is not on main, so deleting it goes through the archive push and leaves an archive branch. "
-    "(owner ruling, Sim Manager, 00:07 CST Dec 1, 2026) "
+    "(decision dispatch-not-on-pr-head) "
     + COMPLY_TAIL
 )
-DISPATCH_PR_HEAD_WARNING = "dispatch-pr-head: the %s read failed (%s), so the manual run is allowed unchecked (owner ruling, Sim Manager, 00:07 CST Dec 1, 2026)"
+DISPATCH_PR_HEAD_WARNING = "dispatch-pr-head: the %s read failed (%s), so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
 
 
 def _dispatch_call(rest):
