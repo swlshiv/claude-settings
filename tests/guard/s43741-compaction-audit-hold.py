@@ -4,8 +4,9 @@ FAMILY = "compaction-audit"
 # the flag `sent`, and the flag stays on disk while the audit agent runs. The next call reads the spawn's own transcript
 # record (the newest Audit: spawn after the last compact_boundary). A reply, or a terminal notice for the spawn's own
 # background agent, or an old or unreadable record, clears the flag and sets the rewrite flag. A spawn that still runs
-# holds every call but the helper command, the disk cleanup and another Audit: spawn, and the refusal tells the session
-# to end its turn. A spawn that was denied owes the audit again.
+# holds every call but the helper command, the disk cleanup, another Audit: spawn, and an Edit or Write of this session's
+# own inbox file (local_time.inbox_paths). The inbox Stop check needs that one write, or the two deadlock. The refusal
+# tells the session to end its turn. A spawn that was denied owes the audit again.
 # The cases run the real guard as a subprocess (ca_call), and reread_check's --stop and its file hooks (ca_hook, ca_stop).
 # Every case runs on a synthetic clock: LOCAL_TIME_NOW, which local_time.clock() reads. Each case's first step asserts that
 # the flag holds right after the spawn (ah_spawn_held): a guard that clears the flag in the spawn's own call fails it.
@@ -141,14 +142,14 @@ def ah_spawn_held(folder, cfg, where, flag):
     return ""
 
 
-def ah_held_refusal(folder, cfg, where):
-    """A Bash call while the spawn runs is refused by compaction-audit, and the refusal says to end the turn. -> why."""
-    got = ah_call(folder, cfg, where, "Bash", CA_BASH)
+def ah_held_refusal(folder, cfg, where, tool="Bash", tool_input=CA_BASH):
+    """A call while the spawn runs is refused by compaction-audit, and the refusal says to end the turn. -> why."""
+    got = ah_call(folder, cfg, where, tool, tool_input)
     why = ov_want(got[0], got[1], "deny", AH_RULE)
     if why:
-        return "a Bash call while the audit agent runs: %s" % why
+        return "the %s call while the audit agent runs: %s" % (tool, why)
     if AH_HELD not in got[1].lower():
-        return "the refusal of a Bash call while the audit agent runs does not say to %s: %s" % (AH_HELD, got[1][:120])
+        return "the refusal of the %s call while the audit agent runs does not say to %s: %s" % (tool, AH_HELD, got[1][:120])
     return ""
 
 
@@ -600,6 +601,162 @@ def _ah_failopen_rewrite_one_read():
     return True, "a fail-open rewrite sets the read flag once, and one whole Read ends the wait"
 
 
+AH_OTHER = "5d1e8c4a-0000-4000-8000-00000000b0b2"   # another session's id: its inbox is not this session's
+AH_INBOX_TEXT = "# Inbox\n"
+
+
+def ah_inbox_paths(cfg, sid=CA_SID):
+    """(inbox, turn state) of a session under the config folder, or None: local_time.inbox_paths, the one home of these."""
+    import local_time
+    with hu_config(cfg):
+        return local_time.inbox_paths(sid)
+
+
+def ah_inbox_held(name):
+    """The inbox cases' setup: an Audit: spawn that runs, so the hold holds, and this session's inbox file on disk. The
+    inbox must sit in the handoff's folder. -> (folder, cfg, where, why)."""
+    folder, cfg, where, flag, why = ah_setup(name, [ah_spawn("t1", AH_RUNNING)])
+    if why:
+        return None, None, None, why
+    why = ah_spawn_held(folder, cfg, where, flag)
+    if why:
+        return None, None, None, why
+    paths = ah_inbox_paths(cfg)
+    if paths is None or os.path.dirname(paths[0]) != os.path.dirname(ah_paths(cfg)["handoff"]):
+        return None, None, None, "setup: the session's inbox is not in the handoff's folder: %r" % (paths,)
+    write(paths[0], AH_INBOX_TEXT)
+    return folder, cfg, where, ""
+
+
+@ah_timed
+def _ah_held_own_inbox_edit_passes():
+    """RED: while the audit agent runs, an Edit of this session's own inbox passes, and the hold still holds after it: the
+    next Bash call is refused. The hold yields for that one act only."""
+    folder, cfg, where, why = ah_inbox_held("inbox-edit")
+    if why:
+        return False, why
+    inbox = ah_inbox_paths(cfg)[0]
+    got = ah_call(folder, cfg, where, "Edit",
+                  {"file_path": inbox, "old_string": "# Inbox", "new_string": "# Inbox\n- item"})
+    why = ov_want(got[0], got[1], "allow", AH_RULE)
+    if why:
+        return False, "an Edit of the session's own inbox while the audit agent runs was not allowed: %s" % why
+    why = ah_held_refusal(folder, cfg, where)
+    if why:
+        return False, "after the inbox Edit, the hold no longer holds: " + why
+    return True, "while the audit agent runs, an Edit of the session's own inbox passes, and Bash is still refused"
+
+
+@ah_timed
+def _ah_held_own_inbox_write_passes():
+    """RED: while the audit agent runs, a Write of this session's own inbox passes, and the hold still holds after it."""
+    folder, cfg, where, why = ah_inbox_held("inbox-write")
+    if why:
+        return False, why
+    inbox = ah_inbox_paths(cfg)[0]
+    got = ah_call(folder, cfg, where, "Write", {"file_path": inbox, "content": AH_INBOX_TEXT + "- item\n"})
+    why = ov_want(got[0], got[1], "allow", AH_RULE)
+    if why:
+        return False, "a Write of the session's own inbox while the audit agent runs was not allowed: %s" % why
+    why = ah_held_refusal(folder, cfg, where)
+    if why:
+        return False, "after the inbox Write, the hold no longer holds: " + why
+    return True, "while the audit agent runs, a Write of the session's own inbox passes, and Bash is still refused"
+
+
+@ah_timed
+def _ah_held_other_inbox_write_refused():
+    """Control: while the audit agent runs, a Write of another session's inbox is refused: the exception is this session's
+    own file, by its exact path."""
+    folder, cfg, where, why = ah_inbox_held("inbox-other")
+    if why:
+        return False, why
+    other = ah_inbox_paths(cfg, AH_OTHER)[0]
+    why = ah_held_refusal(folder, cfg, where, "Write", {"file_path": other, "content": AH_INBOX_TEXT})
+    return (False, why) if why else (True, "while the audit agent runs, a Write of another session's inbox is refused")
+
+
+@ah_timed
+def _ah_held_inbox_turns_edit_refused():
+    """Control: while the audit agent runs, an Edit of this session's inbox turn-state file is refused."""
+    folder, cfg, where, why = ah_inbox_held("inbox-turns")
+    if why:
+        return False, why
+    turns = ah_inbox_paths(cfg)[1]
+    why = ah_held_refusal(folder, cfg, where, "Edit", {"file_path": turns, "old_string": "1", "new_string": "2"})
+    return (False, why) if why else (True, "while the audit agent runs, an Edit of the session's inbox turn file is refused")
+
+
+@ah_timed
+def _ah_held_handoff_edit_refused():
+    """Control: while the audit agent runs, an Edit of this session's handoff is refused: the hold does not open the handoff."""
+    folder, cfg, where, why = ah_inbox_held("inbox-handoff")
+    if why:
+        return False, why
+    handoff = ah_paths(cfg)["handoff"]
+    why = ah_held_refusal(folder, cfg, where, "Edit",
+                          {"file_path": handoff, "old_string": "# Handoff", "new_string": "# Handoff\n"})
+    return (False, why) if why else (True, "while the audit agent runs, an Edit of the session's handoff is refused")
+
+
+@ah_timed
+def _ah_held_bash_inbox_append_refused():
+    """Control: while the audit agent runs, a Bash append to this session's own inbox is refused: the exception is one
+    Edit or Write, not a shell write to the file."""
+    folder, cfg, where, why = ah_inbox_held("inbox-bash")
+    if why:
+        return False, why
+    inbox = ah_inbox_paths(cfg)[0]
+    why = ah_held_refusal(folder, cfg, where, "Bash", {"command": 'echo x >> "%s"' % inbox})
+    return (False, why) if why else (True, "while the audit agent runs, a Bash append to the session's own inbox is refused")
+
+
+@ah_timed
+def _ah_held_repo_file_edit_refused():
+    """Control: while the audit agent runs, an Edit of a repo file is refused."""
+    folder, cfg, where, why = ah_inbox_held("inbox-repo")
+    if why:
+        return False, why
+    repo_file = os.path.join(folder, "hooks", "guard.py")
+    why = ah_held_refusal(folder, cfg, where, "Edit", {"file_path": repo_file, "old_string": "a", "new_string": "b"})
+    return (False, why) if why else (True, "while the audit agent runs, an Edit of a repo file is refused")
+
+
+@ah_timed
+def _ah_held_same_name_elsewhere_edit_refused():
+    """Control: while the audit agent runs, an Edit of a file named like this session's inbox, in another folder, is
+    refused: the exception is the inbox's exact path, not its basename."""
+    folder, cfg, where, why = ah_inbox_held("inbox-basename")
+    if why:
+        return False, why
+    elsewhere = os.path.join(where, CA_SID + ".inbox.md")
+    why = ah_held_refusal(folder, cfg, where, "Edit", {"file_path": elsewhere, "old_string": "a", "new_string": "b"})
+    return (False, why) if why else (True, "while the audit agent runs, an Edit of a same-named file elsewhere is refused")
+
+
+@ah_timed
+def _ah_unheld_own_inbox_passes():
+    """Control: with no audit held, an Edit and a Write of this session's own inbox pass, as they do today."""
+    folder = ca_copy("intact", drop_layout=False)
+    cfg = ca_config("inbox-unheld", None)
+    where = os.path.join(ROOT, "audit-hold", "inbox-unheld")
+    os.makedirs(where, exist_ok=True)
+    paths = ah_inbox_paths(cfg)
+    if paths is None:
+        return False, "setup: the session's inbox path cannot be built"
+    write(paths[0], AH_INBOX_TEXT)
+    got = ah_call(folder, cfg, where, "Edit",
+                  {"file_path": paths[0], "old_string": "# Inbox", "new_string": "# Inbox\n- item"})
+    why = ov_want(got[0], got[1], "allow", AH_RULE)
+    if why:
+        return False, "an Edit of the session's own inbox with no audit held was not allowed: %s" % why
+    got = ah_call(folder, cfg, where, "Write", {"file_path": paths[0], "content": AH_INBOX_TEXT + "- item\n"})
+    why = ov_want(got[0], got[1], "allow", AH_RULE)
+    if why:
+        return False, "a Write of the session's own inbox with no audit held was not allowed: %s" % why
+    return True, "with no audit held, an Edit and a Write of the session's own inbox pass"
+
+
 AH_CHECKS = (
     ("compaction-audit hold: a running Audit: spawn holds the flag, and Bash is refused until its agent ends",
      _ah_held_refuses_bash),
@@ -639,6 +796,24 @@ AH_CHECKS = (
      _ah_partial_read_keeps_read_flag),
     ("compaction-audit hold R5: a rewrite that fails open still sets the read flag once",
      _ah_failopen_rewrite_one_read),
+    ("compaction-audit hold inbox: an Edit of this session's own inbox passes while the agent runs, and Bash stays refused",
+     _ah_held_own_inbox_edit_passes),
+    ("compaction-audit hold inbox: a Write of this session's own inbox passes while the agent runs, and Bash stays refused",
+     _ah_held_own_inbox_write_passes),
+    ("compaction-audit hold inbox: a Write of another session's inbox is refused while the agent runs",
+     _ah_held_other_inbox_write_refused),
+    ("compaction-audit hold inbox: an Edit of the session's inbox turn file is refused while the agent runs",
+     _ah_held_inbox_turns_edit_refused),
+    ("compaction-audit hold inbox: an Edit of the session's handoff is refused while the agent runs",
+     _ah_held_handoff_edit_refused),
+    ("compaction-audit hold inbox: a Bash append to the session's own inbox is refused while the agent runs",
+     _ah_held_bash_inbox_append_refused),
+    ("compaction-audit hold inbox: an Edit of a repo file is refused while the agent runs",
+     _ah_held_repo_file_edit_refused),
+    ("compaction-audit hold inbox: an Edit of a same-named file outside the handoffs folder is refused while the agent runs",
+     _ah_held_same_name_elsewhere_edit_refused),
+    ("compaction-audit hold inbox: with no audit held, an Edit and a Write of the session's own inbox pass",
+     _ah_unheld_own_inbox_passes),
 )
 # Joined like section 43700's log checks: LOG_CHECKS directly, each label's family set on LOG_FAMILY.
 LOG_CHECKS = LOG_CHECKS + AH_CHECKS
