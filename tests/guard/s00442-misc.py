@@ -921,9 +921,16 @@ else:
                 api_error(404, "Not Found")
             print("<html>a page that is not JSON</html>")
             sys.exit(0)
-        others = [dict(state["pr"], number=o["number"], draft=o.get("draft", False), head={"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]},
-                       base={"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}},
-                       state=o.get("state", "open"), merged=o.get("merged", False)) for o in state["others"]]
+        full = state.get("repo_name")  # a case that names the repos gives each row its full name; an unnamed fake keeps the old rows
+        others = []
+        for o in state["others"]:
+            row = dict(state["pr"], number=o["number"], draft=o.get("draft", False), state=o.get("state", "open"), merged=o.get("merged", False))
+            row["head"] = {"ref": o.get("ref", "feat%d" % o["number"]), "sha": o["head"]}
+            row["base"] = {"ref": o.get("base", "main"), "repo": {"default_branch": o.get("default_branch", "main")}}
+            if full:
+                row["head"]["repo"] = {"full_name": o.get("head_repo", full)}
+                row["base"]["repo"]["full_name"] = full
+            others.append(row)
         rows = ([] if state.get("repo_mode") else [dict(state["pr"], number=state["number"])]) + others  # a repo scope holds its own rows only
         if fields.get("state") == "open":  # GitHub lists a closed or merged pull request only when the read asks for it
             rows = [row for row in rows if row["state"] == "open"]
@@ -984,7 +991,7 @@ else:
 def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broken=False, need=(),
                  cwd_name="", statuses=None, page_cap=100, others=(), required=("checks",), protection=None,
                  count_file=None, compares=None, repos=None, refs=(), tips=None, head_sha=None, head_ref=None,
-                 draft=False):
+                 draft=False, repo_name=None):
     """Put a stand-in for the pull request tool in its own folder on PATH.
 
     `count_file`, when given, is a path the stand-in appends one line to per call (the call's argv as
@@ -1008,6 +1015,10 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     check runs of its head and the commit statuses of its head. `statuses` are commit statuses in
     the check-row form; a head with none has the combined state "pending" on GitHub, as here.
     `page_cap` is the page size GitHub gives: a list read takes one page unless it asks for all.
+
+    `repo_name`, when given, is the full name ("owner/name") of the repo the pull requests sit in. Each pull request then
+    names it as its head and base repo, the two fields a fork check reads. An `others` row may name its own `head_repo`
+    (a fork's full name). Unnamed, the rows carry no repo, as they always did.
 
     `delay_s` is a plain float number of seconds, slept inside the fake's own Python process
     before it answers. It needs no external `sleep`/`ping` and so has none of the whole-second or
@@ -1066,6 +1077,10 @@ def make_fake_gh(folder, base, delay=0, delay_s=0, checks=None, runs=None, broke
     if head_sha:  # the pull request's own head, when a case names a real commit (records-page-ready); its draft flag too
         state["pr"]["head"] = {"ref": head_ref or "feat", "sha": head_sha}
         state["pr"]["draft"] = draft
+    if repo_name:  # a case that tells a fork from its own repo names the repo: Host.info reads head.repo and base.repo
+        state["repo_name"] = repo_name
+        state["pr"]["head"]["repo"] = {"full_name": repo_name}
+        state["pr"]["base"]["repo"] = {"full_name": repo_name}
     write(os.path.join(folder, "state.json"), json.dumps(state))
     write(os.path.join(folder, "ghfake.py"), FAKE_GH_PY)
     fake_py = os.path.join(folder, "ghfake.py")
