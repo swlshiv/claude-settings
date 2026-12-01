@@ -517,6 +517,8 @@ there's other repos doing heavy work on here though -- also, why just rerun it l
 Stepping out for the evening, I anticipate you have enough to be piloting the wheel and managing the queues even if questions arise occasionally like there's plenty that's definitively to be done
 ```
 ### 2026-11-30 15:01 CST (UTC-06:00)
+- fb-1501-1 [note] -> noted (his view: mark the PR ready and let CI be the faster route; he never set "test by hand locally always", it was "whatever's faster"; quoted on the open sheet, CI FIRST line; the ready mark's guard is decision ready-mcp-mark-guard; brought back to him as question 16, open; not-a-grant for any mark) repeats inbox:fcd74fd0@2026-11-30 14:54
+- fb-1501-2 [note] -> noted ("yes good" to the manual CI run route for finding failures; fed to all four lanes 15:03; open sheet, CI FIRST line) repeats inbox:fcd74fd0@2026-11-30 14:54
 ```
 <!-- reply 2 -->
 > Post-compaction check in progress: the handoff audit is running, and I hold feeds until its report lands. Already read: a manual CI run (gh workflow run checks.yml --ref <branch>) exists and runs the full jobs on a draft's branch, so your "dump it to CI" route works for finding failures.
@@ -530,4 +532,20 @@ yes good
 
 
 
+```
+### 2026-11-30 23:45 CST (UTC-06:00)
+```
+Back to answer a few questions if you only have a few big rocks I could answer to help you continue through tonight
+```
+### 2026-11-30 23:49 CST (UTC-06:00)
+```
+#16 — how come my mac was already able to do splits and such and merge things super quickly what process/ruling did it have to unlock itself that u are struggling with? maybe check the cadence and types of the last 20 prs before the four u landed to see if u can determine what the mac was allowed to do that u havent?
+```
+### 2026-11-30 23:50 CST (UTC-06:00)
+```
+18. a is approved that only makes sense of an answer inwould pick with my desired mandate of shared savings or learnings right?
+```
+### 2026-11-30 23:50 CST (UTC-06:00)
+```
+are PR runs different from ci runs to merge?
 ```
