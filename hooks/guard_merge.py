@@ -20,6 +20,7 @@ from guard_core import (
     REPLAY_MARKS, command_indexes, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
+from guard_core import refuse as guard_core_refuse  # a nested `refuse` below keeps its own name
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
 from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
@@ -673,8 +674,9 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
     return warning
 
 
-def _ready_push_pulls(where: str):
-    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run."""
+def _ready_push_pulls(where: str, repo: str = ""):
+    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run. `repo` is the
+    OWNER/NAME a `-R` flag names; empty reads the repo of `where`."""
     module = merge_module()
     if module is None:
         return None, "the merge tool could not be loaded"
@@ -682,7 +684,7 @@ def _ready_push_pulls(where: str):
     required = "protection" if isinstance(pinned, UnknownPin) else pinned or "protection"  # an unread pin judges the push as on main: the list read needs no pin, and ready_push_hit reports the string
     try:
         with module.shared_deadline(READY_PUSH_LIST_SECONDS):
-            host = module.Host(required=required, cwd=os.path.normpath(where))
+            host = module.Host(required=required, cwd=os.path.normpath(where), repo=repo or None)
             return host, host.open_prs()
     except subprocess.TimeoutExpired:  # its text names the resolved program path
         return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
@@ -713,6 +715,123 @@ def _ready_push_run(host, number: int, head: str):
         return "red", ""
     done = rows and all(r.get("status") == "completed" for r in rows)
     return ("green" if done else "pending"), ""
+
+
+# ---- a manual workflow run on the head of an open pull request (rule dispatch-pr-head)
+# A BANDAID. The cause is that the merge tool counts a workflow_dispatch run on a pull request's head as that pull request's own run
+# (Host.runs reads every event; judge_runs keeps the newest run per workflow), so a red manual run blocks the merge until the head
+# moves. This guard stops the mistake that makes the run; the merge tool's counting is the owner's to change.
+# `gh workflow run <workflow> --ref X` is refused when X, or a local origin branch at X's commit, is the head of an open pull request
+# (a draft too) whose head already shows a completed run. A head that shows no completed run is allowed: it is the run the merge
+# tool's own remedy asks for. A failed read is allowed, with one stderr line, as ready-pr-push allows it. Ruling: Sim Manager,
+# 00:07 CST Dec 1, 2026, pick a. No tag form, and no `gh api .../dispatches` form.
+# Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not the default branch, in a repo that uses the merge
+# tool and runs CI. Then: one open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), at
+# most one `git rev-parse` of the ref's tracking commit, and one run-list read per matched pull request head, so two gh calls for the
+# one pull request a ref names. One deadline each. No timer, no process left running.
+DISPATCH_VALUE_FLAGS = ("-f", "-F", "--raw-field", "--field")  # flags whose next word is an input, never the ref
+DISPATCH_REPO_URL = re.compile(r"^https?://[^/]+/([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+DISPATCH_PR_HEAD_REASON = (
+    "Rule (Git, manual runs): this manual run goes to a ref whose commit is the head of open pull request #%s, and that head already "
+    "shows a finished run. The run's check runs attach to that commit, and the merge reads every check run on the head, so a red job "
+    "in this run blocks that merge until the head moves. "
+    "Remedy: to run these jobs on the same code, make a new branch for this run with one empty commit on top "
+    "(`git commit --allow-empty`), push it, run the workflow on that new branch, and delete that branch when the run ends. "
+    "A new branch at the same commit does not help: it marks the same commit. "
+    "The new branch is not on main, so deleting it goes through the archive push and leaves an archive branch. "
+    "(owner ruling, Sim Manager, 00:07 CST Dec 1, 2026) "
+    + COMPLY_TAIL
+)
+DISPATCH_PR_HEAD_WARNING = "dispatch-pr-head: the %s read failed (%s), so the manual run is allowed unchecked (owner ruling, Sim Manager, 00:07 CST Dec 1, 2026)"
+
+
+def _dispatch_call(rest):
+    """(ref, repo) of a `gh workflow run` call read by gh_call_of, else None. The last `--ref`, `--ref=X`, `-r X`, `-rX` or `-r=X`
+    wins. A `-f ref=X` input is an input, never the ref. `repo` is the `-R` value, or "" when the call names none."""
+    if rest[:2] != ["workflow", "run"]:
+        return None
+    args = rest[2:]
+    if "-h" in args or "--help" in args:
+        return None  # help runs nothing
+    ref = repo = ""
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        taken = _gh_root_repo_flag(args, index)
+        if taken == 2:
+            repo = args[index + 1] if index + 1 < len(args) else ""
+        elif taken == 1:
+            repo = arg.split("=", 1)[1] if arg.startswith("--repo=") else arg[2:]
+        elif arg in ("--ref", "-r"):
+            ref = args[index + 1] if index + 1 < len(args) else ""
+            taken = 2
+        elif arg.startswith("--ref="):
+            ref = arg[len("--ref="):]
+        elif arg.startswith("-r") and not arg.startswith("--"):
+            ref = arg[2:].removeprefix("=")
+        elif arg in DISPATCH_VALUE_FLAGS:
+            taken = 2
+        index += taken or 1
+    found = DISPATCH_REPO_URL.match(repo)
+    return ref, found.group(1) if found else repo
+
+
+def _dispatch_matches(where: str, ref: str, rows):
+    """The (number, head) of each open pull request the ref names, branch match first: the one whose branch is the ref in this repo
+    (a fork's pull request on the same name does not match), and the one whose head is the commit of the local origin branch of that
+    name. One local git read, for the second."""
+    found = _git(where, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/%s^{commit}" % ref)
+    tip = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+    hits = [(n, i["head"]) for n, i in rows if i["branch"] == ref and i["head_repo"] in (None, i["base_repo"])]
+    hits += [(n, i["head"]) for n, i in rows if tip and i["head"] == tip and (n, i["head"]) not in hits]
+    return hits
+
+
+def _dispatch_run_shown(host, head: str):
+    """(True or False, "") when the head's run list says whether it shows a completed run, else (None, why) when the read cannot run."""
+    try:
+        with merge_module().shared_deadline(READY_PUSH_LIST_SECONDS):
+            runs = host.runs(head)
+    except subprocess.TimeoutExpired:  # its text names the resolved program path
+        return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
+    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
+        return None, " ".join(str(e).split()) or type(e).__name__
+    return any(r.get("status") == "completed" for r in runs), ""
+
+
+def shell_hit(call):
+    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a completed run (rule dispatch-pr-head).
+    A failed read lets the call through with one stderr line."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "workflow" not in stripped:
+        return
+    pulls = {}  # (folder, repo) -> (host, open pull requests) or the failure text: one list read per folder and repo
+    warning = None
+    for segment in split_segments(stripped):
+        rest = None if merge_tool_args(segment) is not None else gh_call_of(segment)
+        found = _dispatch_call(rest) if rest else None
+        if not found or not found[0]:
+            continue
+        ref, repo = found[0].removeprefix("refs/heads/"), found[1]
+        where = push_target(segment, stripped, call.cwd)[0]
+        if not where or not uses_merge_tool(where) or runs_no_ci(where):
+            continue
+        if ref in DEFAULT_BRANCH_FALLBACK or ref == resolve_default_base(where):
+            continue
+        if (where, repo) not in pulls:
+            pulls[where, repo] = _ready_push_pulls(where, repo)
+        host, rows = pulls[where, repo]
+        if host is None:
+            warning = warning or DISPATCH_PR_HEAD_WARNING % ("pull request list", cap_safe(rows, 120))
+            continue
+        for number, head in _dispatch_matches(where, ref, rows):
+            shown, why = _dispatch_run_shown(host, head)
+            if shown:
+                guard_core_refuse(call.tool, "deny", "dispatch-pr-head", DISPATCH_PR_HEAD_REASON % number, "manual run on #%s" % number)
+            elif shown is None:
+                warning = warning or DISPATCH_PR_HEAD_WARNING % ("workflow run list", cap_safe(why, 120))
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 # ---- a lane commit of the generated records page (decision records-index-at-merge)
