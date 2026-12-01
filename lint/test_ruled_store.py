@@ -1403,7 +1403,7 @@ class ReadStoreAtCommitTests(RepoCase):
 class FilesAtCommitStates(RepoCase):
     """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
     state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads
-    unreadable. Green on origin/main by design, since the concept cases in test_hook_catalog.py depend on these states."""
+    unreadable. The concept cases in test_hook_catalog.py depend on these states, so a batched reader must keep them."""
 
     def commit_of(self, name, files):
         """(repo, commit): a fixture repo whose one commit holds `files`, pointed at by refs/heads/states."""

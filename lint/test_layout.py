@@ -2046,7 +2046,7 @@ class ProtectedPaths(Tree):
 class LayoutReadCost(Tree):
     """The reads of layout.json: one process reads the file once and answers from its memo, and a change to the file is
     seen. Each case reads a copy of layout.py and layout.json in its own folder, so the repo's file is never written.
-    The change, reset and copy cases pass on origin/main by design: they guard a memo, which must not break them."""
+    The change and copy cases guard the memo: a memo must still see an edited file and must not share its dict."""
 
     def setUp(self):
         super().setUp()
