@@ -472,7 +472,7 @@ Other tools, in `judge` order:
                        (machine-load-brake)
   workflow-args-shape-check  deny. Text: hooks/guard_workflow_args.py
   brief-checks-answered-claims-match-page
-                       deny. A claude-code-remote send_message or create_session, or a SendMessage, whose text
+                       deny. A claude-code-remote send_message or create_session, a ccd send_message, or a SendMessage, whose text
                        (`message`, or `prompt` for create_session) has a sentence that holds an item reference (`item <n>`,
                        `item #<n>`, `page:<n>`; any case), the whole word answered, approved or ruled, and no negator before
                        it in its clause (lint/report_guard.py ANSWERED_NEGATOR_RE), when the waiting page's data in git
@@ -563,10 +563,10 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
-                   "guard_search_claim", "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake")
+                   "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
 # run, stamped at copy time in place of the whole commented placeholder line below. A file with no such line is a placeholder
 # (the repo copy, or an old file from before the stamp). A set of all placeholders matches, which is the

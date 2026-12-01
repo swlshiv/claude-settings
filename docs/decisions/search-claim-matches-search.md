@@ -55,7 +55,7 @@ Known gaps, named so they are not read as covered:
 - F4: a correction posted on a Stop that follows a refusal (`stop_hook_active`) is not judged, since `main()` runs almost nothing there. The remedy asks for a correction, so a repost passes unchecked. A send is judged on every attempt, so this gap is the reply's alone.
 - F5: a `-> none` line passes when its backing grep printed lines (the result's text is not read against the claim), and a whole Read of the sheet backs every term.
 - F6: only the last reply text block of the turn is judged; a Sheet check line in an earlier text block is not read.
-- A send through a tool outside `SendMessage`, the ccd send and the remote send (a `create_session` brief, a page write) is not judged. A message that quotes its own Sheet check line as a plain row, with no quote mark or blockquote, is judged as a claim.
+- A send through a tool outside `SendMessage`, the ccd send and the remote send (a `create_session` brief, a page write) is not judged. Leaving the `create_session` brief out is Sim Manager's pick (07:05 CST Dec 1, 2026); widening the guard to it needs the owner's word. A message that quotes its own Sheet check line as a plain row, with no quote mark or blockquote, is judged as a claim.
 - A line with no arrow is no claim, and a prose "none" with a Sheet check line that says none passes without a check that the line's term is the claimed thing.
 - A claim that names a place other than the sheet (main, branches) is read against the sheet's cover only. Every-state PR claims are the one other place the check reads.
 
