@@ -574,18 +574,24 @@ lazy_fixture([HBW_NAMED, HBW_NAMED_GOOD], _build_hbw_named)
 
 def hbw_home_expands(rel, want):
     """(ok, tilde, dollar): with HOME set to ROOT, `~/rel` and `$HOME/rel` each expand to `want`. The guard reads HOME
-    from its environment, so the case's env sets it the same way."""
-    saved = os.environ.get("HOME")
-    os.environ["HOME"] = ROOT
+    from its environment, so the case's env sets it the same way. On Windows expanduser reads USERPROFILE first, so
+    USERPROFILE is set to ROOT too, and both are restored after. `rel` is written with "/" and `want` with the platform
+    separator, so the two sides compare by normpath."""
+    names = ("HOME", "USERPROFILE")
+    saved = {name: os.environ.get(name) for name in names}
+    for name in names:
+        os.environ[name] = ROOT
     try:
         tilde = os.path.expanduser("~/" + rel)
         dollar = os.path.expandvars("$HOME/" + rel)
     finally:
-        if saved is None:
-            os.environ.pop("HOME", None)
-        else:
-            os.environ["HOME"] = saved
-    return tilde == want and dollar == want, tilde, dollar
+        for name in names:
+            if saved[name] is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = saved[name]
+    same = os.path.normpath(want)
+    return os.path.normpath(tilde) == same and os.path.normpath(dollar) == same, tilde, dollar
 
 
 def hbw_scope():
