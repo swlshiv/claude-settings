@@ -249,7 +249,7 @@ ro_allow("readonly-shell-write: a call with an agent_id and no agent_type is not
 # branch are refused in a checkout that is not its own home or its own red-run folder. The verbs are SESSION_HOME_GIT_VERBS
 # (hooks/guard_checkout.py), read by the rule and not copied here. The stash reads pass (STASH_READ_ACTIONS), and so do the
 # git reads. Why: an Explore agent ran `git checkout -q --detach` in another session's clean checkout, and that session's
-# test run then read the moved code (incident about 10:44 CST, 2026-11-30).
+# test run then read the moved code (decision readonly-agent-moves-no-checkout).
 E7_HOME_AGENT = "e7b1home0000000001"          # a reviewer whose linked worktree is its recorded home
 E7_RED_AGENT = "e7c2red00000000002"           # a reviewer whose red-run folder sits under the primary
 E7_CLEAN = SUBJCLEAN                          # a real checkout, clean tree, no stash: the incident's kind of checkout

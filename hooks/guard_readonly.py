@@ -297,11 +297,11 @@ def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
     segments = split_segments(command, ends)
     for number, segment in enumerate(segments):
         tokens = segment_tokens(strip_redirections(segment))
-        inner = inner_commands(tokens) if tokens else []
-        if not inner:
+        wrapped = inner_commands(tokens) if tokens else []
+        if not wrapped:
             continue
         here = dir_before_segment(segments, number, where, ends) or where
-        for text in inner:
+        for text in wrapped:
             verb = _git_move_hit(text, here, foreign, depth + 1)
             if verb:
                 return verb

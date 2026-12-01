@@ -34,7 +34,7 @@ Not hit: a reviewer in its recorded home or red-run folder, a builder in its wor
 
 ## Cost
 
-Text work inside the guard call already running, for a shell call that holds the word `git` and comes from a read-only agent. When such an agent runs a git write verb outside the temp folder and its scratchpad: two git reads (the primary checkout, and the agent's home record), and on a first call one home-record file write by `agent_worktree_home`. No new process, log or timer.
+Text work inside the guard call already running, for a shell call that holds the word `git` and comes from a read-only agent. Git reads (the primary checkout, and the agent's home record) and a first-call home-record write by `agent_worktree_home` happen only when such an agent runs a git write verb outside the temp folder and its scratchpad. No new process, log or timer.
 
 Kind: process
 Home: hooks/guard_readonly.py
