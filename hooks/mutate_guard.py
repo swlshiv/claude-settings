@@ -3597,13 +3597,14 @@ MUTATIONS = [
      '        sid = payload.get("session_id")\n'
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
-    # The window gate of an agent's write to the handoff (decision precompact-handoff, item 9): with neither the audit flag nor
-    # the rewrite flag on disk, the write is a pre-compaction checkpoint and sets no read flag. The anchor is the gate line in
-    # reread_check.agent_rewrite. Its case is test_handoff_wave2.py's, so the row names target "audit".
-    ("handoff-unread: an agent's write outside the post-compaction window sets the read flag",
-     "if not (os.path.isfile(ph.audit_flag_path(sid)) or os.path.isfile(ph.rewrite_flag_path(sid))):",
-     "if False:",
-     "audit", "outside the post-compaction window sets no reread flag"),
+    # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
+    # agent_rewrite and rewrite_read_owed both call, returns False without removing the flag, so the handoff write the checkpoint
+    # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
+    # Its case is test_handoff_wave2.py's, so the row names target "audit".
+    ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
+     "    if not os.path.isfile(ph.checkpoint_flag_path(sid)):",
+     "    if True:",
+     "audit", "the agent's write with the checkpoint flag sets no reread flag"),
     # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
     # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
     ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",

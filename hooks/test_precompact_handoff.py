@@ -187,6 +187,10 @@ class Case(object):
     def nudge_path(self):
         return os.path.join(self.cfg, "state", "handoff", "%s.nudge.json" % self.session_id)
 
+    def checkpoint_path(self):
+        """The flag the checkpoint block leaves for the handoff write it asks for (decision precompact-handoff, rule 3)."""
+        return os.path.join(self.cfg, "state", "handoff", "%s.checkpoint" % self.session_id)
+
     def prompt_path(self):
         return os.path.join(self.cfg, "hooks", "precompact_handoff_prompt.md")
 
@@ -477,20 +481,28 @@ def case_nudge():
         check("nudge: 210k first time blocks, names handoff path and prompt file",
               p.returncode == 0 and is_block(c, p), "rc=%r out=%r" % (p.returncode, p.stdout))
         check("nudge: 210k stores bucket 0", stored_bucket(c) == 0, "got %r" % stored_bucket(c))
+        check("nudge: 210k block writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
+              "no checkpoint flag on disk after the block")
 
         p = nudge(c, 330000)
         check("nudge: 330k after 210k is silent (below the top checkpoint)",
               p.returncode == 0 and not p.stdout.strip(), "out=%r" % p.stdout)
         check("nudge: 330k keeps bucket 0", stored_bucket(c) == 0, "got %r" % stored_bucket(c))
+        check("nudge: 330k, a Stop that fires no block, removes the checkpoint flag",
+              not os.path.exists(c.checkpoint_path()), "the checkpoint flag is still on disk")
 
         p = nudge(c, 360000)
         check("nudge: 360k blocks at the top checkpoint", is_block(c, p), "out=%r" % p.stdout)
         check("nudge: 360k stores bucket 1", stored_bucket(c) == 1, "got %r" % stored_bucket(c))
+        check("nudge: 360k block writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
+              "no checkpoint flag on disk after the block")
 
         p = nudge(c, 455000)
         check("nudge: 455k after the top is silent (no checkpoint above it)",
               p.returncode == 0 and not p.stdout.strip(), "out=%r" % p.stdout)
         check("nudge: 455k keeps bucket 1", stored_bucket(c) == 1, "got %r" % stored_bucket(c))
+        check("nudge: 455k, a Stop that fires no block, removes the checkpoint flag",
+              not os.path.exists(c.checkpoint_path()), "the checkpoint flag is still on disk")
 
         p = nudge(c, 120000)
         check("nudge: 120k after 455k (compaction) is silent",
@@ -500,6 +512,32 @@ def case_nudge():
 
         p = nudge(c, 210000)
         check("nudge: 210k blocks again after reset", is_block(c, p), "out=%r" % p.stdout)
+        check("nudge: 210k block after reset writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
+              "no checkpoint flag on disk after the block")
+    finally:
+        c.cleanup()
+
+
+def case_nudge_silent_stop_drops_checkpoint_flag():
+    """A Stop that fires no block removes a checkpoint flag left by an earlier block: the handoff write it asked for is
+    no longer pending. Red on the old code, which never removes the flag. The flag is seeded, so the silent Stop's
+    removal is the only thing that can clear it."""
+    c = Case("nudge-silent-drops")
+    try:
+        put(c.checkpoint_path(), "1")
+        seeded = os.path.isfile(c.checkpoint_path())
+        check("nudge drops checkpoint: the checkpoint flag is on disk before the silent Stop",
+              seeded, "no checkpoint flag seeded")
+        if not seeded:
+            return
+        p = nudge(c, 150000)
+        silent = p.returncode == 0 and not p.stdout.strip()
+        check("nudge drops checkpoint: 150k is silent and exits 0", silent,
+              "rc=%r out=%r" % (p.returncode, p.stdout))
+        if not silent:
+            return
+        check("nudge drops checkpoint: a silent Stop removes the checkpoint flag",
+              not os.path.exists(c.checkpoint_path()), "the checkpoint flag is still on disk")
     finally:
         c.cleanup()
 
@@ -3731,6 +3769,8 @@ def case_goal_order_slow_reads_never_cost_a_block():
             if label == "the checkpoint block":
                 check("goal order blocks (%s): the checkpoint is recorded, so the next Stop does not repeat it" % label,
                       stored_bucket(c) == 0, "stored bucket: %r" % (stored_bucket(c),))
+                check("goal order blocks (%s): the checkpoint block writes the checkpoint flag" % label,
+                      os.path.isfile(c.checkpoint_path()), "no checkpoint flag on disk after the block")
         finally:
             c.cleanup()
 
@@ -3747,6 +3787,8 @@ def case_goal_order_writes_state_before_its_reads():
         seen = goal_state_at_first_read(c)
         check("goal order state: the checkpoint is in the nudge state file before the reminder makes its first read",
               isinstance(seen, dict) and seen.get("bucket") == 0, "state file at the first read: %r" % (seen,))
+        check("goal order state: the 210k checkpoint block writes the checkpoint flag",
+              os.path.isfile(c.checkpoint_path()), "no checkpoint flag on disk after the 210k block")
     finally:
         c.cleanup()
 
@@ -3801,6 +3843,7 @@ def main() -> int:
     case_settings_json()
     case_settings_window_reader_reads_550k()
     case_nudge()
+    case_nudge_silent_stop_drops_checkpoint_flag()
     case_nudge_exact_boundary()
     case_nudge_uses_last_assistant_entry_and_sums_cache()
     case_nudge_stop_hook_active()
