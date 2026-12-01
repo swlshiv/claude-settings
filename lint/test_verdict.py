@@ -2586,6 +2586,7 @@ HANG_WIN_NOTE = ("import os\n"
                  "    with open(tmp, 'w') as f: f.write(str(os.getpid() if pid is None else pid))\n"
                  "    os.replace(tmp, path)\n")
 BUSY_BODY = "end = time.time() + 10\nwhile time.time() < end: pass\n"  # a silent child that burns CPU for 10 s
+BUSY_SHORT = "end = time.time() + 1.5\nwhile time.time() < end: pass\n"  # a silent child that burns CPU for 1.5 s, then ends
 
 
 def read_text(path):
@@ -2729,6 +2730,30 @@ class WindowsHangStop(unittest.TestCase):
         self.assertEqual(len(self.hang_lines(text)), 1, "verdict printed no HANG line for a silent idle tree: " + text)
         self.assertEqual(rc, _nowindow.HANG_EXIT, "verdict exited %s for a silent idle tree, not HANG_EXIT: %s" % (rc, text))
         self.assertTrue(has_ended(g, HANG_WIN_STOP_CAP), "the HANG stop left the silent grandchild %d running" % int(read_text(grand)))
+
+    def test_short_busy_children_between_samples_are_not_stopped(self):
+        """F1, end to end. A silent root sleeps 3 s, then runs a child that burns CPU for 1.5 s, six times, and prints nothing. Each
+        child starts and ends between two samples, so only the CPU of the job shows the work. At N = 4 s every 4 s window holds part of
+        a child's run: verdict reads PASS, rc 0, and the root reaches its end (decision hang-stop)."""
+        d = self.run_folder()
+        root = os.path.join(d, "root.pid")
+        count = os.path.join(d, "children.txt")
+        busy = self.script(d, "busy.py", BUSY_SHORT)
+        body = ("note(%r)\n"
+                "for _ in range(6):\n"
+                "    time.sleep(3)\n"
+                "    subprocess.run([sys.executable, %r], creationflags=%d)\n"
+                "    with open(%r, 'a') as f: f.write('x')\n"
+                "print('END-MARK', flush=True)\n") % (root, busy, CNW, count)
+        proc, out, log = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, root, "the root"))
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent step whose short busy children ran between samples")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a step whose short busy children ran between samples: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a step that ran to its end, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the step was stopped before its end")
+        self.assertEqual(len(read_text(count)), 6, "fixture: the six busy children did not all run, so the case proves nothing")
 
 
 def tearDownModule():
