@@ -4878,22 +4878,31 @@ def _load_profile(source: str):
     def path_record(parts):
         """(folder, basename) of the path expression with `parts`, or None when neither its basename nor its folder is a glob.
         The first part is the root when more follow (`os.path.join(root, "hooks", "guard*.py")`), so it is no folder part. The
-        folder is a tuple of its constant parts, or None when a part before the last is not a constant, or when no folder part
-        is known (`os.path.join(root, "*.py")`): a glob with no known folder names the reading module's own folder."""
+        folder is a tuple of its parts, or None when no folder part is known (`os.path.join(root, "*.py")`): a glob with no
+        known folder names the reading module's own folder. A computed part between the root and the basename
+        (`os.path.join(HERE, "..", folder, "*.py")`) names one folder level of any name, so it is "?*", which matches one
+        non-empty level and never the repository root. A computed part with a literal basename is not a glob read."""
         vals = [part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else None for part in parts]
         if len(vals) > 1 and vals[0] is None:
             vals = vals[1:]
         if not vals or vals[-1] is None:
             return None
         if None in vals[:-1]:
-            folder = None
-            base = vals[-1].replace("\\", "/").rsplit("/", 1)[-1]
-        else:
-            segments = [seg for val in vals for seg in val.replace("\\", "/").split("/") if seg not in ("", ".")]
-            if not segments:
+            if not _is_glob(vals[-1].replace("\\", "/").rsplit("/", 1)[-1]):
                 return None
-            base = segments[-1]
-            folder = tuple(segments[:-1]) or None
+            folder = []
+            for val in vals[:-1]:
+                if val is None:
+                    folder.append("?*")
+                else:
+                    folder.extend(seg for seg in val.replace("\\", "/").split("/") if seg not in ("", "."))
+            base = vals[-1].replace("\\", "/").rsplit("/", 1)[-1]
+            return tuple(folder), base
+        segments = [seg for val in vals for seg in val.replace("\\", "/").split("/") if seg not in ("", ".")]
+        if not segments:
+            return None
+        base = segments[-1]
+        folder = tuple(segments[:-1]) or None
         if not (_is_glob(base) or (folder and any(_is_glob(seg) for seg in folder))):
             return None
         return folder, base
