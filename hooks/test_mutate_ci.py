@@ -2006,6 +2006,38 @@ class ChecksYmlSuites(unittest.TestCase):
         self.assertNotIn(self.UNRELATED, found, "suites_for_paths lists %s, which never reads %s" % (self.UNRELATED, self.WORKFLOW))
 
 
+class GlobFolderSuites(unittest.TestCase):
+    """suites_for_paths reads a glob by its folder. lint/test_wild_listing.py globs `*.py` in a folder that a parameter
+    gives, so its folder is unknown and the glob names the suite's own folder. A change to a .py file in another folder
+    must not select it: a bare `*.py` is not every .py file of the repository. The repo is a fixture."""
+
+    SUITE = "lint/test_wild_listing.py"
+    SUITE_TEXT = ("import glob\nimport os\n\nREPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n\n\n"
+                  'def listing(folder):\n    return sorted(glob.glob(os.path.join(REPO, folder, "*.py")))\n\n\n'
+                  "def test_listing():\n    assert callable(listing)\n")
+    OWN = "lint/other.py"
+    OTHER = "hooks/guard_core.py"
+
+    def selected(self, target):
+        """The suites `suites_for_paths` picks for `target` (union and chain: the lane's shape), over the fixture repo."""
+        repo = new_repo()
+        put(repo, {self.SUITE: self.SUITE_TEXT, self.OWN: "V = 1\n", self.OTHER: "V = 1\n"})
+        commit(repo, "base")
+        return walk_suites(target, repo=repo, union=True, chain=True)
+
+    def test_suites_for_paths_does_not_select_a_suite_whose_bare_glob_is_in_another_folder(self):
+        self.assertIn("*.py", mutate_guard._load_profile(self.SUITE_TEXT)[2], "the fixture: the glob is not a read")
+        found = self.selected(self.OTHER)
+        self.assertNotIn(self.SUITE, found,
+                         "suites_for_paths lists %s for %s, though its glob names only the .py files of its own folder"
+                         % (self.SUITE, self.OTHER))
+
+    def test_suites_for_paths_selects_a_suite_whose_bare_glob_names_the_changed_file_folder(self):
+        found = self.selected(self.OWN)
+        self.assertIn(self.SUITE, found,
+                      "suites_for_paths does not list %s for %s, a .py file in its own folder" % (self.SUITE, self.OWN))
+
+
 # GUARD_MODULE_FAMILIES (hooks/mutate_guard.py) gives a guard module its family suites, hooks/test_guard.py::<family>,
 # and the import walk's suites come with them. row_walk_suites reads those walk suites for a row from walk_suites (the one
 # read of the tracked tree), so a suite that starts to load a module is counted with no list to update (rule

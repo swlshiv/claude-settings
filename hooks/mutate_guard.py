@@ -53,9 +53,11 @@ with a family row also prints its `hooks/test_guard.py::<family>` lines beside t
 """
 
 import contextlib
+import fnmatch
 import functools
 import hashlib
 import os
+import posixpath
 import shutil
 import signal
 import subprocess
@@ -4649,6 +4651,22 @@ _FILE_CALLS = frozenset(("open", "copy", "copy2", "copyfile", "copytree", "move"
 _LOADERS = frozenset(("spec_from_file_location", "SourceFileLoader", "run_path"))
 
 
+class _Profile(tuple):
+    """`(stems, loads, reads)` of `_load_profile`, a tuple, plus what a name or an import leads to. `name_reads(name)` is the
+    set of read basenames and glob reads the name `name` is bound to, followed as a read expression is. `imported_reads` is
+    the set of `(module stem, name)` the file's read expressions take from another module: `from m import CHECKS` then
+    `open(CHECKS)`, or `import m as p` then `open(p.CHECKS)`. The profile of the file stays pure. The caller that holds the
+    tracked files resolves each pair with the other module's `name_reads` (one hop). `glob_reads` are the file's glob reads,
+    each `(folder, basename)` as `_glob_target` reads it."""
+
+    def __new__(cls, stems, loads, reads, name_reads=lambda name: set(), imported_reads=frozenset(), glob_reads=frozenset()):
+        self = super().__new__(cls, (stems, loads, reads))
+        self.name_reads = name_reads
+        self.imported_reads = imported_reads
+        self.glob_reads = glob_reads
+        return self
+
+
 def _load_profile(source: str):
     """(stems, loads, reads) of one Python text, read from its `ast` tree (never its text, so a comment, a string or a
     docstring that names a file is not a load). `stems` are the modules it imports or loads by name: `import`, `from ...
@@ -4663,8 +4681,12 @@ def _load_profile(source: str):
     arrives as a function parameter is also followed to the calls of that function in the same file: a call by a bare name,
     with the argument by position or by keyword for that parameter, counts as a binding of the parameter, read only inside
     the def that owns the parameter. Two functions with different names that share a parameter name keep their calls apart.
-    A name in a `reads` expression is followed only through the parts of its bound value that can be the path (a string,
-    a name, a `/` or `+` of those, and the arguments of a path call), and never through a parameter.
+    A name in a `reads` expression is followed through the parts of its bound value that can be the path (a string, a name,
+    a `/` or `+` of those, either side of an `or`, `and` or if-else, and the arguments of a path call). A name that is a
+    parameter of the def around the expression is followed to the arguments the calls of that def in the same file pass for
+    it (`def read_repo(rel): open(os.path.join(ROOT, rel))` called as `read_repo(WORKFLOW)`). A name imported from another
+    module is not read here: `imported_reads` of the returned profile lists the `(module stem, name)` pair for the caller to
+    resolve with `name_reads`. An import alone is no read.
     Only the forms above are followed. Any other form reads as no load, and this list is not complete. Examples: a loader
     imported from another file, a wrapper that is called through another wrapper's parameter, an attribute call such as
     `obj.load(..., "widget.py")` or `self.load(...)`, a path parameter whose default holds the file when no call passes
@@ -4686,7 +4708,7 @@ def _load_profile(source: str):
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
-        return set(), set(), set()
+        return _Profile(set(), set(), set())
     bound = {}  # a name -> the expressions it is bound to, in any scope
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
@@ -4696,6 +4718,10 @@ def _load_profile(source: str):
         elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name) and node.value is not None:
             bound.setdefault(node.target.id, []).append(node.value)
 
+    imported = {}  # a name bound by `from m import name [as alias]` -> (m's stem, name)
+    modules = {}  # a name bound by `import m [as alias]`, or by `from p import m [as alias]` -> that module's stem
+    pending = set()  # (module stem, name) taken from another module inside a read expression
+    glob_ctx = {}  # id of a constant part of a path expression -> the glob record of that expression
     parent = {}  # a node -> its parent, built on the first loader, so a file with none pays nothing
     fed = {}  # (a def, a parameter name) -> the argument expressions its calls pass for it
 
@@ -4751,33 +4777,68 @@ def _load_profile(source: str):
                         for value in fed[key]:
                             collect(value, seen, (), into)
 
-    def read_collect(expr, seen: set, into: set) -> None:
-        """Add the basename of each string constant in a read's path expression, and follow each name in it (`read_follow`)."""
+    def read_collect(expr, seen: set, into: set, scope=()) -> None:
+        """Add the basename of each string constant in a read's path expression, and follow each name in it (`read_follow`).
+        `scope` is the defs around the expression: the parameters it can read."""
         for part in ast.walk(expr):
             if isinstance(part, ast.Constant) and isinstance(part.value, str):
                 into.add(part.value.replace("\\", "/").rsplit("/", 1)[-1])
             elif isinstance(part, ast.Name):
-                read_follow(part.id, seen, into)
+                read_follow(part.id, seen, into, scope)
+            else:
+                read_attribute(part)
+            if isinstance(part, ast.Constant) and isinstance(part.value, str):
+                add_glob(part, into)
 
-    def read_follow(name: str, seen: set, into: set) -> None:
-        """Follow a name of a read to the values an assignment binds it to. Only the parts of such a value that can be the
-        path are followed (`read_part`): a call that takes the name as one argument does not pass on its other arguments."""
+    def read_attribute(expr) -> None:
+        """A module attribute in a read, `paths.CHECKS` after `import m as paths`, is a pair for the caller to resolve."""
+        if isinstance(expr, ast.Attribute) and isinstance(expr.value, ast.Name) and expr.value.id in modules:
+            pending.add((modules[expr.value.id], expr.attr))
+
+    def read_follow(name: str, seen: set, into: set, scope=()) -> None:
+        """Follow a name of a read to the values an assignment binds it to, and, when it is a parameter of a def in `scope`,
+        to the arguments that def's calls pass. Only the parts of such a value that can be the path are followed
+        (`read_part`): a call that takes the name as one argument does not pass on its other arguments. A name imported
+        from another module is left to the caller (`pending`)."""
         if name in bound and name not in seen:
             seen.add(name)
             for value in bound[name]:
-                read_part(value, seen, into)
+                read_part(value, seen, into, scope)
+        for function in scope:
+            key = (function, name)
+            if key in fed and key not in seen:
+                seen.add(key)
+                for value in fed[key]:
+                    read_part(value, seen, into, ())
+        if name in imported:
+            pending.add(imported[name])
 
-    def read_part(expr, seen: set, into: set) -> None:
+    def read_part(expr, seen: set, into: set, scope=()) -> None:
         if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
             into.add(expr.value.replace("\\", "/").rsplit("/", 1)[-1])
+            add_glob(expr, into)
         elif isinstance(expr, ast.Name):
-            read_follow(expr.id, seen, into)
+            read_follow(expr.id, seen, into, scope)
+        elif isinstance(expr, ast.Attribute):
+            read_attribute(expr)
         elif isinstance(expr, ast.BinOp) and isinstance(expr.op, (ast.Div, ast.Add)):
-            read_part(expr.left, seen, into)
-            read_part(expr.right, seen, into)
+            read_part(expr.left, seen, into, scope)
+            read_part(expr.right, seen, into, scope)
+        elif isinstance(expr, ast.BoolOp):
+            for value in expr.values:
+                read_part(value, seen, into, scope)
+        elif isinstance(expr, ast.IfExp):
+            read_part(expr.body, seen, into, scope)
+            read_part(expr.orelse, seen, into, scope)
         elif isinstance(expr, ast.Call) and is_path_call(expr.func):
             for arg in list(expr.args) + [kw.value for kw in expr.keywords]:
-                read_part(arg, seen, into)
+                read_part(arg, seen, into, scope)
+
+    def name_reads(name: str) -> set:
+        """The read basenames `name` is bound to in this file, for a caller that resolved an import of it."""
+        into = set()
+        read_follow(name, set(), into)
+        return into
 
     def last(dotted: str) -> str:
         return dotted.rsplit(".", 1)[-1]
@@ -4793,6 +4854,68 @@ def _load_profile(source: str):
                    (isinstance(owner, ast.Name) and owner.id in ("path", "posixpath", "ntpath"))
         return func.attr in _PATH_METHODS
 
+    def path_pieces(expr) -> list:
+        """The parts of a path expression: a `/` chain flattened left to right, any other expression as itself."""
+        if isinstance(expr, ast.BinOp) and isinstance(expr.op, ast.Div):
+            return path_pieces(expr.left) + path_pieces(expr.right)
+        return [expr]
+
+    def path_record(parts):
+        """(folder, basename) of the path expression with `parts`, or None when neither its basename nor its folder is a glob.
+        The first part is the root when more follow (`os.path.join(root, "hooks", "guard*.py")`), so it is no folder part. The
+        folder is a tuple of its constant parts, or None when a part before the last is not a constant, or when no folder part
+        is known (`os.path.join(root, "*.py")`): a glob with no known folder names the reading module's own folder."""
+        vals = [part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else None for part in parts]
+        if len(vals) > 1 and vals[0] is None:
+            vals = vals[1:]
+        if not vals or vals[-1] is None:
+            return None
+        if None in vals[:-1]:
+            folder = None
+            base = vals[-1].replace("\\", "/").rsplit("/", 1)[-1]
+        else:
+            segments = [seg for val in vals for seg in val.replace("\\", "/").split("/") if seg not in ("", ".")]
+            if not segments:
+                return None
+            base = segments[-1]
+            folder = tuple(segments[:-1]) or None
+        if not (_is_glob(base) or (folder and any(_is_glob(seg) for seg in folder))):
+            return None
+        return folder, base
+
+    def add_glob(node, into: set) -> None:
+        """A constant of a read adds the glob record of its path expression, or of the constant alone."""
+        record = glob_ctx.get(id(node)) or path_record([node])
+        if record is not None:
+            into.add(record)
+
+    for node in ast.walk(tree):  # the names of other modules a read can reach, known before any read is followed
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    modules[alias.asname] = last(alias.name)
+                elif "." not in alias.name:
+                    modules[alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                if node.module and alias.name != "*":
+                    imported[alias.asname or alias.name] = (last(node.module), alias.name)
+                modules[alias.asname or alias.name] = alias.name
+    inner = set()  # a `/` chain that is an operand of another `/` chain is a part of that chain, not a path of its own
+    for node in ast.walk(tree):
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            inner.update(id(side) for side in (node.left, node.right)
+                         if isinstance(side, ast.BinOp) and isinstance(side.op, ast.Div))
+    for node in ast.walk(tree):  # each path expression gives its constant parts its glob record
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and id(node) not in inner:
+            parts = path_pieces(node)
+        elif isinstance(node, ast.Call) and is_path_call(node.func):
+            parts = [part for arg in node.args for part in path_pieces(arg)]
+        else:
+            continue
+        record = path_record(parts)
+        if record is not None:
+            glob_ctx.update((id(part), record) for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             stems.update(last(alias.name) for alias in node.names)
@@ -4801,7 +4924,7 @@ def _load_profile(source: str):
                 stems.add(last(node.module))
             stems.update(alias.name for alias in node.names)
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            read_collect(node, set(), reads)
+            read_collect(node, set(), reads, scope_of(node))
         elif isinstance(node, ast.Call):
             func = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
             if func in ("import_module", "__import__"):
@@ -4815,11 +4938,13 @@ def _load_profile(source: str):
                 for part in parts:
                     collect(part, set(), scope, loads)
             elif func in _FILE_CALLS:
+                scope = scope_of(node)
                 for part in list(node.args) + [kw.value for kw in node.keywords]:
-                    read_collect(part, set(), reads)
+                    read_collect(part, set(), reads, scope)
             if is_path_call(node.func):
-                read_collect(node, set(), reads)
-    return stems, loads, reads
+                read_collect(node, set(), reads, scope_of(node))
+    return _Profile(stems, loads, {read for read in reads if isinstance(read, str)}, name_reads, frozenset(pending),
+                    frozenset(read for read in reads if not isinstance(read, str)))
 
 
 def _profile_loads(profile, stem: str, extension: str = ".py") -> bool:
@@ -4827,12 +4952,6 @@ def _profile_loads(profile, stem: str, extension: str = ".py") -> bool:
     basename `stem + extension` in a loader's path argument."""
     stems, loads = profile[0], profile[1]
     return (extension == ".py" and stem in stems) or stem + extension in loads
-
-
-def _profile_reads(profile, stem: str, extension: str = ".py") -> bool:
-    """True when a profile (`_load_profile`) loads the module `stem + extension`, or names it in a path expression that
-    copies, opens or runs a file."""
-    return _profile_loads(profile, stem, extension) or stem + extension in profile[2]
 
 
 def _loads_module(source: str, stem: str, extension: str = ".py") -> bool:
@@ -4850,45 +4969,108 @@ def _tracked_files():
     return [item for item in done.stdout.split("\0") if item], None
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False) -> set:
-    """The suites that test any of `paths`. Per path: each tracked `test_<stem>.py` and `test_<stem>_*.py` beside it, whether
-    or not it parses, plus each tracked `test_*.py` whose profile (`_load_profile`) reads it: it imports or loads the path's
-    module when the path is a `.py` file, or it names the path's basename in a path expression that copies, opens or runs
-    a file. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets those only and no scan. With
-    `chain` True a suite also tests a `.py` path that a module it loads imports, however deep: from each tracked `.py` the
-    suite names (by stem or by basename), it follows the stems that file imports (`import`, `from`, a literal
-    `import_module`) to tracked `.py` files, each file once, so a cycle ends. A deleted `.py` path is no longer tracked, so
-    its stem is matched against the stems those files import. A stem or basename with no tracked `.py` is outside the
-    repository and ends the chain there. Each file is read and parsed once, whatever the number of paths or suites. A file
-    that cannot be read has an empty profile."""
+def _is_glob(entry: str) -> bool:
+    """True when a read basename is a glob pattern (`guard*.py`, `?.yml`), not a literal file name."""
+    return "*" in entry or "?" in entry
+
+
+def _glob_target(record, reader: str):
+    """(folder pattern, basename pattern) of a glob read, `record` = (folder, basename) as `_load_profile` takes it, for a
+    read in the folder `reader` (of the file that holds it), or None when its folder leaves the repository. A read with no
+    known folder names `reader`. A folder that starts with `..` is read from `reader`, as in `os.path.join(HERE, "..", "lint")`."""
+    folder, base = record
+    if folder is None:
+        return reader, base
+    if folder[0] == "..":
+        pattern = posixpath.join(reader or ".", *folder)
+    else:
+        pattern = "/".join(folder)
+    pattern = posixpath.normpath(pattern)
+    if pattern == ".":
+        return "", base
+    if pattern == ".." or pattern.startswith("../") or pattern.startswith("/"):
+        return None
+    return pattern, base
+
+
+def _glob_hit(path: str, reader: str, record) -> bool:
+    """True when the repository path `path` is one that the glob read `record` names, read from the folder `reader`. A glob
+    matches one folder level, as glob.glob does: the folder pattern matches the path's folder with the same number of levels."""
+    target = _glob_target(record, reader)
+    if target is None:
+        return False
+    folder, base = target
+    head, name = posixpath.split(path)
+    return head.count("/") == folder.count("/") and fnmatch.fnmatchcase(head, folder) and fnmatch.fnmatchcase(name, base)
+
+
+def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
+    """The tracked `test_*.py` suites that test any of `paths`. Per path: each one beside it (`test_<stem>.py`,
+    `test_<stem>_*.py`), whether or not it parses, and each one whose profile (`_load_profile`) reads it. A suite loads a
+    `.py` path when it imports or loads the path's module. It reads a path when a read basename is the path's basename, or
+    a glob read matches it. A glob read names a folder and a basename (`os.path.join(root, "hooks", "guard*.py")` names
+    `hooks/guard*.py`); a read with no known folder names the reading module's own folder (`_glob_hit`). The reads of a suite
+    include what each name it imports from a tracked
+    module leads to in that module (one hop: `from m import CHECKS`, then `open(CHECKS)`), and the glob reads of each
+    tracked module it imports by stem (one hop, globs only: an import alone reads no file). With `chain` True a suite also
+    tests a `.py` path that a module it loads imports, however deep: from each tracked `.py` the suite names (by stem or by
+    basename), it follows the stems that file imports (`import`, `from`, a literal `import_module`) to tracked `.py` files,
+    each file once, so a cycle ends. A deleted `.py` path is no longer tracked, so its stem is matched against the stems
+    those files import. A stem or basename with no tracked `.py` is outside the repository and ends the chain there. `root`
+    is the folder the tracked paths open from, and `cache` maps each tracked path to its profile, so each file is read and
+    parsed once. A file that cannot be read has an empty profile."""
     import re
-    listed = dict(REPORT_TARGETS)
-    names = set()
-    scan = [path for path in paths if union or path not in listed]
-    for path in paths:
-        if path in listed:
-            names.update(listed[path])
-    if not scan:
-        return names
-    profiles = {}  # a tracked path -> its profile; each file read once
+    by_stem = {}  # a module stem -> the tracked .py files with that stem
+    for item in tracked:
+        if item.endswith(".py"):
+            by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
 
     def profile_of(item):
-        if item not in profiles:
+        if item not in cache:
             try:
-                with open(item, encoding="utf-8") as handle:
-                    profiles[item] = _load_profile(handle.read())
+                with open(os.path.join(root, item), encoding="utf-8") as handle:
+                    cache[item] = _load_profile(handle.read())
             except (OSError, ValueError):
-                profiles[item] = (set(), set(), set())
-        return profiles[item]
+                cache[item] = _Profile(set(), set(), set())
+        return cache[item]
+
+    def reads_of(item):
+        """(literal basenames, glob reads) a suite reads, each glob read with the folder it is read from: its own reads, and
+        those of the names it imports from tracked modules."""
+        profile = profile_of(item)
+        literal = {entry for entry in profile[2] if not _is_glob(entry)}
+        globs = {(posixpath.dirname(item), record) for record in profile.glob_reads}
+        for stem, name in profile.imported_reads:
+            for file in by_stem.get(stem, []):
+                for entry in profile_of(file).name_reads(name):
+                    if isinstance(entry, str):
+                        if not _is_glob(entry):
+                            literal.add(entry)
+                    else:
+                        globs.add((posixpath.dirname(file), entry))
+        return literal, globs
+
+    def hop_globs(item):
+        """The glob reads, each with its folder, of each tracked module that a suite imports by stem: one hop, globs only."""
+        globs = set()
+        for stem in profile_of(item)[0]:
+            for file in by_stem.get(stem, []):
+                globs |= {(posixpath.dirname(file), record) for record in profile_of(file).glob_reads}
+        return globs
+
+    read_sets = {}  # a suite -> (literal basenames, glob reads with their folders) it reads, worked out once
+
+    def reads_match(item, path: str) -> bool:
+        if item not in read_sets:
+            literal, globs = reads_of(item)
+            read_sets[item] = (literal, globs | hop_globs(item))
+        literal, globs = read_sets[item]
+        return posixpath.basename(path) in literal or any(_glob_hit(path, reader, record) for reader, record in globs)
 
     suites = [item for item in tracked if os.path.basename(item).startswith("test_") and item.endswith(".py")]
     reached = {}  # a suite -> the tracked .py files its loads lead to
     reached_stems = {}  # a suite -> the stems those files import, so a deleted module (no longer tracked) still matches
     if chain:
-        by_stem = {}
-        for item in tracked:
-            if item.endswith(".py"):
-                by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
         for suite in suites:
             stems, loads, reads = profile_of(suite)
             todo = [file for stem in stems for file in by_stem.get(stem, [])]
@@ -4906,16 +5088,32 @@ def suites_for_paths(paths, tracked, union: bool, chain: bool = False) -> set:
                 todo.extend(next_file for stem in file_stems for next_file in by_stem.get(stem, []))
             reached[suite] = seen
             reached_stems[suite] = followed
-    for path in scan:
+    names = set()
+    for path in paths:
         folder, name = os.path.split(path)
         stem, extension = os.path.splitext(name)
         wanted = re.compile(r"test_%s(_[^/]*)?\.py" % re.escape(stem))
         for item in suites:
             if (os.path.dirname(item) == folder and wanted.fullmatch(os.path.basename(item))) \
-                    or _profile_reads(profile_of(item), stem, extension) \
+                    or _profile_loads(profile_of(item), stem, extension) \
+                    or reads_match(item, path) \
                     or path in reached.get(item, ()) \
                     or (extension == ".py" and stem in reached_stems.get(item, ())):
                 names.add(item)
+    return names
+
+
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False) -> set:
+    """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
+    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it."""
+    listed = dict(REPORT_TARGETS)
+    names = set()
+    scan = [path for path in paths if union or path not in listed]
+    for path in paths:
+        if path in listed:
+            names.update(listed[path])
+    if scan:
+        names |= reading_suites(scan, tracked, chain, os.curdir, {})
     return names
 
 
