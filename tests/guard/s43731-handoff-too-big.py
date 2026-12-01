@@ -26,17 +26,21 @@ def htb_text(total):
     return hs_text().replace(body, body + pad, 1)
 
 
+def htb_write(path, text):
+    """Bytes, not text mode: Windows text mode writes CRLF, one extra byte per line, so a file of 35001 bytes would
+    read as 36544. A same-size Write over an on-disk handoff would also read as a shrink and pass."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as handle:
+        handle.write(text.encode("utf-8"))
+
+
 HTB_HANDOFF = hs_handoff(HTB_CFG)                    # HS_SID's handoff: over the limit on disk
 HTB_NEW_HANDOFF = hs_handoff(HTB_CFG, HTB_NEW)       # no file on disk
 
 
 def _build_htb():
     hs_install(HTB_CFG, hs_prompt_text())
-    # Bytes, not text mode: Windows text mode writes CRLF, which grows the file past HTB_DISK, so a same-size
-    # Write would read as a shrink and pass.
-    os.makedirs(os.path.dirname(HTB_HANDOFF), exist_ok=True)
-    with open(HTB_HANDOFF, "wb") as handle:
-        handle.write(htb_text(HTB_DISK).encode("utf-8"))
+    htb_write(HTB_HANDOFF, htb_text(HTB_DISK))
 
 
 lazy_fixture([HTB_CFG], _build_htb)
@@ -114,14 +118,14 @@ HTB_HOME = {"HOME": ROOT}
 
 
 def _build_htb_scratch():
-    write(HTB_OVER_FILE, htb_text(35001))
-    write(HTB_AT_FILE, htb_text(35000))
-    write(HTB_NAMED_OVER, htb_text(35001))
+    htb_write(HTB_OVER_FILE, htb_text(35001))
+    htb_write(HTB_AT_FILE, htb_text(35000))
+    htb_write(HTB_NAMED_OVER, htb_text(35001))
 
 
 def _build_hba():
     hs_install(HBA_CFG, hs_prompt_text())
-    write(hs_handoff(HBA_CFG, HTB_NEW), htb_text(35000))
+    htb_write(hs_handoff(HBA_CFG, HTB_NEW), htb_text(35000))
 
 
 lazy_fixture([HTB_OVER_FILE, HTB_AT_FILE, HTB_NAMED_OVER], _build_htb_scratch)
@@ -166,7 +170,7 @@ def htb_named_scope():
             os.environ.pop("CLAUDE_CONFIG_DIR", None)
         else:
             os.environ["CLAUDE_CONFIG_DIR"] = saved
-    if expanded != HTB_NEW_HANDOFF:
+    if os.path.normpath(expanded) != os.path.normpath(HTB_NEW_HANDOFF):
         return False, "$CLAUDE_CONFIG_DIR expands to %s, want %s" % (expanded, HTB_NEW_HANDOFF)
     return True, "the named over file is 35001 bytes, named as the new session's handoff, and $CLAUDE_CONFIG_DIR names it"
 

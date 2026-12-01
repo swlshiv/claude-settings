@@ -185,6 +185,7 @@ rr_refuse("a push to origin of a test commit only other holds, with other as top
 rr_refuse("a push under a new name of a test commit that only a stale origin tracking ref holds, origin deleted its branch",
           VCS + " push origin topic:renamed", RRP_GONE)
 # The pin: a push by the configured origin's own URL sends the two old commits origin already holds, so only the docs
-# commit is sent and the push is allowed.
+# commit is sent and the push is allowed. The URL is in double quotes: shlex drops the backslashes of a Windows path,
+# so an unquoted path names no remote, and the push is judged as one to a remote that holds nothing.
 rr_allow("a push by origin's own URL, two untrailered test commits already on origin, a docs commit on top",
-         VCS + " push " + RRP_SAMEURL + ".git topic", RRP_SAMEURL)
+         VCS + ' push "' + RRP_SAMEURL + '.git" topic', RRP_SAMEURL)
