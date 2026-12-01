@@ -154,7 +154,8 @@
 # Cost: one process per CI step (bin/verdict and the CI step's shell), one log file; no timer, no lasting process. Under
 # --lint each install CI step adds its processes, plus network and disk only when a job has one; a pip install writes to the active Python.
 # With N above 1, --lint adds one thread per worker, one temp folder, and one log file per lint CI step run, all deleted when ci-job ends, except a log whose copy into $VERDICT_LOG failed (then the folder stays)
-# (a SIGKILL from merge's timeout reaches only ci-job: it leaves the folder in TMPDIR and may leave verdict children running). Each `not run` line,
+# (a SIGKILL from merge's timeout reaches only ci-job: it leaves the folder in TMPDIR; on POSIX it may leave verdict children running, and on Windows merge's
+# timeout ends ci-job's whole tree through run(tree=True), except the children of a middle process that had already ended: debt win-orphans-dead-parent). Each `not run` line,
 # the summary and each CI step's `start: <name>` line on stderr (before it runs, so a caller sees which CI step is running)
 # are one print.
 # Rerun cache: a step that passed is saved under its name, its script, the whole environment it runs with (VOLATILE_ENV aside), shell, directory, base
@@ -279,7 +280,7 @@ def select_suites(top, base):
     """(the set of suites the one selector, `hooks/mutate_guard.py --lint-suites <base>`, picks for the diff base...HEAD, None) or (None, why it could not run)."""
     try:
         done = _nowindow.run([sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base], cwd=top,
-                             capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=SELECTOR_LIMIT)
+                             capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=SELECTOR_LIMIT, tree=True)
         if done.returncode == 0:
             return set(done.stdout.split()), None
         return None, ((done.stdout + done.stderr).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
@@ -326,7 +327,7 @@ def scope_flags(top, base_sha, head_ref, head_sha, files=None):
         env["SCOPE_FILES"] = "\n".join(files)
     try:
         done = _nowindow.run(argv + [slashed(script)], cwd=top, env=env, capture_output=True, text=True, encoding="utf-8",
-                             stdin=subprocess.DEVNULL, timeout=SELECTOR_LIMIT)
+                             stdin=subprocess.DEVNULL, timeout=SELECTOR_LIMIT, tree=True)
         if done.returncode != 0:
             return None, ((done.stderr + done.stdout).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
         with open(out, encoding="utf-8") as f:
