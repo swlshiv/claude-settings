@@ -10,8 +10,10 @@ ios-adblock, joyous and degen, which differ from the parent and from each other.
 FIND_COPIES_UNDER_TEST overrides the module path.
 """
 # imported before any os.name patch: ctypes' own import would take the Windows path under a faked "nt" (merge.py boot_stamp imports it lazily)
+import contextlib
 import ctypes  # noqa: F401
 import importlib.util
+import io
 import json
 import os
 import shutil
@@ -461,6 +463,8 @@ class DescendsFromTest(unittest.TestCase):
 WIN_DEAD_PARENT, WIN_DEAD_PARENT_B, WIN_OTHER_OWNER = 7000010, 7000011, 7000012  # two dead non-owner parents; a dead owner for a control
 WIN_REFUSED = [7100000 + i for i in range(300)]  # a full pile of refused pids, each under one of the two dead parents
 BULK_REFUSED = [7200000 + i for i in range(50)]  # fifty refused pids, each under its own 3-deep chain
+# The debt a removal names when its only doubt was a refused pid whose chain did not settle (owner ruling, 08:59 CST Dec 1, 2026): the merge tool's one printed line carries it.
+DEAD_PID_DEBT = "windows-merge-dead-pid-trees"
 
 
 def chain_rows(pids):
@@ -574,29 +578,39 @@ class TempHoldWindowsTest(unittest.TestCase):
         return tool
 
     def sweep_folder_kept(self, tool, name, basename):
-        """Run sweep_dead_folders over a fresh temp that holds one run folder named BASENAME. -> whether that folder is still there."""
+        """Run sweep_dead_folders over a fresh temp that holds one run folder named BASENAME. -> whether that folder is still there.
+        Sets self.printed to the lines the sweep printed, and self.swept to the folder's path."""
         temp = self.sweep_root(name)
         path = os.path.join(temp, basename)
         os.makedirs(path)
         self.processes_in.reset_mock()
-        tool.sweep_dead_folders(temp)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tool.sweep_dead_folders(temp)
+        self.printed, self.swept = out.getvalue().splitlines(), path
         self.assertTrue(self.processes_in.called, "scope: the process reader never ran for this sweep, so the case proves nothing")
         return os.path.isdir(path)
 
-    def tree_dropped(self, tool, name, tree_owner):
-        """Run sweep_dead_trees over a fresh temp that holds one merge tree locked by TREE_OWNER, a dead owner. -> whether the tree was dropped."""
+    def tree_dropped(self, tool, name, tree_owner, real_drop=False):
+        """Run sweep_dead_trees over a fresh temp that holds one merge tree locked by TREE_OWNER, a dead owner. -> whether the tree was dropped.
+        With real_drop the real drop_worktree runs over the faked git (which succeeds silently), and the verdict is whether the tree's folder is gone.
+        Sets self.printed to the lines the sweep printed, and self.swept to the tree's folder."""
         temp = self.sweep_root(name)
         tree = os.path.join(temp, "merge-wt-%d" % tree_owner, "tree")
         os.makedirs(tree)
         tree = os.path.realpath(tree)
+        folder = os.path.dirname(tree)
         porcelain = "worktree %s\nHEAD %s\ndetached\nlocked merge tool, pid %d\n\n" % (tree, "0" * 40, tree_owner)
         self.patch(tempfile, "gettempdir", return_value=temp)
-        drop = self.patch(tool, "drop_worktree")
+        drop = None if real_drop else self.patch(tool, "drop_worktree")
         self.patch(tool, "git", return_value=(0, porcelain))
         self.processes_in.reset_mock()
-        tool.sweep_dead_trees(temp)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tool.sweep_dead_trees(temp)
+        self.printed, self.swept = out.getvalue().splitlines(), folder
         self.assertTrue(self.processes_in.called, "scope: the process reader never ran for this sweep, so the case proves nothing")
-        return drop.called
+        return (not os.path.exists(folder)) if real_drop else drop.called
 
     def held_no_mode(self, tool, owner):
         """held_by_live_process with no mode, over a run folder named for OWNER. -> its verdict."""
@@ -604,6 +618,19 @@ class TempHoldWindowsTest(unittest.TestCase):
         held = tool.held_by_live_process(self.folder(owner))
         self.assertTrue(self.processes_in.called, "scope: the process reader never ran for this read, so the case proves nothing")
         return held
+
+    def debt_lines(self):
+        """The lines the last sweep printed that name the debt DEAD_PID_DEBT."""
+        return [line for line in self.printed if DEAD_PID_DEBT in line]
+
+    def assert_debt_line(self, why):
+        """The last sweep (self.printed, self.swept) printed exactly one line: the merge tool's `merge:` line, naming the removed path in full
+        and the debt DEAD_PID_DEBT. WHY names the case in the failure message."""
+        self.assertEqual(len(self.printed), 1, "%s: the removal prints ONE line; it printed %d: %r" % (why, len(self.printed), self.printed))
+        line = self.printed[0]
+        self.assertTrue(line.startswith("merge: "), "%s: the line keeps the merge tool's `merge:` prefix: %r" % (why, line))
+        self.assertIn(self.swept, line, "%s: the line names the removed path in full: %r" % (why, line))
+        self.assertIn(DEAD_PID_DEBT, line, "%s: the line names the debt %s: %r" % (why, DEAD_PID_DEBT, line))
 
     def test_a_sweep_dead_folders_removes_a_dead_owners_folder_under_unsettled_refused_pids(self):
         """Owner question 20 pick a (00:30 CST Dec 1, 2026): on Windows, for sweep_dead_folders, an unopenable pid whose chain does not settle at the owner is no holder. A dead owner's folder whose only refused
@@ -638,17 +665,17 @@ class TempHoldWindowsTest(unittest.TestCase):
             self.assertTrue(self.tree_dropped(tool, "c-tree", CLIMB_OWNER),
                             "sweep_dead_trees keeps a dead owner's locked tree under an own refused pid with an unsettled chain on Windows (owner question 20 pick a (00:30 CST Dec 1, 2026))")
 
-    # Owner ruling 20a, 00:30 CST Dec 1: a settled child of the dead owner keeps the folder.
+    # Owner question 20 pick a (00:30 CST Dec 1, 2026): a settled child of the dead owner keeps the folder.
     def test_d_refused_child_settled_at_the_dead_owner_is_a_holder_for_both_cleaners(self):
-        """Owner ruling 20a: on Windows a live refused child whose chain settles at the dead owner holds the owner's folder and tree, for
+        """Owner question 20 pick a (00:30 CST Dec 1, 2026): on Windows a live refused child whose chain settles at the dead owner holds the owner's folder and tree, for
         both cleaners. _test_temp.held keeps PR 4120's narrow form, so it still holds that folder."""
         tool = self.shape("d")
         with self.subTest(cleaner="sweep_dead_folders"):
             self.assertTrue(self.sweep_folder_kept(tool, "d-folder", "ci-job-lint-%d-settled" % CLIMB_OWNER),
-                            "sweep_dead_folders drops a dead owner's folder under a refused child settled at the owner, on Windows (owner ruling 20a)")
+                            "sweep_dead_folders drops a dead owner's folder under a refused child settled at the owner, on Windows (owner question 20 pick a (00:30 CST Dec 1, 2026))")
         with self.subTest(cleaner="sweep_dead_trees"):
             self.assertFalse(self.tree_dropped(tool, "d-tree", CLIMB_OWNER),
-                             "sweep_dead_trees drops a dead owner's locked tree under a refused child settled at the owner, on Windows (owner ruling 20a)")
+                             "sweep_dead_trees drops a dead owner's locked tree under a refused child settled at the owner, on Windows (owner question 20 pick a (00:30 CST Dec 1, 2026))")
         self.processes_in.reset_mock()
         held = _test_temp.held(self.folder(CLIMB_OWNER))
         self.assertTrue(self.processes_in.called, "scope: the process reader never ran for the test-temp read, so the case proves nothing")
@@ -764,6 +791,90 @@ class TempHoldWindowsTest(unittest.TestCase):
         self.assertGreaterEqual(walks, 1, "scope: the fake process table was never walked, so the case proves nothing")
         self.assertFalse(held, "a refused pid that no process-table row names holds no folder for the test-temp sweep")
         self.assertLessEqual(walks, 1, "one held() call walked the empty process table %d times; the parent climb needs one walk" % walks)
+
+    # The printed line. Owner ruling, 08:59 CST Dec 1, 2026: a rare bug from this debt should be easy to trace to it from our own work, so a
+    # removal whose only doubt is an unsettled refused pid prints one line naming the removed path and the debt. Printed output only.
+    def test_unsettled_pid_folder_removal_under_one_refused_pid_prints_one_debt_line(self):
+        """On Windows sweep_dead_folders removes a dead owner's folder whose only doubt is one refused pid with an unsettled chain, and prints ONE line."""
+        tool = self.shape("c")
+        self.assertFalse(self.sweep_folder_kept(tool, "line-c-folder", "ci-job-lint-%d-line" % CLIMB_OWNER),
+                         "scope: sweep_dead_folders kept a dead owner's folder under an unsettled refused pid on Windows, so no removal line is due")
+        self.assert_debt_line("one refused pid, unsettled chain, folder removed")
+
+    def test_unsettled_pid_folder_removal_under_300_refused_pids_prints_one_debt_line(self):
+        """Full-size state: 300 refused pids, each chain unsettled. The folder goes, and the sweep prints ONE line for it, not one per pid."""
+        tool = self.shape("a")
+        self.assertFalse(self.sweep_folder_kept(tool, "line-a-folder", "ci-job-lint-%d-line" % CLIMB_OWNER),
+                         "scope: sweep_dead_folders kept a dead owner's folder under 300 unsettled refused pids on Windows, so no removal line is due")
+        self.assert_debt_line("300 refused pids, unsettled chains, folder removed")
+
+    def test_unsettled_pid_tree_drop_under_one_refused_pid_prints_one_debt_line(self):
+        """On Windows sweep_dead_trees drops a dead owner's locked tree whose only doubt is one refused pid with an unsettled chain, and prints ONE line.
+        The real drop_worktree runs, so a line printed from it counts too."""
+        tool = self.shape("c")
+        self.assertTrue(self.tree_dropped(tool, "line-c-tree", CLIMB_OWNER, real_drop=True),
+                        "scope: sweep_dead_trees kept a dead owner's locked tree under an unsettled refused pid on Windows, so no drop line is due")
+        self.assert_debt_line("one refused pid, unsettled chain, tree dropped")
+
+    def test_unsettled_pid_tree_drop_under_300_refused_pids_prints_one_debt_line(self):
+        """Full-size state: 300 refused pids, each chain unsettled. The tree goes, and the sweep prints ONE line for it, not one per pid."""
+        tool = self.shape("a")
+        self.assertTrue(self.tree_dropped(tool, "line-a-tree", CLIMB_OWNER, real_drop=True),
+                        "scope: sweep_dead_trees kept a dead owner's locked tree under 300 unsettled refused pids on Windows, so no drop line is due")
+        self.assert_debt_line("300 refused pids, unsettled chains, tree dropped")
+
+    def test_removal_with_no_refused_pid_prints_no_debt_line(self):
+        """Empty state: on Windows a dead owner's folder and locked tree with no refused pid go, and no printed line names the debt."""
+        tool, _ = self.world(alive=set())
+        with self.subTest(cleaner="sweep_dead_folders"):
+            self.assertFalse(self.sweep_folder_kept(tool, "none-folder", "ci-job-lint-%d-none" % CLIMB_OWNER),
+                             "scope: sweep_dead_folders kept a dead owner's folder with no refused pid, so the removal this case needs never happened")
+            self.assertEqual(self.debt_lines(), [], "a removal with no refused pid prints no line naming the debt")
+        with self.subTest(cleaner="sweep_dead_trees"):
+            self.assertTrue(self.tree_dropped(tool, "none-tree", CLIMB_OWNER, real_drop=True),
+                            "scope: sweep_dead_trees kept a dead owner's locked tree with no refused pid, so the drop this case needs never happened")
+            self.assertEqual(self.debt_lines(), [], "a drop with no refused pid prints no line naming the debt")
+
+    def test_refused_pid_settled_at_the_owner_keeps_the_item_and_prints_no_debt_line(self):
+        """On Windows a refused child whose chain settles at the dead owner keeps the folder and the tree, so nothing is removed and no line names the debt."""
+        tool = self.shape("d")
+        with self.subTest(cleaner="sweep_dead_folders"):
+            self.assertTrue(self.sweep_folder_kept(tool, "settled-folder", "ci-job-lint-%d-settled" % CLIMB_OWNER),
+                            "scope: sweep_dead_folders removed a dead owner's folder under a refused child settled at the owner, so the case proves nothing about the line")
+            self.assertEqual(self.debt_lines(), [], "a kept folder prints no line naming the debt")
+        with self.subTest(cleaner="sweep_dead_trees"):
+            self.assertFalse(self.tree_dropped(tool, "settled-tree", CLIMB_OWNER, real_drop=True),
+                             "scope: sweep_dead_trees dropped a dead owner's locked tree under a refused child settled at the owner, so the case proves nothing about the line")
+            self.assertEqual(self.debt_lines(), [], "a kept tree prints no line naming the debt")
+
+    def test_off_windows_linux_prints_no_debt_line(self):
+        self.off_windows_prints_no_debt_line("linux")
+
+    def test_off_windows_darwin_prints_no_debt_line(self):
+        self.off_windows_prints_no_debt_line("darwin")
+
+    def off_windows_prints_no_debt_line(self, platform):
+        """Off Windows the settled-only read is off: an unsettled refused pid still holds, as today, so the folder and tree stay and print no line.
+        With no refused pid the folder and tree go, and print no line. One world per test, so the second half reuses the first world."""
+        tool = self.shape("c", os_name="posix", platform=platform)
+        self.assertTrue(self.sweep_folder_kept(tool, "%s-c-folder" % platform, "ci-job-lint-%d-c" % CLIMB_OWNER),
+                        "off Windows an unsettled refused pid holds a dead owner's folder, as it does today")
+        self.assertEqual(self.debt_lines(), [], "off Windows a kept folder prints no line naming the debt")
+        self.assertFalse(self.tree_dropped(tool, "%s-c-tree" % platform, CLIMB_OWNER, real_drop=True),
+                         "off Windows an unsettled refused pid holds a dead owner's locked tree, as it does today")
+        self.assertEqual(self.debt_lines(), [], "off Windows a kept tree prints no line naming the debt")
+        self.processes_in.return_value = ([], [])
+        self.assertFalse(self.sweep_folder_kept(tool, "%s-none-folder" % platform, "ci-job-lint-%d-none" % CLIMB_OWNER),
+                         "off Windows a dead owner's folder with no refused pid goes, as it does today")
+        self.assertEqual(self.debt_lines(), [], "off Windows a removed folder prints no line naming the debt")
+        self.assertTrue(self.tree_dropped(tool, "%s-none-tree" % platform, CLIMB_OWNER, real_drop=True),
+                        "off Windows a dead owner's locked tree with no refused pid is dropped, as it does today")
+        self.assertEqual(self.debt_lines(), [], "off Windows a dropped tree prints no line naming the debt")
+
+    def test_the_debt_the_line_names_has_a_record(self):
+        """The id the line prints must name a debt record, or the printed id points to nothing."""
+        record = os.path.join(HERE, "..", "docs", "debts", DEAD_PID_DEBT + ".md")
+        self.assertTrue(os.path.isfile(record), "the debt %s, which the printed line names, has no record file under docs/debts" % DEAD_PID_DEBT)
 
 
 class FindCopiesTest(unittest.TestCase):
