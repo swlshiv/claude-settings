@@ -3061,6 +3061,21 @@ class CutBranchTree(Env):
         put(os.path.join(self.wt, "scratch.txt"), "an uncommitted edit\n")
         self.assertKept(self.cut(merged), r"feat kept here: .*dirty")
 
+    def test_clean_merged_tree_holding_an_ignored_owner_backup_is_kept_with_its_reason(self):
+        """A clean, merged tree that holds the owner's backup under `local/` is KEPT on the merge route. The
+        merge reaches the tree through `remove_held_tree`, which asks the sweep's fast path. `local/` is
+        git-ignored and outside the throwaway set (decided 12:24 CST Nov 30, 2026), so the one `kept
+        here` line names `ignored-kept`. The branch stays too."""
+        merged = self.merged_feat()
+        self.worktree()
+        exclude = os.path.join(self.co, sh(self.co, "git", "rev-parse", "--git-path", "info/exclude"))
+        with open(exclude, "a", encoding="utf-8") as handle:
+            handle.write("local/\n")
+        put(os.path.join(self.wt, "local", "backup.xlsm"), "owner backup\n")
+        status = sh(self.wt, "git", "status", "--porcelain", "--ignored")
+        self.assertIn("!! local/", status, "scope: the backup must be git-ignored, not untracked")
+        self.assertKept(self.cut(merged), r"feat kept here: .*ignored-kept")
+
     def test_head_with_a_commit_the_default_branch_lacks_is_kept(self):
         merged = self.merged_feat()
         self.worktree()
