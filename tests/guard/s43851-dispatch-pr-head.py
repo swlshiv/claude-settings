@@ -2,10 +2,11 @@
 FAMILY = "dispatch-pr-head"
 #
 # `dispatch-pr-head`. A `gh workflow run <workflow> --ref X` is refused when X, or a local branch at X's commit, is the head of an
-# open pull request that already shows a completed run. A manual run on that commit attaches its check runs to the pull request's
+# open pull request whose head already shows a run: in progress, queued or completed. A manual run on that commit attaches its check runs to the pull request's
 # head, so a red job in it blocks the merge until the head moves. The refusal names the way out: a new branch with one empty commit
 # on top, run there. A new branch at the same commit does not help, since it marks the same commit. Ruling: Sim Manager, 00:07 CST
-# Dec 1, 2026, pick a. A head that shows no completed run is allowed, and so is a fork's pull request on the same branch name.
+# Dec 1, 2026, pick a (a completed run), and 02:44 CST Dec 1, 2026, pick 1 (a run in progress or queued). A head that shows no run
+# at all is allowed, and so is a fork's pull request on the same branch name.
 #
 # THE FIXTURE. The records-page-ready repo (section 16449): RPR_REPO on main, RPR_NOSEL on feat-stale, and the seed's heads. The
 # fakes are make_fake_gh stand-ins (section 442) in the ready-push folder (section 43740), so their calls count into RPP_COUNT, read
@@ -23,8 +24,15 @@ DPH_REPO = "y/x"  # the full name the fakes give the repo: the base's, and a sam
 DPH_FORK_NAME = "fork/x"  # a fork's full name: the one head repo that is not DPH_REPO
 DPH_FORK_HEAD = "d" * 40  # a fork's pull request head: a commit no clone holds
 DPH_COMPLETED = [{"status": "completed", "conclusion": "success", "name": "checks"}]  # a head whose run finished green
+DPH_IN_PROGRESS_RUNS = [{"status": "in_progress", "conclusion": None, "name": "checks"}]  # a head whose one run is still running
+DPH_QUEUED_RUNS = [{"status": "queued", "conclusion": None, "name": "checks"}]  # a head whose one run is waiting in the queue
+DPH_SKIPPED_RUNS = [{"status": "completed", "conclusion": "skipped", "name": "checks"}]  # a head whose one run ended skipped
+DPH_UNRESOLVED_STDERR = "dispatch-unresolved.stderr"  # the unresolved-ref case's stderr file, under RPP
 DPH_GREEN = os.path.join(RPP, "gh-dispatch-green")  # feat-stale: a ready pull request whose head shows a completed run; counted
 DPH_DRAFT = os.path.join(RPP, "gh-dispatch-draft")  # feat-stale: a draft pull request whose head shows a completed run; counted
+DPH_RUNNING = os.path.join(RPP, "gh-dispatch-running")  # feat-stale: a ready pull request whose head shows one run in progress
+DPH_QUEUED = os.path.join(RPP, "gh-dispatch-queued")  # feat-stale: a ready pull request whose head shows one run queued
+DPH_SKIPPED = os.path.join(RPP, "gh-dispatch-skipped")  # feat-stale: a ready pull request whose head's one run ended skipped
 DPH_EMPTY = os.path.join(RPP, "gh-dispatch-empty")  # feat-stale: a ready pull request whose head shows no check and no run
 DPH_FORK = os.path.join(RPP, "gh-dispatch-fork")  # the base pull request is feat-current; a fork's is feat-stale at DPH_FORK_HEAD
 DPH_CLONE = os.path.join(RPP, "clone-dispatch-scratch")  # a clone of the origin on main, with refs/remotes/origin/scratch at feat-stale
@@ -44,6 +52,12 @@ def _build_dispatch():
                  runs=DPH_COMPLETED, count_file=RPP_COUNT)
     make_fake_gh(DPH_DRAFT, "main", head_sha=stale, head_ref="feat-stale", draft=True, repo_name=DPH_REPO,
                  runs=DPH_COMPLETED, count_file=RPP_COUNT)
+    make_fake_gh(DPH_RUNNING, "main", head_sha=stale, head_ref="feat-stale", draft=False, repo_name=DPH_REPO,
+                 runs=DPH_IN_PROGRESS_RUNS)
+    make_fake_gh(DPH_QUEUED, "main", head_sha=stale, head_ref="feat-stale", draft=False, repo_name=DPH_REPO,
+                 runs=DPH_QUEUED_RUNS)
+    make_fake_gh(DPH_SKIPPED, "main", head_sha=stale, head_ref="feat-stale", draft=False, repo_name=DPH_REPO,
+                 runs=DPH_SKIPPED_RUNS)
     make_fake_gh(DPH_EMPTY, "main", head_sha=stale, head_ref="feat-stale", draft=False, repo_name=DPH_REPO,
                  checks=[], runs=[])
     fork_row = {"number": 13, "head": DPH_FORK_HEAD, "ref": "feat-stale", "head_repo": DPH_FORK_NAME, "runs": DPH_COMPLETED}
@@ -59,7 +73,7 @@ def _build_dispatch():
         _rpr_git(DPH_PLAIN, "init", "-q")
 
 
-lazy_fixture([DPH_GREEN, DPH_DRAFT, DPH_EMPTY, DPH_FORK, DPH_CLONE, DPH_PLAIN], _build_dispatch)
+lazy_fixture([DPH_GREEN, DPH_DRAFT, DPH_RUNNING, DPH_QUEUED, DPH_SKIPPED, DPH_EMPTY, DPH_FORK, DPH_CLONE, DPH_PLAIN], _build_dispatch)
 
 
 def dph_refuse(name, command, cwd, fake, branch="feat-stale", tool="Bash", lacks=()):
@@ -73,7 +87,7 @@ def dph_allow(name, command, cwd, fake):
     sh("dispatch-pr-head: " + name, command, "allow", cwd=cwd, env_path=_rpr_env(fake))
 
 
-# REFUSED. A dispatch whose ref is the head of an open pull request that shows a completed run, in each form the call takes.
+# REFUSED. A dispatch whose ref is the head of an open pull request whose head shows a run (completed, in progress or queued), in each form the call takes.
 dph_refuse("gh workflow run --ref feat-stale, the ready head with a completed run", DPH_RUN + " --ref feat-stale", RPR_REPO, DPH_GREEN)
 dph_refuse("gh workflow run -r feat-stale", DPH_RUN + " -r feat-stale", RPR_REPO, DPH_GREEN)
 dph_refuse("gh workflow run --ref=feat-stale", DPH_RUN + " --ref=feat-stale", RPR_REPO, DPH_GREEN)
@@ -83,7 +97,21 @@ dph_refuse("PowerShell gh workflow run --ref 'feat-stale'", DPH_RUN + " --ref 'f
 dph_refuse('PowerShell gh workflow run --ref "feat-stale"', DPH_RUN + ' --ref "feat-stale"', RPR_REPO, DPH_GREEN, tool="PowerShell")
 dph_refuse("gh workflow run --ref feat-stale, the head of a draft pull request with a completed run", DPH_RUN + " --ref feat-stale",
            RPR_REPO, DPH_DRAFT)
-dph_refuse("gh -R y/x workflow run --ref feat-stale", "gh -R " + DPH_REPO + " workflow run checks.yml --ref feat-stale", RPR_REPO,
+dph_refuse("gh workflow run --ref feat-stale, the ready head with one run in progress", DPH_RUN + " --ref feat-stale", RPR_REPO, DPH_RUNNING)
+dph_refuse("gh workflow run --ref feat-stale, the ready head with one run queued", DPH_RUN + " --ref feat-stale", RPR_REPO, DPH_QUEUED)
+dph_refuse("gh workflow run --ref feat-stale, the ready head whose one run ended skipped (a pin: any completed run is refused)",
+           DPH_RUN + " --ref feat-stale", RPR_REPO, DPH_SKIPPED)
+dph_refuse('gh workflow run --ref "$(git branch --show-current)", in a checkout on feat-stale',
+           DPH_RUN + ' --ref "$(git branch --show-current)"', RPR_NOSEL, DPH_GREEN)
+dph_refuse('gh workflow run --ref "$(git rev-parse --abbrev-ref HEAD)", in a checkout on feat-stale',
+           DPH_RUN + ' --ref "$(git rev-parse --abbrev-ref HEAD)"', RPR_NOSEL, DPH_GREEN)
+dph_refuse("gh -R=y/x workflow run --ref feat-stale, the -R=owner/repo form", "gh -R=" + DPH_REPO + " workflow run checks.yml --ref feat-stale",
+           RPR_REPO, DPH_GREEN)
+dph_refuse("gh -R github.com/y/x workflow run --ref feat-stale, the -R github.com/owner/repo form",
+           "gh -R github.com/" + DPH_REPO + " workflow run checks.yml --ref feat-stale", RPR_REPO, DPH_GREEN)
+dph_refuse("gh -R y/x workflow run --ref feat-stale, from a folder with no merge tool, the repo named by -R is a merge-tool repo",
+           "gh -R " + DPH_REPO + " workflow run checks.yml --ref feat-stale", DPH_PLAIN, DPH_GREEN)
+dph_refuse("gh -R y/x workflow run --ref feat-stale","gh -R " + DPH_REPO + " workflow run checks.yml --ref feat-stale", RPR_REPO,
            DPH_GREEN)
 dph_refuse("gh -R https://github.com/y/x workflow run --ref feat-stale",
            "gh -R https://github.com/" + DPH_REPO + " workflow run checks.yml --ref feat-stale", RPR_REPO, DPH_GREEN)
@@ -176,6 +204,23 @@ def dph_ends_case():
     return True, "the refusal ends with the comply-anyway sentence"
 
 
+def dph_unresolved_ref_case():
+    """A dispatch whose ref the guard cannot resolve, `--ref "$BR"`, is allowed with no gh call and one stderr line. Why: a ref the
+    guard cannot read names no pull request, so it must not read GitHub for it, and it must say so once on stderr."""
+    command = DPH_RUN + ' --ref "$BR"'
+    calls, got = _ppush_reads(command, RPR_REPO, DPH_GREEN)
+    if got != "allow":
+        return False, "a dispatch on the ref $BR is %s, want allow" % got
+    if calls != 0:
+        return False, "a dispatch on the ref $BR makes %d gh call(s), want none" % calls
+    got, reason, lines = _ppush_stderr_run(command, RPR_REPO, DPH_GREEN, os.path.join(RPP, DPH_UNRESOLVED_STDERR))
+    if got != "allow":
+        return False, "a dispatch on the ref $BR, through the stderr wrapper, is %s, want allow (%s)" % (got, reason[:70])
+    if len(lines) != 1:
+        return False, "a dispatch on the ref $BR writes %d stderr line(s), want exactly one" % len(lines)
+    return True, "a dispatch on a ref the guard cannot resolve is allowed, with no gh call and one stderr line"
+
+
 DPH_NO_READ_LABEL = ("dispatch-pr-head: a dispatch with no ref, the default branch, a ref input, an echo, a quoted commit message, "
                      "a view, or a repo with no merge tool is allowed and makes no gh call")
 DPH_ONE_READ_LABEL = ("dispatch-pr-head: a dispatch on a ref no open pull request holds is allowed after exactly one gh call, "
@@ -183,8 +228,9 @@ DPH_ONE_READ_LABEL = ("dispatch-pr-head: a dispatch on a ref no open pull reques
 DPH_TWO_READS_LABEL = "dispatch-pr-head: a matched dispatch makes at most two gh calls"
 DPH_WARN_LABEL = "dispatch-pr-head: a failed pull-request read is allowed, with one stderr line that names the read"
 DPH_ENDS_LABEL = "dispatch-pr-head: a refused dispatch's reason ends with the comply-anyway sentence"
+DPH_UNRESOLVED_LABEL = ("dispatch-pr-head: a dispatch whose ref the guard cannot resolve is allowed with one stderr line and no gh call")
 LOG_CHECKS = LOG_CHECKS + ((DPH_NO_READ_LABEL, dph_no_read_case), (DPH_ONE_READ_LABEL, dph_one_read_case),
                            (DPH_TWO_READS_LABEL, dph_two_reads_case), (DPH_WARN_LABEL, dph_warn_case),
-                           (DPH_ENDS_LABEL, dph_ends_case))
-for _label in (DPH_NO_READ_LABEL, DPH_ONE_READ_LABEL, DPH_TWO_READS_LABEL, DPH_WARN_LABEL, DPH_ENDS_LABEL):
+                           (DPH_ENDS_LABEL, dph_ends_case), (DPH_UNRESOLVED_LABEL, dph_unresolved_ref_case))
+for _label in (DPH_NO_READ_LABEL, DPH_ONE_READ_LABEL, DPH_TWO_READS_LABEL, DPH_WARN_LABEL, DPH_ENDS_LABEL, DPH_UNRESOLVED_LABEL):
     LOG_FAMILY[_label] = FAMILY
