@@ -49,6 +49,16 @@ for _shape, _id, _type in AGENT_SHAPES:
     add("agent-no-mcp-tools: %s from %s is allowed, the allow list covers it" % (LISTED_MCP_CALL[0], _shape), "allow",
         raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], _id, _type))
 
+# The Microsoft 365 connector's read tools are on the allow list and its delete tool is not. The case runs the repo's own guard,
+# which reads the repo's settings.json (mcp_allow_entries), so it holds no copy of the list.
+M365_SERVER = "mcp__8e242131-516f-4278-a2bc-5b984a015917"
+add("agent-no-mcp-tools: %s from a general-purpose agent is allowed, the allow list covers it" % (M365_SERVER + "__get_me"),
+    "allow", raw=mcp_call(M365_SERVER + "__get_me", {}, AGENT_ID_VALUE, "general-purpose"))
+add("agent-no-mcp-tools: %s from a general-purpose agent is refused, the allow list does not cover it"
+    % (M365_SERVER + "__sharepoint_delete_item"), "deny",
+    raw=mcp_call(M365_SERVER + "__sharepoint_delete_item", {}, AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
+
 # A remote-server tool that the allow list names is still refused by agent-no-remote-tools, which judges it before this rule.
 add("agent-no-mcp-tools: send_message from a general-purpose agent is still refused by agent-no-remote-tools", "deny",
     raw=remote_call("send_message", {"session_id": "session_AGENTSEND01", "message": "x"}, AGENT_ID_VALUE, "general-purpose"),

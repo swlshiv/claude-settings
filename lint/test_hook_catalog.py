@@ -132,6 +132,7 @@ they use. Interface the generator must meet. One home: the same generator, no se
   quote or backtick in text must not open a string.
 """
 import ast
+import builtins
 import collections
 import hashlib
 import json
@@ -3169,6 +3170,194 @@ class ConceptPage(unittest.TestCase):
         self.assertIn("%s: member record concept-decision has no file" % self.FIXTURE_PAGE, out,
                       "the message should name the page, then the deleted member's slug: %r" % out)
         self.assertNotIn("- unknown:", read(path), "--concepts should not write an unknown line for a deleted member: %r" % read(path))
+
+    # Read cost (cases B to E). run_check runs run_concepts in this process, so the opens of layout.json and the git
+    # starts can be counted. Each fixture is built by --concepts, then checked in this process.
+    def run_check(self, root):
+        """(exit code, output pieces) of run_concepts(True) on the fixture `root`, in this process."""
+        pieces = []
+        with mock.patch.object(hook_catalog, "ROOT", root), mock.patch.object(hook_catalog, "emit", side_effect=pieces.append):
+            code = hook_catalog.run_concepts(True)
+        return code, pieces
+
+    def layout_opens(self, root):
+        """(exit code, output pieces, opens): opens counts the opens of the real layout.json made through the layout
+        module's `open` during the check. An earlier run's memo is cleared first, when the module has one."""
+        getattr(hook_catalog.layout, "_reset", lambda: None)()
+        want = os.path.normcase(os.path.realpath(hook_catalog.layout.LAYOUT_PATH))
+        real, seen = builtins.open, []
+
+        def opener(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.path.normcase(os.path.realpath(os.fsdecode(file))) == want:
+                seen.append(file)
+            return real(file, *args, **kwargs)
+
+        with mock.patch.object(hook_catalog.layout, "open", opener, create=True):
+            code, pieces = self.run_check(root)
+        return code, pieces, len(seen)
+
+    def git_starts(self, root):
+        """(exit code, output pieces, starts): starts counts the git starts that ruled_store._git makes during the check."""
+        real, starts = hook_catalog.ruled_store._git, []
+
+        def counting(repo_dir, args, text=None):
+            starts.append(list(args))
+            return real(repo_dir, args, text)
+
+        with mock.patch.object(hook_catalog.ruled_store, "_git", counting):
+            code, pieces = self.run_check(root)
+        return code, pieces, len(starts)
+
+    def record_bullet(self, slug):
+        return "- **%s rule** Owner ruling, 2026-11-20: the text of %s." % (slug, slug)
+
+    def cost_repo(self, pages, members):
+        """(root, page paths): a fixture with `pages` concept pages that each list the same `members` records, built by
+        --concepts. Each record holds its own ruling, so no two records share a blob."""
+        slugs = ["cost-record-%d" % n for n in range(members)]
+        files = {"docs/decisions/%s.md" % slug: concept_decision(bullets=(self.record_bullet(slug),)) for slug in slugs}
+        rels = ["docs/concepts/cost-page-%d.md" % n for n in range(pages)]
+        for rel in rels:
+            files[rel] = concept_page(["record: %s" % slug for slug in slugs])
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build %d pages of %d members" % (pages, members))
+        return root, rels
+
+    def recorded_commits(self, root, rels):
+        """The distinct commits the pages at `rels` record: each page's store commit and its records commit."""
+        commits = set()
+        for rel in rels:
+            text = read(os.path.join(root, *rel.split("/")))
+            commits.update(found for found in (hook_catalog.recorded_commit(text), hook_catalog.recorded_records_commit(text)) if found)
+        return commits
+
+    def drop_blob(self, root, commit, rel):
+        """Remove the loose object of `rel` at `commit`: git still reads the commit, but cannot read that file."""
+        blob = self.git_out(root, "rev-parse", "%s:%s" % (commit, rel))
+        loose = os.path.join(root, ".git", "objects", blob[:2], blob[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the blob of %s is not a loose object, so this case cannot remove it" % rel)
+        os.chmod(loose, 0o666)  # git writes loose objects read-only, which Windows will not let os.remove take
+        os.remove(loose)
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", blob), 0, "scope: the blob of %s is still readable" % rel)
+
+    def test_doubling_the_record_members_leaves_the_layout_opens_of_the_check_unchanged(self):
+        """Two pages, each listing 2 records, then 4: the check opens layout.json as often in both. A layout read for
+        each record lookup would double the opens."""
+        small_root, _rels = self.cost_repo(2, 2)
+        code, pieces, small = self.layout_opens(small_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 2-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(small, 1, "scope: the counter saw no read of layout.json, so the count proves nothing")
+        big_root, _rels = self.cost_repo(2, 4)
+        code, pieces, big = self.layout_opens(big_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 4-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertEqual(big, small, "doubling the record members changed the layout.json opens of the check: %d with 2 members, %d with 4"
+                         % (small, big))
+
+    def test_check_git_starts_stay_within_three_per_page_plus_distinct_commits(self):
+        """Three pages of two records: the check starts git at most three times for each page, plus once for each
+        distinct commit the pages record."""
+        root, rels = self.cost_repo(3, 2)
+        code, pieces, starts = self.git_starts(root)
+        self.assertEqual((code, pieces), (0, []), "scope: the fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(starts, 1, "scope: the counter saw no git start, so the count proves nothing")
+        commits = self.recorded_commits(root, rels)
+        bound = 3 * len(rels) + len(commits)
+        self.assertLessEqual(starts, bound, "the check started git %d times for %d pages and %d distinct commits, want at most %d"
+                             % (starts, len(rels), len(commits), bound))
+
+    def test_doubling_the_record_members_does_not_grow_the_check_git_starts(self):
+        small_root, _rels = self.cost_repo(3, 2)
+        code, pieces, small = self.git_starts(small_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 2-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        big_root, _rels = self.cost_repo(3, 4)
+        code, pieces, big = self.git_starts(big_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 4-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertLessEqual(big, small, "doubling the record members grew the check's git starts: %d with 2 members, %d with 4" % (small, big))
+
+    def test_pages_with_no_records_stay_within_the_same_bound(self):
+        """Three pages with no record member, the empty state: the same bound, with the store commit the one distinct commit."""
+        root, rels = self.cost_repo(3, 0)
+        code, pieces, starts = self.git_starts(root)
+        self.assertEqual((code, pieces), (0, []), "scope: the empty fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(starts, 1, "scope: the counter saw no git start, so the count proves nothing")
+        bound = 3 * len(rels) + len(self.recorded_commits(root, rels))
+        self.assertLessEqual(starts, bound, "the check started git %d times for %d empty pages, want at most %d" % (starts, len(rels), bound))
+
+    def test_a_lost_blob_for_one_record_gives_its_page_an_unknown_line_and_exit_3(self):
+        """Page one lists records A and B, page two lists A alone. B's blob is lost at the records commit: page one gets
+        the unknown line, page two checks clean, and the exit is 3."""
+        slugs = ("lost-a", "lost-b")
+        files = {"docs/decisions/%s.md" % slug: concept_decision(bullets=(self.record_bullet(slug),)) for slug in slugs}
+        files["docs/concepts/lost-one.md"] = concept_page(["record: lost-a", "record: lost-b"])
+        files["docs/concepts/lost-two.md"] = concept_page(["record: lost-a"])
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        records = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build both pages")
+        self.drop_blob(root, records, "docs/decisions/lost-b.md")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a lost blob should exit unknown (%d), got %d (output %r)" % (self.EXIT_UNKNOWN, code, out))
+        self.assertEqual(out.splitlines(), ["unknown: docs/concepts/lost-one.md records records commit %s, whose files git cannot read here" % records],
+                         "only page one should say unknown, once: %r" % out)
+
+    def test_a_record_the_records_commit_does_not_hold_is_not_unreadable(self):
+        """A page names a record that no listed folder holds. git reads the records commit fine, so the check does not say
+        unknown: it reads the page as the build left it, exit 0."""
+        files = {"docs/decisions/absent-a.md": concept_decision(bullets=(self.record_bullet("absent-a"),)),
+                 "docs/concepts/absent-page.md": concept_page(["record: absent-a", "record: absent-missing"])}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build the page with the missing record")
+        self.assertIn("has no file in a listed record folder", read(os.path.join(root, "docs", "concepts", "absent-page.md")),
+                      "scope: the build should write the missing record's unknown line")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual((code, out), (0, ""), "a record the commit does not hold should check clean, got exit %d (output %r)" % (code, out))
+
+    def test_a_broken_page_between_two_stale_pages_keeps_the_output_order_and_exit_1(self):
+        """Pages a, b and c: a and c are stale, b has no markers. The output holds a's line, then b's error, then c's line,
+        and the exit is 1, as today."""
+        rels = ["docs/concepts/order-a.md", "docs/concepts/order-b.md", "docs/concepts/order-c.md"]
+        files = {rel: concept_page(["ruling: r-one"]) for rel in rels}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build the three pages")
+        for rel in (rels[0], rels[2]):
+            edited = read(os.path.join(root, *rel.split("/"))).replace('"Ruling one."', '"Ruling one, edited by hand."')
+            self.assertIn("edited by hand", edited, "scope: the hand edit of %s changed nothing" % rel)
+            put(root, rel, edited)
+        put(root, rels[1], "# Broken page\n\nNo markers here.\n")
+        code, out = self.cli_text(root, "--check")
+        want = ["%s is stale: run %s --concepts" % (rels[0], hook_catalog.REGEN),
+                "%s: the page needs one %s, then one %s" % (rels[1], CONCEPT_BEGIN, CONCEPT_END),
+                "%s is stale: run %s --concepts" % (rels[2], hook_catalog.REGEN)]
+        self.assertEqual(out.splitlines(), want, "the output lines or their order changed (exit %d)" % code)
+        self.assertEqual(code, 1, "a stale page and a broken page should exit 1, got %d" % code)
+
+    def test_a_git_read_that_failed_once_does_not_mark_the_next_page_unknown(self):
+        """Two pages cite one record at one commit. The first record read git makes fails once, so page one prints an
+        unknown line for the record. Page two reads the same record at the same commit and git answers, so page two
+        prints no unknown line for it: a failed read is not held for the rest of the run."""
+        first, second = "docs/concepts/a-first.md", "docs/concepts/b-second.md"
+        files = {rel: concept_page(["record: concept-decision"]) for rel in (first, second)}
+        files[self.RECORD] = self.RECORD_TEXT
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build both pages")
+        records = {hook_catalog.recorded_records_commit(read(os.path.join(root, *rel.split("/")))) for rel in (first, second)}
+        self.assertEqual(len(records), 1, "scope: the two pages should record one records commit, got %r" % records)
+        real, failed = hook_catalog.ruled_store._git, []
+
+        def first_record_read_fails(repo_dir, args, text=None):
+            # The first cat-file of the run reads the store, so the failure is keyed to the first one that names the record.
+            if not failed and list(args) == ["cat-file", "--batch"] and text and self.RECORD.encode() in text:
+                failed.append(list(args))
+                return 128, b""
+            return real(repo_dir, args, text)
+
+        with mock.patch.object(hook_catalog.ruled_store, "_git", first_record_read_fails):
+            code, pieces = self.run_check(root)
+        self.assertEqual(len(failed), 1, "scope: the injected failure never reached a record read (exit %d, output %r)" % (code, pieces))
+        self.assertTrue(any(first in piece and "unknown" in piece for piece in pieces),
+                        "scope: page one should read the failed record as unknown (exit %d, output %r)" % (code, pieces))
+        held = [piece for piece in pieces if second in piece and "unknown" in piece]
+        self.assertEqual(held, [], "page two printed an unknown line for a record git reads at its commit, carried over from "
+                         "page one's failed read: %r" % pieces)
 
 
 if __name__ == "__main__":
