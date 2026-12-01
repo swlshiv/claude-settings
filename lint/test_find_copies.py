@@ -665,10 +665,10 @@ class TempHoldWindowsTest(unittest.TestCase):
             self.assertTrue(self.tree_dropped(tool, "c-tree", CLIMB_OWNER),
                             "sweep_dead_trees keeps a dead owner's locked tree under an own refused pid with an unsettled chain on Windows (owner question 20 pick a (00:30 CST Dec 1, 2026))")
 
-    # Owner question 20 pick a (00:30 CST Dec 1, 2026): a settled child of the dead owner keeps the folder.
+    # A refused child whose chain settles at the dead owner keeps the folder.
     def test_d_refused_child_settled_at_the_dead_owner_is_a_holder_for_both_cleaners(self):
         """On Windows a live refused child whose chain settles at the dead owner holds the owner's folder and tree, for
-        both cleaners. _test_temp.held reads the same hold, so it still holds that folder."""
+        both cleaners. _test_temp.held counts only settled chains on Windows, and this one settles, so it still holds that folder."""
         tool = self.shape("d")
         with self.subTest(cleaner="sweep_dead_folders"):
             self.assertTrue(self.sweep_folder_kept(tool, "d-folder", "ci-job-lint-%d-settled" % CLIMB_OWNER),
