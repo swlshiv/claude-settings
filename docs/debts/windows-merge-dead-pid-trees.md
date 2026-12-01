@@ -27,11 +27,12 @@
   The loop fix explains no Nov 21 failure and retires nothing here.
   The Windows-only case `test_a_real_exited_merge_pid_on_windows_has_its_tree_removed` in `StaleMergeTrees` reads real processes. It has never run. Its first run is CI's Windows job.
   The Linux pins in `lint/test_find_copies.py` fake `_parent_pid` and `pid_alive`, so they prove the reading only on fakes.
+- **Open gap, awaiting the owner's word.** On Windows an unreadable pid holds a folder only when its parent chain settles at the dead owner. A chain through an exited middle process reads None, so the folder is removed while that pid is still alive. Ruling 20a says a process they cannot open is ignored only when its link to the dead owner is ruled out. An exited middle leaves that link unread, so 20a keeps the folder and the code removes it. Off Windows the keep is unchanged. The merge is held until the owner rules on question 20.
 - **Decision.** `leftover-temp-reap`, the nearest decision (a folder stays when its holder cannot be read; Windows checks cwd only).
   No decision names the merge tool's holder check.
 - **Retire.** This debt stays open. It closes only when all three show.
   1. A Windows red run shows the real cause. `drop_worktree` prints one line when git refuses the removal of a tree that is there, or when the folder stays. `sweep_dead_trees` calls it only for a tree that no live process holds, so a held tree prints nothing. Still owed: a Windows run where a dead pid's unheld tree is refused or stays, so that line prints. The Windows-only case has never run. A local Windows session or CI can run it (see Ruling).
-  2. The keep for a live, unreadable child of a dead owner still holds on every platform, through the settled chain. Review F1 on PR 3777 (head dd56d6ef) tested a live, unreadable grandchild of a dead owner, and its folder is kept. The first fix, an ended ancestor reads False, was reverted because it let the sweep delete that folder.
+  2. The keep for a live, unreadable child of a dead owner must hold on every platform. Off Windows it does. On Windows it holds only when the chain settles at the owner, so an exited middle process fails it (see Open gap). Review F1 on PR 3777 (head dd56d6ef) tested a live, unreadable grandchild of a dead owner, and its folder was kept. On Windows that holds only while the middle process is live. The first fix, an ended ancestor reads False, was reverted because it let the sweep delete that folder.
   3. The Windows case test_a_real_exited_merge_pid_on_windows_has_its_tree_removed is green on a checks-windows-merge job of a PR run. The close cites that run with a Retire-run line.
 
 ## Ruling
