@@ -15,16 +15,17 @@ Stdout also names every touched path and what became of it, so the run log shows
 
 A touched path selects:
   a test file (patterns TEST_PATTERNS)                                       -> itself
-  dir/x.py                                                                   -> dir/test_x.py, and every tracked test_*.py (any
-                                                                               folder) that imports the module x, by `import x` or
-                                                                               `from x import ...`, even inside a function, or by a
-                                                                               loader call that hooks/mutate_guard.py
-                                                                               `_load_profile` reads (import_module, a loader path
-                                                                               that ends in x.py as a string, a constant, a join, an
-                                                                               `or` or if-else default). The
-                                                                               imports are read with `ast`, so a name in a comment
-                                                                               or a string selects nothing. A test it cannot read
-                                                                               or parse is selected: unknown is not skip.
+  any path                                                                   -> the suites hooks/mutate_guard.py `suites_for_paths`
+                                                                               picks for it, with union and without the chain that
+                                                                               `--lint-suites` adds: dir/test_x.py beside it, and each tracked
+                                                                               test_*.py that imports or loads its module, reads its
+                                                                               name in a path expression, or matches it with a glob
+                                                                               read (hooks/guard*.py, .github/workflows/checks.yml),
+                                                                               by `ast`, so a name in a comment or a string selects
+                                                                               nothing. A .py path also selects each test it cannot
+                                                                               read or parse: unknown is not skip.
+  a file the diff adds (status A)                                            -> also each suite that reads .github/scripts/ci-scope.sh
+                                                                               (`scope_readers`), which lists every file
   dir/x.sh                                                                   -> dir/test_x.sh, dir/x.test.sh
   dir/x.ps1                                                                  -> dir/x.test.ps1, dir/x-*.test.ps1
   any non-.md, non-test path under mods/<mod>/                               -> every *.test.mjs, *.test.js and check.mjs under
@@ -390,18 +391,16 @@ def heavy_offences(test, base):
         return [f"{test}:1: cannot read this heavy suite, so its POSIX-only calls are unread ({e})"]
 
 
-# {(root, test): (stat key, module names)}, kept while the file's size and mtime hold. A run asks about each tracked test once per
-# touched .py path, and this parses it once.
-_IMPORTS = {}
-
-# The scanner for "which module does this test load by a loader call" has one home, hooks/mutate_guard.py (`_load_profile`: import_module,
-# __import__, spec_from_file_location, SourceFileLoader, run_path, constants, joins, `or` and if-else defaults, parameters). It is
-# stdlib-only, so this script loads it by path from the checkout it sits in.
+# The selection of suites that read or load a path has one home, hooks/mutate_guard.py: `suites_for_paths` (the scan `--lint-suites`
+# runs for `bin/ci-job --lint`: imports, loader calls, path reads, glob reads and calls through an import)
+# and `scope_readers` (the suites that read the scope script, picked for each added file). It is stdlib-only, so this script
+# loads it by path from the checkout it sits in. This script adds no matcher of its own for them. It passes no `chain`: the chain a loaded
+# module imports selects 144 suites for a guard_core.py change, 27 without it.
 _HOME = None
 
 
-def load_profile(source):
-    """`_load_profile` of hooks/mutate_guard.py for `source`: (import stems, loader basenames, read basenames)."""
+def home():
+    """The hooks/mutate_guard.py module, loaded once by path."""
     global _HOME
     if _HOME is None:
         hooks = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "hooks")
@@ -409,60 +408,71 @@ def load_profile(source):
         spec = importlib.util.spec_from_file_location("mutate_guard_home", os.path.join(hooks, "mutate_guard.py"))
         _HOME = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_HOME)
-    return _HOME._load_profile(source)
+    return _HOME
 
 
-def loaded_modules(source):
-    """The module names the test text `source` loads by a loader call or an import by name: a loader path that ends in x.py names x."""
-    stems, loads, _reads = load_profile(source)
-    return set(stems) | {base[:-3] for base in loads if base.endswith(".py")}
+def load_profile(source):
+    """`_load_profile` of hooks/mutate_guard.py for `source`: (import stems, loader basenames, read basenames)."""
+    return home()._load_profile(source)
 
 
-def imported_modules(test, root):
-    """The top-level module names the Python test `test` imports, or None when it cannot be read or parsed. `import a.b` names a,
-    `from a import b` names a, and `from . import a` names a. A loader call names its module too: `import_module("a.b")` names a,
-    and `spec_from_file_location(name, path)` names the stem of a .py path. The parser sees every import in the file, a lazy one
-    inside a function included, and no name in a comment or a string."""
-    full = os.path.join(root, *test.split("/"))
-    try:
-        info = os.stat(full)
-        key = (info.st_size, info.st_mtime_ns)
-        cached = _IMPORTS.get((root, test))
-        if cached and cached[0] == key:
-            return cached[1]
-        with open(full, "rb") as f:
-            raw = f.read()
-        tree = ast.parse(raw, filename=test)
-    except (OSError, SyntaxError, ValueError):
-        return None
-    names = loaded_modules(raw.decode("utf-8", errors="replace"))
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.update(alias.name.partition(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            if node.module:
-                names.add(node.module.partition(".")[0])
-            elif node.level:
-                names.update(alias.name.partition(".")[0] for alias in node.names)
-    _IMPORTS[(root, test)] = (key, frozenset(names))
-    return _IMPORTS[(root, test)][1]
+class in_root:
+    """Run the home's selectors with `root` as the working folder: they open each tracked path from there. A root of "." changes nothing."""
+
+    def __init__(self, root):
+        self.root = root
+        self.before = None
+
+    def __enter__(self):
+        if os.path.abspath(self.root) != os.getcwd():
+            self.before = os.getcwd()
+            os.chdir(self.root)
+
+    def __exit__(self, *exc):
+        if self.before is not None:
+            os.chdir(self.before)
 
 
-def importers(module, tracked, root):
-    """The tracked Python tests, in any folder, that import the module named `module`. A test whose imports cannot be read is
-    listed: a test the selector cannot read must not read as a test that does not import it."""
+# {(root, test): (stat key, parses)}, kept while the file's size and mtime hold.
+_PARSES = {}
+
+
+def unreadable_tests(tracked, root):
+    """The tracked Python tests that cannot be read or parsed. The home reads such a test as one with no import and no read, so it
+    lists none of them: unknown is not skip, so a change to a Python file lists each one."""
     found = set()
     for t in tracked:
-        if t.endswith(".py") and is_test(t):
-            names = imported_modules(t, root)
-            if names is None or module in names:
-                found.add(t)
+        if not (t.endswith(".py") and is_test(t)):
+            continue
+        full = os.path.join(root, *t.split("/"))
+        try:
+            info = os.stat(full)
+            key = (info.st_size, info.st_mtime_ns)
+            cached = _PARSES.get((root, t))
+            if cached and cached[0] == key:
+                parses = cached[1]
+            else:
+                with open(full, "rb") as f:
+                    ast.parse(f.read(), filename=t)
+                parses = True
+        except (OSError, SyntaxError, ValueError):
+            parses = False
+        else:
+            _PARSES[(root, t)] = (key, parses)
+        if not parses:
+            found.add(t)
     return found
 
 
-def candidates(path, tracked, root="."):
+def added_candidates(tracked, root=".", cache=None):
+    """The suites a diff that adds a file selects: each one that reads the scope script, which lists every file (`scope_readers`)."""
+    with in_root(root):
+        return home().scope_readers(tracked, os.curdir, {} if cache is None else cache)
+
+
+def candidates(path, tracked, root=".", cache=None):
     """The test files `path` selects, from the tracked paths at HEAD. `root` is the checkout the tracked paths sit in: the selector
-    reads each test's imports there, not in the current folder."""
+    reads each test there, not in the current folder. `cache` (optional) is the home's profile cache, shared across paths."""
     # A file that a HEAVY glob names is selected even when its name is no test name (a section file), so the log skips it with its reason.
     if is_test(path) or reason(path, HEAVY):
         return {path}
@@ -470,9 +480,10 @@ def candidates(path, tracked, root="."):
     directory, _, name = path.rpartition("/")
     prefix = directory + "/" if directory else ""
     stem, dot, ext = name.rpartition(".")
+    with in_root(root):
+        found |= home().suites_for_paths([path], tracked, union=True, cache={} if cache is None else cache)
     if dot and ext == "py":
-        found.add(f"{prefix}test_{stem}.py")
-        found |= importers(stem, tracked, root)
+        found |= unreadable_tests(tracked, root)
     elif dot and ext == "sh":
         found.add(f"{prefix}test_{stem}.sh")
         found.add(f"{prefix}{stem}.test.sh")
@@ -738,13 +749,20 @@ def main():
     base = os.environ.get("BASE_SHA", "").strip()
     if not base:
         fail("BASE_SHA is not set: the diff is unknown, so no test list can be trusted")
-    touched = git("diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD").split("\0")
+    fields = git("diff", "--name-status", "--no-renames", "-z", f"{base}...HEAD").split("\0")  # status, path, status, path, ...
+    status = {fields[i + 1]: fields[i] for i in range(0, len(fields) - 1, 2) if fields[i + 1]}
     tracked = set(git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0")) - {""}
-    touched = sorted(p for p in touched if p and p in tracked)
+    touched = sorted(p for p in status if p in tracked)
     selected = set()
+    cache = {}  # one profile of each tracked file, for every path and for the added-file read
     for path in touched:
-        found = sorted(candidates(path, tracked))
+        found = sorted(candidates(path, tracked, cache=cache))
         print(f"touched {path} -> {', '.join(found) if found else 'no test file maps to it'}")
+        selected |= set(found)
+    added = [path for path in touched if status[path] == "A"]
+    if added:
+        found = sorted(added_candidates(tracked, cache=cache))
+        print(f"added {', '.join(added)} -> {', '.join(found) if found else 'no test file reads the scope script'}")
         selected |= set(found)
     texts = os_runs()
     lists = {word: [] for word in texts}
