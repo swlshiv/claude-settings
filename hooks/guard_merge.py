@@ -20,7 +20,7 @@ from guard_core import (
     REPLAY_MARKS, command_indexes, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
-from guard_core import refuse as guard_core_refuse  # a nested `refuse` below keeps its own name
+import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
 from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
@@ -855,7 +855,7 @@ def shell_hit(call):
         for number, head in _dispatch_matches(where, ref, rows):
             shown, why = _dispatch_run_shown(host, head)
             if shown:
-                guard_core_refuse(call.tool, "deny", "dispatch-pr-head", DISPATCH_PR_HEAD_REASON % number, "manual run on #%s" % number)
+                guard_core.refuse(call.tool, "deny", "dispatch-pr-head", DISPATCH_PR_HEAD_REASON % number, "manual run on #%s" % number)
             elif shown is None:
                 warning = warning or DISPATCH_PR_HEAD_WARNING % ("workflow run list", cap_safe(why, 120))
     if warning:
