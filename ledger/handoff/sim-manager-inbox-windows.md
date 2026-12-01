@@ -629,3 +629,13 @@ why do the id hash rather than the broader thing? and either way probably fine n
 
 ah i see -- is this the best way to solve this? loosening it for this edge case is approved though
 ```
+### 2026-12-01 11:27 CST (UTC-06:00)
+```
+<!-- reply 1 -->
+> The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.
+
+yes thats fine approved
+
+
+also, i'm seeing this hook didn't answer in time warnings and i've not seen these prior to maybe an hour ago today
+```
