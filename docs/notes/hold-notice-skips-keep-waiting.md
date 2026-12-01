@@ -1,0 +1,1 @@
+- hold-notice-skips-keep-waiting: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F4. hooks/reread_check.py:548 calls closed_by_notice without keep_waiting (hooks/stall_watch.py:984 takes it); a notice that says the agent's background work still runs reads gone. Decision `precompact-handoff`, item 16.
