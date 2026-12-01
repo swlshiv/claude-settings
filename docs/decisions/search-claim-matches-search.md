@@ -37,7 +37,7 @@ The pick: the Sim Manager's own pick, 14:11 CST on 2026-11-30, undoable, and not
 
 Cost: no new read of the session transcript, since `main()` already holds the records. One regex pass per Stop over the reply. A reply with no `Sheet check:` line and no question that says none stops at the gate. A claim adds one pass over the records in hand and one quote-aware split per search command. Agent files are listed and read only for an unbacked line. No process, file, log or timer. Pinned by `lint/test_report_guard_sheet_check.py`: a reply with no line opens no agent file and the transcript no more often than main does.
 
-Cost of the send side: one read of the session transcript per send that carries a `Sheet check` line, and none for any other send or call. Agent transcripts are listed and read only for a line the session's own searches leave unbacked. No process, file, log or timer. Pinned by `tests/guard/s43860-search-claim-send.py`: a send with no line opens its transcript 0 times, and the same probe sees a read on a send with the line.
+Cost of the send side: at most one read of the session transcript per send that carries a `Sheet check` line, and none for any other send or call. Agent transcripts are listed and read only for a line the session's own searches leave unbacked. No process, file, log or timer. Pinned by the send-side cases of `hooks/test_guard.py` (section 43860): a send with no line opens no transcript, and the same probe sees the read on a send with the line.
 
 False alarms the check can raise, and how each is handled:
 
