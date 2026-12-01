@@ -92,7 +92,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_precompact_handoff import (  # noqa: E402
-    HANDOFF_WITH_PREMISES, RUN_FOLDER, ids_in, put, put_bytes, transcript_line, write_transcript)
+    HANDOFF_WITH_PREMISES, RUN_FOLDER, checkpoint_clock, ids_in, put, put_bytes, stamp_checkpoint, transcript_line,
+    write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
     HERE, "precompact_handoff.py")
@@ -375,9 +376,10 @@ class Case(object):
         """This session's handoff file exists, so a Stop block has a path to name."""
         put(self.handoff(sid), "HANDOFF %s\n" % sid)
 
-    def nudge(self, sid, cwd=None, size=1000):
+    def nudge(self, sid, cwd=None, size=1000, active=False):
         """A --nudge run for one session. A 1000-token first-turn line comes first, then a
-        line of `size` + 1000 input tokens, so the hook reads `size` message tokens."""
+        line of `size` + 1000 input tokens, so the hook reads `size` message tokens. `active` sets
+        stop_hook_active, the continuation Stop that follows a block."""
         tp = os.path.join(self.root, "nudge-%s.jsonl" % sid)
 
         def line(n):
@@ -387,7 +389,7 @@ class Case(object):
                 "model": "claude-test", "content": [], "usage": usage}})
         write_transcript(tp, [line(1000), line(size + 1000)])
         return self.run(PRECOMPACT, "--nudge", {
-            "session_id": sid, "hook_event_name": "Stop", "stop_hook_active": False,
+            "session_id": sid, "hook_event_name": "Stop", "stop_hook_active": active,
             "transcript_path": tp, "cwd": cwd or self.proj})
 
     def run_text(self, module, flag, text):
@@ -1263,6 +1265,27 @@ def checkpoint_flag(c, sid):
     """The flag the Stop-hook checkpoint block leaves for the handoff write it asks for. The write it asks for owes no
     read; any other handoff write owes one (decision precompact-handoff, rule 3)."""
     return c.state("%s.checkpoint" % sid)
+
+
+def audit_hold_cap():
+    """AUDIT_HOLD_CAP_SECONDS as hooks/reread_check.py assigns it, read from the source so this suite runs no hook
+    code to learn it. The checkpoint flag is time-boxed by the audit hold's cap, one home (decision
+    precompact-handoff, rule 3). None when the file has no such integer assignment."""
+    with open(os.path.join(HERE, "reread_check.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "AUDIT_HOLD_CAP_SECONDS"
+                                                for t in node.targets):
+            value = getattr(node.value, "value", None)
+            return value if isinstance(value, int) else None
+    return None
+
+
+def handoff_write_at(c, text, seconds):
+    """An agent's Write of the session's handoff, run at `seconds` past CHECKPOINT_BASE on the hook clock
+    (LOCAL_TIME_NOW). The checkpoint flag's age is that clock less the flag's mtime, which stamp_checkpoint sets."""
+    return guard_call(c, SID, "Write", {"file_path": c.handoff(SID), "content": text}, agent_id=AGENT_ID,
+                      extra_env={"LOCAL_TIME_NOW": checkpoint_clock(seconds)})
 
 
 def seed_window_flag(path):
@@ -3960,6 +3983,120 @@ def case_post_compact_drops_checkpoint_flag():
         c.cleanup()
 
 
+def case_checkpoint_flag_past_cap_owes_read():
+    """A checkpoint flag older than AUDIT_HOLD_CAP_SECONDS is not honoured (the time-boxed flag pick, decision
+    precompact-handoff, rule 3). A continuation Stop, its ask ignored, leaves the flag on disk. Past the cap, the
+    agent's Write of the handoff is an unrelated write: it owes the session its read, and the stale flag is gone.
+    Red on the old code, which has no age test, so the Write takes the flag and owes nothing (finding F1)."""
+    cap = audit_hold_cap()
+    c = Case("checkpoint-past-cap")
+    try:
+        c.seed_handoff(SID)
+        block = c.nudge(SID, size=210000)
+        if not step("the Stop-hook checkpoint exits 0", exit_why(block)):
+            return
+        if not step("the Stop-hook checkpoint block leaves the checkpoint flag on disk",
+                    "" if os.path.isfile(checkpoint_flag(c, SID)) else "no checkpoint flag after the block"):
+            return
+        ignored = c.nudge(SID, size=210000, active=True)
+        if not step("the continuation Stop with the ask ignored exits 0", exit_why(ignored)):
+            return
+        if not step("hooks/reread_check.py assigns AUDIT_HOLD_CAP_SECONDS an integer, the flag's time box",
+                    "" if cap is not None else "no integer AUDIT_HOLD_CAP_SECONDS in hooks/reread_check.py"):
+            return
+        stamp_checkpoint(checkpoint_flag(c, SID))
+        rewritten = handoff_text(700)
+        got = handoff_write_at(c, rewritten, cap + 60)
+        if not step("the agent's Write of the handoff past the cap is allowed", allowed_why(got)):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the agent's write past the cap owes the read: the reread flag is set",
+              flag_set(c, SID), "the agent's write past the cap set no reread flag")
+        check("the agent's write past the cap removes the stale checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the stale checkpoint flag is still on disk")
+        step("the main session's Bash call is refused by handoff-unread after that write",
+             refused_by(guard_call(c, SID, "Bash", BASH), HANDOFF_RULE))
+    finally:
+        c.cleanup()
+
+
+def case_checkpoint_flag_survives_silent_stop_within_cap():
+    """A Stop that fires no block keeps a checkpoint flag within AUDIT_HOLD_CAP_SECONDS (the time-boxed flag pick,
+    decision precompact-handoff, rule 3). The checkpoint's own rewrite agent may still be writing when a Stop fires no
+    block, so the agent's handoff Write after that Stop owes nothing and takes the flag. Red on the old code, which
+    removes the flag at every Stop that fires no block (finding F2)."""
+    c = Case("checkpoint-silent-within-cap")
+    try:
+        c.seed_handoff(SID)
+        block = c.nudge(SID, size=210000)
+        if not step("the Stop-hook checkpoint exits 0", exit_why(block)):
+            return
+        if not step("the Stop-hook checkpoint block leaves the checkpoint flag on disk",
+                    "" if os.path.isfile(checkpoint_flag(c, SID)) else "no checkpoint flag after the block"):
+            return
+        stamp_checkpoint(checkpoint_flag(c, SID))
+        silent = c.nudge(SID, size=330000)
+        if not step("the Stop that fires no block exits 0", exit_why(silent)):
+            return
+        if not step("the 330k Stop, between two checkpoints, prints no checkpoint block",
+                    "" if "Context is about" not in silent.stdout
+                    else "it printed a checkpoint block: %r" % tail(silent.stdout, 120)):
+            return
+        check("a Stop that fires no block keeps the checkpoint flag within the cap on disk",
+              os.path.isfile(checkpoint_flag(c, SID)), "the Stop that fires no block removed the checkpoint flag")
+        rewritten = handoff_text(700)
+        got = handoff_write_at(c, rewritten, 60)
+        if not step("the agent's Write of the handoff within the cap is allowed", allowed_why(got)):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the agent's write within the cap after a silent Stop sets no reread flag",
+              not flag_set(c, SID), "the agent's write after the silent Stop set the reread flag, so it owes a read")
+        check("the agent's write within the cap after a silent Stop consumes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        step("the main session's Bash call is allowed after that write", allowed_why(guard_call(c, SID, "Bash", BASH)))
+    finally:
+        c.cleanup()
+
+
+def case_checkpoint_flag_continuation_stop_keeps_one_exemption():
+    """A continuation Stop (stop_hook_active true) leaves a fresh checkpoint flag on disk, and the flag exempts one
+    agent's handoff Write within AUDIT_HOLD_CAP_SECONDS (the time-boxed flag pick, decision precompact-handoff, rule
+    3): the first Write owes nothing and takes the flag, and the next Write owes the read. Green on the old code too,
+    which already returns before any removal at a continuation Stop, so this is the control for the keep side of the
+    pick."""
+    c = Case("checkpoint-continuation")
+    try:
+        c.seed_handoff(SID)
+        block = c.nudge(SID, size=210000)
+        if not step("the Stop-hook checkpoint exits 0", exit_why(block)):
+            return
+        if not step("the Stop-hook checkpoint block leaves the checkpoint flag on disk",
+                    "" if os.path.isfile(checkpoint_flag(c, SID)) else "no checkpoint flag after the block"):
+            return
+        cont = c.nudge(SID, size=210000, active=True)
+        if not step("the continuation Stop exits 0", exit_why(cont)):
+            return
+        check("a continuation Stop leaves the fresh checkpoint flag on disk",
+              os.path.isfile(checkpoint_flag(c, SID)), "the continuation Stop removed the checkpoint flag")
+        stamp_checkpoint(checkpoint_flag(c, SID))
+        first = handoff_write_at(c, handoff_text(700), 60)
+        if not step("the first agent's Write of the handoff within the cap is allowed", allowed_why(first)):
+            return
+        put_bytes(c.handoff(SID), handoff_text(700).encode("utf-8"))
+        check("the first agent's write within the cap owes nothing: the reread flag is not set",
+              not flag_set(c, SID), "the first agent's write set the reread flag")
+        check("the first agent's write within the cap takes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        second = handoff_write_at(c, handoff_text(800), 120)
+        if not step("the second agent's Write of the handoff is allowed", allowed_why(second)):
+            return
+        put_bytes(c.handoff(SID), handoff_text(800).encode("utf-8"))
+        check("the second agent's write owes the read: the reread flag is set",
+              flag_set(c, SID), "the second agent's write set no reread flag")
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     print("Part 1: SessionEnd pointer, SessionStart reorient (hooks/precompact_handoff.py)")
     case_session_end_clear_writes_pointer()
@@ -4111,6 +4248,9 @@ def main() -> int:
     case_main_checkpoint_write_in_rewrite_window_owes_nothing()
     case_main_checkpoint_write_outside_window_consumes_flag()
     case_post_compact_drops_checkpoint_flag()
+    case_checkpoint_flag_past_cap_owes_read()
+    case_checkpoint_flag_survives_silent_stop_within_cap()
+    case_checkpoint_flag_continuation_stop_keeps_one_exemption()
 
     if FAILED:
         print()

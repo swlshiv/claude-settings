@@ -3605,6 +3605,14 @@ MUTATIONS = [
      "    if not os.path.isfile(ph.checkpoint_flag_path(sid)):",
      "    if True:",
      "audit", "the agent's write with the checkpoint flag sets no reread flag"),
+    # The checkpoint flag's time box (decision precompact-handoff, rule 3): take_checkpoint in reread_check.py honours
+    # the flag only while its age is at most AUDIT_HOLD_CAP_SECONDS. The anchor is the age test line, written verbatim
+    # by the builder. The mutant drops the test, so a flag past the cap still exempts the handoff write. Target
+    # "audit": its case is test_handoff_wave2.py's.
+    ("handoff-unread: a checkpoint flag past the hold cap still exempts the write it asked for",
+     "    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:",
+     "    if False:",
+     "audit", "the agent's write past the cap owes the read"),
     # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
     # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
     ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",
