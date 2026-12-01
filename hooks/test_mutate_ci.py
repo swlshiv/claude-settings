@@ -2007,13 +2007,13 @@ class ChecksYmlSuites(unittest.TestCase):
 
 
 class GlobFolderSuites(unittest.TestCase):
-    """suites_for_paths reads a glob by its folder. lint/test_wild_listing.py globs `*.py` in a folder that a parameter
-    gives, so its folder is unknown and the glob names the suite's own folder. A change to a .py file in another folder
-    must not select it: a bare `*.py` is not every .py file of the repository. The repo is a fixture."""
+    """suites_for_paths reads a glob by its folder. lint/test_wild_listing.py globs a bare `*.py`, with no folder part, so
+    the glob names the suite's own folder. A change to a .py file in another folder must not select it: a bare `*.py` is
+    not every .py file of the repository. The repo is a fixture."""
 
     SUITE = "lint/test_wild_listing.py"
-    SUITE_TEXT = ("import glob\nimport os\n\nREPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n\n\n"
-                  'def listing(folder):\n    return sorted(glob.glob(os.path.join(REPO, folder, "*.py")))\n\n\n'
+    SUITE_TEXT = ("import glob\nimport os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\n"
+                  'def listing():\n    return sorted(glob.glob(os.path.join(HERE, "*.py")))\n\n\n'
                   "def test_listing():\n    assert callable(listing)\n")
     OWN = "lint/other.py"
     OTHER = "hooks/guard_core.py"
@@ -2026,7 +2026,7 @@ class GlobFolderSuites(unittest.TestCase):
         return walk_suites(target, repo=repo, union=True, chain=True)
 
     def test_suites_for_paths_does_not_select_a_suite_whose_bare_glob_is_in_another_folder(self):
-        self.assertIn("*.py", mutate_guard._load_profile(self.SUITE_TEXT)[2], "the fixture: the glob is not a read")
+        self.assertTrue(mutate_guard._load_profile(self.SUITE_TEXT).glob_reads, "the fixture: the glob is not a read")
         found = self.selected(self.OTHER)
         self.assertNotIn(self.SUITE, found,
                          "suites_for_paths lists %s for %s, though its glob names only the .py files of its own folder"
