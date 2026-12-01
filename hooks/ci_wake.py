@@ -259,7 +259,7 @@ def mcp_ready_calls(tool_input):
     return [(str(number), "%s/%s" % (owner, repo))]
 
 
-LOCK_BUSY = (errno.EACCES, errno.EAGAIN, errno.EDEADLK)  # msvcrt gives EACCES or EDEADLK for a held byte, flock gives EAGAIN or EACCES
+LOCK_BUSY = (errno.EACCES, errno.EAGAIN)  # msvcrt LK_NBLCK on a held byte gives EACCES (EDEADLK comes only from its waiting modes); flock gives EAGAIN or EACCES
 
 
 def lock_fd(fd, offset=0):
