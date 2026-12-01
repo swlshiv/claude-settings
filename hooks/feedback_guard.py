@@ -106,6 +106,11 @@ a turn end in these cases:
     homed to a file or a step. When the cwd is in no git repo, the check passes and a systemMessage
     says so;
   - an open standing item has an id that is not a whole token in the handoff;
+  - audit-hold-defer (decision owner-feedback-inbox; decision precompact-handoff, item 16). While the compaction-audit hold
+    reads held (reread_check.audit_held), none of the cases above blocks: the reasons go out as a systemMessage that says the
+    Stop defers them, and the turns file keeps the burst set, so the first Stop after the hold opens blocks. Owed audit and no
+    flag behave as before. Cost: at most one flag-file read per Stop, and a transcript read only while the flag
+    reads sent;
   - the inbox cannot be read. The block names the file: a Stop hook's stderr never reaches the owner,
     so a silent pass would drop feedback. This stays advisory, per decision guard-hooks-fail-closed:
     `stop_hook_active` true exits with no output, so the block costs one turn at most;
@@ -181,8 +186,13 @@ import report_guard  # noqa: E402  the one home of the Stop output and its corre
 import override  # noqa: E402  the one home of the roadmap record ref and folder
 import ruling_home  # noqa: E402  the one home of "a branch's tree holds this file"
 import precompact_handoff  # noqa: E402  the one home of the handoff path
+import reread_check  # noqa: E402  the one home of the compaction-audit hold's reading (audit_held)
 from shared_names import MACHINE_TAGS, PRE_MOVE_SETTINGS_REPOS, SETTINGS_REPO, TEMPLATE_DIR  # noqa: E402  the one home of the machine notice tags, the repo, and the template dir
 from guard_core import SHELL_TOOLS  # noqa: E402  the one home of the shell tool names (Bash, PowerShell)
+
+# The Stop's reminder while the compaction-audit hold reads held (inbox_stop). One `%s`: the reasons found.
+HOLD_DEFER = ("Feedback inbox (decision owner-feedback-inbox): the compaction-audit hold is on, so this Stop will defer"
+              " the inbox items. File them once the hold opens; the first Stop after that blocks until they are filed: %s.")
 
 ITEM = re.compile(r"- (fb-\S+)(?:\s+(.*))?$")
 KINDS = ("ruling", "task", "question", "note", "standing", "page", "repo")
@@ -1724,6 +1734,11 @@ def inbox_stop(hook):
                 notes.append(FAIL_OPEN_FORM % homes.skip_form)
             if notes:
                 out["systemMessage"] = " ".join(notes)
+        if reasons and reread_check.audit_held(hook)[0] == "held":
+            # The hold refuses the Edits and sends that would file the items, so a block here could never clear.
+            out["systemMessage"] = " ".join(filter(None, [out.get("systemMessage"), HOLD_DEFER % "; ".join(
+                r.rstrip(".") for r in reasons)]))
+            return out
         if reasons:
             out.update(decision="block", reason="Feedback inbox (decision owner-feedback-inbox): "
                        + "; ".join(r.rstrip(".") for r in reasons)
