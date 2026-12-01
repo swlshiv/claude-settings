@@ -915,6 +915,7 @@ class _Reads:
     def __init__(self):
         self.folders = {}
         self.states = {}
+        self.unsettled = {}
         self.commits = set()
 
 
@@ -925,6 +926,12 @@ def _begin_reads():
     """Start a run with nothing held. run_concepts and main call it first, so one run never sees another's reads."""
     global _reads
     _reads = _Reads()
+
+
+def _begin_page():
+    """Drop the states of a failed git read, which hold for one page only, so the next page asks git again."""
+    if _reads is not None:
+        _reads.unsettled.clear()
 
 
 def _end_reads():
@@ -955,11 +962,16 @@ def _states_at(root, commit, paths):
     """{path: state} for `paths` at `commit`, with the paths this run has not read yet read in one batch."""
     if _reads is None or not ruled_store.SHA.fullmatch(commit):
         return ruled_store.states_at_commit(root, commit, paths)
-    new = [path for path in dict.fromkeys(paths) if (root, commit, path) not in _reads.states]
+    held = _reads.states
+    new = [path for path in dict.fromkeys(paths) if (root, commit, path) not in held and (root, commit, path) not in _reads.unsettled]
     if new:
-        for path, state in ruled_store.states_at_commit(root, commit, new).items():
-            _reads.states[(root, commit, path)] = state
-    return {path: _reads.states[(root, commit, path)] for path in paths}
+        failed = []
+        read = ruled_store.states_at_commit(root, commit, new, failed)
+        # A batch with a failed git start is held for this page only, so the page reads one answer, not a mix.
+        where = _reads.unsettled if failed else held
+        for path, state in read.items():
+            where[(root, commit, path)] = state
+    return {path: held[(root, commit, path)] if (root, commit, path) in held else _reads.unsettled[(root, commit, path)] for path in paths}
 
 
 def _record_text(slug, root, records_commit):
@@ -1156,6 +1168,7 @@ def _run_concepts(check):
                 return ruled_store.EXIT_UNKNOWN
     code, stores = 0, {}
     for rel in pages:
+        _begin_page()
         text = read(rel)
         try:
             records_commit, note_records = None, False

@@ -107,15 +107,18 @@ def _git(repo_dir, args, text=None):
     return done.returncode, done.stdout
 
 
-def _batch_blobs(repo_dir, specs, missing=None):
+def _batch_blobs(repo_dir, specs, missing=None, failed=None):
     """{spec: bytes} for each `ref:path` spec that names a blob, from one cat-file --batch. A missing spec is absent
     from the answer. Returns {} when git fails. A caller that must tell a lost object from a path that is not there
-    passes a list as `missing`: it gets each spec that cat-file answered "missing" or did not answer at all."""
+    passes a list as `missing`: it gets each spec that cat-file answered "missing" or did not answer at all. A caller that
+    must tell a failed git start from a settled answer passes a list as `failed`: it gets True when git did not exit 0."""
     if not specs:
         return {}
     code, out = _git(repo_dir, ["cat-file", "--batch"], ("\n".join(specs) + "\n").encode("utf-8"))
     found, pos = {}, 0
     if code != 0:
+        if failed is not None:
+            failed.append(True)
         return found
     for index, spec in enumerate(specs):
         end = out.find(b"\n", pos)
@@ -206,13 +209,14 @@ UNREADABLE = "unreadable"  # a path state: git cannot say, or the tree lists the
 LS_TREE_ARG_CHARS = 20000  # the pathspec text one ls-tree start takes: under the 32,767 characters of a Windows command line
 
 
-def states_at_commit(repo_dir, commit, paths):
+def states_at_commit(repo_dir, commit, paths, failed=None):
     """{path: state} for each of `paths` at `commit` in repo_dir, in order, read with one cat-file --batch. The state is
     the file's bytes, ABSENT for a path the commit does not hold, or UNREADABLE when git cannot answer, the tree is
-    lost, or the tree lists the path and its blob is lost. It never fetches."""
+    lost, or the tree lists the path and its blob is lost. It never fetches. A caller that must tell a failed git start
+    from a settled answer passes a list as `failed`: it gets True for each git start that did not exit 0."""
     paths = list(dict.fromkeys(paths))
     specs = ["%s:%s" % (commit, path) for path in paths]
-    blobs = _batch_blobs(repo_dir, specs)
+    blobs = _batch_blobs(repo_dir, specs, failed=failed)
     states = {path: blobs[spec] for path, spec in zip(paths, specs) if spec in blobs}
     left = [path for path in paths if path not in states]
     # cat-file says "missing" for an absent path and for a lost tree alike, so the tree is listed to tell them apart.
@@ -222,6 +226,8 @@ def states_at_commit(repo_dir, commit, paths):
             size += len(left[0]) + 1
             chunk.append(left.pop(0))
         code, out = _git(repo_dir, ["--literal-pathspecs", "ls-tree", "-z", "--name-only", commit, "--"] + chunk)
+        if code != 0 and failed is not None:
+            failed.append(True)
         listed = {name.decode("utf-8", "replace") for name in out.split(b"\0") if name}
         # A name this chunk did not ask for cannot be matched to a path, so the whole chunk reads unreadable.
         for path in chunk:
