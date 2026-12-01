@@ -495,19 +495,21 @@ def shared_deadline(seconds):
     finally:
         _READ_DEADLINE = prior
 
-def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False):
+def sh(args, cwd=None, input=None, env=None, timeout=None, live_stderr=False, raw=False, stdout_only=False, tree=False):
     """-> (code, output): stdout and stderr joined. `stdout_only`: a call that exits 0 gives stdout alone, so a caller that parses the output never reads a
-    stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text."""
+    stderr hint (gh 2.105 prints one with exit 0 in an agent session). A failed call keeps both streams, so a refusal shows the tool's own text.
+    `tree`: on Windows a timeout ends the child's whole process tree (_nowindow.run)."""
     args = [resolve_program(args[0], env), *args[1:]]
+    kw = {"tree": True} if tree else {}
     limits = [t for t in (SH_TIMEOUT, timeout) if t is not None]
     timeout = max(0.05, _READ_DEADLINE - time.monotonic()) if _READ_DEADLINE is not None else min(limits) if limits else None
     if live_stderr:  # the child's stderr goes straight to ours; only its stdout is read
-        r = _nowindow.run(args, cwd=cwd, input=input, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        r = _nowindow.run(args, cwd=cwd, input=input, env=env, stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=timeout, **kw)
         return r.returncode, r.stdout.strip()
     if raw:  # the child's stdout as bytes, untouched: for a compare that must be byte for byte
-        r = _nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, timeout=timeout)
+        r = _nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, timeout=timeout, **kw)
         return r.returncode, r.stdout
-    r =_nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+    r =_nowindow.run(args, cwd=cwd, input=input, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **kw)
     if stdout_only and r.returncode == 0:
         return 0, r.stdout.strip()
     return r.returncode, (r.stdout + r.stderr).strip()
@@ -3854,7 +3856,7 @@ def ci_job_run(wt, *args, notes=None, raw=None, head_sha=None, pr_body=None, scr
     if pr_body is not None:
         env[PR_BODY_ENV] = pr_body
     try:
-        c, out = sh([sys.executable, script or CI_JOB, *args], cwd=wt, env=env, timeout=LINT_SECONDS, live_stderr=True)
+        c, out = sh([sys.executable, script or CI_JOB, *args], cwd=wt, env=env, timeout=LINT_SECONDS, live_stderr=True, tree=True)
     except subprocess.TimeoutExpired:
         return "unknown", [f"ci-job did not finish in {LINT_SECONDS} s"], [], False
     lines = out.splitlines()
