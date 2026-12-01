@@ -2038,6 +2038,80 @@ class GlobFolderSuites(unittest.TestCase):
                       "suites_for_paths does not list %s for %s, a .py file in its own folder" % (self.SUITE, self.OWN))
 
 
+class ScriptRunSuites(unittest.TestCase):
+    """suites_for_paths (the lint shape) picks each suite that runs .github/scripts/ci-scope.sh through a helper it calls. The
+    helper reads the script by path (its SCRIPT, passed to subprocess.run in run), and the suite names no path to the script:
+    lint/test_guard_inputs.py runs it through lint/test_ci_scope.py's run() this way. A suite that names the path is read today
+    (the control). The repo is a fixture."""
+
+    SCRIPT = ".github/scripts/ci-scope.sh"
+    HELPER = "lint/runner_helper.py"
+    HELPER_TEXT = ('import os\nimport subprocess\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
+                   'SCRIPT = os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")\n\n\n'
+                   'def run(paths):\n    return subprocess.run(["bash", os.path.abspath(SCRIPT), *paths], capture_output=True, text=True)\n')
+    CALLER = "lint/test_runs_helper.py"
+    CALLER_TEXT = "import runner_helper  # noqa: E402\n\n\ndef test_scope():\n    assert runner_helper.run([]) is not None\n"
+    NAMER = "lint/test_names_script.py"
+    NAMER_TEXT = ("import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\ndef test_script():\n"
+                  '    assert os.path.isfile(os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh"))\n')
+
+    def selected(self):
+        """The suites `suites_for_paths` picks for the script, over a fixture repo that holds the helper and its two callers."""
+        repo = new_repo()
+        put(repo, {self.SCRIPT: "#!/bin/sh\n", self.HELPER: self.HELPER_TEXT, self.CALLER: self.CALLER_TEXT,
+                   self.NAMER: self.NAMER_TEXT})
+        commit(repo, "base")
+        return walk_suites(self.SCRIPT, repo=repo, union=True, chain=True)
+
+    def test_suites_for_paths_picks_the_suite_that_runs_the_script_through_a_helper(self):
+        found = self.selected()
+        self.assertIn(self.CALLER, found,
+                      "suites_for_paths does not pick %s for %s, which runs it through runner_helper.run" % (self.CALLER, self.SCRIPT))
+
+    def test_suites_for_paths_picks_the_suite_that_names_the_script_by_path(self):  # the control: this form is read today
+        found = self.selected()
+        self.assertIn(self.NAMER, found, "suites_for_paths does not pick %s, which names %s by path" % (self.NAMER, self.SCRIPT))
+
+
+class AddedFileSuites(unittest.TestCase):
+    """The lint selector (`--lint-suites BASE`) picks each suite that lists the tracked tree (git ls-files) for a file the diff
+    ADDS (git status A): the listing sees the new file, and an edit to a file already there changes no listing. The suite is a
+    stub that lists the tree as lint/test_guard_inputs.py does (tracked_files). The selector is the real one, run as CI runs it."""
+
+    MUTATE = os.path.join(HERE, "mutate_guard.py")
+    LISTER = "lint/test_lists_tree.py"
+    LISTER_TEXT = ("import subprocess\n\n\ndef tracked():\n"
+                   '    return subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True).stdout\n\n\n'
+                   "def test_tracked():\n    assert tracked()\n")
+    OLD = "lint/existing.py"
+    NEW = "lint/search_claims.py"
+
+    def base_repo(self):
+        repo = new_repo()
+        put(repo, {self.LISTER: self.LISTER_TEXT, self.OLD: "V = 1\n"})
+        return repo, commit(repo, "base").strip()
+
+    def diff_picks(self, repo, base):
+        """The suites `--lint-suites base` prints for the diff base...HEAD of the fixture repo."""
+        done = subprocess.run([sys.executable, self.MUTATE, "--lint-suites", base], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "--lint-suites exits %d: %s" % (done.returncode, done.stderr))
+        return set(done.stdout.split())
+
+    def test_lint_suites_picks_the_suite_that_lists_the_tree_for_an_added_file(self):
+        repo, base = self.base_repo()
+        put(repo, {self.NEW: "V = 1\n"})
+        commit(repo, "head")
+        self.assertIn(self.LISTER, self.diff_picks(repo, base),
+                      "--lint-suites does not pick %s for the added %s, which its git ls-files listing sees" % (self.LISTER, self.NEW))
+
+    def test_lint_suites_does_not_pick_the_lister_for_an_edit_to_a_file_already_there(self):  # the control
+        repo, base = self.base_repo()
+        put(repo, {self.OLD: "V = 2\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.LISTER, self.diff_picks(repo, base),
+                         "--lint-suites picks %s for an edit to %s, which changes no listing" % (self.LISTER, self.OLD))
+
+
 # GUARD_MODULE_FAMILIES (hooks/mutate_guard.py) gives a guard module its family suites, hooks/test_guard.py::<family>,
 # and the import walk's suites come with them. row_walk_suites reads those walk suites for a row from walk_suites (the one
 # read of the tracked tree), so a suite that starts to load a module is counted with no list to update (rule
