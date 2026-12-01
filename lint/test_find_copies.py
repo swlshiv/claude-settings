@@ -638,17 +638,17 @@ class TempHoldWindowsTest(unittest.TestCase):
             self.assertTrue(self.tree_dropped(tool, "c-tree", CLIMB_OWNER),
                             "sweep_dead_trees keeps a dead owner's locked tree under an own refused pid with an unsettled chain on Windows (owner ruling 18a)")
 
-    # Owner question 20: under 20a (settled) this flips to kept.
-    def test_d_refused_child_settled_at_the_dead_owner_is_no_holder_for_both_cleaners(self):
-        """Owner ruling 18a, answer 20b: on Windows a live refused child whose chain settles at the dead owner holds nothing for either
-        cleaner. _test_temp.held keeps PR 4120's narrow form, so it still holds that folder."""
+    # Owner ruling 20a, 00:30 CST Dec 1: a settled child of the dead owner keeps the folder.
+    def test_d_refused_child_settled_at_the_dead_owner_is_a_holder_for_both_cleaners(self):
+        """Owner ruling 20a: on Windows a live refused child whose chain settles at the dead owner holds the owner's folder and tree, for
+        both cleaners. _test_temp.held keeps PR 4120's narrow form, so it still holds that folder."""
         tool = self.shape("d")
         with self.subTest(cleaner="sweep_dead_folders"):
-            self.assertFalse(self.sweep_folder_kept(tool, "d-folder", "ci-job-lint-%d-settled" % CLIMB_OWNER),
-                             "sweep_dead_folders keeps a dead owner's folder under a refused child settled at the owner, on Windows (owner ruling 18a)")
+            self.assertTrue(self.sweep_folder_kept(tool, "d-folder", "ci-job-lint-%d-settled" % CLIMB_OWNER),
+                            "sweep_dead_folders drops a dead owner's folder under a refused child settled at the owner, on Windows (owner ruling 20a)")
         with self.subTest(cleaner="sweep_dead_trees"):
-            self.assertTrue(self.tree_dropped(tool, "d-tree", CLIMB_OWNER),
-                            "sweep_dead_trees keeps a dead owner's locked tree under a refused child settled at the owner, on Windows (owner ruling 18a)")
+            self.assertFalse(self.tree_dropped(tool, "d-tree", CLIMB_OWNER),
+                             "sweep_dead_trees drops a dead owner's locked tree under a refused child settled at the owner, on Windows (owner ruling 20a)")
         self.processes_in.reset_mock()
         held = _test_temp.held(self.folder(CLIMB_OWNER))
         self.assertTrue(self.processes_in.called, "scope: the process reader never ran for the test-temp read, so the case proves nothing")
