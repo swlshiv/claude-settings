@@ -39,8 +39,11 @@ result, is no marker. The transcript is
 path. It reports three lists in 40 lines or fewer, one item per line, each with one backticked
 token: MISSING (rulings, facts and work in the transcript that the handoff lacks), STALE
 (handoff lines the transcript replaced) and DONE (handoff lines whose work landed on main,
-or whose question or feedback id is answered, closed or withdrawn). Then rewrite the handoff whole (step 4) from
-that report. One agent per compaction, never per Stop
+or whose question or feedback id is answered, closed or withdrawn). After the spawn, end your turn: the
+guard holds every other call (a Read, the printed helper command, a disk cleanup and a second `Audit:` spawn still
+pass) until the agent reports or ends, and its end wakes you. Then rewrite the handoff whole (step 4) from
+that report, and read the rewritten handoff whole once (that is the one re-read it owes; a checkpoint write before
+the compaction owes none). One agent per compaction, never per Stop
 checkpoint.
 
 After that rewrite, the next Stop checks it. Keep each `#N` and `fb-` id the old handoff held,

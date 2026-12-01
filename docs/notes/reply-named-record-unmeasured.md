@@ -1,0 +1,1 @@
+- reply-named-record-unmeasured: 20:08 CST Nov 30, 2026, PR 4119 (audit-hold) review nit F3. hooks/reread_check.py:592-601 counts any record that names the agent id as its reply; assistant text that names the agent with a bare `**Done**` line opens the hold early. Unmeasured. Decision `precompact-handoff`, item 16. Seen: 2026-11-30 x1
