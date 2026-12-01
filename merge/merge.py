@@ -4215,7 +4215,7 @@ def mutate_run_check(wt):
         beat = threading.Thread(target=heartbeat, name="mutate-heartbeat", daemon=True)
         try:
             beat.start()
-            c, out = sh(shlex.split(body), cwd=wt, env=env, timeout=seconds, live_stderr=True)
+            c, out = sh(shlex.split(body), cwd=wt, env=env, timeout=seconds, live_stderr=True, tree=True)
         except subprocess.TimeoutExpired as e:  # the stdout read before the timeout is bytes on POSIX even under text=True, and None when nothing was read
             partial = e.stdout if e.stdout is not None else e.output
             c, out = None, (partial.decode("utf-8", errors="replace") if isinstance(partial, bytes) else partial or "").strip()
@@ -4331,7 +4331,7 @@ def run_touched_tests(wt, base, head):
             unknowns.append(f"{t}: not run, the {LINT_SECONDS} s bound was spent")
             continue
         try:
-            c, out = sh(cmd, cwd=wt, env=env, timeout=left)
+            c, out = sh(cmd, cwd=wt, env=env, timeout=left, tree=True)
         except subprocess.TimeoutExpired:
             unknowns.append(f"{t}: did not finish in the {LINT_SECONDS} s bound")
             continue
