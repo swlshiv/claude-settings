@@ -6190,7 +6190,8 @@ class GhHalf(Env):
         red, pending, _ = merge.Host.classify({"checks": [("skipping", "")], "checks-windows": [("skipping", "")]}, ["checks", "checks-windows"])
         self.assertEqual(pending, [])
         self.assertTrue(any("no check ran on this head" in r for r in red), red)
-        self.assertTrue(any("gh workflow run checks.yml --ref" in r for r in red), red)
+        self.assertFalse(any("checks.yml --ref <branch>" in r for r in red), red)  # never a dispatch on the PR branch
+        self.assertTrue(any(merge.EMPTY_COMMIT_ROUTE in r for r in red), red)
         self.assertTrue(any("gh pr ready" in r for r in red), red)
 
     def test_a_draft_head_with_all_jobs_passed_required_is_red_not_pending(self):
@@ -6297,7 +6298,8 @@ class GhHalf(Env):
         rc, out = self.go()
         self.assertEqual(rc, 1, out)
         self.assertIn("no check ran on this head", out)
-        self.assertIn("gh workflow run checks.yml --ref", out)
+        self.assertNotIn("checks.yml --ref feat", out)  # never a dispatch on the PR branch
+        self.assertIn(merge.EMPTY_COMMIT_ROUTE, out)
         self.assertNotIn(MERGE_CALL, self.calls())
         self.assertEqual(self.head(), before)
 
@@ -6348,7 +6350,7 @@ class GhHalf(Env):
         self.set(checks_seq=[[("checks", "skipping", "")]])
         rc, out = self.go()
         self.assertEqual(rc, 1, out)
-        self.assertIn("gh workflow run checks.yml --ref feat", out)
+        self.assertIn("Do not dispatch on `feat`", out)
         self.assertNotIn("<branch>", out)
 
     def test_cancelled_and_unknown_buckets_stop_the_run(self):
@@ -15435,7 +15437,7 @@ class RedMainBrake(Env):
         self.merged(rc, out)
 
     def test_a_green_dispatch_run_clears_an_older_red_push_run(self):
-        self.green_run_of("workflow_dispatch")  # `gh workflow run checks.yml --ref main`, the remedy classify prints
+        self.green_run_of("workflow_dispatch")  # a dispatch run on main (`gh workflow run checks.yml --ref main`) clears an older red push run
 
     def test_a_green_schedule_run_without_the_red_job_does_not_clear_an_older_red_push_run(self):
         """Re-pointed by ruling Q5 v (owner, chat, 10:42 CST Nov 20, 2026): a PR may merge onto a red main. It was a refusal."""
