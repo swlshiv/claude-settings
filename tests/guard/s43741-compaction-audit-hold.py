@@ -40,13 +40,13 @@ def ah_timed(check):
     return run
 
 
-def ah_stamp(minutes_before):
+def ah_when(minutes_before):
     """A transcript timestamp, `minutes_before` minutes before AH_NOW, in the form the harness writes."""
     return (AH_BASE - timedelta(minutes=minutes_before)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def ah_line(kind, blocks, minutes, **extra):
-    line = {"type": kind, "message": {"content": blocks}, "timestamp": ah_stamp(minutes)}
+    line = {"type": kind, "message": {"content": blocks}, "timestamp": ah_when(minutes)}
     line.update(extra)
     return json.dumps(line)
 
@@ -76,7 +76,7 @@ def ah_notice(agent, minutes):
 
 
 def ah_boundary(minutes):
-    return json.dumps({"type": "system", "subtype": "compact_boundary", "timestamp": ah_stamp(minutes)})
+    return json.dumps({"type": "system", "subtype": "compact_boundary", "timestamp": ah_when(minutes)})
 
 
 def ah_write_transcript(folder, lines):
