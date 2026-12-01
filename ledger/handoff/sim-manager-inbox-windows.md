@@ -601,3 +601,23 @@ it just feels like prose conflicts should not cause test reruns, but prose confl
 ```
 including all the plan files the ledger handoff points to please
 ```
+### 2026-12-01 09:57 CST (UTC-06:00)
+```
+<!-- reply 3 -->
+> The six SharePoint write tools stay out.
+
+why?
+
+<!-- reply -->
+> Do you want me to feed a lane to add those 14 entries in a PR, or will you edit it yourself?
+
+you can probalby just land it with a subagent here it's a pretty fast ask
+
+<!-- reply -->
+> The connector's id is a hash that may differ on your Mac, so a line in the shared settings.json may match only this PC.
+
+why do the id hash rather than the broader thing? and either way probably fine no it's harmless to the mac?
+
+
+
+```
