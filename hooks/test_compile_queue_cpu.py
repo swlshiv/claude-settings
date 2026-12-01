@@ -2,16 +2,18 @@
 """Cases for the CPU each compile-queue run logs (CPU queue plan, Step 1): `--work LABEL` sets `work=`, and the log line gains
 `cpu_s=` and `wall_s=` after `exit=`. The CPU counts the run's whole process tree, a grandchild too. A nested run logs it as well.
 A CI or GITHUB_ACTIONS run takes no slot and loads no sim-lease. Without --work the label is `compile`, and `kind=` keeps its
-grant meaning. Stdlib and unittest, on Windows and POSIX, with no shell shim.
+grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run where Git for Windows puts sh on PATH.
 
     python3 hooks/test_compile_queue_cpu.py
 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
 state never reach the real ~/.claude. The granted path is a Mac path: its one case runs only on Darwin.
 """
+import contextlib
 import importlib.util
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -103,6 +105,14 @@ class CompileCpuCase(unittest.TestCase):
         self.assertGreater(float(fields["cpu_s"]), CPU_FLOOR_S,
                            "cpu_s=%s: %s is not counted (the loop burns 0.5 s)" % (fields["cpu_s"], what))
 
+    def assert_counted_or_floor(self, fields, floor_s, what):
+        """cpu_s is at least floor_s, or cpu_src names a floor: any value but the job total or the direct child."""
+        self.assertRegex(fields.get("cpu_s", ""), NUMBER, "the log line has no cpu_s for %s: %s" % (what, fields))
+        counted = float(fields["cpu_s"]) >= floor_s
+        marked = fields.get("cpu_src", "") not in ("", "job", "child")
+        self.assertTrue(counted or marked, "cpu_s=%s cpu_src=%s: %s is short of %.2f s and the line marks no floor"
+                        % (fields["cpu_s"], fields.get("cpu_src", "-"), what, floor_s))
+
 
 class CpuLogTest(CompileCpuCase):
     """The CPU and the work label on each log line, on the skip path (Windows and no-op hosts) and the granted path (a Mac)."""
@@ -179,8 +189,26 @@ class NoOpRunTest(CompileCpuCase):
     def test_github_actions_true_takes_no_slot_and_loads_no_sim_lease(self):
         self.check_noop("GITHUB_ACTIONS")
 
+    def check_queue_off_reads_var_first(self, var):
+        """queue_off is True for `var` alone when the host reads say Mac (not Windows, `uname -s` Darwin). Windows would force
+        the skip by itself, so its read is patched away. The control: with `var` unset, the same reads give False."""
+        module = load_queue_module()
+        host = [mock.patch.object(module, "on_windows", lambda: False), mock.patch.object(module, "uname_s", lambda: "Darwin")]
+        with mock.patch.dict(os.environ, clean_env(self.config), clear=True), contextlib.ExitStack() as stack:
+            for patch in host:
+                stack.enter_context(patch)
+            self.assertFalse(module.queue_off(), "control: queue_off is True on a Mac host with %s unset" % var)
+            with mock.patch.dict(os.environ, clean_env(self.config, **{var: "true"}), clear=True):
+                self.assertTrue(module.queue_off(), "%s=true: queue_off is False on a Mac host, so the variable is not read" % var)
 
-BUSY_FLOOR_S = 0.4  # the busy loop burns 0.5 s; a run's CPU under this floor is short of the loop
+    def test_queue_off_reads_ci_on_a_mac_host(self):
+        self.check_queue_off_reads_var_first("CI")
+
+    def test_queue_off_reads_github_actions_on_a_mac_host(self):
+        self.check_queue_off_reads_var_first("GITHUB_ACTIONS")
+
+
+FLOOR_FRACTION = 0.8  # a run under sh -c counts at least this share of the busy loop's CPU, as a direct child measures it
 REFUSE_OPEN = ('q._WinTimes.open_process = lambda self, pid: (_ for _ in ()).throw(OSError(5, "test: OpenProcess refused")); '
                'sys.exit(q.main(sys.argv[1:]))')
 REFUSE_JOIN = ('q._WinTimes.join_new_job = lambda self: (_ for _ in ()).throw(OSError(5, "test: nested job refused")); '
@@ -204,8 +232,20 @@ def windowsapps_python():
     return found if "windowsapps" in found.lower() else None
 
 
+def direct_busy_cpu():
+    """The CPU seconds a direct child of this process spends in the busy loop, read by the child at its end."""
+    proc = subprocess.run([sys.executable, "-c", BUSY_SRC + "print(time.process_time())\n"], stdin=subprocess.DEVNULL,
+                          capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+    return float(proc.stdout.strip())
+
+
+def sh_python_cmd(program, src):
+    """CMD as `sh -c "PROGRAM -c SRC"`: the shell starts the program, as a CI shell step does."""
+    return ["sh", "-c", "%s -c %s" % (shlex.quote(program), shlex.quote(src))]
+
+
 class JobEscapeTest(CompileCpuCase):
-    """The CPU line says where its CPU came from when the job total may not hold the work (review round 1, F1)."""
+    """The CPU line says where its CPU came from when the job total may not hold the work."""
 
     def run_driver(self, body, args):
         """`body` run against the queue module as q, in a child process; `args` are its argv. The patches are this test's."""
@@ -222,16 +262,27 @@ class JobEscapeTest(CompileCpuCase):
         self.assertIn("cpu_src", fields, "cpu_s=%s came from the job total with no child handle, and the line has no cpu_src marker"
                       % fields["cpu_s"])
 
-    @unittest.skipUnless(os.name == "nt" and windowsapps_python(),
-                         "no WindowsApps python3 alias here: the alias is the launcher that starts its program outside the job")
-    def test_work_the_alias_starts_is_marked_or_not_a_bare_low_number(self):
-        proc = self.run_queue(["--work", "lint"], [windowsapps_python(), "-c", BUSY_SRC])
+    @unittest.skipUnless(os.name == "nt" and windowsapps_python() and shutil.which("sh"),
+                         "needs Windows, the WindowsApps python3 alias and sh on PATH (Git for Windows): the alias is the launcher "
+                         "that starts its program outside the job")
+    def test_the_alias_under_sh_c_counts_its_cpu_or_marks_a_floor(self):
+        floor = FLOOR_FRACTION * direct_busy_cpu()
+        proc = self.run_queue(["--work", "lint"], sh_python_cmd("python3", BUSY_SRC))
         self.assert_exit(proc)
-        fields = self.last_run("the WindowsApps alias run")
-        self.assertRegex(fields.get("cpu_s", ""), NUMBER, "the alias run logged no cpu_s: %s" % fields)
-        self.assertTrue(float(fields["cpu_s"]) >= BUSY_FLOOR_S or "cpu_src" in fields,
-                        "cpu_s=%s with no cpu_src: the alias's work may have run outside the job, and the line does not say so"
-                        % fields["cpu_s"])
+        self.assert_counted_or_floor(self.last_run("the alias under sh -c"), floor,
+                                     "the busy loop the alias starts under sh -c")
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("sh"),
+                         "the sh -c shape needs Windows and sh on PATH (Git for Windows)")
+    def test_a_real_python_under_sh_c_is_counted_in_full(self):
+        """The control for the alias case: the same shape with the interpreter itself, which the job total does count."""
+        floor = FLOOR_FRACTION * direct_busy_cpu()
+        proc = self.run_queue(["--work", "lint"], sh_python_cmd(sys.executable.replace("\\", "/"), BUSY_SRC))
+        self.assert_exit(proc)
+        fields = self.last_run("a real python under sh -c")
+        self.assertRegex(fields.get("cpu_s", ""), NUMBER, "the log line has no cpu_s: %s" % fields)
+        self.assertGreaterEqual(float(fields["cpu_s"]), floor,
+                                "cpu_s=%s: a real python under sh -c is short of %.2f s" % (fields["cpu_s"], floor))
 
     @unittest.skipUnless(os.name == "nt", "the Job Object is Windows only")
     def test_a_refused_job_join_logs_cpu_src_child(self):
@@ -244,7 +295,7 @@ class JobEscapeTest(CompileCpuCase):
 
 
 class StopDuringStartTest(CompileCpuCase):
-    """A stop that lands during Popen: the child may have started, so the line never says it used no CPU (review round 1, F4)."""
+    """A stop that lands during Popen: the child may have started, so the line never says it used no CPU."""
 
     def test_a_stop_during_popen_never_logs_zero_cpu_for_a_started_child(self):
         code = "import sys; sys.path.insert(0, %r); import compile_queue as q; %s" % (HERE, STOP_IN_POPEN)
@@ -255,7 +306,7 @@ class StopDuringStartTest(CompileCpuCase):
 
 
 class WaitsAndWorkTest(CompileCpuCase):
-    """The per-work line of `waits`, and the refusal of a bad --work label (review round 1, F5)."""
+    """The per-work line of `waits`, and the refusal of a bad --work label."""
 
     def test_waits_prints_one_line_per_work_type(self):
         os.makedirs(os.path.join(self.config, "state"))

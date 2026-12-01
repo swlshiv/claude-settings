@@ -825,7 +825,8 @@ class LeaseCommandTest(LeaseCase):
 # compile-<hosthash>-<n>), 2 when the run is refused (a refused push, a ref that keeps changing, a full disk, bad usage).
 # Store: no folder store (COMPILE_QUEUE_HOME goes away). --repo-dir or --remote names a git remote. With neither named, a Mac run that is
 # not a no-op takes a compile cell in sim-lease's state, ${CLAUDE_CONFIG_DIR:-~/.claude}/state/sim-lease/leases.json (bin/sim-lease). Log: $CLAUDE_CONFIG_DIR/state/
-# compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`.
+# compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`
+# then `work=<label> cpu_s=<CPU seconds of CMD and its tree, or -> wall_s=<seconds CMD ran>`, and on Windows `cpu_src=<job|child>`.
 # Env: COMPILE_SLOTS (a positive integer; the count is floored at 3 and never above the CPU count), COMPILE_SLOT_HELD (set by a run
 # for its CMD), COMPILE_QUEUE_HOST (the host id the queue hashes; the test seam for a second host), COMPILE_QUEUE_CPUS (the CPU count
 # the queue reads in place of os.cpu_count(); the test seam for a small count), CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE (cloud),
