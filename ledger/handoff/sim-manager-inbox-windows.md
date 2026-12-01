@@ -579,3 +579,25 @@ also in making that fix for the merge tool that wont break it for  mac side righ
 ```
 20a is fine. Stepping out again and will check in in the monring
 ```
+### 2026-12-01 09:12 CST (UTC-06:00)
+- fb-0912-1 [standing] -> handoff (after each compaction, re-read the ledger handoff and every plan file it points to, whole, before answering on CI, merge or load; I had not since the last compaction)
+- fb-0912-2 [note] -> noted (a fix commit should not pay a full CI rerun, and a prose conflict should not cause test reruns but must still be resolved; he asks for the fastest effective route; answer owed after the re-read; open sheet, NIGHT RUN line; question 22 stays open; not-a-grant for any build)
+```
+<!-- reply 2 -->
+> That is why a CI red costs a full 27 to 44 minutes again. A narrower rerun after a red (failed jobs plus what the fix touches) would be a new build that changes what proof a merge accepts. Tell me if you want it planned.
+
+this should just not be the case -- did you re read all the handoff material and plans that were given to you in full at any point since your copmactions? just do so to see/try to reorient
+
+<!-- reply -->
+> Question 22, revised by the refuter: stop the records index from voiding finished passes.
+
+it just feels like prose conflicts should not cause test reruns, but prose conflicts ought to still be resolved too -- what scenario brings me this result in the fastest/effective wayh possible?
+
+
+
+```
+### 2026-12-01 09:13 CST (UTC-06:00)
+- fb-0913-1 [note] -> noted (the re-read covers every plan file the ledger handoff points to; part of fb-0912-1; open sheet, NIGHT RUN line)
+```
+including all the plan files the ledger handoff points to please
+```
