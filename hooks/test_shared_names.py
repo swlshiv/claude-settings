@@ -551,13 +551,16 @@ def case_scan_passes_a_fallback_copy_whose_default_sits_in_a_helper():
 
 
 def case_guard_lane_tag_is_the_shared_object():
-    """hooks/guard.py holds LANE_TAG as shared_names.LANE_TAG, the one object. A literal copy of the same string
-    reads equal to it, so the case asks for identity."""
+    """hooks/guard_load_brake.py holds LANE_TAG as shared_names.LANE_TAG, the one object. The lane-session brake reads
+    it there. A literal copy of the same string reads equal to it, so the case asks for identity."""
     shared = _shared()
-    guard = importlib.import_module("guard")
-    got = getattr(guard, "LANE_TAG", None)
-    return got is shared.LANE_TAG, "guard.LANE_TAG=%r is shared_names.LANE_TAG: %s" % (
-        got, got is shared.LANE_TAG)
+    brake = importlib.import_module("guard_load_brake")
+    got = getattr(brake, "LANE_TAG", None)
+    if got is None:
+        return False, "guard_load_brake binds no LANE_TAG"
+    if got is not shared.LANE_TAG:
+        return False, "guard_load_brake.LANE_TAG=%r is a second home, not shared_names.LANE_TAG" % (got,)
+    return True, "guard_load_brake.LANE_TAG is shared_names.LANE_TAG"
 
 
 def case_report_guard_lane_tag_is_the_shared_object():
@@ -613,7 +616,7 @@ CASES = [
     ("(k) shared_names holds lane_head_refs: the bare step slug and lane/<slug>", case_lane_head_refs_pinned),
     ("(k2) build.py and the archive guard import lane_head_refs, with no copy of it or the lane/ prefix",
      case_one_home_for_lane_heads),
-    ("(l) guard.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
+    ("(l) guard_load_brake.py holds LANE_TAG as shared_names' own object", case_guard_lane_tag_is_the_shared_object),
     ("(l2) lint/report_guard.py holds LANE_TAG as shared_names' own object",
      case_report_guard_lane_tag_is_the_shared_object),
     ("(l3) guard_merge binds ROLE_TAG_PREFIX and TOPIC_TAG_PREFIX to shared_names' tags, not literals",

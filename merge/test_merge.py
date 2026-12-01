@@ -3061,6 +3061,21 @@ class CutBranchTree(Env):
         put(os.path.join(self.wt, "scratch.txt"), "an uncommitted edit\n")
         self.assertKept(self.cut(merged), r"feat kept here: .*dirty")
 
+    def test_clean_merged_tree_holding_an_ignored_owner_backup_is_kept_with_its_reason(self):
+        """A clean, merged tree that holds the owner's backup under `local/` is KEPT on the merge route. The
+        merge reaches the tree through `remove_held_tree`, which asks the sweep's fast path. `local/` is
+        git-ignored and outside the throwaway set (decided 12:24 CST Nov 30, 2026), so the one `kept
+        here` line names `ignored-kept`. The branch stays too."""
+        merged = self.merged_feat()
+        self.worktree()
+        exclude = os.path.join(self.co, sh(self.co, "git", "rev-parse", "--git-path", "info/exclude"))
+        with open(exclude, "a", encoding="utf-8") as handle:
+            handle.write("local/\n")
+        put(os.path.join(self.wt, "local", "backup.xlsm"), "owner backup\n")
+        status = sh(self.wt, "git", "status", "--porcelain", "--ignored")
+        self.assertIn("!! local/", status, "scope: the backup must be git-ignored, not untracked")
+        self.assertKept(self.cut(merged), r"feat kept here: .*ignored-kept")
+
     def test_head_with_a_commit_the_default_branch_lacks_is_kept(self):
         merged = self.merged_feat()
         self.worktree()
@@ -6190,8 +6205,30 @@ class GhHalf(Env):
         red, pending, _ = merge.Host.classify({"checks": [("skipping", "")], "checks-windows": [("skipping", "")]}, ["checks", "checks-windows"])
         self.assertEqual(pending, [])
         self.assertTrue(any("no check ran on this head" in r for r in red), red)
-        self.assertTrue(any("gh workflow run checks.yml --ref" in r for r in red), red)
+        self.assertFalse(any("checks.yml --ref <branch>" in r for r in red), red)  # never a dispatch on the PR branch
+        self.assert_empty_commit_route(" ".join(red))
         self.assertTrue(any("gh pr ready" in r for r in red), red)
+
+    def test_a_no_check_ran_remedy_joins_the_archive_push_to_the_delete_with_and(self):
+        # ci-hygiene step 5b: the archive push and the remote delete are one && chain. Without the &&, the guard refuses the delete.
+        red, _, _ = merge.Host.classify({"checks": [("skipping", "")], "checks-windows": [("skipping", "")]}, ["checks", "checks-windows"])
+        self.assertIn('git push origin "origin/<new-branch>:refs/heads/archive/<new-branch>" && git push origin --delete <new-branch>', " ".join(red),
+                      "the archive push and the remote delete are not joined by &&")
+
+    def test_a_no_check_ran_remedy_offers_no_push_anew_after_the_delete(self):
+        # The delete ends the route. A push anew offered after it sends the reader to a second head, not to the delete.
+        red, _, _ = merge.Host.classify({"checks": [("skipping", "")], "checks-windows": [("skipping", "")]}, ["checks", "checks-windows"])
+        text = " ".join(red)
+        at = text.rfind("delete")  # the route's last delete step
+        self.assertGreaterEqual(at, 0, "the remedy has no delete step")
+        self.assertNotIn("or push anew", text[at:], "the remedy offers push anew after the delete")
+
+    def assert_empty_commit_route(self, text):
+        # The route's real words, written out here so no test compares the constant with itself: an empty commit on a new branch,
+        # a dispatch on that branch, and no dispatch on the PR's own branch.
+        self.assertIn("git commit-tree <head-sha>^{tree} -p <head-sha>", text, "the remedy lost the empty commit on a new branch")
+        self.assertIn("gh workflow run checks.yml --ref <new-branch>", text, "the remedy lost the dispatch on the new branch")
+        self.assertNotIn("checks.yml --ref <branch>", text, "the remedy names the PR's own branch after --ref")
 
     def test_a_draft_head_with_all_jobs_passed_required_is_red_not_pending(self):
         # A draft run skips every job, scope included, so all-jobs-passed skips too. No run is coming for this head: red wins over pending.
@@ -6297,7 +6334,8 @@ class GhHalf(Env):
         rc, out = self.go()
         self.assertEqual(rc, 1, out)
         self.assertIn("no check ran on this head", out)
-        self.assertIn("gh workflow run checks.yml --ref", out)
+        self.assertNotIn("checks.yml --ref feat", out)  # never a dispatch on the PR branch
+        self.assert_empty_commit_route(out)
         self.assertNotIn(MERGE_CALL, self.calls())
         self.assertEqual(self.head(), before)
 
@@ -6348,7 +6386,7 @@ class GhHalf(Env):
         self.set(checks_seq=[[("checks", "skipping", "")]])
         rc, out = self.go()
         self.assertEqual(rc, 1, out)
-        self.assertIn("gh workflow run checks.yml --ref feat", out)
+        self.assertIn("Do not dispatch on `feat`", out)
         self.assertNotIn("<branch>", out)
 
     def test_cancelled_and_unknown_buckets_stop_the_run(self):
@@ -9228,7 +9266,7 @@ class ReadyChecksRun(unittest.TestCase):
         calls = self.ci_job_calls(["check invariants", "records page"])
         self.assertEqual(len(calls), 1, calls)
         argv = [a for a in calls[0][2:] if a != "--pinned"]
-        self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main"], calls[0])
+        self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
 
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
@@ -15435,7 +15473,7 @@ class RedMainBrake(Env):
         self.merged(rc, out)
 
     def test_a_green_dispatch_run_clears_an_older_red_push_run(self):
-        self.green_run_of("workflow_dispatch")  # `gh workflow run checks.yml --ref main`, the remedy classify prints
+        self.green_run_of("workflow_dispatch")  # a dispatch run on main (`gh workflow run checks.yml --ref main`) clears an older red push run
 
     def test_a_green_schedule_run_without_the_red_job_does_not_clear_an_older_red_push_run(self):
         """Re-pointed by ruling Q5 v (owner, chat, 10:42 CST Nov 20, 2026): a PR may merge onto a red main. It was a refusal."""
