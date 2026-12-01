@@ -3283,8 +3283,9 @@ def held_by_live_process(path, owner=None, windows_settled_only=False):
     kernel thread (kernel_thread): the other unreadable pids (pid 1, another user's) are no holder of this folder. OWNER defaults to the pid in the folder's name
     (folder_owner). A folder with no owner pid keeps for no unreadable pid.
     One call reads the pid-to-parent table once (sweep.parent_table_once): every climb of its unreadable pids reads that one table, never a fresh walk per step.
-    windows_settled_only (the test-temp sweep sets it): on Windows an unreadable pid holds only when its chain settles at OWNER, because there almost
-    every such chain ends at an exited parent and counts as a holder, so the sweep never removed a stale folder. Other callers keep the wider read."""
+    windows_settled_only (every production caller sets it: the test-temp sweep and both scratch cleaners): on Windows an unreadable pid holds only when its
+    chain settles at OWNER, because there almost every such chain ends at an exited parent and counts as a holder, so a stale folder was never removed.
+    Off Windows the flag changes nothing. Left unset, an unsettled chain also holds."""
     owner = folder_owner(path) if owner is None else owner
     if owner is not None and owner <= 1:
         owner = None  # init is every process's ancestor, so it ties none of them to this folder
@@ -3328,7 +3329,7 @@ def held_by_live_process(path, owner=None, windows_settled_only=False):
 def sweep_dead_folders(temp):
     """Remove each ci-job-lint, ci-job-pin and mutate_guard folder directly in TEMP whose name carries a dead pid: a run that died left it.
     A live pid and a name with no pid stay, and so does a folder a live process holds (held_by_live_process).
-    Ruling 20a (owner, 00:30 CST Dec 1): the hold read uses windows_settled_only, so on Windows an unreadable pid holds only when its chain settles at the dead owner."""
+    The hold read is settled-only on Windows: an unreadable pid holds a folder only when its chain settles at the dead owner, else no stale folder would ever go."""
     try:
         names = os.listdir(temp)
     except OSError:
@@ -3357,7 +3358,7 @@ def sweep_dead_trees(root):
             m = MERGE_LOCK.fullmatch(line[len("locked"):].strip())
             tmp = os.path.dirname(path)
             if (m and os.path.basename(path) == "tree" and os.path.basename(tmp).startswith(("merge-wt-", "merge-fresh-"))
-                    and os.path.dirname(tmp) == temp and not pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)), windows_settled_only=True)):  # ruling 20a (owner, 00:30 CST Dec 1)
+                    and os.path.dirname(tmp) == temp and not pid_alive(int(m.group(1))) and not held_by_live_process(tmp, int(m.group(1)), windows_settled_only=True)):  # settled-only on Windows, else an unsettled chain would keep every stale tree
                 drop_worktree(root, tmp, path)
 
 
