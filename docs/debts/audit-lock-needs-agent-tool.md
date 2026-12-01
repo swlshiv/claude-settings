@@ -6,4 +6,4 @@
 
 **Decision.** `precompact-handoff` (item 16, the audit after each compaction).
 
-**Retire.** A session whose tools hold no Agent or Task is not held by an owed audit, or the audit has a second remedy it can run. No case shows that yet. A case that runs such a session, owes the audit, and shows its Bash call allowed after the handoff read would show it closed.
+**Retire.** A session whose tools hold no Agent or Task is not held by an owed audit, or the audit has a second remedy it can run. A new case in `hooks/test_handoff_wave2.py` would show it closed: that session's Bash call after the handoff read is allowed. No such case exists yet.
