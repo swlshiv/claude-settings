@@ -3665,14 +3665,16 @@ def judge(payload) -> None:
         refuse(tool, "deny", "handoff-unread", HANDOFF_UNREAD_REASON % handoff_unread_fields(unread, payload), unread)
     # 0, compaction-audit. Once the handoff is read, no call runs from the main session until it sends the audit
     # step 3 of the handoff prompt asks for: a spawn whose brief opens with `Audit:`. The spawn passes this rule
-    # and is marked in AUDIT_SPAWN_PASSED. main() clears the flag when judge() returns, or when a later rule crashes
-    # after the mark (main() fails open on a crash, so the spawn runs). A later refusal clears nothing.
-    # A failed import allows.
+    # and is marked in AUDIT_SPAWN_PASSED. main() marks the flag sent when judge() returns, or when a later rule crashes
+    # after the mark (main() fails open on a crash, so the spawn runs). A later refusal marks nothing. A sent flag holds
+    # every other call until the audit agent ends (guard_handoff.audit_hold_judge). A failed import allows.
     try:
         from reread_check import audit_pending, audit_spawn
     except Exception:
         audit_pending = None
     pending = audit_pending(payload) if audit_pending else ""
+    if not pending:   # a sent audit: held while its agent runs (guard_handoff); a denied spawn comes back owed
+        pending = guard_handoff.audit_hold_judge(payload, tool, tool_input, audit_disk_cleanup_hit)
     if pending:
         if audit_spawn(payload, SPAWN_TOOLS):
             AUDIT_SPAWN_PASSED.append(True)
