@@ -549,3 +549,23 @@ Back to answer a few questions if you only have a few big rocks I could answer t
 ```
 are PR runs different from ci runs to merge?
 ```
+### 2026-11-30 23:55 CST (UTC-06:00)
+```
+lets leave16 unanswered for now id like u to just stay status quo on it for tn and ill decide in the morning if i pick c or not
+```
+### 2026-11-30 23:59 CST (UTC-06:00)
+```
+i have no clue how temp got wiped but why was everyone just living uncommitted in temp anyways ?
+```
+### 2026-11-30 23:59 CST (UTC-06:00)
+```
+ive never had this temp wile thing occur on mac if that means anythibg
+```
+### 2026-11-30 23:59 CST (UTC-06:00)
+```
+also in making that fix for the merge tool that wont break it for  mac side right
+```
+### 2026-12-01 00:30 CST (UTC-06:00)
+```
+20a is fine. Stepping out again and will check in in the monring
+```
