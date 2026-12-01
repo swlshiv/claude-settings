@@ -13,6 +13,7 @@ A capability has one home. Read this page before you build a helper, and extend 
 - exporting a commit's tree into a folder — `hooks/tree_export.py:export_tree`
 - reading source text with comments and strings blanked — `skills/plain-english-map/scripts/lib/source-text.mjs:blankCommentsAndStrings`
 - taking, giving back and lifting a lease in git — `hooks/lease.py`
+- taking a try-once OS file lock, held until the file closes (msvcrt on Windows, fcntl elsewhere) — `hooks/ci_wake.py:lock_fd`
 - the list of files that make up the guard set, read by install.sh, install.ps1 and the CI scope script — `hooks/guard-set.txt`
 
 ## Code files

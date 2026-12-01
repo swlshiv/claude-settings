@@ -36,6 +36,7 @@ Seams: CI_WAKE_DEADLINE, the watch budget in seconds (default DEFAULT_DEADLINE, 
 timeout in settings.json). CI_WAKE_LOCK_DIR, the folder of the per-PR lock files.
 The cancelled-twin rule is merge.py's `Host.judge_runs`, loaded through guard_merge.merge_module.
 """
+import errno
 import json
 import os
 import re
@@ -258,19 +259,34 @@ def mcp_ready_calls(tool_input):
     return [(str(number), "%s/%s" % (owner, repo))]
 
 
+LOCK_BUSY = (errno.EACCES, errno.EAGAIN, errno.EDEADLK)  # msvcrt gives EACCES or EDEADLK for a held byte, flock gives EAGAIN or EACCES
+
+
+def lock_fd(fd, offset=0):
+    """The one home of the try-once exclusive OS lock on an open file `fd` (msvcrt on Windows, fcntl elsewhere). It never waits, and it is held until the file closes:
+    the OS frees it when the process dies, kill included.
+    -> "taken"; "held" when another holder has it (BlockingIOError, or an errno in LOCK_BUSY); "unread" for any other error, so a caller that must not refuse on a broken lock can tell it from a held one.
+    Windows locks one byte at `offset`, so a lock past the text leaves the text readable to a refused caller. flock locks the whole file and ignores `offset`: it is advisory, so a reader is never blocked.
+    Cost: one lock call."""
+    try:
+        if os.name == "nt":
+            import msvcrt
+            os.lseek(fd, offset, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        return "held" if isinstance(exc, BlockingIOError) or exc.errno in LOCK_BUSY else "unread"
+    return "taken"
+
+
 def lock_pr(pr, lock_dir):
     """Take the one lock of this PR for the life of the process. False when another watcher holds it."""
     key = re.sub(r"[^A-Za-z0-9._-]+", "_", str(pr.get("url") or pr["number"]))
     os.makedirs(lock_dir, exist_ok=True)
     fd = os.open(os.path.join(lock_dir, key + ".lock"), os.O_CREAT | os.O_RDWR)
-    try:
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    if lock_fd(fd) != "taken":
         os.close(fd)
         return False
     HELD.append(fd)
