@@ -173,6 +173,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `design-agents` | Owner, 2026-11-04 07:56 CST (Cockpit item 204 a): the design reviewer runs beside review round 1, on the first built head, so design fixes ride the normal review rounds. | [`docs/decisions/design-agents.md`](../docs/decisions/design-agents.md) |
 | `design-skills` | Owner, 2026-10-10: three third-party skills apply to any repo with screens. | [`docs/decisions/design-skills.md`](../docs/decisions/design-skills.md) |
 | `detached-launch-refused` | The `detached-launch` rule in `hooks/guard.py` refuses a command that starts a process and detaches it from the session. | [`docs/decisions/detached-launch-refused.md`](../docs/decisions/detached-launch-refused.md) |
+| `dispatch-not-on-pr-head` | Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a manual run when its ref's commit is the head of an open pull request (PR) that shows any run: queued, in progress, waiting, requested, pending or completed. | [`docs/decisions/dispatch-not-on-pr-head.md`](../docs/decisions/dispatch-not-on-pr-head.md) |
 | `docs-only-prs-skip-review` | A pull request that changes only prose or docs, and touches no rule, guard, check or product code, gets no full review. | [`docs/decisions/docs-only-prs-skip-review.md`](../docs/decisions/docs-only-prs-skip-review.md) |
 | `draft-until-reviewed` | Owner, 2026-10-10 and 2026-10-13: every PR opens as a draft, and CI skips draft PRs. | [`docs/decisions/draft-until-reviewed.md`](../docs/decisions/draft-until-reviewed.md) |
 | `duo-fold-tool` | bin/duo-fold is the one fold for the iPhone Duo simulator | [`docs/decisions/duo-fold-tool.md`](../docs/decisions/duo-fold-tool.md) |
@@ -408,6 +409,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 
 | Slug | Gist | Link |
 |---|---|---|
+| `agent-bash-handoff-write` | An agent that writes the handoff with a Bash call, such as `cp`, inside the post-compaction window sets no re-read flag, so the main session is not told to read the rewrite. | [`docs/debts/agent-bash-handoff-write.md`](../docs/debts/agent-bash-handoff-write.md) |
 | `agent-reports-with-live-watcher` | No check stops an agent that sends its final report while a Monitor or background task it started is still running. | [`docs/debts/agent-reports-with-live-watcher.md`](../docs/debts/agent-reports-with-live-watcher.md) |
 | `agent-session-tools` | On 2026-11-07 an agent called session tools by mistake. | [`docs/debts/agent-session-tools.md`](../docs/debts/agent-session-tools.md) |
 | `aligned-skips-agents-skills` | Round 1 review found `agents/reviewer.md` lines 75-77 copy text of `hold-unsafe-after-round-3` and cite it. | [`docs/debts/aligned-skips-agents-skills.md`](../docs/debts/aligned-skips-agents-skills.md) |
@@ -416,6 +418,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `arbiter-merge-tag-unknown` | Owner pick c (waiting-page item 867, 2026-11-15 11:37 CST) lets the arbiter merge under the standing merge role. | [`docs/debts/arbiter-merge-tag-unknown.md`](../docs/debts/arbiter-merge-tag-unknown.md) |
 | `archive-guard-child-repo-read` | The archive guard cannot read a child lane's repo until `add_repo` attaches that repo to the session. | [`docs/debts/archive-guard-child-repo-read.md`](../docs/debts/archive-guard-child-repo-read.md) |
 | `ask-defaults-write-apple` | Between 02:55 and 03:15 CST on 2026-11-29, a builder probe ran `defaults write com.apple.dt.Xcode IDECustomDerivedDataLocation ...` with `CFFIXED_USER_HOME` set. | [`docs/debts/ask-defaults-write-apple.md`](../docs/debts/ask-defaults-write-apple.md) |
+| `audit-lock-needs-agent-tool` | After a compaction the guard refuses every main-session call until an `Audit:` spawn passes. | [`docs/debts/audit-lock-needs-agent-tool.md`](../docs/debts/audit-lock-needs-agent-tool.md) |
 | `banchi-build-steps` | A pending Banchi step is a line `` 0. `step <slug>` `` in a file in `docs/gates/steps/`. | [`docs/debts/banchi-build-steps.md`](../docs/debts/banchi-build-steps.md) |
 | `base-read-diff-only-check` | A ready check that reads only the diff from the base to the head passes on the merge base of HEAD and origin/<base>, because its diff there is empty. | [`docs/debts/base-read-diff-only-check.md`](../docs/debts/base-read-diff-only-check.md) |
 | `bg-end-false-alarms` | The rule splits script names on `:` and `-`, so `build:dev` and `test-watch-ci` read as servers. | [`docs/debts/bg-end-false-alarms.md`](../docs/debts/bg-end-false-alarms.md) |
@@ -481,6 +484,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `granted-round-4-briefs` | The review record now accepts a granted round 4, which is the final round. | [`docs/debts/granted-round-4-briefs.md`](../docs/debts/granted-round-4-briefs.md) |
 | `green-head-base-not-compared` | `green-head.sh` names the newest earlier green run of the pull request, with no base check. | [`docs/debts/green-head-base-not-compared.md`](../docs/debts/green-head-base-not-compared.md) |
 | `guard-lane-lint-unknown` | A lane lint of a change that picks a guard suite reads the guard shard steps of `checks-guard` to `checks-guard-4` as unknown, because their `NODE_PATH` expression needs `github.workspace`, which only CI sets up. | [`docs/debts/guard-lane-lint-unknown.md`](../docs/debts/guard-lane-lint-unknown.md) |
+| `guard-merge-mutant-target` | `hooks/mutate_guard.py` has no mutant target for `hooks/guard_merge.py`. | [`docs/debts/guard-merge-mutant-target.md`](../docs/debts/guard-merge-mutant-target.md) |
 | `guard-merge-stale-texts` | Two texts in `hooks/guard_merge.py` are stale. | [`docs/debts/guard-merge-stale-texts.md`](../docs/debts/guard-merge-stale-texts.md) |
 | `guard-split-f821-lint-gap` | After the guard split, `ruff` reads each section file alone. | [`docs/debts/guard-split-f821-lint-gap.md`](../docs/debts/guard-split-f821-lint-gap.md) |
 | `guard-stdin-not-utf8` | `_force_utf8_streams` reconfigures stdout and stderr only. | [`docs/debts/guard-stdin-not-utf8.md`](../docs/debts/guard-stdin-not-utf8.md) |
@@ -646,6 +650,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](../docs/debts/start-session-load-unbraked.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](../docs/debts/stops-holds-reword-gap.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](../docs/debts/sweep-reaps-local-stable.md) |
+| `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](../docs/debts/taskstop-leaves-tree.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](../docs/debts/time-pinned-first-line-only.md) |
 | `time-pinned-new-test-old-sleep` | `--check --base` fails only on a finding whose own line the branch adds. | [`docs/debts/time-pinned-new-test-old-sleep.md`](../docs/debts/time-pinned-new-test-old-sleep.md) |
 | `time-pinned-offset-clock-input` | `self.assertIsNone(f(1, time.monotonic() - 1))` reads a clock difference inside an assert call's arguments, so the finder lists it as an elapsed-assert. | [`docs/debts/time-pinned-offset-clock-input.md`](../docs/debts/time-pinned-offset-clock-input.md) |

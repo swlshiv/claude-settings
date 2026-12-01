@@ -1,6 +1,6 @@
 # section 43700
 FAMILY = "compaction-audit"
-# main() clears the audit flag once judge() returns for an Audit: spawn. A crash in a later rule ends judge() another
+# main() marks the audit flag sent once judge() returns for an Audit: spawn (the hold clears it later). A crash in a later rule ends judge() another
 # way: main() logs guard-crash and fails open, so the spawn runs and the flag stays. Every later call is then refused
 # with "the handoff audit is still owed". The crash these cases hold: a spawn in a repo with a pointer checkout reaches
 # guard_core.layout_module() through role_model_check, and a lint folder with no lint/layout.py raises there.
@@ -61,12 +61,16 @@ def ca_hook(folder, mode, payload, cfg):
                           input=json.dumps(payload), capture_output=True, text=True, env=ca_env(cfg), timeout=120)
 
 
-def ca_call(folder, cfg, tool, tool_input, where=None):
+def ca_call(folder, cfg, tool, tool_input, where=None, agent_id=None, transcript=CA_TRANSCRIPT):
     """One call through the copy's guard.py, in session CA_SID. `where` is the folder the call runs from: the payload's
     cwd and the guard process's own working folder, so a relative script path resolves there, as in a session. None
-    keeps the default, a folder that is not a git tree, with the guard process in the folder the suite runs from."""
-    payload = {"tool_name": tool, "tool_input": tool_input, "cwd": where or NOGIT, "session_id": CA_SID,
-               "transcript_path": CA_TRANSCRIPT}
+    keeps the default, a folder that is not a git tree, with the guard process in the folder the suite runs from.
+    `agent_id` marks a call made inside an agent; `transcript` is the payload's transcript_path (None leaves the key out)."""
+    payload = {"tool_name": tool, "tool_input": tool_input, "cwd": where or NOGIT, "session_id": CA_SID}
+    if transcript:
+        payload["transcript_path"] = transcript
+    if agent_id:
+        payload["agent_id"] = agent_id
     return subprocess.run(guard_start(os.path.join(folder, "hooks", "guard.py")), input=json.dumps(payload),
                           capture_output=True, text=True, env=ca_env(cfg), timeout=120, cwd=where)
 
@@ -87,6 +91,16 @@ def ca_owed(folder, cfg):
     return flag, ""
 
 
+def ca_sent_why(flag):
+    """'' when the audit flag is on disk and reads `sent`: the Audit: spawn passed and marked it, and the hold clears
+    it on the next call (decision precompact-handoff, item 16). Else why."""
+    if not os.path.isfile(flag):
+        return "the audit flag is gone right after the Audit: spawn, so the audit does not hold while its agent runs"
+    with open(flag, encoding="utf-8") as handle:
+        text = handle.read().strip()
+    return "" if text == "sent" else "the audit flag reads %r after the Audit: spawn, want the mark `sent`" % text
+
+
 def ca_crash_line(cfg):
     """The last guard-crash line of the config folder's guard.log, or ''. Evidence for a failure message only."""
     try:
@@ -98,8 +112,9 @@ def ca_crash_line(cfg):
 
 
 def ca_crash_clears_check():
-    """RED on the old code. A pointer checkout whose lint folder lacks layout.py. The Audit: spawn is let through (the
-    crash fails open), so the flag must clear, and the next call must be allowed. The old code keeps the flag."""
+    """A pointer checkout whose lint folder lacks layout.py. The Audit: spawn is let through (the crash fails open), so
+    the spawn marks the flag sent, and the next call (no transcript to read, so the hold opens) must be allowed and
+    clear the flag. A guard that clears at the spawn itself fails the mark step."""
     folder = ca_copy("nolayout", drop_layout=True)
     cfg = ca_config("nolayout-pointer", folder)
     flag, why = ca_owed(folder, cfg)
@@ -109,6 +124,9 @@ def ca_crash_clears_check():
     why = ov_want(spawn[0], spawn[1], "allow", "compaction-audit")
     if why:
         return False, "the valid Audit: spawn was not let through: %s" % why
+    why = ca_sent_why(flag)
+    if why:
+        return False, "after the crashed-through Audit: spawn, %s. Crash: %s" % (why, ca_crash_line(cfg))
     after = _decision(ca_call(folder, cfg, "Bash", CA_BASH))
     why = ov_want(after[0], after[1], "allow", "compaction-audit")
     if why:
@@ -116,11 +134,12 @@ def ca_crash_clears_check():
                        % (why, ca_crash_line(cfg)))
     if os.path.isfile(flag):
         return False, "the next call was allowed, but the audit flag file is still on disk"
-    return True, "the Audit: spawn is let through, the flag clears and the next call is allowed"
+    return True, "the Audit: spawn is let through and marks the flag sent; the next call opens the hold and is allowed"
 
 
 def ca_control_check(name, drop_layout, pointer, label):
-    """A green control: the Audit: spawn clears the flag and the next call is allowed, in a copy of the named shape."""
+    """A green control: the Audit: spawn marks the flag sent, and the next call (no transcript, so the hold opens) is
+    allowed and clears the flag, in a copy of the named shape."""
     folder = ca_copy(name, drop_layout=drop_layout)
     cfg = ca_config(name + "-cfg", folder if pointer else None)
     flag, why = ca_owed(folder, cfg)
@@ -130,13 +149,16 @@ def ca_control_check(name, drop_layout, pointer, label):
     why = ov_want(spawn[0], spawn[1], "allow", "compaction-audit")
     if why:
         return False, "control (%s): the Audit: spawn was not let through: %s" % (label, why)
+    why = ca_sent_why(flag)
+    if why:
+        return False, "control (%s): after the Audit: spawn, %s" % (label, why)
     after = _decision(ca_call(folder, cfg, "Bash", CA_BASH))
     why = ov_want(after[0], after[1], "allow", "compaction-audit")
     if why:
         return False, "control (%s): the next call was refused after the Audit: spawn: %s" % (label, why)
     if os.path.isfile(flag):
         return False, "control (%s): the audit flag file is still on disk" % label
-    return True, "control (%s): the Audit: spawn clears the flag and the next call is allowed" % label
+    return True, "control (%s): the Audit: spawn marks the flag, and the next call opens the hold" % label
 
 
 def ca_refused_clears_nothing_check():
@@ -200,23 +222,26 @@ def ca_pathless_refused_check():
     why = ov_want(spawn[0], spawn[1], "allow", "compaction-audit")
     if why:
         return False, "the Audit: brief that names the transcript path was not let through: %s" % why
-    return True, "an Audit: brief with no transcript path clears nothing; the brief that names the path clears the flag"
+    why = ca_sent_why(flag)
+    if why:
+        return False, "the Audit: brief that names the transcript path: %s" % why
+    return True, "an Audit: brief with no transcript path clears nothing; the brief that names the path marks the flag sent"
 
 
 # LOG_CHECKS_EXTRA joined at section 40805, so this section joins LOG_CHECKS directly, and sets each label's family
 # on LOG_FAMILY (as sections 43400 and 43421 do).
 CA_CHECKS = (
-    ("compaction-audit: an Audit: spawn that a later rule's crash lets through clears the flag, so the next call is allowed",
+    ("compaction-audit: an Audit: spawn that a later rule's crash lets through marks the flag sent, and the next call is allowed",
      ca_crash_clears_check),
-    ("compaction-audit: control, the same Audit: spawn with lint/layout.py present clears the flag",
+    ("compaction-audit: control, the same Audit: spawn with lint/layout.py present marks the flag sent, then opens the hold",
      lambda: ca_control_check("intact", False, True, "layout present, pointer checkout")),
-    ("compaction-audit: control, with no pointer checkout the Audit: spawn clears the flag with lint/layout.py missing",
+    ("compaction-audit: control, with no pointer checkout the Audit: spawn marks the flag sent with lint/layout.py missing",
      lambda: ca_control_check("nolayout-nopointer", True, False, "layout missing, no pointer")),
     ("compaction-audit: a spawn with no Audit: first line is refused and clears nothing, with lint/layout.py missing",
      ca_refused_clears_nothing_check),
     ("compaction-audit: an Audit: spawn that a later rule refuses clears nothing, and the next call is refused",
      ca_later_refusal_check),
-    ("compaction-audit: an Audit: brief that names no transcript path is refused and clears nothing; the brief with the path clears",
+    ("compaction-audit: an Audit: brief that names no transcript path is refused and marks nothing; the brief with the path marks the flag sent",
      ca_pathless_refused_check),
 )
 LOG_CHECKS = LOG_CHECKS + CA_CHECKS
