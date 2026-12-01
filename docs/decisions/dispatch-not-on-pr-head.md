@@ -2,10 +2,10 @@
 
 ## The ruling
 
-Sim Manager pick a, 2026-12-01 00:07 CST: the guard refuses a dispatch run when its ref's commit is the head of an open pull request (PR) that already shows a completed run. The guard allows the dispatch run when the head shows no completed run.
+Sim Manager pick 1, 2026-12-01 02:44 CST: the guard refuses a dispatch run when its ref's commit is the head of an open pull request (PR) that shows a run, completed or in progress. The guard allows the dispatch run only when the head shows no run at all. A manual run is not needed while a run is going, and a dispatch run can still land red on that head.
 
 - A dispatch run is a run that `gh workflow run` starts (a `workflow_dispatch` run).
-- A completed run has status `completed`. Reading, not yet confirmed by the owner: the conclusion does not matter, so a skipped or cancelled run also counts.
+- A run counts whatever its status: queued, in progress or completed. Reading, not yet confirmed by the owner: a queued run, and a skipped or cancelled run, also count.
 - The guard rule `dispatch-pr-head` (the rule this record defines) lives in `hooks/guard_merge.py`.
 - The guard refuses. It never asks: decision `guards-never-ask` (guards refuse, and each refusal names the correct act). The owner's typed override lifts it: decision `owner-override`.
 
@@ -36,8 +36,9 @@ So a branch at the same commit marks the same commit. A dispatch run made after 
 
 ## What the guard does
 
-- Refuse when the head shows a completed run. The reason names the rule, the PR number and the remedy. It never names the branch (rule `git-remedy-never-names-target`: a refusal's remedy never names the forbidden target).
-- Allow when the head shows no completed run.
+- Refuse when the head shows a run, completed or in progress. The reason names the rule, the PR number and the remedy. It never names the branch (rule `git-remedy-never-names-target`: a refusal's remedy never names the forbidden target).
+- Allow when the head shows no run at all.
+- Not built yet: the guard still reads only completed runs (`_dispatch_run_shown` in `hooks/guard_merge.py`).
 - Allow when the PR read fails, with one stderr line that names the read. This copies the rule `ready-pr-push`, the closest precedent.
 - Scope: any workflow, not only `checks.yml`. The run read covers every run except those named in `merge.ignoreChecks`. Any open PR, draft included. A fork's PR matches by commit only, not by branch name.
 
@@ -71,7 +72,6 @@ Not covered. Each becomes a note when seen.
 - A local ref that is stale or missing, in the same-commit check.
 - `sh -c` wrappers beyond what the command readers see.
 - `gh api --input <file>`: the body is not read.
-- A run still in progress is not completed. The ruling allows a dispatch run on that head. The owner has not ruled on that case.
 
 Kind: process
 Home: hooks/guard_merge.py
