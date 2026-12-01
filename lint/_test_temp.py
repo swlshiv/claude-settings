@@ -54,7 +54,8 @@ _MERGE = []  # [the merge tool's module, or None when it did not load]: loaded o
 
 def held(path):
     """True when a live process holds `path` (merge.py held_by_live_process, the one reader of that hold), and when that cannot be read:
-    the merge tool did not load, or the read raised. Unknown keeps the folder: the safe side, since a removed copy kills a running red-run."""
+    the merge tool did not load, or the read raised. Unknown keeps the folder: the safe side, since a removed copy kills a running red-run.
+    One exception: on Windows an unreadable pid whose chain stays unsettled holds nothing here (windows_settled_only), or no stale folder would ever go."""
     if not _MERGE:
         try:
             spec = importlib.util.spec_from_file_location("merge_tool", MERGE_TOOL)
@@ -66,7 +67,7 @@ def held(path):
     if _MERGE[0] is None:
         return True
     try:
-        return bool(_MERGE[0].held_by_live_process(path))
+        return bool(_MERGE[0].held_by_live_process(path, windows_settled_only=True))
     except Exception:
         return True
 
