@@ -602,6 +602,8 @@ it just feels like prose conflicts should not cause test reruns, but prose confl
 including all the plan files the ledger handoff points to please
 ```
 ### 2026-12-01 09:57 CST (UTC-06:00)
+- fb-0957-1 [note] -> noted (his word to land the 14 Microsoft 365 read tools in permissions.allow with a subagent here; covers those 14 entries only, no write tool, no whole server; build is draft PR 4133, the grant is quoted in its body; open sheet, NIGHT RUN line, ALLOWLIST)
+- fb-0957-2 [question] -> answered (why the six write tools stay out, why the hashed id, harmless on the Mac: answered in the 09:59 reply)
 ```
 <!-- reply 3 -->
 > The six SharePoint write tools stay out.
@@ -620,4 +622,10 @@ why do the id hash rather than the broader thing? and either way probably fine n
 
 
 
+```
+### 2026-12-01 11:06 CST (UTC-06:00)
+```
+> The fix planned by the roles lane: during the hold, allow one extra thing, an edit of the session's own inbox file. Everything else stays refused.
+
+ah i see -- is this the best way to solve this? loosening it for this edge case is approved though
 ```
