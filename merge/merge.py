@@ -389,7 +389,7 @@ RED_CITE = "(rule git-red-main-reverts, a red main: its revert or fix is the top
 RED_TESTS_SHOWN = 12  # the failing tests the merge line on a red main names before it says "and N more"
 CANCELLED_NO_RED = "was cancelled with no red job"  # base_state words an unknown cancelled run with it; red_base reads it back to give the cancelled run its own headline
 RERUN_REMEDY = "gh run rerun"  # base_state names it for a cancelled run on the base's head; red_base reads it back to name the remedy in its way out
-RERUN_FAILED_ONLY = "--failed"  # the flag after `{RERUN_REMEDY} <id>` that re-runs a run's failed and cancelled jobs and keeps its passed ones (owner, 12:25 CST Nov 25, 2026); the one home of the form
+RERUN_FAILED_ONLY = "--failed"  # the flag after `{RERUN_REMEDY} <id>` that re-runs a run's failed and cancelled jobs and keeps its passed ones (owner, 16:11 CST Dec 1, 2026, ruling 27c, beside his 15:21 CST Nov 25, 2026 words "lean --failed"): a cancelled run gets it only beside a red run in the same verdict, a first red run always; the one home of the form
 RERUN_IN_FLIGHT = "is a re-run still going"  # base_state words an unknown re-run with it; red_base reads it back to give the re-run its own headline
 BREAKING_MERGE = "breaking merge:"  # base_state words the first red run with a green parent, once its re-run is red again, with it
 MAIN_RUNS_READ = 50  # the runs of the base one read holds: base_state and main_run_verdict read one page, never every page
@@ -2063,11 +2063,11 @@ class Host:
         def where(r):
             return f"run {r['id']} of {r['name']} at {str(r.get('head_sha'))[:9]} ({r.get('html_url')})"
 
-        def rerun_of(r):  # -> the sentence naming a cancelled run's re-run on the base's head: failed-only when a job of the run failed or was cancelled; else the plain re-run, because GitHub may refuse a failed-only one of a run with none
+        def rerun_of(r):  # -> the sentence naming a cancelled run's re-run on the base's head (owner, 16:11 CST Dec 1, 2026, ruling 27c): failed-only only beside a red run in the same verdict and when a job of the run failed, timed out or was cancelled; else the plain re-run (a lone cancelled run, a run with no such job, a run whose jobs were not read)
             jobs = read.get(r["id"])
-            if jobs is not None and any(j.get("conclusion") in ("cancelled", "failure", "timed_out") for j in jobs):
+            if judgment.red and jobs is not None and any(j.get("conclusion") in ("cancelled", "failure", "timed_out") for j in jobs):
                 return f". `{RERUN_REMEDY} {r['id']} {RERUN_FAILED_ONLY}` re-runs that run's failed and cancelled jobs on its own commit, which is the base's head"
-            return f". `{RERUN_REMEDY} {r['id']}` re-runs every job of that run on its own commit, which is the base's head (no job of it failed or was cancelled, so a failed-only re-run has nothing to start)"
+            return f". `{RERUN_REMEDY} {r['id']}` re-runs every job of that run on its own commit, which is the base's head (a failed-only re-run is named only for a cancelled run beside a red run in the same verdict)"
         try:
             clear_rule = load_clear_rule()
             c, out = self.api("actions/runs", fields={"branch": base, "per_page": MAIN_RUNS_READ})
