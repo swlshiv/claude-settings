@@ -4057,7 +4057,7 @@ def model_line_problem(hook, records, reply):
 SEARCH_CLAIM_CHECK = "Search-claim guard"
 SEARCH_CLAIM_REASON = owner_line(
     SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
-SEARCH_CLAIM_GATE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap gate: no match, no further read
+SEARCH_CLAIM_CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test: no match, no further read
 _SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
                       r"builds?|defines?|records?|finds?|found|there\s+(?:is|are|was|were)|there['’]s)")
 SEARCH_NONE_RE = re.compile(
@@ -4128,7 +4128,7 @@ def search_claim_problem(records, text, path):
     search over every state; else ''. A quoted or fenced row and a blockquote with no report label claim nothing. Cost:
     one pass over the reply, and over the records in hand for a claim; agent files are read only for a line the session's
     own searches leave unbacked."""
-    if not SEARCH_CLAIM_GATE_RE.search(text):
+    if not SEARCH_CLAIM_CUE_RE.search(text):
         return ""
     rows = [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
     claims = [c for c in (search_claims.sheet_check_claim(body) for body in rows) if c]

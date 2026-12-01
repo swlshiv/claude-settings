@@ -9,10 +9,8 @@ a valid none. Exit 2, and a failed call, back nothing. A search by an agent the 
 covers the sheet. A quoted or blockquoted line, a template line with <...> placeholders and a line in a fence are no
 claim. A reply with no `Sheet check:` line reads no agent file (the cost pin).
 
-A red case checks a refusal, or a pass, that the Stop run must give. On fd46f16ab1 the bypass cases (a claim gets
-through) and the false-alarm cases (a reply that should pass is refused) fail. The other red cases pass there and guard
-the built check. On 3c896e5856 the false-alarm cases of a PowerShell search, a Grep glob and a ledger glob fail. A green
-case is a control or a cost pin: it passes there, and must stay green.
+A red case checks a refusal, or a pass, that the Stop run must give: a bypass case (a claim gets through) or a
+false-alarm case (a reply that should pass is refused). A green case is a control or a cost pin, and must stay green.
 Each case runs report_guard.py as the Stop hook does. The Stop runner, the transcript records and the run folder come
 from lint/test_report_guard.py, the audit wrapper from lint/test_report_guard_cannot.py, and the local surface env from
 hooks/test_refusal_note.py. This file adds only its cases.
@@ -68,7 +66,7 @@ GLOB_STAR = 'grep -n "merge queue" ledger/*.md'  # a glob that reads the sheet a
 GIT_GREP_SHEET = 'git grep -n "merge queue" %s -- %s' % (SHEET_REF, SHEET)  # git grep: a ref, then the sheet path
 READ_TEXT = "# Open work\n"  # the whole sheet a Read returns; its text is no search result
 # Opens of the session transcript that a reply with no Sheet check line may make: the one read in main() and the one
-# in last_reply(), which reads the file when the hook names no last reply. Measured on origin/main d161a76ce6.
+# in last_reply(), which reads the file when the hook names no last reply.
 TRANSCRIPT_OPENS = 2
 
 
@@ -344,7 +342,7 @@ class SheetCheckStopTests(unittest.TestCase):
         self.assert_blocked(self.stop(records), "a none of the open sheet asked with no search")
 
     def test_sc_green_grep_tool_path_on_the_sheet_backs_the_line_passes(self):
-        # Pin: a Grep call whose path is the sheet file covers the sheet. It passes on the head and must stay green.
+        # Pin: a Grep call whose path is the sheet file covers the sheet, so the line passes.
         records = [trg.human("check the sheet"), *grep_call(SHEET, "tu_g5"), trg.assistant_text(LINE)]
         self.assert_passes(self.stop(records), "a none backed by a Grep call whose path is the sheet")
 
