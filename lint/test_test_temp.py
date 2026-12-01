@@ -8,6 +8,8 @@ against lint/_test_temp.py. The caller's environment is never read: a stray valu
 RunFolderExit cases: run_folder() removes its folder when the process that made it exits. Each case runs a child Python, so the exit is
 the child's own. The child's temp dir is a folder of this run, so a leftover cannot reach the system temp dir.
 
+SweepStaleReadOnly cases: sweep() removes a stale run folder that holds a read-only file. That pins the Windows fault; see the class.
+
 Run: python3 lint/test_test_temp.py [--stand-in PATH]
 """
 import atexit
@@ -20,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from unittest import mock
 
 import _test_temp
@@ -266,6 +269,68 @@ class RunFolderExit(unittest.TestCase):
         found = self.folders(proc, 1)
         self.assertEqual(proc.stderr, "", "a caller that removed its own folder got error text at exit: %s" % proc.stderr)
         self.assertGone(found, "a normal end after the caller removed it")
+
+
+SYNTHETIC_NOW = 1000000000.0  # a fixed clock: no case here reads the real time
+FILE_NAME = "object.txt"  # the one file a stale folder holds
+
+
+def dead_pid():
+    """The pid of a child that has exited and been waited for, so no live process has it."""
+    child = subprocess.Popen([sys.executable, "-I", "-c", "pass"])
+    child.wait(timeout=CHILD_TIMEOUT)
+    return child.pid
+
+
+def stale_sibling(root, read_only):
+    """A run folder under `root`, named <dead pid>-<UUID> like a real one, holding FILE_NAME, which is read-only when `read_only`.
+    Its mtime is set last, since making the file moves the folder's mtime."""
+    folder = os.path.join(root, "%d-%s" % (dead_pid(), uuid.uuid4().hex))
+    os.mkdir(folder)
+    with open(os.path.join(folder, FILE_NAME), "w") as handle:
+        handle.write("object")
+    if read_only:
+        os.chmod(os.path.join(folder, FILE_NAME), stat.S_IREAD)
+    os.utime(folder, (SYNTHETIC_NOW, SYNTHETIC_NOW))
+    return folder
+
+
+class SweepStaleReadOnly(unittest.TestCase):
+    """sweep() removes a stale run folder that holds a read-only file. On Windows rmtree cannot unlink a read-only file, and the sweep's
+    rmtree(ignore_errors=True) hides that error, so the folder stays and each later sweep checks it again. The read-only case pins that
+    Windows fault, and is green on Linux and macOS, where a writable folder unlinks its read-only files. The writable
+    case is the control: green on every OS."""
+
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="sweep-", dir=RUN)
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.addCleanup(make_writable, self.root)  # runs first, so a read-only file comes out before the rmtree
+
+    def sweep_stale(self, read_only):
+        """Sweep one stale sibling under this case's root, with `held` stubbed to False, and return the sibling's path."""
+        folder = stale_sibling(self.root, read_only)
+        file_path = os.path.join(folder, FILE_NAME)
+        own = os.path.join(self.root, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+        now = SYNTHETIC_NOW + _test_temp.MAX_AGE + 60
+        self.assertIsNotNone(_test_temp.RUN_FOLDER_RE.fullmatch(os.path.basename(folder)),
+                             "the case's folder %r is not named like a run folder" % folder)
+        self.assertGreater(now - os.path.getmtime(folder), _test_temp.MAX_AGE, "the case's folder is not over the age limit")
+        writable = bool(os.stat(file_path).st_mode & stat.S_IWUSR)
+        self.assertEqual(writable, not read_only, "the case's file is %s, not %s" % ("writable" if writable else "read-only",
+                                                                                     "read-only" if read_only else "writable"))
+        with mock.patch.object(_test_temp, "held", return_value=False) as held:
+            _test_temp.sweep(self.root, own, now=now)
+        held.assert_called_once_with(folder)
+        return folder
+
+    def test_stale_folder_with_read_only_file_is_removed(self):
+        folder = self.sweep_stale(read_only=True)
+        self.assertFalse(os.path.exists(folder),
+                         "sweep left a stale run folder that holds a read-only file, so the folder stays and each later sweep checks it again")
+
+    def test_stale_folder_with_writable_file_is_removed(self):
+        folder = self.sweep_stale(read_only=False)
+        self.assertFalse(os.path.exists(folder), "sweep left a stale run folder that holds a writable file: the sweep did not remove it")
 
 
 if __name__ == "__main__":
