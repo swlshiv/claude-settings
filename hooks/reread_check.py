@@ -237,28 +237,10 @@ def unread_note(payload):
         return False, ""
 
 
-def written_digest(tool_name, tool_input, handoff):
-    """The digest of the handoff text a Write, Edit or MultiEdit leaves, worked out before the write runs: a Write's
-    content, or the handoff with each edit applied in order. "" when it cannot be worked out (no ranges are stored with
-    it, so a wrong digest costs nothing)."""
-    try:
-        if tool_name == "Write":
-            text = tool_input["content"]
-        else:
-            with open(handoff, "r", encoding="utf-8", newline="") as f:
-                text = f.read()
-            for edit in (tool_input["edits"] if tool_name == "MultiEdit" else [tool_input]):
-                old, new = edit["old_string"], edit["new_string"]
-                text = text.replace(old, new) if edit.get("replace_all") else text.replace(old, new, 1)
-        return handoff_digest(split_lines(text.encode("utf-8")))
-    except Exception:
-        return ""
-
-
 def agent_rewrite(payload):
     """Set the session's re-read flag, marked as an agent's rewrite, when an agent's Write, Edit or MultiEdit names the
-    session's handoff inside the post-compaction window (the audit flag or the rewrite flag is on disk). The flag holds
-    the digest of the new text. Outside the window the write is a pre-compaction checkpoint and sets nothing. The audit
+    session's handoff inside the post-compaction window (the audit flag or the rewrite flag is on disk). The flag stores
+    no ranges, so the next read of the new text starts them. Outside the window the write is a pre-compaction checkpoint and sets nothing. The audit
     flag stays as it is. The main session's own write sets nothing. The guard calls this once judge() has let the call
     through. Only a tool-name test runs on any other call, and two flag stats on an agent's Write, Edit or MultiEdit
     outside the window. Never raises."""
@@ -271,7 +253,7 @@ def agent_rewrite(payload):
         tool_input = payload.get("tool_input") or {}
         fp = tool_input.get("file_path")
         if sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid):
-            write_flag(sid, written_digest(payload["tool_name"], tool_input, ph.handoff_path(sid)), (), True)
+            write_flag(sid, "", (), True)
     except Exception:
         pass
 
