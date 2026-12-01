@@ -4110,6 +4110,9 @@ ACTION_READY = "Rules and records move together"  # a listed action step of job 
 ACTION_NOT_RUN = "--step named it, but it did not run (not run locally): an action (uses: $/actions/claude-md-cites); CI runs it"  # bin/ci-job's detail for that step on a tool that cannot run it
 CODE_CHECK_READY = "Code check"  # the checks-job step that runs code_check.py (uses: $/actions/code-check): ruff, mypy, ShellCheck, tsc and the comment check
 READY_WITH_ACTION = DECLARED_READY + [ACTION_READY]
+SCOPE_READY = "Comment narration check"  # a listed run step gated on lint_comment_narration: a docs-only diff turns its flag off, so ci-job's scope skip wraps it
+SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # the scope skip's words, as bin/ci-job's if_held prints them
+SCOPE_NOT_RUN = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT  # bin/ci-job's detail for a listed step the scope script skips, wrapped by its --step line
 REAL_MERGE_CONFIG = os.path.join(os.path.dirname(HERE), ".github", "stamp.json")  # merge.readyChecks lives here
 # The six CI-only checks a draft's ready run must read, so no CI rerun is paid to a cheap check. Each is one step of job checks, found by the script its run: line calls.
 CHEAP_CHECK_SCRIPTS = ("lint/hook_catalog.py", "lint/test_retired_names.py", "lint/check_silent_undo.py",
@@ -4720,11 +4723,61 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(self.host.readies, [], "an action step that crashed marked the draft ready: " + out)
         self.assertEqual(self.skip_lines(out, ACTION_READY), [], "an action step that crashed was skipped: " + out)
 
-    def test_control_a_listed_action_step_skipped_by_scope_still_refuses(self):
-        rc, out = self.action_run(READY_WITH_ACTION, steps_for() + [("skipped", ACTION_READY)], 0, details={ACTION_READY: "CI's scope job skips it for this diff"})
-        self.assertEqual(rc, 1, "an action step skipped by scope did not refuse the ready run: " + out)
-        self.assertEqual(self.host.readies, [], "an action step skipped by scope marked the draft ready: " + out)
-        self.assertEqual(self.skip_lines(out, ACTION_READY), [], "an action step skipped by scope read as the CI-runs skip: " + out)
+    def scope_skip_lines(self, out, name):
+        """The lines of `out` that read `skip <name>:` with the scope skip's words: the ready pass's one line for a row the scope script skips."""
+        return [line for line in out.splitlines() if line == "skip %s: %s" % (name, SCOPE_SKIP_TEXT)]
+
+    def test_a_ready_row_ci_scope_skips_reads_skip_and_the_run_passes(self):
+        rc, out = self.action_run(DECLARED_READY + [SCOPE_READY], steps_for() + [("unknown", SCOPE_READY)], 2, details={SCOPE_READY: SCOPE_NOT_RUN})
+        self.assertEqual(rc, 0, "the ready run refused a row CI's scope job skips for this diff: " + out)
+        self.assertEqual(self.host.readies, [7], "the draft was not marked ready with its scope-skipped row skipped: " + out)
+        self.assertEqual(len(self.scope_skip_lines(out, SCOPE_READY)), 1, "no one line reads the scope skip for the row: " + out)
+
+    def test_control_a_listed_action_step_skipped_by_scope_reads_skip_with_its_reason(self):
+        rc, out = self.action_run(READY_WITH_ACTION, steps_for() + [("unknown", ACTION_READY)], 2, details={ACTION_READY: SCOPE_NOT_RUN})
+        self.assertEqual(rc, 0, "an action step skipped by scope refused the ready run: " + out)
+        self.assertEqual(self.host.readies, [7], "an action step skipped by scope kept the draft from ready: " + out)
+        self.assertEqual(len(self.scope_skip_lines(out, ACTION_READY)), 1, "no one line reads the scope skip for the action step: " + out)
+
+    def test_control_a_skipped_line_whose_detail_is_not_the_exact_scope_text_refuses(self):
+        rc, out = self.action_run(DECLARED_READY + [SCOPE_READY], steps_for() + [("unknown", SCOPE_READY)], 2,
+                                  details={SCOPE_READY: SCOPE_NOT_RUN + "; a tool is missing"})
+        self.assertEqual(rc, 1, "a skip line with words past the exact scope text did not refuse the ready run: " + out)
+        self.assertEqual(self.host.readies, [], "a skip line with words past the exact scope text marked the draft ready: " + out)
+        self.assertEqual(self.scope_skip_lines(out, SCOPE_READY), [], "a skip line with words past the exact scope text read as the scope skip: " + out)
+
+    def test_a_job_whose_only_row_is_scope_skipped_passes_only_beside_a_passing_row(self):
+        rc, out = self.action_run(DECLARED_READY + [SCAFFOLD_READY], {"checks": steps_for(), "checks-rest": [("unknown", SCAFFOLD_STEP)]},
+                                  {"checks": 0, "checks-rest": 2}, details={SCAFFOLD_STEP: SCOPE_NOT_RUN})
+        self.assertEqual(rc, 0, "a job whose only row the scope script skips refused the ready run beside a passing row: " + out)
+        self.assertEqual(self.host.readies, [7], "a job whose only row the scope script skips kept the draft from ready beside a passing row: " + out)
+        self.assertEqual(len(self.scope_skip_lines(out, SCAFFOLD_READY)), 1, "no one line reads the scope skip for the checks-rest row: " + out)
+
+    def test_control_every_row_scope_skipped_refuses_and_no_pass_line_prints(self):  # nothing ran: not a pass
+        rc, out = self.action_run(DECLARED_READY, [("unknown", name) for name in DECLARED_READY], 2,
+                                  details={name: SCOPE_NOT_RUN for name in DECLARED_READY})
+        self.assertEqual(rc, 1, "every listed row scope-skipped, so nothing ran, but the ready run did not refuse: " + out)
+        self.assertEqual(self.host.readies, [], "every listed row scope-skipped marked the draft ready: " + out)
+        self.assertNotIn("pass on ", out, "every listed row scope-skipped printed a pass line: " + out)
+
+    def test_the_ready_run_passes_scoped_and_the_base_read_does_not(self):
+        rc, out = self.action_run(DECLARED_READY, steps_for(failing=["STE lint"]), 1)
+        runs, base_reads = self.runs_split("main")
+        self.assertTrue(runs, "the ready run made no head run of ci-job: " + out)
+        self.assertTrue(base_reads, "precondition: the failing check was not read on the base, so the base read is not probed: " + out)
+        self.assertEqual([c["argv"] for c in runs if "--scoped" not in c["argv"]], [], "a head run of the ready pass is not scoped: " + out)
+        self.assertEqual([c["argv"] for c in base_reads if "--scoped" in c["argv"]], [], "the base read of a failing check is scoped: " + out)
+
+    def test_the_fast_checks_run_is_scoped_too(self):
+        self.pre_ready_lane()
+        self.own_writes({"own.txt": "lane 7\n"})
+        self.pr_writes(8, {"elsewhere.txt": "lane 8\n"}, lane_body(OTHER))
+        self.use_ci_job(steps_for(), 0)
+        self.lock = NoLock("merge --fast-checks")
+        rc, out = self.fast_checks_run()
+        calls = self.lint_calls()
+        self.assertTrue(calls, "the fast-checks run made no ci-job run: " + out)
+        self.assertEqual([c["argv"] for c in calls if "--scoped" not in c["argv"]], [], "a fast-checks ci-job run is not scoped: " + out)
 
     def test_control_a_run_step_that_did_not_run_for_want_of_a_tool_still_refuses(self):  # the seam is the kind, not every not-run line
         rc, out = self.action_run(DECLARED_READY + ["Tool step"], steps_for() + [("unknown", "Tool step")], 2,
@@ -4767,6 +4820,31 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
                              "the line bin/ci-job prints for a listed action step does not match merge.ACTION_NOT_RUN_DETAIL, so the ready run would refuse it: " + detail)
         self.assertEqual(detail.replace(uses, "$/actions/claude-md-cites"), ACTION_NOT_RUN,
                          "the stub's ACTION_NOT_RUN is not the text bin/ci-job prints for an action step: " + detail)
+
+    def test_the_scope_skip_line_real_bin_ci_job_prints_is_the_one_merge_reads(self):
+        """The real bin/ci-job, run with --scoped on a one-step fixture whose scope script writes code=false, prints for the listed run
+        step the detail SCOPE_NOT_RUN, and merge.step_skip reads that detail as the scope skip's text. The fixture's script is a stub
+        that writes one flag; the flags' own values are pinned by the ScopeLint cases in lint/test_ci_job.py."""
+        step = SCOPE_READY
+        fixture = os.path.join(self.t, "scope-tie")
+        os.makedirs(os.path.join(fixture, ".github", "workflows"))
+        os.makedirs(os.path.join(fixture, ".github", "scripts"))
+        with open(os.path.join(fixture, ".github", "scripts", "ci-scope.sh"), "w", encoding="utf-8", newline="\n") as f:
+            f.write('echo "code=false" >> "$GITHUB_OUTPUT"\n')
+        with open(os.path.join(fixture, ".github", "workflows", "checks.yml"), "w", encoding="utf-8") as f:
+            f.write("name: checks\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
+                    "      - name: %s\n        if: ${{ needs.scope.outputs.code == 'true' }}\n        run: echo ran\n" % step)
+        tm.sh(fixture, "git", "init", "-q")
+        tm.sh(fixture, "git", "add", "-A")
+        tm.sh(fixture, "git", "-c", "user.name=tie", "-c", "user.email=tie@example.com", "commit", "-qm", "fixture")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CI_JOB_")) and k not in ("VERDICT_LOG", "PR_BODY", "GITHUB_BASE_REF")}
+        run = subprocess.run([sys.executable, os.path.join(REPO, "bin", "ci-job"), "checks", "--plan", "--scoped", "--step", step, "--base", "HEAD"],
+                             cwd=fixture, capture_output=True, text=True, env=env, timeout=120)
+        line = re.search(r"^unknown\s+%s: (.*)$" % re.escape(step), run.stdout, re.M)
+        self.assertIsNotNone(line, "bin/ci-job printed no unknown line for the scope-skipped step: " + run.stdout + run.stderr)
+        detail = line.group(1)
+        self.assertEqual(detail, SCOPE_NOT_RUN, "the line bin/ci-job prints for a scope-skipped step is not the text the ready pass reads: " + detail)
+        self.assertEqual(merge.step_skip(detail), SCOPE_SKIP_TEXT, "merge.step_skip does not read the scope skip bin/ci-job prints: " + detail)
 
     def unpushed_pr(self, n, files, body):
         """PR n as a draft whose head commit is never pushed: the second clone holds it, origin does not, so the lane's clone cannot read
