@@ -13,7 +13,7 @@
   The count on the owner's PC is unmeasured.
   Main shows no red, because its push runs skip the Windows merge shards (PR 3777 body).
   That is unmeasured on Nov 25.
-- **Symptom (planned, not yet printed).** On Windows, when a scratch cleaner removes a folder or tree whose only doubt was an unopenable process with a parent chain that cannot be climbed, the merge tool prints one line naming the path and `windows-merge-dead-pid-trees`. A later "my checkout vanished mid-run" then traces to this debt in one read. Cost: one printed line, in a process already running. No log file, no watcher.
+- **Symptom.** On Windows, when a scratch cleaner removes a folder or tree whose only doubt was an unopenable process with a parent chain that cannot be climbed, the merge tool prints one line naming the path and `windows-merge-dead-pid-trees`. A later "my checkout vanished mid-run" then traces to this debt in one read. Cost: one printed line, in a process already running. No log file, no watcher.
 - **Where.** The removal step is `drop_worktree` in `merge/merge.py`, which `sweep_dead_trees` calls only for a tree that no live process holds (read from code). Two candidate causes below skip it: the short-name or case difference, and `pid_alive`.
   It ignores the return codes of `git worktree unlock` and `git worktree prune`.
   It reads the return code of `git worktree remove --force`, then runs `shutil.rmtree(tmp, ignore_errors=True)`.
