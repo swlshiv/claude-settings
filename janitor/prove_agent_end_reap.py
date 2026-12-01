@@ -106,7 +106,10 @@ def main(argv):
             print("started %-8s pid %s port %s parent %s orphan-read %s"
                   % (name, pid, port, stub, sweep.is_orphan(pid)))
 
-        env = dict(os.environ, CLAUDE_CONFIG_DIR=config)
+        # The full sweep also judges Xcode's DerivedData: point it at an empty folder, never the real one.
+        derived = os.path.join(root, "derived-data")
+        os.makedirs(derived)
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=config, JANITOR_DERIVED_DATA=derived)
         if old:
             print("firing: sweep.py --confirm on the primary checkout (the cleanup before this fix)")
             _nowindow.run([sys.executable, os.path.join(HERE, "sweep.py"), primary, "--confirm"],
