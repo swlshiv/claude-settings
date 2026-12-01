@@ -463,7 +463,7 @@ class DescendsFromTest(unittest.TestCase):
 WIN_DEAD_PARENT, WIN_DEAD_PARENT_B, WIN_OTHER_OWNER = 7000010, 7000011, 7000012  # two dead non-owner parents; a dead owner for a control
 WIN_REFUSED = [7100000 + i for i in range(300)]  # a full pile of refused pids, each under one of the two dead parents
 BULK_REFUSED = [7200000 + i for i in range(50)]  # fifty refused pids, each under its own 3-deep chain
-# The debt a removal names when its only doubt was a refused pid whose chain did not settle (owner ruling, 08:59 CST Dec 1, 2026): the merge tool's one printed line carries it.
+# The debt a removal names when its only doubt is a refused pid whose chain did not settle: the merge tool's one printed line carries it.
 DEAD_PID_DEBT = "windows-merge-dead-pid-trees"
 
 
@@ -667,8 +667,8 @@ class TempHoldWindowsTest(unittest.TestCase):
 
     # Owner question 20 pick a (00:30 CST Dec 1, 2026): a settled child of the dead owner keeps the folder.
     def test_d_refused_child_settled_at_the_dead_owner_is_a_holder_for_both_cleaners(self):
-        """Owner question 20 pick a (00:30 CST Dec 1, 2026): on Windows a live refused child whose chain settles at the dead owner holds the owner's folder and tree, for
-        both cleaners. _test_temp.held keeps PR 4120's narrow form, so it still holds that folder."""
+        """On Windows a live refused child whose chain settles at the dead owner holds the owner's folder and tree, for
+        both cleaners. _test_temp.held reads the same hold, so it still holds that folder."""
         tool = self.shape("d")
         with self.subTest(cleaner="sweep_dead_folders"):
             self.assertTrue(self.sweep_folder_kept(tool, "d-folder", "ci-job-lint-%d-settled" % CLIMB_OWNER),
@@ -792,8 +792,8 @@ class TempHoldWindowsTest(unittest.TestCase):
         self.assertFalse(held, "a refused pid that no process-table row names holds no folder for the test-temp sweep")
         self.assertLessEqual(walks, 1, "one held() call walked the empty process table %d times; the parent climb needs one walk" % walks)
 
-    # The printed line. Owner ruling, 08:59 CST Dec 1, 2026: a rare bug from this debt should be easy to trace to it from our own work, so a
-    # removal whose only doubt is an unsettled refused pid prints one line naming the removed path and the debt. Printed output only.
+    # The printed line. A removal whose only doubt is an unsettled refused pid prints one line naming the removed path and the debt, so a
+    # rare bug from this debt is easy to trace back to it. Printed output only.
     def test_unsettled_pid_folder_removal_under_one_refused_pid_prints_one_debt_line(self):
         """On Windows sweep_dead_folders removes a dead owner's folder whose only doubt is one refused pid with an unsettled chain, and prints ONE line."""
         tool = self.shape("c")
