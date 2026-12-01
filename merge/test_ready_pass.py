@@ -14,8 +14,8 @@ Cases:
 - ReadyPassLock.test_an_unread_lock_runs_the_pass_and_prints_the_unread_line (red on the old code).
 
 The holder is a child Python process. It takes the lock with flock and with a whole-file lockf, so the case does not depend on which
-of the two the pass uses: POSIX record locks never conflict inside one process. The holder writes its holder text,
-`PR 4242 pid <its pid> started 2026-12-01T07:00:00Z`; the refusal must name the PR and the pid, and the format is otherwise the pass's.
+of the two the pass uses: POSIX record locks never conflict inside one process. The holder writes fake holder text: a fake PR
+number, its own pid and a fixed start time. The refusal must name that PR number and that pid; the format is otherwise the pass's.
 Each POSIX case starts one child process. The test reads the child's `held` line with a 60 s cap and never sleeps.
 The cases run several passes in one process, so they assume a pass frees the lock when it returns. A lock held to process exit
 would refuse every case after the first.
