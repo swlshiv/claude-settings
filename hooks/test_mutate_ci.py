@@ -374,15 +374,16 @@ def profile_file(profile):
     return path
 
 
-def walk_suites(target):
+def walk_suites(target, repo=REPO, union=False, chain=False):
     """The suites the read finds for `target` before GUARD_MODULE_DROPPED_SUITES takes any away: `suites_for_paths` on the
-    tracked files of REPO, with no union. A drop is a choice of the selector, not a miss of the read."""
+    tracked files of `repo` (REPO unless a fixture is named), with no union unless asked. A drop is a choice of the selector,
+    not a miss of the read."""
     previous = os.getcwd()
-    os.chdir(REPO)
+    os.chdir(repo)
     try:
         tracked, reason = mutate_guard._tracked_files()
         assert tracked is not None, reason
-        return set(mutate_guard.suites_for_paths([target], tracked, union=False))
+        return set(mutate_guard.suites_for_paths([target], tracked, union=union, chain=chain))
     finally:
         os.chdir(previous)
 
@@ -1906,6 +1907,103 @@ class LintSuitesChainTests(unittest.TestCase):
         self.assertEqual(self.picked(repo), [],
                          "--lint-suites must pick no suite for a diff that touches no hooks file, though %s is in the repository"
                          % CHAIN_SUITE)
+
+
+class GuardGlobSuites(unittest.TestCase):
+    """suites_for_paths picks the suite whose import globs a guard module's name. lint/rule_audit.py globs hooks/guard*.py, and
+    lint/test_rule_audit.py imports it. The suite names guard_core nowhere, so only the glob reaches it. Two call shapes are
+    read: no union (--tests-for, and the report) and union with chain (the lane's --lint-suites). The repo is a fixture."""
+
+    MODULE = "hooks/guard_core.py"
+    GLOBBER = "lint/rule_audit.py"
+    SUITE = "lint/test_rule_audit.py"
+    GLOB_MODULE = ("import glob\nimport os\n\n\ndef guard_paths(root):\n"
+                   '    return sorted(glob.glob(os.path.join(root, "hooks", "guard*.py")))\n')
+    GLOB_SUITE = "import rule_audit\n\n\ndef test_guard_paths():\n    assert rule_audit.guard_paths('.') == []\n"
+
+    def repo(self):
+        repo = new_repo()
+        put(repo, {self.GLOBBER: self.GLOB_MODULE, self.SUITE: self.GLOB_SUITE, self.MODULE: "V = 1\n"})
+        commit(repo, "base")
+        self.assertNotIn(self.MODULE, dict(mutate_guard.REPORT_TARGETS),
+                         "the fixture: %s has a REPORT_TARGETS row, which answers before the read" % self.MODULE)
+        self.assertNotIn("guard_core", self.GLOB_SUITE, "the fixture: the suite names guard_core, so an import reaches it")
+        self.assertIn("guard*.py", mutate_guard._load_profile(self.GLOB_MODULE)[2], "the fixture: the glob is not a read")
+        self.assertIn(self.SUITE, git(repo, "ls-files").split("\n"), "the fixture: the suite is not tracked")
+        return repo
+
+    def test_suites_for_paths_with_no_union_lists_the_suite_whose_import_globs_a_guard_module(self):
+        found = walk_suites(self.MODULE, repo=self.repo(), union=False, chain=False)
+        self.assertIn(self.SUITE, found,
+                      "suites_for_paths(union=False) does not list %s for a change to %s, though it imports rule_audit, "
+                      "whose guard_paths globs hooks/guard*.py" % (self.SUITE, self.MODULE))
+
+    def test_suites_for_paths_with_union_and_chain_lists_the_suite_whose_import_globs_a_guard_module(self):
+        found = walk_suites(self.MODULE, repo=self.repo(), union=True, chain=True)
+        self.assertIn(self.SUITE, found,
+                      "suites_for_paths(union=True, chain=True) does not list %s for a change to %s, though it imports rule_audit, "
+                      "whose guard_paths globs hooks/guard*.py" % (self.SUITE, self.MODULE))
+
+
+class ChecksYmlSuites(unittest.TestCase):
+    """suites_for_paths picks each suite that reads .github/workflows/checks.yml from its own reads. A path join in the suite's
+    own text is read (the control). A helper that takes the path as a parameter, a name imported from another suite, and a
+    module attribute are not: the scanner follows a path only through a path expression that names the file, or a name the
+    same file binds to it. Lane lint's shape: union and chain. The repo is a fixture."""
+
+    WORKFLOW = ".github/workflows/checks.yml"
+    PRELUDE = 'import os\n\nREPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n'
+    HELPER_SUITE = "lint/test_checks_step_scope.py"
+    HELPER_TEXT = PRELUDE + ('WORKFLOW = ".github/workflows/checks.yml"\n\n\ndef read_repo(rel):\n'
+                             '    with open(os.path.join(REPO, rel), encoding="utf-8") as f:\n        return f.read()\n\n\n'
+                             'def test_steps():\n    assert "jobs:" in read_repo(WORKFLOW)\n')
+    OPEN_SUITE = "lint/test_checks_reader.py"
+    OPEN_TEXT = PRELUDE + ('\n\ndef test_steps():\n'
+                           '    with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:\n'
+                           '        assert f.read()\n')
+    DEFINER = "lint/test_defining_paths.py"
+    DEFINER_TEXT = PRELUDE + ('CHECKS = os.path.join(REPO, ".github", "workflows", "checks.yml")\n\n\ndef test_checks_file():\n'
+                              '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    IMPORT_SUITE = "lint/test_importing_paths.py"
+    IMPORT_TEXT = ('from test_defining_paths import CHECKS  # noqa: E402\n\n\ndef test_steps():\n'
+                   '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    ATTRIBUTE_SUITE = "lint/test_attribute_paths.py"
+    ATTRIBUTE_TEXT = ('import test_defining_paths as paths  # noqa: E402\n\n\ndef test_steps():\n'
+                      '    with open(paths.CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    UNRELATED = "lint/test_unrelated.py"
+    UNRELATED_TEXT = "def test_nothing():\n    assert True\n"
+
+    def selected(self, suites):
+        """The suites `suites_for_paths` picks for the workflow path, over a fixture repo that tracks `suites` (path -> text)."""
+        repo = new_repo()
+        put(repo, dict(suites))
+        commit(repo, "base")
+        return walk_suites(self.WORKFLOW, repo=repo, union=True, chain=True)
+
+    def test_suites_for_paths_lists_the_suite_that_reads_checks_yml_through_a_helper(self):
+        found = self.selected({self.HELPER_SUITE: self.HELPER_TEXT})
+        self.assertIn(self.HELPER_SUITE, found,
+                      "suites_for_paths does not list %s for %s, though it reads the file through read_repo" % (self.HELPER_SUITE, self.WORKFLOW))
+
+    def test_suites_for_paths_lists_the_suite_that_opens_checks_yml_by_a_path_join(self):  # the control: this form is read today
+        found = self.selected({self.OPEN_SUITE: self.OPEN_TEXT})
+        self.assertIn(self.OPEN_SUITE, found, "suites_for_paths does not list %s, which opens the workflow by a path join" % self.OPEN_SUITE)
+
+    def test_suites_for_paths_lists_the_suite_that_imports_the_path_from_a_test(self):
+        found = self.selected({self.DEFINER: self.DEFINER_TEXT, self.IMPORT_SUITE: self.IMPORT_TEXT})
+        self.assertIn(self.DEFINER, found, "the fixture: the defining suite is not listed, so this case probes nothing")
+        self.assertIn(self.IMPORT_SUITE, found,
+                      "suites_for_paths does not list %s, which opens CHECKS, imported from %s" % (self.IMPORT_SUITE, self.DEFINER))
+
+    def test_suites_for_paths_lists_the_suite_that_reads_the_path_through_a_module_attribute(self):
+        found = self.selected({self.DEFINER: self.DEFINER_TEXT, self.ATTRIBUTE_SUITE: self.ATTRIBUTE_TEXT})
+        self.assertIn(self.DEFINER, found, "the fixture: the defining suite is not listed, so this case probes nothing")
+        self.assertIn(self.ATTRIBUTE_SUITE, found,
+                      "suites_for_paths does not list %s, which opens paths.CHECKS, a module attribute" % self.ATTRIBUTE_SUITE)
+
+    def test_suites_for_paths_does_not_list_a_suite_that_never_reads_checks_yml(self):  # the control
+        found = self.selected({self.UNRELATED: self.UNRELATED_TEXT})
+        self.assertNotIn(self.UNRELATED, found, "suites_for_paths lists %s, which never reads %s" % (self.UNRELATED, self.WORKFLOW))
 
 
 # GUARD_MODULE_FAMILIES (hooks/mutate_guard.py) gives a guard module its family suites, hooks/test_guard.py::<family>,
