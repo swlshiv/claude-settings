@@ -750,3 +750,24 @@ ok good
 
 
 ```
+### 2026-12-01 15:17 CST (UTC-06:00)
+```
+Check-in for PR 4133's CI run (marked ready 14:27 CST Dec 1, head d388ab0210): read the PR's run state by REST (gh api repos/swlshiv/claude-settings/commits/d388ab0210/check-runs and the PR's pull_request run). Green: run `merge 4133 --confirm`, REST check, done-sheet line, pace numbers, report. Red: read the red job, report, set the next check-in. Still running: set one more check-in within 55 minutes.
+```
+### 2026-12-01 16:11 CST (UTC-06:00)
+- fb-1611-1 [note] -> noted (question 27 ruled: 27a "approved"; open sheet, NIGHT RUN line, entry RULED 16:11; relayed word for word to lane worker 16:12; the ruling's record is written in PR 3961)
+- fb-1611-2 [note] -> noted (27c "this nuance version is approved if easyt to land": lane worker read it as small and builds 27c in PR 3961; same sheet entry)
+```
+<!-- reply 2 -->
+> 27a (my pick): yes, your 15:21 "lean --failed" is your yes. Gain: PR 3961 takes its pass and merges today; a cancelled run costs minutes to recover, not 27 to 44 min. Lose: a job that passed in the cancelled run is trusted as it stands; if that run was cut mid-way for a bad reason, a passed job is not run again.
+
+approved
+
+<!-- reply -->
+> 27c: only failed jobs, but only when the cancelled run sits beside a red run on the same head (the one case the two tests cover); a cancelled run alone still reruns everything. Gain: the fast path where it is needed most, the cautious path elsewhere. Lose: two rules to remember; the lane narrows the code first.
+
+this nuance version is approved if easyt to land
+
+
+
+```
