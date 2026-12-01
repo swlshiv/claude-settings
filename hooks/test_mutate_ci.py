@@ -2074,21 +2074,24 @@ class ScriptRunSuites(unittest.TestCase):
 
 
 class AddedFileSuites(unittest.TestCase):
-    """The lint selector (`--lint-suites BASE`) picks each suite that lists the tracked tree (git ls-files) for a file the diff
-    ADDS (git status A): the listing sees the new file, and an edit to a file already there changes no listing. The suite is a
-    stub that lists the tree as lint/test_guard_inputs.py does (tracked_files). The selector is the real one, run as CI runs it."""
+    """The lint selector (`--lint-suites BASE`) picks each suite that reads .github/scripts/ci-scope.sh for a file the diff ADDS
+    (git status A): the scope lists the script holds name every file, so a new file changes what those suites see. The suite
+    reads the script by path, as lint/test_ci_scope.py does. The controls: an edit to a file already there adds nothing, and a
+    suite that reads no scope list is not picked for an added file. The selector is the real one, run as CI runs it."""
 
     MUTATE = os.path.join(HERE, "mutate_guard.py")
-    LISTER = "lint/test_lists_tree.py"
-    LISTER_TEXT = ("import subprocess\n\n\ndef tracked():\n"
-                   '    return subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True).stdout\n\n\n'
-                   "def test_tracked():\n    assert tracked()\n")
+    SCRIPT = ".github/scripts/ci-scope.sh"
+    READER = "lint/test_reads_scope.py"
+    READER_TEXT = ("import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\ndef test_scope_lists():\n"
+                   '    assert os.path.isfile(os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh"))\n')
+    UNRELATED = "lint/test_unrelated.py"
     OLD = "lint/existing.py"
     NEW = "lint/search_claims.py"
 
     def base_repo(self):
         repo = new_repo()
-        put(repo, {self.LISTER: self.LISTER_TEXT, self.OLD: "V = 1\n"})
+        put(repo, {self.SCRIPT: "#!/bin/sh\n", self.READER: self.READER_TEXT,
+                   self.UNRELATED: "def test_nothing():\n    assert True\n", self.OLD: "V = 1\n"})
         return repo, commit(repo, "base").strip()
 
     def diff_picks(self, repo, base):
@@ -2097,19 +2100,27 @@ class AddedFileSuites(unittest.TestCase):
         self.assertEqual(done.returncode, 0, "--lint-suites exits %d: %s" % (done.returncode, done.stderr))
         return set(done.stdout.split())
 
-    def test_lint_suites_picks_the_suite_that_lists_the_tree_for_an_added_file(self):
+    def test_lint_suites_picks_the_suite_that_reads_the_scope_script_for_an_added_file(self):
         repo, base = self.base_repo()
         put(repo, {self.NEW: "V = 1\n"})
         commit(repo, "head")
-        self.assertIn(self.LISTER, self.diff_picks(repo, base),
-                      "--lint-suites does not pick %s for the added %s, which its git ls-files listing sees" % (self.LISTER, self.NEW))
+        self.assertIn(self.READER, self.diff_picks(repo, base),
+                      "--lint-suites does not pick %s for the added %s, though it reads %s, whose lists name every file"
+                      % (self.READER, self.NEW, self.SCRIPT))
 
-    def test_lint_suites_does_not_pick_the_lister_for_an_edit_to_a_file_already_there(self):  # the control
+    def test_lint_suites_does_not_pick_the_reader_for_an_edit_to_a_file_already_there(self):  # the control
         repo, base = self.base_repo()
         put(repo, {self.OLD: "V = 2\n"})
         commit(repo, "head")
-        self.assertNotIn(self.LISTER, self.diff_picks(repo, base),
-                         "--lint-suites picks %s for an edit to %s, which changes no listing" % (self.LISTER, self.OLD))
+        self.assertNotIn(self.READER, self.diff_picks(repo, base),
+                         "--lint-suites picks %s for an edit to %s, which adds no file" % (self.READER, self.OLD))
+
+    def test_lint_suites_does_not_pick_a_suite_that_reads_no_scope_list_for_an_added_file(self):  # the narrowness control
+        repo, base = self.base_repo()
+        put(repo, {self.NEW: "V = 1\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.UNRELATED, self.diff_picks(repo, base),
+                         "--lint-suites picks %s for the added %s, though it reads no scope list" % (self.UNRELATED, self.NEW))
 
 
 # GUARD_MODULE_FAMILIES (hooks/mutate_guard.py) gives a guard module its family suites, hooks/test_guard.py::<family>,
