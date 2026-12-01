@@ -534,38 +534,48 @@ yes good
 
 ```
 ### 2026-11-30 23:45 CST (UTC-06:00)
+- fb-2345-1 [note] -> noted (he is back to answer a few big questions; three brought: 16, 18, the Temp fact; open sheet, OWNER BACK 23:45 line)
 ```
 Back to answer a few questions if you only have a few big rocks I could answer to help you continue through tonight
 ```
 ### 2026-11-30 23:49 CST (UTC-06:00)
+- fb-2349-1 [note] -> noted (asked what the Mac was allowed that Windows is not; REST read of the 20 merges before today: no ruling differs, the Mac pass took minutes and many ran at once; open sheet, OWNER BACK 23:45 line)
 ```
 #16 — how come my mac was already able to do splits and such and merge things super quickly what process/ruling did it have to unlock itself that u are struggling with? maybe check the cadence and types of the last 20 prs before the four u landed to see if u can determine what the mac was allowed to do that u havent?
 ```
 ### 2026-11-30 23:50 CST (UTC-06:00)
+- fb-2350-1 [note] -> noted (18a approved, then replaced by his 00:30 Dec 1 "20a is fine"; shared-savings mandate means one home for the verdict; home at build: the record of held_by_live_process, draft PR 4126; open sheet, OWNER BACK 23:45 line)
 ```
 18. a is approved that only makes sense of an answer inwould pick with my desired mandate of shared savings or learnings right?
 ```
 ### 2026-11-30 23:50 CST (UTC-06:00)
+- fb-2350-2 [note] -> noted (a PR run is the CI run the merge reads, a slice of the full run; told him in the reply; open sheet, OWNER BACK 23:45 line)
 ```
 are PR runs different from ci runs to merge?
 ```
 ### 2026-11-30 23:55 CST (UTC-06:00)
+- fb-2355-1 [note] -> noted (question 16 stays status quo tonight, all 17 local rows; he decides in the morning whether to pick c; open sheet, OWNER BACK 23:45 line; not-a-grant for any change to the ready mark)
 ```
 lets leave16 unanswered for now id like u to just stay status quo on it for tn and ill decide in the morning if i pick c or not
 ```
 ### 2026-11-30 23:59 CST (UTC-06:00)
+- fb-2359-1 [note] -> noted (he does not know the Temp wipe cause: filed unknown with the reads; nothing committed lived in Temp; pass logs now go to the notes folder; open sheet, TEMP WIPE 20:55:08 line)
 ```
 i have no clue how temp got wiped but why was everyone just living uncommitted in temp anyways ?
 ```
 ### 2026-11-30 23:59 CST (UTC-06:00)
+- fb-2359-2 [note] -> noted (the wipe never happened on the Mac: points at this Windows PC, not the repo code; open sheet, TEMP WIPE 20:55:08 line)
 ```
 ive never had this temp wile thing occur on mac if that means anythibg
 ```
 ### 2026-11-30 23:59 CST (UTC-06:00)
+- fb-2359-3 [note] -> noted (the merge tool fix must not break the Mac: Windows-only gate plus a Linux-job test pinning the Mac and Linux verdict; PR 4120 on main is gated at merge/merge.py:3320; required of draft PR 4126; open sheet, OWNER BACK 23:45 line)
 ```
 also in making that fix for the merge tool that wont break it for  mac side right
 ```
 ### 2026-12-01 00:30 CST (UTC-06:00)
+- fb-0030-1 [note] -> noted ("20a is fine": the two merge tool cleaners take the settled form of PR 4120, Windows only; build is draft PR 4126, whose merge waits for his word because my option text contradicted itself; home at build: the record of held_by_live_process; open sheet, OWNER BACK 23:45 line and NIGHT RUN line)
+- fb-0030-2 [standing] -> handoff (out until the morning: keep piloting, bring only his questions, have the morning list ready)
 ```
 20a is fine. Stepping out again and will check in in the monring
 ```
