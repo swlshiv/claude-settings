@@ -28,7 +28,7 @@ import _test_temp  # noqa: E402  the one home of the test temp folder (test-temp
 REPO = os.path.abspath(os.path.join(HERE, ".."))
 SUITE = os.path.join(REPO, "hooks", "test_install_src.sh")
 CHECKS = os.path.join(REPO, ".github", "workflows", "checks.yml")
-RUN_CMD = "python3 lint/test_install_src_shards.py"  # the run line of the job checks step that runs this file
+RUN_CMD = "python3 lint/test_install_src_shards.py"  # the run line of the lint family step that runs this file
 SHARD_ENV = "INSTALL_SRC_SHARD"
 # Env the suite reads from its caller. Stripped from every call, so the caller's shell cannot change what a call selects.
 STRIPPED_ENV = (SHARD_ENV, "INSTALL_SH_UNDER_TEST", "SESSION_START_SH_UNDER_TEST")
@@ -178,14 +178,30 @@ class RunListStaysInTheFinalRegion(unittest.TestCase):
         self.assertTrue(run_names(), "the final region holds no run line")
 
 
-class ShardPinsRunInChecksJob(unittest.TestCase):
-    def test_checks_job_runs_this_file_in_one_step(self):
-        # Scope first: the job exists, so a missing step is not read as a missing job.
+def lint_family():
+    """merge.lintJobs of this repo's stamp, read by bin/ci-job's lint_jobs, the one reader of the lint family."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("ci_job_for_shards", os.path.join(REPO, "bin", "ci-job"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module.lint_jobs(REPO)
+
+
+class ShardPinsRunInLintFamily(unittest.TestCase):
+    def test_lint_family_runs_this_file_in_one_step(self):
+        # `merge --lane-lint` runs the lint family (merge.lintJobs), so this file must run in exactly one step of one family job.
+        # Scope first: the family reads clean and each job exists, so a missing step is not read as a missing job.
+        jobs, why = lint_family()
+        self.assertIsNone(why, f"merge.lintJobs did not read clean: {why}")
         with open(CHECKS, encoding="utf-8") as f:
-            block = job_block(f.read(), "checks")
-        self.assertIsNotNone(block, "checks.yml has no checks job")
-        runs = [s for s in step_blocks(block) if step_key(s, "run") == RUN_CMD]
-        self.assertEqual(len(runs), 1, f"job checks runs {RUN_CMD!r} in {len(runs)} steps, want one")
+            text = f.read()
+        runs = []
+        for job in jobs:
+            block = job_block(text, job)
+            self.assertIsNotNone(block, f"checks.yml has no lint family job {job}")
+            runs += [job for s in step_blocks(block) if step_key(s, "run") == RUN_CMD]
+        self.assertEqual(len(runs), 1, f"the lint family {jobs} runs {RUN_CMD!r} in {len(runs)} steps ({runs}), want one")
 
 
 if __name__ == "__main__":

@@ -21,7 +21,7 @@ Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-h
 
 ## Checks lost at PreToolUse
 
-Read in `hooks/guard.py`: `judge` refuses before the call. `start_session` was named by `floor_hit` (rule `agent-model-floor`) and by `load_hit` through `START_TOOLS` (rule `load-brake`); no other rule names `SESSION_TOOL`. Every other rule that applied did so because the tool was in the matcher, and the only one that reads a call of any tool is `handoff-unread`.
+Read in `hooks/guard.py`: `judge` refuses before the call. `start_session` was named by `floor_hit` (rule `agent-model-floor`, in `hooks/guard_rule9.py`) and by `load_hit` through `START_TOOLS` (rule `load-brake`, in `hooks/guard_load_brake.py`); no other rule names `SESSION_TOOL`. Every other rule that applied did so because the tool was in the matcher, and the only one that reads a call of any tool is `handoff-unread`.
 
 - **Model floor.** Was a refusal before the start. Now nothing flags a Haiku start: the owner's model name lifts the floor (owner, 2026-11-18 19:03 CST, "if i say haiku it should work, there shouldnt be any guards on a FLOOR"; decision `agent-model-cap`), and a started session cannot read that word (decision `start-checks-after-call`). Harm: one Haiku session's work and spend that the owner did not ask for, from a caller that did not check his word. The guard's judge still refuses a Haiku start with no owner word if a matcher is added again.
 - **Handoff-unread on the start call.** Was a refusal of the start call itself. Now flag-only after the call. Harm: a new session started on a brief written without the handoff, until the caller stops it. The caller's next call on any listed tool is still refused until it reads the handoff (the guard's check 0 on that call), so the gap is the start itself. Debt `start-session-checks-after`.
@@ -30,7 +30,7 @@ Read in `hooks/guard.py`: `judge` refuses before the call. `start_session` was n
 
 ## What stays in code
 
-`SESSION_TOOL`, `START_TOOLS` and the `start_session` branch of `floor_hit` stay in `hooks/guard.py`. The guard's cases call `judge` on a `start_session` payload. No PreToolUse call reaches them.
+`SESSION_TOOL` and the `start_session` branch of `floor_hit` sit in `hooks/guard_rule9.py`, and `START_TOOLS` in `hooks/guard_load_brake.py`. The guard's cases call `judge` on a `start_session` payload. No PreToolUse call reaches them.
 
 Why: a hook on a tool the owner must answer a card for makes every start an interruption. The audit runs the handoff check after the call, and three start rules (the lane and role flags) that no PreToolUse hook judges on this tool. Four facts are unknown until the owner's Bypass test settles each.
 - Whether a PostToolUse hook on `start_session` raises the card. The owner's test had no hook on the tool, and the code reading names PreToolUse only.

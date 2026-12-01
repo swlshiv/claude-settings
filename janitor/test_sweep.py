@@ -6432,6 +6432,241 @@ class OneLsofPerRunTests(_AgentEndFixture):
         self.assertIsNone(answers[missing], "a folder that does not exist was kept: %r" % answers)
 
 
+AGENT_RUN_TYPE = "sub" "agent"  # the harness payload's own type value, split as lint/test_retired_names.py OLD_WORD is
+
+
+class AgentEndLiveBackgroundTaskTests(_AgentEndFixture):
+    """A SubagentStop run keeps an orphan in the ending agent's tree while one of that agent's OWN background
+    tasks still runs: the harness wakes the agent on that task's notice, so the agent has not finished. An own
+    task is a running `shell` or `monitor` entry of `background_tasks` whose id is in the agent's transcript
+    under a launch line. A payload with no `background_tasks` list reads as nothing running. A keep arm reads
+    the orphan's own decision row after the scope check, so it cannot pass on a run that read nothing. Each
+    reap arm is a control that holds on the old code too."""
+
+    TASK = "bTESTtask01"
+    KEEP_CAUSE = "a running own background task did not keep its orphan"
+    REAP_CAUSE = "an orphan with no running own task was not reaped"
+    UNREADABLE_CAUSE = "an unreadable transcript did not keep an orphan for a listed own candidate"
+    MISSING_PATH_CAUSE = "a listed own task with no transcript path did not keep its orphan"
+    COMPLETED_CAUSE = "a completed own task kept its orphan"
+
+    @staticmethod
+    def launch_text(task_id, moved=False):
+        """The tool result a transcript holds for a background launch. MOVED is a foreground call that the
+        harness moved to the background after its timeout."""
+        if moved:
+            head = ("Command did not complete within its 120s timeout and was moved to the background (ID: %s)."
+                    % task_id)
+        else:
+            head = "Command running in background with ID: %s." % task_id
+        return head + " Output is being written to: tasks/%s.output" % task_id
+
+    @staticmethod
+    def task(task_id, kind="shell", status="running"):
+        """A `background_tasks` entry in the shape the payload logs: shell and monitor entries carry a
+        command and agent-run entries carry an agent_type. STATUS is running unless a case names another."""
+        entry = {"id": task_id, "type": kind, "status": status, "description": "fixture task"}
+        if kind in ("shell", "monitor"):
+            entry["command"] = "sleep 120"
+        else:
+            entry["agent_type"] = "general-purpose"
+        return entry
+
+    def write_transcript(self, agent, *texts):
+        """AGENT's transcript at the path the payload names: one JSON line per tool result, each holding a text."""
+        lines = [{"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "toolu_fixture%d" % number, "content": text}]}}
+            for number, text in enumerate(texts)]
+        path = self.agent_transcript(agent)
+        write(path, "".join(json.dumps(line) + "\n" for line in lines))
+        return path
+
+    def unreadable_transcript(self, agent):
+        """AGENT's transcript path with a folder where the file belongs, so the path exists and no read of it works."""
+        path = self.agent_transcript(agent)
+        os.makedirs(path)
+        with self.assertRaises(OSError):
+            open(path, encoding="utf-8").close()
+        return path
+
+    def spawn_orphan(self, wt):
+        """An orphan with its cwd in WT. The hook may stop it first, so the cleanup tolerates a process already gone."""
+        pid, _port, cleanup = spawn_orphaned_listener(wt)
+        self.addCleanup(self.stop_quietly, cleanup)
+        return pid
+
+    def spawn_live_parent(self, wt):
+        """A listener whose parent stays alive: the not-orphaned shape."""
+        pid, _port, cleanup = spawn_plain_listener(wt)
+        self.addCleanup(self.stop_quietly, cleanup)
+        return pid
+
+    @staticmethod
+    def stop_quietly(cleanup):
+        try:
+            cleanup()
+        except OSError:
+            pass  # the hook already stopped this process
+
+    def run_case(self, agent, wt, pids, background=MISSING, transcript=None):
+        """The SubagentStop run for AGENT in tree WT, with BACKGROUND and TRANSCRIPT in the payload (MISSING leaves
+        `background_tasks` out). Returns each PID's decision. The scope comes first: the run has no run-level
+        reason, and it read every PID."""
+        extra = {}
+        if background is not MISSING:
+            extra["background_tasks"] = background
+        if transcript is not None:
+            extra["agent_transcript_path"] = transcript
+        record = self.run_in_process(agent, wt, extra=extra)
+        self.assertIsNone(record.get("reason"), "the run stopped at a run-level reason: %r" % record.get("reason"))
+        by_pid = {}
+        for decision in record.get("decisions") or []:
+            by_pid.setdefault(decision.get("pid"), decision)
+        for pid in pids:
+            self.assertIn(pid, by_pid, "the run never read orphan pid %d in the agent's tree" % pid)
+        return by_pid
+
+    def assert_row(self, by_pid, pid, action, reason, cause):
+        row = by_pid[pid]
+        self.assertEqual((row.get("action"), row.get("reason")), (action, reason), "%s: %r" % (cause, row))
+
+    def test_a_running_own_shell_task_keeps_its_orphan(self):
+        wt = self.add("ownshell")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("ownshell", self.launch_text(self.TASK))
+        # The own task comes last, after a sibling's: a check that reads only the first entry cannot decide the case.
+        background = self.running_elsewhere() + [self.task("bSIBLING01"), self.task(self.TASK)]
+        by_pid = self.run_case("ownshell", wt, [pid], background=background, transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_a_task_moved_to_the_background_keeps_its_orphan(self):
+        wt = self.add("movedtask")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("movedtask", self.launch_text(self.TASK, moved=True))
+        by_pid = self.run_case("movedtask", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_an_empty_background_list_reaps_the_orphan(self):
+        wt = self.add("emptylist")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("emptylist", "Starting the review.")
+        by_pid = self.run_case("emptylist", wt, [pid], background=[], transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_running_sibling_tasks_not_in_the_transcript_reap_the_orphan(self):
+        wt = self.add("siblings")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("siblings", self.launch_text("bOTHERTASK"))
+        # Full size: 40 running entries, shell and agent-run, none of them this agent's.
+        siblings = [self.task("bSIB%05d" % number, "shell" if number % 2 else AGENT_RUN_TYPE) for number in range(40)]
+        by_pid = self.run_case("siblings", wt, [pid], background=siblings, transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_an_own_task_that_dropped_off_the_list_reaps_the_orphan(self):
+        wt = self.add("dropped")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("dropped", self.launch_text(self.TASK))
+        by_pid = self.run_case("dropped", wt, [pid], background=[self.task("bSIBLING01")], transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_a_completed_own_shell_task_does_not_keep_its_orphan(self):
+        # The id is in the transcript, so only the status says this task has ended. The running keep above is its control.
+        wt = self.add("completedtask")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("completedtask", self.launch_text(self.TASK))
+        by_pid = self.run_case("completedtask", wt, [pid], background=[self.task(self.TASK, status="completed")],
+                               transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.COMPLETED_CAUSE)
+
+    def test_an_unreadable_transcript_keeps_the_orphan_for_a_listed_own_candidate(self):
+        wt = self.add("unreadable")
+        pid = self.spawn_orphan(wt)
+        transcript = self.unreadable_transcript("unreadable")
+        by_pid = self.run_case("unreadable", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.UNREADABLE_CAUSE)
+
+    def test_a_payload_with_no_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
+        # run_case leaves the path key out, so the reaper has no transcript to read for the listed own task.
+        wt = self.add("nopath")
+        pid = self.spawn_orphan(wt)
+        by_pid = self.run_case("nopath", wt, [pid], background=[self.task(self.TASK)])
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
+
+    def test_an_empty_transcript_path_keeps_the_orphan_for_a_listed_own_candidate(self):
+        wt = self.add("emptypath")
+        pid = self.spawn_orphan(wt)
+        by_pid = self.run_case("emptypath", wt, [pid], background=[self.task(self.TASK)], transcript="")
+        self.assert_row(by_pid, pid, "keep", "unreadable-subject", self.MISSING_PATH_CAUSE)
+
+    def test_an_unreadable_transcript_reaps_when_no_own_candidate_is_listed(self):
+        # Control for the case above: with only agent entries listed, no shell or monitor task can be own.
+        wt = self.add("unreadablectl")
+        pid = self.spawn_orphan(wt)
+        transcript = self.unreadable_transcript("unreadablectl")
+        by_pid = self.run_case("unreadablectl", wt, [pid], background=self.running_elsewhere(), transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_a_windows_shaped_dead_parent_with_an_own_task_keeps_the_orphan(self):
+        wt = self.add("winshape")
+        pid = self.spawn_live_parent(wt)
+        real_is_orphan = sweep.is_orphan
+        self.assertIs(real_is_orphan(pid), False, "fixture: the live-parent listener already reads as orphaned")
+        transcript = self.write_transcript("winshape", self.launch_text(self.TASK))
+
+        def dead_parent_read(candidate):
+            return True if candidate == pid else real_is_orphan(candidate)
+
+        with mock.patch.object(sweep, "is_orphan", dead_parent_read):
+            self.assertIs(self.reap.tree_root_orphaned(pid, wt), True,
+                          "fixture: the patched read does not make the root orphaned")
+            by_pid = self.run_case("winshape", wt, [pid], background=[self.task(self.TASK)], transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_a_payload_with_no_background_tasks_field_reaps_as_before(self):
+        # The transcript holds a running launch line, so only the missing list can explain a reap.
+        wt = self.add("nofield")
+        pid = self.spawn_orphan(wt)
+        transcript = self.write_transcript("nofield", self.launch_text(self.TASK))
+        by_pid = self.run_case("nofield", wt, [pid], background=MISSING, transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_one_own_running_task_keeps_every_orphan_at_that_stop(self):
+        # A named trade-off: one own running task keeps every reap candidate at this stop, a true `cmd &`
+        # leftover included, until the agent's next stop. This pins that the keep covers the whole stop.
+        wt = self.add("tradeoff")
+        pids = [self.spawn_orphan(wt), self.spawn_orphan(wt)]
+        transcript = self.write_transcript("tradeoff", self.launch_text(self.TASK))
+        by_pid = self.run_case("tradeoff", wt, pids, background=[self.task(self.TASK)], transcript=transcript)
+        for pid in pids:
+            self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_a_running_monitor_task_counts_as_own(self):
+        wt = self.add("monitortask")
+        pid = self.spawn_orphan(wt)
+        monitor = "mTESTmon001"
+        transcript = self.write_transcript("monitortask", self.launch_text(monitor))
+        by_pid = self.run_case("monitortask", wt, [pid], background=[self.task(monitor, "monitor")],
+                               transcript=transcript)
+        self.assert_row(by_pid, pid, "keep", "agent-task-running", self.KEEP_CAUSE)
+
+    def test_an_agent_task_does_not_count_as_own(self):
+        wt = self.add("agenttype")
+        pid = self.spawn_orphan(wt)
+        child = "aTESTagent001"
+        transcript = self.write_transcript("agenttype", self.launch_text(child))
+        by_pid = self.run_case("agenttype", wt, [pid], background=[self.task(child, "agent")], transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+    def test_an_agent_run_task_does_not_count_as_own(self):
+        wt = self.add("agentruntype")
+        pid = self.spawn_orphan(wt)
+        child = "aTESTagentrun1"
+        transcript = self.write_transcript("agentruntype", self.launch_text(child))
+        by_pid = self.run_case("agentruntype", wt, [pid], background=[self.task(child, AGENT_RUN_TYPE)],
+                               transcript=transcript)
+        self.assert_row(by_pid, pid, "reap", "agent-ended", self.REAP_CAUSE)
+
+
 class AgentEndOwnWorktreeTests(_AgentEndFixture):
     """When an agent ends (SubagentStop), janitor/agent_end_reap.py KEEPS the ending agent's OWN
     worktree under `.claude/worktrees/agent-*`, whatever its state. Its row says it is kept for
@@ -8805,8 +9040,8 @@ class BuildDirReapTests(unittest.TestCase):
         _age_admin_files(quiet, 31 * 60)
         real = self.reap._decide
 
-        def then_start_build(target):
-            answer = real(target)
+        def then_start_build(target, payload=None):
+            answer = real(target, payload)
             proc = self.hold_cwd(late)  # the build's cwd is the worktree root
             if on_build is not None:
                 on_build(proc, late)

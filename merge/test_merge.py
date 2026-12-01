@@ -9039,6 +9039,33 @@ class ConfigFile(Env):
                 rc, out = self.run_merge("7")
                 self.assertEqual(rc, 0, out)
 
+    def test_lint_jobs_is_a_merge_field(self):  # merge.lintJobs names the checks.yml jobs of the lint family that lane lint reads
+        self.assertIn("lintJobs", merge.MERGE_FIELDS)
+
+    def test_a_bad_lintJobs_is_refused_at_preview_naming_it(self):
+        """A list of job names. A value that is no list, an empty list, or a list with a blank or non-string name stops at preview
+        with one line that names merge.lintJobs, before any lock, claim or merge."""
+        for value in ("checks", True, None, [], [""], [1]):
+            with self.subTest(value=value):
+                self.setUp()
+                self.refused_at_preview(self.config_text({"lintJobs": value}), "merge.lintJobs")
+
+    def test_a_lintJobs_list_without_checks_is_refused_at_preview_naming_it(self):
+        """The lint family must name `checks`, the job lane lint runs: a list without it stops at preview, naming merge.lintJobs,
+        before any lock, claim or merge."""
+        for names in (["checks-2"], ["checks-2", "checks-3"]):
+            with self.subTest(names=names):
+                self.setUp()
+                self.refused_at_preview(self.config_text({"lintJobs": names}), "merge.lintJobs")
+
+    def test_a_valid_lintJobs_list_is_accepted_at_preview(self):
+        for names in (["checks", "checks-2", "checks-3"],):  # the family the split checks job makes
+            with self.subTest(names=names):
+                self.setUp()
+                put_base_config(self, self.config_text({"lintJobs": names}))
+                rc, out = self.run_merge("7")
+                self.assertEqual(rc, 0, out)
+
     def test_an_unknown_merge_field_stops_with_one_line_naming_it(self):
         put_base_config(self, json.dumps({"merge": {"methd": "squash"}}))
         rc, out = self.run_merge("7")
@@ -9216,7 +9243,7 @@ class ReadyChecksRun(unittest.TestCase):
         calls = self.ci_job_calls(["check invariants", "records page"])
         self.assertEqual(len(calls), 1, calls)
         argv = [a for a in calls[0][2:] if a != "--pinned"]
-        self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main"], calls[0])
+        self.assertEqual(argv, ["checks", "--step", "check invariants", "--step", "records page", "--base", "origin/main", "--scoped"], calls[0])
 
 class ReadyRecordCites(Env):
     """`merge <pr> --ready` runs the records-and-rules check before the ready mark: the cites action's checks.yml step, named in the base's
