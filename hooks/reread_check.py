@@ -483,7 +483,7 @@ def _new_scan(tu=None, spawned=None):
             "noticed": False}
 
 
-def _stamp(value):
+def _parse_time(value):
     """A transcript record's timestamp as a timezone-aware datetime, None when it is missing or does not parse."""
     try:
         at = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -525,7 +525,7 @@ def _scan_audit(transcript, by_path):
                     if b.get("type") == "tool_use" and audit_spawn(
                             {"tool_name": b.get("name"), "tool_input": b.get("input"),
                              "transcript_path": transcript if by_path else None}, SPAWN_NAMES):
-                        seen = _new_scan(b.get("id"), _stamp(rec.get("timestamp")))
+                        seen = _new_scan(b.get("id"), _parse_time(rec.get("timestamp")))
                     elif seen["tu"] and b.get("type") == "tool_result" and b.get("tool_use_id") == seen["tu"]:
                         answered = True
                         seen["answered"] = True
@@ -595,18 +595,18 @@ def _held(text, token):
     return re.search(lead + re.escape(token) + r"(?!\w)", text) is not None
 
 
-# The rewrite flag holds the stamp of the text the last Stop block judged ("1" before any), and, on a second line, this
+# The rewrite flag holds the time of the text the last Stop block judged ("1" before any), and, on a second line, this
 # mark once the session's own rewrite has set the read flag (decision precompact-handoff, item 16, the one whole read
-# after the audit's rewrite). A block rewrites the stamp and keeps the mark, so a second rewrite sets no second read.
+# after the audit's rewrite). A block rewrites the time and keeps the mark, so a second rewrite sets no second read.
 REWRITE_READ_MARK = "read"
 
 
 def rewrite_state(flag):
-    """(stamp, marked) from the rewrite flag file: the first line, and whether the second line is the read mark.
+    """(judged_at, marked) from the rewrite flag file: the first line, and whether the second line is the read mark.
     Raises OSError when the file cannot be read."""
     with open(flag, "r", encoding="utf-8") as f:
-        stamp, _, rest = f.read().partition("\n")
-    return stamp, rest.strip() == REWRITE_READ_MARK
+        judged_at, _, rest = f.read().partition("\n")
+    return judged_at, rest.strip() == REWRITE_READ_MARK
 
 
 def rewrite_read_owed(payload):
@@ -623,12 +623,12 @@ def rewrite_read_owed(payload):
         if not (sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid)):
             return
         flag = ph.rewrite_flag_path(sid)
-        stamp, marked = rewrite_state(flag)
+        judged_at, marked = rewrite_state(flag)
         if marked:
             return
         write_flag(sid)
         with open(flag, "w", encoding="utf-8") as f:
-            f.write(stamp + "\n" + REWRITE_READ_MARK)
+            f.write(judged_at + "\n" + REWRITE_READ_MARK)
     except Exception:
         pass
 
