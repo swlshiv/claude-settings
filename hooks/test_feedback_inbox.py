@@ -231,6 +231,7 @@ for _name in ("MAILBOX_REPO", "MAILBOX_CACHE"):
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
 LT_PATH =os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 GUARD_PATH = os.environ.get("FEEDBACK_GUARD_UNDER_TEST") or os.path.join(HERE, "feedback_guard.py")
 PRECOMPACT_PATH = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
@@ -1143,12 +1144,16 @@ def said_rec(text):
     return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
 
 
-def used_rec(name, tool_input, tool_id=None):
-    """An assistant record with one tool_use of `name`. `tool_id` is set only when a result must pair with it."""
+def used_rec(name, tool_input, tool_id=None, at=None):
+    """An assistant record with one tool_use of `name`. `tool_id` is set only when a result must pair with it. `at`, a
+    transcript timestamp, is set only when a case reads the record's time (the audit hold reads a spawn's time)."""
     block = {"type": "tool_use", "name": name, "input": tool_input}
     if tool_id is not None:
         block["id"] = tool_id
-    return {"type": "assistant", "message": {"content": [block]}}
+    rec = {"type": "assistant", "message": {"content": [block]}}
+    if at is not None:
+        rec["timestamp"] = at
+    return rec
 
 
 def send_rec(message):
@@ -3164,6 +3169,208 @@ def case_run_folder_sweep_removes_old_siblings_keeps_new():
     check("sweep: this run's own folder is made", os.path.isdir(own), own)
 
 
+# --------------------------------------------------------------------------- audit hold cases
+# The audit hold (decision precompact-handoff, item 16): while an Audit: agent runs, the audit flag reads `sent` and
+# reread_check.audit_held reads "held". The inbox Stop check then defers its reasons. They go out as a systemMessage with
+# no block, and the burst set stays in the turns file, so the first Stop after the hold opens raises it again. Every case
+# runs on a synthetic clock (LOCAL_TIME_NOW).
+
+HOLD_NOW = "2026-12-01T17:16:00+00:00"  # the Stop's clock in every hold case: 11:16 CST
+HOLD_SPAWN = "2026-12-01T17:10:00.000Z"  # the Audit: spawn, six minutes before HOLD_NOW: inside the 20-minute hold cap
+HOLD_AT = ("2026-12-01T17:14:00+00:00", "2026-12-01T17:15:00+00:00")  # the capture clock of each burst message
+HOLD_HEADERS = ("2026-12-01 11:14 CST (UTC-06:00)", "2026-12-01 11:15 CST (UTC-06:00)")
+HOLD_TEXTS = ("the audit hold should not block the inbox", "defer the inbox items while the audit runs")
+HOLD_TU = "hold-audit-1"  # the Audit: spawn's tool_use id
+HOLD_REPLY = "MISSING\n- `#40001` open PR with no line in the handoff\nDONE\n- `#40002` merged\n"
+HOLD_READ_SOURCE = r"""import json, sys
+sys.path.insert(0, sys.argv[1])
+import reread_check
+payload = json.loads(sys.stdin.read())
+if sys.argv[2] == "held":
+    print(reread_check.audit_held(payload)[0])
+else:
+    print(reread_check.audit_state(payload["transcript_path"])[0])
+"""
+
+
+def hold_read_probe():
+    """The child that prints reread_check's reading of the session: `held` (audit_held) or `state` (audit_state)."""
+    path = os.path.join(ROOT, "hold_read.py")
+    if not os.path.exists(path):
+        write_file(path, HOLD_READ_SOURCE)
+    return path
+
+
+def hold_read(cfg, sid, transcript, mode):
+    """reread_check's reading of the fixture: "held" for the hold, "state" for the transcript's audit state. A child
+    that crashes reads as its own text, which no case accepts. A "held" call expects a held fixture, where audit_held
+    writes nothing."""
+    p = run(hold_read_probe(), payload({"session_id": sid, "transcript_path": transcript}), cfg,
+            args=(HERE, mode), extra_env={"LOCAL_TIME_NOW": HOLD_NOW})
+    return p.out.strip() if p.code == 0 else "crashed: " + p.desc()
+
+
+def hold_spawn_rec():
+    """The session's Audit: spawn, with no result yet: a running agent. Its brief's first line carries the marker."""
+    brief = "%s compare the handoff with this session's transcript.\nName each MISSING and DONE item." % (
+        shared_names.EXPLORE_AUDIT_MARKER)
+    return used_rec("Agent", {"prompt": brief}, tool_id=HOLD_TU, at=HOLD_SPAWN)
+
+
+def hold_flag_of(cfg, sid):
+    """The audit flag, where precompact_handoff.audit_flag_path keeps it under the config folder."""
+    return os.path.join(cfg, "state", "handoff", sid + ".audit")
+
+
+def hold_transcript(cfg, sid, flag, results=()):
+    """The session's transcript: the running Audit: spawn, then `results`. `flag` is the audit flag's text, or None for
+    no flag file. Returns the transcript's path."""
+    write_transcript(cfg, sid, [hold_spawn_rec()] + list(results))
+    if flag is not None:
+        write_file(hold_flag_of(cfg, sid), flag)
+    return transcript_of(cfg, sid)
+
+
+def hold_burst(cfg, sid):
+    """Two messages, each captured at its own minute, with no items: a burst that needs items."""
+    for text, at in zip(HOLD_TEXTS, HOLD_AT):
+        p = capture(cfg, sid, text, extra_env={"LOCAL_TIME_NOW": at})
+        check("hold: message captured: %r" % text[:20], ran_central(p), p.desc())
+
+
+def hold_stop(cfg, sid, transcript, extra_env=None):
+    """One Stop with the guard's clock at HOLD_NOW and the session's transcript in the payload."""
+    return guard(cfg, sid, transcript=transcript, extra_env=dict(extra_env or {}, LOCAL_TIME_NOW=HOLD_NOW))
+
+
+def hold_opens(cfg, sid, transcript):
+    """One Stop, and the count of its opens of the transcript made from reread_check.py (the probe's FG_OPEN_LOG). The
+    other Stop checks read the same transcript, so a count of every open would not isolate the hold."""
+    log = os.path.join(os.path.dirname(cfg), "hold-opens-%s.log" % sid)
+    p = hold_stop(cfg, sid, transcript, extra_env={"FG_OPEN_LOG": log,
+                                                    "FG_OPEN_NAME": os.path.basename(transcript)})
+    return p, len(read_or_empty(log).splitlines())
+
+
+def hold_names_each_message(name, sysmsg, cfg, sid):
+    """Each message of the inbox is named in `sysmsg`, by its stamp or by the start of its text."""
+    for block in read_blocks(read_or_empty(inbox_of(cfg, sid))):
+        stamp = stamp_of(block["header"])
+        check("%s: names the message stamped %s" % (name, stamp),
+              names_message(sysmsg, stamp, block["text"] or ""), sysmsg)
+
+
+def case_held_hold_defers_a_burst_with_no_items():
+    """RED on main: while the audit hold reads held, a burst with no items gives no block. Its reasons go out as a
+    systemMessage that says the hold defers them."""
+    cfg, sid = new_cfg(), "hold-defer"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold defer: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    check("hold defer: the Stop exits 0", p.code == 0, p.desc())
+    obj = guard_json(p)
+    check("hold defer: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold defer: the systemMessage says the hold defers the reasons", "defer" in sysmsg.lower(), p.desc())
+    hold_names_each_message("hold defer", sysmsg, cfg, sid)
+
+
+def case_hold_opened_by_report_blocks_the_burst_again():
+    """GREEN control: the held Stop keeps the burst set in the turns file. At the first Stop after the agent reports,
+    the hold opens and the burst blocks again."""
+    cfg, sid = new_cfg(), "hold-report"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    held = hold_stop(cfg, sid, transcript)
+    check("hold report: the held Stop exits 0", held.code == 0, held.desc())
+    state = turns_state(cfg, sid) or {}
+    check("hold report: the turns file keeps both burst messages through the held Stop",
+          {0, 1} <= set(state.get("burst", [])), state)
+    write_transcript(cfg, sid, [hold_spawn_rec(), result_rec(tool_id=HOLD_TU, content=HOLD_REPLY)])
+    reading = hold_read(cfg, sid, transcript, "state")
+    check("hold report: the transcript reads as reported", reading == "reported", "audit_state reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold report: the first Stop after the report blocks the burst", p)
+    hold_names_each_message("hold report", block_reason(p) or "", cfg, sid)
+
+
+def case_hold_opened_by_cleared_flag_blocks_the_burst_again():
+    """GREEN control: the audit flag is gone at the next Stop, so the hold has opened, and the burst blocks."""
+    cfg, sid = new_cfg(), "hold-cleared"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    held = hold_stop(cfg, sid, transcript)
+    check("hold cleared: the held Stop exits 0", held.code == 0, held.desc())
+    if os.path.exists(hold_flag_of(cfg, sid)):
+        os.remove(hold_flag_of(cfg, sid))
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold cleared: the first Stop with no audit flag blocks the burst", p)
+    hold_names_each_message("hold cleared", block_reason(p) or "", cfg, sid)
+
+
+def case_denied_audit_spawn_owes_the_audit_and_blocks():
+    """GREEN control: a denied Audit: spawn owes the audit, which is not a hold. The burst blocks at once."""
+    cfg, sid = new_cfg(), "hold-denied"
+    denied = result_rec(tool_id=HOLD_TU, content="Agent could not start.", is_error=True)
+    transcript = hold_transcript(cfg, sid, "sent", results=(denied,))
+    hold_burst(cfg, sid)
+    reading = hold_read(cfg, sid, transcript, "state")
+    check("hold denied: the transcript reads as denied", reading == "denied", "audit_state reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    expect_block("hold denied: a denied Audit: spawn owes the audit, so the burst blocks", p)
+    hold_names_each_message("hold denied", block_reason(p) or "", cfg, sid)
+
+
+def case_owed_or_no_audit_flag_still_blocks_the_burst():
+    """GREEN control: an owed audit flag ("1", as PostCompact writes it) and no audit flag at all both leave the burst
+    blocking. Neither is a hold."""
+    for sid, flag, label in (("hold-owed", "1", "owed flag"), ("hold-no-flag", None, "no flag")):
+        cfg = new_cfg()
+        transcript = hold_transcript(cfg, sid, flag)
+        hold_burst(cfg, sid)
+        p = hold_stop(cfg, sid, transcript)
+        expect_block("hold %s: the burst blocks" % label, p)
+        hold_names_each_message("hold %s" % label, block_reason(p) or "", cfg, sid)
+
+
+def case_held_stop_with_every_message_jotted_prints_nothing():
+    """GREEN, empty state: a held Stop with nothing to defer (every message has its items) prints nothing. A deferral
+    line on every held Stop would fail here."""
+    cfg, sid = new_cfg(), "hold-empty"
+    transcript = hold_transcript(cfg, sid, "sent")
+    write_file(inbox_of(cfg, sid), render_block(HOLD_TEXTS[0], header=HOLD_HEADERS[0], items=(ITEM_LINE,))
+               + render_block(HOLD_TEXTS[1], header=HOLD_HEADERS[1], items=(ITEM_LINE_2,)))
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold empty: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    expect_silent("hold empty: a held Stop with every message jotted prints nothing",
+                  hold_stop(cfg, sid, transcript))
+
+
+def case_stop_with_no_held_audit_reads_no_transcript_for_the_hold():
+    """Cost pin, GREEN on main: a Stop with no audit flag, or an owed one, opens the transcript for the hold 0 times. The
+    hold costs one flag read there."""
+    for sid, flag, label in (("hold-cost-none", None, "no flag"), ("hold-cost-owed", "1", "owed flag")):
+        cfg = new_cfg()
+        transcript = hold_transcript(cfg, sid, flag)
+        hold_burst(cfg, sid)
+        p, opens = hold_opens(cfg, sid, transcript)
+        check("hold cost, %s: the Stop exits 0" % label, p.code == 0, p.desc())
+        check("hold cost, %s: the hold opens the transcript 0 times" % label, opens == 0, "%d opens" % opens)
+
+
+def case_held_stop_reads_the_transcript_for_the_hold_once():
+    """Cost control, RED on main: the counter sees the hold's read. A held Stop opens the transcript for the hold exactly
+    once. Main has no hold read, so it opens none."""
+    cfg, sid = new_cfg(), "hold-cost-held"
+    transcript = hold_transcript(cfg, sid, "sent")
+    hold_burst(cfg, sid)
+    p, opens = hold_opens(cfg, sid, transcript)
+    check("hold cost control: the held Stop exits 0", p.code == 0, p.desc())
+    check("hold cost control: a held Stop opens the transcript for the hold once", opens == 1, "%d opens" % opens)
+
+
 # --------------------------------------------------------------------------- agent hand-back cases
 
 # The harness's text for an agent's hand-back (a CLI 2.1.316 constant), ids faked. An agent wrote
@@ -3721,6 +3928,33 @@ class CountingPopen(subprocess.Popen):
 
 subprocess.Popen = CountingPopen
 decision_watch.invoke_model = stub
+
+
+# FG_OPEN_LOG names a file. Each open of the file named FG_OPEN_NAME, made from a reread_check.py frame, appends its
+# path to it. The audit hold's transcript read is counted apart from the reads the other Stop checks make.
+if os.environ.get("FG_OPEN_LOG"):
+    import builtins
+    real_open = builtins.open
+
+
+    def from_reread_check():
+        frame = sys._getframe()
+        while frame is not None:
+            if os.path.basename(frame.f_code.co_filename) == "reread_check.py":
+                return True
+            frame = frame.f_back
+        return False
+
+
+    def counting_open(file, *args, **kwargs):
+        name = os.environ.get("FG_OPEN_NAME", "")
+        if name and os.path.basename(str(file)) == name and from_reread_check():
+            with real_open(os.environ["FG_OPEN_LOG"], "a", encoding="utf-8") as log:
+                log.write(str(file) + "\n")
+        return real_open(file, *args, **kwargs)
+
+
+    builtins.open = counting_open
 sys.argv = [sys.argv[2]] + sys.argv[3:]
 runpy.run_path(sys.argv[0], run_name="__main__")
 """
@@ -5419,6 +5653,14 @@ CASES = (
     case_task_malformed_step_homes_refuse,
     case_page_check_reads_no_transcript_for_other_blocks,
     case_run_folder_sweep_removes_old_siblings_keeps_new,
+    case_held_hold_defers_a_burst_with_no_items,
+    case_hold_opened_by_report_blocks_the_burst_again,
+    case_hold_opened_by_cleared_flag_blocks_the_burst_again,
+    case_denied_audit_spawn_owes_the_audit_and_blocks,
+    case_owed_or_no_audit_flag_still_blocks_the_burst,
+    case_held_stop_with_every_message_jotted_prints_nothing,
+    case_stop_with_no_held_audit_reads_no_transcript_for_the_hold,
+    case_held_stop_reads_the_transcript_for_the_hold_once,
     table_reorient_forms,
     case_reorient_unreadable_inbox_prints_message_and_one_stderr_line,
     case_page_note_get_saves_one_block,
