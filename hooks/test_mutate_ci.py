@@ -2037,6 +2037,35 @@ class GlobFolderSuites(unittest.TestCase):
         self.assertIn(self.SUITE, found,
                       "suites_for_paths does not list %s for %s, a .py file in its own folder" % (self.SUITE, self.OWN))
 
+    FOLDER_SUITE = "hooks/test_folder_globs.py"
+    FOLDER_TEXT = ("import glob\nimport os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\n"
+                   "def test_each_folder():\n    found = []\n"
+                   '    for folder in ("hooks", "lint", "janitor"):\n'
+                   '        found.extend(glob.glob(os.path.join(HERE, "..", folder, "*.py")))\n'
+                   "    assert found is not None\n")
+
+    def folder_suite_picks(self, target):
+        """The suites `suites_for_paths` picks for `target` with no chain, the touched-tests shape, over a fixture repo that
+        holds FOLDER_SUITE. No chain: the direct read alone must pick the suite."""
+        repo = new_repo()
+        put(repo, {self.FOLDER_SUITE: self.FOLDER_TEXT, "lint/check_hook_dup_names.py": "V = 1\n",
+                   "janitor/sweep.py": "V = 1\n", "hooks/other.py": "V = 1\n"})
+        commit(repo, "base")
+        return walk_suites(target, repo=repo, union=True, chain=False)
+
+    def test_a_computed_folder_part_picks_the_suite_for_each_folder_it_names(self):
+        """The defect: a glob whose folder part is computed reads as the reader's own folder, so the suite that globs each of
+        hooks, lint and janitor (as hooks/test_shared_names.py does) is picked for hooks/ alone. Its glob names one level under
+        the repo for any folder, so a change to a .py file in lint/ or in janitor/ picks it."""
+        self.assertTrue(mutate_guard._load_profile(self.FOLDER_TEXT).glob_reads, "the fixture: the glob is not a read")
+        for target in ("lint/check_hook_dup_names.py", "janitor/sweep.py"):
+            self.assertIn(self.FOLDER_SUITE, self.folder_suite_picks(target),
+                          "suites_for_paths does not pick %s for %s, which it globs under a computed folder" % (self.FOLDER_SUITE, target))
+
+    def test_a_computed_folder_part_still_picks_the_suite_for_its_own_folder(self):  # the control: the reader's own folder
+        self.assertIn(self.FOLDER_SUITE, self.folder_suite_picks("hooks/other.py"),
+                      "suites_for_paths does not pick %s for hooks/other.py, a .py file in its own folder" % self.FOLDER_SUITE)
+
 
 class ScriptRunSuites(unittest.TestCase):
     """suites_for_paths (the lint shape) picks each suite that runs .github/scripts/ci-scope.sh through a helper it calls. The
