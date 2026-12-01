@@ -2129,7 +2129,7 @@ class Host:
         pending = sorted({k for k, rows in live.items() if any(b == "pending" for b, _ in rows)} | {k for k in names if not got.get(k)})
         if live and not red and not pending and not any(b == "pass" for rows in live.values() for b, _ in rows):
             fix = ("Mark the PR ready, or push anew if the PR is ready" if DRAFT_SKIP_CHECK in names
-                   else f"Do not dispatch on `{branch}`. {EMPTY_COMMIT_ROUTE}, or push anew after you mark the PR ready")
+                   else f"Do not dispatch on `{branch}`. Either push anew after you mark the PR ready, or {EMPTY_COMMIT_ROUTE}")
             fix += f". {READY_ROUTES}"
             red = [f"{NO_CHECK_RAN}. {fix}"]
         if not red and DRAFT_SKIP_CHECK in names and live.get(DRAFT_SKIP_CHECK) and all(b == "skipping" for b, _ in live[DRAFT_SKIP_CHECK]):
@@ -2647,9 +2647,11 @@ def records_proof(wt, base_ref):
 CI_JOB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "ci-job")  # the lint steps of a job, read from the workflow; the tool brings it
 PR_BODY_ENV = "PR_BODY"  # the aligned probe's body source (lint/compliance_probes.py); a name copied, as the line below
 CI_JOB_HEAD_SHA_ENV = "CI_JOB_HEAD_SHA"  # ci-job's head.sha when set (bin/ci-job HEAD_SHA_ENV); ci-job is a script, not a module, so the name is copied
-EMPTY_COMMIT_ROUTE = ("Run CI on a new branch, never on the PR's branch: one empty commit on top of the head, the same tree and a different commit "
+EMPTY_COMMIT_ROUTE = ("run CI on a new branch, never on the PR's branch: one empty commit on top of the head, the same tree and a different commit "
                       "(`git commit-tree <head-sha>^{tree} -p <head-sha> -m \"CI run only\"`, push it to the new branch, "
-                      "`gh workflow run checks.yml --ref <new-branch>`); when the run ends, archive the branch on origin, then delete it")  # the wording of skill ci-hygiene, step 5b
+                      "`gh workflow run checks.yml --ref <new-branch>`); when the run ends, archive the branch on origin, then delete it, "
+                      "with the two pushes joined by && or the guard refuses the delete: "
+                      "`git push origin \"origin/<new-branch>:refs/heads/archive/<new-branch>\" && git push origin --delete <new-branch>`")  # the wording of skill ci-hygiene, step 5b
 READY_ROUTES = ("Mark ready in cloud by MCP update_pull_request draft=false; on a computer by `gh pr ready`, "
                 "a GraphQL call a cloud session gets 403 on (route pr-ready-mcp-cloud, route pr-ready-gh-cli-cloud, route pr-ready-gh-cli-local)")
 DRAFT_ROUTES = ("Return to draft in cloud by MCP update_pull_request draft=true; on a computer by `gh pr ready --undo` "
