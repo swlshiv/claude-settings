@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -732,6 +733,7 @@ class ConceptMemberIds(unittest.TestCase):
         write(repo, self.PAGE, text)
         lost = loose_object(repo, store_bytes(self.REAL, ruling="lost"))
         self.assertTrue(os.path.isfile(lost), "scope: the recorded store's file is not a loose object")
+        os.chmod(lost, stat.S_IWRITE)  # git makes objects read-only, and Windows will not delete one otherwise
         os.remove(lost)
         self.assertEqual(ruled_store.read_store(repo, recorded)[1], "unreadable", "scope: the recorded store reads ok")
         self.assertIn(self.REAL, ids_of(repo, None), "scope: the live store lacks %s" % self.REAL)
