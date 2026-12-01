@@ -6191,8 +6191,29 @@ class GhHalf(Env):
         self.assertEqual(pending, [])
         self.assertTrue(any("no check ran on this head" in r for r in red), red)
         self.assertFalse(any("checks.yml --ref <branch>" in r for r in red), red)  # never a dispatch on the PR branch
-        self.assertTrue(any(merge.EMPTY_COMMIT_ROUTE in r for r in red), red)
+        self.assert_empty_commit_route(" ".join(red))
         self.assertTrue(any("gh pr ready" in r for r in red), red)
+
+    def test_a_no_check_ran_remedy_joins_the_archive_push_to_the_delete_with_and(self):
+        # ci-hygiene step 5b: the archive push and the remote delete are one && chain. Without the &&, the guard refuses the delete.
+        red, _, _ = merge.Host.classify({"checks": [("skipping", "")], "checks-windows": [("skipping", "")]}, ["checks", "checks-windows"])
+        self.assertIn('git push origin "origin/<new-branch>:refs/heads/archive/<new-branch>" && git push origin --delete <new-branch>', " ".join(red),
+                      "the archive push and the remote delete are not joined by &&")
+
+    def test_a_no_check_ran_remedy_offers_no_push_anew_after_the_delete(self):
+        # The delete ends the route. A push anew offered after it sends the reader to a second head, not to the delete.
+        red, _, _ = merge.Host.classify({"checks": [("skipping", "")], "checks-windows": [("skipping", "")]}, ["checks", "checks-windows"])
+        text = " ".join(red)
+        at = text.rfind("delete")  # the route's last delete step
+        self.assertGreaterEqual(at, 0, "the remedy has no delete step")
+        self.assertNotIn("or push anew", text[at:], "the remedy offers push anew after the delete")
+
+    def assert_empty_commit_route(self, text):
+        # The route's real words, written out here so no test compares the constant with itself: an empty commit on a new branch,
+        # a dispatch on that branch, and no dispatch on the PR's own branch.
+        self.assertIn("git commit-tree <head-sha>^{tree} -p <head-sha>", text, "the remedy lost the empty commit on a new branch")
+        self.assertIn("gh workflow run checks.yml --ref <new-branch>", text, "the remedy lost the dispatch on the new branch")
+        self.assertNotIn("checks.yml --ref <branch>", text, "the remedy names the PR's own branch after --ref")
 
     def test_a_draft_head_with_all_jobs_passed_required_is_red_not_pending(self):
         # A draft run skips every job, scope included, so all-jobs-passed skips too. No run is coming for this head: red wins over pending.
@@ -6299,7 +6320,7 @@ class GhHalf(Env):
         self.assertEqual(rc, 1, out)
         self.assertIn("no check ran on this head", out)
         self.assertNotIn("checks.yml --ref feat", out)  # never a dispatch on the PR branch
-        self.assertIn(merge.EMPTY_COMMIT_ROUTE, out)
+        self.assert_empty_commit_route(out)
         self.assertNotIn(MERGE_CALL, self.calls())
         self.assertEqual(self.head(), before)
 
