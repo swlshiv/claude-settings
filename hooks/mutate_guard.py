@@ -100,8 +100,8 @@ TARGETS = {
     "stall": (STALL_WATCH, STALL_WATCH_SUITE, "STALL_WATCH_MODULE", "stall_watch"),
     # bin/sim-lease, which the guard loads by path (hooks/guard.py sim_lease_holds). The suite is the guard's.
     "simlease": (SIM_LEASE, SUITE, "GUARD_UNDER_TEST", "sim_lease"),
-    # The guard family's compaction-audit rule, judged by test_handoff_wave2.py part 4 (test_guard.py has no
-    # section for it). It lays out the guard family like "guard" and reads its guard from GUARD_UNDER_TEST.
+    # The guard family's compaction-audit and handoff-unread rules, judged by test_handoff_wave2.py (test_guard.py has no
+    # section for them). It lays out the guard family like "guard" and reads its guard from GUARD_UNDER_TEST.
     "audit": (GUARD, WAVE2_SUITE, "GUARD_UNDER_TEST", "guard"),
 }
 
@@ -3597,6 +3597,22 @@ MUTATIONS = [
      '        sid = payload.get("session_id")\n'
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
+    # The checkpoint flag's consume (decision precompact-handoff, rule 3). take_checkpoint in reread_check.py, the one home that
+    # agent_rewrite and rewrite_read_owed both call, returns False without removing the flag, so the handoff write the checkpoint
+    # asked for owes the read again. The anchor is the take_checkpoint test line, the one line of that shape in the guard family.
+    # Its case is test_handoff_wave2.py's, so the row names target "audit".
+    ("handoff-unread: the checkpoint flag is not consumed, so the write it asked for owes the read",
+     "    if not os.path.isfile(ph.checkpoint_flag_path(sid)):",
+     "    if True:",
+     "audit", "the agent's write with the checkpoint flag sets no reread flag"),
+    # The checkpoint flag's time box (decision precompact-handoff, rule 3): take_checkpoint in reread_check.py honours
+    # the flag only while its age is at most AUDIT_HOLD_CAP_SECONDS. The anchor is the age test line, written verbatim
+    # by the builder. The mutant drops the test, so a flag past the cap still exempts the handoff write. Target
+    # "audit": its case is test_handoff_wave2.py's.
+    ("handoff-unread: a checkpoint flag past the hold cap still exempts the write it asked for",
+     "    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:",
+     "    if False:",
+     "audit", "the agent's write past the cap owes the read"),
     # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
     # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
     ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",
@@ -3621,10 +3637,10 @@ MUTATIONS = [
      "COMPACTION_AUDIT_REASON % pending + note",
      "COMPACTION_AUDIT_REASON % pending",
      "audit", "the refusal holds the session's transcript path"),
-    ("compaction-audit: the Audit: spawn does not clear the audit flag",
+    ("compaction-audit: the Audit: spawn does not mark the audit flag sent, so the hold never holds",
      "        judge(payload)\n        audit_flag_clear_after_allow(payload)",
      "        judge(payload)\n        pass",
-     "audit", "the Audit: spawn clears the audit flag"),
+     "audit", "the Audit: spawn marks the audit flag sent, so the hold holds it"),
     ("compaction-audit: a quoted Audit: line clears the flag, so the first-line rule is dropped",
      "        return AUDIT_ROW is not None and AUDIT_ROW.search(first) is not None",
      "        return AUDIT_ROW is not None and AUDIT_ROW.search(prompt) is not None",
@@ -3657,6 +3673,23 @@ MUTATIONS = [
      '    if tool != "Bash" or not isinstance(command, str):\n        return False',
      '    if tool != "Bash" or not isinstance(command, str):\n        return False\n    return True',
      "guard", "after the disk cleanup call the audit stays owed"),
+    # ---- compaction-audit hold (tests/guard/s43741-compaction-audit-hold.py). Its cases are LOG_CHECKS of test_guard.py,
+    # so these rows name target "guard". Each anchor is in reread_check.py, one of the guard's anchor files.
+    # A background agent's terminal notice with no reply is not an end: the hold stays until the cap.
+    ("compaction-audit: a background agent's terminal notice with no reply does not open the hold",
+     'if seen["noticed"] or (seen["answered"] and not seen["agent"]):',
+     "if False:",
+     "guard", "compaction-audit hold: a background agent's terminal notice with no reply opens the hold"),
+    # A sent audit is the hold's to judge: owing it here makes Stop block while the audit agent runs.
+    ("compaction-audit: Stop blocks while a sent audit's agent runs, so the hold does not keep the session quiet",
+     "if os.path.isfile(ph.reread_flag_path(sid)) or audit_flag_state(sid) == AUDIT_SENT:",
+     "if os.path.isfile(ph.reread_flag_path(sid)):",
+     "guard", "compaction-audit hold: Stop blocks while the audit is owed and prints nothing while its agent runs"),
+    # A denied Audit: spawn writes the flag back as owed. Clearing it instead lets the next call through unremedied.
+    ("compaction-audit: a denied Audit: spawn clears the flag instead of owing the audit again",
+     'if outcome == "denied":',
+     "if False:",
+     "guard", "compaction-audit hold: a denied Audit: spawn owes the audit again"),
     ("handoff-unread: the flag is not read, so a set handoff alone refuses",
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      '        if not sid or not isinstance(sid, str):',
