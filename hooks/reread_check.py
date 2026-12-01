@@ -15,14 +15,14 @@ Modes:
   flag cleared and the rewrite flag set, it runs the rewrite check: the rewritten handoff must still hold
   the ids it held at PreCompact, the audit's MISSING items and each running job or agent.
 
-Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Three flag files per session,
-<config dir>/state/handoff/<session_id>.reread, <session_id>.audit and <session_id>.rewrite. Three modes, JSON on stdin:
+Spec: docs/decisions/precompact-handoff.md, items 9 and 16. Four flag files per session,
+<config dir>/state/handoff/<session_id>.reread, .audit, .rewrite and .checkpoint (the Stop checkpoint's, take_checkpoint). Three modes, JSON on stdin:
 
   --post-compact (PostCompact)  sets both flags.
   --pre-read (PreToolUse, Read)  records the lines read when file_path is the session's own
       handoff, spelled as a full path, with forward slashes, as a short or long Windows
       name, or as ~/.claude/..., and clears the flag when they cover every line. The flag file holds
-      JSON, {"ranges": [[first, last], ...], "agent": bool}; the old text `1` means no ranges.
+      JSON, {"ranges": [[first, last], ...], "agent": bool, "digest": sha256 of the text read}; the text `1` means no ranges.
       Never refuses the read.
   unread_handoff(payload) (import, no flag)  the guard's PreToolUse check calls it. Returns the
       handoff path while the flag is set and the handoff exists, else "".
@@ -86,7 +86,7 @@ except Exception as e:
 
 # The names this file takes from precompact_handoff. A copy that imports but lacks one is as good as no copy
 # (decision install-hooks-whole): ph is None, and the guard's load check refuses it as guard-crash.
-PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path")
+PH_NAMES = ("same_dir", "handoff_path", "reread_flag_path", "checkpoint_flag_path")
 if ph is not None and any(not hasattr(ph, name) for name in PH_NAMES):
     sys.stderr.write("reread_check: precompact_handoff lacks %s\n" % ", ".join(
         name for name in PH_NAMES if not hasattr(ph, name)))
@@ -142,31 +142,49 @@ def too_big_estimate(result, path):
         return 0
 
 
-def read_flag(sid):
-    """(ranges, agent) from the session's re-read flag file: the line ranges read so far, and whether an agent's
-    rewrite set it. The old text `1`, or any file that is not that JSON, is no ranges and no agent."""
+def handoff_digest(lines):
+    """The sha256 of the handoff's text, from the lines `handoff_lines` returns. It names the text a flag's ranges
+    were read from."""
+    return hashlib.sha256(b"\n".join(lines)).hexdigest()
+
+
+def read_flag(sid, digest):
+    """(ranges, agent) from the session's re-read flag file: the line ranges read so far of the handoff text `digest`
+    names, and whether an agent's rewrite set the flag. Ranges stored for other text, or with no digest (the old file
+    shape), are ranges for text never read: none. The text `1`, or any file that is not that JSON, is no ranges and no
+    agent."""
     try:
         with open(ph.reread_flag_path(sid), "r", encoding="utf-8") as f:
             data = json.loads(f.read())
-        return [(int(a), int(b)) for a, b in data["ranges"]], data.get("agent") is True
+        agent = data.get("agent") is True
+        if data.get("digest") != digest:
+            return [], agent
+        return [(int(a), int(b)) for a, b in data["ranges"]], agent
     except Exception:
         return [], False
 
 
-def write_flag(sid, ranges=(), agent=False):
+def write_flag(sid, digest="", ranges=(), agent=False):
+    """Write the flag file: {"ranges": [[first, last], ...], "agent": bool, "digest": sha256 of the text they were
+    read from}."""
     flag = ph.reread_flag_path(sid)
     os.makedirs(os.path.dirname(flag), exist_ok=True)
     with open(flag, "w", encoding="utf-8") as f:
-        f.write(json.dumps({"ranges": [list(r) for r in ranges], "agent": bool(agent)}))
+        f.write(json.dumps({"ranges": [list(r) for r in ranges], "agent": bool(agent), "digest": digest}))
+
+
+def split_lines(data):
+    """The lines of `data` (bytes), counted as the Read tool counts them: a final newline ends a line, it starts none."""
+    lines = data.split(b"\n")
+    if lines and lines[-1] == b"":
+        lines.pop()
+    return lines
 
 
 def handoff_lines(handoff):
     """The handoff's lines as bytes, counted as the Read tool counts them: a final newline ends a line, it starts none."""
     with open(handoff, "rb") as f:
-        lines = f.read().split(b"\n")
-    if lines and lines[-1] == b"":
-        lines.pop()
-    return lines
+        return split_lines(f.read())
 
 
 def read_range(tool_input, lines):
@@ -212,23 +230,58 @@ def unread_note(payload):
     runs on a refusal only. Never raises."""
     try:
         sid = payload["session_id"]
-        ranges, agent = read_flag(sid)
-        return agent, span_text(unread_ranges(ranges, len(handoff_lines(ph.handoff_path(sid)))))
+        lines = handoff_lines(ph.handoff_path(sid))
+        ranges, agent = read_flag(sid, handoff_digest(lines))
+        return agent, span_text(unread_ranges(ranges, len(lines)))
     except Exception:
         return False, ""
 
 
+def checkpoint_age(sid):
+    """Seconds from the checkpoint flag's mtime to the hook's clock (local_time.clock, which LOCAL_TIME_NOW replaces in
+    tests). Called only with the flag present, inside take_checkpoint's callers' try, which fail open."""
+    import local_time
+    mtime = datetime.fromtimestamp(os.path.getmtime(ph.checkpoint_flag_path(sid)), timezone.utc)
+    return (local_time.clock() - mtime).total_seconds()
+
+
+def take_checkpoint(sid):
+    """True once, and the checkpoint flag is gone, when the Stop checkpoint block left the flag for the handoff write it
+    asked for; False when there is none, or when it is older than AUDIT_HOLD_CAP_SECONDS: that write owes the read
+    (decision precompact-handoff, rule 3). The first handoff write after the block takes it, whoever writes. One isfile
+    when absent. Called inside its callers' try, which fail open."""
+    if not os.path.isfile(ph.checkpoint_flag_path(sid)):
+        return False
+    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:
+        try:
+            os.remove(ph.checkpoint_flag_path(sid))
+        except OSError:
+            pass   # a racing writer took it
+        return False
+    try:
+        os.remove(ph.checkpoint_flag_path(sid))
+    except OSError:
+        pass   # a racing writer took it: the write is still the checkpoint's
+    return True
+
+
 def agent_rewrite(payload):
     """Set the session's re-read flag, marked as an agent's rewrite, when an agent's Write, Edit or MultiEdit names the
-    session's handoff. The audit flag stays as it is. The main session's own write sets nothing. The guard calls this
-    once judge() has let the call through. Only a path compare runs on any other call. Never raises."""
+    session's handoff, unless the write is the one the Stop checkpoint asked for: then take_checkpoint consumes the
+    checkpoint flag and nothing is owed. The flag stores no ranges, so the next read of the new text starts them. The
+    audit flag stays as it is. The main session's own write is rewrite_read_owed's. The guard calls this once judge() has
+    let the call through. Only a tool-name test runs on any other call, and one flag stat on an agent's Write, Edit or
+    MultiEdit that names the handoff. Never raises."""
     try:
         if ph is None or payload.get("tool_name") not in ("Write", "Edit", "MultiEdit") or not from_agent(payload):
             return
         sid = payload.get("session_id")
-        fp = (payload.get("tool_input") or {}).get("file_path")
+        tool_input = payload.get("tool_input") or {}
+        fp = tool_input.get("file_path")
         if sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid):
-            write_flag(sid, (), True)
+            if take_checkpoint(sid):
+                return
+            write_flag(sid, "", (), True)
     except Exception:
         pass
 
@@ -612,8 +665,9 @@ def rewrite_state(flag):
 def rewrite_read_owed(payload):
     """The session's first own Write, Edit or MultiEdit to its handoff while the rewrite flag is set and unmarked sets the
     read flag once and marks the rewrite flag: the session reads the rewritten handoff whole before its next call. A
-    later write sets nothing, and nor does a write before the audit opened (no rewrite flag yet), so the pre-compaction
-    checkpoint owes no read. An agent's write sets nothing here (agent_rewrite). The guard calls this once judge() has let
+    later write sets nothing, and nor does a write before the audit opened (no rewrite flag yet). The write the Stop
+    checkpoint asked for owes nothing: take_checkpoint consumes its flag first. An agent's write sets nothing here
+    (agent_rewrite). The guard calls this once judge() has let
     the call through, and when it fails open. Never raises."""
     try:
         if ph is None or payload.get("tool_name") not in ("Write", "Edit", "MultiEdit") or from_agent(payload):
@@ -621,6 +675,8 @@ def rewrite_read_owed(payload):
         sid = payload.get("session_id")
         fp = (payload.get("tool_input") or {}).get("file_path")
         if not (sid and isinstance(sid, str) and isinstance(fp, str) and fp and names_handoff(fp, sid)):
+            return
+        if take_checkpoint(sid):
             return
         flag = ph.rewrite_flag_path(sid)
         judged_at, marked = rewrite_state(flag)
@@ -730,14 +786,15 @@ def note_read(sid, flag, tool_input):
     that cannot be read clears the flag: there is nothing left to read."""
     try:
         lines = handoff_lines(ph.handoff_path(sid))
-        ranges, agent = read_flag(sid)
+        digest = handoff_digest(lines)
+        ranges, agent = read_flag(sid, digest)   # a rewrite changed the text: earlier reads count for none of it
         got = read_range(tool_input, lines)
         if got:
             ranges.append(got)
         if not unread_ranges(ranges, len(lines)):
             os.remove(flag)
-        elif got:
-            write_flag(sid, ranges, agent)
+        else:
+            write_flag(sid, digest, ranges, agent)
     except OSError:
         if os.path.isfile(flag):
             os.remove(flag)
@@ -765,10 +822,11 @@ def main():
                 f.write("1")
             with open(audit_flag, "w", encoding="utf-8") as f:
                 f.write("1")
-            try:   # the last compaction's rewrite flag would judge against a baseline this compaction replaces
-                os.remove(ph.rewrite_flag_path(sid))
-            except OSError:
-                pass
+            for stale in (ph.rewrite_flag_path(sid), ph.checkpoint_flag_path(sid)):
+                try:   # the last compaction's rewrite flag would judge against a baseline this compaction replaces; a
+                    os.remove(stale)   # checkpoint left before the compaction must not exempt a write after it
+                except OSError:
+                    pass
         elif "--pre-read" in args:
             if from_agent(payload):
                 return 0
