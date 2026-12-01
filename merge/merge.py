@@ -267,7 +267,7 @@
                           A cloud session that records the standing role gets one warning line first when the body lacks its own `Session: https://claude.ai/code/<id>` link
                           (session_link_note, the read --confirm refuses on); the ready mark goes ahead.
                           A repo with merge.readyChecks gets the pre-ready run: the checks, the debt-close lint and the open-PR clash (the head against every
-                          other open PR on its base), each one line `pass NAME`, `fail NAME: why` or `unknown NAME: why`, before any push. A PR on a base
+                          other open PR on its base), each one line `pass NAME`, `fail NAME: why` or `unknown NAME: why`, before any push; a clash that is not a pass prints its row and `not run NAME` lines instead, and no check runs. A PR on a base
                           other than the default branch gets its ci-job steps run on the merge of its head with that base.
   merge <pr> --fast-checks  the pre-ready run alone, on a dry merge of the PR onto its base (a temporary worktree and one commit object, no ref). Read-only means no lock,
                           no push, no ready mark, no comment, no records page; it still fetches (writes refs and FETCH_HEAD) and adds a worktree (.git/worktrees).
@@ -5752,10 +5752,12 @@ def debt_verdict(wt, base, host, info):
         return "unknown", "debt retire", " ".join(str(e).split())
     return "pass", "debt retire", ""
 
+CLASH_ROW_NAME = "open-PR clash"  # the name of the clash row in the pre-ready run's rows
+
 def clash_verdict(root, n, base, host, info, draft_idle=True):
-    """-> (verdict, "open-PR clash", detail): the head of PR `n` against every other open PR on `base`, by cross_measure with scope PRE_READY_CLASH_SCOPE. A head that does not merge
+    """-> (verdict, CLASH_ROW_NAME, detail): the head of PR `n` against every other open PR on `base`, by cross_measure with scope PRE_READY_CLASH_SCOPE. A head that does not merge
     clean with the base, a failed list read, a fetch that failed and any pair git cannot read are unknown, never a pass."""
-    name = "open-PR clash"
+    name = CLASH_ROW_NAME
     try:
         fetched = {}
         why = merge_reason(root, n, base, info["head"], fetched)
@@ -5829,7 +5831,7 @@ def base_read_phrases(wt, base, failing, body=None):
 
 def pre_ready_rows(wt, n, base, checks, pre, body=None):
     """The pre-ready run. When `pre` is (root, host, info), it reads the open-PR clash of the PR's head info["head"] first (clash_verdict). A clash that fails or reads unknown prints its row and one
-    `not run NAME: the open-PR clash read failed first` line per ready check and for `debt retire`, and returns at once, before any ci-job run: -> ([that row], ("pass", [], [])). The state is pass because no job ran; run_ready_checks refuses on the row.
+    `not run NAME: the open-PR clash read failed first` line per ready check and for `debt retire`, and returns at once, before any ci-job run: -> ([that row], (the clash verdict, [], [])). The state is that verdict, fail or unknown, so a caller that reads only the state cannot pass it; run_ready_checks refuses on the row.
     Otherwise it runs one ci-job run per job of `merge.readyChecks` `checks` in the tree `wt` (ready_job_groups), then, when `pre` is given, the debt-close lint of the head (it reads the head through `wt`'s git), once. Prints one verdict line per check, `pass NAME`, `skip NAME: why` (a listed action step this tool cannot run, or a listed step CI's scope job skips for this diff, step_skip; counted only when another listed step passes), `fail NAME: why` or `unknown NAME: why`, all before any
     refusal; NAME is the declared entry. A `fail` line also names its base read, `fail NAME (passes on <sha9>: this change broke it): why`, `(also fails on <sha9>)` or `(base not read: <reason>)` (base_read_phrases); the row stays a fail whatever it says.
     -> (rows, (state, lines, log)): rows of (verdict, name, detail), and the jobs' ci_job_run answers combined: state fail over unknown over pass, lines and log joined.
@@ -5844,7 +5846,7 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None):
         clash = clash_verdict(root, n, base, host, info, draft_idle=act[0] if act else True)
         if clash[0] != "pass":  # the cheap read comes first: a counted clash refuses before any ci-job run is spent
             say(f"{clash[0]} {clash[1]}" + (f": {clash[2]}" if clash[2] else ""), *[f"not run {name}: the open-PR clash read failed first" for name in [*checks, "debt retire"]])
-            return [clash], ("pass", [], [])
+            return [clash], (clash[0], [], [])
     rows, states, lines, log, held = [], [], [], [], []  # held: each job's ci-job state and rows before a skip is read
     for job, group in ready_job_groups(checks).items():
         raw = []
@@ -5882,7 +5884,8 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal."""
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre)
     short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
-    if state != "pass":
+    lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME  # pre_ready_rows stopped at the clash row: no job ran, so the bad-row refusal below names it
+    if state != "pass" and not lone_clash:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
                              f"#{n} stays a draft and nothing was pushed. {remedy} {READY_CHECKS_CITE}"])
         raise LintFail(message, lines, log) if state == "fail" else Stop(message)
@@ -6023,7 +6026,7 @@ def open_merge_worktree(root, info, base, host=None, n=None, announce=False):
 
 def fast_checks(root, cfg, n, host, info):
     """`merge <pr> --fast-checks`: the pre-ready run on a dry merge of the PR onto origin/<base> (open_merge_worktree), read-only. Prints one verdict line per check,
-    `pass NAME`, `fail NAME: why` or `unknown NAME: why`, and returns 0 only when every line is a pass, else 1. Takes no lock, pushes nothing, marks nothing ready,
+    `pass NAME`, `fail NAME: why` or `unknown NAME: why`, and returns 0 only when every line is a pass, else 1. A clash that is not a pass prints its row and `not run NAME` lines instead (pre_ready_rows). Takes no lock, pushes nothing, marks nothing ready,
     posts no comment, and builds no records page. A repo with no merge.readyChecks prints one line `unknown pre-ready: no merge.readyChecks declared` and exits 1:
     a run that checked nothing is not a pass (the draft step keeps its "runs none" line). Works on a draft or a ready PR.
     Cost, "read-only" meaning no push, no lock, no ready mark, no comment, no ref: the fetch writes refs/remotes/origin/* and FETCH_HEAD (fetch_pr_head, merge_reason, cross_measure),
