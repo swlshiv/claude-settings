@@ -4057,7 +4057,7 @@ def model_line_problem(hook, records, reply):
 SEARCH_CLAIM_CHECK = "Search-claim guard"
 SEARCH_CLAIM_REASON = owner_line(
     SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
-SEARCH_CLAIM_GATE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap gate: no match, no further read
+SEARCH_CLAIM_CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test: no match, no further read
 _SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
                       r"builds?|defines?|records?|finds?|found|there\s+(?:is|are|was|were)|there['’]s)")
 SEARCH_NONE_RE = re.compile(
@@ -4088,24 +4088,6 @@ def _search_reply_index(records):
     return len(records)
 
 
-def _agent_searches(path):
-    """The searches in the agent transcripts beside the session's own (own_session.agent_transcript_dir). A file that
-    cannot be read adds nothing. Read only for a line that no main-session search backs."""
-    import own_session  # the one home of the agent transcript folder
-    folder = own_session.agent_transcript_dir(path)
-    try:
-        names = sorted(n for n in os.listdir(folder) if n.endswith(".jsonl"))
-    except OSError:
-        return []
-    found = []
-    for name in names:
-        try:
-            found += search_claims.searches(read_transcript(os.path.join(folder, name)))
-        except Exception:
-            continue
-    return found
-
-
 def _none_sentences(rows):
     """The sentences of `rows` (the reply's own prose) that say none of a place, outside quotes and code, and that no
     negation, modal or condition shapes. A Sheet check line is the form itself and is skipped."""
@@ -4122,15 +4104,21 @@ def _none_sentences(rows):
     return found
 
 
+def search_claim_rows(text):
+    """The rows of `text` that make a claim: its own prose, outside fences and blockquotes with no report label. The one
+    row reader of the Sheet check line, for the Stop check below and for the send-time check (hooks/guard_search_claim.py)."""
+    return [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
+
+
 def search_claim_problem(records, text, path):
     """The refusal for a reply whose Sheet check line rests on no earlier search that covers the sheet, whose
     none asked of the owner carries no Sheet check line that says none, or whose none "in any state" of PRs rests on no PR
     search over every state; else ''. A quoted or fenced row and a blockquote with no report label claim nothing. Cost:
     one pass over the reply, and over the records in hand for a claim; agent files are read only for a line the session's
     own searches leave unbacked."""
-    if not SEARCH_CLAIM_GATE_RE.search(text):
+    if not SEARCH_CLAIM_CUE_RE.search(text):
         return ""
-    rows = [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
+    rows = search_claim_rows(text)
     claims = [c for c in (search_claims.sheet_check_claim(body) for body in rows) if c]
     asked = any(QUESTION_MARK_RE.search(QUOTED_RE.sub("", CODE_SPAN.sub(" ", body))) for body in rows)
     nones = _none_sentences(rows) if asked else []
@@ -4141,7 +4129,7 @@ def search_claim_problem(records, text, path):
     found = search_claims.searches(records[:_search_reply_index(records)])
     unbacked = [c for c in claims if not search_claims.backed(c, found)]
     if unbacked:
-        found += _agent_searches(path)
+        found += search_claims.agent_searches(path)
         unbacked = [c for c in claims if not search_claims.backed(c, found)]
     bad = [c.line for c in unbacked]
     if armed and not any(c.none for c in claims):
