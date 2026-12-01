@@ -1311,6 +1311,138 @@ class Selector(SelectorBase):
         self.assertIn(importer, found, f"candidates({module!r}) does not include {importer}, which loads it through an `or` default")
 
 
+class GuardGlobSelection(SelectorBase):
+    """A change to a guard module selects the suite that imports a module whose glob names it. lint/rule_audit.py globs
+    hooks/guard*.py (guard_paths), and lint/test_rule_audit.py imports rule_audit. Each case writes a tiny tree and reads the
+    selection through the CLI, as the lane's derivation does. The controls hold a glob of other files, a docstring that names
+    the glob, a change to another hook, and a test that imports a changed module by name."""
+
+    MODULE = "hooks/guard_core.py"
+    GLOBBER = "lint/rule_audit.py"
+    SUITE = "lint/test_rule_audit.py"
+    GLOB_MODULE = ("import glob\nimport os\n\n\ndef guard_paths(root):\n"
+                   '    return sorted(glob.glob(os.path.join(root, "hooks", "guard*.py")))\n')
+    GLOB_SUITE = "import rule_audit\n\n\ndef test_guard_paths():\n    assert rule_audit.guard_paths('.') == []\n"
+
+    def test_a_guard_module_change_lists_the_suite_whose_import_globs_it(self):
+        """The defect: no selector follows a suite's import to a module whose glob reads the changed guard file."""
+        self.assertNotIn("guard_core", self.GLOB_SUITE, "the fixture: the suite names guard_core, so an import reaches it, not the glob")
+        self.assertIn("guard*.py", self.selector_module().load_profile(self.GLOB_MODULE)[2],
+                      "the fixture: the globbing module does not read guard*.py, so this case probes nothing")
+        base = with_ci({self.MODULE: "old\n", self.GLOBBER: self.GLOB_MODULE, self.SUITE: self.GLOB_SUITE}, [self.SUITE])
+        files, stdout = self.listed(base, {self.MODULE: "new\n"})
+        self.assertIn(f"touched {self.MODULE}", stdout, f"the selector did not read the change to {self.MODULE}, so this case probes nothing")
+        self.assertIn(self.SUITE, files,
+                      f"{self.SUITE} imports rule_audit, whose guard_paths globs hooks/guard*.py, and is not listed for a change to {self.MODULE}")
+
+    def test_a_report_guard_change_still_lists_the_suite_that_imports_it(self):
+        """The control for the import route. The suite is a stand-in named like lint/test_clause.py, which imports report_guard."""
+        module, suite = "lint/report_guard.py", "lint/test_clause.py"
+        base = with_ci({module: "old\n", suite: "import report_guard  # noqa: E402\n\n\ndef test_clause():\n    assert report_guard\n"},
+                       [suite])
+        files, stdout = self.listed(base, {module: "new\n"})
+        self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+        self.assertIn(suite, files, f"{suite} imports {module} by name and is not listed for a change to it")
+
+    def test_a_glob_of_other_files_does_not_list_the_suite_for_a_guard_change(self):
+        """The control for the pattern: the imported module globs hooks/zzz*.py, which no hooks/guard*.py name matches."""
+        other, suite = "lint/other_glob.py", "lint/test_other_glob.py"
+        other_text = self.GLOB_MODULE.replace("guard*.py", "zzz*.py")
+        self.assertIn("zzz*.py", self.selector_module().load_profile(other_text)[2],
+                      "the fixture: the other module does not read zzz*.py, so this case probes nothing")
+        suite_text = "import other_glob  # noqa: E402\n\n\ndef test_other():\n    assert other_glob\n"
+        base = with_ci({self.MODULE: "old\n", other: other_text, suite: suite_text}, [suite])
+        files, stdout = self.listed(base, {self.MODULE: "new\n"})
+        self.assertIn(f"touched {self.MODULE}", stdout, f"the selector did not read the change to {self.MODULE}, so this case probes nothing")
+        self.assertNotIn(suite, files, f"{suite} imports a module that globs zzz*.py, and is listed for a change to {self.MODULE}")
+
+    def test_a_guard_glob_named_only_in_a_docstring_does_not_list_the_suite(self):
+        """The control for a text match: the suite names hooks/guard*.py in its docstring and reads no glob."""
+        suite = "lint/test_glob_in_docstring.py"
+        text = '"""Covers hooks/guard*.py, the glob that lint/rule_audit.py reads."""\n\n\ndef test_docstring():\n    assert True\n'
+        self.assertNotIn("guard*.py", self.selector_module().load_profile(text)[2],
+                         "the fixture: the glob is read, not only named in the docstring, so this case probes nothing")
+        base = with_ci({self.MODULE: "old\n", self.GLOBBER: self.GLOB_MODULE, suite: text}, [suite])
+        files, stdout = self.listed(base, {self.MODULE: "new\n"})
+        self.assertIn(f"touched {self.MODULE}", stdout, f"the selector did not read the change to {self.MODULE}, so this case probes nothing")
+        self.assertNotIn(suite, files, f"{suite} names hooks/guard*.py only in a docstring, and is listed for a change to {self.MODULE}")
+
+    def test_a_change_to_another_hook_does_not_list_the_glob_suite(self):
+        """The control for the subject: a change to hooks/ci_wake.py matches no hooks/guard*.py name."""
+        module = "hooks/ci_wake.py"
+        base = with_ci({module: "old\n", self.GLOBBER: self.GLOB_MODULE, self.SUITE: self.GLOB_SUITE}, [self.SUITE])
+        files, stdout = self.listed(base, {module: "new\n"})
+        self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+        self.assertNotIn(self.SUITE, files, f"{self.SUITE} is listed for a change to {module}, which no hooks/guard*.py glob names")
+
+
+class CiWorkflowSelection(SelectorBase):
+    """A change to .github/workflows/checks.yml selects each suite that reads that file from its own reads. A suite reads it by a
+    path expression (os.path.join), by a helper that takes the path as a parameter, by a name it imports from another suite, or
+    by a module attribute. candidates() has no branch for a .yml path, so each read form fails on the selection. Each case
+    writes a tiny tree whose head workflow names the suites' jobs. The control is a suite that never reads the file."""
+
+    WORKFLOW = ".github/workflows/checks.yml"
+    PRELUDE = 'import os\n\nREPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n'
+    HELPER_SUITE = "lint/test_checks_step_scope.py"
+    HELPER_TEXT = PRELUDE + ('WORKFLOW = ".github/workflows/checks.yml"\n\n\ndef read_repo(rel):\n'
+                             '    with open(os.path.join(REPO, rel), encoding="utf-8") as f:\n        return f.read()\n\n\n'
+                             'def test_steps():\n    assert "jobs:" in read_repo(WORKFLOW)\n')
+    OPEN_SUITE = "lint/test_checks_reader.py"
+    OPEN_TEXT = PRELUDE + ('\n\ndef test_steps():\n'
+                           '    with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:\n'
+                           '        assert f.read()\n')
+    DEFINER = "lint/test_defining_paths.py"
+    DEFINER_TEXT = PRELUDE + ('CHECKS = os.path.join(REPO, ".github", "workflows", "checks.yml")\n\n\ndef test_checks_file():\n'
+                              '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    IMPORT_SUITE = "lint/test_importing_paths.py"
+    IMPORT_TEXT = ('from test_defining_paths import CHECKS  # noqa: E402\n\n\ndef test_steps():\n'
+                   '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    ATTRIBUTE_SUITE = "lint/test_attribute_paths.py"
+    ATTRIBUTE_TEXT = ('import test_defining_paths as paths  # noqa: E402\n\n\ndef test_steps():\n'
+                      '    with open(paths.CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    UNRELATED = "lint/test_unrelated.py"
+    UNRELATED_TEXT = "def test_nothing():\n    assert True\n"
+
+    def selection(self, suites):
+        """The files a change to the workflow selects over a tree holding `suites` (path -> text), whose head workflow's windows
+        job runs each of them. The change is a comment line, so the head differs from the base only by that line."""
+        base = with_ci(dict(suites), list(suites))
+        files, stdout = self.listed(base, {CI_PATH: ci_for(list(suites)) + "# changed\n"})
+        self.assertIn(f"touched {CI_PATH}", stdout, f"the selector did not read the change to {CI_PATH}, so this case probes nothing")
+        return files
+
+    def test_a_checks_yml_change_lists_the_suite_that_reads_it_through_a_helper(self):
+        """The defect: the path reaches open() through a helper's parameter, which no selector follows."""
+        self.assertIn("read_repo(WORKFLOW)", self.HELPER_TEXT, "the fixture: the suite reads the workflow through a helper")
+        files = self.selection({self.HELPER_SUITE: self.HELPER_TEXT})
+        self.assertIn(self.HELPER_SUITE, files, f"{self.HELPER_SUITE} reads {self.WORKFLOW} through read_repo and is not listed for a change to it")
+
+    def test_a_checks_yml_change_lists_the_suite_that_opens_it_by_a_path_join(self):
+        """The common form: os.path.join of the workflow's path, in the suite's own text."""
+        files = self.selection({self.OPEN_SUITE: self.OPEN_TEXT})
+        self.assertIn(self.OPEN_SUITE, files, f"{self.OPEN_SUITE} opens {self.WORKFLOW} by a path join and is not listed for a change to it")
+
+    def test_a_checks_yml_change_lists_the_suite_that_imports_the_path_from_a_test(self):
+        """The defect: the name is bound by an import, not an assignment, so no selector follows it to the file."""
+        self.assertIn("checks.yml", self.selector_module().load_profile(self.DEFINER_TEXT)[2],
+                      "the fixture: the defining suite does not read checks.yml, so this case probes nothing")
+        files = self.selection({self.DEFINER: self.DEFINER_TEXT, self.IMPORT_SUITE: self.IMPORT_TEXT})
+        self.assertIn(self.IMPORT_SUITE, files, f"{self.IMPORT_SUITE} opens CHECKS, imported from {self.DEFINER}, and is not listed")
+
+    def test_a_checks_yml_change_lists_the_suite_that_reads_the_path_through_a_module_attribute(self):
+        """The defect: the path is an attribute of an imported module, which no selector follows."""
+        self.assertIn("checks.yml", self.selector_module().load_profile(self.DEFINER_TEXT)[2],
+                      "the fixture: the defining suite does not read checks.yml, so this case probes nothing")
+        files = self.selection({self.DEFINER: self.DEFINER_TEXT, self.ATTRIBUTE_SUITE: self.ATTRIBUTE_TEXT})
+        self.assertIn(self.ATTRIBUTE_SUITE, files, f"{self.ATTRIBUTE_SUITE} opens paths.CHECKS, a module attribute, and is not listed")
+
+    def test_a_checks_yml_change_does_not_list_a_suite_that_never_reads_it(self):
+        """The control: a suite with no read of the workflow is not listed."""
+        files = self.selection({self.UNRELATED: self.UNRELATED_TEXT})
+        self.assertNotIn(self.UNRELATED, files, f"{self.UNRELATED} never reads {self.WORKFLOW}, and is listed for a change to it")
+
+
 # Heavy suites: the touched job fails a heavy Python suite that calls a POSIX-only API outside a guard. A heavy suite is
 # skipped on a lane push, so a POSIX-only call in it reaches Windows CI unseen. The fixture templates are copied
 # from archive/posix-tests-skip-windows lint/test_check_posix_tests.py. That archive's repo-wide lint is dropped: the
