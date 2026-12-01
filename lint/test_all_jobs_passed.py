@@ -28,6 +28,8 @@ from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, D
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
                                    scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
+from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
+from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run folder (testing/tracked_tree.py)
@@ -800,6 +802,40 @@ class ExemptionCases(unittest.TestCase):
         text = with_job_if(self.text, "checks-hooks", "${{ needs.scope.outputs.code == 'true' }}")
         self.assertIsNotNone(text, "scope: checks-hooks has no single job-level if line to swap")
         self.assertTrue(off_problems(text), "checks-hooks with a job-level if that is not the records-only skip passes the rules")
+
+
+class LintJobsNeeded(unittest.TestCase):
+    """merge.lintJobs in .github/stamp.json names the lint family: the checks.yml jobs that lane lint reads. Each one is needed by
+    all-jobs-passed and by ci-done, so its red blocks the merge and posts the comment. The family names checks and at least two more."""
+
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        with open(MERGE_CONFIG, encoding="utf-8") as f:
+            self.merge = json.load(f).get("merge", {})
+
+    def family(self):
+        """The family's job names. Scope first: the list must name checks and at least two more before any job is probed."""
+        jobs = self.merge.get("lintJobs")
+        self.assertIsInstance(jobs, list, "stamp merge.lintJobs is missing or not a list, so lane lint names no job family")
+        self.assertGreaterEqual(len(jobs), 3, "stamp merge.lintJobs names %d job(s), want at least 3" % len(jobs))
+        self.assertIn(CHECKS_JOB, jobs, "stamp merge.lintJobs does not name %s" % CHECKS_JOB)
+        return jobs
+
+    def test_the_family_names_checks_and_at_least_two_more(self):
+        self.family()
+
+    def test_every_family_job_is_needed_by_all_jobs_passed(self):
+        # Named failure: a lint job is missing from all-jobs-passed's needs, so its red cannot block the merge.
+        needed = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB)) or []
+        for job in self.family():
+            self.assertIn(job, needed, "lint job %s is not in %s's needs: its red would not block the merge" % (job, ALL_JOBS_PASSED_JOB))
+
+    def test_every_family_job_is_needed_by_ci_done(self):
+        # Named failure: a lint job is missing from ci-done's needs, so its red posts no comment.
+        needed = needs_of(job_block(self.text, FAN_IN)) or []
+        for job in self.family():
+            self.assertIn(job, needed, "lint job %s is not in %s's needs: its red would post no comment" % (job, FAN_IN))
 
 
 if __name__ == "__main__":

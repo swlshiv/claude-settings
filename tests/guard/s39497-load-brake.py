@@ -1174,21 +1174,22 @@ def cloud_name_check():
 
 
 def cloud_one_home_check():
-    """guard.py's brake guard holds guard_core's is_cloud: the cloud check has one home."""
+    """guard_load_brake.py holds guard_core's is_cloud: the brake reads the one cloud check."""
     import importlib
-    guard = _load_guard_module()
+    _load_guard_module()  # a fresh load: guard's import chain binds guard_load_brake, the module read below
     core = importlib.import_module("guard_core")
     helper = getattr(core, "is_cloud", None)
     if not callable(helper):
         return False, "guard_core has no is_cloud: the cloud check has no one home yet"
-    got = getattr(guard, "is_cloud", None)
+    brake = importlib.import_module("guard_load_brake")
+    got = getattr(brake, "is_cloud", None)
     if got is not helper:
-        return False, "guard.py's brake guard does not hold guard_core.is_cloud (it holds %r)" % (got,)
-    return True, "guard.py holds guard_core.is_cloud"
+        return False, "guard_load_brake does not hold guard_core.is_cloud (it holds %r)" % (got,)
+    return True, "guard_load_brake holds guard_core.is_cloud"
 
 
 lb_add('cloud check: guard_core.is_cloud exists and is True only for exactly "true"', cloud_name_check)
-lb_add("cloud check: guard.py's brake guard holds guard_core.is_cloud, one home", cloud_one_home_check)
+lb_add("cloud check: guard_load_brake holds guard_core.is_cloud, one home", cloud_one_home_check)
 
 
 # A CLOUD SESSION. With CLAUDE_CODE_REMOTE "true", a start call is refused at a full disk or at memory over 95%, and
