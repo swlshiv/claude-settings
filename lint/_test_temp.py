@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import time
 import uuid
@@ -70,6 +71,37 @@ def held(path):
         return True
 
 
+def _is_link(info):
+    """True for a symlink or a Windows junction, given an lstat result: a chmod or a walk through either reaches a target outside the run folder."""
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_reparse_tag", 0))
+
+
+def _clear_read_only_and_retry(func, path, *_):
+    """rmtree's error step. On Windows a read-only file (git objects) fails its delete with WinError 5, so clear the bit and retry that one
+    entry. Elsewhere only a folder's own mode blocks a delete and a chmod could reach a hard link's other name, so nothing is retried. A link is
+    left alone. A failed retry is swallowed, so rmtree goes on to the next entry."""
+    if os.name != "nt":
+        return
+    try:
+        info = os.lstat(path)
+        if not _is_link(info):
+            os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IWRITE)
+            func(path)
+    except OSError:
+        pass
+
+
+def rmtree_quiet(path):
+    """Remove `path` and never raise; what it cannot remove stays for the next sweep. The one home for the sweep and the exit step."""
+    try:
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(path, onexc=_clear_read_only_and_retry)
+        else:
+            shutil.rmtree(path, onerror=_clear_read_only_and_retry)
+    except OSError:
+        pass
+
+
 def sweep(temp_root, own, now=None):
     """Remove each sibling run folder under `temp_root` whose mtime is over an hour old and whose pid is dead, or over a day old, unless a live
     process holds it (`held`). `own` stays."""
@@ -87,15 +119,14 @@ def sweep(temp_root, own, now=None):
         except OSError:
             continue
         if (age > MAX_AGE or (age > DEAD_MAX_AGE and not pid_alive(int(name.split("-", 1)[0])))) and not held(path):
-            shutil.rmtree(path, ignore_errors=True)
+            rmtree_quiet(path)
 
 
 def open_up(path):
-    """Give the owner full access to `path`, and say whether that worked. A symlink or a Windows junction is left alone and reads False:
-    a chmod or a walk would reach its target, outside the run folder."""
+    """Give the owner full access to `path`, and say whether that worked. A link (see `_is_link`) is left alone and reads False."""
     try:
         info = os.lstat(path)
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", 0):
+        if _is_link(info):
             return False
         os.chmod(path, stat.S_IMODE(info.st_mode) | stat.S_IRWXU)
     except OSError:
@@ -110,7 +141,7 @@ def remove_at_exit(folder, pid):
     if os.getpid() != pid:
         return
     try:
-        shutil.rmtree(folder, ignore_errors=True)
+        rmtree_quiet(folder)
         if not os.path.lexists(folder) or not open_up(folder):
             return
         for root, dirs, files in os.walk(folder):  # top down, so each folder is opened before the walk reads it
@@ -118,7 +149,7 @@ def remove_at_exit(folder, pid):
             if os.name == "nt":  # only there does a read-only file block its delete; elsewhere a chmod could reach a hard link's other name
                 for name in files:
                     open_up(os.path.join(root, name))
-        shutil.rmtree(folder, ignore_errors=True)
+        rmtree_quiet(folder)
     except Exception:  # an exit step that raises prints a traceback over the run's own result
         pass
 
