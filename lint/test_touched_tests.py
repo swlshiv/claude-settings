@@ -1443,6 +1443,45 @@ class CiWorkflowSelection(SelectorBase):
         self.assertNotIn(self.UNRELATED, files, f"{self.UNRELATED} never reads {self.WORKFLOW}, and is listed for a change to it")
 
 
+class AddedFileSelection(SelectorBase):
+    """A diff that ADDS a file selects each suite that reads .github/scripts/ci-scope.sh, the scope lists that name every file:
+    a new file changes what those suites see. lint/test_ci_scope.py reads the script by path, and lint/test_guard_inputs.py
+    runs it through test_ci_scope.run, a call into the module it imports. The stand-ins hold those reads. The control: an edit
+    to a file already there adds no file, and lists neither suite. Each case writes a tiny tree and reads the selection through
+    the CLI, as the lane's derivation does."""
+
+    CI_SCOPE = "lint/test_ci_scope.py"
+    GUARD_INPUTS = "lint/test_guard_inputs.py"
+    OLD = "lint/existing.py"
+    NEW = "lint/search_claims.py"
+    CI_SCOPE_TEXT = ("import os\nimport subprocess\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n"
+                     'SCRIPT = os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")\n\n\n'
+                     'def run(paths):\n    return subprocess.run(["bash", os.path.abspath(SCRIPT), *paths], capture_output=True, text=True)\n\n\n'
+                     "def test_scope_lists():\n    assert run([]) is not None\n")
+    GUARD_INPUTS_TEXT = ("import test_ci_scope  # noqa: E402\n\n\ndef test_guard_inputs():\n"
+                         "    assert test_ci_scope.run([]) is not None\n")
+
+    def base(self):
+        """The base tree: the two stand-in suites, both named in the windows job, and a file the diff does not touch."""
+        return with_ci({self.CI_SCOPE: self.CI_SCOPE_TEXT, self.GUARD_INPUTS: self.GUARD_INPUTS_TEXT, self.OLD: "V = 1\n"},
+                       [self.CI_SCOPE, self.GUARD_INPUTS])
+
+    def test_a_file_the_diff_adds_lists_the_suites_that_read_the_scope_script(self):
+        """The defect: no selector lists a suite for a file the diff adds, though the scope lists those suites read name every file."""
+        base = self.base()
+        self.assertNotIn(self.NEW, base, "the fixture: the added file is already in the base, so the diff adds nothing")
+        files, _stdout = self.listed(base, {self.NEW: "V = 1\n"})
+        self.assertIn(self.CI_SCOPE, files, f"{self.CI_SCOPE} reads .github/scripts/ci-scope.sh and is not listed "
+                                            f"for the added {self.NEW}")
+        self.assertIn(self.GUARD_INPUTS, files, f"{self.GUARD_INPUTS} runs the scope script through test_ci_scope.run and is not "
+                                                f"listed for the added {self.NEW}")
+
+    def test_an_edit_to_a_file_already_there_lists_neither_suite(self):  # the control: an edit adds no file
+        files, _stdout = self.listed(self.base(), {self.OLD: "V = 2\n"})
+        self.assertNotIn(self.CI_SCOPE, files, f"{self.CI_SCOPE} is listed for an edit to {self.OLD}, which adds no file")
+        self.assertNotIn(self.GUARD_INPUTS, files, f"{self.GUARD_INPUTS} is listed for an edit to {self.OLD}, which adds no file")
+
+
 # Heavy suites: the touched job fails a heavy Python suite that calls a POSIX-only API outside a guard. A heavy suite is
 # skipped on a lane push, so a POSIX-only call in it reaches Windows CI unseen. The fixture templates are copied
 # from archive/posix-tests-skip-windows lint/test_check_posix_tests.py. That archive's repo-wide lint is dropped: the
