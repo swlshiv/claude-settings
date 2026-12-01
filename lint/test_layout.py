@@ -16,6 +16,9 @@ to `compliance_probes.py layout <root>`; a worktree, a subfolder and a symlinked
 LAYOUT_LINT_UNDER_TEST names the lint folder under test (default: the folder of this file), so the
 same cases run against another checkout to show them red there.
 """
+import builtins
+import contextlib
+import copy
 import importlib.util
 import inspect
 import json
@@ -2038,6 +2041,90 @@ class ProtectedPaths(Tree):
         except self.layout.LayoutError as err:
             self.fail("protected_paths refused an extras file that holds only an empty protected-paths list: %s" % err)
         self.assertEqual(found, [], "a file holding only an empty protected-paths list has protected paths")
+
+
+class LayoutReadCost(Tree):
+    """The reads of layout.json: one process reads the file once and answers from its memo, and a change to the file is
+    seen. Each case reads a copy of layout.py and layout.json in its own folder, so the repo's file is never written.
+    The change and copy cases guard the memo: a memo must still see an edited file and must not share its dict."""
+
+    def setUp(self):
+        super().setUp()
+        self.lint = os.path.join(self.tree, "lint")
+        os.makedirs(self.lint)
+        for name in ("layout.py", "layout.json"):
+            shutil.copy(os.path.join(LINT, name), os.path.join(self.lint, name))
+        self.path = os.path.join(self.lint, "layout.json")
+        self.mtime = os.stat(self.path).st_mtime_ns
+        self.mod = load("layout_read_cost", os.path.join(self.lint, "layout.py"))
+
+    @contextlib.contextmanager
+    def counting(self):
+        """Yields a list with one entry per open of this copy's layout.json made through the module's `open`."""
+        real, seen = builtins.open, []
+        want = os.path.normcase(os.path.realpath(self.path))  # the module's LAYOUT_PATH is a realpath, so compare realpaths
+
+        def opener(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.path.normcase(os.path.realpath(os.fsdecode(file))) == want:
+                seen.append(file)
+            return real(file, *args, **kwargs)
+
+        with mock.patch.object(self.mod, "open", opener, create=True):
+            yield seen
+
+    def stored(self):
+        with builtins.open(self.path, "rb") as handle:
+            return handle.read()
+
+    def rewrite(self, data, mtime_ns):
+        """Writes the bytes `data` to this copy's layout.json, then sets its mtime to `mtime_ns`."""
+        with builtins.open(self.path, "wb") as handle:
+            handle.write(data)
+        os.utime(self.path, ns=(mtime_ns, mtime_ns))
+
+    def test_a_thousand_reads_open_the_layout_file_at_most_once(self):
+        with self.counting() as direct:
+            self.mod.open(self.path).close()
+        self.assertEqual(len(direct), 1, "scope: the counter did not see a direct open of this copy's layout.json")
+        with self.counting() as seen:
+            for _ in range(1000):
+                self.mod.layout()
+        self.assertGreaterEqual(len(seen), 1, "scope: the counter saw no read by layout(), so the count below proves nothing")
+        self.assertLessEqual(len(seen), 1, "1000 layout() calls opened layout.json %d times, want at most 1" % len(seen))
+
+    def test_an_edit_at_the_same_size_with_a_new_mtime_is_seen(self):
+        self.assertEqual(self.mod.layout()["extras"], EXTRAS, "scope: the copy does not hold the repo's extras path")
+        other = EXTRAS.replace("extras", "EXTRAS")  # the same length, so only the mtime tells the two reads apart
+        data = self.stored().replace(('"%s"' % EXTRAS).encode(), ('"%s"' % other).encode())
+        self.assertEqual(len(data), len(self.stored()), "scope: the edit changed the size")
+        self.rewrite(data, self.mtime + 2 * 10 ** 9)
+        self.assertEqual(self.mod.layout()["extras"], other, "an edit at the same size with a new mtime was not seen")
+
+    def test_an_edit_at_a_new_size_with_the_old_mtime_is_seen(self):
+        self.assertEqual(self.mod.layout()["extras"], EXTRAS, "scope: the copy does not hold the repo's extras path")
+        moved = ".claude/extras-moved.json"
+        data = self.stored().replace(('"%s"' % EXTRAS).encode(), ('"%s"' % moved).encode())
+        self.assertNotEqual(len(data), len(self.stored()), "scope: the edit did not change the size")
+        self.rewrite(data, self.mtime)
+        self.assertEqual(os.stat(self.path).st_mtime_ns, self.mtime, "scope: the rewrite did not keep the old mtime")
+        self.assertEqual(self.mod.layout()["extras"], moved, "an edit at a new size with the old mtime was not seen")
+
+    def test_reset_makes_the_next_read_open_the_file_again(self):
+        reset = getattr(self.mod, "_reset", None)
+        self.assertTrue(callable(reset), "layout._reset is not defined, so nothing clears the read memo")
+        self.mod.layout()
+        reset()
+        with self.counting() as seen:
+            self.mod.layout()
+        self.assertEqual(len(seen), 1, "after _reset the next layout() opened layout.json %d times, want 1" % len(seen))
+
+    def test_an_edit_to_the_dict_layout_returns_leaves_the_next_read_unchanged(self):
+        snapshot = copy.deepcopy(self.mod.layout())
+        self.assertEqual(snapshot["kinds"]["decisions"]["path"], "docs/decisions", "scope: the nested key is not in the file")
+        got = self.mod.layout()
+        got["extras"] = "mutated"
+        got["kinds"]["decisions"]["path"] = "mutated"
+        self.assertEqual(self.mod.layout(), snapshot, "an edit to the dict layout() returned changed the next read")
 
 
 if __name__ == "__main__":

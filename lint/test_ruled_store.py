@@ -1400,6 +1400,45 @@ class ReadStoreAtCommitTests(RepoCase):
                              % (len(fetches), fetches))
 
 
+class FilesAtCommitStates(RepoCase):
+    """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
+    state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads
+    unreadable. The concept cases in test_hook_catalog.py depend on these states, so a batched reader must keep them."""
+
+    def commit_of(self, name, files):
+        """(repo, commit): a fixture repo whose one commit holds `files`, pointed at by refs/heads/states."""
+        repo = self.make_repo(name)
+        return repo, fixture.point_ref(repo, "refs/heads/states", files, self.root)
+
+    def drop_object(self, repo, sha):
+        """Remove the loose object `sha`: git still names it, but cannot read it."""
+        loose = os.path.join(repo, ".git", "objects", sha[:2], sha[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: %s is not a loose object, so this case cannot remove it" % sha)
+        os.chmod(loose, 0o666)  # git writes loose objects read-only, which Windows will not let os.remove take
+        os.remove(loose)
+        done = _nowindow.run([VCS, "-C", repo, "cat-file", "-e", sha], capture_output=True, env=ENV, timeout=60)
+        self.assertNotEqual(done.returncode, 0, "scope: %s is still readable after the removal" % sha)
+
+    def test_an_absent_path_is_left_out_and_the_state_is_ok(self):
+        repo, commit = self.commit_of("absent", {"docs/a.md": "# A\n"})
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/absent.md"])
+        self.assertEqual(state, "ok", "an absent path gave state %r, want ok" % state)
+        self.assertEqual(found, {"docs/a.md": b"# A\n"}, "the absent path should be left out and the present one returned: %r" % found)
+
+    def test_a_lost_blob_is_unreadable_and_the_readable_path_still_comes_back(self):
+        repo, commit = self.commit_of("lost-blob", {"docs/a.md": "# A\n", "docs/b.md": "# B, the lost one\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s:docs/b.md" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/b.md"])
+        self.assertEqual(state, "unreadable", "a lost blob gave state %r, want unreadable" % state)
+        self.assertEqual(found.get("docs/a.md"), b"# A\n", "the readable path did not come back: %r" % found)
+
+    def test_a_lost_root_tree_is_unreadable(self):
+        repo, commit = self.commit_of("lost-tree", {"docs/a.md": "# A\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s^{tree}" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md"])
+        self.assertEqual(state, "unreadable", "a lost tree gave state %r, want unreadable" % state)
+
+
 def tearDownModule():
     for folder in _RUN:
         shutil.rmtree(folder, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
