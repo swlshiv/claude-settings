@@ -219,6 +219,7 @@ _LEAD = "|".join(JOINERS + REASON_LINKS + SUBORDINATORS)
 _LEAD_RE = re.compile(r"^\W*(?:(?:%s)\b\W*)?" % _LEAD, re.I)
 _WRITER_START = re.compile(r"^\W*(?:(?:%s)\b\W*)?%s\b" % (_LEAD, _WRITER), re.I)
 WRITER_BEFORE_RE = re.compile(r"\b%s(?:\s+%s)*\s+$" % (_WRITER, _ADV), re.I)  # the text ends in the writer: "I just "
+EXISTENTIAL_PATTERN = r"there\s+(?:is|are|was|were)|there['’]s"  # "there is no X": a subject with no doer, for a none claim
 FROM_HERE_RE = re.compile(r"\bfrom\s+(?:here|%s)\b" % _PLACE, re.I)
 _OWN_RE = re.compile(
     r"(?:^|\b%s(?:\s+(?:am|are|was|were|have|has|had))?|\bI['’]m|\bwe['’]re"
