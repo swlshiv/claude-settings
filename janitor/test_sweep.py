@@ -26,7 +26,9 @@ import hashlib
 import io
 import json
 import os
+import plistlib
 import random
+import re
 import shlex
 import shutil
 import signal
@@ -521,6 +523,10 @@ _TEMP_STEP_STUB = None
 def setUpModule():
     global _TEMP_STEP_STUB
     os.environ["CLAUDE_CONFIG_DIR"] = CFG
+    # The DerivedData root every full run in this file reads when a case sets none: an empty folder, never
+    # the real ~/Library/Developer/Xcode/DerivedData. The DerivedData cases below set their own root.
+    os.environ["JANITOR_DERIVED_DATA"] = os.path.join(ROOT, "derived-data-empty")
+    os.makedirs(os.environ["JANITOR_DERIVED_DATA"], exist_ok=True)
     build_main_fixture()
     # The step reads the real %LOCALAPPDATA%\Temp\claude. The full-mode `--confirm` cases here reach it
     # on Windows, so it is stubbed for the whole module. A case about the step patches it itself.
@@ -5909,6 +5915,15 @@ _HOLD = ("import sys, time\n"
          "time.sleep(120)\n")
 
 
+def tree_row(record, path):
+    """The decision row for the worktree at PATH in one payload record the hook wrote, or None. One home for the
+    agent-end cases and the build-folder cases, which both read the rows."""
+    for row in record.get("worktrees") or []:
+        if _norm_path(str(row.get("path", ""))) == _norm_path(path):
+            return row
+    return None
+
+
 class _AgentEndFixture(unittest.TestCase):
     """Shared fixture for the agent-end worktree cases below. Real repo with a bare remote, real
     worktrees under `.claude/worktrees/`, and the SubagentStop hook run as the harness runs it."""
@@ -8510,12 +8525,13 @@ class AgentEndRulingTests(_AgentEndFixture):
         else:
             self.assertRemoved(subject)
 
-    def test_a_clean_pushed_tree_holding_git_ignored_files_is_removed(self):
-        """A clean, pushed tree goes even when it holds git-ignored files (build output,
-        .env.local). This runs on ANOTHER finished agent's idle tree (the own tree is always
-        kept). The proof reads show the files are ignored and not untracked, so the case tests
-        the rule and not a fixture that never took. Both trees are aged last, after every git
-        read."""
+    def test_a_clean_pushed_tree_holding_a_git_ignored_entry_outside_the_throwaway_set_is_kept(self):
+        """A clean, pushed tree that holds a git-ignored entry outside the throwaway set is KEPT, with the reason
+        `ignored-kept` naming the entry (decided 12:24 CST Nov 30, 2026: keep any tree that holds an ignored
+        file outside build and package folders, with the reason shown). `build/` is not a throwaway name, so it
+        keeps the tree. `.env.local` is in the throwaway set and names nothing. This runs on ANOTHER finished
+        agent's idle tree (the own tree is always kept), and the control tree beside it is removed in the same
+        run. The proof reads show the files are ignored and not untracked, before any age is set."""
         with open(os.path.join(self.primary, ".git", "info", "exclude"), "a", encoding="utf-8") as handle:
             handle.write(".env.local\nbuild/\n")
         ending = self.add("igned")
@@ -8530,8 +8546,34 @@ class AgentEndRulingTests(_AgentEndFixture):
         self.fire("igned", ending)
         with self.subTest(control="clean pushed tree idle 31 min is removed"):
             self.assertRemoved(control)
-        with self.subTest(arm="clean, pushed, holding ignored files, idle 31 min"):
-            self.assertRemoved(subject)
+        with self.subTest(arm="kept, and the reason names build/"):
+            self.assertKept(subject)
+            reason = str((tree_row(self.last_row(), subject) or {}).get("reason", ""))
+            self.assertTrue(reason.startswith("ignored-kept"), "the tree is kept for another reason: %r" % reason)
+            self.assertIn("build", reason, "the reason does not name the ignored entry build/: %r" % reason)
+
+    def test_a_clean_pushed_tree_holding_an_ignored_owner_backup_is_kept_with_its_reason(self):
+        """The owner's backup under `local/` (a folder git ignores, shown as `!! local/`) is outside the throwaway
+        set, so the agent-end route keeps the tree with `ignored-kept` naming it. The control tree beside it is
+        removed in the same run. Same fixture rules as the case above: proof reads before the ages are set."""
+        with open(os.path.join(self.primary, ".git", "info", "exclude"), "a", encoding="utf-8") as handle:
+            handle.write("local/\n")
+        ending = self.add("bkpend")
+        control, subject = self.control_tree("bkpctl"), self.control_tree("bkp")
+        write(os.path.join(subject, "local", "backup.xlsm"), "owner backup\n")
+        self.assertEqual(guard.porcelain(subject), [], "the fixture tree is not clean")
+        self.assertTrue(any(line.startswith("!! local/") for line in guard.porcelain(subject, ignored=True)),
+                        "the backup is not git-ignored")
+        self.age_control(control)
+        self.age_control(subject)
+        self.fire("bkpend", ending)
+        with self.subTest(control="clean pushed tree idle 31 min is removed"):
+            self.assertRemoved(control)
+        with self.subTest(arm="kept, and the reason names local/"):
+            self.assertKept(subject)
+            reason = str((tree_row(self.last_row(), subject) or {}).get("reason", ""))
+            self.assertTrue(reason.startswith("ignored-kept"), "the tree is kept for another reason: %r" % reason)
+            self.assertIn("local/", reason, "the reason does not name the ignored entry local/: %r" % reason)
 
 
 BUILD_DIRS = ("native/build", "DegenKit/.build", "DerivedData")
@@ -8609,13 +8651,6 @@ class BuildDirReapTests(unittest.TestCase):
     def last_row(self):
         with open(os.path.join(self.cfg, "state", "agent-end-payloads.jsonl"), encoding="utf-8") as handle:
             return json.loads(handle.readlines()[-1])
-
-    @staticmethod
-    def tree_row(record, path):
-        for row in record.get("worktrees") or []:
-            if _norm_path(str(row.get("path", ""))) == _norm_path(path):
-                return row
-        return None
 
     def hold_cwd(self, folder):
         """A live process whose cwd is FOLDER. The test started it, so the test stops it."""
@@ -8852,7 +8887,7 @@ class BuildDirReapTests(unittest.TestCase):
             self.assert_all_reaped(other)
         with self.subTest(arm="the ending agent's own tree"):
             self.assert_all_kept(own, "the own tree's build folders were reaped at its own end")
-            row = self.tree_row(self.last_row(), own) or {}
+            row = tree_row(self.last_row(), own) or {}
             self.assertNotIn("buildDirs", row, "the own row records a build reap")
 
     def test_a_build_folder_in_a_tree_idle_under_30_minutes_is_kept(self):
@@ -8864,12 +8899,12 @@ class BuildDirReapTests(unittest.TestCase):
         self.later_end(primary, old)
         with self.subTest(control="tree idle 31 min"):
             self.assert_all_reaped(old)
-            self.assertTrue(self.tree_row(self.last_row(), old).get("buildDirs"),
+            self.assertTrue(tree_row(self.last_row(), old).get("buildDirs"),
                             "the row for the reaped tree names no build folder")
         with self.subTest(arm="tree idle 29 min"):
             self.assert_all_kept(recent, "a tree idle 29 min lost its build folders")
             self.assertIn("recently-active",
-                          str(self.tree_row(self.last_row(), recent).get("buildDirsKept")))
+                          str(tree_row(self.last_row(), recent).get("buildDirsKept")))
 
     def test_a_live_host_agent_lock_does_not_keep_but_a_person_lock_does(self):
         # The live host holds an agent lock on every agent tree all session, so that lock is no
@@ -8916,7 +8951,7 @@ class BuildDirReapTests(unittest.TestCase):
         with self.subTest(arm="tracked file edited 5 min ago, admin idle 31 min"):
             self.assert_all_kept(edited, "a fresh uncommitted edit did not keep the build folders")
             self.assertIn("recently-edited",
-                          str(self.tree_row(self.last_row(), edited).get("buildDirsKept")))
+                          str(tree_row(self.last_row(), edited).get("buildDirsKept")))
         with self.subTest(arm="new untracked folder written now, admin idle 31 min"):
             self.assert_all_kept(untracked, "a fresh untracked file did not keep the build folders")
 
@@ -9018,7 +9053,7 @@ class BuildDirReapTests(unittest.TestCase):
             self.assert_all_reaped(quiet)
         with self.subTest(arm="build started after the first process read"):
             self.assert_all_kept(late, "a build started during the hook lost its folders")
-            self.assertEqual(self.tree_row(record, late).get("buildDirsKept"), "process-in-worktree")
+            self.assertEqual(tree_row(record, late).get("buildDirsKept"), "process-in-worktree")
 
     def test_the_idle_read_comes_before_git_status_rewrites_the_index(self):
         # A tracked file with a changed mtime but the same content makes `git status` refresh and
@@ -9056,7 +9091,7 @@ class BuildDirReapTests(unittest.TestCase):
             self.assert_all_reaped(seen)
         with self.subTest(arm="tree whose idle read fails"):
             self.assert_all_kept(blind, "an unreadable idle read did not keep the build folders")
-            self.assertIn("unreadable", str(self.tree_row(record, blind).get("buildDirsKept")))
+            self.assertIn("unreadable", str(tree_row(record, blind).get("buildDirsKept")))
 
     def test_a_tree_the_hook_budget_does_not_reach_keeps_its_build_folders(self):
         primary = self.make_primary("budget")
@@ -9084,7 +9119,7 @@ class BuildDirReapTests(unittest.TestCase):
                 mock.patch.object(sweep, "decide_agent_end_worktree", new=slow):
             record = self.run_in_process(ender)
         self.assert_all_kept(tree, "a tree past the stage deadline lost its build folders")
-        self.assertEqual(self.tree_row(record, tree).get("buildDirsKept"), "budget")
+        self.assertEqual(tree_row(record, tree).get("buildDirsKept"), "budget")
 
     # The hook keeps every build folder when any process sits in the worktree, so the per-folder
     # cwd check in reap_build_dirs is only reachable by calling it with the cwds list directly.
@@ -11785,10 +11820,12 @@ def _run_main(root, flags, hours=0, fail=None):
     return refused, results, calls
 
 
-def _fast_repo(name):
-    """A clone whose `origin/main` is the default branch the sweep compares against."""
+def _fast_repo(name, files=None):
+    """A clone whose `origin/main` is the default branch the sweep compares against. FILES join the first commit."""
     root = os.path.join(ROOT, "fast-" + name)
-    make_repo(root, {"f.txt": "base\n"})
+    base = {"f.txt": "base\n"}
+    base.update(files or {})
+    make_repo(root, base)
     give_remote(root)
     return root
 
@@ -11978,6 +12015,285 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
         self.assertIsNone(results[0]["refused"], "a repository with a remote default base was refused")
         self.assertFalse(os.path.isdir(tree), "with a remote the same tree is removed, so the "
                          "refusal above was the only thing holding it")
+
+
+# ------------------------------------------------ git-ignored entries a removal keeps (decided 12:24 CST Nov 30, 2026)
+#
+# A removal keeps a tree that holds a git-ignored entry outside the throwaway set: build folders
+# (`build_dir_names`, with the opt-out's `buildDirs`), package and cache folders, and env files. An env file
+# is throwaway only if it is on the allow list `ENV_THROWAWAY_RE` in sweep.py: `.env`, or `.env.` plus local,
+# development, test, production or staging, optionally `.local`. The match is case-sensitive, so `.env.BAK`
+# and `.env.Local` keep their tree. The keep reads `ignored-kept` and names the entry. Every route judges through
+# `decide_worktree`, so one keep covers the unattended sweep, `--fast`, the agent-end reap and the
+# merge's removal. Git collapses a folder whose every file is ignored to one `!! folder/` line, which hides the
+# name inside it. So each folder a case names holds one tracked file (`IGNORED_KEPT_TRACKED`, committed to main),
+# and each name is ignored by an exact pattern. The setup proves git lists each expected `!!` entry before any
+# verdict is read.
+
+THROWAWAY_FILES = ("DerivedData/out.bin", "node_modules/pkg/index.js", "__pycache__/mod.pyc", ".env.local")
+IGNORED_KEPT_TRACKED = {"local/keep.txt": "tracked\n", "build-notes/keep.txt": "tracked\n", ".claude/keep.txt": "tracked\n"}
+# One tree per case: label -> (files the tree holds, the `!!` entries git must list for them). Each entry is also
+# the exact ignore pattern, so the entry text is the one home for both.
+IGNORED_KEPT_TREES = {
+    "cache": ({".claude/settings.local.json": "{}\n", ".ruff_cache/CACHEDIR.TAG": "x\n", ".mypy_cache/x.json": "x\n",
+               ".pytest_cache/v.txt": "x\n", "__pycache__/mod.pyc": "x\n"},
+              [".claude/settings.local.json", ".ruff_cache/", ".mypy_cache/", ".pytest_cache/", "__pycache__/"]),
+    "nested": ({".claude/worktrees/x/state.txt": "x\n"}, [".claude/worktrees/"]),
+    "dotenv": ({".env": "x\n", ".env.local": "x\n"}, [".env", ".env.local"]),
+    "envelope": ({".envelope.xlsm": "x\n"}, [".envelope.xlsm"]),
+    "env_archive": ({".env-archive/q.txt": "x\n"}, [".env-archive/"]),
+    "env_bak": ({".env.bak-20260922": "x\n"}, [".env.bak-20260922"]),
+    "env_plain_bak": ({".env.bak": "x\n"}, [".env.bak"]),
+    "env_backup": ({".env.backup": "x\n"}, [".env.backup"]),
+    "env_old": ({".env.old": "x\n"}, [".env.old"]),
+    "env_orig": ({".env.orig": "x\n"}, [".env.orig"]),
+    "near_modules": ({"local/node_modules_backup.xlsm": "x\n"}, ["local/node_modules_backup.xlsm"]),
+    "near_build": ({"build-notes/backup.xlsm": "x\n"}, ["build-notes/backup.xlsm"]),
+    "near_pycache": ({"my__pycache__notes.txt": "x\n"}, ["my__pycache__notes.txt"]),
+    "mixed_pycache": ({"__pycache__/mod.pyc": "x\n", "local/backup.xlsm": "x\n"}, ["__pycache__/", "local/backup.xlsm"]),
+    "env_save": ({".env.save": "x\n"}, [".env.save"]),
+    "env_copy": ({".env.copy": "x\n"}, [".env.copy"]),
+    "env_bkp": ({".env.bkp": "x\n"}, [".env.bkp"]),
+    "env_swp": ({".env.swp": "x\n"}, [".env.swp"]),
+    "env_upper_bak": ({".env.BAK": "x\n"}, [".env.BAK"]),
+    "env_cap_local": ({".env.Local": "x\n"}, [".env.Local"]),
+    "env_production": ({".env.production": "x\n"}, [".env.production"]),
+    "env_dev_local": ({".env.development.local": "x\n"}, [".env.development.local"]),
+}
+
+
+def _exclude_ignored(where, *patterns):
+    """Ignore PATTERNS in every linked tree of WHERE: they go to the checkout's shared info/exclude."""
+    found = run_vcs(where, "rev-parse", "--git-path", "info/exclude")
+    require(found.returncode == 0, "rev-parse --git-path info/exclude failed in %r" % where)
+    with open(os.path.join(where, found.stdout.strip()), "a", encoding="utf-8") as handle:
+        handle.write("".join(pattern + "\n" for pattern in patterns))
+
+
+class _IgnoredKeptRun:
+    """One repository, judged in a preview run and then a confirm run. `backup` holds an ignored owner backup
+    under `local/`, which is outside the throwaway set. `throwaway` holds only ignored build output, a package
+    folder, a cache folder and an env file. `control` holds nothing ignored. Each `IGNORED_KEPT_TREES` label is
+    one more tree, holding the ignored names its case judges. All are clean, pushed and merged, so the ignored
+    entries alone decide. FLAGS says which sweep, HOURS how far ahead the clock runs."""
+
+    FLAGS, HOURS, LABEL = [], 0, "run"  # LABEL keeps the fixture's path short: git's remote path is held to 260 characters on Windows
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = _fast_repo("ignkept-" + cls.LABEL, IGNORED_KEPT_TRACKED)
+        ignored = ["local/backup.xlsm", "DerivedData/", "node_modules/", "__pycache__/", ".env.local"]
+        for _files, entries in IGNORED_KEPT_TREES.values():
+            ignored.extend(entries)
+        _exclude_ignored(cls.root, *ignored)
+        cls.backup = _add_tree(cls.root, "backup")
+        write(os.path.join(cls.backup, "local", "backup.xlsm"), "owner backup\n")
+        cls.throwaway = _add_tree(cls.root, "throwaway")
+        for rel in THROWAWAY_FILES:
+            write(os.path.join(cls.throwaway, rel), "x\n")
+        cls.control = _add_tree(cls.root, "control")
+        cls.trees = {}
+        for label, (files, _entries) in IGNORED_KEPT_TREES.items():
+            cls.trees[label] = _add_tree(cls.root, label)
+            for rel in files:
+                write(os.path.join(cls.trees[label], rel), "x\n")
+        for tree in (cls.backup, cls.throwaway, cls.control, *cls.trees.values()):
+            require(sweep.git_reads.porcelain(tree) == [], "fixture: %s is not clean" % tree)
+        for tree in (cls.backup, cls.throwaway):
+            require(any(line.startswith("!! ") for line in sweep.git_reads.porcelain(tree, ignored=True)),
+                    "fixture: %s holds no git-ignored entry" % tree)
+        for label, (_files, entries) in IGNORED_KEPT_TREES.items():
+            listed = sweep.git_reads.porcelain(cls.trees[label], ignored=True)
+            for entry in entries:
+                require(("!! " + entry) in listed,
+                        "fixture: the %s tree does not list !! %s: %r" % (label, entry, listed))
+        cls.preview_refused, cls.preview_results, _calls = _run_main(cls.root, cls.FLAGS, cls.HOURS)
+        cls.confirm_refused, _results, _calls = _run_main(cls.root, cls.FLAGS + ["--confirm"], cls.HOURS)
+
+    def preview_rows(self):
+        """The preview's worktree decision rows, by path."""
+        self.assertIsNone(self.preview_refused, REFUSED % self.preview_refused)
+        self.assertEqual(len(self.preview_results), 1, "the preview judged %d repositories, want 1"
+                         % len(self.preview_results))
+        return {_norm_path(row["path"]): row for row in self.preview_results[0]["worktrees"]}
+
+    def verdict(self, label):
+        """The preview's decision row for the tree LABEL. The row must exist."""
+        row = self.preview_rows().get(_norm_path(self.trees[label]))
+        self.assertIsNotNone(row, "the preview wrote no row for the %s tree %s" % (label, self.trees[label]))
+        return row
+
+    def assert_kept(self, label, entry):
+        """The preview keeps the tree LABEL for its git-ignored ENTRY, and the confirm run leaves it on disk."""
+        row = self.verdict(label)
+        self.assertEqual(row["action"], "keep", "the %s tree is %s, want keep: %s"
+                         % (label, row["action"], row["reason"]))
+        self.assertTrue(row["reason"].startswith("ignored-kept"),
+                        "the %s tree is kept for another reason: %r" % (label, row["reason"]))
+        self.assertIn(entry, row["reason"], "the reason does not name %s: %r" % (entry, row["reason"]))
+        self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+        self.assertTrue(os.path.isdir(self.trees[label]), "the confirm run removed the %s tree" % label)
+
+    def assert_removed(self, label):
+        """The preview removes the tree LABEL, and the confirm run takes it off disk."""
+        row = self.verdict(label)
+        self.assertEqual(row["action"], "reap", "the %s tree is %s, want reap: %s"
+                         % (label, row["action"], row["reason"]))
+        self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+        self.assertFalse(os.path.exists(self.trees[label]), "the confirm run kept the %s tree" % label)
+
+
+class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
+    """The unattended sweep, the one SessionEnd and the daily job run (strict, no flag), two hours on so a
+    merged tree passes its idle keep."""
+
+    FLAGS, HOURS, LABEL = [], 2, "unatt"
+
+    def test_the_preview_keeps_the_backup_tree_and_names_the_ignored_entry(self):
+        row = self.preview_rows().get(_norm_path(self.backup))
+        self.assertIsNotNone(row, "the preview wrote no row for the backup tree %s" % self.backup)
+        self.assertEqual(row["action"], "keep", "the backup tree is %s, want keep: %s" % (row["action"], row["reason"]))
+        self.assertTrue(row["reason"].startswith("ignored-kept"),
+                        "the backup tree is kept for another reason: %r" % row["reason"])
+        self.assertRegex(row["reason"], r"local/", "the reason does not name the ignored entry: %r" % row["reason"])
+
+    def test_the_rendered_preview_row_shows_ignored_kept_and_the_entry(self):
+        out = io.StringIO()
+        sweep.print_sweep_report(self.preview_results, False, out=out)
+        name = os.path.basename(self.backup)
+        rows = [line for line in out.getvalue().splitlines() if line.startswith("  worktree") and name in line]
+        self.assertEqual(len(rows), 1, "the preview printed %d worktree rows for the backup tree, want 1:\n%s"
+                         % (len(rows), out.getvalue()))
+        self.assertRegex(rows[0], r"worktree\s+KEEP\s+.*ignored-kept.*local/",
+                         "the printed row does not read KEEP, ignored-kept and the entry: %r" % rows[0])
+
+    def test_the_confirm_run_keeps_the_backup_tree_on_disk_and_removes_the_control(self):
+        self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+        with self.subTest(arm="backup tree still on disk and still a git worktree"):
+            self.assertTrue(os.path.isdir(self.backup), "the confirm run removed the backup tree %s" % self.backup)
+            self.assertTrue(_listed(self.root, self.backup), "the backup tree is no longer a git worktree")
+        with self.subTest(control="clean merged tree with nothing ignored is removed"):
+            self.assertFalse(os.path.exists(self.control), "the control tree %s was kept" % self.control)
+            self.assertFalse(_listed(self.root, self.control), "the control tree is still a git worktree")
+
+    def test_a_tree_holding_only_build_package_cache_and_env_files_is_still_removed(self):
+        row = self.preview_rows().get(_norm_path(self.throwaway)) or {}
+        self.assertEqual(row.get("action"), "reap", "the throwaway tree is %s, want reap: %s"
+                         % (row.get("action"), row.get("reason")))
+        self.assertFalse(os.path.exists(self.throwaway), "the confirm run kept the throwaway tree %s" % self.throwaway)
+        self.assertFalse(_listed(self.root, self.throwaway), "the throwaway tree is still a git worktree")
+
+    def test_a_tree_holding_only_tool_caches_and_local_settings_is_removed(self):
+        self.assert_removed("cache")
+
+    def test_a_nested_claude_worktree_keeps_its_tree(self):
+        self.assert_kept("nested", ".claude/worktrees/")
+
+    def test_a_tree_holding_only_dotenv_names_is_removed(self):
+        self.assert_removed("dotenv")
+
+    def test_an_envelope_workbook_keeps_its_tree(self):
+        self.assert_kept("envelope", ".envelope.xlsm")
+
+    def test_an_env_archive_folder_keeps_its_tree(self):
+        self.assert_kept("env_archive", ".env-archive/")
+
+    def test_an_env_suffix_with_a_date_keeps_its_tree(self):
+        self.assert_kept("env_bak", ".env.bak-20260922")
+
+    def test_a_plain_env_bak_file_keeps_its_tree(self):
+        self.assert_kept("env_plain_bak", ".env.bak")
+
+    def test_an_env_backup_file_keeps_its_tree(self):
+        self.assert_kept("env_backup", ".env.backup")
+
+    def test_an_env_old_file_keeps_its_tree(self):
+        self.assert_kept("env_old", ".env.old")
+
+    def test_an_env_orig_file_keeps_its_tree(self):
+        self.assert_kept("env_orig", ".env.orig")
+
+    def test_a_node_modules_lookalike_in_a_folder_keeps_its_tree(self):
+        self.assert_kept("near_modules", "local/node_modules_backup.xlsm")
+
+    def test_a_build_notes_lookalike_keeps_its_tree(self):
+        self.assert_kept("near_build", "build-notes/backup.xlsm")
+
+    def test_a_pycache_lookalike_in_a_file_name_keeps_its_tree(self):
+        self.assert_kept("near_pycache", "my__pycache__notes.txt")
+
+    def test_a_throwaway_pycache_beside_an_owner_workbook_keeps_the_tree(self):
+        self.assert_kept("mixed_pycache", "local/backup.xlsm")
+
+    def test_an_env_save_suffix_keeps_its_tree(self):
+        self.assert_kept("env_save", ".env.save")
+
+    def test_an_env_copy_suffix_keeps_its_tree(self):
+        self.assert_kept("env_copy", ".env.copy")
+
+    def test_an_env_bkp_suffix_keeps_its_tree(self):
+        self.assert_kept("env_bkp", ".env.bkp")
+
+    def test_an_env_swp_suffix_keeps_its_tree(self):
+        self.assert_kept("env_swp", ".env.swp")
+
+    def test_an_upper_case_env_BAK_suffix_keeps_its_tree(self):
+        self.assert_kept("env_upper_bak", ".env.BAK")
+
+    def test_a_capitalised_env_Local_suffix_keeps_its_tree(self):
+        self.assert_kept("env_cap_local", ".env.Local")
+
+    def test_an_env_production_file_is_removed(self):
+        self.assert_removed("env_production")
+
+    def test_an_env_development_local_file_is_removed(self):
+        self.assert_removed("env_dev_local")
+
+
+class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
+    """`--fast`, thirty hours on so no idle rule decides anything. The same trees, the same verdicts."""
+
+    FLAGS, HOURS, LABEL = ["--fast"], 30, "fast"
+
+
+# The git starts `decide_worktree` makes for one clean, merged tree with nothing ignored, counted at the Popen layer
+# (`_git_children`): `status --porcelain` and `rev-parse HEAD`. Measured on Windows, before the ignored read was added.
+CLEAN_TREE_GIT_STARTS_TODAY = 2
+
+
+class IgnoredReadCostTests(unittest.TestCase):
+    """The ignored read costs one git start on a tree with no ignored entry, and nothing else more."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = _fast_repo("ignkept-cost")
+        cls.tree = _add_tree(cls.root, "plain")
+
+    def decide_counted(self):
+        entry = next(e for e in sweep.parse_worktree_list(self.root) or []
+                     if _norm_path(e["path"]) == _norm_path(self.tree))
+        tip = run_vcs(self.root, "rev-parse", "main").stdout.strip()
+        batch = sweep.merged_batch(self.root, tip)
+        self.assertIsNotNone(batch, "scope: the merged batch must read")
+        calls = []
+        with _git_children(calls):
+            decision = sweep.decide_worktree(self.root, entry, attended=True, fast=True, batch=batch)
+        return decision, calls
+
+    def test_a_tree_with_no_ignored_entry_starts_exactly_one_ignored_read(self):
+        decision, calls = self.decide_counted()
+        self.assertEqual(decision["action"], "reap", "scope: the clean merged tree must be removable: %r" % decision)
+        ignored = [call for call in calls if "--ignored" in call]
+        self.assertEqual(len(ignored), 1, "git starts that read ignored files: %d, want 1\n  starts: %r"
+                         % (len(ignored), [" ".join(call[3:]) for call in calls]))
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "the pinned git-start count is measured on Windows only")
+    def test_a_tree_with_no_ignored_entry_costs_one_git_start_over_today(self):
+        decision, calls = self.decide_counted()
+        self.assertEqual(decision["action"], "reap", "scope: the clean merged tree must be removable: %r" % decision)
+        self.assertEqual(len(calls), CLEAN_TREE_GIT_STARTS_TODAY + 1,
+                         "git starts for one clean tree: %d, want today's %d plus one\n  starts: %r"
+                         % (len(calls), CLEAN_TREE_GIT_STARTS_TODAY, [" ".join(call[3:]) for call in calls]))
 
 
 class _TreeCountRuns:
@@ -12716,6 +13032,420 @@ class DraftIdlePassTests(unittest.TestCase):
         self.assertEqual(preview.calls, [], "a preview started the merge tool: %s" % preview.calls)
         self.assertIn("WOULD run merge --draft-idle in %s" % github, out.getvalue(),
                       "a preview did not print WOULD run for the github root: " + out.getvalue())
+
+
+# ------------------------------------- Xcode DerivedData folders (janitor/sweep.py, full mode)
+#
+# An Xcode DerivedData folder sits under ~/Library/Developer/Xcode/DerivedData, or under JANITOR_DERIVED_DATA
+# when that is set. Its info.plist key `WorkspacePath` names the workspace it was built for. The sweep judges each
+# subfolder and prints one row for it, kind `derived-data`, REAP or KEEP with a reason. --confirm removes the REAP
+# folders; a preview removes nothing. A folder is REAP only when all of these hold: its info.plist parses and
+# WorkspacePath is an absolute path that does not exist, while that path's first two components exist (an unmounted
+# volume is unknown, not gone); the folder is not a link; no process has its cwd or an open file inside it; no live
+# session record's cwd is inside it; the folder and its info.plist are idle one hour or more. Decision
+# build-dirs-reaped-at-agent-end: build output is regenerable, so the process and session checks are the guard.
+#
+# Each case runs the real sweep as a child process, as LeftoverTempFolderTests does, with LEFTOVER_RUNNER's stubs
+# and a clock that starts at the fixture's moment. Every keep arm sits beside a control: a gone-workspace folder
+# idle two hours that the same run must remove, so a keep cannot pass over a sweep that judged nothing. Each
+# failure names one cause.
+
+DERIVED_IDLE_SECONDS = 2 * 3600  # over the one-hour idle limit, with a wide margin
+DERIVED_FRESH_SECONDS = 10 * 60  # under the one-hour idle limit, with a wide margin
+
+
+def derived_age(folder, seconds_old, now):
+    """Set FOLDER and every entry under it to SECONDS_OLD before NOW. Call it after the last write: a write moves
+    its folder's own mtime. A link is aged as a link, never through to its target. Where os.utime cannot take
+    follow_symlinks=False (Windows), the walk skips each link and never descends into one, so no target is aged."""
+    mtime = now - seconds_old
+    as_link = os.utime in os.supports_follow_symlinks
+    for dirpath, dirnames, filenames in os.walk(folder):
+        if not as_link:
+            # os.walk descends a junction, which os.path.islink does not see, so prune links before the walk does.
+            dirnames[:] = [name for name in dirnames if not sweep.is_link(os.path.join(dirpath, name))]
+        for name in dirnames + filenames:
+            path = os.path.join(dirpath, name)
+            if as_link:
+                os.utime(path, (mtime, mtime), follow_symlinks=False)
+            elif not sweep.is_link(path):
+                os.utime(path, (mtime, mtime))
+        os.utime(dirpath, (mtime, mtime))
+
+
+def derived_plant(folder, seconds_old, now, workspace=None, raw=None):
+    """FOLDER with one build file, and an info.plist that names WORKSPACE, or holds RAW bytes, or is absent when
+    neither is given. Every mtime is SECONDS_OLD before NOW."""
+    write(os.path.join(folder, "Build", "products.bin"), "built\n")
+    body = raw
+    if body is None and workspace is not None:
+        body = plistlib.dumps({"WorkspacePath": workspace})
+    if body is not None:
+        with open(os.path.join(folder, "info.plist"), "wb") as handle:
+            handle.write(body)
+    derived_age(folder, seconds_old, now)
+
+
+class DerivedDataReapTests(unittest.TestCase):
+    """The derived-data arm of the full sweep. Each case names the rule it holds; each keep arm has a control."""
+
+    def setUp(self):
+        self.base = tempfile.mkdtemp(prefix="dd-", dir=ROOT)
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.now = time.time()  # the fixture's moment: every age counts back from it
+        self.derived = os.path.join(self.base, "DerivedData")
+        self.home = os.path.join(self.base, "home")  # HOME of each run: empty, so the default root is missing
+        self.cfg = os.path.join(self.base, "cfg")  # CLAUDE_CONFIG_DIR of each run: its sessions folder is read
+        self.temp = os.path.join(self.base, "tmp")  # TMPDIR of each run: a fixture, never the real temp folder
+        for folder in (self.derived, self.home, self.cfg, self.temp):
+            os.makedirs(folder)
+        self.repo = os.path.join(self.base, "repo")
+        make_repo(self.repo, {"README.md": "fixture\n"})
+        self.restore_log = os.path.join(self.base, "restore.log")
+        self.run_log = os.path.join(self.base, "run.log")
+
+    # ---- fixtures
+
+    def gone_workspace(self):
+        """A workspace path that was made, then deleted. Its first two components, under the temp root, exist."""
+        made = os.path.join(self.base, "gone-%s" % uuid.uuid4().hex[:10], "App.xcodeproj")
+        os.makedirs(made)
+        shutil.rmtree(os.path.dirname(made))
+        require(not os.path.exists(made), "the workspace %s was not deleted" % made)
+        return made
+
+    def live_workspace(self):
+        made = os.path.join(self.base, "live-%s" % uuid.uuid4().hex[:10], "App.xcodeproj")
+        os.makedirs(made)
+        return made
+
+    def derived_folder(self, tag, workspace=None, raw=None, seconds_old=DERIVED_IDLE_SECONDS):
+        folder = os.path.join(self.derived, "%s-%s" % (tag, uuid.uuid4().hex[:10]))
+        derived_plant(folder, seconds_old, self.now, workspace=workspace, raw=raw)
+        return folder
+
+    def control(self):
+        """A gone-workspace folder idle two hours, beside a keep arm. The run must remove it."""
+        return self.derived_folder("Control", workspace=self.gone_workspace())
+
+    def hold_child(self, code, args=(), cwd=None):
+        """A child process this case starts and stops: `python -c CODE ARGS`, in CWD."""
+        child = subprocess.Popen([sys.executable, "-c", code, *args], cwd=cwd, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(self.stop_child, child)
+        return child
+
+    @staticmethod
+    def stop_child(child):
+        child.kill()
+        child.wait(timeout=30)
+        child.stdout.close()
+
+    def session_record(self, cwd):
+        """A live session record whose cwd is CWD: this test process, with its real start time, so it reads as live."""
+        write(os.path.join(self.cfg, "sessions", "dd-live-%s.json" % uuid.uuid4().hex[:10]),
+              json.dumps({"pid": os.getpid(), "startedAt": this_process_start_ms(), "cwd": cwd}))
+
+    # ---- the run
+
+    def sweep_run(self, confirm=True, derived_root=True):
+        """The real sweep over the fixture repo, as a child process. Its root is self.derived; without DERIVED_ROOT
+        the variable is unset and HOME is the empty folder. LEFTOVER_RUNNER stubs the machine-wide reads, so no
+        case reaches the real machine's servers or temp folders."""
+        runner = os.path.join(self.base, "runner.py")
+        write(runner, LEFTOVER_RUNNER % {"hooks": os.path.join(REPO_ROOT, "hooks"), "janitor": HERE,
+                                         "now": self.now, "link_names": [], "eperm_pids": []})
+        env = dict(os.environ)
+        env.update(TMPDIR=self.temp, TEMP=self.temp, TMP=self.temp, HOME=self.home, USERPROFILE=self.home,
+                   CLAUDE_CONFIG_DIR=self.cfg, JANITOR_RUN_LOG=self.run_log)
+        if derived_root:
+            env["JANITOR_DERIVED_DATA"] = self.derived
+        else:
+            env.pop("JANITOR_DERIVED_DATA", None)
+        flags = ["--confirm"] if confirm else []
+        return subprocess.run([sys.executable, runner, "--restore-log", self.restore_log, *flags, self.repo],
+                              cwd=self.base, env=env, capture_output=True, text=True, timeout=120)
+
+    def confirm_with_control(self):
+        """One --confirm run over every folder planted so far, plus a control. Returns (report, control, proc)."""
+        control = self.control()
+        proc = self.sweep_run(confirm=True)
+        return self.judged(proc, "confirm run"), control, proc
+
+    @staticmethod
+    def tail(proc):
+        return "  exit %s\n  stdout tail: %s\n  stderr tail: %s" % (proc.returncode, proc.stdout[-500:],
+                                                                  proc.stderr[-300:])
+
+    def judged(self, proc, cause):
+        """Scope first: the run exited 0, printed no traceback, and reached its summary. A row is read only after
+        this. Returns the report: stdout and stderr together."""
+        self.assertNotIn("Traceback", proc.stderr, "%s\n  the sweep crashed\n%s" % (cause, self.tail(proc)))
+        self.assertEqual(proc.returncode, 0, "%s\n  the sweep exited %s\n%s" % (cause, proc.returncode, self.tail(proc)))
+        self.assertIn("== summary ==", proc.stdout, "%s\n  the sweep never reached its summary\n%s"
+                      % (cause, self.tail(proc)))
+        return proc.stdout + proc.stderr
+
+    @staticmethod
+    def derived_rows(report):
+        return [line for line in report.splitlines() if "derived-data" in line]
+
+    def assert_row(self, folder, want, report, cause):
+        """The one derived-data row that names FOLDER reads WANT and gives a reason. Returns the reason."""
+        name = os.path.basename(folder)
+        rows = [line for line in self.derived_rows(report) if name in line]
+        if len(rows) != 1:
+            self.fail("%s\n  want one derived-data row for %s, found %d\n  report tail: %s"
+                      % (cause, name, len(rows), report[-600:]))
+        row = rows[0]
+        found = "REAP" if re.search(r"\bREAP\b", row) else "KEEP" if re.search(r"\bKEEP\b", row) else "neither"
+        self.assertEqual(found, want, "%s\n  row for %s reads %s, want %s: %s" % (cause, name, found, want, row))
+        reason = row.split(want, 1)[1].strip(" \t-:|,()[]")
+        self.assertTrue(reason, "%s\n  row for %s gives no reason: %s" % (cause, name, row))
+        return reason
+
+    def assert_control_removed(self, control, proc):
+        with self.subTest(control="gone-workspace folder in the same run"):
+            self.assertFalse(os.path.exists(control), "--confirm kept the control %s\n%s"
+                             % (control, self.tail(proc)))
+
+    # ---- the cases
+
+    def test_a_gone_workspace_folder_idle_two_hours_is_removed_by_confirm(self):
+        folder = self.derived_folder("Gone", workspace=self.gone_workspace())
+        proc = self.sweep_run(confirm=True)
+        self.judged(proc, "confirm run")
+        self.assertFalse(os.path.exists(folder), "--confirm kept a gone-workspace folder idle two hours: %s\n%s"
+                         % (folder, self.tail(proc)))
+
+    def test_a_preview_reads_a_gone_workspace_folder_as_reap_and_removes_nothing(self):
+        folder = self.derived_folder("Gone", workspace=self.gone_workspace())
+        proc = self.sweep_run(confirm=False)
+        report = self.judged(proc, "preview run")
+        self.assert_row(folder, "REAP", report, "a preview of a gone-workspace folder")
+        self.assertTrue(os.path.isdir(folder), "a preview removed %s" % folder)
+
+    def test_a_folder_whose_workspace_still_exists_is_kept(self):
+        kept = self.derived_folder("Live", workspace=self.live_workspace())
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="workspace exists"):
+            self.assert_row(kept, "KEEP", report, "a folder whose workspace exists")
+            self.assertTrue(os.path.isdir(kept), "a folder whose workspace exists was removed: %s" % kept)
+
+    def test_a_folder_with_no_info_plist_is_kept_with_an_unknown_reason(self):
+        kept = self.derived_folder("Bare")
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="no info.plist"):
+            reason = self.assert_row(kept, "KEEP", report, "a folder with no info.plist")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a folder with no info.plist does not name unknown: %r" % reason)
+            self.assertTrue(os.path.isdir(kept), "a folder with no info.plist was removed: %s" % kept)
+
+    def test_a_malformed_info_plist_or_one_with_no_workspace_path_is_kept(self):
+        junk = self.derived_folder("Junk", raw=b"<plist>not closed\n")
+        keyless = self.derived_folder("Keyless", raw=plistlib.dumps({"Scheme": "App"}))
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        for folder, cause in ((junk, "a malformed info.plist"), (keyless, "an info.plist with no WorkspacePath")):
+            with self.subTest(arm=cause):
+                self.assert_row(folder, "KEEP", report, cause)
+                self.assertTrue(os.path.isdir(folder), "%s was removed: %s" % (cause, folder))
+
+    def test_a_workspace_on_an_unmounted_volume_is_kept(self):
+        volume = "/Volumes/no-such-volume-%s/x.xcodeproj" % uuid.uuid4().hex[:10]
+        unmounted = self.derived_folder("Unmounted", workspace=volume)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="workspace on an unmounted volume"):
+            self.assert_row(unmounted, "KEEP", report, "a workspace on an unmounted volume")
+            self.assertTrue(os.path.isdir(unmounted), "a folder on an unmounted volume was removed: %s" % unmounted)
+
+    def test_a_live_process_with_its_cwd_inside_keeps_the_folder(self):
+        busy = self.derived_folder("Busy", workspace=self.gone_workspace())
+        self.hold_child("import time; time.sleep(600)", cwd=busy)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a live process with its cwd inside"):
+            self.assert_row(busy, "KEEP", report, "a folder with a live process's cwd inside")
+            self.assertTrue(os.path.isdir(busy), "a folder with a live process's cwd inside was removed: %s" % busy)
+
+    def test_a_live_process_with_a_file_open_inside_keeps_the_folder(self):
+        held = self.derived_folder("Held", workspace=self.gone_workspace())
+        child = self.hold_child(HOLD_CHILD, args=[os.path.join(held, "Build", "products.bin")])
+        ready = child.stdout.readline()
+        require(ready.strip() == "ready", "the child did not open the file inside %s: %r" % (held, ready))
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a live process with a file open inside"):
+            self.assert_row(held, "KEEP", report, "a folder with a file open inside by a live process")
+            self.assertTrue(os.path.isdir(held), "a folder with a file open inside was removed: %s" % held)
+
+    def test_a_live_session_with_its_cwd_inside_keeps_the_folder(self):
+        busy = self.derived_folder("Session", workspace=self.gone_workspace())
+        self.session_record(busy)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a live session record with its cwd inside"):
+            self.assert_row(busy, "KEEP", report, "a folder with a live session's cwd inside")
+            self.assertTrue(os.path.isdir(busy), "a folder under a live session's cwd was removed: %s" % busy)
+
+    def test_a_folder_modified_ten_minutes_ago_is_kept(self):
+        fresh = self.derived_folder("Fresh", workspace=self.gone_workspace(), seconds_old=DERIVED_FRESH_SECONDS)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="modified ten minutes ago"):
+            self.assert_row(fresh, "KEEP", report, "a folder modified ten minutes ago")
+            self.assertTrue(os.path.isdir(fresh), "a folder modified ten minutes ago was removed: %s" % fresh)
+
+    def test_a_link_to_a_gone_workspace_folder_is_kept_and_its_target_untouched(self):
+        target = os.path.join(self.base, "elsewhere-%s" % uuid.uuid4().hex[:10])
+        derived_plant(target, DERIVED_IDLE_SECONDS, self.now, workspace=self.gone_workspace())
+        link = os.path.join(self.derived, "Linked-%s" % uuid.uuid4().hex[:10])
+        require(temp_make_link(link, target, junction=sys.platform.startswith("win")) is None,
+                "could not make the link %s" % link)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a link named as a derived-data folder"):
+            self.assert_row(link, "KEEP", report, "a link")
+        with self.subTest(arm="the link's target"):
+            self.assertTrue(os.path.lexists(link), "the link was removed: %s" % link)
+            self.assertTrue(os.path.isfile(os.path.join(target, "info.plist")), "the link's target lost its info.plist")
+            self.assertTrue(os.path.isfile(os.path.join(target, "Build", "products.bin")),
+                            "the link's target lost a build file")
+
+    def test_with_the_variable_unset_and_no_default_root_there_is_no_row_and_no_error(self):
+        proc = self.sweep_run(confirm=True, derived_root=False)
+        report = self.judged(proc, "confirm run with JANITOR_DERIVED_DATA unset and an empty HOME")
+        self.assertEqual(self.derived_rows(report), [],
+                         "a run with no DerivedData root printed a derived-data row:\n%s" % report[-600:])
+
+    def test_an_empty_root_gives_no_row_and_no_error(self):
+        proc = self.sweep_run(confirm=True)
+        report = self.judged(proc, "confirm run over an empty root")
+        self.assertEqual(self.derived_rows(report), [],
+                         "an empty DerivedData root printed a derived-data row:\n%s" % report[-600:])
+
+    def test_a_root_of_twelve_gone_workspace_folders_and_three_keeps_is_judged_row_by_row(self):
+        reaped = [self.derived_folder("Many%02d" % number, workspace=self.gone_workspace()) for number in range(12)]
+        live = self.derived_folder("ManyLive", workspace=self.live_workspace())
+        bare = self.derived_folder("ManyBare")
+        fresh = self.derived_folder("ManyFresh", workspace=self.gone_workspace(), seconds_old=DERIVED_FRESH_SECONDS)
+        proc = self.sweep_run(confirm=True)
+        report = self.judged(proc, "confirm run over fifteen folders")
+        for folder in reaped:
+            with self.subTest(arm="gone workspace", folder=os.path.basename(folder)):
+                self.assert_row(folder, "REAP", report, "a gone-workspace folder in the full root")
+                self.assertFalse(os.path.exists(folder), "--confirm kept %s" % folder)
+        for folder, cause in ((live, "workspace exists"), (bare, "no info.plist"), (fresh, "modified ten minutes ago")):
+            with self.subTest(arm=cause):
+                self.assert_row(folder, "KEEP", report, cause)
+                self.assertTrue(os.path.isdir(folder), "%s was removed: %s" % (cause, folder))
+
+    # ---- the WorkspacePath shapes the one read cannot resolve, and the summary's unknown count
+
+    def test_a_workspace_through_a_dangling_link_is_kept_as_unknown(self):
+        """An ancestor of WorkspacePath is a link whose target is missing. The workspace may sit on a volume that
+        is not mounted, so the folder is unknown, never gone."""
+        ancestor = os.path.join(self.base, "Dev-%s" % uuid.uuid4().hex[:10])
+        on_windows = sys.platform.startswith("win")
+        if on_windows:
+            # mklink /J needs a target that exists, so make it, link it, then remove the target.
+            missing = os.path.join(self.base, "gone-target-%s" % uuid.uuid4().hex[:10])
+            os.mkdir(missing)
+        else:
+            missing = "/Volumes/no-such-%s" % uuid.uuid4().hex[:10]
+        require(temp_make_link(ancestor, missing, junction=on_windows) is None,
+                "could not make the dangling link %s" % ancestor)
+        if on_windows:
+            os.rmdir(missing)
+        dangling = self.derived_folder("Dangling", workspace=os.path.join(ancestor, "App.xcodeproj"))
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a workspace through a dangling link"):
+            reason = self.assert_row(dangling, "KEEP", report, "a workspace through a dangling link")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a workspace through a dangling link does not name unknown: %r"
+                          % reason)
+            self.assertTrue(os.path.isdir(dangling), "a folder under a dangling link was removed: %s" % dangling)
+
+    def test_a_workspace_path_with_a_nul_byte_is_kept_as_unknown_and_the_run_goes_on(self):
+        """os.stat raises ValueError on a NUL byte. The folder is unknown, and the same run still reaches its
+        summary and removes its control."""
+        nul = os.path.join(self.base, "nul-%s" % uuid.uuid4().hex[:10], "App.xcodeproj") + "\x00"
+        nul_folder = self.derived_folder("Nul", raw=plistlib.dumps({"WorkspacePath": nul}, fmt=plistlib.FMT_BINARY))
+        control = self.control()
+        proc = self.sweep_run(confirm=True)
+        report = self.judged(proc, "confirm run with a NUL byte in a WorkspacePath")
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a NUL byte in a WorkspacePath"):
+            reason = self.assert_row(nul_folder, "KEEP", report, "a WorkspacePath with a NUL byte")
+            self.assertIn("unknown", reason.lower(),
+                          "the KEEP reason for a WorkspacePath with a NUL byte does not name unknown: %r" % reason)
+            self.assertTrue(os.path.isdir(nul_folder), "a folder with a NUL byte in WorkspacePath was removed: %s"
+                            % nul_folder)
+
+    def test_a_relative_empty_or_non_string_workspace_path_is_kept_as_unknown(self):
+        shapes = (("relative", "Dev/App.xcodeproj"), ("empty", ""), ("integer", 42), ("data", b"/Users/x/App.xcodeproj"))
+        planted = [(cause, self.derived_folder(cause.title(), raw=plistlib.dumps({"WorkspacePath": value})))
+                   for cause, value in shapes]
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        for cause, folder in planted:
+            with self.subTest(arm=cause):
+                reason = self.assert_row(folder, "KEEP", report, "a %s WorkspacePath" % cause)
+                self.assertIn("unknown", reason.lower(),
+                              "the KEEP reason for a %s WorkspacePath does not name unknown: %r" % (cause, reason))
+                self.assertTrue(os.path.isdir(folder), "a folder with a %s WorkspacePath was removed: %s"
+                                % (cause, folder))
+
+    def test_a_workspace_path_with_dot_dot_is_kept(self):
+        """The path climbs through an existing folder into a gone one. Its normal form is gone, but the path is not
+        a plain absolute path, so the folder is kept."""
+        live = self.live_workspace()  # <base>/live-x/App.xcodeproj: the folder <base>/live-x exists
+        gone = self.gone_workspace()  # <base>/gone-y/App.xcodeproj: the folder <base>/gone-y was removed
+        dotted = os.path.join(os.path.dirname(live), "..", os.path.basename(os.path.dirname(gone)), "App.xcodeproj")
+        dots = self.derived_folder("Dots", workspace=dotted)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="a WorkspacePath with .."):
+            self.assert_row(dots, "KEEP", report, "a WorkspacePath with ..")
+            self.assertTrue(os.path.isdir(dots), "a folder whose WorkspacePath has .. was removed: %s" % dots)
+
+    def test_the_summary_counts_an_unmounted_volume_keep_as_unknown(self):
+        bare = self.derived_folder("Bare")  # no info.plist: already counted as unknown
+        unmounted = self.derived_folder("Unmounted",
+                                        workspace="/Volumes/no-such-volume-%s/x.xcodeproj" % uuid.uuid4().hex[:10])
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="the rows"):
+            self.assert_row(bare, "KEEP", report, "a folder with no info.plist")
+            self.assert_row(unmounted, "KEEP", report, "a workspace on an unmounted volume")
+        with self.subTest(arm="the summary count"):
+            found = re.search(r"(\d+) kept as unknown", report)
+            self.assertIsNotNone(found, "the summary has no kept-as-unknown count\n  report tail: %s" % report[-600:])
+            self.assertEqual(int(found.group(1)), 2,
+                             "the summary counts %s kept as unknown, want 2 (the folder with no info.plist, and the "
+                             "folder on an unmounted volume)\n  summary: %s" % (found.group(1), found.group(0)))
+
+    def test_a_link_inside_a_reaped_folder_is_removed_with_it_and_its_target_is_untouched(self):
+        folder = self.derived_folder("Holds", workspace=self.gone_workspace())
+        target = os.path.join(self.base, "outside-%s" % uuid.uuid4().hex[:10])
+        write(os.path.join(target, "keep.txt"), "outside the root\n")
+        link = os.path.join(folder, "Build", "outside")
+        require(temp_make_link(link, target, junction=sys.platform.startswith("win")) is None,
+                "could not make the link %s" % link)
+        derived_age(folder, DERIVED_IDLE_SECONDS, self.now)
+        report, control, proc = self.confirm_with_control()
+        self.assert_control_removed(control, proc)
+        with self.subTest(arm="the reaped folder"):
+            self.assert_row(folder, "REAP", report, "a folder with a link inside")
+            self.assertFalse(os.path.lexists(folder), "--confirm kept the reaped folder %s\n%s"
+                             % (folder, self.tail(proc)))
+        with self.subTest(arm="the link's target"):
+            self.assertTrue(os.path.isfile(os.path.join(target, "keep.txt")),
+                            "removing a folder with a link inside it removed the link's target: %s" % target)
 
 
 if __name__ == "__main__":

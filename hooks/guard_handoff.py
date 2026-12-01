@@ -8,14 +8,20 @@ Rule index, in check order:
 
   compaction-audit     deny. After compaction, once the handoff is read, a call from the main session
                        until it spawns one agent (Agent or Task) whose brief's first non-blank line
-                       starts with `Audit:`. That spawn clears the audit flag only once it has passed every
-                       later rule (main() clears it after judge() returns, or fails open on a crash); a refused, asked or
-                       override-lifted spawn clears nothing. The reason names the remedy. A payload with `agent_id` passes and
-                       clears nothing. An override lifts it and keeps the flag. A failed import allows.
-                       While the handoff is unread, handoff-unread speaks first. Cost: one flag-file
-                       existence check on a call with no flag; one small file written at compaction
-                       (reread_check --post-compact); no log line, hook, timer or process start on an
-                       allowed call. (precompact-handoff, item 16)
+                       starts with `Audit:`. That spawn marks the audit flag `sent` only once it has passed every
+                       later rule (main() marks it after judge() returns, or fails open on a crash); a refused, asked or
+                       override-lifted spawn marks nothing. The reason names the remedy. While the flag reads `sent` the
+                       session is held (`audit_hold_judge`): every call but Read, Grep, an `Audit:` spawn, the helper command
+                       and a disk cleanup is refused with COMPACTION_AUDIT_HELD_REASON, which says to end the turn and names
+                       the Central time the hold opens by itself. The hold opens, and the rewrite flag is set, on the
+                       audit's report, the agent's own end notice, a spawn older than reread_check.AUDIT_HOLD_CAP_SECONDS,
+                       an unreadable transcript, or no spawn after the last compact_boundary; a denied spawn owes the
+                       audit again. A payload with `agent_id` passes and marks nothing. An override lifts it and keeps the
+                       flag. A failed import allows.
+                       While the handoff is unread, handoff-unread speaks first. Cost: two flag-file
+                       reads on a call with no flag; one transcript read per call while the flag reads `sent`;
+                       one small file written at compaction (reread_check --post-compact); no log line, hook,
+                       timer or process start on an allowed call. (precompact-handoff, item 16)
   handoff-sections     deny. A Write, Edit or MultiEdit to a session handoff (a `.md` file in
                        `<config dir>/handoffs/`) whose resulting text lacks a section that step 4 of the
                        installed `precompact_handoff_prompt.md` lists on its `handoff-sections` marker
@@ -708,14 +714,51 @@ AUDIT_SPAWN_PASSED: list = []
 
 
 def audit_flag_clear_after_allow(payload) -> None:
-    """Drop the audit flag when the call was the Audit: spawn and judge() returned, so no later rule refused it
-    (a refusal, an ask or an override lift all end judge() in sys.exit). Never raises."""
+    """Two acts once judge() returned, or main() failed open on a crash in it, so no rule refused the call (a refusal,
+    an ask or an override lift all end judge() in sys.exit). When the call was the Audit: spawn, mark the audit flag
+    sent: the hold keeps the session until the audit agent ends (audit_hold_judge). When it was the session's own write
+    to its handoff while the rewrite flag is set, owe the one whole read of the rewrite (reread_check.rewrite_read_owed).
+    The name stays: guard.py main() calls it on both paths. Never raises."""
     try:
         if AUDIT_SPAWN_PASSED:
-            from reread_check import audit_clear
-            audit_clear(payload)
+            reread_check.audit_mark_sent(payload)
+        reread_check.rewrite_read_owed(payload)
     except Exception:
         pass
+
+
+# The refusal for a call while the audit agent runs: `%s` is the Central time the hold opens by itself. It ends with the
+# cite as a literal, as COMPACTION_AUDIT_REASON does.
+COMPACTION_AUDIT_HELD_REASON = (
+    "Rule (compaction audit): the handoff audit agent you sent is still running. "
+    "Remedy: end your turn now. No other call runs until the audit reports, and the agent's end wakes you. Then rewrite "
+    "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit helper, a "
+    "disk cleanup and a second Audit: spawn still pass. If the agent never reports, this hold opens by itself at %s. "
+    "(decision precompact-handoff, item 16)"
+)
+
+
+def audit_hold_judge(payload, tool, tool_input, cleanup_hit) -> str:
+    """Judge a call while the session's audit flag reads `sent` (reread_check.audit_held). A report, the agent's end or a
+    stale spawn opens the hold there and the call goes on to the later rules. A call that is an `Audit:` spawn, the audit
+    helper command or a disk cleanup (`cleanup_hit`, guard_load_brake.audit_disk_cleanup_hit) passes while the agent runs;
+    any other call is refused. A denied spawn writes the flag back as owed, and the handoff path comes back so that
+    judge() runs its owed branch. "" otherwise. Read and Grep never reach here (judge() leaves them first). Never raises
+    but for the refusal."""
+    held = getattr(reread_check, "audit_held", None)
+    if held is None:
+        return ""
+    state, path, opens = held(payload)
+    if state == "owed":
+        return path
+    if state != "held":
+        return ""
+    if reread_check.audit_spawn(payload, reread_check.SPAWN_NAMES) or audit_helper_hit(tool, tool_input, path) \
+            or cleanup_hit(tool, tool_input):
+        return ""
+    import local_time   # the time line's own clock and zone rule (decision local-time-central)
+    refuse(tool, "deny", "compaction-audit", COMPACTION_AUDIT_HELD_REASON % local_time.central_hhmm(opens), path)
+    return ""
 
 
 # INSTALL_ID = "uninstalled"
