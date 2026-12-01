@@ -47,7 +47,8 @@ The refusal names this route:
 
 1. Make a new branch at the PR head's commit, with one empty commit on top (`git commit --allow-empty`). It has the same tree and a different commit.
 2. Run the workflow on that branch. Its runs mark only the new commit.
-3. When the run ends, archive the branch on origin (`archive/<branch>`), then delete it. The delete runs under rule `archive-push-gates-delete` (its home is decision `archive-then-delete-join`). The archive push and the delete must be joined by `&&`. The archive branch stays on origin.
+3. When the run ends, archive the branch on origin (`archive/<branch>`), then delete it. The delete runs under rule `archive-push-gates-delete` (its home is decision `archive-then-delete-join`). The archive push and the delete must be joined by `&&`. The archive branch stays on origin. <!-- glossary-ok: the pinned rule id, as in hooks/guard_push_delete.py -->
+
 
 A new branch at the same commit does not help. It marks the same commit.
 
