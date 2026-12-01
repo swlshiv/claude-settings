@@ -4472,9 +4472,13 @@ def tree_repo(folder, merge_of):
 def run_step_script(script, folder, head_sha):
     """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. Returns (the outputs
     the script wrote, the process)."""
+    from git_bash import find_git_bash  # hooks/git_bash.py, the one home of the Git Bash lookup (on sys.path from line 41)
+    bash = find_git_bash()  # a bare "bash" on Windows is the WSL launcher, which cannot see $GITHUB_OUTPUT
+    if bash is None:
+        raise AssertionError("Git Bash not found: find_git_bash() returned None (hooks/git_bash.py)")
     out = os.path.join(folder, "github-output.txt")
     env = {**os.environ, "HEAD_SHA": head_sha, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
-    got = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
+    got = subprocess.run([bash, "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
     if not os.path.exists(out):
         return {}, got
     with open(out, encoding="utf-8") as f:
