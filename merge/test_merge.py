@@ -16006,7 +16006,7 @@ class RedMainBrake(Env):
     def assert_rerun_remedy(self, text, run_id):
         """The way out for a cancelled run beside a red run is its own failed-only re-run, `gh run rerun <id> --failed`: it re-runs the failed and cancelled
         jobs, keeps the passed ones, and tests the run's own commit. The plain form (every job again, passed ones too) is not named here.
-        Rests on owner, 16:11 CST Dec 1, 2026, ruling 27c: only failed jobs, and only when the cancelled run sits beside a red run on the same head.
+        Rests on owner, 16:11 CST Dec 1, 2026, ruling 27c: only failed jobs, and only when the cancelled run sits beside a red run in the same verdict.
         A lone cancelled run gets the plain rerun (assert_plain_rerun_remedy), and so does a run with no failed or cancelled job."""
         self.assertIn(f"gh run rerun {run_id} --failed", text, f"the cancelled run {run_id} is not named with its failed-only re-run, `gh run rerun {run_id} --failed`")
         self.assertNotRegex(text, rf"gh run rerun {run_id}\b(?! --failed)", "the cancelled run's re-run is named without --failed, which re-runs the passed jobs too")
@@ -16050,6 +16050,17 @@ class RedMainBrake(Env):
         self.assertEqual(verdict, "red", detail)
         self.assertIn(f"run {self.CAN_RED}", detail)
         self.assert_rerun_remedy(detail, self.CAN_CANCELLED)
+
+    def test_a_cancelled_run_beside_a_red_run_with_no_failed_job_names_the_plain_rerun(self):
+        """Rests on owner, 16:11 CST Dec 1, 2026, ruling 27c: a failed-only re-run needs a job of the cancelled run that failed or was cancelled. Here the red
+        run sits beside it, but every job of the cancelled run passed, so the plain re-run (assert_plain_rerun_remedy)."""
+        runs, jobs = self.cancelled_beside_red()
+        jobs[self.CAN_CANCELLED] = [main_job("scope", "success"), main_job("checks", "success", 20)]
+        self.host = MainRunsHost(self.co, self.other, runs, jobs)
+        verdict, detail = merge.base_verdict(self.co, self.host, "main")
+        self.assertEqual(verdict, "red", detail)
+        self.assertIn(f"run {self.CAN_RED}", detail)
+        self.assert_plain_rerun_remedy(detail, self.CAN_CANCELLED)
 
     def test_base_verdict_names_the_rerun_of_a_lone_cancelled_run(self):
         """Rests on owner, 16:11 CST Dec 1, 2026, ruling 27c: a cancelled run alone still reruns everything (assert_plain_rerun_remedy)."""
