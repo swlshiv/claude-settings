@@ -183,9 +183,80 @@ def cpu_seconds(text):
     return int(days or 0) * 86400 + int(hours or 0) * 3600 + int(mins) * 60 + float(secs)
 
 
+WIN_UNREADABLE = "?"  # the stat of a Windows row whose CPU could not be read (access denied): the row has no time, so a caller reads no sample
+WIN_PROCESS_SNAPSHOT = 0x2  # TH32CS_SNAPPROCESS
+WIN_QUERY_LIMITED = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION: enough for GetProcessTimes, and granted for a process of the same user
+
+
+def win_process_table():
+    """(rows, kids, note) as proc_table gives them, read on Windows with ctypes: a Toolhelp32 snapshot for each pid's parent, and
+    GetProcessTimes for its CPU (user + kernel), written as [hh:]mm:ss.fff so cpu_seconds reads it. Windows has no zombie, so stat is "S";
+    a pid whose CPU cannot be read keeps its row with stat WIN_UNREADABLE and time 0. note is "(Toolhelp did not answer: ...)" when the
+    snapshot cannot be taken. Cost: one snapshot and one handle open and close for each process on the machine, no process started."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", wintypes.WCHAR * 260)]
+
+    try:
+        k = ctypes.WinDLL("kernel32", use_last_error=True)  # own copy: the argtypes below must not change the shared windll's
+        k.CreateToolhelp32Snapshot.restype, k.CreateToolhelp32Snapshot.argtypes = ctypes.c_void_p, [wintypes.DWORD, wintypes.DWORD]
+        for name in ("Process32FirstW", "Process32NextW"):
+            fn = getattr(k, name)
+            fn.restype, fn.argtypes = wintypes.BOOL, [ctypes.c_void_p, ctypes.POINTER(Entry)]
+        k.OpenProcess.restype, k.OpenProcess.argtypes = ctypes.c_void_p, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.GetProcessTimes.restype = wintypes.BOOL
+        k.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        k.CloseHandle.restype, k.CloseHandle.argtypes = wintypes.BOOL, [ctypes.c_void_p]
+        snap = k.CreateToolhelp32Snapshot(WIN_PROCESS_SNAPSHOT, 0)
+        if snap is None or snap == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+    except (OSError, AttributeError) as exc:
+        return {}, {}, "(Toolhelp did not answer: %s)" % type(exc).__name__
+
+    def cpu_text(pid):
+        """The pid's CPU as a ps-style time text, or None when it cannot be read."""
+        handle = k.OpenProcess(WIN_QUERY_LIMITED, False, pid)
+        if not handle:
+            return None
+        try:
+            made, gone, kernel, user = (wintypes.FILETIME() for _ in range(4))
+            if not k.GetProcessTimes(handle, made, gone, kernel, user):
+                return None
+            ticks = sum((t.dwHighDateTime << 32) | t.dwLowDateTime for t in (kernel, user))  # 100 ns each
+        finally:
+            k.CloseHandle(handle)
+        secs = ticks / 1e7
+        return "%d:%02d:%06.3f" % (secs // 3600, secs % 3600 // 60, secs % 60)
+
+    pairs = []
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        ok = k.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            pairs.append((entry.th32ProcessID, entry.th32ParentProcessID))
+            ok = k.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        k.CloseHandle(snap)
+    rows, kids = {}, {}
+    for pid, ppid in pairs:
+        text = cpu_text(pid)
+        rows[str(pid)] = [str(pid), str(ppid), "S" if text else WIN_UNREADABLE, text or "0:00:00"]
+        kids.setdefault(str(ppid), []).append(str(pid))
+    return rows, kids, ""
+
+
 def proc_table(timeout=TOOL_TIMEOUT, runner=None):
     """(rows, kids, note) from one ps call: rows is {pid: [pid, ppid, stat, time]}, kids {ppid: [pid]}.
-    note is the text of a ps that gave no answer, else ''. `runner(args, timeout)` stands in for run_text (a caller's own seam)."""
+    note is the text of a ps that gave no answer, else ''. `runner(args, timeout)` stands in for run_text (a caller's own seam).
+    On Windows, with no runner, it comes from win_process_table: there is no ps there."""
+    if runner is None and os.name == "nt":
+        return win_process_table()
     out = (runner or run_text)(["ps", "-axo", "pid=,ppid=,stat=,time="], timeout)
     if out.startswith(PS_DOWN):
         return {}, {}, out.strip()
