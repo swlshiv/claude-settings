@@ -18,6 +18,7 @@ A grep that exits 1 found nothing, a valid none. Exit 2 and a failed call back n
 Cost: no file read here. The caller holds the records. A shell command is split and tokenised once, and only for a
 reply that carries a Sheet check line or asks a question that says none.
 """
+import fnmatch
 import os
 import re
 from collections import namedtuple
@@ -207,15 +208,54 @@ def _pr_all_listing(tokens):
     return False
 
 
+LEDGER_DIR_IN_PATH_RE = re.compile(r"(?:^|/)ledger/")
+SHEET_SAMPLES = ("ledger/claude-settings-open-work.md", "x/ledger/claude-settings-open-work.md")  # files a glob may match
+
+
+def _glob_reads_sheet(path):
+    """True when `path` is a glob under the ledger folder (`ledger/*.md`) that matches a sheet file."""
+    path = path.replace("\\", "/")
+    return bool(re.search(r"[*?\[]", path) and LEDGER_DIR_IN_PATH_RE.search(path)
+                and any(fnmatch.fnmatchcase(sample, path) for sample in SHEET_SAMPLES))
+
+
 def _names_sheet(paths, directory=True):
-    """True when one of `paths` is the open sheet file, or, with `directory`, the ledger folder that holds it."""
-    return any(SHEET_FILE_RE.search(p) or (directory and SHEET_DIR_RE.search(p)) for p in paths)
+    """True when one of `paths` is the open sheet file, a ledger glob that matches it, or, with `directory`, the ledger
+    folder that holds it."""
+    return any(SHEET_FILE_RE.search(p) or (directory and SHEET_DIR_RE.search(p)) or _glob_reads_sheet(p) for p in paths)
+
+
+def _segment_hit(segment, tokens, guard_core):
+    """(parts, lenient, reads a pipe) when the segment is a search, else None."""
+    name = os.path.basename(tokens[0]).lower()
+    name = name[:-4] if name.endswith(".exe") else name
+    hit = None
+    if name in GREP_NAMES:
+        hit = (_grep_parts(tokens[1:]), True, True)
+    elif name in PS_NAMES:
+        hit = (_ps_parts(tokens[1:]), True, True)
+    elif name == "findstr":
+        hit = (_findstr_parts(tokens[1:]), True, True)
+    elif name == "git":
+        for sub, args in guard_core.git_calls(segment):
+            if sub == "grep":
+                hit = (_grep_parts(args), True, False)
+            elif sub == "log" and _log_parts(args)[0]:
+                hit = (_log_parts(args), False, False)
+    return hit
+
+
+def _tokens(segment, guard_core):
+    tokens = guard_core.segment_tokens(segment) or segment.split()
+    return [t for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or tokens
 
 
 def _shell_searches(command):
     """The Search of each search segment of a Bash or PowerShell command, or []. A search covers the sheet only through
     its own path words. A grep with no path reads a pipe, so the segments that feed it count: `git show <ref>:<sheet> |
-    grep x`. A segment before an `&&`, a `;` or a line end feeds nothing."""
+    grep x`. A segment before an `&&`, a `;` or a line end feeds nothing. The tokenizer reads a backslash as an escape and
+    drops it, so a Windows path with backslashes is read again from the segment with its backslashes turned to slashes;
+    that second read supplies path words only, never a pattern."""
     import guard_core  # the one quote-aware segment cutter; loads only for a reply that makes a claim
     ends = []
     segments = guard_core.split_segments(command, ends)
@@ -223,26 +263,17 @@ def _shell_searches(command):
         ends = [""] * len(segments)
     words, hits = [], []
     for index, segment in enumerate(segments):
-        tokens = guard_core.segment_tokens(segment) or segment.split()
-        tokens = [t for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or tokens
-        words.append(tokens)
+        tokens = _tokens(segment, guard_core)
+        flat = _tokens(segment.replace("\\", "/"), guard_core) if "\\" in segment else tokens
+        words.append(flat)
         if not tokens:
             continue
-        name = os.path.basename(tokens[0]).lower()
-        name = name[:-4] if name.endswith(".exe") else name
-        hit = None  # (parts, lenient, reads a pipe)
-        if name in GREP_NAMES:
-            hit = (_grep_parts(tokens[1:]), True, True)
-        elif name in PS_NAMES:
-            hit = (_ps_parts(tokens[1:]), True, True)
-        elif name == "findstr":
-            hit = (_findstr_parts(tokens[1:]), True, True)
-        elif name == "git":
-            for sub, args in guard_core.git_calls(segment):
-                if sub == "grep":
-                    hit = (_grep_parts(args), True, False)
-                elif sub == "log" and _log_parts(args)[0]:
-                    hit = (_log_parts(args), False, False)
+        hit = _segment_hit(segment, tokens, guard_core)
+        if hit and flat is not tokens and flat:
+            flat_hit = _segment_hit(str(segment).replace("\\", "/"), flat, guard_core)
+            if flat_hit:
+                (patterns, values, paths), lenient, reads_pipe = hit
+                hit = ((patterns, values, paths + flat_hit[0][2]), lenient, reads_pipe)
         if hit:
             hits.append((index, hit))
         elif _pr_all_listing(tokens):
@@ -272,8 +303,8 @@ def _calls(use):
     if not isinstance(data, dict):
         return []
     if name == "Grep":
-        return [Search(pattern_words(str(data.get("pattern") or "")), _names_sheet([str(data.get("path") or "")]),
-                       False, True)]
+        return [Search(pattern_words(str(data.get("pattern") or "")),
+                       _names_sheet([str(data.get("path") or ""), str(data.get("glob") or "")]), False, True)]
     if name == "Read":
         if data.get("offset") or data.get("limit"):
             return []
