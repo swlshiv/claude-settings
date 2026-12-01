@@ -129,3 +129,15 @@ Each lane is one PR, undone by a revert PR. L3's revert restores the constant, a
 - C:\Users\ShivamSemwal\Clones\claude-settings\hooks\_nowindow.py
 - C:\Users\ShivamSemwal\Clones\claude-settings\skills\ci-hygiene\SKILL.md
 - C:\Users\ShivamSemwal\Clones\claude-settings\docs\decisions\hang-stop.md
+
+## Refuter verdict (12:01 CST Dec 1, 2026; Sim Manager's summary of its report): HOLDS WITH CHANGES
+- Premises that fail: (1) stopper 2 in part: the lane brief already says lint first (skills/project-ops/templates/brief.md:43); only ci-hygiene step 9 (SKILL.md:167) says wait, and SKILL.md:61 is stale; (2) the suite names are not proven (compliance_probes.py:1704-1707 handles a 404 silently): unknown until M1; (3) L3's "outer net": hang-stop.md:13 says a poll loop falls back to its cap, and a background lane lint has no Bash timeout, so deleting LINT_SECONDS (merge.py:2673) leaves a silent poll loop with no stop.
+- no-merge-onto-red-main.md:11 (a lint PASS does not lift a merge while main is red) is not in the owner's Q5 v words (:5); builder commit bf4bd10849 added it Nov 20.
+- L1 holds, first; add a gate: a passing Windows lint must beat the 35 to 39 min PR run (draft-until-reviewed.md:15). Both suites run only on the Linux checks job (checks.yml:197-198, :329, :378). Simpler route named: run Windows lanes' lint on Linux (cloud or WSL), which gives up checking the lint on Windows.
+- Reaping: split out and land first: taskkill_tree exists (hooks/_nowindow.py:209); kill_tree walks no tree on Windows (:195-198).
+- L2 holds but does not move speed (the long steps printed F/E, so a hang stop would not cut them); it serves ruling R2 (hang-stop.md:7).
+- L3 holds with changes: keep a large outer cap for silent poll loops (hang-stop.md:27); check_debt_retire.py:38 TIMEOUT 1800 is under the same stopgap, in no lane.
+- L4 holds, can land first or beside L1; text only: SKILL.md:167 and :61.
+- L5 gated on Q1, value likely small: the lint runs on the merge of the head with main's tip (merge-needs-current-base.md:26), so main's red inside the lint already fails it. M4 should count reds outside the lint.
+- Q1 is the stale-decision protocol on no-merge-onto-red-main.md:11, not a new question: .claude/CLAUDE.md:44, draft-until-reviewed.md:9 and ci-hygiene SKILL.md:68 say first proof with no red-main exception.
+- Q2 is already answered by draft-until-reviewed.md:9 ("whatever's fastest", "whichever proof of its head arrives first"); drop Q2 and reword step 9.

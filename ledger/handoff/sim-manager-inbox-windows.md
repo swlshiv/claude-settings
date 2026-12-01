@@ -624,12 +624,15 @@ why do the id hash rather than the broader thing? and either way probably fine n
 
 ```
 ### 2026-12-01 11:06 CST (UTC-06:00)
+- fb-1106-1 [note] -> noted (his approval of the hold letting an own-inbox edit through was replaced by his 11:26 approval of the reminder route, fb-1127-1; the first route is archived at archive/audit-hold-inbox and is not built)
 ```
 > The fix planned by the roles lane: during the hold, allow one extra thing, an edit of the session's own inbox file. Everything else stays refused.
 
 ah i see -- is this the best way to solve this? loosening it for this edge case is approved though
 ```
 ### 2026-12-01 11:27 CST (UTC-06:00)
+- fb-1127-1 [note] -> noted (his "yes thats fine approved" covers one act: the inbox Stop check prints a reminder and does not block while the compaction-audit hold is on; roles lane builds it on branch inbox-defer-hold; homes at build: decisions precompact-handoff item 16 and owner-feedback-inbox; open sheet, NIGHT RUN line, UPDATE 11:55)
+- fb-1127-2 [note] -> noted (hook-timeout notices: answered 11:36 and 12:06; cause is base load from session processes, about 13 of 24 cores; notes hook-timeout-and-m1.md and cpu-by-program.md; open sheet, NIGHT RUN line, UPDATE 11:55)
 ```
 <!-- reply 1 -->
 > The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.
@@ -638,4 +641,112 @@ yes thats fine approved
 
 
 also, i'm seeing this hook didn't answer in time warnings and i've not seen these prior to maybe an hour ago today
+```
+### 2026-12-01 11:58 CST (UTC-06:00)
+- fb-1158-1 [note] -> noted (his "send a planner on it -- im down to implement": the machine lane's Plan agent plans the batch read, the in-run memo and the on-disk cache for the Hook catalog check as build work, refuter after; open sheet, NIGHT RUN line, UPDATE 11:55)
+- fb-1158-2 [note] -> noted (Power Automate plugin: he wants it at this computer's level, not through claude-settings, "but tbd"; nothing lands in the repo; that session told to do nothing more; question 25 stays open as his; open sheet, NIGHT RUN line, UPDATE 11:55)
+- fb-1158-3 [question] -> answered (restart the computer: no, answered 12:00 and 12:06; why so many git starts: 444 records x 2 starts x about 3 reads, answered 12:00)
+```
+<!-- reply 4 -->
+> Caching: yes, there is benefit, in this order.
+> 
+> - Batch read (the main fix): one git process per commit that hands back every record, where today it is one per record. This removes most of the cost on its own.
+> - Memo inside the run: no record is read twice. Nearly free to add, and the plan includes it.
+> - Cache on disk, keyed by the commit: a commit's contents never change, so a second run would be near instant. Worth it only if the check is still slow after the first two; the lane measures that before building it.
+> - Keeping it warm: no. That means a process that stays running, which your rule on long-lived processes rules out, and the batch read makes it unneeded.
+> 
+> 24a relayed to the machine lane word for word ("approved this is impo
+
+send a planner on it -- im down to implement
+
+<!-- reply -->
+> The plugin: messaged that session with your words. On your question: a plugin install defaults to your user settings, ~/.claude/settings.json, not a local folder. On this PC that file is a link into this repo's live checkout, which is why it showed up in every session at once. I asked it to check whether it can hold the plugin at local scope for its own project and remove the user-level entry, and to touch nothing in the live checkout. The message is queued there; that session is mid-turn. The scope flag is from my memory of the CLI, so I asked it to confirm from the help text before acting.
+
+i just need it at this compouter level not repo wide via claude-settings but tbd
+
+<!-- reply -->
+> Why, measured at 11:36 CST: CPU 100%, memory 81.5%, and a bare Python start took 3.5, 3.8 and 5.2 s (3 samples). The hooks with a 10 s limit (the Read check, the agent-brief check, the Stop checks) had about 5 s left for their work. So load alone explains it. The main guard, at 60 s, is the least likely one to have timed out. Per-hook times are unmeasured.
+
+do i need to restart the computer or njo
+
+<!-- reply -->
+> Hook catalog check: the lane's estimate is 2,500 to 2,700 git starts per run, from counts, not yet timed. That supports "slow, not stuck". The timed count is running now on the quiet machine.
+
+how the hell is it needing so many?
+
+
+
+```
+### 2026-12-01 12:44 CST (UTC-06:00)
+- fb-1244-2 [note] -> noted (question 28: he picked 28c, leave it, "this is fine for now"; no app restart, no session closed by me; open sheet, NIGHT RUN line, to log)
+- fb-1244-3 [note] -> noted (not-a-grant: "no" to filing the per-thread CPU read on the app's public tracker; nothing filed)
+- fb-1244-4 [question] -> answered (close to landing: PR 4133 is in its ready pass; "what's the issue": each session's main loop spins after a few hours; answered 12:46)
+```
+<!-- reply 2 -->
+> 28c: leave it. Gain: no interruption. Lose: one pass at a time on a machine at 100%, and hooks keep timing out.
+
+this is fine for now aren't you close to landing
+
+<!-- reply -->
+> Separately, yes or no: may I file the per-thread read as an issue on the app's public tracker (app version 2.1.330, no personal data, no repo names)? It is a public post, so it needs your word.
+
+no -- what's the issue here anyways
+
+
+
+```
+### 2026-12-01 12:44 CST (UTC-06:00)
+- fb-1244-5 [note] -> noted (question 26: "apporved" to 26a, delete decision no-merge-onto-red-main line 11 and its check; fed to lane worker after 22e, note lane-worker-26a-queue.md; the record is rewritten in that PR; open sheet, NIGHT RUN line, to log)
+- fb-1244-6 [note] -> noted ("correct": lint first by default is covered by decision draft-until-reviewed line 9; ci-hygiene step 9 gets reworded in the 26a work)
+- fb-1244-7 [question] -> answered (why every folder is tried: a page lists a record by name only; answered 12:46; passed to the Hook catalog plan)
+- fb-1244-8 [note] -> noted (question 27 "i dont rly understand this": re-asked plainly 12:46, still open with him; PR 3961 waits on it)
+- fb-1244-9 [note] -> noted (not-a-grant: "kill them" rested on the processes being lost; all 13 map to open sessions, so nothing was killed; he picks sessions to archive; answered 12:46 and 12:48)
+```
+<!-- reply 5 -->
+> Each read of one record starts git twice: once to fetch the file, and once more to list the folder, because the code looks for the record in every possible folder and most of those do not hold it (lint/ruled_store.py:201).
+
+aren't there defined folders for this tho why is it going thru all of them
+
+<!-- reply -->
+> 26a (my pick): delete line 11 and its check. Gain: one rule for both proofs. Lose: a red on main outside the lint (Windows, daily jobs) no longer holds a lint-proven merge.
+
+apporved
+
+<!-- reply -->
+> Question 27, PR 3961 (a cancelled run's remedy re-runs only what failed).
+> Two of its test cases expect --failed. The lane can tie them only to your 12:25 Nov 25 question, not to a ruling. Your decisions file has, at 15:21 that day, "Q3 cancelled-run rerun: ... lean --failed".
+> 
+> - 27a (my pick): that 15:21 line is the ruling; the code comment cites it. Gain: the PR merges after its fix check. Lose: none I can name.
+> - 27b: it was only a lean. Then say which remedy you want, and the two cases change.
+> Also: is your "item a, resume timed-out runs" this same remedy, or separate work? I read it as separate.
+
+i dont rly understand this
+
+<!-- reply -->
+> One of the plan's two questions for you is dropped. "Lint first by default" is covered by decision draft-until-reviewed (every PR opens as a draft), line 9: your words "whatever's fastest" and "whichever proof of its head arrives first" (ruling Q2, 13:06 CST Nov 20, 2026; refuter's read, 12:01 CST Dec 1). Only the wait step in the CI skill needs rewording.
+
+correct
+
+<!-- reply -->
+> 13 session processes, each 23 to 28 hours old, have each burned 50,600 to 54,400 CPU-seconds. That is about half a core each, all day, whatever the session was doing. Idle or busy makes no difference.
+
+kill them they may be unidentifiable/lost excel / long-running sessions from the ofci capitalized interest or excel ui kit or tile windows sessoins
+
+
+
+```
+### 2026-12-01 13:27 CST (UTC-06:00)
+```
+Check-in for agent a2db4721927bb9efa (carries PR 4133's ready pass, started 12:38 CST Dec 1): if it has not reported, read the last records of its transcript, then stop it or tell the owner. If it already reported, do nothing.
+```
+### 2026-12-01 13:43 CST (UTC-06:00)
+- fb-1343-1 [note] -> noted (not-a-grant: "ok good" acknowledges that turning the hang stop on for Windows is a lane of the fast-local-route plan, after the tree-kill fix; no new act; plan file ledger/group-plans/fast-local-route-plan.md)
+```
+<!-- reply 1 -->
+> Turning the hang stop on for Windows is a lane in the fast-local-route plan you approved (it needs the tree-kill fix first, which the guard-split lane is building). After that there is no hand rule at all, which matches your “no time limits, only hangs” ruling.
+
+ok good
+
+
+
 ```
