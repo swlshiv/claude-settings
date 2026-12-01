@@ -267,7 +267,7 @@ Text: `PLACEHOLDER_REASON`. Rule `style-hand-off-runs-as-is` (a handed block run
 
 Text: `SEARCH_CLAIM_REASON`. Decision `search-claim-matches-search` (a Sheet check line must rest on a search that ran). The reason lists each line that rests on no search.
 
-- Run the search over the places the line names: a Grep or a shell grep whose pattern holds each word of the line's terms, over the open sheet (a path or ref that holds `open-work`, `sheet` or `ledger`, or `git show <ref>:<file> | grep -n <words>`). Then post the line again in a correction. A grep that exits 1 found nothing, which backs a none.
+- Run the search over the places the line names: a Grep or a shell grep whose pattern holds each word of the line's terms, over the open sheet file itself: `git show <ref>:ledger/<repo>-open-work.md | grep -n <words>`, a `git grep` with that file as its pathspec, or a Grep or Read of that file. A ledger word in another path or another segment of the command does not count. Then post the line again in a correction. A grep that exits 1 found nothing, which backs a none.
 - For a none asked of the owner, such as "the repo has no merge queue", the correction carries a `Sheet check: <term> -> none` line that rests on that search. For a none "in any state" of PRs, also run the PR search over every state (`gh pr list --state all --search "<words>"`).
 - A line inside a fence, a blockquote with no report label, a template line with `<placeholders>` and a line that does not start its row are not checked.
 

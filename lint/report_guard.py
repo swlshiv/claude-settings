@@ -4057,7 +4057,7 @@ def model_line_problem(hook, records, reply):
 SEARCH_CLAIM_CHECK = "Search-claim guard"
 SEARCH_CLAIM_REASON = owner_line(
     SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
-SEARCH_CLAIM_GATE_RE = re.compile(r"sheet check:|\bno(?:ne)?\b", re.I)  # the cheap gate: no match, no further read
+SEARCH_CLAIM_GATE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap gate: no match, no further read
 _SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
                       r"builds?|defines?|records?|finds?|found|there\s+(?:is|are|was|were)|there['’]s)")
 SEARCH_NONE_RE = re.compile(
@@ -4066,7 +4066,11 @@ SEARCH_NONE_RE = re.compile(
 SEARCH_PLACE_RE = re.compile(
     r"\b(?:sheet|ledger|repo|repository|PRs?|pull\s+requests?|branch(?:es)?)\b|\b(?:on|in|at|of|from)\s+(?:origin/)?main\b",
     re.I)
-SEARCH_EVERY_STATE_RE = re.compile(r"\b(?:any|every|all)\s+states?\b", re.I)
+# A none arms the Sheet check demand only when it names the open sheet, the ledger or open work, or says "the repo has no".
+# A none of a branch or a PR beside a question is no claim about the sheet.
+SEARCH_ARM_RE = re.compile(
+    r"\b(?:open\s+sheet|the\s+sheet|ledger|open\s+work)\b|\bthe\s+repo(?:sitory)?\s+(?:has|have|had)\s+no\b", re.I)
+SEARCH_EVERY_STATE_RE =re.compile(r"\b(?:any|every|all)\s+states?\b", re.I)
 SEARCH_PR_RE = re.compile(r"\b(?:PRs?|pull\s+requests?)\b", re.I)
 SEARCH_NEGATED_RE = re.compile(r"\bnot\b|n['’]t\b|\bnever\b|\bcannot\b", re.I)
 SEARCH_LISTED_MAX = 5  # most lines one refusal lists
@@ -4130,7 +4134,9 @@ def search_claim_problem(records, text, path):
     claims = [c for c in (search_claims.sheet_check_claim(body) for body in rows) if c]
     asked = any(QUESTION_MARK_RE.search(QUOTED_RE.sub("", CODE_SPAN.sub(" ", body))) for body in rows)
     nones = _none_sentences(rows) if asked else []
-    if not claims and not nones:
+    armed = [s for s in nones if SEARCH_ARM_RE.search(s)]
+    every_state = [s for s in nones if SEARCH_EVERY_STATE_RE.search(s) and SEARCH_PR_RE.search(s)]
+    if not claims and not armed and not every_state:
         return ""
     found = search_claims.searches(records[:_search_reply_index(records)])
     unbacked = [c for c in claims if not search_claims.backed(c, found)]
@@ -4138,10 +4144,10 @@ def search_claim_problem(records, text, path):
         found += _agent_searches(path)
         unbacked = [c for c in claims if not search_claims.backed(c, found)]
     bad = [c.line for c in unbacked]
-    if nones and not any(c.none for c in claims):
-        bad.append(nones[0])
-    bad += [s for s in nones if SEARCH_EVERY_STATE_RE.search(s) and SEARCH_PR_RE.search(s) and s not in bad
-            and not search_claims.every_state_pr_search(claims, found)]
+    if armed and not any(c.none for c in claims):
+        bad.append(armed[0])
+    if every_state and not search_claims.every_state_pr_search(claims, found):
+        bad += [s for s in every_state if s not in bad]
     return SEARCH_CLAIM_REASON + "".join("\n- " + line for line in bad[:SEARCH_LISTED_MAX]) if bad else ""
 
 

@@ -31,14 +31,19 @@ Search = namedtuple("Search", "words sheet pr_all lenient")
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
-SHEET_LINE_RE = re.compile(r"^[ \t]*(?:[-*+][ \t]+)?(?:\*\*)?Sheet check:(?:\*\*)?[ \t]*(?P<rest>\S.*)$", re.I)
+SHEET_LINE_RE = re.compile(
+    r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?Sheet check(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(?P<rest>\S.*)$", re.I)
 PLACEHOLDER_RE = re.compile(r"<[^<>\n]+>")
 ARROW_RE = re.compile(r"->|→|=>")
 TERM_SPLIT_RE = re.compile(r"[,;|]|\s/\s|\b(?:and|or)\b", re.I)
 NONE_RESULT_RE = re.compile(r"^\W*(?:none|no\b|nothing|0\b|zero)", re.I)
 STOP_WORDS = frozenset(("a", "an", "the", "of", "for", "in", "on", "to", "any", "by", "at", "with", "is", "are"))
-# The open sheet lives on the ledger branch. A path, a ref or an earlier pipeline segment that holds one of these covers it.
-SHEET_RE = re.compile(r"open[-_ ]?work|\bsheet\b|ledger", re.I)
+# The open sheet is a file in the ledger folder, `ledger/<repo>-open-work.md`, read from its branch (`<ref>:ledger/...`) or
+# from a worktree. A search covers it only when the search itself reads that file or the ledger folder: in its own path
+# arguments, or, for a grep that reads a pipe, in an earlier segment of the same pipeline. A ledger word elsewhere in the
+# command, or a path that only holds the word, covers nothing.
+SHEET_FILE_RE = re.compile(r"(?:^|[/\\:])ledger[/\\][^/\\\s:]*open-work[^/\\\s:]*\.md\b", re.I)
+SHEET_DIR_RE = re.compile(r"(?:^|[/\\])ledger[/\\]?$", re.I)
 
 GREP_NAMES = frozenset(("grep", "egrep", "fgrep", "zgrep", "rg", "ag", "ack"))
 GREP_VALUE_FLAGS = frozenset((
@@ -122,7 +127,7 @@ def _split_args(args, value_flags, pattern_flags, short_value, short_pattern):
         i += 1
     if not patterns and positional:
         patterns = [positional.pop(0)]
-    return patterns, others + positional
+    return patterns, others, positional
 
 
 def _grep_parts(args):
@@ -130,7 +135,8 @@ def _grep_parts(args):
 
 
 def _log_parts(args):
-    """(patterns, others) of a `git log` call: the -S, -G and --grep values are the patterns."""
+    """(patterns, flag values, paths) of a `git log` call: the -S, -G and --grep values are the patterns, and every other
+    word is a path, since a ref and a pathspec both say where the search looks."""
     patterns, others = [], []
     i = 0
     while i < len(args):
@@ -146,7 +152,7 @@ def _log_parts(args):
         else:
             others.append(arg)
         i += 1
-    return patterns, others
+    return patterns, [], others
 
 
 def _ps_parts(args):
@@ -168,7 +174,7 @@ def _ps_parts(args):
             i += 1
     if not patterns and positional:
         patterns = [positional.pop(0)]
-    return patterns, others + positional
+    return patterns, [], others + positional
 
 
 def _findstr_parts(args):
@@ -183,7 +189,7 @@ def _findstr_parts(args):
             positional.append(arg)
     if not patterns and positional:
         patterns = [positional.pop(0)]
-    return patterns, positional
+    return patterns, [], positional
 
 
 def _pr_all_listing(tokens):
@@ -201,44 +207,60 @@ def _pr_all_listing(tokens):
     return False
 
 
+def _names_sheet(paths, directory=True):
+    """True when one of `paths` is the open sheet file, or, with `directory`, the ledger folder that holds it."""
+    return any(SHEET_FILE_RE.search(p) or (directory and SHEET_DIR_RE.search(p)) for p in paths)
+
+
 def _shell_searches(command):
-    """The Search of each search segment of a Bash or PowerShell command, or []."""
+    """The Search of each search segment of a Bash or PowerShell command, or []. A search covers the sheet only through
+    its own path words. A grep with no path reads a pipe, so the segments that feed it count: `git show <ref>:<sheet> |
+    grep x`. A segment before an `&&`, a `;` or a line end feeds nothing."""
     import guard_core  # the one quote-aware segment cutter; loads only for a reply that makes a claim
-    parsed, rest, found = [], [], []
-    for segment in guard_core.split_segments(command):
+    ends = []
+    segments = guard_core.split_segments(command, ends)
+    if len(ends) != len(segments):
+        ends = [""] * len(segments)
+    words, hits = [], []
+    for index, segment in enumerate(segments):
         tokens = guard_core.segment_tokens(segment) or segment.split()
         tokens = [t for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or tokens
+        words.append(tokens)
         if not tokens:
             continue
         name = os.path.basename(tokens[0]).lower()
         name = name[:-4] if name.endswith(".exe") else name
-        hit = None
+        hit = None  # (parts, lenient, reads a pipe)
         if name in GREP_NAMES:
-            hit = (_grep_parts(tokens[1:]), True)
+            hit = (_grep_parts(tokens[1:]), True, True)
         elif name in PS_NAMES:
-            hit = (_ps_parts(tokens[1:]), True)
+            hit = (_ps_parts(tokens[1:]), True, True)
         elif name == "findstr":
-            hit = (_findstr_parts(tokens[1:]), True)
+            hit = (_findstr_parts(tokens[1:]), True, True)
         elif name == "git":
             for sub, args in guard_core.git_calls(segment):
                 if sub == "grep":
-                    hit = (_grep_parts(args), True)
+                    hit = (_grep_parts(args), True, False)
                 elif sub == "log" and _log_parts(args)[0]:
-                    hit = (_log_parts(args), False)
+                    hit = (_log_parts(args), False, False)
         if hit:
-            parsed.append(hit)
-            rest += hit[0][1]
+            hits.append((index, hit))
         elif _pr_all_listing(tokens):
-            parsed.append(("pr", tokens))
-        else:
-            rest += tokens
-    cover = " ".join(rest)
-    sheet = bool(SHEET_RE.search(cover))
-    for hit in parsed:
-        if hit[0] == "pr":
-            found.append(Search(words_of(" ".join(hit[1])), sheet, True, False))
+            hits.append((index, tokens))
+    found = []
+    for index, hit in hits:
+        if isinstance(hit, list):
+            found.append(Search(words_of(" ".join(hit)), False, True, False))
             continue
-        (patterns, _), lenient = hit
+        (patterns, _, paths), lenient, reads_pipe = hit
+        if paths or not reads_pipe:
+            sheet = _names_sheet(paths)
+        else:
+            fed = []
+            while index > 0 and ends[index - 1] == "|":
+                index -= 1
+                fed += words[index]
+            sheet = _names_sheet(fed, directory=False)
         found.append(Search(frozenset().union(*(pattern_words(p) for p in patterns)), sheet, False, lenient))
     return found
 
@@ -250,12 +272,12 @@ def _calls(use):
     if not isinstance(data, dict):
         return []
     if name == "Grep":
-        cover = " ".join(str(data.get(k) or "") for k in ("path", "glob"))
-        return [Search(pattern_words(str(data.get("pattern") or "")), bool(SHEET_RE.search(cover)), False, True)]
+        return [Search(pattern_words(str(data.get("pattern") or "")), _names_sheet([str(data.get("path") or "")]),
+                       False, True)]
     if name == "Read":
         if data.get("offset") or data.get("limit"):
             return []
-        return [Search(None, bool(SHEET_RE.search(str(data.get("file_path") or ""))), False, True)]
+        return [Search(None, _names_sheet([str(data.get("file_path") or "")], directory=False), False, True)]
     if name in ("Bash", "PowerShell") and isinstance(data.get("command"), str):
         return _shell_searches(data["command"])
     return []
