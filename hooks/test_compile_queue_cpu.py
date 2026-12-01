@@ -224,6 +224,8 @@ SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint
               "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
               "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
               "t=2026-01-01T00:00:03Z slot=- waited=0 kind=skip exit=0 work=compile cpu_s=2.00 wall_s=1.00\n")
+# A floor run's CPU is a lower bound that `waits` keeps out of the totals: its 3.00 s would move lint's CPU and max cores if it counted.
+FLOOR_LOG = SAMPLE_LOG + ("t=2026-01-01T00:00:04Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=3.00 wall_s=1.00 cpu_src=floor\n")
 
 
 def windowsapps_python():
@@ -308,16 +310,34 @@ class StopDuringStartTest(CompileCpuCase):
 class WaitsAndWorkTest(CompileCpuCase):
     """The per-work line of `waits`, and the refusal of a bad --work label."""
 
-    def test_waits_prints_one_line_per_work_type(self):
-        os.makedirs(os.path.join(self.config, "state"))
+    def waits_lines(self, log):
+        """Writes LOG as the queue's log, runs `waits` on it, and returns the stdout lines. The exit must be 0."""
+        os.makedirs(os.path.join(self.config, "state"), exist_ok=True)
         with open(os.path.join(self.config, "state", "compile-queue.log"), "w", encoding="utf-8") as handle:
-            handle.write(SAMPLE_LOG)
+            handle.write(log)
         proc = subprocess.run([sys.executable, QUEUE_CMD, "waits"], env=clean_env(self.config), stdin=subprocess.DEVNULL,
                               capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
         self.assertEqual(proc.returncode, 0, "waits exited %s" % proc.returncode)
-        lines = proc.stdout.splitlines()
+        return proc.stdout.splitlines()
+
+    def test_waits_prints_one_line_per_work_type(self):
+        lines = self.waits_lines(SAMPLE_LOG)
         self.assertIn("work compile: runs 1, CPU 2.0 s, median cores 2.00, max cores 2.00", lines, "no per-work line for compile: %s" % lines)
         self.assertIn("work lint: runs 3, CPU 1.0 s, median cores 0.50, max cores 0.50", lines, "no per-work line for lint: %s" % lines)
+
+    def test_a_floor_run_is_left_out_of_the_cpu_and_cores_and_counted_apart(self):
+        lines = self.waits_lines(FLOOR_LOG)
+        work = [line for line in lines if line.startswith("work lint:")]
+        self.assertEqual(len(work), 1, "want one per-work line for lint, got %s" % work)
+        self.assertIn("CPU 1.0 s, median cores 0.50, max cores 0.50", work[0],
+                      "the floor run's 3.00 s is in the CPU or cores of lint: %s" % work[0])
+        self.assertIn(", floor runs 1 (not in the CPU or cores)", work[0],
+                      "the lint line has no `floor runs 1` text: %s" % work[0])
+
+    def test_no_floor_line_prints_no_floor_runs_text(self):
+        lines = self.waits_lines(SAMPLE_LOG)
+        self.assertFalse([line for line in lines if "floor runs" in line],
+                         "waits printed floor runs text with no floor line: %s" % lines)
 
     def test_a_work_label_with_a_space_is_refused_before_any_run(self):
         proc = self.run_queue(["--work", "bad label"], [sys.executable, "-c", "pass"])
