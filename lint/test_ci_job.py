@@ -80,6 +80,7 @@ from workflow_steps import job_block, run_body, step_blocks, step_env, step_key,
 from test_windows_split import CHECKS_DEBT_JOB, LINUX_GUARD_JOBS, RECORDS_ONLY_CONDITION, drop_condition, unwrap  # noqa: E402  the one home of the guard shards (SHARD_COUNTS), of the records-only skip's form, and of the debt job's name
 sys.path.append(os.path.join(HERE, "..", "hooks"))  # append: the pin note's names (hooks/pin_note.py)
 from pin_note import ENV as PIN_NOTE_ENV  # noqa: E402  the one home of the pin note's variable (hooks/pin_note.py)
+from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py): on Windows PATH's bash may be the WSL launcher, which drops the env
 RUN_FOLDER = _test_temp.run_folder()
 CHECKOUT = os.path.abspath(os.path.join(HERE, ".."))
@@ -135,6 +136,10 @@ class Job(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         subprocess.run(["git", "init", "-q", "-b", "main", self.root], check=True, env=ENV)
         self.log = os.path.join(self.root, "verdict.log")
+        # Each case gets its own rerun-cache store, outside its repo so the tree key never reads it. Two cases whose throwaway repos
+        # commit in the same second have one HEAD sha, so a shared store let one case's saved pass skip the other's step.
+        self.cache = tempfile.mkdtemp(prefix="cijob_cache_", dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, self.cache, True)
 
     def git(self, *a):
         subprocess.run(["git", "-C", self.root, *a], check=True, env=ENV, capture_output=True)
@@ -148,7 +153,7 @@ class Job(unittest.TestCase):
         path = os.path.join(self.root, "wf.yml")
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write(workflow(*steps, job=job, other=other, other_runner=other_runner, extra=extra))
-        env = {**ENV, "VERDICT_LOG": self.log, **{k: v for k, v in os.environ.items() if k == "VERDICT_HEARTBEAT"},
+        env = {**ENV, "VERDICT_LOG": self.log, "XDG_CACHE_HOME": self.cache, **{k: v for k, v in os.environ.items() if k == "VERDICT_HEARTBEAT"},
                **(env or {})}
         return [sys.executable, *launch, script, job, "--workflow", path, *args], env
 
@@ -1404,7 +1409,8 @@ class LintMode(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "-b", "main", self.root], check=True, env=ENV)
 
     def test_lint_mode_lists_exactly_the_lint_steps_of_checks(self):
-        # The checks job's lint steps, read from checks.yml. Each single-line run: command is matched by a pattern written here.
+        # The lint family's lint steps (merge.lintJobs: checks and the jobs it names), read from checks.yml, since `checks --lint`
+        # plans every family job. Each single-line run: command is matched by a pattern written here.
         # Each uses: step is matched by bin/ci-job's KNOWN_ACTION and LOCAL_ACTION, the patterns it plans lint steps from,
         # so no action name is copied here.
         ci_job = load_ci_job()
@@ -1413,7 +1419,7 @@ class LintMode(unittest.TestCase):
         with open(CHECKS, encoding="utf-8") as f:
             for line in f:
                 if re.match(r"^  [\w-]+:\s*$", line):
-                    inside = line.strip() == "checks:"
+                    inside = line.strip().rstrip(":") in LINT_FAMILY
                 if not inside:
                     continue
                 m = re.match(r"^      - name: (.*?)\s*$", line)
