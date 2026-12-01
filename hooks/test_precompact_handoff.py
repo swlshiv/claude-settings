@@ -428,7 +428,7 @@ def checkpoint_clock(seconds):
     return (base + datetime.timedelta(seconds=seconds)).isoformat()
 
 
-def stamp_checkpoint(path):
+def set_checkpoint_mtime(path):
     """Set a checkpoint flag's mtime to CHECKPOINT_BASE, so its age on the frozen clock is the age a case sets."""
     t = datetime.datetime.fromisoformat(CHECKPOINT_BASE).timestamp()
     os.utime(path, (t, t))
@@ -504,7 +504,7 @@ def case_nudge():
         check("nudge: 210k stores bucket 0", stored_bucket(c) == 0, "got %r" % stored_bucket(c))
         check("nudge: 210k block writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
               "no checkpoint flag on disk after the block")
-        stamp_checkpoint(c.checkpoint_path())
+        set_checkpoint_mtime(c.checkpoint_path())
 
         p = nudge(c, 330000)
         check("nudge: 330k after 210k is silent (below the top checkpoint)",
@@ -518,7 +518,7 @@ def case_nudge():
         check("nudge: 360k stores bucket 1", stored_bucket(c) == 1, "got %r" % stored_bucket(c))
         check("nudge: 360k block writes the checkpoint flag", os.path.isfile(c.checkpoint_path()),
               "no checkpoint flag on disk after the block")
-        stamp_checkpoint(c.checkpoint_path())
+        set_checkpoint_mtime(c.checkpoint_path())
 
         p = nudge(c, 455000)
         check("nudge: 455k after the top is silent (no checkpoint above it)",
@@ -550,7 +550,7 @@ def case_nudge_silent_stop_keeps_fresh_checkpoint_flag():
     c = Case("nudge-silent-keeps", extra_env={"LOCAL_TIME_NOW": checkpoint_clock(0)})
     try:
         put(c.checkpoint_path(), "1")
-        stamp_checkpoint(c.checkpoint_path())
+        set_checkpoint_mtime(c.checkpoint_path())
         seeded = os.path.isfile(c.checkpoint_path())
         check("nudge keeps checkpoint: the checkpoint flag is on disk before the silent Stop",
               seeded, "no checkpoint flag seeded")

@@ -92,7 +92,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_precompact_handoff import (  # noqa: E402
-    HANDOFF_WITH_PREMISES, RUN_FOLDER, checkpoint_clock, ids_in, put, put_bytes, stamp_checkpoint, transcript_line,
+    HANDOFF_WITH_PREMISES, RUN_FOLDER, checkpoint_clock, ids_in, put, put_bytes, set_checkpoint_mtime, transcript_line,
     write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
@@ -1283,7 +1283,7 @@ def audit_hold_cap():
 
 def handoff_write_at(c, text, seconds):
     """An agent's Write of the session's handoff, run at `seconds` past CHECKPOINT_BASE on the hook clock
-    (LOCAL_TIME_NOW). The checkpoint flag's age is that clock less the flag's mtime, which stamp_checkpoint sets."""
+    (LOCAL_TIME_NOW). The checkpoint flag's age is that clock less the flag's mtime, which set_checkpoint_mtime sets."""
     return guard_call(c, SID, "Write", {"file_path": c.handoff(SID), "content": text}, agent_id=AGENT_ID,
                       extra_env={"LOCAL_TIME_NOW": checkpoint_clock(seconds)})
 
@@ -4004,7 +4004,7 @@ def case_checkpoint_flag_past_cap_owes_read():
         if not step("hooks/reread_check.py assigns AUDIT_HOLD_CAP_SECONDS an integer, the flag's time box",
                     "" if cap is not None else "no integer AUDIT_HOLD_CAP_SECONDS in hooks/reread_check.py"):
             return
-        stamp_checkpoint(checkpoint_flag(c, SID))
+        set_checkpoint_mtime(checkpoint_flag(c, SID))
         rewritten = handoff_text(700)
         got = handoff_write_at(c, rewritten, cap + 60)
         if not step("the agent's Write of the handoff past the cap is allowed", allowed_why(got)):
@@ -4034,7 +4034,7 @@ def case_checkpoint_flag_survives_silent_stop_within_cap():
         if not step("the Stop-hook checkpoint block leaves the checkpoint flag on disk",
                     "" if os.path.isfile(checkpoint_flag(c, SID)) else "no checkpoint flag after the block"):
             return
-        stamp_checkpoint(checkpoint_flag(c, SID))
+        set_checkpoint_mtime(checkpoint_flag(c, SID))
         silent = c.nudge(SID, size=330000)
         if not step("the Stop that fires no block exits 0", exit_why(silent)):
             return
@@ -4078,7 +4078,7 @@ def case_checkpoint_flag_continuation_stop_keeps_one_exemption():
             return
         check("a continuation Stop leaves the fresh checkpoint flag on disk",
               os.path.isfile(checkpoint_flag(c, SID)), "the continuation Stop removed the checkpoint flag")
-        stamp_checkpoint(checkpoint_flag(c, SID))
+        set_checkpoint_mtime(checkpoint_flag(c, SID))
         first = handoff_write_at(c, handoff_text(700), 60)
         if not step("the first agent's Write of the handoff within the cap is allowed", allowed_why(first)):
             return
