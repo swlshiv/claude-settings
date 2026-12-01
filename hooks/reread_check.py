@@ -237,11 +237,26 @@ def unread_note(payload):
         return False, ""
 
 
+def checkpoint_age(sid):
+    """Seconds from the checkpoint flag's mtime to the hook's clock (local_time.clock, which LOCAL_TIME_NOW replaces in
+    tests). Called only with the flag present, inside take_checkpoint's callers' try, which fail open."""
+    import local_time
+    mtime = datetime.fromtimestamp(os.path.getmtime(ph.checkpoint_flag_path(sid)), timezone.utc)
+    return (local_time.clock() - mtime).total_seconds()
+
+
 def take_checkpoint(sid):
     """True once, and the checkpoint flag is gone, when the Stop checkpoint block left the flag for the handoff write it
-    asked for; False when there is none (decision precompact-handoff, rule 3). The first handoff write after the block
-    takes it, whoever writes. One isfile when absent. Called inside its callers' try, which fail open."""
+    asked for; False when there is none, or when it is older than AUDIT_HOLD_CAP_SECONDS: that write owes the read
+    (decision precompact-handoff, rule 3). The first handoff write after the block takes it, whoever writes. One isfile
+    when absent. Called inside its callers' try, which fail open."""
     if not os.path.isfile(ph.checkpoint_flag_path(sid)):
+        return False
+    if checkpoint_age(sid) > AUDIT_HOLD_CAP_SECONDS:
+        try:
+            os.remove(ph.checkpoint_flag_path(sid))
+        except OSError:
+            pass   # a racing writer took it
         return False
     try:
         os.remove(ph.checkpoint_flag_path(sid))

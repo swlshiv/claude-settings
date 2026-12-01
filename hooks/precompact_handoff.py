@@ -1562,11 +1562,6 @@ def run_nudge(payload):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(state, f)
-        if not facts:  # a Stop that fires no checkpoint block: the write it asked for earlier is no longer pending
-            try:
-                os.remove(checkpoint_flag_path(session_id))
-            except OSError:
-                pass
         if facts:
             size, messages = facts
             ensure_handoff_dir(session_id)
