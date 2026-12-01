@@ -556,6 +556,7 @@ ALLOWED = {
     "hooks/test_session_start.py": ([".claude/CLAUDE.md", "CLAUDE.md"], "written into temp config and checkout dirs"),
     "hooks/test_page_link_check.py": (["README.md"], "the shared fixture writes it into a temp repo; it is never read"),
     "hooks/test_waiting_export.py": (["README.md"], "a fixture tool result line"),
+    "lint/test_report_guard_sheet_check.py": (["GLOSSARY.md", "docs/decisions/guard-guards-mistakes-only.md"], "paths inside fixture search calls in transcript records; neither file is opened"),
     "lint/check_python_floor.py": (["README.md"], "named in the module docstring; the check does not open it"),
     "hooks/test_sendmessage_state.py": (["CLAUDE.md", "README.md"], "written into a temp CLAUDE_CONFIG_DIR and a temp repo"),
     "skills/project-ops/tests/test_scaffold.py": (["CLAUDE.md"], "written into temp folders; the scaffold's own file list names it"),
