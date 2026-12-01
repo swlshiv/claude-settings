@@ -2594,6 +2594,41 @@ def read_text(path):
         return h.read()
 
 
+class FakeSnapshot:
+    """kernel32 for _nowindow.win_process_table, with fixed rows: a Toolhelp walk over rows (pid, ppid, created), and GetProcessTimes
+    that reads each row's creation time back. A handle is 1000 + pid, so GetProcessTimes finds the row it belongs to."""
+    def __init__(self, rows):
+        self.rows, self.born, self.at = rows, {pid: made for pid, _, made in rows}, 0
+
+    def CreateToolhelp32Snapshot(self, flags, pid):
+        return 1
+
+    def fill(self, ref):  # ref is ctypes.byref of the walk's entry; _obj is that structure
+        if self.at == len(self.rows): return False
+        pid, ppid, _ = self.rows[self.at]
+        self.at += 1
+        ref._obj.th32ProcessID, ref._obj.th32ParentProcessID = pid, ppid
+        return True
+
+    def Process32FirstW(self, snap, ref):
+        self.at = 0
+        return self.fill(ref)
+
+    def Process32NextW(self, snap, ref):
+        return self.fill(ref)
+
+    def OpenProcess(self, access, inherit, pid):
+        return 1000 + pid
+
+    def GetProcessTimes(self, handle, made, gone, kernel, user):
+        made.dwLowDateTime = self.born[handle - 1000]
+        kernel.dwLowDateTime = 1  # a sliver of CPU, so the row reads as a time and not as unreadable
+        return True
+
+    def CloseHandle(self, handle):
+        return True
+
+
 @unittest.skipUnless(os.name == "nt", WIN_HANG_SKIP)
 class WindowsHangStop(unittest.TestCase):
     def setUp(self):
@@ -2754,6 +2789,19 @@ class WindowsHangStop(unittest.TestCase):
         self.assertTrue(text.startswith("PASS "), text)
         self.assertIn("END-MARK", read_text(log), "the step was stopped before its end")
         self.assertEqual(len(read_text(count)), 6, "fixture: the six busy children did not all run, so the case proves nothing")
+
+    def test_win_process_table_leaves_out_a_pid_reused_after_its_parent(self):
+        """F5. A process created before its recorded parent is not that parent's child: the parent's pid was reused. The snapshot is
+        fixed: parent 10 created at 200, a real child 11 created at 300, and a row 12 with parent 10 created at 100. Row 12 stays in
+        the table and is left out of kids (decision hang-stop)."""
+        fake = FakeSnapshot([(10, 1, 200), (11, 10, 300), (12, 10, 100)])
+        entry = _nowindow._win_api()[1]  # the real PROCESSENTRY32W, so the fake fills the layout the code reads
+        with mock.patch.object(_nowindow, "_win_api", lambda: (fake, entry, None)):
+            rows, kids, note = _nowindow.win_process_table()
+        self.assertEqual(note, "", "scope: the fake snapshot did not answer, so the table was not read: " + note)
+        self.assertEqual(sorted(rows), ["10", "11", "12"], "scope: the fake snapshot's rows are not all in the table")
+        self.assertIn("11", kids.get("10", []), "a child created after its parent is not listed as the parent's kid")
+        self.assertNotIn("12", kids.get("10", []), "a process created before its parent is listed as the parent's kid")
 
 
 def tearDownModule():
