@@ -100,8 +100,8 @@ TARGETS = {
     "stall": (STALL_WATCH, STALL_WATCH_SUITE, "STALL_WATCH_MODULE", "stall_watch"),
     # bin/sim-lease, which the guard loads by path (hooks/guard.py sim_lease_holds). The suite is the guard's.
     "simlease": (SIM_LEASE, SUITE, "GUARD_UNDER_TEST", "sim_lease"),
-    # The guard family's compaction-audit rule, judged by test_handoff_wave2.py part 4 (test_guard.py has no
-    # section for it). It lays out the guard family like "guard" and reads its guard from GUARD_UNDER_TEST.
+    # The guard family's compaction-audit and handoff-unread rules, judged by test_handoff_wave2.py (test_guard.py has no
+    # section for them). It lays out the guard family like "guard" and reads its guard from GUARD_UNDER_TEST.
     "audit": (GUARD, WAVE2_SUITE, "GUARD_UNDER_TEST", "guard"),
 }
 
@@ -3597,6 +3597,13 @@ MUTATIONS = [
      '        sid = payload.get("session_id")\n'
      '        if not sid or not isinstance(sid, str) or not os.path.isfile(ph.reread_flag_path(sid)):',
      "guard", "handoff-unread: a payload that carries agent_id is allowed"),
+    # The window gate of an agent's write to the handoff (decision precompact-handoff, item 9): with neither the audit flag nor
+    # the rewrite flag on disk, the write is a pre-compaction checkpoint and sets no read flag. The anchor is the gate line in
+    # reread_check.agent_rewrite. Its case is test_handoff_wave2.py's, so the row names target "audit".
+    ("handoff-unread: an agent's write outside the post-compaction window sets the read flag",
+     "if not (os.path.isfile(ph.audit_flag_path(sid)) or os.path.isfile(ph.rewrite_flag_path(sid))):",
+     "if False:",
+     "audit", "outside the post-compaction window sets no reread flag"),
     # agent-no-mcp-tools (hooks/guard.py 8c, tests/guard/s43811-agent-no-mcp-tools.py): with the agent-and-MCP test off, an
     # agent's call to an unlisted MCP tool passes, so the "refused" cases fail. The required name is one of them.
     ("agent-no-mcp-tools: the agent MCP call is not judged, so an unlisted MCP tool is allowed",
