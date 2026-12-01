@@ -1229,6 +1229,10 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_decisions == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_mail_wait.py
 
+      - name: Compile queue CPU log suite
+        if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_compile_queue_cpu.py
+
       - name: No-window helper fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_nowindow.py

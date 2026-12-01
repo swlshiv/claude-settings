@@ -11,7 +11,8 @@ run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back
        (a push the store refused, a slot that kept changing, a full disk, a bad argument). A run that waits prints one stderr line
        starting `waiting:`.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
-       its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds).
+       its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
+       `cpu_src=floor` has a lower bound for CPU, so it is left out of both and named as `floor runs N`.
 --work LABEL names the kind of work (default `compile`; letters, digits, `.`, `_` and `-`). It reaches only the log: `kind=` still
        names the grant.
 
@@ -46,9 +47,10 @@ Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
-work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows, `cpu_src=job` (the job total)
-or `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job). A job total cannot see a launcher that starts its
-program outside the job (the WindowsApps `python3` alias) when CMD's own handle was refused, so a low `cpu_src=job` number is a floor there.
+work=<label> cpu_s=<CPU seconds of CMD and its process tree, or -> wall_s=<seconds CMD ran>` and, on Windows, `cpu_src=job` (the job total,
+and no process outside the job was seen), `cpu_src=child` (the direct child only: the join failed, or CMD sits outside the job) or
+`cpu_src=floor` (a descendant ran outside the job, as the WindowsApps `python3` alias's program does; its CPU is added as far as the run
+saw it, so the number is a lower bound). `waits` leaves the `floor` lines out of its CPU and cores and counts them apart.
 A run whose CMD never started logs cpu_s=0.00 wall_s=0.00; a stop during the start logs cpu_s=-.
 CPU: timed around CMD alone, on every path, so the queue's own git and `ps` starts never count. Mac: getrusage(RUSAGE_CHILDREN) before
 and after (each child the run waited for, grandchildren included). Windows: the run joins a Job Object before it starts CMD; the CPU is the
@@ -61,7 +63,7 @@ A take is one locked read and one locked write of leases.json, a give back one l
 the take's push; 6 for the give back's push), plus 2 (`fetch`, `log`) per record on the remote that this process has not read, and a take
 of a cell that holds a released record reads it; each poll is one `ls-remote` (every 5 s).
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
-one log line about 37 bytes longer. A Windows run starts no process of its own (no `uname`, `ioreg` or `ps`).
+one log line about 37 bytes longer. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s. A Windows run starts no process of its own (no `uname`, `ioreg` or `ps`).
 Files written: the log line (on Windows too, under a byte lock), and for the sim-lease store leases.json (rewritten on a change) and its lock file. No daemon and no timer.
 """
 import argparse
@@ -313,7 +315,8 @@ def cmd_waits():
                     waited.append(int(found.group(1)))
                 label = re.search(r"\bwork=([\w.-]+) cpu_s=(\S+) wall_s=(\S+)", line)
                 if label:
-                    work.setdefault(label.group(1), []).append(label.groups()[1:])
+                    floor = re.search(r"\bcpu_src=floor\b", line) is not None
+                    work.setdefault(label.group(1), []).append((*label.groups()[1:], floor))
     except OSError:
         pass
     print("runs: %d" % len(waited))
@@ -323,13 +326,17 @@ def cmd_waits():
     print("skipped (no queue on this host): %d" % skipped)
     for label in sorted(work):
         runs, cpu_total, cores = work[label], 0.0, []
-        for cpu, wall in runs:
+        for cpu, wall, floor in runs:
+            if floor:
+                continue
             if re.fullmatch(r"[0-9]+(\.[0-9]+)?", cpu):
                 cpu_total += float(cpu)
                 if re.fullmatch(r"[0-9]+(\.[0-9]+)?", wall) and float(wall) > 0:
                     cores.append(float(cpu) / float(wall))
-        print("work %s: runs %d, CPU %.1f s, median cores %s, max cores %s" % (
-            label, len(runs), cpu_total, "%.2f" % statistics.median(cores) if cores else "-", "%.2f" % max(cores) if cores else "-"))
+        floors = sum(1 for _, _, floor in runs if floor)
+        print("work %s: runs %d, CPU %.1f s, median cores %s, max cores %s%s" % (
+            label, len(runs), cpu_total, "%.2f" % statistics.median(cores) if cores else "-", "%.2f" % max(cores) if cores else "-",
+            ", floor runs %d (not in the CPU or cores)" % floors if floors else ""))
     return 0
 
 
@@ -547,16 +554,24 @@ def handling_signals():
 
 class CpuMeter:
     """The CPU seconds of CMD and its whole process tree, timed around CMD alone. `open` before the start, `started(proc)` after it,
-    `close` after the wait -> {"cpu": seconds or None, "wall": seconds, "src": "", "job" or "child"}.
+    `look` on each tick of the wait, `close` after the wait -> {"cpu": seconds or None, "wall": seconds, "src": "", "job", "child" or "floor"}.
     POSIX: getrusage(RUSAGE_CHILDREN) before and after, which counts each child this run waited for, grandchildren included.
     Windows: this process joins a Job Object before CMD starts, so CMD's tree is in the job; the CPU is the job's accounting total over the
-    window minus this process's own GetProcessTimes over the window. When the join fails, or CMD is not in the job (a launcher such as the
-    WindowsApps `python3` alias starts its program outside it), src is `child` and the CPU is the direct child's GetProcessTimes, a
-    floor that misses what the launcher started. None when no read worked."""
+    window minus this process's own GetProcessTimes over the window. A launcher such as the WindowsApps `python3` alias starts its program
+    outside every job, even when the shell that ran it is in the job, so the job total misses that program. `look` reads the process list on
+    each tick and follows CMD's descendants by parent pid; it holds each one outside the job, and `close` adds its CPU. src is then `floor`:
+    a lower bound, since a program that started and ended between two looks was not seen. src is `child`, the direct child's
+    GetProcessTimes, when the join failed or CMD itself is outside the job. None when no read worked."""
+
+    TICK_S = 0.25  # the wait's tick on Windows, where `look` has work to do
 
     def __init__(self):
         self.job = self.child = self.api = None
         self.start_wall = self.before = None
+        self.tree = {}  # pid -> (handle, outside the job) for CMD and each live descendant seen; a held handle keeps its pid from reuse
+        self.root_pid = None
+        self.escaped = False  # a descendant outside the job was seen
+        self.extra = 0.0  # the CPU of the descendants outside the job that have ended
 
     def open(self):
         if on_windows():
@@ -572,6 +587,48 @@ class CpuMeter:
         if self.api is not None:
             with contextlib.suppress(Exception):
                 self.child = self.api.open_process(proc.pid)  # held until `close`: the pid cannot be reused meanwhile
+                if self.job is not None:
+                    self.root_pid = proc.pid
+                    self.tree[proc.pid] = (self.child, False)
+
+    def look(self):
+        """Adopt each new descendant of CMD and settle each that ended. A failed look loses a sample, never the run."""
+        if self.root_pid is not None:
+            with contextlib.suppress(Exception):
+                self.follow()
+
+    def follow(self):
+        for pid in [pid for pid, (handle, _) in self.tree.items() if not self.api.alive(handle)]:
+            self.settle(pid)
+        parents = self.api.parent_pids()
+        grew = True
+        while grew:  # a grandchild is found in the same look as its parent
+            grew = False
+            for pid, parent in parents.items():
+                if parent in self.tree and pid not in self.tree:
+                    grew = self.adopt(pid) or grew
+
+    def adopt(self, pid):
+        try:
+            handle = self.api.open_process(pid)
+        except OSError:  # a protected or just ended process: neither counted nor followed
+            return False
+        try:
+            outside = not self.api.in_job(handle, self.job)
+        except OSError:
+            self.api.close(handle)
+            return False
+        self.tree[pid] = (handle, outside)
+        self.escaped = self.escaped or outside
+        return True
+
+    def settle(self, pid):
+        """A descendant ended: its CPU joins the extra when it ran outside the job. CMD's own handle is closed by `close`."""
+        handle, outside = self.tree.pop(pid)
+        if pid != self.root_pid:
+            if outside:
+                self.extra += self.api.process_cpu(handle)
+            self.api.close(handle)
 
     def close(self):
         wall = time.monotonic() - self.start_wall
@@ -583,13 +640,19 @@ class CpuMeter:
                     cpu, src = max(0.0, after - self.before), "job"
                 if cpu is None and self.api is not None and self.child is not None:
                     cpu, src = self.api.process_cpu(self.child), "child"
+                if cpu is not None and self.escaped:
+                    cpu, src = cpu + self.extra + self.live_outside_cpu(), "floor"
             else:
                 cpu = max(0.0, self.children_cpu() - self.before)
         except Exception:  # a failed read leaves cpu_s unset; it never changes the run
             cpu = None
         if self.api is not None:
-            self.api.close(self.job, self.child)
+            self.api.close(self.job, self.child, *[handle for pid, (handle, _) in self.tree.items() if pid != self.root_pid])
         return {"cpu": cpu, "wall": wall, "src": src if cpu is not None else ""}
+
+    def live_outside_cpu(self):
+        """The CPU of each descendant outside the job that `look` has not settled."""
+        return sum(self.api.process_cpu(handle) for pid, (handle, outside) in self.tree.items() if outside and pid != self.root_pid)
 
     def child_in_job(self):
         """True or False once CMD's handle and the job are known, else None."""
@@ -634,7 +697,17 @@ class _WinTimes:
         k.GetProcessTimes.argtypes, k.GetProcessTimes.restype = [H, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p], B
         k.IsProcessInJob.argtypes, k.IsProcessInJob.restype = [H, H, ctypes.POINTER(B)], B
         k.CloseHandle.argtypes = [H]
+        k.GetExitCodeProcess.argtypes, k.GetExitCodeProcess.restype = [H, ctypes.POINTER(D)], B
+        k.CreateToolhelp32Snapshot.argtypes, k.CreateToolhelp32Snapshot.restype = [D, D], H
+        k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [H, ctypes.c_void_p]
+        k.Process32FirstW.restype = k.Process32NextW.restype = B
         self.current = k.GetCurrentProcess()
+
+        class ProcessEntry(ctypes.Structure):  # PROCESSENTRY32W
+            _fields_ = [("dwSize", D), ("cntUsage", D), ("th32ProcessID", D), ("th32DefaultHeapID", ctypes.c_size_t),
+                        ("th32ModuleID", D), ("cntThreads", D), ("th32ParentProcessID", D), ("pcPriClassBase", ctypes.c_long),
+                        ("dwFlags", D), ("szExeFile", wintypes.WCHAR * 260)]
+        self.ProcessEntry = ProcessEntry
 
         class JobBasicAccounting(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
             _fields_ = [("TotalUserTime", ctypes.c_longlong), ("TotalKernelTime", ctypes.c_longlong),
@@ -664,6 +737,29 @@ class _WinTimes:
         if not self.k.IsProcessInJob(process, job, self.ctypes.byref(result)):
             raise self.ctypes.WinError(self.ctypes.get_last_error())
         return bool(result.value)
+
+    def parent_pids(self):
+        """{pid: parent pid} for every process, from one Toolhelp snapshot (TH32CS_SNAPPROCESS)."""
+        snapshot = self.k.CreateToolhelp32Snapshot(2, 0)
+        if not snapshot or snapshot == self.wintypes.HANDLE(-1).value:  # INVALID_HANDLE_VALUE
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        found = {}
+        try:
+            entry = self.ProcessEntry()
+            entry.dwSize = self.ctypes.sizeof(entry)
+            more = self.k.Process32FirstW(snapshot, self.ctypes.byref(entry))
+            while more:
+                found[entry.th32ProcessID] = entry.th32ParentProcessID
+                more = self.k.Process32NextW(snapshot, self.ctypes.byref(entry))
+        finally:
+            self.k.CloseHandle(snapshot)
+        return found
+
+    def alive(self, handle):
+        code = self.wintypes.DWORD()
+        if not self.k.GetExitCodeProcess(handle, self.ctypes.byref(code)):
+            raise self.ctypes.WinError(self.ctypes.get_last_error())
+        return code.value == 259  # STILL_ACTIVE
 
     def open_process(self, pid):
         handle = self.k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
@@ -711,12 +807,14 @@ def run_cmd(cmd, slot, cost=None):
         _child["kill_at"] = time.monotonic() + KILL_GRACE_S
     while True:
         try:
-            code = proc.wait(timeout=0.5)
+            code = proc.wait(timeout=meter.TICK_S if on_windows() else 0.5)
             break
         except subprocess.TimeoutExpired:
+            meter.look()
             if _child["kill_at"] is not None and time.monotonic() >= _child["kill_at"]:
                 with contextlib.suppress(OSError):
                     proc.kill()
+    meter.look()
     measured = meter.close()
     if cost is not None:
         cost.update(measured)
