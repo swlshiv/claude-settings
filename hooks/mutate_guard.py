@@ -4657,13 +4657,20 @@ class _Profile(tuple):
     the set of `(module stem, name)` the file's read expressions take from another module: `from m import CHECKS` then
     `open(CHECKS)`, or `import m as p` then `open(p.CHECKS)`. The profile of the file stays pure. The caller that holds the
     tracked files resolves each pair with the other module's `name_reads` (one hop). `glob_reads` are the file's glob reads,
-    each `(folder, basename)` as `_glob_target` reads it."""
+    each `(folder, basename)` as `_glob_target` reads it. `calls` are the `(module stem, function)` pairs the file calls through
+    an import (`test_ci_scope.run(...)`, `from m import f` then `f(...)`); `def_reads` maps each def's name to the reads inside
+    it, so a call reaches what the called def reads. `lists_tree` is True when the file lists the tracked tree (git ls-files,
+    os.walk), so a file it adds changes what the file sees."""
 
-    def __new__(cls, stems, loads, reads, name_reads=lambda name: set(), imported_reads=frozenset(), glob_reads=frozenset()):
+    def __new__(cls, stems, loads, reads, name_reads=lambda name: set(), imported_reads=frozenset(), glob_reads=frozenset(),
+                def_reads=None, calls=frozenset(), lists_tree=False):
         self = super().__new__(cls, (stems, loads, reads))
         self.name_reads = name_reads
         self.imported_reads = imported_reads
         self.glob_reads = glob_reads
+        self.def_reads = def_reads or {}
+        self.calls = calls
+        self.lists_tree = lists_tree
         return self
 
 
@@ -4722,6 +4729,9 @@ def _load_profile(source: str):
     modules = {}  # a name bound by `import m [as alias]`, or by `from p import m [as alias]` -> that module's stem
     pending = set()  # (module stem, name) taken from another module inside a read expression
     glob_ctx = {}  # id of a constant part of a path expression -> the glob record of that expression
+    def_reads = {}  # a def's name -> the reads inside it
+    calls = set()  # (module stem, function) of each call through an import
+    lists_tree = set()  # non-empty when the file lists the tracked tree (git ls-files, os.walk)
     parent = {}  # a node -> its parent, built on the first loader, so a file with none pays nothing
     fed = {}  # (a def, a parameter name) -> the argument expressions its calls pass for it
 
@@ -4840,6 +4850,14 @@ def _load_profile(source: str):
         read_follow(name, set(), into)
         return into
 
+    def read_into(expr, scope) -> None:
+        """Read `expr` into the file's reads, and into the reads of the def that owns it (the innermost def of `scope`)."""
+        local = set()
+        read_collect(expr, set(), local, scope)
+        reads.update(local)
+        if scope:
+            def_reads.setdefault(scope[0].name, set()).update(local)
+
     def last(dotted: str) -> str:
         return dotted.rsplit(".", 1)[-1]
 
@@ -4924,9 +4942,16 @@ def _load_profile(source: str):
                 stems.add(last(node.module))
             stems.update(alias.name for alias in node.names)
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            read_collect(node, set(), reads, scope_of(node))
+            read_into(node, scope_of(node))
         elif isinstance(node, ast.Call):
             func = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) and node.func.value.id in modules:
+                calls.add((modules[node.func.value.id], node.func.attr))
+            elif isinstance(node.func, ast.Name) and node.func.id in imported:
+                calls.add(imported[node.func.id])
+            if func == "walk" and isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name) \
+                    and node.func.value.id == "os":
+                lists_tree.add(True)
             if func in ("import_module", "__import__"):
                 first = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "name"), None)
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
@@ -4940,11 +4965,14 @@ def _load_profile(source: str):
             elif func in _FILE_CALLS:
                 scope = scope_of(node)
                 for part in list(node.args) + [kw.value for kw in node.keywords]:
-                    read_collect(part, set(), reads, scope)
+                    read_into(part, scope)
+                    if any(isinstance(item, ast.Constant) and item.value == "ls-files" for item in ast.walk(part)):
+                        lists_tree.add(True)
             if is_path_call(node.func):
-                read_collect(node, set(), reads, scope_of(node))
+                read_into(node, scope_of(node))
     return _Profile(stems, loads, {read for read in reads if isinstance(read, str)}, name_reads, frozenset(pending),
-                    frozenset(read for read in reads if not isinstance(read, str)))
+                    frozenset(read for read in reads if not isinstance(read, str)),
+                    {name: frozenset(found) for name, found in def_reads.items()}, frozenset(calls), bool(lists_tree))
 
 
 def _profile_loads(profile, stem: str, extension: str = ".py") -> bool:
@@ -4972,6 +5000,25 @@ def _tracked_files():
 def _is_glob(entry: str) -> bool:
     """True when a read basename is a glob pattern (`guard*.py`, `?.yml`), not a literal file name."""
     return "*" in entry or "?" in entry
+
+
+def _profile_of(item: str, root: str, cache: dict):
+    """The profile (`_load_profile`) of the tracked file `item`, read from `root` once: `cache` keeps each path's profile. A file
+    that cannot be read has an empty profile."""
+    if item not in cache:
+        try:
+            with open(os.path.join(root, item), encoding="utf-8") as handle:
+                cache[item] = _load_profile(handle.read())
+        except (OSError, ValueError):
+            cache[item] = _Profile(set(), set(), set())
+    return cache[item]
+
+
+def listing_suites(tracked, root: str, cache: dict) -> set:
+    """The tracked `test_*.py` suites that list the tracked tree (`lists_tree`: git ls-files, os.walk). A file that a diff adds
+    changes what each of them sees, so `--lint-suites` picks them for any added file."""
+    return {item for item in tracked if os.path.basename(item).startswith("test_") and item.endswith(".py")
+            and _profile_of(item, root, cache).lists_tree}
 
 
 def _glob_target(record, reader: str):
@@ -5026,28 +5073,29 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
             by_stem.setdefault(os.path.splitext(os.path.basename(item))[0], []).append(item)
 
     def profile_of(item):
-        if item not in cache:
-            try:
-                with open(os.path.join(root, item), encoding="utf-8") as handle:
-                    cache[item] = _load_profile(handle.read())
-            except (OSError, ValueError):
-                cache[item] = _Profile(set(), set(), set())
-        return cache[item]
+        return _profile_of(item, root, cache)
 
     def reads_of(item):
-        """(literal basenames, glob reads) a suite reads, each glob read with the folder it is read from: its own reads, and
-        those of the names it imports from tracked modules."""
+        """(literal basenames, glob reads) a suite reads, each glob read with the folder it is read from: its own reads, the
+        reads of the names it imports from tracked modules, and the reads inside each def of a tracked module it calls through
+        an import (`test_ci_scope.run(...)`: the reads of run). A module imported alone reads nothing here."""
         profile = profile_of(item)
         literal = {entry for entry in profile[2] if not _is_glob(entry)}
         globs = {(posixpath.dirname(item), record) for record in profile.glob_reads}
+        pulled = []  # (a tracked module file, the entries of it that the suite reads)
         for stem, name in profile.imported_reads:
             for file in by_stem.get(stem, []):
-                for entry in profile_of(file).name_reads(name):
-                    if isinstance(entry, str):
-                        if not _is_glob(entry):
-                            literal.add(entry)
-                    else:
-                        globs.add((posixpath.dirname(file), entry))
+                pulled.append((file, profile_of(file).name_reads(name)))
+        for stem, function in profile.calls:
+            for file in by_stem.get(stem, []):
+                pulled.append((file, profile_of(file).def_reads.get(function, ())))
+        for file, entries in pulled:
+            for entry in entries:
+                if isinstance(entry, str):
+                    if not _is_glob(entry):
+                        literal.add(entry)
+                else:
+                    globs.add((posixpath.dirname(file), entry))
         return literal, globs
 
     def hop_globs(item):
@@ -5103,9 +5151,10 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     return names
 
 
-def suites_for_paths(paths, tracked, union: bool, chain: bool = False) -> set:
+def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:
     """The suites that test any of `paths`. A listed file (REPORT_TARGETS) adds its listed suites; with `union` False it gets
-    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it."""
+    those only and no scan. Each other path gets the scan of `reading_suites`, with `chain` as that function takes it. `cache`
+    (optional) is the profile cache a caller shares with `listing_suites`."""
     listed = dict(REPORT_TARGETS)
     names = set()
     scan = [path for path in paths if union or path not in listed]
@@ -5113,7 +5162,7 @@ def suites_for_paths(paths, tracked, union: bool, chain: bool = False) -> set:
         if path in listed:
             names.update(listed[path])
     if scan:
-        names |= reading_suites(scan, tracked, chain, os.curdir, {})
+        names |= reading_suites(scan, tracked, chain, os.curdir, {} if cache is None else cache)
     return names
 
 
@@ -5186,26 +5235,34 @@ def tests_for_main(argv) -> int:
 def lint_suites_main(argv) -> int:
     """`--lint-suites BASE`: print the suites that test any file of `git diff BASE...HEAD`, a line each, sorted. It is the
     one selector `bin/ci-job --lint` asks for the CI steps with a suite it runs. Unlike `--tests-for`, a listed file also gets
-    the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). Exit 2 with one
+    the suites its scan finds, and a suite also gets a `.py` file that a module it loads imports (`chain`). A file the diff
+    adds (status A) also picks each suite that lists the tracked tree (`listing_suites`). Exit 2 with one
     `ERROR` line when the diff or the file list cannot be read. Cost: one `git diff`, then, when the diff holds a file, one
     `git ls-files` and one parse of each tracked `test_*.py` and of each module they reach, once for the whole diff."""
     import argparse
     parser = argparse.ArgumentParser(prog="mutate_guard.py --lint-suites")
     parser.add_argument("--lint-suites", required=True, metavar="BASE", help="a ref the diff BASE...HEAD starts from")
     args = parser.parse_args(argv)
-    done = _nowindow.run(["git", "diff", "--name-only", "--no-renames", "-z", args.lint_suites + "...HEAD"],
+    done = _nowindow.run(["git", "diff", "--name-status", "--no-renames", "-z", args.lint_suites + "...HEAD"],
                          capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL)
     if done.returncode != 0:
         print("ERROR git diff %s...HEAD failed: %s" % (args.lint_suites, done.stderr.strip()))
         return 2
-    changed = sorted({item.replace(os.sep, "/") for item in done.stdout.split("\0") if item})
+    fields = done.stdout.split("\0")  # status, path, status, path, ... (-z, no renames)
+    status = {fields[index + 1].replace(os.sep, "/"): fields[index] for index in range(0, len(fields) - 1, 2) if fields[index + 1]}
+    changed = sorted(status)
+    added = [path for path in changed if status[path] == "A"]
     tracked = []
     if changed:
         tracked, reason = _tracked_files()
         if tracked is None:
             print("ERROR %s" % reason)
             return 2
-    names = suites_for_paths(changed, tracked, union=True, chain=True)
+    cache = {}  # one profile of each tracked file for both selectors
+    names = suites_for_paths(changed, tracked, union=True, chain=True, cache=cache)
+    if added:
+        # An added file changes what a suite that lists the tree sees, so each such suite is picked (listing_suites).
+        names |= listing_suites(tracked, os.curdir, cache)
     # A changed suite is picked itself: an edit that breaks its own suite is caught by that suite.
     on_disk = set(tracked)
     names.update(item for item in changed if item in on_disk
