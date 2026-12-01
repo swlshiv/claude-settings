@@ -2188,10 +2188,12 @@ class MutateLoadCap(unittest.TestCase):
         call raises TimeoutExpired, with `partial` as its stdout, when `timeout_first` says so. -> (failures, the timeout of each merge.sh call,
         the printed text)."""
         timeouts, clock = [], WallClock()
+        self.calls = []  # the keyword arguments of each merge.sh call, in order
         walls = walls or [0] * len(SHARD_JOBS)
 
         def sh_stub(args, *rest, **kwargs):
             n = len(timeouts)
+            self.calls.append(kwargs)
             timeouts.append(kwargs.get("timeout"))
             if timeout_first and n == 0:
                 raise subprocess.TimeoutExpired(args, kwargs.get("timeout"), output=partial)
@@ -2226,6 +2228,13 @@ class MutateLoadCap(unittest.TestCase):
 
     def test_shard_caps_are_kept_when_the_load_cannot_be_read(self):
         self.assert_caps_at(None, 1.0)
+
+    def test_each_shard_run_is_a_tree_run_so_a_timeout_ends_its_tree(self):
+        """Each shard run starts with tree=True: on Windows a shard that outlives its cap ends its whole process tree, not its leader alone."""
+        self.run_check(1.0)
+        self.assertEqual(len(self.calls), len(SHARD_JOBS), "mutate_run_check made %d merge.sh calls for %d shard jobs" % (len(self.calls), len(SHARD_JOBS)))
+        untree = [i for i, kw in enumerate(self.calls) if kw.get("tree") is not True]
+        self.assertEqual(untree, [], "mutate_run_check starts shard run(s) %s with no tree=True, so a timeout leaves their children running on Windows" % untree)
 
     def test_shard_start_line_names_the_load_and_the_stretch(self):
         _, _, printed = self.run_check(2.5)
@@ -3192,6 +3201,22 @@ class TouchedTests(LaneFixture):
             "lint/test_stale.py": logged_test(self.touched_log, "lint/test_stale.py", "raise AssertionError('the stale test ran')\n"),
             **home,
         })
+
+    def test_touched_test_run_is_a_tree_run_so_a_timeout_ends_its_tree(self):
+        """run_touched_tests runs each touched test with tree=True: on Windows a test that outlives its bound ends its whole process tree."""
+        self.push_commit("lane-a", {"lint/test_treepin.py": "pass\n"})
+        real_sh, calls = merge.sh, []
+
+        def sh_recording(args, *rest, **kwargs):
+            if args[0] == "git":  # the diff and the listing run for real: the case reads only the test's own call
+                return real_sh(args, *rest, **kwargs)
+            calls.append((list(args), kwargs))
+            return 0, ""
+        with unittest.mock.patch.object(merge, "sh", sh_recording):
+            merge.run_touched_tests(self.other, "main", "lane-a")
+        timed = [kw for args, kw in calls if args[-1] == "lint/test_treepin.py"]
+        self.assertEqual(len(timed), 1, "run_touched_tests made %d calls for lint/test_treepin.py, want one: %s" % (len(timed), [a for a, _ in calls]))
+        self.assertIs(timed[0].get("tree"), True, "run_touched_tests runs a touched test with no tree=True, so a timeout leaves its children running on Windows")
 
     def push_commit(self, branch, files):
         """Push one commit on `branch`, made from origin/main with `files` ({path: text}) written. -> the pushed sha."""
@@ -9428,6 +9453,22 @@ class MergeLockReasons(unittest.TestCase):
         lane = merge.MERGE_LOCK.fullmatch("merge tool, pid 4242, lane lint")
         self.assertIsNotNone(lane, "the lane lint lock reason does not read as a merge lock, so its pid is never checked")
         self.assertEqual(lane.group(1), "4242")
+
+
+class CiJobRunTree(unittest.TestCase):
+    """merge.ci_job_run runs bin/ci-job with tree=True: on Windows a timeout of the lint's run ends the whole process tree, not its leader alone.
+    Why: lane lint and the draft step's ready checks both reach bin/ci-job through this one call. merge.sh is stubbed, so no ci-job starts."""
+
+    def test_ci_job_run_asks_for_a_tree_run(self):
+        calls = []
+
+        def sh_stub(args, *rest, **kwargs):
+            calls.append(kwargs)
+            return 0, ""
+        with unittest.mock.patch.object(merge, "sh", sh_stub):
+            merge.ci_job_run(RUN_FOLDER, "--help")
+        self.assertEqual(len(calls), 1, "merge.ci_job_run made %d merge.sh calls, want one" % len(calls))
+        self.assertIs(calls[0].get("tree"), True, "merge.ci_job_run runs bin/ci-job with no tree=True, so a timeout leaves its children running on Windows")
 
 
 if __name__ == "__main__":

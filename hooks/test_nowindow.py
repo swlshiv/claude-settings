@@ -19,6 +19,7 @@ Pins the contract that lint/test_no_window_spawn.py relies on:
 import contextlib
 import importlib.util
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -171,6 +172,33 @@ class HelperContract(unittest.TestCase):
         with on_platform(False):
             self.h.run(["x"], creationflags=DETACHED_PROCESS)
         self.assertEqual(rec.call_args.kwargs, {"creationflags": DETACHED_PROCESS})
+
+    def test_run_default_still_calls_subprocess_run(self):
+        """With tree omitted, run calls subprocess.run as before: the timeout passed through, and no tree key. Both platforms."""
+        for windows in (True, False):
+            with self.subTest(windows=windows):
+                rec = self.recorder("run")
+                with on_platform(windows):
+                    got = self.h.run(["x"], timeout=2)
+                self.assertEqual(got, "ret-run")
+                rec.assert_called_once()
+                self.assertEqual(rec.call_args.kwargs.get("timeout"), 2)
+                self.assertNotIn("tree", rec.call_args.kwargs)
+
+    def test_posix_never_calls_taskkill(self):
+        """On POSIX, run(tree=True) keeps tree= away from subprocess.run, and kill_tree never reaches taskkill_tree."""
+        rec = self.recorder("run")
+        with on_platform(False), mock.patch.object(self.h, "taskkill_tree") as taskkill:
+            self.h.run(["x"], timeout=2, tree=True)
+            self.assertNotIn("tree", rec.call_args.kwargs, "tree= reached subprocess.run on POSIX")
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            self.addCleanup(proc.kill)
+            self.h.kill_tree(proc, signal.SIGTERM)
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.fail("kill_tree did not end its process on POSIX")
+            self.assertEqual(taskkill.call_count, 0, "kill_tree called taskkill_tree on POSIX")
 
 
 if __name__ == "__main__":

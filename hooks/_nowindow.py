@@ -61,8 +61,57 @@ def _flags(kwargs):
     return kwargs
 
 
-def run(*args, **kwargs):
+def run(*args, tree=False, **kwargs):
+    """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
+    fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
+    Elsewhere, and with no timeout, `tree` changes nothing."""
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None:
+        return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
+
+
+TREE_REAP = 5  # seconds the call waits after a cut for the child's pipes to close: an orphan that kept a pipe must not hold the caller
+
+
+def _reap(proc, exc=None):
+    """Waits at most TREE_REAP seconds for proc's pipes to close after it was killed, and gives `exc` the output read so far.
+    The pipes are left open when it times out: Windows reader threads hold them, and a close would wait for the orphan."""
+    try:
+        out, err = proc.communicate(timeout=TREE_REAP)
+    except subprocess.TimeoutExpired:
+        return
+    if exc is not None:
+        exc.stdout, exc.stderr = out, err
+
+
+def _run_tree(*args, input=None, capture_output=False, check=False, timeout=None, **kwargs):
+    """subprocess.run with a Popen of its own, so the tree can be ended while the child is alive. Same arguments, result and errors as subprocess.run."""
+    kwargs = _flags(dict(kwargs, input=input))
+    del kwargs["input"]
+    if input is not None:
+        if kwargs.get("stdin") is not None:
+            raise ValueError("stdin and input arguments may not both be used.")
+        kwargs["stdin"] = subprocess.PIPE
+    if capture_output:
+        if kwargs.get("stdout") is not None or kwargs.get("stderr") is not None:
+            raise ValueError("stdout and stderr arguments may not be used with capture_output.")
+        kwargs["stdout"] = kwargs["stderr"] = subprocess.PIPE
+    proc = subprocess.Popen(*args, **kwargs)
+    try:
+        out, err = proc.communicate(input, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        if proc.poll() is None:
+            taskkill_tree(proc.pid)  # while the child lives: its children still point at it
+        proc.kill()
+        _reap(proc, exc)
+        raise
+    except BaseException:
+        proc.kill()
+        _reap(proc)
+        raise
+    if check and proc.returncode:
+        raise subprocess.CalledProcessError(proc.returncode, proc.args, output=out, stderr=err)
+    return subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
 
 
 def Popen(*args, **kwargs):
@@ -192,8 +241,12 @@ def kill_tree(proc, sig, known=()):
     """Send `sig` to `proc` and to every process below it, and to each pid in `known`. -> the pids it reached, to pass as `known` to a later
     call, because a child that has exited leaves its own children with no parent to find them by. The caller leaves the child in the caller's
     own process group, so a KILL to that group reaches it with no handler; this reaches the tree when only the caller is signalled.
-    Windows has no process tree to walk: the signal goes to proc alone, as terminate (or kill for SIGKILL)."""
+    Windows has no process group to signal: while proc has not ended, taskkill_tree ends proc and its children (a root that ended leaves its
+    pid free for another process, so none is sent), then proc gets terminate (or kill for SIGKILL). It returns [], as it reaches no pid it can
+    pass on: a child that has exited leaves its own children unreached, and only a Job Object could (debt win-orphans-dead-parent)."""
     if not hasattr(os, "killpg"):
+        if os.name == "nt" and proc.poll() is None:
+            taskkill_tree(proc.pid)
         proc.kill() if sig == getattr(signal, "SIGKILL", None) else proc.terminate()
         return []
     pids = ([proc.pid] if proc.returncode is None else []) + descendants(proc.pid)
