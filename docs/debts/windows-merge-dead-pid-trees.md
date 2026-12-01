@@ -20,6 +20,8 @@
   A tree already gone prints nothing and returns True (`test_dropping_a_tree_that_is_already_gone_prints_no_line_and_returns_true` in `merge/test_merge.py`).
   Candidate causes, all unmeasured: read-only pack and object files that rmtree skips; an open handle from a scanner; a short-name or case difference in the temp path, so `sweep_dead_trees` skips the tree; `pid_alive` reads alive when `OpenProcess` is refused.
   The hold check is `held_by_live_process` and `_descends_from` in `merge/merge.py`. The process reader is `janitor/sweep.py`.
+  On Windows, the two scratch cleaners `sweep_dead_folders` and `sweep_dead_trees` read an unreadable pid as a holder only when its parent chain settles at the folder's dead owner (`windows_settled_only`, the form PR 4120 gave the test-temp sweep). An unsettled chain is no holder. Off Windows nothing changes. The gate is `os.name == "nt"` in `held_by_live_process`.
+  The janitor's separate inline verdict is in debt `unreadable-pid-verdict-inline`.
   The climb came in with commit d638056337 (Nov 20).
   The loop fix in `_descends_from` returns None (unknown) when its walk revisits a pid, so a looped parent chain holds the folder. `test_a_parent_loop_stops_at_its_first_revisit` in class `DescendsFromTest` in `lint/test_find_copies.py` pins that exit.
   The loop fix explains no Nov 21 failure and retires nothing here.
@@ -29,9 +31,13 @@
   No decision names the merge tool's holder check.
 - **Retire.** This debt stays open. It closes only when all three show.
   1. A Windows red run shows the real cause. `drop_worktree` prints one line when git refuses the removal of a tree that is there, or when the folder stays. `sweep_dead_trees` calls it only for a tree that no live process holds, so a held tree prints nothing. Still owed: a Windows run where a dead pid's unheld tree is refused or stays, so that line prints. The Windows-only case has never run. A local Windows session or CI can run it (see Ruling).
-  2. The fix for that cause, with a Linux case that is red on origin/main and green after the fix. The held cases still pass: a live, unreadable grandchild of a dead owner keeps its folder (review F1 on PR 3777, head dd56d6ef). The first fix, an ended ancestor reads False, was reverted because it let the sweep delete that folder.
+  2. The keep for a live, unreadable child of a dead owner still holds on every platform, through the settled chain. Review F1 on PR 3777 (head dd56d6ef) tested a live, unreadable grandchild of a dead owner, and its folder is kept. The first fix, an ended ancestor reads False, was reverted because it let the sweep delete that folder.
   3. The Windows case test_a_real_exited_merge_pid_on_windows_has_its_tree_removed is green on a checks-windows-merge job of a PR run. The close cites that run with a Retire-run line.
 
 ## Ruling
 
 Owner, 13:26 CST Nov 22, typed in session session_013NEJKz5AWFJhGvmCUoi6wQ: "given ure a cloud session currently on a linux computer id say just leave as a debt and ill take u local to resolve the rest". A local Windows session resolves it. Linux never shows the gap.
+
+- Owner, 23:50 CST Nov 30, 2026, question 18 pick a: "18. a is approved that only makes sense of an answer inwould pick with my desired mandate of shared savings or learnings right?" Superseded by question 20.
+- Owner, 23:59 CST Nov 30, 2026: "also in making that fix for the merge tool that wont break it for mac side right". Read as: the fix is Windows only, with a Linux-job test that pins Mac and Linux.
+- Owner, 00:30 CST Dec 1, 2026, question 20 pick a: "20a is fine. Stepping out again and will check in in the monring". The option: the two cleaners use PR 4120's careful form; a process they cannot open is ignored only when its link to the folder's dead owner is ruled out. Gain: dead leftovers still get cleaned, and a checkout with a live child of a dead launcher is kept. Lose: a few dead folders stay until the doubt clears.
