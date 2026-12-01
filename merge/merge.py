@@ -2910,7 +2910,7 @@ def after_merge(root, cmds):
 # ------------------------------------------------------------------ the flow
 
 MERGE_DEFAULTS = {"method": "merge", "deadlineMinutes": 45, "requiredChecks": "protection", "afterMerge": []}
-MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "readyChecks", "lintSuites", "standingGrant"}
+MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyChecks", "lintSuites", "standingGrant"}
 
 def host_default_branch(root):
     # time.sleep is looked up at call time, so a test's patch of it holds. No retry inside `shared_deadline`, as in Host.gh.
@@ -3102,6 +3102,7 @@ def parse_config(root, cfg, ref, where, path, cite, fill=True):
                   (isinstance(m.get("standingGrant", True), bool), "standingGrant"),
                   (isinstance(am, list) and all(map(ne, am)), "afterMerge"),
                   ("readyChecks" not in m or isinstance(m["readyChecks"], list) and m["readyChecks"] and all(map(ne, m["readyChecks"])), "readyChecks"),
+                  ("lintJobs" not in m or isinstance(m["lintJobs"], list) and LINT_JOB in m["lintJobs"] and all(map(ne, m["lintJobs"])), "lintJobs"),  # job names of the lint family bin/ci-job plans under `ci-job <a listed name> --lint`; a list without LINT_JOB (the job lane lint runs) is refused, and so is an empty one
                   ("lintSuites" not in m or isinstance(m["lintSuites"], list) and all(map(ne, m["lintSuites"])), "lintSuites"),  # a list of step names, in readyChecks' form; empty is allowed: it lists nothing
                   (isinstance(m.get("keepBranches", []), list) and all(map(plain_name, m.get("keepBranches", []))), "keepBranches"),
                   (rc == "protection" or rc in PINNED_STRINGS or isinstance(rc, list) and rc and all(map(ne, rc)), "requiredChecks")):
@@ -3273,13 +3274,17 @@ def kernel_thread(pid, proc="/proc"):
         return False
 
 
-def held_by_live_process(path, owner=None):
-    """True when a live process has its working folder, or an open file, in PATH or under it, or when that cannot be read (unknown keeps the folder).
+def held_by_live_process(path, owner=None, windows_settled_only=False):
+    """True when a live process has its working folder, or an open file, in PATH or under it, or when that cannot be read (unknown keeps the folder,
+    except an unreadable pid whose chain stays unsettled on Windows under windows_settled_only, below).
     The working folder comes from the janitor's `sweep.processes_in`, the one reader of it. That reader skips open files, so on Linux each
     /proc/<pid>/fd link is read here too: a child that outlives a dead launcher can hold a file in the folder while its cwd is elsewhere.
-    A pid whose cwd or fd list cannot be read keeps the folder only when it is below OWNER (the pid the folder is named for; the owner's own cwd is no hold) and is no
-    kernel thread (kernel_thread): the other pids this user cannot read (pid 1, another user's) are no holder of this folder. OWNER defaults to the pid in the folder's name
-    (folder_owner). A folder with no owner pid keeps for no unreadable pid."""
+    An unreadable pid (its cwd or fd list cannot be read) keeps the folder only when it is below OWNER (the pid the folder is named for; the owner's own cwd is no hold) and is no
+    kernel thread (kernel_thread): the other unreadable pids (pid 1, another user's) are no holder of this folder. OWNER defaults to the pid in the folder's name
+    (folder_owner). A folder with no owner pid keeps for no unreadable pid.
+    One call reads the pid-to-parent table once (sweep.parent_table_once): every climb of its unreadable pids reads that one table, never a fresh walk per step.
+    windows_settled_only (the test-temp sweep sets it): on Windows an unreadable pid holds only when its chain settles at OWNER, because there almost
+    every such chain ends at an exited parent and counts as a holder, so the sweep never removed a stale folder. Other callers keep the wider read."""
     owner = folder_owner(path) if owner is None else owner
     if owner is not None and owner <= 1:
         owner = None  # init is every process's ancestor, so it ties none of them to this folder
@@ -3312,8 +3317,10 @@ def held_by_live_process(path, owner=None):
                 return True
     if owner is None:
         return False
+    settled_only = windows_settled_only and os.name == "nt"
     try:
-        return any(pid != owner and not kernel_thread(pid) and _descends_from(sweep, pid, owner) is not False and pid_alive(pid) for pid in unreadable)  # a pid that ended since the read holds nothing
+        with sweep.parent_table_once():
+            return any(pid != owner and not kernel_thread(pid) and (_descends_from(sweep, pid, owner) in ((True,) if settled_only else (True, None))) and pid_alive(pid) for pid in unreadable)  # a pid that ended since the read holds nothing
     except Exception:
         return True
 
@@ -4427,6 +4434,7 @@ def refuse_full_disk(root):
 def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_tests=False, mutate_run=True, pre_join=False):
     """The lint a lane passes before its head goes to the batch runner (decision lanes-run-no-full-ci-job): `ci-job checks --lint --base origin/<base>`
     in a temporary detached worktree, removed on every exit. Takes no lock. Pushes nothing. -> 0 on a pass, else raises Stop.
+    A repo whose .github/stamp.json lists merge.lintJobs has that one command lint every job of the list, not LINT_JOB alone (bin/ci-job reads the list, and the config check requires LINT_JOB in it).
     A target of digits is a PR number: its head and base come from the PR, and a stacked PR (base other than main) whose head lacks its base's head stops first.
     Then every head, a ref or commit too, is merged into origin/<base> with merge_reason: a conflict is a FAIL that names the base, and an unknown is a Stop.
     Once those pass, the merged tree is made a commit (`git commit-tree`, first parent the base tip, second the head) and the lint worktree checks it out, so every step

@@ -50,6 +50,12 @@
 # A list that is no list of names, or a .github/stamp.json that cannot be read as JSON, is one unknown line. No file, no list, or an empty one, changes nothing.
 # Cost: one read of .github/stamp.json per lint run; with a list, one load of merge/merge.py (about 0.25 s), plus the listed steps the change reaches (each
 # a bin/verdict and a shell, run serially, after the lint pool's steps are queued, and cached as any step is).
+# A repo may split its lint job over several jobs and name them, in .github/stamp.json merge.lintJobs (the lint family; default ["checks"]). A --lint run
+# of any job in the list also plans and runs every lint CI step of each other job in it, each as a pass over that job (a family pass: the sibling pass's
+# reads, keeping the job's lint steps), after the run's own job's steps. The passes share the one selector pick and ran_suites, write to the first pass's
+# log, and a family job is left out of the sibling pass. A family pass skips a picked suite another pass ran. A run of a job outside the list lints that job alone. A lintJobs name the workflow lacks is one FAIL line;
+# one on a runner that is not ubuntu-* is one unknown line; a value that is no list of names is one unknown line and the default. No file, no key, changes nothing.
+# Cost: per family job, one pass: one scope-script run, one unshallow check and one shell per step it runs (no new selector, no new log).
 # An install CI step is a run: whose every line is one install command (INSTALL_CMD: a lockfile install, or type
 # generation such as `npx astro sync`), since a lint step that reads generated files fails on a bare checkout. --lint
 # runs it, in order, only when a later lint step will run, or a later local action passes local_ready (its uses: step and
@@ -1450,29 +1456,52 @@ def job_runner(block):
     return m.group(1).strip("'\"") if m else "?"
 
 
+LINT_JOBS_DEFAULT = ["checks"]  # the lint family of a repo with no merge.lintJobs: the one job named on the command line, as before
 MERGE_TOOL = os.path.join(os.path.dirname(BIN), "merge", "merge.py")  # the home of the list's naming form (ready_job_groups)
 LIVE = set()  # (job, step index) of each listed step this --lint run runs itself (listed_live); every other read of a job skips them
 FOREIGN = set()  # (job, step index) of each listed step the change reaches on a runner this machine cannot stand in for (listed_foreign): one unknown line each
+
+
+def stamp_merge(top):
+    """(merge block, readable): the merge block of the repo's .github/stamp.json. No file or no block gives (None, True); a file that cannot be
+    read or parsed gives (None, False). The one read of the file for lint_suites and lint_jobs."""
+    path = os.path.join(top, ".github", "stamp.json")
+    if not os.path.exists(path):
+        return None, True
+    try:
+        with open(path, encoding="utf-8") as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return None, False
+    block = cfg.get("merge") if isinstance(cfg, dict) else None
+    return (block if isinstance(block, dict) else None), True
 
 
 def lint_suites(top):
     """([names], why): merge.lintSuites of the repo's .github/stamp.json, the CI steps lane lint runs when the change reaches them, whatever their
     language. why is a line for a list this run cannot read (not a list of non-blank names, or its form cannot be resolved), else None. No file, no key
     or an empty list gives ([], None): nothing is listed. A file that cannot be read or parsed gives a why. Names read as merge.readyChecks reads them (merge.ready_job_groups), by the one resolver."""
-    path = os.path.join(top, ".github", "stamp.json")
-    if not os.path.exists(path):
-        return [], None
-    try:
-        with open(path, encoding="utf-8") as f:
-            cfg = json.load(f)
-    except (OSError, ValueError):
+    block, readable = stamp_merge(top)
+    if not readable:
         return [], "merge.lintSuites: .github/stamp.json cannot be read as JSON, so its list is unread"
-    block = cfg.get("merge") if isinstance(cfg, dict) else None
-    listed = block.get("lintSuites") if isinstance(block, dict) else None
+    listed = block.get("lintSuites") if block else None
     if listed is None:
         return [], None
     if not isinstance(listed, list) or not all(isinstance(n, str) and n.strip() for n in listed):
         return [], "merge.lintSuites in .github/stamp.json is not a list of step names"
+    return listed, None
+
+
+def lint_jobs(top):
+    """([job names], why): merge.lintJobs of the repo's .github/stamp.json, the lint family: `ci-job <a listed name> --lint` plans and runs the lint CI steps of
+    every job listed. No file, no key, or a file that cannot be read (lint_suites tells that one) gives LINT_JOBS_DEFAULT. A list that is not a non-empty list of
+    non-blank names gives the default and a why."""
+    block, _ = stamp_merge(top)
+    listed = block.get("lintJobs") if block else None
+    if listed is None:
+        return LINT_JOBS_DEFAULT, None
+    if not isinstance(listed, list) or not listed or not all(isinstance(n, str) and n.strip() for n in listed):
+        return LINT_JOBS_DEFAULT, "merge.lintJobs in .github/stamp.json is not a list of job names"
     return listed, None
 
 
@@ -1598,9 +1627,11 @@ def prune_own_logs(folder, now=None):
         pass
 
 
-def main(argv, sibling=False, ran_suites=None):
+def main(argv, sibling=False, ran_suites=None, family=None):
     """sibling: this run is the second pass over another job of the workflow that holds a picked suite (see the tail of this function); it runs
-    that job's picked suite steps only, and takes no sibling of its own. ran_suites: the suite paths already run in this process, so a suite two jobs hold runs once."""
+    that job's picked suite steps only, and takes no sibling of its own. ran_suites: the suite paths already run in this process, so a suite two jobs hold runs once.
+    family: with sibling, this pass is a lint family job (merge.lintJobs; lint_jobs): it keeps the job's lint and local-action steps too, writes to the head
+    pass's log, and adds its count of lint CI steps run to family["ran"], so the head pass tells a lint run that ran none in any job. A dict {"ran": int, "log": path}."""
     ran_suites = set() if ran_suites is None else ran_suites
     args = list(argv)
     opts = {"--workflow": None, "--base": None}
@@ -1682,12 +1713,21 @@ def main(argv, sibling=False, ran_suites=None):
         if mismatch and mismatch not in PYTHON_NOTED:
             PYTHON_NOTED.add(mismatch)
             print(mismatch)
-    log = os.environ.get("VERDICT_LOG")
+    log = family["log"] if family else os.environ.get("VERDICT_LOG")
     if not log and not dry:
         prune_own_logs(tempfile.gettempdir())
         fd, log = tempfile.mkstemp(prefix="ci-job-%s-" % re.sub(r"[^\w-]", "_", job), suffix=".log")
         os.close(fd)
     tally = {"FAIL": 0, "unknown": int(no_base)}
+    fam_jobs, fam_state, fam_code = [], None, 0  # the lint family's other jobs (merge.lintJobs), the state their passes share, and their exit code
+    if lint and not sibling:  # a job of the list plans the other jobs of it, whatever their order; a job outside the list lints alone
+        family_names, bad = lint_jobs(top)
+        if bad:
+            tally["unknown"] += 1
+            print("%-15s %s" % ("unknown", bad))
+        elif job in family_names:
+            fam_jobs = [n for n in dict.fromkeys(family_names) if n != job]
+            fam_state = {"ran": 0, "log": log}
     unshallow(block, top, dry, tally)
     SCOPE.update(flags=None, why=None, unknown=set())
     CHANGED.clear()
@@ -1696,7 +1736,7 @@ def main(argv, sibling=False, ran_suites=None):
                                                    values["github.event.pull_request.head.sha"])
     kind = ["lint" if is_lint(st) else "install" if is_install(st) else "local" if LOCAL_ACTION.fullmatch(uses(st)) else ""
             for st in steps] if lint else ["local" if nm in wanted and not known_action(st) and LOCAL_ACTION.fullmatch(uses(st)) else "" for nm, st in zip(names, steps)]  # a --step run still runs a local action it names, as a lint run does
-    if sibling:  # only the picked suite steps of this job: its own lint steps are CI's, not part of the lane lint
+    if sibling and not family:  # only the picked suite steps of this job: its own lint steps are CI's, not part of the lane lint (a lint family job keeps them)
         kind = ["" if k in ("lint", "local") else k for k in kind]
     suites = [suite_paths(st) if lint and not k else [] for st, k in zip(steps, kind)]  # each step's suite lines
     elsewhere = {}  # each other job: the suites of its CI steps, which this run does not run
@@ -1804,6 +1844,9 @@ def main(argv, sibling=False, ran_suites=None):
                 continue
             if sibling and not kind[n - 1]:
                 continue
+            if family and kind[n - 1] == "suite" and picked is not None and picked.intersection(suites[n - 1]) <= ran_suites:  # a family pass skips a suite another pass ran; the non-family second pass runs its job whole, as before
+                print("%-15s %s: picked %s; each already ran above" % ("not run", name, ", ".join(sorted(picked.intersection(suites[n - 1])))))
+                continue
             if lint and not kind[n - 1]:
                 print("%-15s %s: --lint runs only lint and install steps; %s" % (
                     "not run", name, "this is an action (uses: %s)" % uses(step) if uses(step) else
@@ -1862,16 +1905,31 @@ def main(argv, sibling=False, ran_suites=None):
             pool.shutdown(cancel_futures=True)
             if not kept_logs:  # a log that did not reach the run's log stays in the folder for the reader
                 shutil.rmtree(os.path.abspath(logdir), ignore_errors=True)
-    if lint and not ran_lint and not tally["FAIL"] and not tally["unknown"] and not (sibling and told):  # a pass that ran no lint CI step proved nothing; any other line already gives the exit
+    for other in fam_jobs:  # each other job of the lint family: its lint CI steps plan and run here as this job's do, sharing the one selector pick and ran_suites
+        fam_block = job_block(text, other)
+        if fam_block is None:
+            tally["FAIL"] += 1
+            print("%-15s merge.lintJobs: %s names no job in %s" % ("FAIL", other, os.path.basename(workflow)))
+        elif not job_runner(fam_block).startswith("ubuntu"):
+            tally["unknown"] += 1
+            print("%-15s job %s: listed in merge.lintJobs, and it is not run here: its job runs on %s, which this Linux lint does not run" % ("unknown", other, job_runner(fam_block)))
+        else:
+            print("job %s: in merge.lintJobs; running its lint steps" % other)
+            sub = main([other, "--lint", "--workflow", workflow] + (["--base", base] if base else []) + (["--plan"] if dry else []), True, ran_suites, fam_state)
+            fam_code = 1 if 1 in (fam_code, sub) else 2 if 2 in (fam_code, sub) else 0
+    if family:  # a family pass: the head pass tells a run that ran no lint CI step in any job of the family
+        family["ran"] += ran_lint
+    elif lint and not ran_lint and not (fam_state and fam_state["ran"]) and not tally["FAIL"] and not tally["unknown"] and not (sibling and told):  # a pass that ran no lint CI step proved nothing; any other line already gives the exit
         tally["unknown"] += not sibling  # a sibling job whose picked suite step CI's own if: skips proved nothing, and read nothing
         print("%-15s no lint CI step %s: %d of the job's %d steps are lint CI steps, and each one is skipped, not run, or unknown" % (
             "unknown", "would run" if dry else "ran", sum(k == "lint" for k in kind), len(steps)))
     code = 1 if tally["FAIL"] else 2 if tally["unknown"] else 0
+    code = 1 if 1 in (code, fam_code) else 2 if 2 in (code, fam_code) else 0
     if lint:
         if picked is None and elsewhere and not any(suites):
             print("%-15s suites of other jobs: --lint could not select them: %s" % ("not run", why))
         print("summary: %s %d of %d steps" % ("would run" if dry else "ran", ran, len(steps)))
-        for other in (j for j in jobs if j in elsewhere or j in reaching):  # the second pass: each other job that holds a picked suite, or a suite CI runs for this diff, run as CI's own list of jobs names it
+        for other in (j for j in jobs if (j in elsewhere or j in reaching) and j not in fam_jobs):  # the second pass: each other job that holds a picked suite, or a suite CI runs for this diff, run as CI's own list of jobs names it
             hit = picked.intersection(elsewhere.get(other, ())) if picked is not None else set()
             runner = job_runner(job_block(text, other))
             if hit and not runner.startswith("ubuntu"):
@@ -1897,7 +1955,7 @@ def main(argv, sibling=False, ran_suites=None):
                 "unknown", other, step_key(step_blocks(job_block(text, other))[i], "name") or "a step", job_runner(job_block(text, other)), sys.platform))
         code = 1 if tally["FAIL"] else code
         code = code or 2 * bool(tally["unknown"])  # a reached suite of a job no pass ran reads unknown
-    if not dry:
+    if not dry and not family:  # a family pass wrote to the head pass's log, which names it
         print("log=%s" % log)
     return code
 
