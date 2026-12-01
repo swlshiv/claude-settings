@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixture test for bin/verdict. Run: python lint/test_verdict.py -v"""
-import ast, os, re, shlex, shutil, signal, subprocess, sys, tempfile, time, types, unittest
+import ast, ctypes, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -2330,6 +2330,166 @@ class FailedSummary(unittest.TestCase):
         r, full = self.case(NODE_TAP_OK)
         self.assertIn("# fail 0", full, "the node summary never reached the log, so this run proves nothing")
         self.assert_pass(r)
+
+# The Windows tree kill of hooks/_nowindow.py: kill_tree on Windows, and run(..., tree=True) when its timeout fires. Each case starts a
+# real tree shaped like a cut run (python root, bash, python child, python grandchild). Every level is judged by a process handle:
+# WaitForSingleObject reads a process's end. Not by taskkill's exit code, and not by os.kill(pid, 0), where signal 0 is CTRL_C_EVENT.
+import git_bash  # noqa: E402  the one home of finding Git Bash (hooks/git_bash.py): never the System32 WSL launcher
+WIN_TREE_SKIP = "the Windows tree kill is judged through Windows process handles: it runs on Windows only (checks-windows-rest-2)"
+TREE_TIMEOUT = 8  # seconds the timed run gets: the four levels were ready in 0.8 to 1.8 s on this box, so 2 s could cut mid-start
+TREE_CAP = 20  # seconds a case waits for the tree to be ready, or for a level to end: a poll cap, well above a run
+TREE_ORDER = ("grand", "child", "bash", "root")  # deepest first, so a surviving grandchild is the failure a case names
+TREE_SCRIPT = r'''
+import os, subprocess, sys, threading
+kind, rec = sys.argv[1], sys.argv[2]
+
+
+def fwd(path):
+    return path.replace("\\", "/")
+
+
+def note(name, pid):
+    with open(rec, "a", encoding="utf-8") as f:
+        f.write("%s %d\n" % (name, pid))
+
+
+if kind == "root":
+    note("root", os.getpid())
+    env = dict(os.environ, TREE_PY=fwd(sys.executable), TREE_SELF=fwd(os.path.abspath(__file__)), TREE_REC=fwd(rec))
+    # The `; true` keeps bash alive as the parent: a lone command would be exec'd in place of bash.
+    subprocess.Popen([sys.argv[3], "-c", '"$TREE_PY" "$TREE_SELF" child "$TREE_REC"; true'], env=env)
+elif kind == "child":
+    note("bash", os.getppid())
+    note("child", os.getpid())
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "grand", rec])
+else:
+    note("grand", os.getpid())
+    with open(rec + ".ready", "w", encoding="utf-8") as f:  # written last: every level above has written its pid by now
+        f.write("ready")
+threading.Event().wait()
+'''
+PROCESS_TERMINATE, SYNCHRONIZE, WAIT_OBJECT_0 = 0x0001, 0x00100000, 0
+_KERNEL = {}
+
+
+def win_kernel32():
+    """kernel32 with the handle calls typed, so a handle is not cut to an int."""
+    if "k" not in _KERNEL:
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype, k.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.WaitForSingleObject.restype, k.WaitForSingleObject.argtypes = wintypes.DWORD, [wintypes.HANDLE, wintypes.DWORD]
+        k.TerminateProcess.restype, k.TerminateProcess.argtypes = wintypes.BOOL, [wintypes.HANDLE, wintypes.UINT]
+        k.CloseHandle.restype, k.CloseHandle.argtypes = wintypes.BOOL, [wintypes.HANDLE]
+        _KERNEL["k"] = k
+    return _KERNEL["k"]
+
+
+def hold_process(pid):
+    """A handle to pid. While it is open the pid cannot be reused. Raises when pid has already ended."""
+    h = win_kernel32().OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, False, pid)
+    if not h:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return h
+
+
+def has_ended(h, cap):
+    """True once the process behind handle h has ended, within `cap` seconds. A wait on the handle, never a fixed sleep."""
+    return win_kernel32().WaitForSingleObject(h, int(cap * 1000)) == WAIT_OBJECT_0
+
+
+def end_held(handles):
+    """Ends each process a case still holds, by its handle, and closes the handle. Cleanup only: never a pid found by name."""
+    k = win_kernel32()
+    for h in handles:
+        k.TerminateProcess(h, 1)
+        k.CloseHandle(h)
+
+
+class ThreadPoll:
+    """What wait_for reads as `proc` for a run on a thread: the run has ended once the thread is no longer alive."""
+    def __init__(self, thread):
+        self.thread = thread
+
+    def poll(self):
+        return None if self.thread.is_alive() else 0
+
+
+@unittest.skipUnless(os.name == "nt", WIN_TREE_SKIP)
+class WindowsTreeKill(unittest.TestCase):
+    def setUp(self):
+        self.holds = {}
+
+    def start_tree(self):
+        """Writes the tree script into a fresh run folder. -> (record path, root command). The folder's cleanup is queued first, so
+        the processes a case holds end before it (cleanups run last-in first-out)."""
+        bash = git_bash.find_git_bash()
+        self.assertIsNotNone(bash, "Git Bash was not found: the tree's bash level cannot start")
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        script = os.path.join(d.name, "tree.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(TREE_SCRIPT)
+        rec = os.path.join(d.name, "levels.txt")
+        return rec, [sys.executable, script, "root", rec, bash]
+
+    def await_tree(self, rec, proc, out=None):
+        """Waits until the tree is ready. A run that ended first raises what it raised, so a crash stays a crash, not a red."""
+        wait_for(rec + ".ready", TREE_CAP, proc)
+        if os.path.exists(rec + ".ready"):
+            return
+        if out and "exc" in out:
+            raise out["exc"]
+        self.fail("the tree did not become ready within %s s of its start" % TREE_CAP)
+
+    def read_levels(self, rec):
+        levels = {}
+        with open(rec, encoding="utf-8") as f:
+            for line in f:
+                name, pid = line.split()
+                levels[name] = int(pid)
+        self.assertEqual(sorted(levels), sorted(TREE_ORDER), "the tree wrote %s, not all four levels" % sorted(levels))
+        return levels
+
+    def watch(self, levels):
+        """Holds every level while the tree is ready, so each one's end is read from its handle. Cleanup ends what is still held."""
+        self.addCleanup(lambda: end_held(list(self.holds.values())))
+        for name in TREE_ORDER:
+            self.holds[name] = hold_process(levels[name])
+
+    def assert_ended(self, levels, when):
+        for name in TREE_ORDER:
+            self.assertTrue(has_ended(self.holds[name], TREE_CAP), "%s pid %d still running %s" % (name, levels[name], when))
+
+    def test_kill_tree_on_windows_ends_the_grandchild(self):
+        rec, cmd = self.start_tree()
+        root = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(root.kill)
+        self.await_tree(rec, root)
+        levels = self.read_levels(rec)
+        self.watch(levels)
+        _nowindow.kill_tree(root, signal.SIGTERM)
+        self.assert_ended(levels, "after kill_tree on Windows")
+
+    def test_control_taskkill_tree_ends_the_recorded_tree(self):
+        """Control on origin/main: the judge reads a death, and the tree is one that taskkill /T reaches from the root."""
+        rec, cmd = self.start_tree()
+        root = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(root.kill)
+        self.await_tree(rec, root)
+        levels = self.read_levels(rec)
+        self.watch(levels)
+        _nowindow.taskkill_tree(root.pid)
+        self.assert_ended(levels, "after taskkill_tree on the root")
+
+    def test_kill_tree_on_windows_skips_a_reaped_root(self):
+        root = subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        root.wait(timeout=TREE_CAP)
+        self.assertIsNotNone(root.poll(), "the root was not reaped, so this case proves nothing")
+        with mock.patch.object(_nowindow, "taskkill_tree") as taskkill:
+            _nowindow.kill_tree(root, signal.SIGTERM)
+        self.assertEqual(taskkill.call_count, 0, "kill_tree ran taskkill on a reaped root, whose pid may now belong to another process")
+
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
