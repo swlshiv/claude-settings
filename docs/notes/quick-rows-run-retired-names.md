@@ -1,0 +1,1 @@
+- quick-rows-run-retired-names: Before every ready pass, the pre-pass quick rows also run the Retired names row (lint/test_retired_names.py) alone. On this PC it takes 50.3 s (measured by the roles lane on Dec 1, 2026). Two ready passes failed on that row on Dec 1 (PR 4134 and PR 4129), each wasting about 6 minutes. Seen: 2026-12-01 x1
