@@ -80,7 +80,7 @@ the desktop app has none.
   newest pointer for the same project dir (none when that session has no handoff); with no
   pointer, the newest handoff whose PreCompact state `repo` is that dir; with none, says
   "no handoff". It also names the new session's own handoff. Every reorient then sweeps
-  unusable pointers and stale .dir, .reread, .audit and .rewrite records (sweep()).
+  unusable pointers and stale .dir, .reread, .audit, .rewrite and .checkpoint records (sweep()).
   Spec: docs/decisions/precompact-handoff.md, item 8.
 
 Compaction check (no mode; hooks/daily_note.py calls it at SessionStart): cc_version_check()
@@ -117,7 +117,7 @@ DIGEST_CAP = 60_000
 DIGEST_SINCE_CAP = 200_000
 REFUSED_MAX_LINES = 50
 REFUSED_MAX_CHARS = 200
-# A .dir, .reread, .audit or .rewrite record this old has no live session: Claude Code deletes a transcript after
+# A .dir, .reread, .audit, .rewrite or .checkpoint record this old has no live session: Claude Code deletes a transcript after
 # cleanupPeriodDays (default 30), so no session that old can resume. The record sets no value.
 STALE_AGE = 30 * 86400
 NUDGE_FLOOR = 200_000
@@ -453,6 +453,13 @@ def rewrite_flag_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.rewrite" % session_id)
 
 
+def checkpoint_flag_path(session_id):
+    """The flag run_nudge leaves when the Stop checkpoint block fires: the handoff write it asked for is still to come, and
+    that one write owes no re-read (reread_check.take_checkpoint). Defined here so SessionEnd, PostCompact and sweep can
+    drop it."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.checkpoint" % session_id)
+
+
 def record_dir(session_id, cwd):
     """Record the session's project dir in <sid>.dir, so the fork fallback finds a session
     that never compacted. Every handoff hook that runs for a session calls this."""
@@ -480,7 +487,7 @@ def recorded_dir(session_id):
 
 def run_session_end(payload):
     """SessionEnd: record the dir for any reason. Only reason `clear` leaves a pointer to
-    the old session, and drops that session's re-read, audit and rewrite flags."""
+    the old session, and drops that session's re-read, audit, rewrite and checkpoint flags."""
     session_id = payload.get("session_id", "")
     if not session_id:
         return 0
@@ -488,7 +495,8 @@ def run_session_end(payload):
     record_dir(session_id, cwd)
     if payload.get("reason") != "clear":
         return 0
-    for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id)):
+    for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id),
+                 checkpoint_flag_path(session_id)):
         try:
             os.remove(flag)
         except OSError:
@@ -614,7 +622,7 @@ def pointers():
 
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
-    session has no handoff, and a .dir, .reread, .audit or .rewrite record older than STALE_AGE. Another dir's
+    session has no handoff, and a .dir, .reread, .audit, .rewrite or .checkpoint record older than STALE_AGE. Another dir's
     pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
@@ -624,7 +632,7 @@ def sweep(cwd):
     for name in os.listdir(sdir) if os.path.isdir(sdir) else []:
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
-        if ext in (".dir", ".reread", ".audit", ".rewrite") and "." not in base and os.path.isfile(path):
+        if ext in (".dir", ".reread", ".audit", ".rewrite", ".checkpoint") and "." not in base and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
@@ -1554,9 +1562,17 @@ def run_nudge(payload):
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(state, f)
+        if not facts:  # a Stop that fires no checkpoint block: the write it asked for earlier is no longer pending
+            try:
+                os.remove(checkpoint_flag_path(session_id))
+            except OSError:
+                pass
         if facts:
             size, messages = facts
             ensure_handoff_dir(session_id)
+            os.makedirs(os.path.dirname(checkpoint_flag_path(session_id)), exist_ok=True)
+            with open(checkpoint_flag_path(session_id), "w", encoding="utf-8") as f:
+                f.write("1")
             reason = ("Context is about %dk tokens, messages about %dk. Rewrite your handoff at %s now, the "
                       "whole file; never append. Follow step 4 of %s for its sections and their order. "
                       "Then continue."
