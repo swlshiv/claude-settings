@@ -16051,7 +16051,7 @@ class RedMainBrake(Env):
         self.assert_rerun_remedy(detail, self.CAN_CANCELLED)
 
     def test_a_lone_cancelled_run_with_no_job_names_the_plain_rerun_not_the_failed_only_one(self):
-        """Rests on the owner's 15:38 CST Nov 25, 2026 words ("had super well detailed plans and just need to be executed upon"), which the ledger does not tie to this remedy; asked of the owner: `--failed` re-runs only the failed and cancelled jobs.
+        """`--failed` re-runs only the failed and cancelled jobs.
         A run cancelled before any job started has neither, and GitHub may refuse a failed-only re-run of it, so its remedy is the plain rerun.
         The plain form for a run with no jobs rests only on a code comment (merge/merge.py about line 2066) and is unmeasured."""
         runs, jobs = self.lone_cancelled(jobs=[])
