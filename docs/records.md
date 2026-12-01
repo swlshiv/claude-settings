@@ -648,6 +648,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](../docs/debts/start-session-load-unbraked.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](../docs/debts/stops-holds-reword-gap.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](../docs/debts/sweep-reaps-local-stable.md) |
+| `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](../docs/debts/taskstop-leaves-tree.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](../docs/debts/time-pinned-first-line-only.md) |
 | `time-pinned-new-test-old-sleep` | `--check --base` fails only on a finding whose own line the branch adds. | [`docs/debts/time-pinned-new-test-old-sleep.md`](../docs/debts/time-pinned-new-test-old-sleep.md) |
 | `time-pinned-offset-clock-input` | `self.assertIsNone(f(1, time.monotonic() - 1))` reads a clock difference inside an assert call's arguments, so the finder lists it as an elapsed-assert. | [`docs/debts/time-pinned-offset-clock-input.md`](../docs/debts/time-pinned-offset-clock-input.md) |

@@ -179,6 +179,7 @@ LINUX_SUITES = {
     "python3 hooks/test_page_link_check.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_daily_note.py": (None, None),
     "python3 hooks/test_nowindow.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_compile_queue_cpu.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_auto_mode_allow.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch_stop.py": (NO_MD_SCOPE_CONDITION, None),
