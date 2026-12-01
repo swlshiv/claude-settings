@@ -183,55 +183,82 @@ def cpu_seconds(text):
     return int(days or 0) * 86400 + int(hours or 0) * 3600 + int(mins) * 60 + float(secs)
 
 
-WIN_UNREADABLE = "?"  # the stat of a Windows row whose CPU could not be read (access denied): the row has no time, so a caller reads no sample
+WIN_UNREADABLE = "?"  # the stat of a Windows row whose CPU could not be read (access denied); the row's time is 0
 WIN_PROCESS_SNAPSHOT = 0x2  # TH32CS_SNAPPROCESS
 WIN_QUERY_LIMITED = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION: enough for GetProcessTimes, and granted for a process of the same user
+WIN_JOB_ACCOUNTING = 1  # JobObjectBasicAccountingInformation
+_WIN = {}  # the one typed kernel32 (and its structures), made on first use
+
+
+def _win_api():
+    """(kernel32, Entry, Accounting) for the Windows reads below, with every handle call typed so a handle is not cut to an int. Own copy of
+    kernel32: the argtypes set here must not change the shared windll's."""
+    if not _WIN:
+        import ctypes
+        from ctypes import wintypes
+
+        class Entry(ctypes.Structure):  # PROCESSENTRY32W
+            _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                        ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                        ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                        ("szExeFile", wintypes.WCHAR * 260)]
+
+        class Accounting(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION
+            _fields_ = [("TotalUserTime", ctypes.c_longlong), ("TotalKernelTime", ctypes.c_longlong),
+                        ("ThisPeriodTotalUserTime", ctypes.c_longlong), ("ThisPeriodTotalKernelTime", ctypes.c_longlong),
+                        ("TotalPageFaultCount", wintypes.DWORD), ("TotalProcesses", wintypes.DWORD),
+                        ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD)]
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = ctypes.c_void_p
+        k.CreateToolhelp32Snapshot.restype, k.CreateToolhelp32Snapshot.argtypes = h, [wintypes.DWORD, wintypes.DWORD]
+        for name in ("Process32FirstW", "Process32NextW"):
+            fn = getattr(k, name)
+            fn.restype, fn.argtypes = wintypes.BOOL, [h, ctypes.POINTER(Entry)]
+        k.OpenProcess.restype, k.OpenProcess.argtypes = h, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.GetProcessTimes.restype = wintypes.BOOL
+        k.GetProcessTimes.argtypes = [h] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+        k.CloseHandle.restype, k.CloseHandle.argtypes = wintypes.BOOL, [h]
+        k.CreateJobObjectW.restype, k.CreateJobObjectW.argtypes = h, [h, wintypes.LPCWSTR]
+        k.AssignProcessToJobObject.restype, k.AssignProcessToJobObject.argtypes = wintypes.BOOL, [h, h]
+        k.QueryInformationJobObject.restype = wintypes.BOOL
+        k.QueryInformationJobObject.argtypes = [h, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p]
+        _WIN.update(k=k, Entry=Entry, Accounting=Accounting)
+    return _WIN["k"], _WIN["Entry"], _WIN["Accounting"]
 
 
 def win_process_table():
     """(rows, kids, note) as proc_table gives them, read on Windows with ctypes: a Toolhelp32 snapshot for each pid's parent, and
     GetProcessTimes for its CPU (user + kernel), written as [hh:]mm:ss.fff so cpu_seconds reads it. Windows has no zombie, so stat is "S";
-    a pid whose CPU cannot be read keeps its row with stat WIN_UNREADABLE and time 0. note is "(Toolhelp did not answer: ...)" when the
-    snapshot cannot be taken. Cost: one snapshot and one handle open and close for each process on the machine, no process started."""
+    a pid whose CPU cannot be read keeps its row with stat WIN_UNREADABLE and time 0. A process created before its parent is not its child
+    (the parent's pid was reused), so it is left out of kids. The live processes only: the CPU of one that has ended is in job_cpu.
+    note is "(Toolhelp did not answer: ...)" when the snapshot cannot be taken.
+    Cost: one snapshot and one handle open and close for each process on the machine, no process started."""
     import ctypes
     from ctypes import wintypes
-
-    class Entry(ctypes.Structure):
-        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
-                    ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
-                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
-                    ("szExeFile", wintypes.WCHAR * 260)]
-
     try:
-        k = ctypes.WinDLL("kernel32", use_last_error=True)  # own copy: the argtypes below must not change the shared windll's
-        k.CreateToolhelp32Snapshot.restype, k.CreateToolhelp32Snapshot.argtypes = ctypes.c_void_p, [wintypes.DWORD, wintypes.DWORD]
-        for name in ("Process32FirstW", "Process32NextW"):
-            fn = getattr(k, name)
-            fn.restype, fn.argtypes = wintypes.BOOL, [ctypes.c_void_p, ctypes.POINTER(Entry)]
-        k.OpenProcess.restype, k.OpenProcess.argtypes = ctypes.c_void_p, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
-        k.GetProcessTimes.restype = wintypes.BOOL
-        k.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(wintypes.FILETIME)] * 4
-        k.CloseHandle.restype, k.CloseHandle.argtypes = wintypes.BOOL, [ctypes.c_void_p]
+        k, Entry, _ = _win_api()
         snap = k.CreateToolhelp32Snapshot(WIN_PROCESS_SNAPSHOT, 0)
         if snap is None or snap == ctypes.c_void_p(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
     except (OSError, AttributeError) as exc:
         return {}, {}, "(Toolhelp did not answer: %s)" % type(exc).__name__
 
-    def cpu_text(pid):
-        """The pid's CPU as a ps-style time text, or None when it cannot be read."""
+    def read(pid):
+        """(the pid's CPU as a ps-style time text, its creation time), each None when it cannot be read."""
         handle = k.OpenProcess(WIN_QUERY_LIMITED, False, pid)
         if not handle:
-            return None
+            return None, None
         try:
             made, gone, kernel, user = (wintypes.FILETIME() for _ in range(4))
             if not k.GetProcessTimes(handle, made, gone, kernel, user):
-                return None
+                return None, None
             ticks = sum((t.dwHighDateTime << 32) | t.dwLowDateTime for t in (kernel, user))  # 100 ns each
+            born = (made.dwHighDateTime << 32) | made.dwLowDateTime
         finally:
             k.CloseHandle(handle)
         secs = ticks / 1e7
-        return "%d:%02d:%06.3f" % (secs // 3600, secs % 3600 // 60, secs % 60)
+        return "%d:%02d:%06.3f" % (secs // 3600, secs % 3600 // 60, secs % 60), born
 
     pairs = []
     try:
@@ -243,12 +270,54 @@ def win_process_table():
             ok = k.Process32NextW(snap, ctypes.byref(entry))
     finally:
         k.CloseHandle(snap)
-    rows, kids = {}, {}
+    rows, kids, born = {}, {}, {}
     for pid, ppid in pairs:
-        text = cpu_text(pid)
+        text, born[pid] = read(pid)
         rows[str(pid)] = [str(pid), str(ppid), "S" if text else WIN_UNREADABLE, text or "0:00:00"]
-        kids.setdefault(str(ppid), []).append(str(pid))
+    for pid, ppid in pairs:
+        if born.get(ppid) is None or born[pid] is None or born[ppid] <= born[pid]:  # an unread time cannot rule a child out
+            kids.setdefault(str(ppid), []).append(str(pid))
     return rows, kids, ""
+
+
+def put_in_job(proc):
+    """Windows: puts the Popen `proc` in a new Job Object, so job_cpu can read the CPU of its whole tree, the processes that have ended
+    and those whose parent ended included. It sets no limit (no kill-on-close): the job ends nothing, and a process that outlives the
+    caller runs on. Call it right after Popen: a process proc started before this call is not in the job. Stores the job on proc.
+    -> True when proc is in the job; False when the job could not be made or proc not assigned (a job that cannot nest, or no Windows),
+    so job_cpu reads None. Cost: two kernel calls, no process."""
+    proc.job = None
+    if os.name != "nt":
+        return False
+    try:
+        k = _win_api()[0]
+        job = k.CreateJobObjectW(None, None)
+        if not job:
+            return False
+        if not k.AssignProcessToJobObject(job, int(proc._handle)):
+            k.CloseHandle(job)
+            return False
+        proc.job = job
+        return True
+    except (OSError, AttributeError, ValueError, TypeError):
+        return False
+
+
+def job_cpu(proc):
+    """Windows: CPU seconds (user + kernel) that every process the job of `proc` ever held has used, the ended ones included. None when
+    there is no job (put_in_job gave False, or never ran) or the read fails: an unknown, never a count of zero. Cost: one kernel call."""
+    job = getattr(proc, "job", None)
+    if not job or os.name != "nt":
+        return None
+    try:
+        import ctypes
+        k, _, Accounting = _win_api()
+        info = Accounting()
+        if not k.QueryInformationJobObject(job, WIN_JOB_ACCOUNTING, ctypes.byref(info), ctypes.sizeof(info), None):
+            return None
+        return (info.TotalUserTime + info.TotalKernelTime) / 1e7
+    except (OSError, AttributeError, ValueError, TypeError):
+        return None
 
 
 def proc_table(timeout=TOOL_TIMEOUT, runner=None):
@@ -282,8 +351,9 @@ def reaped_seconds(pid):
 
 
 def reaped_readable():
-    """True where reaped_seconds can read (the /proc stat file exists), so a tree's CPU counts the short children it has waited for."""
-    return os.path.exists("/proc/self/stat")
+    """True where a tree's CPU counts the short children that have ended: where reaped_seconds can read (the /proc stat file exists), and
+    on Windows, where the sample reads the tree's CPU from its Job Object (job_cpu), which keeps the time of an ended process."""
+    return os.name == "nt" or os.path.exists("/proc/self/stat")
 
 
 def tree_cpu(table, pid, own=False, reaped=None):
