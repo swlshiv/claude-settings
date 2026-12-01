@@ -2461,6 +2461,27 @@ class WindowsTreeKill(unittest.TestCase):
         for name in TREE_ORDER:
             self.assertTrue(has_ended(self.holds[name], TREE_CAP), "%s pid %d still running %s" % (name, levels[name], when))
 
+    def test_run_tree_timeout_on_windows_ends_the_whole_tree(self):
+        rec, cmd = self.start_tree()
+        out = {}
+
+        def go():
+            try:
+                _nowindow.run(cmd, timeout=TREE_TIMEOUT, tree=True, capture_output=True)
+            except BaseException as exc:  # a crash is re-raised below, so it stays a crash
+                out["exc"] = exc
+        thread = threading.Thread(target=go, daemon=True)
+        thread.start()
+        self.await_tree(rec, ThreadPoll(thread), out)
+        levels = self.read_levels(rec)
+        self.watch(levels)
+        thread.join(TREE_TIMEOUT + TREE_CAP)
+        self.assertFalse(thread.is_alive(), "run(tree=True) did not return within its timeout plus %s s: the wait after the kill hangs" % TREE_CAP)
+        if "exc" in out and not isinstance(out["exc"], subprocess.TimeoutExpired):
+            raise out["exc"]
+        self.assertIn("exc", out, "run(tree=True) returned without reaching its timeout")
+        self.assert_ended(levels, "after the timed-out run")
+
     def test_kill_tree_on_windows_ends_the_grandchild(self):
         rec, cmd = self.start_tree()
         root = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2489,6 +2510,27 @@ class WindowsTreeKill(unittest.TestCase):
         with mock.patch.object(_nowindow, "taskkill_tree") as taskkill:
             _nowindow.kill_tree(root, signal.SIGTERM)
         self.assertEqual(taskkill.call_count, 0, "kill_tree ran taskkill on a reaped root, whose pid may now belong to another process")
+
+    def test_run_tree_keeps_check_input_capture(self):
+        """tree=True keeps check, input and capture_output: for an empty and a full-size stdin, on success and on a nonzero exit,
+        the same result or CalledProcessError as subprocess.run."""
+        echo = [sys.executable, "-c",
+                "import sys; data = sys.stdin.buffer.read(); sys.stdout.buffer.write(data.upper()); "
+                "sys.stderr.buffer.write(b'warn'); sys.exit(int(sys.argv[1]))"]
+        for data in (b"", b"ab" * 150000):
+            for code in ("0", "3"):
+                with self.subTest(stdin_bytes=len(data), exit=code):
+                    want = self.checked(subprocess.run, echo + [code], data)
+                    got = self.checked(_nowindow.run, echo + [code], data, tree=True)
+                    self.assertEqual(got, want, "run(tree=True, check=True, input=, capture_output=True) differs from subprocess.run")
+
+    @staticmethod
+    def checked(runner, cmd, data, **kw):
+        try:
+            done = runner(cmd, input=data, capture_output=True, check=True, **kw)
+        except subprocess.CalledProcessError as exc:
+            return ("raised", exc.cmd, exc.returncode, exc.stdout, exc.stderr)
+        return ("returned", done.args, done.returncode, done.stdout, done.stderr)
 
 
 def tearDownModule():
