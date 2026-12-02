@@ -3362,5 +3362,70 @@ class ConceptPage(unittest.TestCase):
                          "page one's failed read: %r" % pieces)
 
 
+# ---- the outsider fixed numbers section: one page section rendered from hooks/limits.json --------------
+
+LIMITS_PY = os.path.join(ROOT, "hooks", "limits.py")
+LIMITS_ROWS = [
+    {"id": "fixture-read-limit", "value": 4321, "unit": "tokens", "imposer": "Claude Code Read tool",
+     "source": "https://example.invalid/read-tool", "date": "2026-11-01"},
+    {"id": "fixture-review-rounds", "value": 3, "unit": "rounds", "imposer": "owner", "owner_picked": True,
+     "source": "owner, fixture", "date": "2026-12-02"},
+]
+LIMITS_COLUMNS = ["id", "value", "unit", "imposer", "source", "date"]
+SECTION_HEAD = re.compile(r"^(#+) Outsider fixed numbers$", re.M)
+
+
+def table_cells(line):
+    return [cell.strip().strip("`").strip() for cell in line.strip().strip("|").split("|")]
+
+
+class OutsiderNumbersSection(Tree):
+    """docs/catalog.md's "Outsider fixed numbers" section renders from hooks/limits.json: one row per limit, and a
+    change to that file makes the page stale until it is regenerated (decision outsider-fixed-numbers)."""
+
+    def limits_root(self, rows):
+        tree = clean()
+        tree["hooks/limits.json"] = json.dumps({"rows": rows}, indent=1)
+        root = self.tree(tree)
+        if os.path.isfile(LIMITS_PY):  # the reader, for a generator that imports it from the fixture's hooks folder
+            put(root, "hooks/limits.py", read(LIMITS_PY))
+        return root
+
+    def section(self, page):
+        """The text under the section's heading, up to the next heading of the same or a higher level, or None."""
+        found = SECTION_HEAD.search(page)
+        if not found:
+            return None
+        rest = page[found.end():]
+        nxt = re.search(r"^#{1,%d} " % len(found.group(1)), rest, re.M)
+        return rest[:nxt.start()] if nxt else rest
+
+    def test_section_has_one_row_per_limit_read_from_the_fixture_file(self):
+        root = self.limits_root(LIMITS_ROWS)
+        self.publish(root)
+        section = self.section(read(os.path.join(root, "docs", "catalog.md")))
+        self.assertIsNotNone(section, "docs/catalog.md has no Outsider fixed numbers section")
+        self.assertIn("hooks/limits.json", section,
+                      "the Outsider fixed numbers section does not name hooks/limits.json as the one home")
+        lines = [table_cells(line) for line in section.splitlines() if line.strip().startswith("|")]
+        self.assertTrue([cells for cells in lines if [c.lower() for c in cells] == LIMITS_COLUMNS],
+                        "the section has no table with the columns id, value, unit, imposer, source, date")
+        for row in LIMITS_ROWS:
+            want = [str(row[column]) for column in LIMITS_COLUMNS]
+            self.assertIn(want, lines, "the section has no row %r for limit %s" % (want, row["id"]))
+
+    def test_a_changed_limits_file_makes_the_page_stale_until_regenerated(self):
+        root = self.limits_root(LIMITS_ROWS)
+        self.publish(root)
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 0, "scope: a page just published does not pass --check: " + out + err)
+        changed = [dict(LIMITS_ROWS[0], value=9999), LIMITS_ROWS[1]]
+        put(root, "hooks/limits.json", json.dumps({"rows": changed}, indent=1))
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 1, "--check exits %d after hooks/limits.json changed, not 1: the page is not rendered from that file"
+                         % code)
+        self.assertIn("catalog", out + err, "--check does not name the stale page: %r" % (out + err))
+
+
 if __name__ == "__main__":
     unittest.main()
