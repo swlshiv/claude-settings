@@ -525,21 +525,21 @@ LOG_CHECKS = LOG_CHECKS + FG_SCOPE_CHECKS
 #
 # A checkout, switch or reset that moves HEAD, or that changes the files of a checkout where this session's own long
 # background command runs, is refused under fg-bash-while-bg with a second reason. A background command's verdict or push
-# would read a tree that someone else moved mid-run (incident 2026-12-01 09:43 CST: a detached checkout of another PR's
-# head, while `verdict merge 4111 --confirm` ran in the same checkout). The reason names no target, and it gives no
+# would read a tree that someone else moved mid-run (a detached checkout of another PR's head, while
+# `verdict merge 4111 --confirm` ran in the same checkout). The reason names no target, and it gives no
 # run_in_background remedy: backgrounding the switch changes nothing.
 #
 # Liveness, shared with the foreground reason: a background command is running when its output file exists, its last
 # line holds no end marker (`[exited with code N]` or `[killed]`), and it is under 24 h old. A missing output file reads
-# as not running. The age runs from the launch stamp to the newest stamp of the transcript, so no clock is read, and every
-# stamp here is fixed. Only a long background command counts: `sleep`, `mail wait` and background agents do not.
+# as not running. The age runs from the launch timestamp to the newest timestamp of the transcript, so no clock is read, and every
+# timestamp here is fixed. Only a long background command counts: `sleep`, `mail wait` and background agents do not.
 # The checkout is the folder of the run (the launch record's cwd), compared with the checkout the call moves, by stat.
 
 BTS_TREE = os.path.join(ROOT, "bts-tree")  # the checkout a background merge runs in
 BTS_SECOND = os.path.join(ROOT, "bts-second")  # a second checkout of this session, with no background work in it
 BTS_OUT = os.path.join(ROOT, "bts-out")  # the output files the background jobs name
 BTS_TRANSCRIPTS = os.path.join(ROOT, "bts-transcripts")
-BTS_T0 = "2026-12-01T10:00:00.000Z"  # the launch stamp of a recent job, and the newest stamp of each transcript
+BTS_T0 = "2026-12-01T10:00:00.000Z"  # the launch timestamp of a recent job, and the newest timestamp of each transcript
 BTS_OLD = "2026-11-28T10:00:00.000Z"  # a launch more than 24 h before BTS_T0
 BTS_SHA = "9f2c7e1b4d8a6035c1e2f7a9b3d4e5f60718293a"
 BTS_BRANCH = "pr-head-probe"
@@ -557,51 +557,51 @@ def bts_output(name):
     return os.path.join(BTS_OUT, name + ".output")
 
 
-def bts_use(call_id, name, tool_input, stamp, cwd=BTS_TREE):
+def bts_use(call_id, name, tool_input, timestamp, cwd=BTS_TREE):
     """An assistant record that calls a tool, from the folder cwd."""
-    return {"type": "assistant", "timestamp": stamp, "cwd": cwd, "message": {"role": "assistant", "content": [
+    return {"type": "assistant", "timestamp": timestamp, "cwd": cwd, "message": {"role": "assistant", "content": [
         {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}]}}
 
 
-def bts_launch(call_id, command, job_id, out, stamp=BTS_T0):
+def bts_launch(call_id, command, job_id, out, timestamp=BTS_T0):
     """A background command in BTS_TREE, and its launch result, which names the output file out."""
     text = "Command running in background with ID: %s. Output is being written to: %s" % (job_id, out)
     return [bts_use(call_id, "Bash", {"command": command, "description": "tree switch test", "run_in_background": True},
-                    stamp),
+                    timestamp),
             fg_result(call_id, text, {"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": job_id},
-                      stamp)]
+                      timestamp)]
 
 
-def bts_merge_job(name, stamp=BTS_T0):
-    return bts_launch("call-" + name, BTS_MERGE, "job-" + name, bts_output(name), stamp)
+def bts_merge_job(name, timestamp=BTS_T0):
+    return bts_launch("call-" + name, BTS_MERGE, "job-" + name, bts_output(name), timestamp)
 
 
-def bts_notice(job_id, status, out, stamp=BTS_T0):
+def bts_notice(job_id, status, out, timestamp=BTS_T0):
     text = ("<task-notification>\n<task-id>%s</task-id>\n<tool-use-id>toolu_%s</tool-use-id>\n"
             "<output-file>%s</output-file>\n<status>%s</status>\n"
             "<summary>tree switch test</summary>\n</task-notification>" % (job_id, job_id, out, status))
-    return {"type": "user", "timestamp": stamp, "message": {"role": "user", "content": text}}
+    return {"type": "user", "timestamp": timestamp, "message": {"role": "user", "content": text}}
 
 
-def bts_stop(call_id, job_id, stamp=BTS_T0):
+def bts_stop(call_id, job_id, timestamp=BTS_T0):
     """A TaskStop call that stops the background merge job_id, and its result."""
     body = {"message": "Successfully stopped task: %s (%s)" % (job_id, BTS_MERGE), "task_id": job_id,
             "task_type": "local_bash", "command": BTS_MERGE}
-    return [bts_use(call_id, "TaskStop", {"task_id": job_id}, stamp),
-            fg_result(call_id, json.dumps(body), {"message": body["message"], "task_id": job_id}, stamp)]
+    return [bts_use(call_id, "TaskStop", {"task_id": job_id}, timestamp),
+            fg_result(call_id, json.dumps(body), {"message": body["message"], "task_id": job_id}, timestamp)]
 
 
-def bts_agent(call_id, agent_id, out, stamp=BTS_T0):
+def bts_agent(call_id, agent_id, out, timestamp=BTS_T0):
     """A background agent launched async in BTS_TREE, and its launch result."""
     tur = {"isAsync": True, "status": "async_launched", "agentId": agent_id, "outputFile": out}
     return [bts_use(call_id, "Agent", {"description": "tree switch test", "prompt": "tree switch test",
-                                       "subagent_type": "general-purpose", "run_in_background": True}, stamp),
-            fg_result(call_id, "Async agent launched successfully.\nagentId: %s" % agent_id, tur, stamp)]
+                                       "subagent_type": "general-purpose", "run_in_background": True}, timestamp),
+            fg_result(call_id, "Async agent launched successfully.\nagentId: %s" % agent_id, tur, timestamp)]
 
 
-def bts_text(text, stamp):
+def bts_text(text, timestamp):
     """A plain user message, which closes nothing."""
-    return {"type": "user", "timestamp": stamp, "message": {"role": "user", "content": text}}
+    return {"type": "user", "timestamp": timestamp, "message": {"role": "user", "content": text}}
 
 
 # One transcript and one output file per state: (records, output text). None writes no output file. Each state is named
@@ -620,7 +620,7 @@ BTS_STATES = {
     "exit-one": (bts_merge_job("exit-one"), "merge 4111: " + "checks are slow, " * 12 + "\n[exited with code 1]\n"),
     "killed": (bts_merge_job("killed"), "merge 4111: stopped\n[killed]\n"),
     "missing": (bts_merge_job("missing"), None),
-    "old": (bts_merge_job("old", stamp=BTS_OLD) + [bts_text("ok", BTS_T0)], BTS_NOTE),
+    "old": (bts_merge_job("old", timestamp=BTS_OLD) + [bts_text("ok", BTS_T0)], BTS_NOTE),
     "blank-last": (bts_merge_job("blank-last"), "merge 4111: step 1 of 3\n\n"),
     "midfile-end": (bts_merge_job("midfile-end"), "[exited with code 0]\nmore output came after the marker\n"),
     "empty": (bts_merge_job("empty"), ""),
@@ -742,7 +742,7 @@ bts_allow("fg-bash-while-bg: tree switch: a switch from an agent, with agent_id 
 bts_allow("fg-bash-while-bg: tree switch: a switch with no transcript is allowed",
           "git switch " + BTS_BRANCH, None)
 
-# ALLOWED on liveness: an end marker that is last, a missing output file, and a launch more than 24 h before the newest stamp.
+# ALLOWED on liveness: an end marker that is last, a missing output file, and a launch more than 24 h before the newest timestamp.
 bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once a short output file ends with an exit 0 marker",
           "git switch " + BTS_BRANCH, "exit-zero")
 bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once a long output file ends with an exit 1 marker",
@@ -751,7 +751,7 @@ bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once the output fi
           "git switch " + BTS_BRANCH, "killed")
 bts_allow("fg-bash-while-bg: tree switch: a switch is allowed when the background merge's output file is missing",
           "git switch " + BTS_BRANCH, "missing")
-bts_allow("fg-bash-while-bg: tree switch: a switch is allowed when the background merge started more than 24 h before the newest stamp",
+bts_allow("fg-bash-while-bg: tree switch: a switch is allowed when the background merge started more than 24 h before the newest timestamp",
           "git switch " + BTS_BRANCH, "old")
 
 
