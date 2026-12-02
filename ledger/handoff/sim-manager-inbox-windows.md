@@ -1321,6 +1321,8 @@ approved for now -- with a note that we'll get to these again evnetually
 
 ```
 ### 2026-12-02 15:03 CST (UTC-06:00)
+- fb-1503-1 [question] -> answered ("doesnt sendmessage though go from session to session?": systemMessage is a hook output field shown to him; SendMessage is the tool between sessions; question 52 still open)
+- fb-1503-2 [standing] -> handoff (question 53 "go" on 53a; fed roles; no home on main until the build rewrites decision search-claim-matches-search; handoff "Rulings with NO HOME YET"; open sheet NIGHT RUN block, "OWNER RULES QUESTION 53" entry)
 ```
 <!-- reply 2 -->
 > systemMessage reaches you only,
