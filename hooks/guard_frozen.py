@@ -1397,6 +1397,8 @@ def _join_path(head: str, tail: str) -> str:
 
 _PY_TEMP = "\0temp"   # a folder a python or node temp call made: no path of the repo, so nothing under it is judged
 _PY_TEMP_CALLS = ("mkdtemp", "mkstemp", "gettempdir", "TemporaryDirectory")
+# The env key that holds the names a script binds nowhere (`_py_free_names`); no path name can equal it.
+_PY_FREE = "\0free"
 
 
 def _py_call_name(node):
@@ -1410,8 +1412,10 @@ def _py_temp_head(node, env):
     name bound to one, its `.name`, or a join or `/` that starts with one. Any other head, such as
     `sys.argv[1]` or `Path(__file__).parents[1]`, may name a folder of the repo, so it is no temp head.
     A temp call given a folder (`dir=` or a third argument) makes a temp folder only when that folder is a temp head
-    too, as in `mkdtemp(dir=ROOT)` with `ROOT = os.path.join(gettempdir(), ...)`. `*args` or `**kwargs` may make it
-    in the repo."""
+    too, as in `mkdtemp(dir=ROOT)` with `ROOT = os.path.join(gettempdir(), ...)`, or a bare name the script binds
+    nowhere (`_py_free_names`): another file it runs binds it, as hooks/test_guard.py's `ROOT` is. A name bound
+    to anything else, such as `ROOT = '.'`, `dir='.'` and `dir=os.getcwd()` are no temp head. `*args` or `**kwargs` may
+    make it in the repo."""
     import ast
     if isinstance(node, ast.Name):
         return env.get(node.id) == [_PY_TEMP]
@@ -1426,7 +1430,8 @@ def _py_temp_head(node, env):
                     or any(keyword.arg is None for keyword in node.keywords):
                 return False
             where = node.args[2:3] + [keyword.value for keyword in node.keywords if keyword.arg == "dir"]
-            return all(_py_temp_head(folder, env) for folder in where)
+            return all(_py_temp_head(folder, env) or isinstance(folder, ast.Name) and folder.id in env.get(_PY_FREE, ())
+                       for folder in where)
         if name in _PATH_CTORS or name == "join":
             return bool(node.args) and _py_temp_head(node.args[0], env)
         if name in _PATH_PASS and isinstance(node.func, ast.Attribute):
@@ -1517,6 +1522,35 @@ def _py_bindings(tree):
     return sorted(out, key=lambda event: event[0])
 
 
+def _py_free_names(tree) -> frozenset:
+    """The names a script reads and binds nowhere: no assignment, loop or `with` target, import, definition,
+    parameter, `except` name, `global` or `nonlocal`, anywhere in the file. Empty when the file has a star import,
+    which may bind any name."""
+    import ast
+    read, bound = set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            (read if isinstance(node.ctx, ast.Load) else bound).add(node.id)
+        elif isinstance(node, ast.arg):
+            bound.add(node.arg)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.add(node.name)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.name == "*":
+                    return frozenset()
+                bound.add(alias.asname or alias.name.split(".")[0])
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bound.add(node.name)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            bound.update(node.names)
+        elif type(node).__name__ in ("MatchAs", "MatchStar") and node.name:   # absent before python 3.10
+            bound.add(node.name)
+        elif type(node).__name__ == "MatchMapping" and node.rest:
+            bound.add(node.rest)
+    return frozenset(read - bound)
+
+
 def _py_env_at(tree, script: str = "", protected: bool = False):
     """A function `env_at(node)`: the path each `name = <path>` binding gave, as it stands where `node`
     begins. One pass in source order; a later top-level assignment replaces the value, one inside an
@@ -1524,9 +1558,11 @@ def _py_env_at(tree, script: str = "", protected: bool = False):
     came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder."""
     top = {id(statement) for statement in tree.body}
     events = _py_bindings(tree)
+    free = _py_free_names(tree)
 
     def env_at(call):
         env = {"__file__": [script]} if script else {}
+        env[_PY_FREE] = free
         for end, name, value, node in events:
             if end > (call.lineno, call.col_offset):
                 break
