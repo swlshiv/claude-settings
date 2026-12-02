@@ -424,7 +424,7 @@ sh("builder script file: the same writer with run_dir from mkdtemp(dir='.') is r
    "python3 tools/run_folder_mkdtemp_dot.py", "deny", rule=BT, **SB)
 sh("builder script file: the same writer with run_dir from mkdtemp(dir=os.getcwd()) is refused",
    "python3 tools/run_folder_mkdtemp_cwd.py", "deny", rule=BT, **SB)
-# REFUSED, and red on 03b2fa2ea2: run_dir is bound to run_folder() in function a, and write_case writes under its own
+# REFUSED: run_dir is bound to run_folder() in function a, and write_case writes under its own
 # run_dir parameter, which the call binds to '.'. The write lands in the repo's tests/, so it is refused. The scan
 # must not read a parameter named run_dir as a temp folder.
 sh("builder script file: run_folder() bound in one function, written in another under a parameter, is refused",
