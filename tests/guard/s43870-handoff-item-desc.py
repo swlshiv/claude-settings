@@ -97,3 +97,64 @@ add("handoff-item-desc: a lane: bullet with its own seven-word description passe
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
     file_path=HS_HANDOFF,
     content=hid_handoff_with("- `lane:a` review the merge lanes for the batch:"))
+
+# An Edit or MultiEdit judges only the lines it adds: a bare line already on disk is taken out of the result's, so an
+# edit that leaves it alone passes. These cases use their own session and config folder, so the sections cases' disk
+# handoff is not the one they edit.
+HID_CFG = os.path.join(ROOT, "hid-cfg")
+HID_EDIT_SID = "3f0a9d21-0000-4000-8000-00000000e4d1"
+HID_HANDOFF = hs_handoff(HID_CFG, HID_EDIT_SID)
+HID_BARE_ON_DISK = "- `lane:old-lane`"   # a bare line that the handoff on disk already holds
+
+
+def hid_edit_text():
+    """The six-section handoff with the bare lane: line under Work in flight, as the disk holds it."""
+    return hid_handoff_with(HID_BARE_ON_DISK)
+
+
+def _build_hid_edit():
+    hs_install(HID_CFG, hs_prompt_text())
+    write(HID_HANDOFF, hid_edit_text())
+
+
+lazy_fixture([HID_CFG], _build_hid_edit)
+add("handoff-item-desc: an Edit that adds a bare lane: line to a handoff is refused",
+    "deny", HID_RULE, tool="Edit", cwd=NOGIT, session=HID_EDIT_SID, config=HID_CFG,
+    file_path=HID_HANDOFF, old_string="Nothing in flight.\n",
+    new_string="Nothing in flight.\n- `lane:new-lane`\n")
+add("handoff-item-desc: an Edit that leaves the old bare lane: line alone passes, silently",
+    "allow", tool="Edit", cwd=NOGIT, session=HID_EDIT_SID, config=HID_CFG, silent=True,
+    file_path=HID_HANDOFF, old_string="Nothing in flight.\n",
+    new_string="Nothing in flight; the red run is recorded.\n")
+add("handoff-item-desc: a MultiEdit that adds a bare lane: line in its second edit is refused",
+    "deny", HID_RULE, tool="MultiEdit", cwd=NOGIT, session=HID_EDIT_SID, config=HID_CFG,
+    file_path=HID_HANDOFF,
+    edits=[{"old_string": "Nothing in flight.\n", "new_string": "Nothing in flight; the red run is recorded.\n"},
+           {"old_string": "The builder adds the check.\n", "new_string": "The builder adds the check.\n- `lane:new-lane`\n"}])
+add("handoff-item-desc: a MultiEdit that leaves the old bare lane: line alone passes, silently",
+    "allow", tool="MultiEdit", cwd=NOGIT, session=HID_EDIT_SID, config=HID_CFG, silent=True,
+    file_path=HID_HANDOFF,
+    edits=[{"old_string": "Nothing in flight.\n", "new_string": "Nothing in flight; the red run is recorded.\n"},
+           {"old_string": "The builder adds the check.\n", "new_string": "The builder adds the check, then the red run.\n"}])
+
+
+def hid_edit_scope():
+    """The Edit cases edit a handoff whose disk text holds the bare line and the text they replace. An Edit whose old
+    text is absent is allowed by the rule, so the leave-alone cases prove nothing unless the file holds that text."""
+    materialize(HID_CFG)
+    try:
+        with open(HID_HANDOFF, "r", encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError as e:
+        return False, "the Edit handoff is unreadable: %s" % e
+    if text != hid_edit_text():
+        return False, "the Edit handoff on disk is not the handoff with the bare lane: line"
+    if "Nothing in flight.\n" not in text or "The builder adds the check.\n" not in text:
+        return False, "the Edit handoff lacks the text the Edit cases replace"
+    return True, "the Edit handoff on disk holds the bare lane: line and the text the Edit cases replace"
+
+
+# LOG_CHECKS_EXTRA joined LOG_CHECKS in section 40805, so this check joins LOG_CHECKS directly, with its family set here.
+HID_SCOPE_LABEL = "handoff-item-desc: scope: the Edit handoff on disk is the one the Edit cases edit"
+LOG_FAMILY[HID_SCOPE_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((HID_SCOPE_LABEL, hid_edit_scope),)
