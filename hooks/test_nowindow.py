@@ -224,12 +224,16 @@ class BashLookupOnWindows(unittest.TestCase):
         self.env = {"PATH": self.system32, "SystemRoot": os.path.join(self.folder, "Windows")}
 
     def test_bash_with_no_git_bash_is_not_the_wsl_launcher(self):
+        import git_bash
         from git_bash import find_git_bash
         self.assertTrue(os.path.isfile(self.stub), "scope: the launcher stand-in is not on disk")
         self.assertIsNone(find_git_bash(nt=True, environ=self.env),
                           "scope: find_git_bash found a Git Bash, so the fallback is not reached")
-        with on_platform(True):
+        # resolve_program imports find_git_bash by name on each call, so the patch on the git_bash module is the one it reads.
+        # The real lookup calls shutil.which, which fails under the faked Windows platform on a non-Windows Python. This case pins the fallback, so the lookup is stubbed to None.
+        with on_platform(True), mock.patch.object(git_bash, "find_git_bash", return_value=None) as finder:
             got = self.h.resolve_program("bash", self.env)
+        finder.assert_called_once_with(nt=True, environ=self.env)
         self.assertIsInstance(got, str, "resolve_program(\"bash\") returned %r, not a program path" % (got,))
         self.assertNotEqual(os.path.normcase(os.path.dirname(got)), os.path.normcase(self.system32),
                             "resolve_program(\"bash\") returned the WSL launcher in System32: %r" % got)
