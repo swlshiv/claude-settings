@@ -30,7 +30,7 @@ owner-picked row too, from the 12:59 CST word.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
 
-This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint`.
+This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
 
 Two terms, one meaning each. A fixed limit is an IN number in the home. A fixed number is a time or size
 number set in code outside the home. The lint flags a fixed number. The glossary row defines the fixed limit.
@@ -62,15 +62,15 @@ Each of these waits for its own record or for the owner:
 - Measured floors and ratchets, such as `RULE_FLOOR`.
 - `LOAD_LIMIT`.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
-- Hook timeouts and CI job caps. They wait on decision `hang-stop`, whose owner ruling reads "no arbitrary
+- Hook timeouts and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
   time limits, only hangs" (owner, 2026-11-23 10:49 CST).
 
 ## Why and harm
 
 Mistake: we set time, size and count numbers ourselves, and spread them across files. Each one stops or
-refuses a run that no outsider asked us to stop. Restart plan item R37 lists about 45 of them. Two contradict
-their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` says 80%, and
-`bin/sim-lease` refuses on load average, which decision `machine-load-brake` forbids.
+refuses a run that no outsider asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
+their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` (the CI job caps) says 80%, and
+`bin/sim-lease` refuses on load average, which decision `machine-load-brake` (the machine load brake) forbids.
 
 Harm: a run stops or refuses on a number we chose, and the owner did not pick it. He said he does not want to
 be the one who imposes them: "i never wanna be the imposer of any of them" (owner, 2026-12-02 10:27 CST). A
