@@ -473,7 +473,7 @@ def audit_helper_allows(command, handoff):
 
 
 AUDIT_REMEDY = (
-    "Remedy: print the brief with `" + _esc(AUDIT_HELPER_HEAD) + "%s\"`. Run that command alone, in its own call: not chained, "
+    "Remedy: print the brief with `" + _esc(AUDIT_HELPER_HEAD) + "%s\"`. That command should run alone, in its own call: not chained, "
     "and not beside another call. Then spawn one Explore agent on Sonnet with "
     "exactly that brief, whose first line is `" + _esc(EXPLORE_AUDIT_MARKER or "Audit:") + "` (step 3 of the handoff "
     "prompt). The brief names this session's transcript path, and a spawn whose brief does not name it clears nothing. "

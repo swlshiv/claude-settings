@@ -732,8 +732,8 @@ def audit_flag_clear_after_allow(payload) -> None:
 COMPACTION_AUDIT_HELD_REASON = (
     "Rule (compaction audit): the handoff audit agent you sent is still running. "
     "Remedy: end your turn now. No other call runs until the audit reports, and the agent's end wakes you. Then rewrite "
-    "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit helper, a "
-    "disk cleanup and a second Audit: spawn still pass. The audit-brief command must run alone, in its own call: "
+    "the handoff whole from its report (step 3 and 4 of the handoff prompt). Reading the handoff, the audit-brief command, a "
+    "disk cleanup and a second Audit: spawn still pass. The audit-brief command should run alone, in its own call: "
     "not chained, and not beside another call. If the agent never reports, this hold opens by itself at %s. "
     "(decision precompact-handoff, item 16)"
 )

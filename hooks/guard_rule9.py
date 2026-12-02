@@ -37,7 +37,8 @@ AGENT_NO_MCP_REASON = (
     "An agent cannot answer a permission prompt, and the permission allow list does not cover this MCP tool, so the "
     "call would wait with no one to answer it. An agent may call only the MCP tools on that allow list. Do the work "
     "with the shell and file tools, and put what you needed in your report. The session that spawned you then reads "
-    "the source itself with its own tools, writes what you need to a file, and passes that file's path in your brief. "
+    "the source the refused call would have read, with its own tools, writes what you need to a file, and passes that "
+    "file's path in the brief of the next agent it sends. "
     "(decision agent-no-remote-tools, an agent calls no session or MCP tool the allow list leaves out)"
 )
 
