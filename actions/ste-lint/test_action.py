@@ -38,6 +38,9 @@ Also asserts that every temp file and folder the step makes (its mktemp calls, l
 each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure."""
 import ast, atexit, contextlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
 
+# A diagnostic print of a non-ASCII name crashed on a cp1252 console (Windows). Print UTF-8, escape what it cannot show.
+sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
