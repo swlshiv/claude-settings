@@ -771,3 +771,157 @@ this nuance version is approved if easyt to land
 
 
 ```
+### 2026-12-02 08:52 CST (UTC-06:00)
+- fb-0852-1 [note] -> noted (asked whether the pre-pass check was built: no, the suite always ran in CI; only my word to lanes is new; open sheet, NIGHT RUN line 08:58 Dec 2) repeats roadmap:c55
+- fb-0852-2 [note] -> noted (ask: an Opus plan and a refuter on stale notes that stay referencable, then bring it to him; Plan agent running; open sheet, NIGHT RUN line 08:58; not-a-grant for any build) repeats roadmap:c55
+- fb-0852-3 [note] -> noted (asked what the scanner alert and the cap of 60 are; both explained 09:05; open sheet, NIGHT RUN line 08:58) repeats roadmap:c55
+- fb-0852-4 [note] -> noted (N26: a planned thing may be named; fed to the lane worker with a planned-role record; open sheet line 163 and NIGHT RUN line 08:58) repeats roadmap:c55
+- fb-0852-5 [note] -> noted (rapid7: asked what it tracks; unknown from here, 13.15 GB measured 08:55; open sheet, NIGHT RUN line 08:58) repeats roadmap:c55
+- fb-0852-6 [note] -> noted (question 36 ruled: no PR label from a time measurement; relayed to the lane worker, home decision pr-ledger when its PR lands; open sheet, NIGHT RUN line 08:58) repeats roadmap:c55
+- fb-0852-7 [note] -> noted (question 37 ruled: leave old closed PRs for now, more important work first; no label write, STATUS_WRITE_OPEN stays False; asked whether I prioritize dynamically: answered only partly; open sheet, NIGHT RUN line 08:58; not-a-grant for the write) repeats roadmap:c55
+- fb-0852-8 [note] -> noted (question 34: he doubts a static 50 s budget given load; explained; 34 still unpicked; open sheet, NIGHT RUN line 08:58; not-a-grant) repeats roadmap:c55
+- fb-0852-9 [note] -> noted (question 35: asked the size of the expansion; answered from bg-tree-switch-plan.md; still unpicked; not-a-grant) repeats roadmap:c55
+- fb-0852-10 [note] -> noted (question 31 ruled 31c "this is correct": repair the lint on Windows; Plan agent running, then a refuter, then lanes; open sheet, NIGHT RUN line 08:58) repeats roadmap:c55
+- fb-0852-11 [note] -> noted (question 30: asked which standing order; his 09:12 Dec 1 words were a one-time ask, the standing reading was mine; question withdrawn, I work as 30a; open sheet, NIGHT RUN line 08:58) repeats roadmap:c55
+```
+<!-- reply 12 -->
+> Three times today CI caught a red that the ready pass does not run: PR 4145 (a 26 min fixture suite), PR 4152 (a 30 s refusal-cite suite) and now PR 4150 (the mutation job). I made the 30 s suite a pre-pass check for every lane. The other two belong with your question 16.
+
+was the prepass check something new built or it was always there?
+
+<!-- reply -->
+> I told lanes two wrong things from old ledger notes and withdrew both: that a comment-only test edit stays refused, and that a cancelled touched-tests run does not count against a merge. I now read the record on main before any word to a lane. No guard stops this yet; I count it as a debt to file.
+
+isn't the fault here basically something about keeping old history rather than rewriting/ignoring/deleting what's no longer relevant? you basically had access to stale notes atop ur handoff which weren't stale to start with but got stale overtime but still had the ability to refernce them, ask an opus planner what to do about this and take it through a refuter and bring it to me
+
+<!-- reply -->
+> I refused a lane's proposal to dismiss a code-scanner alert on PR 4150; that act is yours. The lane fixed the code instead.
+
+whats this?
+
+<!-- reply -->
+> : the cap of 60
+
+whats this?
+
+<!-- reply -->
+> ; N26 (the resource-manager glossary row) withheld,
+
+why would it be that just cuz it's not on main it may not be right if it were on the "future" plans?
+
+<!-- reply -->
+> rapid7_events_monitor held 11.6 GB. That is IT's program, so I left it.
+
+is it just tracking constant file shiftings or
+
+<!-- reply -->
+> Question 36. Goal: status labels on your PRs. Problem (rule): the label "parked" needs an idle time, and you ruled none.
+
+i wouldn't want to label prs from a time measurement
+
+<!-- reply -->
+> Question 37. Goal: the same. Problem (goal): 995 PRs closed before Nov 14 have no pointer to what replaced them.
+> Based on (measured): of 623 closed unmerged since Nov 14, 599 would read "unknown".
+> Departs from: main — adds status labels to old closed pull requests.
+
+it would leave them unknown for now, there are probably more important things that should be in your queue (you have been dynamicc ally prioritizing right?)
+
+<!-- reply -->
+> 50 s budget.
+
+why would this exist given all ive been asking you to on the held lane / load management side that id want a static 50s budget here
+
+<!-- reply -->
+> Based on (read): rule fg-bash-while-bg is the nearest home.
+
+how much of an expasnsion of what already exists would this require?
+
+<!-- reply -->
+> 31c, repair the lint on Windows. Gain: the route as planned. Lose: the largest build.
+
+this is correct
+
+<!-- reply -->
+> Question 30. Goal: I stay oriented after each compaction. Problem (money): your standing order has me re-read 33 plan files, about 77,000 tokens, each time.
+> Based on (ruling): your 09:12 CST Dec 1 order (fb-0912-1).
+
+my standing order of what exactly?
+
+
+
+```
+### 2026-12-02 09:17 CST (UTC-06:00)
+- fb-0917-1 [note] -> noted (doubted there was no check before a ready mark: there always was, the ready pass; my new word adds one suite; open sheet, NIGHT RUN entry 09:25 Dec 2)
+- fb-0917-2 [note] -> noted (why arbitrary time limits remain: his own rulings are in decisions hang-stop and ci-job-caps on main; the cap delete L3 is unfed and moves up; open sheet, NIGHT RUN entry 09:25; not-a-grant)
+- fb-0917-3 [note] -> noted (rapid7: asked for a web search; done, normal size about 60 MB, cause a guess; open sheet, NIGHT RUN entry 09:25)
+- fb-0917-4 [note] -> noted (question 36: the idle time was never his; it leaves in PR 4157; he asks whether bigger rocks are done before backlog labelling: no, no label write; open sheet, NIGHT RUN entry 09:25)
+- fb-0917-5 [note] -> noted (asks whether lanes keep their own lists by area and whether one-after-another feeding is better; and why N33 went ahead of a big relief item: a miss; feed by relief and by lane area; open sheet, NIGHT RUN entry 09:25)
+- fb-0917-6 [note] -> noted (question 34: no late fail wanted from a slow hook; explained the hook answers inside the one call; a refuter is running; open sheet, NIGHT RUN entry 09:25; not-a-grant)
+- fb-0917-7 [note] -> noted (question 35 "resolve": my reading is build 35a with both false alarms resolved; relayed to the machine lane; home when built: docs/decisions/fg-bash-while-bg.md; open sheet, NIGHT RUN entry 09:25)
+- fb-0917-8 [note] -> noted (gripe: the opus line prints though he named a role's default model; logged BIT Dec 2 on the open sheet, NIGHT RUN entry 09:25)
+- fb-0917-9 [note] -> noted (he prefers byte limits over line limits because line limits were gamed; question 39 now carries option 39d, a whole-file byte limit on the sheet; open sheet, NIGHT RUN entry 09:25; not-a-grant)
+- fb-0917-10 [note] -> noted (he thought guards already cover a word to a lane resting on a read: only neighbours exist; open sheet, NIGHT RUN entry 09:25)
+```
+<!-- reply 12 -->
+> Pre-pass check. Nothing was built. The suite (lint/test_rule_audit.py) always existed and CI always ran it. What is new is only my word to the lanes to run it before a pass ask. No code enforces it; it lives in my handoff.
+
+really? there was never a check before something was marked ready? that i find hard to believe?
+
+<!-- reply -->
+> Cap of 60. A CI job runs the tests a draft PR touches. It had a 30 min limit. Its Windows half measured 31.7 min, so the limit cut it off, and the merge tool reads a cut-off run as red. That blocked PR 4145. I had the limit raised to 60 min (PR 4151).
+
+yes that's fine but why are there still arbitrary time limits like this
+
+<!-- reply -->
+> Rapid7
+
+have u surfed the web on common reasons it does stuff?
+
+<!-- reply -->
+> Question 36. Ruled. Main today labels a draft parked after an idle time; that path comes out. An idle draft with no "Waits on" line then gets no label (my pick, in the lane's plan).
+
+is this something i ruled on or a github default? that was never supposed to be a thing -- also labeling PRs ik building the framework was top priority ubt going thorugh the backlog, we already have the time for a lane to do that? all bigger rocks are tackled?
+
+<!-- reply -->
+> fed by which lane was free.
+
+so lanes didn't have their own sub lists around categories it was just kinda here's a new item one after another? is that better?
+
+<!-- reply -->
+> N33 was picked as small and clean, n
+
+why did it get handed over just another big relief task then?
+
+<!-- reply -->
+> refuse and retry.
+
+but does that prevent a message from coming in, i also don't want it to be that the hook takes so long that maybe the main session's alrdy progressed a lot and then it sees a random fail from 2 mins gao yanno?
+
+<!-- reply -->
+> Question 35, size. Small. One new check in the file that already holds the nearest rule. It reuses that rule's reader of running background commands and an existing spotter of branch switches. Two small options on existing functions, and about a dozen test cases in the existing test file. No new process; a call with no switch or reset pays nothing. Line count unmeasured. Two known false alarms: a new branch with no start point, and a run that ended but whose notice has not arrived.
+
+resolve
+
+<!-- reply -->
+> Question 34, still open: refuse a ready mark when no pass names the current head (34a, my pick), keep today's allow (34b), or refuse only when no pass in the session is for this PR (34c).
+
+did u ask a refuter on this alrdy?
+
+<!-- reply -->
+> Model opus is on for the planner you asked for; say "no opus" to end it.
+
+why do i get this remarks of a model i picekd even when it's the default for that model? i get it if i said use opus for builders but that's not what i said
+
+<!-- reply -->
+> Size of the problem, measured: one line of my open sheet is 126,399 bytes of a 430,100-byte sheet, an event log that only grows. 21 lines are over 2,000 bytes. The old Mac handoff in the ledger has a correction section stacked on top of the lines it corrects.
+
+I thought this is why we prefer byte limits over "line limits" because sessions/agents were gaming the line limits
+
+<!-- reply -->
+> The planner proposed a new required line on any word to a lane about what a rule does, checked against a read of main. The refuter tested it and it fails: the first mistake cited a real line on main, about a different kind of test, so a read would have passed it. A phrase-matching version hit 12 of 12 honest sentences.
+
+i thought i already am supposed to have guards/hooks for this?
+
+
+
+```
