@@ -2640,6 +2640,7 @@ BUDGET_BASE = src("import time", "", "def test_budget():", "    t0 = time.monoto
                   "    assert total == 2")
 FINDING_ROW = re.compile(r"^(?P<path>[^\s:]+):(?P<line>[0-9]+): (?P<cat>[a-z-]+): ")
 OLD_COUNT = re.compile(r"\b([0-9]+) old\b")
+BASE_PRODUCT = src("import os", "import subprocess", "", "", "def wait():", "    return os.getpid()")
 
 
 class BaseModeCase(FinderCase):
@@ -2815,6 +2816,90 @@ class BaseModeCase(FinderCase):
         self.assertEqual(code, 1, "--check --base exits %d on a real new sleep, not 1" % code)
         self.assertEqual(self.rows(out), {real_row},
                          "--check --base lists a sleep that sits in a string or a comment as a finding")
+
+
+    # Category fixed-number (decision outsider-fixed-numbers): an added line that assigns a number literal to a time
+    # or size name, or passes a number literal as timeout=, in a non-test .py file fails --check --base. A
+    # limits.limit(...) call passes, a keep marker with a reason passes, an old line passes, a test file is not
+    # judged, and a full-tree --check does not fail on it. Each case shows the red on the one new number it adds,
+    # then the green beside it, so the case cannot pass by the category being absent.
+
+    def test_added_time_named_literal_in_a_product_file_fails_and_names_file_and_line(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        text = BASE_PRODUCT + "FOO_TIMEOUT = 30\n"
+        self.change({"hooks/waiter.py": text})
+        self.assertIn("hooks/waiter.py", self.git("diff", "--name-only", "base", "HEAD"),
+                      "scope: the change does not add hooks/waiter.py")
+        new = ("hooks/waiter.py", lineno(text, "FOO_TIMEOUT = 30"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d on an added FOO_TIMEOUT = 30 in a product file, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base does not list the added FOO_TIMEOUT = 30 as fixed-number at its file and line")
+        self.assert_remedy(out, new[0], new[1])
+
+    def test_added_timeout_keyword_with_a_literal_fails_and_names_file_and_line(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        text = BASE_PRODUCT + '\n\ndef run():\n    return subprocess.run(["true"], timeout=30)\n'
+        self.change({"hooks/waiter.py": text})
+        new = ("hooks/waiter.py", lineno(text, "timeout=30"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d on an added timeout=30 in a product file, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base does not list the added timeout=30 as fixed-number at its file and line")
+        self.assert_remedy(out, new[0], new[1])
+
+    def test_limit_call_passes_while_a_literal_beside_it_fails(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        literal = "FOO_TIMEOUT = 30\n"
+        limited = 'import limits\n\nBAR_TIMEOUT = limits.limit("bash-call-seconds")\n'
+        self.change({"hooks/literal_user.py": literal, "hooks/limit_user.py": limited})
+        new = ("hooks/literal_user.py", lineno(literal, "FOO_TIMEOUT"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added literal FOO_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base does not list exactly the literal: a limits.limit(...) call is listed or the literal is not")
+
+    def test_marked_number_passes_while_an_unmarked_one_beside_it_fails(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        marked = "FOO_TIMEOUT = 30  # time-pinned-ok: display-only cut, no run stops on it\n"
+        unmarked = "BAR_TIMEOUT = 30\n"
+        self.change({"hooks/marked_user.py": marked, "hooks/unmarked_user.py": unmarked})
+        new = ("hooks/unmarked_user.py", lineno(unmarked, "BAR_TIMEOUT"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added unmarked BAR_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base lists the marked FOO_TIMEOUT line, or misses the unmarked one")
+
+    def test_old_number_the_branch_did_not_touch_passes_beside_a_new_one(self):
+        old = "OLD_TIMEOUT = 30\n"
+        self.base({"hooks/old_user.py": old})
+        new_text = "NEW_TIMEOUT = 30\n"
+        self.change({"hooks/new_user.py": new_text, "hooks/old_user.py": old + "NOTE = 'kept'\n"})
+        new = ("hooks/new_user.py", lineno(new_text, "NEW_TIMEOUT"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added NEW_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base lists the old OLD_TIMEOUT line the branch did not touch, or misses the new one")
+
+    def test_number_in_a_test_file_is_not_judged_while_a_product_one_fails(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        self.change({"lint/test_waiter.py": "FOO_TIMEOUT = 30\n", "hooks/product_user.py": "BAR_TIMEOUT = 30\n"})
+        new = ("hooks/product_user.py", 1, "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added product BAR_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base judges the test file's FOO_TIMEOUT = 30 as fixed-number, or misses the product one")
+
+    def test_full_tree_check_does_not_fail_on_a_fixed_number_the_branch_adds(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        text = BASE_PRODUCT + "NEW_TIMEOUT = 30\n"
+        self.change({"hooks/waiter.py": text})
+        new = ("hooks/waiter.py", lineno(text, "NEW_TIMEOUT = 30"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(self.rows(out), {new},
+                         "scope: --check --base does not list the added number, so the full-tree result below proves nothing")
+        plain_code, plain_out = self.plain()
+        self.assertEqual(plain_code, 0, "a full-tree --check exits %d on a fixed-number, not 0: %r" % (plain_code, plain_out[-200:]))
 
 
 if __name__ == "__main__":
