@@ -4,11 +4,11 @@
 
 Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026): "PRs may merge onto a red main. The red becomes the top lane at once (revert or fix). The merge tool prints main's red tests on each merge, so a new break shows as a new name. stable still moves only on green."
 
-- A PR may merge onto a red main. Its own head still needs a green run (rule `git-never-merge-failing-ci`).
+- A PR may merge onto a red main. Its own head still needs a green run, or a lane-lint PASS while its run is pending (rule `git-never-merge-failing-ci`). A red run on the head refuses.
 - A merge onto a known red prints one line, `red_line` in `merge/merge.py`. It names main's red checks, the run ids and the failing tests that the red jobs' logs name (read through `Host.failed_lines`). A new break shows as a new name. A log that cannot be read in full says so, and the tests that were read still print.
 - Rule `git-red-main-reverts`: the red goes to the top lane at once, as a revert or a fix. Neither needs a flag on a known red. A fix merges like any PR.
 - A reason flag beside a known red lifts nothing. The merge echoes it and writes no `Reason flag` line.
-- A lane-lint PASS lifts no pending head while main is red.
+- A lane-lint PASS lifts a pending head on a red main, as a green rollup does. Owner ruling on option 26a (the pick: delete the line and its check), 12:44 CST Dec 1, 2026: "apporved". Gain: one rule for both proofs. Lose, in his words: "a red on main outside the lint (Windows, daily jobs) no longer holds a lint-proven merge."
 - `stable` moves only on green (decision `stable-branch`).
 - Cost of the line: on a red main only, one jobs read and one log read per failed job of each red run (unmeasured). Nothing on a green main.
 

@@ -44,6 +44,14 @@ add("agent-no-mcp-tools: an agent's MCP refusal cites decision agent-no-remote-t
     raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
     rule=AGENT_NO_MCP, carries=HOME_CITE, lacks=OLD_CITE)
 
+# The refusal says what the spawner does next: it reads the source itself with its own tools, writes what the agent needs to a
+# file, and passes that file's path in the brief. "file" alone is already on main ("shell and file tools"), so the case asserts
+# "to a file", which only the new next step adds.
+MCP_NEXT_STEP = ("reads the source", "to a file")
+add("agent-no-mcp-tools: a refused MCP call from a general-purpose agent tells the spawner to read the source and write the file",
+    "deny", raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES + MCP_NEXT_STEP)
+
 # An agent's call to an MCP tool the allow list covers passes, from either agent shape.
 for _shape, _id, _type in AGENT_SHAPES:
     add("agent-no-mcp-tools: %s from %s is allowed, the allow list covers it" % (LISTED_MCP_CALL[0], _shape), "allow",
