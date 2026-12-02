@@ -1338,6 +1338,8 @@ go
 
 ```
 ### 2026-12-02 15:23 CST (UTC-06:00)
+- fb-1523-1 [note] -> noted ("yes agreed correct that": the systemMessage cut only shortens a notice he reads; open sheet NIGHT RUN block, "OWNER RULES QUESTION 52" entry)
+- fb-1523-2 [standing] -> handoff (question 52 "approved" on 52a, and the paid local test may run now; fed lane worker; no home on main until the helper's record lands; handoff "Rulings with NO HOME YET"; same sheet entry)
 ```
 <!-- reply 2 -->
 > So for question 52: Anthropic's 10,000-character cut on systemMessage can only shorten a notice you read. The cut that can make the model lose a remedy is on additionalContext and on a hook's plain output. That is why the refuter wants those fixed first.
@@ -1348,6 +1350,61 @@ ah i see the nuance here threw me off because i like to apply things conceptuall
 > 52a (my pick): the revised route. A free read of the app's code first, then the helper on the fields the model reads, then your on-screen notice. Gain: no model call spent, and the first fix lands where the model can lose a remedy. Lose: the read covers app version 2.1.319, not the 2.1.330 you run.
 
 approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens
+
+
+
+```
+### 2026-12-02 15:29 CST (UTC-06:00)
+- fb-1529-1 [note] -> noted (once:rerun the one hook-cap test; "logged in, rerun the test" relayed word for word to lane worker; open sheet NIGHT RUN block, "OWNER RULES QUESTION 52" entry)
+```
+logged in, rerun the test
+```
+### 2026-12-02 15:30 CST (UTC-06:00)
+- fb-1530-1 [note] -> noted (his pasted /login output: CLI updated to 2.1.334; CLAUDE_CODE_OAUTH_TOKEN is a user-level variable, removal is his act, command given; lane worker told to name versions; same sheet entry)
+```
+"  
+
+<pasted_content id="05c4">
+Updated to latest. Got 40 features, 246 bugfixes, and 98 other changes.
+  code.claude.com/docs/en/changelog for details
+
+
+> /login
+  ⎿  Login successful
+
+     Note: CLAUDE_CODE_OAUTH_TOKEN was set in your environment when /login started. This session will use your new credentials, but if that variable is set in your shell profile or a Claude Code settings file, new claude sessions will keep using the old token until you remove it there.
+</pasted_content id="05c4">
+
+"
+```
+### 2026-12-02 15:37 CST (UTC-06:00)
+- fb-1537-1 [question] -> answered ("but if this is true we should/have-to go this route right?": yes if the smaller cuts apply anywhere; the "if" is unverified; question 54 restated with 54d)
+- fb-1537-2 [question] -> answered ("how can we steer this cautiously?": 54d, build the safe part, test each place, flip a data row; question 54 open, 54d or 54b)
+```
+<!-- reply 2 -->
+> 54b: fit each field to its table size. Refusals and blocks are held to 2,000 characters, with a pointer to the rest. Gain: nothing is lost on any path, and it matches your "pointer rather than full msg". Lose: every refusal gets shorter now, by numbers that did not apply in the one test we ran.
+
+but if this is true we should/have-to go this route right?
+
+<!-- reply -->
+> to a size and keeps its remedy lines.
+> - 54c (my pick): fit to 10,000 and put the remedy first. The helper cuts only at the published 10,000. Every message is ordered so its remedy and override line sit in its first 2,000 characters. The table sizes go in the data file as rows marked "read from code, not published". Gain: the remedy survives on every path, and we cut nothing of ours by a number nobody published. Lose: on a sign-in where the table applies, the detail after the first 2,000 characters is still lost.
+> - 54b: fit each field to its table size. Refusals and blocks are held to 2,000 characters, with a pointer to the rest. Gain: nothing is lost on any path, and it matches your "pointer rather than full msg". Lose: every refusal gets shorter now, by numbers that did not apply in the one test we ran.
+> - 54a: keep 10,000 only, as fed. Gain: no scope change. Lose: on a sign-in where the table applies, a long refusal can lose its remedy.
+> 
+> Unknown: why the test's additionalContext was saved to a file below the code's own 8,000 cut, and whether the table applies on your Mac or in a cloud session. A cloud or Mac run of the same test would settle the second; I cannot start a cloud session.
+
+in general there's a lot of uncertainties and what ifs and what's windows related vs what's applicable everywhere, how can we steer this cautiously?
+
+
+
+```
+### 2026-12-02 15:40 CST (UTC-06:00)
+```
+<!-- reply 1 -->
+> 54d (my pick): build the safe part, test the rest, then flip a row. Step one, right under every answer: every message puts its remedy and override line first, and the helper cuts only where the test proved a cut (additionalContext). The helper reads its size per field from the data file, so both sets of numbers sit there as rows, the unpublished ones marked unverified and not enforced. Step two: the same one-call test on each place you run (your Mac, a cloud session), about one cent each. Step three: where a test shows the smaller cut, that field's row is switched on. That is 54b for that field, as a one-line change. Gain: nothing is shortened on a guess, the remedy is safe meanwhile, and going to 54b later needs no rebuild. Lose: until the Mac and cloud tests run, detail past the first 2,000 characters of a refusal could be lost there.
+
+go
 
 
 
