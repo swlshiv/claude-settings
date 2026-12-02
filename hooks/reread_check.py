@@ -646,10 +646,13 @@ def audit_state(transcript):
 
 
 def _held(text, token):
-    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`, and `step:foo-bar` does not hold
-    `step:foo` (a slug's hyphen belongs to the token; a `#N` ends at a hyphen, as in `#3873-ish`)."""
-    lead = "(?<!&)" if token.startswith("#") else r"(?<!\w)"
-    end = r"(?!\w)" if token.startswith("#") else r"(?![\w-])"
+    """True when `text` holds `token` as a whole word: `#38731` does not hold `#3873`. A `step:` or `lane:` token also ends
+    and starts at a hyphen, so `step:foo-bar` does not hold `step:foo` and `cs-step:foo` does not hold it either. Every
+    other token reads as it always did: a hyphen beside it still holds it (`lease-brake` holds `lease`)."""
+    if token.startswith(("step:", "lane:")):
+        lead, end = r"(?<![\w-])", r"(?![\w-])"
+    else:
+        lead, end = "(?<!&)" if token.startswith("#") else r"(?<!\w)", r"(?!\w)"
     return re.search(lead + re.escape(token) + end, text) is not None
 
 

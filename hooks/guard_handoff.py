@@ -292,7 +292,7 @@ HANDOFF_ITEM_DESC_REASON = (
 )
 ITEM_DESC_WORDS = 4   # words outside the ids that describe an item, or that a lead-in line needs
 ITEM_DESC_RESOLVES = 10   # distinct step slugs one write may look up with git; a slug past it is let pass
-HANDOFF_ITEM_ID = re.compile(r"(?<![\w/])(?:step|lane):[\w-]+")
+HANDOFF_ITEM_ID = re.compile(r"(?<![\w/-])(?:step|lane):[\w-]+")
 # A pointer beside an id: a path with an extension (dir/file.ext, or file.ext of a known kind), `#N`, `page:N`.
 HANDOFF_POINTER = re.compile(
     r"[\w.-]+(?:/[\w.-]+)+\.[A-Za-z][A-Za-z0-9]{1,4}\b"

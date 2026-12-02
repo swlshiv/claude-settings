@@ -346,7 +346,7 @@ def _repo_top_level(cwd):
 # while it still runs at the check. A slug ends at the first character that is no word character or hyphen.
 _KEPT_PR = re.compile(r"(?<![\w&#])#\d{1,6}\b")
 _KEPT_FB = re.compile(r"\bfb-\d+(?:-\d+)+\b")
-_KEPT_ITEM = re.compile(r"(?<![\w/])(?:step|lane):[\w-]+")
+_KEPT_ITEM = re.compile(r"(?<![\w/-])(?:step|lane):[\w-]+")
 # A line that names another repository by an owner/repo pair, a URL or a github.com name (names_other_repo). A bare repo
 # name is told apart at the write, from the owner's repo list (reread_check.gather_proofs).
 _REPO_PAIR = re.compile(r"(?<![\w./-])[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(?![\w/-]|\.\w)")
