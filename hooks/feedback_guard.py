@@ -47,7 +47,7 @@ a turn end in these cases:
     item with no send: after the home, `paused: owner <date> <time> <zone>, "<ruling>"` (REPO_PAUSED,
     repo_paused; the comma after `owner` is optional, date and time come in either order, only `owner`
     decides). Any other `paused:`, one before the `->` too, is ignored: the item still blocks, and the reason
-    says so and gives the form (paused_ignored). Owner ruling, 11:08 CST 2026-11-25, Q14 E1 (A4.12);
+    says so and gives the form (paused_ignored);
   - page-filed-check. A page item whose send is proved also needs its number filed: the waiting copy at
     origin/<record branch> (layout.record_branch, then the copy folder of layout.artifacts' waiting-page
     export, else layout.path "waiting-data") holds an item under `items/` whose field n equals the number
