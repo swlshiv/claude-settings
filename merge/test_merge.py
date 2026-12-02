@@ -33002,7 +33002,7 @@ class PrStatusRule(unittest.TestCase):
 
 STATUS_ROW = re.compile(r"; status: (?P<status>\S+) \((?P<why>[^;]*)\); waits: (?P<waits>[^;\s]+)")  # the status and waits of a sweep row, read as fragments
 STATUS_INSIDE, STATUS_OUTSIDE = "2026-11-20T00:00:00Z", "2026-10-05T00:00:00Z"  # a pull request's created and updated times inside the default floor, and before it
-FRESH_UPDATED = "2026-12-01T12:00:00Z"  # updated after 2026-12-01: the --since case reads comments only when a pull request was updated after its day
+FRESH_UPDATED = "2026-12-01T12:00:00Z"  # updated after the --since day: the --since case reads comments only when a pull request was updated after that day
 PRE_FLOOR = "2026-11-05T04:00:00Z"  # a comment before the default floor (STATUS_SINCE), so the comment read of the default sweep does not return it
 
 def pointer_comment(n, body, created):
@@ -33037,7 +33037,7 @@ class StatusEnv(Env):
     def seed_status(self, labels=None):
         """The status fixture, one case per number (its head's age in days in brackets):
         #8 closed, a `Replaced by #9` reply with no marker (5); #9 closed, `Merged in #7 as` (the close_members_after_merge text) (5); #10 closed, `Dead end:` (5);
-        #11 closed, the marker form of `Replaced by #9` (5); #12 merged (5); #13 draft, no Waits on: line, its head 20 days old, updated after 2026-12-01;
+        #11 closed, the marker form of `Replaced by #9` (5); #12 merged (5); #13 draft, no Waits on: line, its head 20 days old, updated after the --since day;
         #14 draft, a `Waits on: debt:merge-flake` line (2); #15 ready (2); #16 closed, a `Replaced by #9` then a later `Dead end:` (5); #17 closed, a `Replaced by #9`
         reply (5), held by default; #18 closed, every time before the default floor (58); #19 closed, no pointer (5); #20 draft, no Waits on: line (2).
         Every pull request but #18 is created and updated inside the default floor. -> {number: head sha}. `labels` replaces the default label seed."""
