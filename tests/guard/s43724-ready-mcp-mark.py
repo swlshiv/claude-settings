@@ -6,8 +6,8 @@ FAMILY = "ready-mcp-mark-guard"
 # run_ready_checks (merge/merge.py) prints one stdout line, `merge: the ready checks (...) pass on <sha9>.`, and the line
 # reaches the guard only through the session transcript, as the result of the Bash call. So the rule reads the session's
 # own transcript for a `merge <pr> --ready` call whose result names a passing run for the head the pull request now has.
-# Owner ruling (11:01 CST Nov 30, 2026, question 5, option 5a, "approved"): the rule also reads a passing run that an agent this
-# session spawned ran, and a background run whose completed notice this session saw. Each counted pass must name its head.
+# The rule also reads a passing run that an agent this session spawned ran, and a background run whose completed notice this session
+# saw. Each counted pass must name its head (decision ready-mcp-mark-guard).
 import own_session  # noqa: E402  the one home of an agent's transcript path (hooks/own_session.py agent_transcript_path)
 #
 # THE FIXTURE. The records-page-ready fixture (section 16449). GHREADY_CURRENT is feat-current, whose records page is current,
@@ -473,8 +473,8 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a read of a background job that i
         carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
 rpm_mcp("ready-mcp-mark: MCP draft false after a read of a background --fast-checks run is refused", "deny", RPM_BG_FAST,
         carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
-# Owner ruling (11:01 CST Nov 30, 2026, question 5, option 5a, "approved"). This case was refused before the ruling: a completed notice with no read
-# of its output. Now the notice names the output file, the guard reads that file, and the file holds the pass on the current head.
+# A completed notice with no read of its output is allowed: the notice names the output file, the guard reads that file, and the file holds
+# the pass on the current head.
 rpm_mcp("ready-mcp-mark: MCP draft false after a background ready pass completed with a notice, and no read of its output, is allowed", "allow",
         RPM_BG_NOTICE, owner="y", repo="x", pullNumber=12, draft=False)
 # The notice controls. A completed notice counts for its own ready run only. Each differs from the allowed notice case in one field.
