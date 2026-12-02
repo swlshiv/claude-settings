@@ -1337,3 +1337,18 @@ go
 
 
 ```
+### 2026-12-02 15:23 CST (UTC-06:00)
+```
+<!-- reply 2 -->
+> So for question 52: Anthropic's 10,000-character cut on systemMessage can only shorten a notice you read. The cut that can make the model lose a remedy is on additionalContext and on a hook's plain output. That is why the refuter wants those fixed first.
+
+ah i see the nuance here threw me off because i like to apply things conceptually, yes agreed correct that
+
+<!-- reply -->
+> 52a (my pick): the revised route. A free read of the app's code first, then the helper on the fields the model reads, then your on-screen notice. Gain: no model call spent, and the first fix lands where the model can lose a remedy. Lose: the read covers app version 2.1.319, not the 2.1.330 you run.
+
+approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens
+
+
+
+```
