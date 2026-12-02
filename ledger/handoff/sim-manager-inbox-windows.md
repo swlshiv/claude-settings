@@ -1192,3 +1192,13 @@ yes check
 
 
 ```
+### 2026-12-02 13:29 CST (UTC-06:00)
+```
+<!-- reply 1 -->
+> come from a start and end time, so a script reads the session's transcript once at each merge.
+
+i absolutely do not want this kind of route as it sounds incredibly token taxing for little gain there's gotta be a better wayh
+
+
+
+```
