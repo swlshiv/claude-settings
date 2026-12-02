@@ -122,10 +122,11 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   A `paused:` field holds the item with no send. It goes after the home, in this form:
   `paused: owner <YYYY-MM-DD> <HH:MM> <zone>, "<ruling words>"`. The comma after `owner` is optional. The date
   and the time may come in either order, with the zone right after the time (`owner, 11:08 CST 2026-11-25, "approved"`).
-  The zone is `CST`, `CDT`, `UTC` or `+HH:MM`. The date and time must parse. The quote needs a non-blank word.
+  The zone is `CST`, `CDT`, `UTC` or an offset `+HH:MM` or `-HH:MM` (hours 00 to 14, minutes 00 to 59). The date and
+  time must parse. The quote needs one character that is neither blank nor a quote mark.
   Only `owner` decides: a session writes the item, so a pause by any other person would let it clear itself.
   Any other `paused:` is ignored, an empty one, a malformed one, or one placed before the `->`. The item still
-  blocks, and the reason says the pause was ignored and gives the accepted form. A valid pause does not rescue
+  blocks, and the reason says the pause was ignored and points here for the accepted form. A valid pause does not rescue
   a malformed home. A paused item stays open. Ruling: owner, 11:08 CST 2026-11-25, Q14 E1 (A4.12), "approved"
   (decision owner-feedback-inbox). It protects: an owner who paused an item is not nagged, and a session is
   not pushed to send what he held. Out of scope: guessing a triage target, since main has no triage picker.

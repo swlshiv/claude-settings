@@ -47,7 +47,7 @@ a turn end in these cases:
     item with no send: after the home, `paused: owner <date> <time> <zone>, "<ruling>"` (REPO_PAUSED,
     repo_paused; the comma after `owner` is optional, date and time come in either order, only `owner`
     decides). Any other `paused:`, one before the `->` too, is ignored: the item still blocks, and the reason
-    says so and gives the form (paused_ignored);
+    says so and points to the form in decision owner-feedback-inbox (paused_ignored);
   - page-filed-check. A page item whose send is proved also needs its number filed: the waiting copy at
     origin/<record branch> (layout.record_branch, then the copy folder of layout.artifacts' waiting-page
     export, else layout.path "waiting-data") holds an item under `items/` whose field n equals the number
@@ -213,12 +213,13 @@ REPO_HOME = re.compile(r"repo:([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)")
 # is optional; date and time come in either order, the zone right after the time. Only `owner` decides.
 _PAUSE_DATE = r"\d{4}-\d{2}-\d{2}"
 _PAUSE_TIME = r"\d{2}:\d{2}"
-_PAUSE_ZONE = r"(?:CST|CDT|UTC|[+-]\d{2}:\d{2})"
+_PAUSE_ZONE = r"(?:CST|CDT|UTC|[+-](?:0\d|1[0-4]):[0-5]\d)"  # an offset runs to 14 hours, minutes to 59
+# The ruling's quote needs one character that is neither blank nor a quote mark, so a blank quote cannot borrow a
+# later quote on the same item to close it.
 REPO_PAUSED = re.compile(
-    r'(?<!\S)paused:\s+owner,?\s+(?:(?P<d1>%s)\s+(?P<t1>%s)|(?P<t2>%s))\s+%s(?(t2)\s+(?P<d2>%s)),\s+"[^"\n]*\S[^"\n]*"'
+    r'(?<!\S)paused:\s+owner,?\s+(?:(?P<d1>%s)\s+(?P<t1>%s)|(?P<t2>%s))\s+%s(?(t2)\s+(?P<d2>%s)),\s+"[^"\n]*[^\s"][^"\n]*"'
     % (_PAUSE_DATE, _PAUSE_TIME, _PAUSE_TIME, _PAUSE_ZONE, _PAUSE_DATE))
 REPO_PAUSED_FIELD = re.compile(r"(?<!\S)paused:")
-PAUSED_FORM = 'paused: owner <YYYY-MM-DD> <HH:MM> <CST|CDT|UTC|+HH:MM>, "<ruling words>"'
 STEP_HOME = re.compile(r"step:([A-Za-z0-9_-]+)")
 STEP_PATH = override.STEP_DIR + "%s.json"  # where a `step:<slug>` home resolves, as a blob on some ref
 NOT_A_GRANT = "not-a-grant"  # the home of a [note] that says its grant word is no grant
@@ -930,7 +931,7 @@ def paused_ignored(rest):
     field placed before the `->` counts as present too."""
     if REPO_PAUSED_FIELD.search(rest) is None:
         return ""
-    return ". The `paused:` field was ignored: it counts only after the home, in the form `%s`" % PAUSED_FORM
+    return ". The `paused:` field was ignored: it counts only after the home, in the form that decision owner-feedback-inbox gives"
 
 
 def repo_problem(item_id, rest, text, k, stamp, pages):
