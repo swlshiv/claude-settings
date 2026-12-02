@@ -2449,9 +2449,10 @@ def case_repo_paused_by_owner_ruling_passes():
 
 def case_repo_paused_empty_or_malformed_blocks():
     """A `paused:` field that is present but is not the accepted form is ignored: the item still blocks, and
-    the reason names `paused`, so the reader sees the pause was ignored. The forms: a bare field, a field with a
-    trailing space, an empty quote, a person other than owner, an unparsable date, no zone, no date and no quote,
-    and the field placed before the home's `->`."""
+    the reason names `paused`, so the reader sees the pause was ignored. The reason prints no pause form, so it
+    never tells the reader to write `paused: owner` (rule git-remedy-never-names-target). The forms: a bare field, a
+    field with a trailing space, an empty quote, a person other than owner, an unparsable date, no zone, no date and
+    no quote, and the field placed before the home's `->`."""
     for label, item in (
             ("a bare field", REPO_ITEM + " paused:"),
             ("a trailing space", REPO_ITEM + " paused: "),
@@ -2465,6 +2466,8 @@ def case_repo_paused_empty_or_malformed_blocks():
         p = page_run(new_cfg(), "repo-paused-bad", [("rename", (item,))],
                      [owner_rec("rename"), said_rec("Noted.")])
         expect_paused_ignored("repo paused: a malformed pause (%s) still blocks" % label, p, "fb-0958-21")
+        check("repo paused: a malformed pause (%s) prints no pause form in the reason" % label,
+              "paused: owner" not in (block_reason(p) or "").lower(), block_reason(p))
 
 
 def case_repo_paused_blank_ruling_with_a_later_quote_blocks():
@@ -2478,6 +2481,24 @@ def case_repo_paused_blank_ruling_with_a_later_quote_blocks():
         p = page_run(new_cfg(), "repo-paused-blank-quote", [("rename", (item,))],
                      [owner_rec("rename"), said_rec("Noted.")])
         expect_repo_unsent("repo paused: a blank ruling (%s) still blocks" % label, p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_paused_zone_out_of_range_blocks():
+    """An offset zone past 14 hours or past 59 minutes is no zone, so a pause that carries one is no pause: the item
+    still blocks. The zone's hours run to 14 and its minutes to 59 (`_PAUSE_ZONE`)."""
+    for zone in ("+25:99", "+15:00", "+05:60"):
+        item = REPO_ITEM + ' paused: owner 2026-11-25 11:08 %s, "approved"' % zone
+        p = page_run(new_cfg(), "repo-paused-zone-bad", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_repo_unsent("repo paused: a zone %s out of range still blocks" % zone, p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_paused_half_hour_zone_passes():
+    """The zone +05:30 is in range, so a valid owner pause that carries it holds the item, with no send."""
+    item = REPO_ITEM + ' paused: owner 2026-11-25 11:08 +05:30, "approved"'
+    p = page_run(new_cfg(), "repo-paused-half-hour", [("rename", (item,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    expect_silent("repo paused: a valid owner pause with zone +05:30 holds the item, with no send", p)
 
 
 def case_repo_without_a_paused_field_still_blocks():
@@ -5692,6 +5713,8 @@ CASES = (
     case_repo_paused_by_owner_ruling_passes,
     case_repo_paused_empty_or_malformed_blocks,
     case_repo_paused_blank_ruling_with_a_later_quote_blocks,
+    case_repo_paused_zone_out_of_range_blocks,
+    case_repo_paused_half_hour_zone_passes,
     case_repo_without_a_paused_field_still_blocks,
     case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason,
     case_repo_only_stand_down_names_repo_sends_not_page,
