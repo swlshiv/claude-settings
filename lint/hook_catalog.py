@@ -47,6 +47,8 @@ Sources, all read from the root:
                           README takes the `description` in its .claude-plugin/plugin.json,
                           and must hold a SOURCE.md (repo, commit, licence), which the page omits.
   skills                  the `description` in the frontmatter of skills/<name>/SKILL.md.
+  fixed limits            hooks/limits.json, read through hooks/limits.py: one row of the "Outsider fixed
+                          numbers" section each. A root with no such file has no section. A bad row is a problem.
   model and effort        the row of the model table whose first cell names the script. A row whose
                           first cell also names an event gives its model to that event's rows only.
 
@@ -63,8 +65,10 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 sys.path.insert(0, HERE)
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json) and its reader
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the ruled store's reader and the roadmap steps' status
 
@@ -81,6 +85,11 @@ MODE_LINE = re.compile(r"-\s+(\S+?):\s+(.*)$")
 TABLE_PATH = re.compile(r"`([\w./-]+\.(?:py|sh|mjs|js))`")
 BLOCK_CLAUSE = "Block only on a clear breach"
 NO_MODEL = ("no model", "n/a")
+LIMITS = "hooks/limits.json"  # the one home of the fixed limits
+LIMITS_TITLE = "Outsider fixed numbers"
+LIMITS_COLUMNS = ["Id", "Value", "Unit", "Imposer", "Source", "Date"]
+LIMITS_INTRO = ("These numbers are imposed on our runs by an outsider, or picked by the owner. "
+                "`%s` is the one home: change a number there, and every reader follows. A script reads one through `hooks/limits.py`." % LIMITS)
 
 
 class Unreadable(Exception):
@@ -362,6 +371,17 @@ def table(title, rows):
     return "\n".join(out) + "\n\n"
 
 
+def limits_table(rows):
+    """The "Outsider fixed numbers" section: one row per fixed limit, in the file's order. An owner-picked row says so in its imposer cell."""
+    out = ["## " + LIMITS_TITLE, "", LIMITS_INTRO, "", "| " + " | ".join(LIMITS_COLUMNS) + " |", "|" + "---|" * len(LIMITS_COLUMNS)]
+    for row in rows:
+        imposer = row["imposer"] + (" (owner-picked)" if row.get("owner_picked") else "")
+        cells = [key_cell(row["id"]), cell(str(row["value"])), cell(row["unit"]), cell(imposer),
+                 cell(row["source"], CELL_CAP), cell(row["date"])]
+        out.append("| " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n\n"
+
+
 def label_of(event, matcher, cond):
     return event + ("" if matcher == "-" else " matcher=" + matcher) + ("" if cond == "-" else " if=" + cond)
 
@@ -495,6 +515,14 @@ def render():
 
     page = INTRO % {"regen": REGEN}
     page += table("Hooks and judges", hook_rows) + table("Mods", mod_rows) + table("Skills", skill_rows)
+    limit_rows = []
+    if has_file(LIMITS):
+        try:
+            limit_rows = limits.rows(os.path.join(ROOT, *LIMITS.split("/")))
+        except (limits.LimitsError, OSError) as err:
+            problems.append("%s: %s" % (LIMITS, err))
+    if limit_rows:
+        page += limits_table(limit_rows)
     if external:
         page += ("## External plugins\n\nThese plugins are enabled in `settings.json`. They are not in this repo, "
                  "so this page gives no description.\n\n" + "".join("- %s: not in this repo\n" % n for n in external))
