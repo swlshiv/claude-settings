@@ -3050,7 +3050,7 @@ def job_caps(texts):
             elif job and (m := re.match(r"^ {4}timeout-minutes:\s*['\"]?(\d+)['\"]?\s*(?:#.*)?$", line)):
                 job["cap"] = int(m.group(1))
         for i, cap in ((i, j["cap"]) for j in jobs if j["cap"] for i in j["ids"]):
-            caps[i] = max(cap, caps.get(i, 0))  # one id in two files: the larger cap, so neither the floor nor the warning runs short
+            caps[i] = max(cap, dict.get(caps, i, 0))  # one id in two files: the larger cap, so neither the floor nor the warning runs short; dict.get, since JobCaps.get also matches a pattern and would read another job's cap
     return caps
 
 def base_workflows(root, ref):
