@@ -72,3 +72,66 @@ Finding that changes the question: today's selector already picks all three suit
 - C:\Users\ShivamSemwal\Clones\claude-settings\merge\merge.py
 - C:\Users\ShivamSemwal\Clones\claude-settings\.github\workflows\lane-touched-tests.yml
 - C:\Users\ShivamSemwal\Clones\claude-settings\bin\ci-job
+
+## Refuter verdict (opus, 10:17 CST Dec 2, 2026): HOLDS WITH CHANGES
+
+- The route holds: no traced map, extend the one selector, close the gap in the run layers.
+- Fails: "the Linux leg covers the STE action suite". The draft workflow's selector runs without chain (touched-tests.py docstring lines 18-20); on PR 4145's pre-fix diff (head 89be620123) no-chain picks 68 suites and leaves out actions/ste-lint/test_action.py; chain picks 186 and includes it. The plan measured on the merged tree.
+- Fails: "(c) is a time limit against hang-stop". hang-stop rules only on stopping a running step; readyChecks is already chosen by measured cost (merge/merge.py pre_ready_rows leaves out the Glossary suite at 112.4 s). (c) loses only because it runs unrelated checks.
+- Unknown: whether the clean-layout control would have gone red on PR 4150's missing .md prompt; the STE action suite's time on Linux.
+- Step 1 needs four edits: lane-touched-tests.yml "Keep the legs" (line 108) and a Linux step with a commands_linux output; touched-tests.py OS_RUNNERS/LINUX_RUNNERS; merge/merge.py DRAFT_TEST_JOB (line 1882). The Linux leg must use the chain pick, so cost is the main risk (186 of 220 on _nowindow.py).
+- Step 1 departs from owner item 400 a in docs/decisions/draft-until-reviewed.md: "A draft-only job runs just the test files a lane touches, on Windows and macOS." Owner question.
+- Step 2 simpler: merge/merge.py draft_step calls the existing host.draft_run_state(head) and refuses anything but pass (as lane lint does at line 4616); drop the per-suite join; judge the draft run on info["head"], the head before the main merge.
+- Step 3 needs a --controls flag in hooks/mutate_guard.py main, or drop "control first".
+- Fix the stale comment at merge/merge.py:1881. Gap in the table: bin/ci-job --lint already runs both red suites as lint steps (checks.yml lines 497, 708); the real gap is that no Linux runner does it before the ready mark on a Windows PC (debt windows-lane-lint-cannot-pass).
+
+## Second half: brief and plan (Plan opus, 10:34 CST Dec 2, 2026)
+
+### Brief, word for word
+
+Follow-up, plan only, no edits. The owner says the idea had two halves and your plan covers one. His words (10:27 CST Dec 2): "it was just supposed to give you a way of being efficient in testing by knowing what needs to run when and always pick the right ones yanno? and then atop of that splice longer tests into multiple shorter ones so less duration may be needed even if there were more parts bc they're grainier". His earlier ruling (20:21 Nov 28): "breaking things out into smaller pieces means it's easier to know what fails and then when a rerun is needed less stuff needs to be re run".
+Add the second half: (1) which suites are long enough that splitting pays: list the HEAVY suites and the longest others with a measured time each and its source (CI job durations by `gh api` on a recent main run, ci-job headers, lane notes; say unmeasured where none), and how many test functions and lines each holds; (2) what already splits them (tests/guard section files and shards, decision guard-split-by-family, any merge test split) and what is left whole (hooks/test_guard.py, merge/test_merge.py, test_sweep, the STE action suite at 26 min on Windows); (3) how the selector would then pick a PART of a suite: does `suites_for_paths` key on files, so that splitting one big test file into several by the source area each part reads makes the existing selector grainier with no selector change; (4) the first two splits to do, with the expected saving stated only from measures; (5) risks (shared fixtures, import cost paid per part, Windows process-start cost). Also answer in one line: with the pick fixed as the refuter said (wide pick on a Linux leg), does the owner's aim "always pick the right ones" hold, and where does it still fail.
+Report at most 30 lines.
+
+### Plan, word for word
+
+**Second half: splitting long suites (plan only, no edits; origin/main 78c29ef6df)**
+
+Times are step seconds from `gh api` on scheduled full run 46822597082 (head 4a36cbf3a, Dec 2). That run was red in `checks-macos`; the steps cited here ran.
+
+**1. Which suites are long enough**
+
+| Suite | Lines / tests | Linux | Windows | macOS |
+|---|---|---|---|---|
+| `merge/test_merge.py` (HEAVY) | 33,483 / 2,467 in 222 classes | 1,610 whole | 10 shards, 961–1,494 each (sum 12,883) | not read |
+| `hooks/test_guard.py` + `tests/guard/*` (HEAVY) | 1,291 runner + 146 section files, 64,540 lines; case count not read | 4 shards, 609–817 | 5 shards, 905–1,494 | slice 468 |
+| `hooks/test_install_src.sh` (HEAVY) | 7,410 / not counted | 3 shards, 476–645 | — | 2,596 whole (longest step in the run) |
+| `janitor/test_sweep.py` (HEAVY) | 13,452 / 625 in 93 classes | 81 | 622 | 298 |
+| Guard mutation run | not a suite | 3 shards, 1,060–1,360 | — | — |
+| `actions/ste-lint/test_action.py` | 1,944 / 242 `check()` calls, no test functions | 65 | 26 min local (your figure) | — |
+| `lint/test_rule_audit.py` | 3,506 / 258 | 34 | not read | — |
+
+Other long steps: Mutation CI report suite 705 (Linux), Guard wrappers 555 (Windows), Session start 426 (Windows), Job runner 224 (Linux).
+
+**2. What already splits them**
+- **Guard:** split by area already. Decision `guard-split-by-family` gives one `guard_<family>.py` per family, the sections live in `tests/guard/`, and `GUARD_FAMILY=<name>` runs one family. `mutate_guard.py:tests_for_main` already prints `hooks/test_guard.py::<family>` for a family module.
+- **Shards:** `GUARD_SHARD` and `MERGE_SHARD` take every n-th case. That cuts wall time only: any change still runs every shard, and a red names a shard, not an area.
+- **Left whole:** `test_merge.py` as one file, `test_sweep.py`, `test_action.py` (one top-to-bottom script), and `test_install_src.sh` on macOS.
+
+**3. Would the selector pick a part with no change?**
+Yes on the test side: `reading_suites` judges each tracked `test_*.py` by its own imports and reads, so new files are new units. But the source side is also keyed by file. Every part of a split `test_merge.py` imports `merge`, so any `merge/merge.py` edit still picks all parts. A split narrows the pick only where the source is split too (guard families) or the parts read different files.
+
+**4. First two splits**
+- **Use the guard split that exists.** Let `lint_suites_main` and `touched-tests.py` take the `::<family>` pick and run `GUARD_FAMILY`, instead of skipping the guard suite as HEAVY in draft. A one-family change then replaces 4 Linux shards (609–817 s each) or 5 Windows shards (905–1,494 s each) with one family run. Family run time is unmeasured, so I state no saving in seconds.
+- **Split `test_merge.py` into files by area (222 classes to group).** The measures support two gains: a rerun after one red repeats one part instead of a 961–1,494 s shard or the 1,610 s whole, and the red names the area. They support no selection gain until `merge.py` itself has parts. Part times are unmeasured.
+- **Not first:** `test_action.py` is 65 s on the Linux leg, so a split saves at most that. The macOS install suite needs the Linux shard switch reused, not a split.
+
+**5. Risks**
+- **Shared fixtures:** the merge stand-ins would move to one helper module. The chain then picks every part when that helper changes, which is correct but wide.
+- **Import cost per part:** about 0.25 s per load of `merge.py`, from the `bin/ci-job` header.
+- **Windows:** one tenth of the merge tests takes 961–1,494 s against 1,610 s for all of them on Linux. The cost is per test, so more files do not shrink it, and each new job adds a checkout and Python setup (unmeasured).
+- **Names move:** `checks.yml` steps, the `ci-scope.sh` table, `HEAVY`, `lint/test_windows_split.py`, mutation `TARGETS`, and debt Retire lines that cite test names all need updating. The case and kill counts must not drop (ruling in `guard-split-by-family`).
+
+**One line on "always pick the right ones":** with the wide pick on a Linux leg it holds for misses on Python suites (3 of 3 today), and still fails on over-pick (144–186 of 220), the mutation run (its own key), HEAVY suites skipped in draft, Windows or macOS behaviour of suites run only on Linux, the 49 non-Python suites keyed by name, and the read forms `_load_profile` says it does not follow.
+
+**Deviation:** I used `gh api` for one run's jobs, as this brief named; macOS and Windows times for several suites were not read.

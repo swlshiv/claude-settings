@@ -984,3 +984,163 @@ could you no thave used subagents to resolve this while thats going on why would
 
 
 ```
+### 2026-12-02 10:27 CST (UTC-06:00)
+- fb-1027-1 [note] -> noted (pointer to the keep-current plan: answered yes, the question 42 line of the handoff; open sheet NIGHT RUN block, 10:27 entry)
+- fb-1027-2 [note] -> noted (rapid7: surf the web for what feeds it; web agent started; same sheet entry)
+- fb-1027-3 [note] -> noted (166 plan files in group-plans; deleting dead plans not approved; same sheet entry)
+- fb-1027-4 [note] -> noted (mechanize shared savings: Plan started, then a refuter; same sheet entry)
+- fb-1027-5 [note] -> noted (why the head is read twice: Audit reads the git history; question 34)
+- fb-1027-6 [standing] -> handoff (FIXED NUMBERS ruling: only outsider-imposed fixed numbers, all in one referenceable place; no home on main yet; Plan started; handoff "Rulings with NO HOME YET")
+- fb-1027-7 [note] -> noted (sequential work is its own gap: Audit checks the gripes list; a new gripe if absent)
+- fb-1027-8 [note] -> noted (triage finished? Audit reads the triage state for 42c)
+- fb-1027-9 [note] -> noted (test map: the splitting half was missing from my brief; sent to the Plan agent)
+- fb-1027-10 [note] -> noted (why Windows and macOS only: answered from decision draft-until-reviewed line 19)
+- fb-1027-11 [note] -> noted (mutation job red: PR 4150's red fixed; the cause is not)
+```
+<!-- reply 11 -->
+> THER: the keep-current plan (Plan opus) passed its refuter (opus) with 5 changes. Both are saved in C:\Users\ShivamSemwal\Clones\claude-settings-ledger-work\ledger\group-plans\keep-current-route-plan.md.
+> 
+> Your replies, in order
+
+do you have a pointer to this saved in ur handoff so u dont lose it?
+
+<!-- reply -->
+> - Rapid7 flush. You have it right. It grows as it works and does not give memory back. Clearing your desktop changes nothing, because the memory belongs to that one running program. It is freed only when that program restarts: a PC restart, or IT restarting the Rapid7 service. I do not restart it; it is IT's security tool.
+> - The number is not going down. Agreed, measured: 11.6 GB at 05:05 CST, 13.15 GB at 08:55 CST. It only climbs.
+
+can you surf the web to know what we may be doing to trigger its expansion so maybe we can not by circumventing it but by letting it see us better it calms down? idk but lmk ur ideas
+
+<!-- reply -->
+> e 156 plan files for s
+
+theres 156 plan files now?? all from that ledger area?
+
+<!-- reply -->
+> Shared savings. Yes, that is the right frame. The check "does this claim match a past ruling" exists for questions to you, and was never applied to plain statements to lanes. The handoff's size and rewrite guards exist, and were never applied to my ledger. Each was built for one place and not called from the others.
+
+so how can we further mechanize shared savings to clear these gaps
+
+<!-- reply -->
+> Why the head is read twice. Not a retry. Two rules, written at different times, each fetch the same fact for themselves: one to check the PR's page is current, one to compare against the ready pass. It is a duplicate, and option 34d removes it.
+
+why would it do it this way
+
+<!-- reply -->
+> The 60 s kill. Partly ours. The number is ours: it is the time limit we set for that hook in settings.json. The kill itself, and letting the call through when it fires, is the app's behavior. So the number could change, but it is one more fixed clock.
+
+the only fixed nubmers i want anywhere like time/size/etc are for outsiders enforcement on us, for example the amount of tokens a sesison will read in a handoff, the duration a check needs to be to not time out on another platform, etc, i never wanna be the imposer of any of them, and i only want to oblige to the ones that need them and i want them clearly noted in one referenceable area so they can be changed in one spot and others just point to it yanno? (ig glossary?)
+
+<!-- reply -->
+> Why sequential. No good reason. I treated the cleanup as mine to do by hand and queued it behind the planner's reads. It is in agents now.
+
+this is its own form of a gap in a way no? is this in the gripes list
+
+<!-- reply -->
+> 42c: move my open items onto the repo's own record branch and page. Gain: one store. Lose: that branch needs the triage role, was last written Nov 26, and checks shape, not currency.
+
+has the part of the queue/gripes that covered all the fixes were managing a triage finished though? you're saying needs the triage role so i feel hesitant to feel so?
+
+<!-- reply -->
+> A traced test map does not fit this repo. 168 of 220 Python test files start a child process, which a tracer cannot follow. It would have missed 2 of today's 3 reds.
+
+i don't think that's what that session was supposed to tell you -- it was just supposed to give you a way of being efficient in testing by knowing what needs to run when and always pick the right ones yanno? and then atop of that splice longer tests into multiple shorter ones so less duration may be needed even if there were more parts bc they're grainier
+
+<!-- reply -->
+> Problem (rule): the fix adds Linux to the draft-only run, which your Nov 8 ruling limits to Windows and macOS.
+
+why did i limit something to  windows and mac os only
+
+<!-- reply -->
+> Not covered by any option: the mutation job red (PR 4150). It needs its own small flag; I bring it after you pick.
+
+this isn't resoldved yet?
+
+
+
+```
+### 2026-12-02 10:39 CST (UTC-06:00)
+- fb-1039-1 [note] -> noted (the table does not mechanize the recycling of code: part two planned, ledger group-plans/shared-savings-reuse-plan.md; open sheet NIGHT RUN block, 10:38 entry)
+- fb-1039-2 [note] -> noted (test picking and splitting as part of the "roadmap" skill: two skills fit, asked him which; same sheet entry)
+- fb-1039-3 [note] -> noted (why lane lint cannot pass on this PC: answered from the Windows lint plan; same sheet entry)
+```
+<!-- reply 3 -->
+> Mechanizing shared savings. A planner (Plan opus) is on it: one table of every route by which text leaves a session, against each check, so a check built for one route shows its uncovered siblings. Then a refuter, then to you.
+
+thats one part of mechanizing it, but that doesn't mechanize the recycling of code? i guess that's why it's kind of a culture proclamation / mandate too?
+
+<!-- reply -->
+> Test map. You are right, my brief dropped half the idea. The plan does answer "pick the right ones": our selector already picks them, and the fix is to run its pick before the ready mark. The splitting half was missing. I sent it back to the planner: which suites are long by measure, what is already split, and the first two splits.
+
+it probably should just be part of how the "roadmap" portion is supposed to work in its skill no?
+
+<!-- reply -->
+> reviewed, item 400 a, 06:08 CST Nov 8) says lane lint already ran on Linux, so the draft run covered the two platforms it did not. On this PC lane lint cannot pass, so Linux is now the uncovered one. Question 44a restores your intent rather than departing from it.
+
+why would lane lint never pass on this pc how does that make sense
+
+
+
+```
+### 2026-12-02 10:57 CST (UTC-06:00)
+```
+btw is it worth retitling you to consultant or maybe even coordinator or current name is best ofr now as we work adhoc
+```
+### 2026-12-02 11:14 CST (UTC-06:00)
+```
+<!-- reply 5 -->
+> e, and it still holds one draft, PR 4115. I
+
+do we know what this is for?
+
+<!-- reply -->
+> the daily sweep task i
+
+this is  still a thing? i didnt know we stilll ran daily sweeps, what for/why?
+
+<!-- reply -->
+> One page. Understood: test picking and splitting belongs with the open questions and todo items on the repo's one page, not in a skill of its own. I log that as your direction. One caution from this morning's audit: the page and its triage writer are not finished (four items open, record branch last written Nov 26), so that page cannot take new blocks yet.
+
+well yeah that's just what im asking is if this is the better route a *master interactive dashboard/platform* in a sense for each of my repos yanno?
+
+<!-- reply -->
+> one data file of outsider limits that code reads and removes ours in steps
+> - 45a (my pick): one data file that programs read (hooks/limits.json), each row with its outsider, source and date; a row with no outsider is refused. A table for people is generated from it into the existing catalog page, and the glossary gets one entry pointing at it. Then our own numbers go in order of how often they bite: CI caps, lint bounds, hook limits. Each CI cap waits until the hang stop covers its step, as your hang-stop ruling says. Gain: change in one spot, and code cannot drift from it. Lose: the largest build; hook limits cannot go until a hang stop for hooks exists.
+> - 45b: the glossary is the home. Gain: your first idea, one page for people. Lose: no program reads the glossary, so every value in code stays a hand copy that can drift.
+> - 45c: file the ruling and the census as a record now, build nothing yet. Gain: the ruling has a home today. Lose: the numbers stay.
+> - Three smaller picks follow 45a, and I bring them only if you choose it: the 600 s hang window (ours, measured), the handoff's 10,000 tokens (yours), and ages such as "stale after 14 days".
+> - Meanwhile nothing is built. The ruling stays in my handoff and on the sheet, word for word.
+
+did a planner already go through this + refuter or just ur idea here?
+
+<!-- reply -->
+> Still open: questions 34, 38, 40, 42, 43, 44, the "which page" answer I logged, and "archive guard split".
+
+these all never got answered? rly? i thought i did.. reask i guess
+
+
+
+```
+### 2026-12-02 11:22 CST (UTC-06:00)
+```
+<!-- reply 3 -->
+> No change: the machine lane's one running test group started before the hold and may finish; it starts nothing new until PR 4150's pass ends.
+
+why the hold whats this ab?
+
+<!-- reply -->
+> PR 4115. It raises the local lint's time cap from 3,600 s to 5,400 s. A lane built it on Nov 30 when lints were being cut at the cap. You then said the cap should have been deleted long ago (09:56 CST Dec 1), so I held it as a draft. Under today's fixed-numbers ruling it is the wrong direction. My pick is to close it unmerged; closing is your word.
+
+did we alrdyh fix the no cap into just hold detection? if so ya just close it unmerged tagged superceded/stale right <or we haven't figured out these tags list yet>
+
+<!-- reply -->
+> Lose: no program reads the glossary, so every value in code stays a hand copy that can drift.
+
+no program reads the glossary???
+
+
+
+```
+### 2026-12-02 11:25 CST (UTC-06:00)
+```
+the memory issue is getting crazy -- can you ask the sessions under you to ask their agents and themselves to find a stopping point asap commit like dont hard stop if it'll lose work wait for it to save/commit etc and then pause so i can restart my computer
+```
