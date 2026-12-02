@@ -990,7 +990,7 @@ could you no thave used subagents to resolve this while thats going on why would
 - fb-1027-3 [note] -> noted (166 plan files in group-plans; deleting dead plans not approved; same sheet entry)
 - fb-1027-4 [note] -> noted (mechanize shared savings: Plan started, then a refuter; same sheet entry)
 - fb-1027-5 [note] -> noted (why the head is read twice: Audit reads the git history; question 34)
-- fb-1027-6 [standing] -> handoff (FIXED NUMBERS ruling: only outsider-imposed fixed numbers, all in one referenceable place; no home on main yet; Plan started; handoff "Rulings with NO HOME YET")
+- fb-1027-6 [ruling] -> docs/decisions/outsider-fixed-numbers.md (FIXED NUMBERS ruling: only outsider-imposed fixed numbers, all in one referenceable place; merged in PR 4168 as 2548495877)
 - fb-1027-7 [note] -> noted (sequential work is its own gap: Audit checks the gripes list; a new gripe if absent)
 - fb-1027-8 [note] -> noted (triage finished? Audit reads the triage state for 42c)
 - fb-1027-9 [note] -> noted (test map: the splitting half was missing from my brief; sent to the Plan agent)
