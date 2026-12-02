@@ -78,6 +78,8 @@ AGENT_OLD = "a1f0e9d8c7b6a502"
 AGENT_OWN = "a1f0e9d8c7b6a503"
 AGENT_STRAY = "a1f0e9d8c7b6a504"
 AGENT_FOREIGN = "a1f0e9d8c7b6a505"
+AGENT_TAIL = "a1f0e9d8c7b6a506"
+RPM_AGENT_TAIL = os.path.join(RPM, "agent-pass-tail.jsonl")  # this session spawned AGENT_TAIL; its ready pass sits before the last read cap of its file
 
 
 def _rpm_pass(sha):
@@ -213,6 +215,45 @@ def _rpm_agent_spawn(tool_id, agent, description):
     return [role_use(tool_id, "Agent", {"description": description, "prompt": "Run the ready checks on this pull request.",
                                         "run_in_background": True}),
             role_result(tool_id, text, {"isAsync": True, "status": "async_launched", "agentId": agent, "description": description})]
+
+
+def _rpm_read_cap():
+    """READY_OUTPUT_READ_MAX as hooks/guard_merge.py holds it, read with the ast (the guard is not imported here): the bytes of an
+    agent file the guard reads from its end. A constant that is not there stops the run, so a rename cannot leave the case unbounded."""
+    with open(os.path.join(REPO, "hooks", "guard_merge.py"), encoding="utf-8") as handle:
+        tree = ast.parse(handle.read(), filename="guard_merge.py")
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "READY_OUTPUT_READ_MAX" for t in node.targets):
+            return ast.literal_eval(node.value)
+    sys.exit("fixture setup failed: hooks/guard_merge.py has no READY_OUTPUT_READ_MAX, the read cap the agent-file case sits beyond")
+
+
+def _build_agent_tail():
+    """Lazily built (it is about the size of the read cap): this session spawned AGENT_TAIL, whose file holds the ready pass on the current head
+    and then more filler records than the cap. The guard reads only the last cap bytes of the file, so it sees the filler and not the pass."""
+    materialize(RPR)  # the records-page fixture: feat-current is the head the pass names
+    current = _rpr_git(RPR_SEED, "rev-parse", "--verify", "feat-current")
+    cap = _rpm_read_cap()
+    os.makedirs(RPM, exist_ok=True)
+    with open(RPM_AGENT_TAIL, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(_rpm_agent_spawn("spawn-tail", AGENT_TAIL, "ready checks, pass before the read cap")) + "\n")
+    pass_rows = _rpm_ready_run("tail-ready", _rpm_pass(current), RPM_DRAFT_LINE)
+    filler = []
+    size = 0
+    while size < cap + 200_000:  # filler records past the cap, each a user message no ready call makes
+        row = role_said("filler %07d %s" % (len(filler), "x" * 960))
+        filler.append(row)
+        size += len(row) + 1
+    path = own_session.agent_transcript_path(RPM_AGENT_TAIL, AGENT_TAIL)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(pass_rows + filler) + "\n")
+    # Scope before subject: the filler after the pass is longer than the cap, so the cap cuts the pass out, and the pass is the one on the current head.
+    _rpr_need(sum(len(row) + 1 for row in filler) > cap, "the filler after the pass does not reach past the read cap, so the case would allow")
+    _rpr_need(_rpm_pass(current) in "\n".join(pass_rows), "the tail agent's pass is not on the current head")
+
+
+lazy_fixture([RPM_AGENT_TAIL], _build_agent_tail)
 
 
 def _build_readymark():
@@ -537,3 +578,7 @@ rpm_mcp("ready-mcp-mark: MCP draft false after a background run whose output was
 rpm_mcp("ready-mcp-mark: MCP draft false on a background run still going tells the session to run the ready pass as its own command, then repeat the call",
         "deny", RPM_BG_NEVER, carries=("its own command", "as a separate command", ("completion notice", "Read that output file")),
         lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
+# A5. A ready pass that an agent this session spawned ran sits before the last read cap of the agent's file, and the file ends in more filler
+# than the cap. The guard reads only the cap's bytes from the end, so it sees no pass and refuses the mark. The file is built lazily.
+rpm_mcp("ready-mcp-mark: MCP draft false after a ready pass of an agent this session spawned, sitting before the read cap of its file, is refused",
+        "deny", RPM_AGENT_TAIL, carries=RPM_REMEDY, lacks=RPM_TARGET_LACKS, owner="y", repo="x", pullNumber=12, draft=False)
