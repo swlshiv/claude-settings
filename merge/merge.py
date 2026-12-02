@@ -7976,7 +7976,7 @@ LOST_WORK_REFS = "refs/lost-work/"  # a private namespace for the branch list: -
 
 def lost_work_branches(h, open_refs):
     """-> (branches, why): each branch of origin that state f lists, as {name, sha, ahead, age_h}, by name; `why` is None, or the reason the list was not read
-    (then no branch). f: ahead of the base, and none of these: the base, an `archive/` branch, a batch integration branch (BATCH_PREFIX), a branch with an
+    (then no branch). f: ahead of the base, and none of these: the base, an `archive/` branch, a batch integration branch (BATCH_PREFIX), a lease branch (the prefix of hooks/lease.py REF_PREFIX), a branch with an
     `archive/<name>` copy (its work was filed away), a branch named by an open pull request's head ref (`open_refs`), a branch whose tip a pull request
     of any state (open, closed or merged) holds, read from its refs/pull/N/head, the repo's record branch (layout.record_branch; an unreadable key is no
     list, with a `why`), a branch whose newest commit is under LOST_WORK_DONE_HOURS old. One fetch
@@ -7984,6 +7984,8 @@ def lost_work_branches(h, open_refs):
     of every pull request head past the base, then one rev-list count per branch left; no gh call. One walk, because a `git branch --contains` per
     branch timed out on thousands of branches."""
     import layout  # lint/layout.py: the one home of the record branch's name
+    import lease  # hooks/lease.py, on sys.path from the top of this file: the one home of the lease branch prefix
+    lease_branch_prefix = lease.REF_PREFIX[len("refs/heads/"):]  # a lease branch holds a record with no merge base, so it is never lost work
     root = h.cwd or "."
     try:
         record = layout.record_branch(root)
@@ -8016,7 +8018,7 @@ def lost_work_branches(h, open_refs):
         ref, sha, when = line.split("\t")
         name = ref[len(LOST_WORK_REFS):]
         age = max(0.0, (h.now() - int(when)) / 3600)
-        if (name == h.base or name == record or name.startswith(("archive/", BATCH_PREFIX)) or name in open_refs or name in copies or sha in held
+        if (name == h.base or name == record or name.startswith(("archive/", BATCH_PREFIX, lease_branch_prefix)) or name in open_refs or name in copies or sha in held
                 or age < LOST_WORK_DONE_HOURS):
             continue  # every skip comes before the count, so a skipped branch costs no git process
         code, count = git(root, "rev-list", "--count", f"{LOST_WORK_REFS}{h.base}..{sha}")

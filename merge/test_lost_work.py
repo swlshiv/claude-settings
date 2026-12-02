@@ -68,6 +68,7 @@ sys.path.insert(0, str(HERE))
 import merge  # noqa: E402  merge/merge.py, the review read under test
 import test_merge as tm  # noqa: E402  PullsHost, batch_pull, batch_run, review_comment, lint_of: the one home, imported not copied
 import git_reads  # noqa: E402  hooks/git_reads.py, on sys.path since merge.py loads: the one home of the shallow probe (is_shallow)
+import lease  # noqa: E402  hooks/lease.py, on sys.path since merge.py loads: the lease tool's REF_PREFIX, the one home of the lease ref name
 sys.path.insert(1, str(HERE.parent / "lint"))
 sys.path.insert(2, str(HERE.parent / "skills" / "roadmap"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
@@ -92,6 +93,7 @@ BRANCH_TEXT = "R42 part 2 design\n"
 NO_BASE = "restart-plan"  # a branch with a history of its own: it shares no commit with main, so `git diff main...tip` has no merge base
 NO_BASE_FILES = {"README.md": "# r\n", BRANCH_FILE: BRANCH_TEXT, "docs/plans/second.md": "second\n"}  # README.md is byte-equal to main's: a two-dot diff would leave it out
 NO_BASE_NAMES = (NO_BASE, "updatedat-not-future", "merge-lock/stable") + tuple("claude/no-base-%02d" % i for i in range(10))  # 13 branches: the incident's count
+LEASE_BRANCH = lease.REF_PREFIX.removeprefix("refs/heads/") + "fixture-held"  # a lease/NAME branch: its prefix is the lease tool's own, never a copy of it
 VERDICT_COLUMNS = ("PR", "verdict", "kind", "step", "head", "reason")  # the verdicts.tsv header row
 LEDGER_FIELDS = {"pr", "step", "state", "group", "review_log", "age_h", "commits_not_on_main", "subsumed_by", "files", "verdict", "sorted"}
 COMMIT_MINUTES = 48 * 60  # a commit's default age on the host's clock: two days, past the six-hour floor of a branch (state f)
@@ -220,6 +222,15 @@ class LostWorkFixture(unittest.TestCase):
         """Push branch `name` to origin at `sha`, and list it in the live file's branches, as the publisher does. No pull request is opened."""
         roadmap.git(self.repo, "push", "-q", "origin", "%s:refs/heads/%s" % (sha, name))
         self.branches.append({"name": name})
+
+    def no_base_branch(self, name=NO_BASE, files=None):
+        """Push branch `name` as a root commit, one that shares no history with main. -> its sha. Fails the case by scope when the fixture's branch
+        has a merge base with main, since then the read under test never runs."""
+        sha = self.commit_on(None, files or NO_BASE_FILES)
+        self.push_branch(name, sha)
+        code, _out = self.git_rc("merge-base", "main", sha)
+        self.assertEqual(code, 1, "scope: %s has a merge base with main (git merge-base exit %r), so the no-merge-base read is not the one under test" % (name, code))
+        return sha
 
     def move_head(self, n):
         """Push a newer commit as pull request n's head, as a push by its lane does. A review log posted before it names the old head, so it reads
@@ -788,6 +799,35 @@ class LostWorkRows(LostWorkFixture):
         self.assertEqual(branch_rows(lines, "main"), [], "a state-f row for main: %r" % lines)
         self.assertEqual(branch_rows(lines, "batch-132"), [], "a state-f row for the integration branch batch-132: %r" % lines)
 
+    def test_f_lease_branch_with_no_merge_base_lists_no_row(self):
+        # A lease branch is a lock another session holds (hooks/lease.py), and archive-then-delete must not take it. It shares no commit with main, so
+        # it has no merge base, and its newest commit is two days old: only the lease prefix in its name keeps it off the list. BRANCH is the control.
+        self.no_base_branch(LEASE_BRANCH)
+        self.push_branch(BRANCH, self.commit_on(self.main, {BRANCH_FILE: BRANCH_TEXT}))
+        self.publish()
+        found, why = merge.lost_work_branches(self.host(), set())
+        self.assertIsNone(why, "scope: the branch list does not read: %r" % why)
+        names = [branch["name"] for branch in found]
+        self.assertIn(BRANCH, names, "control: %s, ahead of main with no pull request, is not in the branch list: %r" % (BRANCH, names))
+        self.assertNotIn(LEASE_BRANCH, names, "%s, a lease branch with no pull request, is in the branch list: %r" % (LEASE_BRANCH, names))
+        lines = self.block(self.host())
+        self.assertEqual(branch_rows(lines, LEASE_BRANCH), [], "a state-f row names %s, a lease branch: %r" % (LEASE_BRANCH, lines))
+
+    def test_f_near_miss_of_the_lease_prefix_still_lists_a_row(self):
+        # The skip is the lease prefix with its slash. A branch named the prefix without the slash, then X, is no lease branch: it shares no commit
+        # with main, is two days old, and holds no pull request, so it stays lost work. A skip on the bare prefix would hide it.
+        near_miss = lease.REF_PREFIX.removeprefix("refs/heads/").removesuffix("/") + "X/fixture-held"
+        self.no_base_branch(near_miss)
+        self.push_branch(BRANCH, self.commit_on(self.main, {BRANCH_FILE: BRANCH_TEXT}))
+        self.publish()
+        found, why = merge.lost_work_branches(self.host(), set())
+        self.assertIsNone(why, "scope: the branch list does not read: %r" % why)
+        names = [branch["name"] for branch in found]
+        self.assertIn(BRANCH, names, "control: %s, ahead of main with no pull request, is not in the branch list: %r" % (BRANCH, names))
+        self.assertIn(near_miss, names, "%s, a branch named like the lease prefix without its slash, with no pull request, is not in the branch list: %r" % (near_miss, names))
+        lines = self.block(self.host())
+        self.assertEqual(len(branch_rows(lines, near_miss)), 1, "no state-f row names %s, a branch named like the lease prefix without its slash: %r" % (near_miss, lines))
+
     def test_f_listing_adds_no_gh_call_to_the_review_read(self):
         self.pr(7, log="done", at=60)
         self.lane("session_a")
@@ -1079,15 +1119,6 @@ class LostWorkLedger(LostWorkFixture):
     # A branch with no merge base: its history shares no commit with main (the lost-work branches restart-plan, updatedat-not-future and
     # merge-lock/stable), so `git diff --name-only BASE...TIP` fails with "no merge base". The row keeps its place and its files are every path
     # its tip holds (the row schema has no key to mark an empty list, and LEDGER_FIELDS is pinned), so the ledger still writes.
-
-    def no_base_branch(self, name=NO_BASE, files=None):
-        """Push branch `name` as a root commit, one that shares no history with main. -> its sha. Fails the case by scope when the fixture's branch
-        has a merge base with main, since then the read under test never runs."""
-        sha = self.commit_on(None, files or NO_BASE_FILES)
-        self.push_branch(name, sha)
-        code, _out = self.git_rc("merge-base", "main", sha)
-        self.assertEqual(code, 1, "scope: %s has a merge base with main (git merge-base exit %r), so the no-merge-base read is not the one under test" % (name, code))
-        return sha
 
     def test_a_branch_with_no_merge_base_does_not_stop_the_ledger(self):
         self.no_base_branch()
