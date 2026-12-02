@@ -17,6 +17,8 @@ import check_debt_retire as D  # noqa: E402  the module under test
 import layout  # noqa: E402  the one layout: where the debts folder is (lint/layout.py)
 from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one step parser
 from test_windows_split import CHECKS_DEBT_JOB  # noqa: E402  the one home of the job that holds the Debt retire check (lint/test_windows_split.py)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 
 RUN = os.path.realpath(_test_temp.run_folder())
 atexit.register(shutil.rmtree, RUN, True)
@@ -147,10 +149,21 @@ class Case(unittest.TestCase):
                               cwd=self.dir, capture_output=True, text=True, env=child)
 
     def tools_only(self, *tools):
-        """A folder that holds the named tools and no others, for a PATH: a case names what can run, and nothing else can."""
+        """A folder that holds the named tools and no others, for a PATH: a case names what can run, and nothing else can.
+        On Windows a link keeps the real program's `.exe` name, since a start by name finds only that. The loader finds a
+        program's DLLs beside the file it starts, so each DLL of the program's folder is linked too. `python3` there is this
+        run's interpreter: its WindowsApps alias cannot be linked."""
         bindir = tempfile.mkdtemp(prefix="bin-", dir=self.folder)
         for tool in tools:
-            os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+            if os.name != "nt":
+                os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+                continue
+            real = sys.executable if tool == "python3" else shutil.which(tool)
+            os.symlink(real, os.path.join(bindir, tool + os.path.splitext(real)[1]))
+            for name in os.listdir(os.path.dirname(real)):
+                dll = os.path.join(os.path.dirname(real), name)
+                if name.lower().endswith(".dll") and not os.path.lexists(os.path.join(bindir, name)):
+                    os.symlink(dll, os.path.join(bindir, name))
         return bindir
 
     def no_node(self):
@@ -726,7 +739,7 @@ class CiStepRunsMainCopy(Case):
         inherited = {k: v for k, v in os.environ.items() if k not in ("GH_REPO", "GITHUB_REPOSITORY")}
         run_env = {**inherited, "PATH": bindir + os.pathsep + os.environ.get("PATH", ""), "STAND_IN_KEPT": kept,
                    "STAND_IN_ENV": self.stand_in_env(), "BASE_REF": "main", "HEAD_SHA": self.head, "GH_TOKEN": "fixture-token", **env}
-        return subprocess.run(["bash", "-e", "-c", body], cwd=self.dir, capture_output=True, text=True, env=run_env), kept
+        return subprocess.run([find_git_bash() or "bash", "-e", "-c", body], cwd=self.dir, capture_output=True, text=True, env=run_env), kept
 
     def test_c6_the_ci_step_runs_the_main_copy_of_the_classifier_and_its_modules(self):
         self.fixture()
