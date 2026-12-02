@@ -361,7 +361,7 @@ def kept_tokens(text):
 
 
 # A whole `github.com` host. A hit only marks the line's `#N` ids foreign, which keeps them, so a miss is the unsafe side.
-_GITHUB_HOST = re.compile(r"(?<![\w.-])github\.com(?![\w-])", re.I)
+_GITHUB_HOST = re.compile(r"(?<![\w-])github\.com(?![\w-])", re.I)
 
 
 def names_other_repo(line, own=None):
