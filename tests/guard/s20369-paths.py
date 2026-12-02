@@ -410,8 +410,8 @@ sh("builder script file: a node script writing tests/a.js under a folder from mk
 # write is the tools/gen.js case above.
 sh("builder script file: a node script writing tests/a.test.js by a repo-relative path.join is refused",
    "node tools/gen_rel_tests.js", "deny", rule=BT, **SB)
-# RED, the run folder of lint/test_rule_audit.py's section-file writer. _test_temp.run_folder() returns a fresh
-# temp folder, so the write lands outside the repo. The scan reads run_dir as a repo path, so it refuses today.
+# The run folder of lint/test_rule_audit.py's section-file writer. _test_temp.run_folder() returns a fresh
+# temp folder, so the write lands outside the repo and the scan reads run_dir as temp.
 sh("builder script file: a test path written under run_dir from _test_temp.run_folder(), the shape of lint/test_rule_audit.py, is allowed",
    "python3 tools/run_folder_writes_test.py", "allow", **SB)
 # Controls, each refused: the same writer with run_dir bound to a folder of '.'; a run_folder() call beside a write

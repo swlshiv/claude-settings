@@ -1421,7 +1421,8 @@ def _py_temp_head(node, env):
     if isinstance(node, ast.Call):
         name = _py_call_name(node)
         if name == "run_folder":   # `_test_temp.run_folder()` makes a fresh folder under the system temp; a root given to it may be the repo
-            return isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)                 and node.func.value.id == "_test_temp" and not node.args and not node.keywords
+            return (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "_test_temp" and not node.args and not node.keywords)
         if name in _PY_TEMP_CALLS:
             return len(node.args) < 3 and not any(isinstance(arg, ast.Starred) for arg in node.args) \
                 and not any(keyword.arg in ("dir", None) for keyword in node.keywords)
