@@ -1086,6 +1086,11 @@ why would lane lint never pass on this pc how does that make sense
 btw is it worth retitling you to consultant or maybe even coordinator or current name is best ofr now as we work adhoc
 ```
 ### 2026-12-02 11:14 CST (UTC-06:00)
+- fb-1114-1 [note] -> noted (what PR 4115 is for: answered, it raises the lint cap 3600 to 5400, held; open sheet NIGHT RUN block, "STATE AT THE PAUSE" entry)
+- fb-1114-2 [note] -> noted (the daily sweep still runs: answered from decision the-janitor-is-one-machine-wide-sweep; same sheet entry)
+- fb-1114-3 [note] -> noted (a master dashboard per repo: Plan saved, ledger group-plans/dashboard-plan.md, refuter running; same sheet entry)
+- fb-1114-4 [note] -> noted (question 45 went through a planner and a refuter: answered yes, both files named)
+- fb-1114-5 [note] -> noted (he thought the open questions were answered; re-asked 11:16: 34, 38, 40, 42, 43, 44, 45; same sheet entry)
 ```
 <!-- reply 5 -->
 > e, and it still holds one draft, PR 4115. I
@@ -1121,6 +1126,9 @@ these all never got answered? rly? i thought i did.. reask i guess
 
 ```
 ### 2026-12-02 11:22 CST (UTC-06:00)
+- fb-1122-1 [note] -> noted (why the hold: answered, one ready pass at a time on this PC; two at once took about 2,350 s each)
+- fb-1122-2 [note] -> not-a-grant (close PR 4115 "if so": the cap is not yet replaced by hang detection, so the condition does not hold; asked him for "close 4115"; status labels stay unwritten per his 08:52 ruling)
+- fb-1122-3 [note] -> noted (no program reads the glossary: corrected, a lint reads its terms; nothing reads a value from it)
 ```
 <!-- reply 3 -->
 > No change: the machine lane's one running test group started before the hold and may finish; it starts nothing new until PR 4150's pass ends.
@@ -1143,4 +1151,8 @@ no program reads the glossary???
 ### 2026-12-02 11:25 CST (UTC-06:00)
 ```
 the memory issue is getting crazy -- can you ask the sessions under you to ask their agents and themselves to find a stopping point asap commit like dont hard stop if it'll lose work wait for it to save/commit etc and then pause so i can restart my computer
+```
+### 2026-12-02 11:54 CST (UTC-06:00)
+```
+Resume
 ```
