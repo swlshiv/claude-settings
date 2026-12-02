@@ -2467,6 +2467,19 @@ def case_repo_paused_empty_or_malformed_blocks():
         expect_paused_ignored("repo paused: a malformed pause (%s) still blocks" % label, p, "fb-0958-21")
 
 
+def case_repo_paused_blank_ruling_with_a_later_quote_blocks():
+    """A `paused:` ruling made of blanks is no ruling, even when a later quote on the same item closes it. The
+    ruling's non-blank check must not count a quote mark, so a ruling of three quote marks and a blank quote
+    followed by a quoted word both still block."""
+    for label, item in (
+            ("three quotes", REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, """'),
+            ("a blank quote, then a quoted word",
+             REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, "" (see "approved")')):
+        p = page_run(new_cfg(), "repo-paused-blank-quote", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_repo_unsent("repo paused: a blank ruling (%s) still blocks" % label, p, "fb-0958-21", REPO_SLUG)
+
+
 def case_repo_without_a_paused_field_still_blocks():
     """The control for the paused cases: a repo item with no `paused:` field and no send still blocks."""
     p = page_run(new_cfg(), "repo-no-paused", [("rename", (REPO_ITEM,))],
@@ -5678,6 +5691,7 @@ CASES = (
     case_repo_home_in_backticks_or_with_a_comma_is_not_malformed,
     case_repo_paused_by_owner_ruling_passes,
     case_repo_paused_empty_or_malformed_blocks,
+    case_repo_paused_blank_ruling_with_a_later_quote_blocks,
     case_repo_without_a_paused_field_still_blocks,
     case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason,
     case_repo_only_stand_down_names_repo_sends_not_page,
