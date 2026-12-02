@@ -63,6 +63,18 @@ add("handoff-item-desc: a token-only line under a heading only, with no lead-in 
     file_path=HS_HANDOFF,
     content=hs_text().replace(HS_BODIES["Work in flight"],
                               "step:d-four, step:e-five, step:f-six, step:g-seven\n", 1))
+# The refusal's reason says where a lead-in goes, and does not promise that a list under a colon line passes: only the
+# line directly under the lead-in passes, so a second line of such a list is refused.
+add("handoff-item-desc: the refusal of a token-only line whose lead-in is two lines up says the lead-in must be directly above",
+    "deny", HID_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG,
+    file_path=HS_HANDOFF, carries=(("directly above", "just above", "immediately above"),),
+    content=hid_handoff_with("The three merge-tool checks wait here:\n\n"
+                             "step:d-four, step:e-five, step:f-six, step:g-seven"))
+add("handoff-item-desc: the refusal's reason does not promise that a list under a colon line passes",
+    "deny", HID_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG,
+    file_path=HS_HANDOFF, lacks="a list under a line that ends with a colon",
+    content=hid_handoff_with("The three merge-tool checks wait here:\n\n"
+                             "step:d-four, step:e-five, step:f-six, step:g-seven"))
 # Scope: the rule judges the session's handoff only. A file beside it, in no handoff folder, is not judged.
 add("handoff-item-desc: a Write to a file that is not a session handoff is not judged, so a bare step: line passes",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
