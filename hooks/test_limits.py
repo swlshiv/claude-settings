@@ -7,9 +7,9 @@ Run: python3 hooks/test_limits.py -v
 Interface the reader must meet (the outsider fixed numbers decision, step one).
 - rows(): the validated rows, in file order, each a dict with id, value, unit, imposer, source and date.
 - limit(id): the value of one row. An id with no row raises KeyError.
-- A row with no imposer, source or date, or whose imposer names the owner ("owner", "the owner", "Owner's ruling",
-  "owner (Shivam)") and has no owner_picked: true, makes rows() raise LimitsError. The message names the id and the
-  missing field. A duplicate id makes rows() raise LimitsError that names the id.
+- A row with no imposer, source or date, or whose imposer names the owner in any wording and has no
+  owner_picked: true, makes rows() raise LimitsError. The message names the id and the missing field. A duplicate
+  id makes rows() raise LimitsError that names the id.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
   a run folder and loads the copy, so the real file is never read.
 """
