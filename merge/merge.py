@@ -461,21 +461,12 @@ REPO_CITE = "(decision merge-confirm-repo, -C names the checkout a merge acts in
 SH_TIMEOUT = None  # seconds; the guard sets it, so a hung `gh` cannot outlast its hook
 
 def resolve_program(name, env=None):
-    """Find the real program by full path. One home for sh(), block() and after_merge().
-
-    On Windows CreateProcess never reads PATHEXT, so a bare `gh` misses `gh.cmd`: shutil.which
-    covers that. For `bash` specifically, Windows also lists C:\\Windows\\System32 ahead of
-    Git's own bin on PATH, and that folder holds the WSL launcher stub, not Git Bash (decision
-    bare-bash-on-windows-can-resolve-to-the-wsl-stub). So bash comes from hooks/git_bash.py, the
-    one home of that lookup. On POSIX this is plain shutil.which."""
-    env = env or os.environ
-    path = env.get("PATH")
-    if name == "bash" and os.name == "nt":
-        from git_bash import find_git_bash  # hooks/git_bash.py, on sys.path from the top of this file
-        found = find_git_bash(nt=True, environ=env)
-        if found:
-            return found
-    return shutil.which(name, path=path) or name
+    """Find the real program by full path, for sh(), block() and after_merge(). The lookup (PATHEXT on Windows, and Git Bash for `bash`,
+    decision bare-bash-on-windows-can-resolve-to-the-wsl-stub) has one home, hooks/_nowindow.py `resolve_program`, which lint/report_guard.py calls too."""
+    home = getattr(_nowindow, "resolve_program", None)  # absent only when the helper failed to import at the top of this file
+    if home:
+        return home(name, env)
+    return shutil.which(name, path=(env or os.environ).get("PATH")) or name  # the degraded path: no Git Bash lookup, as the helper is missing
 
 # Set only inside `shared_deadline`, below. A fixed per-call SH_TIMEOUT would let a hung `gh`
 # hold the read for each call in turn; one shared deadline bounds the whole read. `Host.head_read` makes four calls (five with a branch name, one more
@@ -7831,7 +7822,7 @@ LOST_WORK_REFS = "refs/lost-work/"  # a private namespace for the branch list: -
 
 def lost_work_branches(h, open_refs):
     """-> (branches, why): each branch of origin that state f lists, as {name, sha, ahead, age_h}, by name; `why` is None, or the reason the list was not read
-    (then no branch). f: ahead of the base, and none of these: the base, an `archive/` branch, a batch integration branch (BATCH_PREFIX), a branch with an
+    (then no branch). f: ahead of the base, and none of these: the base, an `archive/` branch, a batch integration branch (BATCH_PREFIX), a lease branch (the prefix of hooks/lease.py REF_PREFIX), a branch with an
     `archive/<name>` copy (its work was filed away), a branch named by an open pull request's head ref (`open_refs`), a branch whose tip a pull request
     of any state (open, closed or merged) holds, read from its refs/pull/N/head, the repo's record branch (layout.record_branch; an unreadable key is no
     list, with a `why`), a branch whose newest commit is under LOST_WORK_DONE_HOURS old. One fetch
@@ -7839,6 +7830,8 @@ def lost_work_branches(h, open_refs):
     of every pull request head past the base, then one rev-list count per branch left; no gh call. One walk, because a `git branch --contains` per
     branch timed out on thousands of branches."""
     import layout  # lint/layout.py: the one home of the record branch's name
+    import lease  # hooks/lease.py, on sys.path from the top of this file: the one home of the lease branch prefix
+    lease_branch_prefix = lease.REF_PREFIX[len("refs/heads/"):]  # a lease branch holds a record with no merge base, so it is never lost work
     root = h.cwd or "."
     try:
         record = layout.record_branch(root)
@@ -7871,7 +7864,7 @@ def lost_work_branches(h, open_refs):
         ref, sha, when = line.split("\t")
         name = ref[len(LOST_WORK_REFS):]
         age = max(0.0, (h.now() - int(when)) / 3600)
-        if (name == h.base or name == record or name.startswith(("archive/", BATCH_PREFIX)) or name in open_refs or name in copies or sha in held
+        if (name == h.base or name == record or name.startswith(("archive/", BATCH_PREFIX, lease_branch_prefix)) or name in open_refs or name in copies or sha in held
                 or age < LOST_WORK_DONE_HOURS):
             continue  # every skip comes before the count, so a skipped branch costs no git process
         code, count = git(root, "rev-list", "--count", f"{LOST_WORK_REFS}{h.base}..{sha}")
