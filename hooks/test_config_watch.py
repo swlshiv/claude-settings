@@ -25,7 +25,7 @@ from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "guard.py")
 sys.path.insert(0, HERE)
-from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup
+from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of the python literal path
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 
 
@@ -58,27 +58,6 @@ def to_bash_path(path):
     if not drive:
         return path.replace("\\", "/")
     return "/" + drive[0].lower() + rest.replace("\\", "/")
-
-
-def to_python_literal_path(path):
-    """Convert a native path for a Python literal a bash string carries first.
-
-    The "python3 -c writes the path" case builds a Python `open(...)` call. It then
-    embeds that call inside a bash double-quoted string. A native Windows path there
-    crosses two escapers in a row.
-
-    Bash's own double-quote rule turns `\\\\` into one `\\`. The surviving single
-    backslash then starts a Python string escape, such as `\\U`. `\\U` demands eight
-    hex digits next. "Users" fails that check. The inner python3 then raised a
-    SyntaxError and wrote nothing, so the case tested a fixture that never ran.
-
-    `to_bash_path`'s MSYS form, "/c/Users/...", fixes the bash side. The inner
-    python3 is native Windows Python. It has no "/c" drive. Forward slashes are the
-    one form both readers accept. Bash passes a plain `/` through untouched. Windows
-    Python opens a drive-letter path with forward slashes the same as with
-    backslashes. On POSIX this is already a no-op.
-    """
-    return path.replace("\\", "/")
 
 
 # WATCH_UNDER_TEST points the suite at another copy of the watch, such as a copy carrying one
