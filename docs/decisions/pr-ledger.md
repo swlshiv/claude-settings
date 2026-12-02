@@ -142,7 +142,7 @@ What is built (`merge/merge.py`):
 Pending owner questions 36 and 37:
 
 - `merge/merge.py: STALE_DAYS = 14`. Unmeasured: a first guess, and the default pending the owner's pick.
-- `merge/merge.py: STATUS_SINCE = REPLACED_SINCE` (`"2026-11-14T04:01:58Z"`), the status sweep's default floor.
+- `merge/merge.py: REPLACED_SINCE = "2026-11-14T04:01:58Z"`. `STATUS_SINCE`, the status sweep's default floor, takes this value.
 - No label is written live until the owner answers questions 36 and 37. The flag exists and the gate refuses it (`STATUS_WRITE_OPEN`, above). The build's tests write only to fakes.
 
 Cost (the docstring of `audit_status_labels`; the `Waits on:` read was measured once, at 05:12 CST Dec 2, 2026, from the oldest open draft's creation on Nov 12: 53 pages, 5293 comments, 34 s, cheaper than one read per open draft at about 70 calls; the pointer read is unmeasured): one `GET pulls?state=all` per 100 pull requests; one `GET pulls/N` for each closed row whose list row has no `merged_at`; one read of the repo's comments per page since the floor (the pointers); a second read of the repo's comments per page since the oldest open draft with a row was created, only when that is before the floor (the `Waits on:` lines: every comment page of the repo since that date, so its cost grows with the oldest draft's age, not with the draft count; a read past the page ceiling is a Stop); one `git fetch` of the pull heads and one `git for-each-ref`; and, with `--write`, one write per changed label call, none when nothing changes. No timer, no file, no process. It runs on demand.
