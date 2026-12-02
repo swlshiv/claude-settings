@@ -659,15 +659,16 @@ def write_bts_fixtures():
 lazy_fixture([bts_transcript(name) for name in BTS_STATES] + [BTS_TREE, BTS_SECOND, NOGIT_PATH], write_bts_fixtures)
 
 
-def bts_refuse(name, command, transcript, cwd=BTS_TREE, lacks=(), **fields):
-    """A call the new reason refuses. The reason names the rule, carries the new text, and names no target."""
+def bts_refuse(name, command, state, cwd=BTS_TREE, lacks=(), **fields):
+    """A call the new reason refuses. The reason names the rule, carries the new text, and names no target. state is a
+    key of BTS_STATES, whose transcript the case reads, or None for a call with no transcript."""
     add(name, "deny", rule=FG_RULE, carries=BTS_CARRIES, lacks=BTS_LACKS + tuple(lacks), cwd=cwd,
-        transcript=transcript, command=command, **fields)
+        transcript=bts_transcript(state) if state else None, command=command, **fields)
 
 
-def bts_allow(name, command, transcript, cwd=BTS_TREE, **fields):
-    """A call the new reason lets through."""
-    add(name, "allow", cwd=cwd, transcript=transcript, command=command, **fields)
+def bts_allow(name, command, state, cwd=BTS_TREE, **fields):
+    """A call the new reason lets through. state is a key of BTS_STATES, or None for a call with no transcript."""
+    add(name, "allow", cwd=cwd, transcript=bts_transcript(state) if state else None, command=command, **fields)
 
 
 # REFUSED. Each row runs in BTS_TREE with a live background merge in it, unless its cwd or command says otherwise.
