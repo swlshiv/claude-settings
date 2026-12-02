@@ -274,12 +274,13 @@ def main(argv):
         try: beat = int(os.environ.get("VERDICT_HEARTBEAT") or 120)
         except ValueError: beat = 120
         if beat < 1: beat = 120
+        hang = hang_seconds()
+        if hang: _nowindow.warm_job_api()  # Windows: the one-time ctypes setup runs before the child starts, so a child cannot start in its window and fall outside the job
         try: proc = _nowindow.Popen(argv, stdout=f, stderr=subprocess.STDOUT)  # the caller's group, so a KILL to it reaches the child; a TERM or HUP to verdict alone is forwarded down the tree
         except OSError as e: proc = None; f.write(f"verdict: cannot run {argv[0]}: {e}\n".encode()); rc = 127
         if proc:
-            _nowindow.put_in_job(proc)  # Windows: the CPU read of the whole tree; a job that cannot be made leaves the hang stop with no sample, never a stop
+            if hang: _nowindow.put_in_job(proc)  # Windows: the CPU read of the whole tree, only where the hang stop is on; a job that cannot be made leaves the stop with no sample, never a stop
             say, beat_file = True, os.environ.get("STALL_WATCH_BEAT")
-            hang = hang_seconds()
             tick = min(beat, max(1.0, hang / 4)) if hang else beat
             next_beat, watch = time.monotonic() + beat, {"seen": os.fstat(f.fileno()).st_size, "quiet": None, "base": None}
             try:

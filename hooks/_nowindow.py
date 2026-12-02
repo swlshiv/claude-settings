@@ -190,6 +190,8 @@ WIN_JOB_ACCOUNTING = 1  # JobObjectBasicAccountingInformation
 _WIN = {}  # the one typed kernel32 (and its structures), made on first use
 
 
+# kernel32 is typed again in hooks/compile_queue.py `_WinTimes`, on purpose: that class joins the calling process to a job and follows each descendant's own
+# handle (IsProcessInJob, exit codes): about 100 lines of other shape, so the move is a lane of its own, not a few lines here.
 def _win_api():
     """(kernel32, Entry, Accounting) for the Windows reads below, with every handle call typed so a handle is not cut to an int. Own copy of
     kernel32: the argtypes set here must not change the shared windll's."""
@@ -278,6 +280,16 @@ def win_process_table():
         if born.get(ppid) is None or born[pid] is None or born[ppid] <= born[pid]:  # an unread time cannot rule a child out
             kids.setdefault(str(ppid), []).append(str(pid))
     return rows, kids, ""
+
+
+def warm_job_api():
+    """Windows: does the one-time ctypes import and typing that put_in_job and job_cpu need (12 ms cold), so the caller runs it before it starts the child.
+    Nothing is raised: a failure leaves put_in_job to fail the same way, and job_cpu to read None. No-op elsewhere."""
+    if os.name == "nt":
+        try:
+            _win_api()
+        except (OSError, AttributeError, ImportError):
+            pass
 
 
 def put_in_job(proc):
