@@ -6,7 +6,7 @@ paths:
 
 # Hooks and janitor
 
-Rule `outcomes-mechanize-rules` (root CLAUDE.md) lets tracking that we build read on demand, inside a process already running. It never allows a read on every tool call. A timer that we build is allowed only when its record shows it costs less than it saves. An allowed timer starts no new long-lived process. These limits cover what we build. They do not bar a tool the owner chooses to run. Watching must cost less than what it watches.
+Rule `outcomes-mechanize-rules` (root CLAUDE.md) lets tracking, logging, monitoring or measuring that we build read on demand, inside a process already running. It never allows a read on every tool call. A timer that we build is allowed only when its record shows it costs less than it saves. An allowed timer starts no new long-lived process. The limits on tracking, logging, monitoring, measuring and timers cover what we build. They do not bar a tool the owner chooses to run. Watching must cost less than what it watches.
 
 Owner ruling `stall-watch-exceptions-180a` (page item 180, Cockpit item 180, pick a, 2026-11-06 12:19 CST) names three exceptions to that rule: the stall watcher, CI wake and the daily job. Each has a stated cost in its decision record and a cost test. Root CLAUDE.md does not name them yet (step `claude-md-timer-exceptions`, pending the owner's exact text).
 

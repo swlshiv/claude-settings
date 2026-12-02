@@ -4,15 +4,17 @@
 
 A reader met a rule sentence, took a wider meaning than it holds, and acted on it. How should a rule sentence be written so the first read gives its true scope?
 
+Owner, 13:52 CST, 2026-12-02: "this kinda problem occurs often, i wonder if it's just bc the first read gives a different and unclear picture and requires further context, maybe that shd be a ruling in a sense or a shiv-stylism of needing to speak concise and straightofrwardly in a way that can't create assumptions? i forget what the word is that describes this".
+
 ## Ruling
 
-Owner, 13:52 CST, 2026-12-02: "this kinda problem occurs often, i wonder if it's just bc the first read gives a different and unclear picture and requires further context, maybe that shd be a ruling in a sense or a shiv-stylism of needing to speak concise and straightofrwardly in a way that can't create assumptions? i forget what the word is that describes this".
+Write each rule sentence to read one way: name what it covers, and what it does not where a reader could widen it, so a first read needs no other context.
+
+The rule is `speak-rule-reads-one-way` in root `CLAUDE.md`.
 
 Owner, 13:56 CST, on the word "unambiguous": "thats exactly right".
 
-Owner, 13:56 CST, on the pick "add one rule under "Speak plainly": each rule sentence names what it covers and what it does not, so a first read cannot widen it. The roles lane rewords the long-lived-process sentence as its first case.": "i agree on this".
-
-The rule is `speak-rule-reads-one-way` in root `CLAUDE.md`. A rule sentence is unambiguous. It names what it covers, and what it does not where a reader could widen it, so a first read needs no other context.
+Owner, 13:56 CST, on the pick "add one rule under "Speak plainly": each rule sentence names what it covers and what it does not, so a first read cannot widen it. The roles lane rewords the long-lived-process sentence as its first case.": "i agree on this …".
 
 First case: rule `outcomes-mechanize-rules`. Its limits on tracking, logging, monitoring, measuring and timers cover what we build. They do not bar a tool the owner chooses to run.
 
