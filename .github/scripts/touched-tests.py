@@ -395,7 +395,7 @@ def heavy_offences(test, base):
 # runs for `bin/ci-job --lint`: imports, loader calls, path reads, glob reads and calls through an import)
 # and `scope_readers` (the suites that read the scope script, picked for each added file). It is stdlib-only, so this script
 # loads it by path from the checkout it sits in. This script adds no matcher of its own for them. It passes no `chain`: the chain a loaded
-# module imports selects 144 suites for a guard_core.py change, 27 without it.
+# module imports selects 144 suites for a guard_core.py change, against 18 without it.
 _HOME = None
 
 
