@@ -1149,10 +1149,46 @@ no program reads the glossary???
 
 ```
 ### 2026-12-02 11:25 CST (UTC-06:00)
+- fb-1125-1 [note] -> noted (pause for the PC restart: relayed word for word to all five lanes, all paused by 11:31; open sheet NIGHT RUN block, "STATE AT THE PAUSE" entry)
 ```
 the memory issue is getting crazy -- can you ask the sessions under you to ask their agents and themselves to find a stopping point asap commit like dont hard stop if it'll lose work wait for it to save/commit etc and then pause so i can restart my computer
 ```
 ### 2026-12-02 11:54 CST (UTC-06:00)
+- fb-1154-1 [note] -> noted (resume: four lanes messaged, roles first, hold lifted; open sheet NIGHT RUN block, "RESUME AND QUESTION 46" entry)
 ```
 Resume
+```
+### 2026-12-02 12:18 CST (UTC-06:00)
+- fb-1218-1 [note] -> noted (memory after the restart: answered, 50.9% in use at 12:19; Rapid7 events monitor 846 MB then, 1,303 MB at 12:53; open sheet NIGHT RUN block, "QUESTION 47 RULED" entry)
+```
+how's our memory looking now btw does rapid7 look way calmer like did the restart do us some good?
+```
+### 2026-12-02 12:59 CST (UTC-06:00)
+- fb-1259-1 [note] -> noted (the 25-line report cap: he never set it; source search running; open sheet NIGHT RUN block, "QUESTION 47 RULED" entry)
+- fb-1259-2 [note] -> noted (handoff 10,000: "lift it to be what's set by anthropic"; waits on the docs check, then goes with the 45a feed to roles, which files the decision record; same sheet entry)
+- fb-1259-3 [note] -> noted (three review rounds: "keep"; stays as an owner-picked row in the 45a data file; same sheet entry)
+- fb-1259-4 [note] -> noted (47c "yes check": docs check of Anthropic's limits started 12:59; same sheet entry)
+```
+<!-- reply 4 -->
+> Based on (read): 25 lines, the report cap for an agent when its brief names none. The planner found no check that enforces it.
+
+ive never heard of one of these, i know i have told that the briefs should be succint and kept to the big rocks, but never heard that i set a hard limit like this
+
+<!-- reply -->
+> Based on (read): the handoff's 10,000 tokens (above). A write over it is refused.
+
+lift it to be what's set by anthropic
+
+<!-- reply -->
+> Based on (read): three review rounds per change. Round 4 needs your grant.
+
+keep
+
+<!-- reply -->
+> 47c: I first check whether Anthropic sets a 10,000-token handoff limit. If it does, that row becomes an outsider row and only two numbers are in question. Gain: the handoff number gets its true owner. Lose: one more read before the pick.
+
+yes check
+
+
+
 ```
