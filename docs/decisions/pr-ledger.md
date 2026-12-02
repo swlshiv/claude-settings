@@ -94,7 +94,7 @@ Owner, K18 and L3 on Sim Manager's sheet, 2026-11-25 16:01 CST, after the Nov 24
 
 Not built: state labels, and any label on a PR outside the two runs above and the backfill below. Each waits on the owner (questions on Sim Manager's sheet).
 
-Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only): on 2026-12-02 at 00:44 CST, type labels were added to 68 open PRs from `merge --audit-prs --labels`. 4 already had theirs. PR 4123 was skipped, because its file read failed. REST count of open PRs with a type label: 4 of 73 before, 72 of 74 after.
+Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only): on 2026-12-02 at 00:44 CST, type labels were added to 68 open PRs. The list came from the dry run `merge --audit-prs --labels`, and a one-off script that called `pr_types` and `Host.add_labels` wrote them. 4 already had theirs. PR 4123 was skipped, because its file read failed. REST count of open PRs with a type label: 4 of 73 before, 72 of 74 after.
 
 Readers:
 
