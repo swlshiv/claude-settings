@@ -201,6 +201,23 @@ SA = dict(A, cwd=SCRIPTREPO)   # a test-author, run in SCRIPTREPO
 OVER_LIMIT_PAD = "PAD = '" + "x" * (300 * 1024) + "'\n"
 
 
+# A test file whose fixture writes into a folder made under a temp root by `mkdtemp(dir=ROOT)`, as the guard's own test
+# file does (hooks/test_guard.py makes each fixture folder with tempfile.mkdtemp(dir=ROOT)).
+TEMP_FIXTURE_TEST = (
+    "import os\n"
+    "import tempfile\n"
+    "ROOT = os.path.join(tempfile.gettempdir(), 'fixture-root')\n"
+    "def make_fixture():\n"
+    "    os.makedirs(ROOT, exist_ok=True)\n"
+    "    folder = tempfile.mkdtemp(dir=ROOT)\n"
+    "    os.makedirs(os.path.join(folder, 'tests'))\n"
+    "    open(os.path.join(folder, 'tests', 'test_a.py'), 'w').write('def test_a():\\n    assert True\\n')\n"
+    "    return folder\n"
+    "if __name__ == '__main__':\n"
+    "    make_fixture()\n"
+)
+
+
 def _build_scriptrepo():
     """SCRIPTREPO: the scripts the script-file cases run, committed in one real checkout."""
     make_repo(SCRIPTREPO, {
@@ -239,6 +256,10 @@ def _build_scriptrepo():
         # A repo-relative write into tests/: no temp folder, so it stays a test write.
         "tools/gen_rel_tests.js": "const fs = require('fs');\nconst path = require('path');\n"
                                   "fs.writeFileSync(path.join('tests', 'a.test.js'), 'x');\n",
+        # The Dec 1 shape: a test-path script whose fixture writes into a temp folder only.
+        "hooks/test_guard.py": TEMP_FIXTURE_TEST,
+        # A test-path script with the same temp fixture and a real test write beside it: the real write is refused.
+        "hooks/test_real_write.py": TEMP_FIXTURE_TEST + "open('tests/test_real.py', 'w').write('x')\n",
     })
     run_vcs(SCRIPTREPO, "worktree", "add", "-q", SCRIPTWT, "-b", "scriptlane")
     os.makedirs(SCRIPTFRESH, exist_ok=True)
@@ -339,6 +360,14 @@ sh("builder script file: a node script writing tests/a.js under a folder from mk
 # write is the tools/gen.js case above.
 sh("builder script file: a node script writing tests/a.test.js by a repo-relative path.join is refused",
    "node tools/gen_rel_tests.js", "deny", rule=BT, **SB)
+# RED, the Dec 1 refusal replayed (guard.log 06:28:07 CST, builder-test-edit on hooks/test_guard.py): a builder runs
+# the guard's test file through verdict, and its fixture writes into a folder made under a temp root. The write lands
+# in a temp folder, so the run is allowed.
+sh("builder script file: a builder running a test file whose fixture writes into a temp folder made under ROOT, "
+   "through verdict, is allowed", "env GUARD_FAMILY=ready-pr-push verdict python3 hooks/test_guard.py", "allow", **SB)
+# GREEN control: a test-path script that writes a real test file is refused, even with a temp fixture beside the write.
+sh("builder script file: control, a test-path script that writes a real test file beside its temp fixture is refused",
+   "env GUARD_FAMILY=ready-pr-push verdict python3 hooks/test_real_write.py", "deny", rule=BT, **SB)
 
 add("test-author: Edit of product code is refused", "deny", rule=TA, tool="Edit",
     file_path="src/app.py", carries=("builder", "Report"), **A)

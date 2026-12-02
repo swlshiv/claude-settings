@@ -643,6 +643,126 @@ sh("builder-diff: a builder in a tree git cannot read is allowed and noted", COM
 sh("builder-diff: reads stay allowed in a dirty tree", "cat tests/test_a.py && ls tests",
    "allow", cwd=_dirty, agent_id="bld1", agent_type="builder")
 
+# ---- a builder's commits after a test-author's stop. The reflog names no role, so builder-diff counts the test-author's
+# commit as the builder's. The test-author's stop must write a mark, `<newest reflog sha> test-author`, to the file
+# ROLE_STOP_MARK in the worktree's git folder (judge_stop). Each builder row runs after its own test-author stop case:
+# the cases run in order, and MUTATE_ONLY "author-then-builder" selects a stop and its rows together.
+ROLE_STOP_MARK = "role-stop-mark"
+
+
+def _author_commit(w):
+    """The test-author's commit in the worktree: one test case added to tests/test_a.py, then committed."""
+    write(os.path.join(w, "tests/test_a.py"), BASE_FILES["tests/test_a.py"] + "def test_author_new():\n    assert 1\n")
+    run_vcs(w, "add", "-A")
+    done = run_vcs(w, *IDENT, "commit", "-q", "-m", "test-author cases")
+    if done.returncode != 0:
+        sys.exit("fixture setup failed: the test-author commit in %r: %s" % (w, done.stderr.strip()))
+
+
+def _author_then(name, after):
+    """A worktree where the test-author commits, then `after(w)` changes the tree. The test-author's stop case is
+    registered first, so its mark exists before any builder row that names this worktree runs."""
+    def change(w):
+        _author_commit(w)
+        after(w)
+    repo = diff_repo(name, change)
+    add("builder-diff author-then-builder %s: the test-author's stop after its commit is allowed" % name, "allow",
+        event="SubagentStop", cwd=repo, agent_id="auth1", agent_type="test-author")
+    return repo
+
+
+def _product_after(w):
+    write(os.path.join(w, "src/app.py"), "x = 2\n")
+
+
+def _test_after(w):
+    write(os.path.join(w, "tests/test_b.py"), "def test_b():\n    assert 1\n")
+
+
+ATB_PRODUCT = _author_then("author-then-builder-product", _product_after)
+sh("builder-diff author-then-builder-product: a builder's product change after the test-author's stop is allowed "
+   "at commit", COMMIT, "allow", cwd=ATB_PRODUCT, agent_id="bld1", agent_type="builder")
+add("builder-diff author-then-builder-product: a builder's product change after the test-author's stop is allowed "
+    "at stop", "allow", event="SubagentStop", cwd=ATB_PRODUCT, agent_id="bld1", agent_type="builder")
+
+# Control: a builder's own test file after the test-author's stop is still refused at commit, push and stop.
+ATB_TEST = _author_then("author-then-builder-test", _test_after)
+sh("builder-diff author-then-builder-test: control, a builder's test file after the test-author's stop is denied "
+   "at commit", COMMIT, "deny", rule=BDIFF, cwd=ATB_TEST, agent_id="bld1", agent_type="builder")
+sh("builder-diff author-then-builder-test: control, a builder's test file after the test-author's stop is denied "
+   "at push", PUSH, "deny", rule=BDIFF, cwd=ATB_TEST, agent_id="bld1", agent_type="builder")
+add("builder-diff author-then-builder-test: control, a builder's test file after the test-author's stop is blocked "
+    "at stop", "deny", rule=BDIFF, event="SubagentStop", cwd=ATB_TEST, agent_id="bld1", agent_type="builder")
+
+
+# Control: a second builder's product commit after an earlier builder's test commit, with no test-author stop between,
+# is still refused: no mark closes the first builder's commit's window.
+def _builder_test_then_product(w):
+    write(os.path.join(w, "tests/test_b.py"), "def test_b():\n    assert 1\n")
+    run_vcs(w, "add", "-A")
+    done = run_vcs(w, *IDENT, "commit", "-q", "-m", "builder one test")
+    if done.returncode != 0:
+        sys.exit("fixture setup failed: the builder commit in %r: %s" % (w, done.stderr.strip()))
+    write(os.path.join(w, "src/app.py"), "x = 2\n")
+
+
+SECOND_BUILDER = diff_repo("second-builder-no-stop", _builder_test_then_product)
+sh("builder-diff second-builder-no-stop: control, a second builder's product commit after an earlier builder's test "
+   "commit, with no test-author stop between, is denied", COMMIT, "deny", rule=BDIFF, cwd=SECOND_BUILDER,
+   agent_id="bld2", agent_type="builder")
+
+
+# Cost: a test-author's stop appends one line, `<HEAD sha> test-author`, to ROLE_STOP_MARK, and an ordinary tool call
+# writes no byte of it. The check runs the guard itself and reads the mark before and after each call.
+def _mark_text(path):
+    return open(path, encoding="utf-8").read() if os.path.exists(path) else None
+
+
+def _guard_run(folder, body):
+    env = dict(os.environ)
+    env.pop("CLAUDE_CODE_REMOTE", None)
+    env.pop("CLAUDE_CODE_SESSION_ID", None)
+    env["CLAUDE_CONFIG_DIR"] = folder
+    env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
+    return subprocess.run(guard_start(GUARD), input=json.dumps(body), capture_output=True, text=True, env=env,
+                          timeout=120)
+
+
+def role_mark_cost_case():
+    repo = diff_repo("b-role-mark-cost", _author_commit)
+    materialize(repo)
+    gitdir = run_vcs(repo, "rev-parse", "--absolute-git-dir")
+    if gitdir.returncode != 0:
+        return False, "git could not name the worktree's git folder"
+    mark = os.path.join(gitdir.stdout.strip(), ROLE_STOP_MARK)
+    head = run_vcs(repo, "rev-parse", "HEAD").stdout.strip()
+    folder = os.path.join(DIFFROOT, "role-mark-cost-config")
+    os.makedirs(folder, exist_ok=True)
+    problems = []
+    if _mark_text(mark) is not None:
+        problems.append("a mark exists before any stop")
+    stop = _guard_run(folder, {"hook_event_name": "SubagentStop", "cwd": repo, "agent_id": "auth1",
+                               "agent_type": "test-author"})
+    if stop.stdout.strip():
+        problems.append("the test-author's stop printed %r, expected a silent allow" % stop.stdout[:60])
+    after_stop = _mark_text(mark)
+    if after_stop != head + " test-author\n":
+        problems.append("after one test-author stop the mark holds %r, expected one line %r"
+                        % (after_stop, head + " test-author"))
+    before = os.stat(mark) if os.path.exists(mark) else None
+    ordinary = _guard_run(folder, {"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": repo,
+                                   "agent_id": "bld1", "agent_type": "builder"})
+    if ordinary.stdout.strip():
+        problems.append("an ordinary ls was not allowed: %r" % ordinary.stdout[:60])
+    if before is not None and (os.stat(mark).st_mtime_ns != before.st_mtime_ns or os.stat(mark).st_size != before.st_size):
+        problems.append("an ordinary tool call wrote the mark")
+    return (not problems), ("; ".join(problems) or "one line per test-author stop, and no write on an ordinary call")
+
+
+LOG_CHECKS_EXTRA.append(("builder-diff: a test-author's stop writes one role-stop-mark line, and an ordinary tool call "
+                         "writes none (cost)", role_mark_cost_case))
+
+
 # ---- hook-bypass: the one exemption. hooks/mutate_shared.py sets core.hooksPath for the throwaway worktree it
 # makes, and the guard never sees that git call. The allow above holds only while that code path sets the key,
 # so this check reads the file and finds the setting in the function that makes the worktree. A copy of the
