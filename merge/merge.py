@@ -7704,9 +7704,10 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
 
 REPLACED_SINCE = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's first appearance: no pointer comment is older, so the audit's comment read starts here
 STATUS_SINCE = REPLACED_SINCE  # the status sweep's default date floor (the --since flag sets another): a pull request with every time before it gets no row, and the closed-PR pointer read starts here
+STATUS_LABEL_CITE = "(decision pr-ledger, the status labels are set by one rule, and the sweep writes none until the owner opens it)"
 STATUS_WRITE_OPEN = False  # the owner's answer to questions 36 (idle threshold) and 37 (PRs closed before Nov 14) flips this to True; read at call time, and --write is refused while it is False
 STATUS_WRITE_HELD = ("the status label write is not open: it waits on owner questions 36 (the idle threshold) and 37 (the PRs closed before Nov 14), asked 02:00 CST Dec 2, "
-                     "open on the sheet at line 90. The dry run, without --write, still works.")
+                     "open on the sheet at line 90. The dry run, without --write, still works. " + STATUS_LABEL_CITE)
 
 def audit_pulls(h):
     """-> (pulls, merged): every pull request in any state, as one paged list read (one call per 100), and {number: whether it merged} for each one that is not open. A list
@@ -7810,7 +7811,7 @@ def audit_status_labels(h, since, write=False):
         raise Stop(STATUS_WRITE_HELD)
     floor = gh_epoch(since)
     if floor is None:
-        raise Stop(f"{since!r} is not a UTC time like 2026-11-14T00:00:00Z")
+        raise Stop(f"{since!r} is not a UTC time like 2026-11-14T00:00:00Z {STATUS_LABEL_CITE}")
     def latest(d):
         keys = ("closed_at", "merged_at") if d["state"] != "open" and any(d.get(k) for k in ("closed_at", "merged_at")) else ("created_at", "updated_at")
         return max((t for t in (gh_epoch(d.get(k)) for k in keys) if t is not None), default=floor)  # a pull request with no readable time cannot be shown to be outside the floor
