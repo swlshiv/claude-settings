@@ -311,22 +311,33 @@ def handoff_item_desc_lines(text, cwd):
     """The lines of `text` that hold a `step:` or `lane:` id and describe none, in order. A line describes its ids when
     it has ITEM_DESC_WORDS or more words outside them, a pointer (HANDOFF_POINTER), a `step:` id whose step file some
     branch holds (ruling_home.value_resolves on override.STEP_DIR), or a lead-in: the line directly above is text (no
-    heading, blank line or fence), ends with `:` and has ITEM_DESC_WORDS or more words. Fenced code is not read. Each line
-    is judged alone. A git read that fails lets the line pass. Reads no file."""
-    found, above, fence, resolved = [], "", False, {}
-    for line in text.replace("\r\n", "\n").split("\n"):
-        previous, above = above, line
+    heading, blank line, fence, or line that holds a `step:` or `lane:` id itself), ends with `:` and has ITEM_DESC_WORDS or
+    more words. Fenced code is not read, but only a fence that closes: an unclosed fence hides nothing, so the lines after
+    it are judged as if it never opened. Each line is judged alone. A git read that fails lets the line pass. Reads no
+    file."""
+    found, above, resolved = [], "", {}
+    lines = text.replace("\r\n", "\n").split("\n")
+    fenced, opened = set(), None
+    for number, line in enumerate(lines):
         if HANDOFF_FENCE.match(line):
-            fence = not fence
+            if opened is None:
+                opened = number
+            else:
+                fenced.update(range(opened, number + 1))
+                opened = None
+    for number, line in enumerate(lines):
+        previous, above = above, line
+        if number in fenced or HANDOFF_FENCE.match(line):
             above = ""
             continue
-        if fence or not HANDOFF_ITEM_ID.search(line):
+        if not HANDOFF_ITEM_ID.search(line):
             continue
         rest = HANDOFF_ITEM_ID.sub(" ", line)
         if len(_desc_words(rest)) >= ITEM_DESC_WORDS or HANDOFF_POINTER.search(rest):
             continue
         lead = previous.strip()
-        if lead and not HANDOFF_HEADING.match(previous) and lead.endswith(":") and len(_desc_words(lead)) >= ITEM_DESC_WORDS:
+        if (lead and not HANDOFF_HEADING.match(previous) and not HANDOFF_ITEM_ID.search(lead) and lead.endswith(":")
+                and len(_desc_words(lead)) >= ITEM_DESC_WORDS):
             continue
         slugs = [m.group(0)[len("step:"):] for m in HANDOFF_ITEM_ID.finditer(line) if m.group(0).startswith("step:")]
         try:
