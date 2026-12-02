@@ -1749,8 +1749,12 @@ class TestsForTests(unittest.TestCase):
         runner = "hooks/test_guard.py"
         code, out, err = run_cli(["--tests-for", target])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
-        self.assertEqual(out.splitlines(), ["%s::rm-var" % runner],
-                         "guard_rm_var's only walk suite is the rm-var family line of %s" % runner)
+        self.assertEqual(out.splitlines(), [
+            "hooks/test_checks_never_raise.py", "%s::rm-var" % runner, "hooks/test_guard_beat.py", "hooks/test_mutate_shared.py",
+            "hooks/test_shared_names.py", "hooks/test_wrappers.py", "lint/test_check_hook_dup_names.py",
+            "lint/test_check_landed_dirs.py", "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py",
+            "lint/test_report_guard_stamped.py", "lint/test_rule_audit.py"],
+                         "guard_rm_var's walk suites are the rm-var family line of %s, plus each suite that reads it" % runner)
 
     def test_a_module_only_a_guard_section_file_loads_prints_the_whole_runner(self):
         """hooks/reread_check.py is loaded by a tests/guard section file alone. The runner that runs that section file is
@@ -2336,19 +2340,28 @@ class GuardModuleFamilyTests(unittest.TestCase):
     def test_tests_for_guard_kill_prints_its_family_lines_and_its_import_walk_suite(self):
         code, out, err = run_cli(["--tests-for", "hooks/guard_kill.py"])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
-        self.assertEqual(out.splitlines(), ["hooks/test_checks_never_raise.py", "hooks/test_guard.py::git-env",
-                                            "hooks/test_guard.py::kill", "hooks/test_guard_kill.py"],
-                         "guard_kill.py's suites are the git-env and kill family lines, plus the import walk's "
-                         "test_checks_never_raise.py, which reaches the kill checks the families miss, and "
+        self.assertEqual(out.splitlines(), [
+            "hooks/test_checks_never_raise.py", "hooks/test_guard.py::git-env", "hooks/test_guard.py::kill",
+            "hooks/test_guard_beat.py", "hooks/test_guard_kill.py", "hooks/test_mutate_shared.py", "hooks/test_shared_names.py",
+            "hooks/test_wrappers.py", "lint/test_check_hook_dup_names.py", "lint/test_check_landed_dirs.py",
+            "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py", "lint/test_report_guard_stamped.py",
+            "lint/test_rule_audit.py"],
+                         "guard_kill.py's suites are the git-env and kill family lines, plus each suite that reads it (a glob "
+                         "of hooks/guard*.py, a listing def reached by a call, or a call into a def that reads it), and "
                          "hooks/test_guard_kill.py, the suite beside it, sorted")
 
     def test_tests_for_guard_env_prints_its_family_lines_and_its_import_walk_suite(self):
         code, out, err = run_cli(["--tests-for", "hooks/guard_env.py"])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
-        self.assertEqual(out.splitlines(), ["hooks/test_guard.py::env", "hooks/test_guard.py::git-env",
-                                            "janitor/test_session_end_sweep.py"],
-                         "guard_env.py's suites are the env and git-env family lines, plus the import walk's "
-                         "janitor/test_session_end_sweep.py, sorted")
+        self.assertEqual(out.splitlines(), [
+            "hooks/test_checks_never_raise.py", "hooks/test_guard.py::env", "hooks/test_guard.py::git-env",
+            "hooks/test_guard_beat.py", "hooks/test_mutate_shared.py", "hooks/test_shared_names.py", "hooks/test_wrappers.py",
+            "janitor/test_session_end_sweep.py", "lint/test_check_hook_dup_names.py", "lint/test_check_landed_dirs.py",
+            "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py", "lint/test_report_guard_stamped.py",
+            "lint/test_rule_audit.py"],
+                         "guard_env.py's suites are the env and git-env family lines, plus each suite that reads it (a glob "
+                         "of hooks/guard*.py, a listing def reached by a call, or a call into a def that reads it), and "
+                         "janitor/test_session_end_sweep.py, which imports it, sorted")
 
     def test_every_table_module_prints_its_family_lines_and_its_walk_suites(self):
         table = guard_table()

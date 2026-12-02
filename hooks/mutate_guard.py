@@ -4691,7 +4691,9 @@ def _load_profile(source: str):
     parameter of the def around the expression is followed to the arguments the calls of that def in the same file pass for
     it (`def read_repo(rel): open(os.path.join(ROOT, rel))` called as `read_repo(WORKFLOW)`). A name imported from another
     module is not read here: `imported_reads` of the returned profile lists the `(module stem, name)` pair for the caller to
-    resolve with `name_reads`. An import alone is no read.
+    resolve with `name_reads`. An import alone is no read. A listing (`os.listdir`, `os.scandir`, `os.walk`) reads each `.py`
+    of its folder: the def that makes it reads `*.py` of the reader's own folder, and a call into that def reaches it
+    (`def_reads`); the file's own reads do not. A def that calls such a def by name, in the same file, lists it too.
     Only the forms above are followed. Any other form reads as no load, and this list is not complete. Examples: a loader
     imported from another file, a wrapper that is called through another wrapper's parameter, an attribute call such as
     `obj.load(..., "widget.py")` or `self.load(...)`, a path parameter whose default holds the file when no call passes
@@ -4705,7 +4707,8 @@ def _load_profile(source: str):
     and a split literal (`"widget" + ".py"`).
     Known false selections: a bare call `load(path=X)` also feeds a method `Loader.load` of the same name in the file, as
     every def of that name takes the call, and a loader that reassigns its path before the load reads the argument its
-    calls pass, not the new value.
+    calls pass, not the new value. A listing also reads the `test_`, `mutate_` and `prove_` modules of its folder, which a copy
+    by `module_files` leaves out, so a change to one of them picks the callers of the listing def.
 
     It assumes module stems are unique across the repository, so a name match is a load of this file (only
     `test_action.py` repeats a stem today)."""
@@ -4728,6 +4731,7 @@ def _load_profile(source: str):
     pending = set()  # (module stem, name) taken from another module inside a read expression
     glob_ctx = {}  # id of a constant part of a path expression -> the glob record of that expression
     def_reads = {}  # a def's name -> the reads inside it
+    listing_defs = set()  # the defs that list their own folder, directly or through a same-file def they call
     calls = set()  # (module stem, function) of each call through an import
     parent = {}  # a node -> its parent, built on the first loader, so a file with none pays nothing
     fed = {}  # (a def, a parameter name) -> the argument expressions its calls pass for it
@@ -4763,6 +4767,32 @@ def _load_profile(source: str):
                 scope.append(up)
             up = parent.get(up)
         return scope
+
+    def name_is(name_node, test, scope, seen) -> bool:
+        """True when the name is bound to, or is a parameter that the calls of its def pass, an expression that `test` takes."""
+        if name_node.id in seen:
+            return False
+        seen = seen | {name_node.id}
+        if any(test(value, scope, seen) for value in bound.get(name_node.id, [])):
+            return True
+        return any(test(value, (), seen) for function in scope for value in fed.get((function, name_node.id), []))
+
+    def own_file(expr, scope, seen) -> bool:
+        """True when `expr` is this module's own path: `__file__` through `abspath` or `realpath`, or a name bound to one."""
+        if isinstance(expr, ast.Name):
+            return expr.id == "__file__" or name_is(expr, own_file, scope, seen)
+        return isinstance(expr, ast.Call) and last_call_name(expr) in ("abspath", "realpath") and len(expr.args) == 1 \
+            and own_file(expr.args[0], scope, seen)
+
+    def own_dir(expr, scope, seen) -> bool:
+        """True when `expr` is the folder this module sits in: `dirname` of its own path, or a name bound to one."""
+        if isinstance(expr, ast.Name):
+            return name_is(expr, own_dir, scope, seen)
+        return isinstance(expr, ast.Call) and last_call_name(expr) == "dirname" and len(expr.args) == 1 \
+            and own_file(expr.args[0], scope, seen)
+
+    def last_call_name(call) -> str:
+        return call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", "")
 
     stems, loads, reads = set(), set(), set()
 
@@ -4875,6 +4905,21 @@ def _load_profile(source: str):
             return path_pieces(expr.left) + path_pieces(expr.right)
         return [expr]
 
+    def bound_path_pieces(part, depth: int) -> list:
+        """A name bound to a path expression stands for that expression's parts: `HOOKS_DIR = os.path.join(REPO_ROOT, "hooks")`
+        makes `os.path.join(HOOKS_DIR, "guard*.py")` name the folder `hooks`. Any other part is itself."""
+        if not isinstance(part, ast.Name) or depth > 4:
+            return [part]
+        pieces = []
+        for value in bound.get(part.id, []):
+            if isinstance(value, ast.Call) and is_path_call(value.func):
+                pieces.extend(piece for arg in value.args for piece in path_pieces(arg))
+            elif isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div):
+                pieces.extend(path_pieces(value))
+        if not pieces:
+            return [part]
+        return [piece for item in pieces for piece in bound_path_pieces(item, depth + 1)]
+
     def path_record(parts):
         """(folder, basename) of the path expression with `parts`, or None when neither its basename nor its folder is a glob.
         The first part is the root when more follow (`os.path.join(root, "hooks", "guard*.py")`), so it is no folder part. The
@@ -4882,6 +4927,7 @@ def _load_profile(source: str):
         known folder names the reading module's own folder. A computed part between the root and the basename
         (`os.path.join(HERE, "..", folder, "*.py")`) names one folder level of any name, so it is "?*", which matches one
         non-empty level and never the repository root. A computed part with a literal basename is not a glob read."""
+        parts = [piece for part in parts for piece in bound_path_pieces(part, 0)]
         vals = [part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else None for part in parts]
         if len(vals) > 1 and vals[0] is None:
             vals = vals[1:]
@@ -4955,6 +5001,10 @@ def _load_profile(source: str):
                 calls.add((modules[node.func.value.id], node.func.attr))
             elif isinstance(node.func, ast.Name) and node.func.id in imported:
                 calls.add(imported[node.func.id])
+            if isinstance(node.func, ast.Attribute) and func in ("listdir", "scandir", "walk") \
+                    and isinstance(node.func.value, ast.Name) and node.func.value.id == "os" and node.args \
+                    and scope_of(node) and own_dir(node.args[0], scope_of(node), frozenset()):
+                listing_defs.add(scope_of(node)[0].name)
             if func in ("import_module", "__import__"):
                 first = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "name"), None)
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
@@ -4971,6 +5021,28 @@ def _load_profile(source: str):
                     read_into(part, scope)
             if is_path_call(node.func):
                 read_into(node, scope_of(node))
+    def own_body(node):
+        """The nodes of a def's body, not of the defs nested in it."""
+        for child in ast.iter_child_nodes(node):
+            if not isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                yield child
+                yield from own_body(child)
+
+    own_calls = {}  # a def's name -> the bare names it calls in its own body
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for part in own_body(node):
+                if isinstance(part, ast.Call) and isinstance(part.func, ast.Name):
+                    own_calls.setdefault(node.name, set()).add(part.func.id)
+    grown = True
+    while grown:  # a def lists its folder when a same-file def it calls by name does: guard_tree lists through module_files
+        grown = False
+        for name, callees in own_calls.items():
+            if name not in listing_defs and callees & listing_defs:
+                listing_defs.add(name)
+                grown = True
+    for name in listing_defs:
+        def_reads.setdefault(name, set()).add((None, "*.py"))  # a listing reads each module of its folder
     return _Profile(stems, loads, {read for read in reads if isinstance(read, str)}, name_reads, frozenset(pending),
                     frozenset(read for read in reads if not isinstance(read, str)),
                     {name: frozenset(found) for name, found in def_reads.items()}, frozenset(calls))
@@ -5061,8 +5133,9 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
     a glob read matches it. A glob read names a folder and a basename (`os.path.join(root, "hooks", "guard*.py")` names
     `hooks/guard*.py`); a read with no known folder names the reading module's own folder (`_glob_hit`). The reads of a suite
     include what each name it imports from a tracked
-    module leads to in that module (one hop: `from m import CHECKS`, then `open(CHECKS)`), and the glob reads of each
-    tracked module it imports by stem (one hop, globs only: an import alone reads no file). With `chain` True a suite also
+    module leads to in that module (one hop: `from m import CHECKS`, then `open(CHECKS)`), and what the defs it calls through
+    an import read (`mutate_shared.guard_tree`, which copies every module). An import alone reads no file. With `chain`
+    True a suite also
     tests a `.py` path that a module it loads imports, however deep: from each tracked `.py` the suite names (by stem or by
     basename), it follows the stems that file imports (`import`, `from`, a literal `import_module`) to tracked `.py` files,
     each file once, so a cycle ends. A deleted `.py` path is no longer tracked, so its stem is matched against the stems
@@ -5101,20 +5174,12 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     globs.add((posixpath.dirname(file), entry))
         return literal, globs
 
-    def hop_globs(item):
-        """The glob reads, each with its folder, of each tracked module that a suite imports by stem: one hop, globs only."""
-        globs = set()
-        for stem in profile_of(item)[0]:
-            for file in by_stem.get(stem, []):
-                globs |= {(posixpath.dirname(file), record) for record in profile_of(file).glob_reads}
-        return globs
-
     read_sets = {}  # a suite -> (literal basenames, glob reads with their folders) it reads, worked out once
 
     def reads_match(item, path: str) -> bool:
         if item not in read_sets:
             literal, globs = reads_of(item)
-            read_sets[item] = (literal, globs | hop_globs(item))
+            read_sets[item] = (literal, globs)
         literal, globs = read_sets[item]
         return posixpath.basename(path) in literal or any(_glob_hit(path, reader, record) for reader, record in globs)
 
