@@ -1193,6 +1193,7 @@ yes check
 
 ```
 ### 2026-12-02 13:29 CST (UTC-06:00)
+- fb-1329-1 [note] -> noted (the pace transcript read "token taxing": answered with a measure, lint/pace_numbers.py is a Python program, 1.0 s on a 60 MB transcript, 2 lines printed; his call on keeping it is open; open sheet NIGHT RUN block, "OWNER 13:29 to 13:30" entry)
 ```
 <!-- reply 1 -->
 > come from a start and end time, so a script reads the session's transcript once at each merge.
