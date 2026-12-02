@@ -362,6 +362,17 @@ class NextActShapes(LedgerCase):
                                  f"#7 is a draft labelled {label} with `Waits on: debt:merge-flake`, so its act is waits on that item:\n{out}")
                 self.assertFalse(red, f"#7 waits on debt:merge-flake, which has no limit of its own, and its line reads RED:\n{out}")
 
+    def test_a_status_label_never_holds_a_pull_request(self):  # a guard: no status label is read as a hold today
+        for label in ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown"):
+            with self.subTest(label=label):
+                bare_draft = self.reviewed(LedgerHost([pull(7, draft=True)]))
+                labelled_draft = self.reviewed(LedgerHost([pull(7, draft=True, labels=[label])]))
+                self.assertEqual(self.next_act(bare_draft, 7), ("lane round 1", False), f"control: an unlabelled draft with no record reads lane round 1:\n{bare_draft}")
+                self.assertEqual(self.next_act(labelled_draft, 7), ("lane round 1", False), f"a draft labelled {label} with no record reads a hold, not lane round 1:\n{labelled_draft}")
+                bare_ready = self.reviewed(LedgerHost([pull(7)]))
+                labelled_ready = self.reviewed(LedgerHost([pull(7, labels=[label])]))
+                self.assertEqual(self.next_act(labelled_ready, 7), self.next_act(bare_ready, 7), f"a ready pull request labelled {label} reads other than it does unlabelled:\n{labelled_ready}")
+
     def test_a_fix_verifier_at_1000_h_is_not_red(self):
         host = LedgerHost([pull(7)], comments=[record(7, 1000, head=OLD)], commits={LIVE: [OLD]})
         out = self.reviewed(host)

@@ -3479,7 +3479,9 @@ def _gh_json(args, cwd, end):
     """The parsed JSON of one `gh api` read, or raises: a failed or unparseable read is never an answer. The read ends at REVIEW_READ_TIMEOUT or
     at `end`, the end of the whole check's budget, whichever is first."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
-    run = _nowindow.run(["gh", "api", *args], cwd=cwd or None, capture_output=True, text=True,
+    # By full path, as merge/merge.py's sh() starts it: Windows CreateProcess reads no PATHEXT, so a bare `gh` skips a gh.cmd shim ahead on PATH.
+    # Every argument here is a fixed REST route or flag (a PR number is an int), so a .cmd start through cmd.exe meets no & | < > ^ %.
+    run = _nowindow.run([_nowindow.resolve_program("gh"), "api", *args], cwd=cwd or None, capture_output=True, text=True,
                         timeout=min(REVIEW_READ_TIMEOUT, _time_left(end)))
     if run.returncode:
         raise RuntimeError("gh api exited %d" % run.returncode)
