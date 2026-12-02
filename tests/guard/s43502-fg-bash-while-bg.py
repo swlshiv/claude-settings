@@ -538,6 +538,7 @@ LOG_CHECKS = LOG_CHECKS + FG_SCOPE_CHECKS
 
 BTS_TREE = os.path.join(ROOT, "bts-tree")  # the checkout a background merge runs in
 BTS_SECOND = os.path.join(ROOT, "bts-second")  # a second checkout of this session, with no background work in it
+BTS_LINKED = os.path.join(ROOT, "bts-linked")  # a linked worktree of BTS_TREE, on the branch linked-probe
 BTS_OUT = os.path.join(ROOT, "bts-out")  # the output files the background jobs name
 BTS_TRANSCRIPTS = os.path.join(ROOT, "bts-transcripts")
 BTS_T0 = "2026-12-01T10:00:00.000Z"  # the launch timestamp of a recent job, and the newest timestamp of each transcript
@@ -634,6 +635,9 @@ BTS_STATES = {
     # The control: the same cd-prefixed run launched from BTS_TREE itself, so its folder is the launch folder too.
     "merge-cd-from-tree": (bts_launch("call-merge-cd-from-tree", "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
                                       "job-merge-cd-from-tree", bts_output("merge-cd-from-tree")), BTS_NOTE),
+    # A background merge in the linked worktree, so a reset that runs there reads the linked worktree's own folder.
+    "merge-live-linked": (bts_launch("call-merge-live-linked", BTS_MERGE, "job-merge-live-linked",
+                                     bts_output("merge-live-linked"), cwd=BTS_LINKED), BTS_NOTE),
 }
 
 
@@ -645,19 +649,27 @@ def bts_git(tree, *args):
 
 
 def write_bts_fixtures():
-    """Two real checkouts with two commits each, so a reset to HEAD~1 names a real parent, then the output files of
-    BTS_STATES and their transcripts. The empty folder NOGIT_PATH is made for the case that takes no git from the PATH."""
+    """Two real checkouts with two commits each, so a reset to HEAD~1 names a real parent. BTS_TREE also holds the refs
+    the reset rows name: packed-probe is packed before the second commit, which rewrites main as a loose ref, and
+    linked-probe is a loose branch checked out in the linked worktree BTS_LINKED. Then the output files of BTS_STATES
+    and their transcripts. The empty folder NOGIT_PATH is made for the case that takes no git from the PATH."""
     commit = ("-c", "user.name=tree-switch", "-c", "user.email=tree-switch@example.invalid", "commit", "-q")
     for tree in (BTS_TREE, BTS_SECOND):
         if os.path.isdir(os.path.join(tree, ".git")):
             continue
         write(os.path.join(tree, "notes.txt"), "notes\n")
-        bts_git(tree, "init", "-q")
+        bts_git(tree, "init", "-q", "-b", "main")
         bts_git(tree, "add", "notes.txt")
         bts_git(tree, *commit, "-m", "fixture one")
+        if tree == BTS_TREE:
+            bts_git(tree, "branch", "packed-probe")
+            bts_git(tree, "pack-refs", "--all")
         write(os.path.join(tree, "notes.txt"), "notes, second commit\n")
         bts_git(tree, "add", "notes.txt")
         bts_git(tree, *commit, "-m", "fixture two")
+    if not os.path.exists(os.path.join(BTS_LINKED, ".git")):
+        bts_git(BTS_TREE, "branch", "linked-probe")
+        bts_git(BTS_TREE, "worktree", "add", "-q", BTS_LINKED, "linked-probe")
     os.makedirs(NOGIT_PATH, exist_ok=True)
     for name, (records, output) in BTS_STATES.items():
         write(bts_transcript(name), "\n".join(json.dumps(record) for record in records) + "\n")
@@ -665,7 +677,8 @@ def write_bts_fixtures():
             write(bts_output(name), output)
 
 
-lazy_fixture([bts_transcript(name) for name in BTS_STATES] + [BTS_TREE, BTS_SECOND, NOGIT_PATH], write_bts_fixtures)
+lazy_fixture([bts_transcript(name) for name in BTS_STATES] + [BTS_TREE, BTS_SECOND, BTS_LINKED, NOGIT_PATH],
+             write_bts_fixtures)
 
 
 def bts_refuse(name, command, state, cwd=BTS_TREE, lacks=(), **fields):
@@ -691,6 +704,14 @@ bts_refuse("fg-bash-while-bg: tree switch: a mixed reset to the parent commit is
            "git reset HEAD~1", "merge-live")
 bts_refuse("fg-bash-while-bg: tree switch: a soft reset to the parent commit is refused while a background merge runs in its checkout",
            "git reset --soft HEAD~1", "merge-live")
+bts_refuse("fg-bash-while-bg: tree switch: a reset to main, a loose branch of the checkout, is refused while a background merge runs in its checkout",
+           "git reset main", "merge-live", lacks=("main",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a hex sha is refused while a background merge runs in its checkout",
+           "git reset " + BTS_SHA, "merge-live", lacks=(BTS_SHA,))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a branch that exists only in packed-refs is refused while a background merge runs in its checkout",
+           "git reset packed-probe", "merge-live", lacks=("packed-probe",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a branch checked out in a linked worktree is refused while a background merge runs in that worktree",
+           "git reset linked-probe", "merge-live-linked", cwd=BTS_LINKED, lacks=("linked-probe",))
 bts_refuse("fg-bash-while-bg: tree switch: a checkout of a branch through git -C from another folder is refused while a background merge runs in that checkout",
            "git -C '%s' checkout %s" % (slash(BTS_TREE), BTS_BRANCH), "merge-live", cwd=NOGIT, lacks=(BTS_BRANCH,))
 bts_refuse("fg-bash-while-bg: tree switch: a cd into the checkout and then a checkout of a branch is refused while a background merge runs in it",
@@ -764,6 +785,8 @@ bts_allow("fg-bash-while-bg: tree switch: a reset of a path, git reset src, is a
           "git reset src", "merge-live")
 bts_allow("fg-bash-while-bg: tree switch: a reset of one path to a revision, git reset HEAD~1 file.txt, is allowed while a background merge runs",
           "git reset HEAD~1 file.txt", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: a reset of a word that is no ref and no revision, git reset docs, is allowed while a background merge runs",
+          "git reset docs", "merge-live")
 
 # ALLOWED on liveness: an end marker that is last, a missing output file, and a launch more than 24 h before the newest timestamp.
 bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once a short output file ends with an exit 0 marker",
@@ -795,6 +818,38 @@ def bts_scope_check(holds, lacks, path, state):
     return check
 
 
+def bts_refs_check():
+    """The BTS_TREE refs the reset rows name: packed-probe is a line of packed-refs with no loose file, and main is a
+    loose file, so the main row reads a loose ref and the packed row reads packed-refs."""
+    git = os.path.join(BTS_TREE, ".git")
+    packed = os.path.join(git, "packed-refs")
+    if not os.path.isfile(packed):
+        return False, "the bts tree has no packed-refs file"
+    with open(packed, encoding="utf-8") as handle:
+        if not any(line.rstrip().endswith("refs/heads/packed-probe") for line in handle):
+            return False, "packed-refs does not name refs/heads/packed-probe"
+    if os.path.exists(os.path.join(git, "refs", "heads", "packed-probe")):
+        return False, "refs/heads/packed-probe is a loose file, so the packed row would read a loose ref"
+    if not os.path.isfile(os.path.join(git, "refs", "heads", "main")):
+        return False, "refs/heads/main is not a loose file, so the main row would read packed-refs"
+    return True, "the bts tree holds packed-probe in packed-refs only, and main as a loose file"
+
+
+def bts_linked_check():
+    """The linked worktree's .git is a file that names a gitdir with a commondir, and that common folder holds
+    linked-probe as a loose ref, so the linked row reads the common folder through the commondir file."""
+    dotgit = os.path.join(BTS_LINKED, ".git")
+    if not os.path.isfile(dotgit):
+        return False, "the linked worktree's .git is not a file"
+    with open(dotgit, encoding="utf-8") as handle:
+        gitdir = os.path.join(BTS_LINKED, handle.read().split("gitdir:", 1)[1].strip())
+    if not os.path.isfile(os.path.join(gitdir, "commondir")):
+        return False, "the linked worktree's gitdir has no commondir file"
+    if not os.path.isfile(os.path.join(BTS_TREE, ".git", "refs", "heads", "linked-probe")):
+        return False, "linked-probe is not a loose ref in the common folder"
+    return True, "the linked worktree names its common folder, which holds linked-probe as a loose ref"
+
+
 BTS_SCOPE_CHECKS = (
     ("fg-bash-while-bg scope: the merge-live transcript holds a background merge in its checkout with no notice",
      bts_scope_check(('"backgroundTaskId": "job-merge-live"', BTS_MERGE, '"cwd"'), ("<task-notification>",),
@@ -812,6 +867,13 @@ BTS_SCOPE_CHECKS = (
     ("fg-bash-while-bg scope: the missing state has a transcript and no output file",
      (lambda: (True, "the missing state has no output file") if not os.path.exists(bts_output("missing"))
       else (False, "the missing state's output file exists, so the missing-file case reads a file that is there"))),
+    ("fg-bash-while-bg scope: the bts tree holds packed-probe in packed-refs only, and main as a loose ref",
+     bts_refs_check),
+    ("fg-bash-while-bg scope: the linked worktree's .git names a common folder that holds linked-probe as a loose ref",
+     bts_linked_check),
+    ("fg-bash-while-bg scope: the merge-live-linked transcript launches from the linked worktree folder",
+     bts_scope_check(('"backgroundTaskId": "job-merge-live-linked"', BTS_MERGE, '"cwd": "%s' % json.dumps(BTS_LINKED)[1:-1]),
+                     ("<task-notification>",), bts_transcript("merge-live-linked"), "merge-live-linked")),
 )
 for _bts_label, _bts_check in BTS_SCOPE_CHECKS:
     LOG_FAMILY[_bts_label] = FAMILY
