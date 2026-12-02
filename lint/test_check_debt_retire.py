@@ -149,10 +149,21 @@ class Case(unittest.TestCase):
                               cwd=self.dir, capture_output=True, text=True, env=child)
 
     def tools_only(self, *tools):
-        """A folder that holds the named tools and no others, for a PATH: a case names what can run, and nothing else can."""
+        """A folder that holds the named tools and no others, for a PATH: a case names what can run, and nothing else can.
+        On Windows a link keeps the real program's `.exe` name, since a start by name finds only that. The loader finds a
+        program's DLLs beside the file it starts, so each DLL of the program's folder is linked too. `python3` there is this
+        run's interpreter: its WindowsApps alias cannot be linked."""
         bindir = tempfile.mkdtemp(prefix="bin-", dir=self.folder)
         for tool in tools:
-            os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+            if os.name != "nt":
+                os.symlink(shutil.which(tool), os.path.join(bindir, tool))
+                continue
+            real = sys.executable if tool == "python3" else shutil.which(tool)
+            os.symlink(real, os.path.join(bindir, tool + os.path.splitext(real)[1]))
+            for name in os.listdir(os.path.dirname(real)):
+                dll = os.path.join(os.path.dirname(real), name)
+                if name.lower().endswith(".dll") and not os.path.lexists(os.path.join(bindir, name)):
+                    os.symlink(dll, os.path.join(bindir, name))
         return bindir
 
     def no_node(self):
