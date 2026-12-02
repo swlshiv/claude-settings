@@ -833,7 +833,10 @@ def node_comments(paths, std):
     try:
         r = _nowindow.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
     except OSError as e:
-        raise NodeToolFailed("comment scan for JS, TS and Astro could not start: %s" % e)
+        why = str(e)
+        if cmd[0] not in why:  # Windows CreateProcess errors carry no file name, where POSIX names it
+            why = "%s: %r" % (why, cmd[0])
+        raise NodeToolFailed("comment scan for JS, TS and Astro could not start: %s" % why)
     if r.returncode:
         reason = (r.stderr.strip().splitlines() or ["exit %d" % r.returncode])[-1]
         raise NodeToolFailed("comment scan for JS, TS and Astro failed: %s" % reason)
