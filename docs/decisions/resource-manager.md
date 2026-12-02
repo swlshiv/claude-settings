@@ -10,7 +10,7 @@ Form (owner, 17:04 CST 2026-11-24, "approved" on 1c, the mix): lease tools, a ri
 
 Remote kinds lease through an origin-ref lock in git (owner, 17:02 CST 2026-11-24, 2a).
 
-Why it is filed now (owner, 08:52 CST Dec 2, 2026, relayed by the coordinator): "why would it be that just cuz it's not on main it may not be right if it were on the "future" plans?"
+The owner's question on filing it now (08:52 CST Dec 2, 2026, relayed by the coordinator): "why would it be that just cuz it's not on main it may not be right if it were on the "future" plans?"
 
 Source of the words: the coordinator's ledger, its owner-decisions file, lines 224, 232 and 233.
 
