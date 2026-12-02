@@ -2747,9 +2747,9 @@ def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, s
             path = named.group(1).strip() if named else ""
             if not status or status.group(1).strip().lower() != "completed" or path not in outputs or path in counted:
                 continue
+            counted.add(path)  # one read per file, a missing file included
             body = _read_output_file(path)  # the notice names the file, and a ready start of this transcript named the same path
             if body is not None:
-                counted.add(path)
                 read_paths.add(path)
                 shas |= _ready_stood_shas(body, merge)
 
@@ -2763,7 +2763,9 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     It also stands once a completed task notice of this transcript names that same path (stall_watch NOTICE_OUTPUT): the guard then opens that one file.
     A failed notice, a path no ready start named and a file with no pass line count nothing.
     A ready run of an agent this session spawned counts as the parent's run does. The agent ids are those the toolUseResult of this transcript's own
-    Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path).
+    Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path), from its last
+    READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while ready_budget_left() exceeds READY_MARK_READ_TIMEOUT, so the head
+    read that follows keeps its time: the scan stops and counts nothing more from agents, and the refusal stands.
     A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
     file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
@@ -2785,10 +2787,13 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     if unread is not None:
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
-    for agent in spawned:
+    for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
+        if ready_budget_left() <= READY_MARK_READ_TIMEOUT:  # keep back the head read's share: a call that runs past the hook's timeout is let through
+            break
         path = own_session.agent_transcript_path(transcript, agent) if AGENT_ID.match(agent) else ""
         try:
-            agent_records = _transcript.read_transcript(path) if path and os.path.isfile(path) else []
+            # Only the last READY_OUTPUT_READ_MAX bytes, oldest record first. A run whose start fell before that cut counts nothing.
+            agent_records = list(reversed(list(_transcript.tail_records(path, READY_OUTPUT_READ_MAX)))) if path and os.path.isfile(path) else []
         except Exception:  # an agent file that cannot be read counts nothing
             continue
         _scan_ready_records(agent_records, merge, tools, {}, set(), shas)
