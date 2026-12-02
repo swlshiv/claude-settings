@@ -58,4 +58,4 @@ Before the final report, stop every Monitor and background task you started with
 Report once, with the labels from CLAUDE.md in order: Done, Deviations, Input Needed, Next. Under
 Done, the first line is PASS, FAIL, or PARTIAL. Then give the verdict table, then each finding with
 the screen, size, theme, what is wrong and what proves it. Under Input Needed, list each clash with
-three parts: what the finding wants, what the repo has, and your pick. Write plainly (rule output-write-in-ste). Report in under 25 lines unless the brief names another cap.
+three parts: what the finding wants, what the repo has, and your pick. Write plainly (rule output-write-in-ste). Keep the report succinct and to the big rocks; the brief may name a size for it.
