@@ -1203,3 +1203,86 @@ i absolutely do not want this kind of route as it sounds incredibly token taxing
 
 
 ```
+### 2026-12-02 13:52 CST (UTC-06:00)
+- fb-1352-1 [note] -> not-a-grant ("approved installing the extension part now myself": his own act in his own browser; no act of mine or a lane's; the Vibe Annotations server is not approved; open sheet NIGHT RUN block, "OWNER REPLIES 13:52" entry)
+- fb-1352-2 [note] -> noted (49a: "the helper for sure osunds valuable" and "id send a plan/refute pair first tho": planner started, refuter follows, not fed; same sheet entry; plan file ledger/group-plans/hook-output-cap-plan.md)
+- fb-1352-3 [note] -> noted (a wording rule so a first read cannot create assumptions: brought back as question 50; same sheet entry)
+- fb-1352-4 [note] -> noted (his four questions answered: agents read in pages under the 25,000 cap; why the Vibe server listens on every interface; dynamic hook text is the unmeasured risk; no inbox cleanup item found on the open sheet; same sheet entry)
+```
+<!-- reply 8 -->
+> The long-lived-process rule: yes, that is a gap. The sentence reads as a bar on any long-running process, when it means our own tracking and timers. I queued a rewording for the roles lane.
+
+this kinda problem occurs often, i wonder if it's just bc the first read gives a different and unclear picture and requires further context, maybe that shd be a ruling in a sense or a shiv-stylism of needing to speak concise and straightofrwardly in a way that can't create assumptions? i forget what the word is that describes this
+
+<!-- reply -->
+> Best practice, per the docs: leave the default. Raise it only "when you need to read larger files in full". For big files they recommend reading in pages or searching first, and using agents so big reads stay out of the main session. No upper bound is stated, and the context cost of raising it is not documented.
+
+when sub agents get sent ie to read a plan file, are they also limited to 25k or they will properly read it all and summarize it up?
+
+<!-- reply -->
+> Vibe's constraint is security: its server cannot be limited to this PC
+
+how is that possilbe? explain? and should we try/see if it's server is even usable in our sandbox then or that's not how it is
+
+<!-- reply -->
+> My pick stays Vibe Annotations, used without its server at first. That gives you point-and-note on every kind of page you build, with nothing listening on the network. react-grab is a good second tool for the React repos only. None of them reaches an Excel task pane.
+
+approved installing the extension part now myself
+
+<!-- reply -->
+> No hook message measured over 10,000 characters today, and no record of one being cut was found.
+
+but aren't some of our hooks an inclusion of like actual prose underneath it dynamically so if the hook itself isn't part of what the hook willl dynamically include might push it over? or no
+
+<!-- reply -->
+> Six can pass the cap, because they join a list with no limit. The worst is the feedback-inbox check at the end of a turn: its message grows with every inbox item that has no home. Next is the session-start message in cloud sessions, already 2,709 characters before its uncapped session list.
+
+well thats kinda why we hhave somewherei n open work clean up for the inbox dont we?
+
+<!-- reply -->
+> 49a (my pick): one shared helper that every hook sends its message through. Past the cap it keeps the remedy lines and says how many items it left out. A test fails any hook that skips it. The number comes from the one data file. Gain: every hook is covered once, with no number of ours. Lose: one build for the roles lane, touching each hook's last line.
+
+the helper for sure osunds valuable as a one source of truth for knowing what the rule sets so that way we're not blindly/unknowningly missing details yano
+
+<!-- reply -->
+> 49a (my pick): one shared helper that every hook sends its message through. Past the cap it keeps the remedy lines and says how many items it left out. A test fails any hook that skips it. The number comes from the one data file. Gain: every hook is covered once, with no number of ours. Lose: one build for the roles lane, touching each hook's last line.
+
+id send a plan/refute pair first tho
+
+
+
+```
+### 2026-12-02 13:56 CST (UTC-06:00)
+- fb-1356-1 [note] -> noted (50a "i agree on this": fed to the roles lane 13:58, which files the rule and its decision record; open sheet NIGHT RUN block, "OWNER REPLIES 13:56" entry)
+- fb-1356-2 [note] -> noted (the wider idea, concise text as a token cost: owed to him as question 51; same sheet entry)
+- fb-1356-3 [note] -> noted (hooks carry a pointer, not the full message, when they can: sent to the hook-helper planner; plan file ledger/group-plans/hook-output-cap-plan.md)
+- fb-1356-4 [note] -> noted (fork the Vibe server: answered, possible, extension only first; his concern that I missed the inbox pruning item: answered with the cause; same sheet entry)
+```
+<!-- reply 5 -->
+> unambiguous
+
+thats exactly right
+
+<!-- reply -->
+> How can a server not be limited to this PC? A server chooses which network address it listens on. Its code has the address 0.0.0.0 written in, which means "every network connection this PC has", and offers no option to change it. I checked what stands in front of it: Windows Firewall is on for all three profiles, and inbound traffic with no allow rule is blocked by default. So other PCs most likely could not reach it unless an allow rule is added, which Windows offers in a pop-up the first time a program listens. That is a read of settings, not a test.
+
+could we not fix it outselves and/or fork it htough and install our ofrk instead then
+
+<!-- reply -->
+> Dynamic text in hooks. You are right, and that is the whole risk. The audit measured only the fixed text. The parts built at run time, such as lists, quoted lines and a model's reason, are exactly what can push a message over, and their real sizes are unmeasured because no hook was run. The planner's brief asks for that measure.
+
+exactly, which is probably why the hook itself shd always just contain the pointer rather than full msg when it can, but im srue sometimes its even more nuanced than that where its actually generating the text on the fly
+
+<!-- reply -->
+> 50a (my pick): add one rule under "Speak plainly": each rule sentence names what it covers and what it does not, so a first read cannot widen it. The roles lane rewords the long-lived-process sentence as its first case. Gain: fewer misreads by every session in every repo. Lose: rules get a few words longer.
+
+i agree on this + maybe an even wider separate thing (can be its own question i dont mind) of keeping it top of line given input/output text is a direct ocntributor to token cost right
+
+<!-- reply -->
+> My first search of the open sheet was too narrow.
+
+im concerned u cudnt find it iniitally
+
+
+
+```
