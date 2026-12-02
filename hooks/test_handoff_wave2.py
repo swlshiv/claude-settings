@@ -4790,10 +4790,11 @@ def case_unstored_line_keeps_its_pr():
 
 def case_stored_line_plain_name_may_go():
     """GREEN control. The same merged #959, on the first line that holds a #N, is stored, names no other repo, and may go.
-    Only the position past the cap separates this case from the one above."""
+    Only the position past the cap separates this case from the one above. The names read answers the owner's names: an
+    absent read keeps the id (UNKNOWN), which would block this case for a reason that is not the position."""
     c = Case("stored")
     try:
-        f = drop_flow(c, ("#959",), base_text=full_handoff(work=[CAP_PLAIN_959] + CAP_FILLER),
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER), base_text=full_handoff(work=[CAP_PLAIN_959] + CAP_FILLER),
                       rewrite_text=full_handoff(work=CAP_FILLER + [job_line(JOB_NEW)]))
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
