@@ -8,7 +8,7 @@ Owner, 13:52 CST, 2026-12-02: "this kinda problem occurs often, i wonder if it's
 
 ## Ruling
 
-Write each rule sentence to read one way: name what it covers, and what it does not where a reader could widen it, so a first read needs no other context.
+Write each rule sentence to read one way, so a first read needs no other context. Name what it covers. Where a reader could widen it, name what it does not cover.
 
 The rule is `speak-rule-reads-one-way` in root `CLAUDE.md`.
 
