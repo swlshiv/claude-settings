@@ -32897,7 +32897,6 @@ class AuditTypeLabels(Env):
 
 STATUS_NOW = calendar.timegm((2026, 12, 2, 0, 0, 0))  # the status cases' clock: a fixed epoch, so no case reads the real date or zone (P5)
 STATUS_DAY = 86400
-STALE_HEAD_DAYS, FRESH_HEAD_DAYS = 20, 3  # a head idle for 20 days, and one touched 3 days ago
 SPEC_STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # decision pr-ledger, `### Status labels`
 
 def label_names(x):
@@ -32909,15 +32908,11 @@ def label_names(x):
 class PrStatusRule(unittest.TestCase):
     """pr_status(state, merged, pointer, waits, labels) -> (add, remove, why, judge): the one rule of the status labels (decision pr-ledger,
     `### Status labels`). state is draft, open or closed; merged is a bool. The sweep reads the pointers (the AuditStatusLabels cases), so these
-    cases pass pointer None: a closed pull request with no pointer reads status:unknown. The rule takes no head age. rule() passes one only to a
-    pr_status that names head_at, and the answer must be the same at every age."""
-    def rule(self, state, merged=False, waits=None, labels=(), head_days=FRESH_HEAD_DAYS):
+    cases pass pointer None: a closed pull request with no pointer reads status:unknown. The rule takes no head age."""
+    def rule(self, state, merged=False, waits=None, labels=()):
         fn = getattr(merge, "pr_status", None)
         self.assertIsNotNone(fn, "merge.pr_status is not defined, so the status rule decides no label for any pull request")
-        args = [state, merged, None, waits, list(labels)]
-        if "head_at" in inspect.signature(fn).parameters:
-            args += [STATUS_NOW - head_days * STATUS_DAY, STATUS_NOW]
-        out = fn(*args)
+        out = fn(state, merged, None, waits, list(labels))
         self.assertEqual(len(out), 4, f"pr_status gives {len(out)} values, want (add, remove, why, judge): {out!r}")
         add, remove, _why, judge = out
         return label_names(add), label_names(remove), judge
@@ -32939,22 +32934,18 @@ class PrStatusRule(unittest.TestCase):
         self.assertEqual(remove, {"status:unknown"}, "an open pull request kept its status label")
         self.assertEqual(add, set(), "an open ready pull request was given a status label")
 
-    def test_an_open_draft_with_a_waits_line_is_left_alone_even_when_idle(self):
-        add, remove, _judge = self.rule("draft", waits="debt:merge-flake", head_days=STALE_HEAD_DAYS)
-        self.assertEqual((add, remove), (set(), set()), "a draft with a Waits on: line, its head 20 days old, was given a change")
+    def test_an_open_draft_with_a_waits_line_is_left_alone(self):
+        add, remove, _judge = self.rule("draft", waits="debt:merge-flake")
+        self.assertEqual((add, remove), (set(), set()), "a draft with a Waits on: line was given a change")
 
-    def test_a_draft_with_no_waits_line_gets_no_label_and_no_judge_at_any_head_age(self):
-        for days in (FRESH_HEAD_DAYS, STALE_HEAD_DAYS):
-            with self.subTest(days=days):
-                add, remove, judge = self.rule("draft", head_days=days)
-                self.assertEqual((add, remove), (set(), set()), f"a draft with no Waits on: line, its head {days} days old, was given a label change")
-                self.assertFalse(judge, f"a draft with no Waits on: line, its head {days} days old, is judged, so a person is asked to read it")
+    def test_a_draft_with_no_waits_line_gets_no_label_and_no_judge(self):
+        add, remove, judge = self.rule("draft")
+        self.assertEqual((add, remove), (set(), set()), "a draft with no Waits on: line was given a label change")
+        self.assertFalse(judge, "a draft with no Waits on: line is judged, so a person is asked to read it")
 
-    def test_a_hand_set_parked_draft_is_never_given_a_change_at_any_head_age(self):
-        for days in (FRESH_HEAD_DAYS, STALE_HEAD_DAYS):
-            with self.subTest(days=days):
-                add, remove, _judge = self.rule("draft", labels=["parked"], head_days=days)
-                self.assertEqual((add, remove), (set(), set()), f"a hand-set parked draft, its head {days} days old, was given a label change")
+    def test_a_hand_set_parked_draft_is_never_given_a_change(self):
+        add, remove, _judge = self.rule("draft", labels=["parked"])
+        self.assertEqual((add, remove), (set(), set()), "a hand-set parked draft was given a label change")
 
     def test_a_closed_pull_request_with_a_hold_label_is_judged_and_keeps_the_label(self):
         for label in ("held", "parked", "replaced"):
@@ -32974,14 +32965,14 @@ class PrStatusRule(unittest.TestCase):
         import itertools
         allowed = set(SPEC_STATUS_LABELS)
         cases = itertools.product(("draft", "open", "closed"), (False, True), (None, "debt:merge-flake"),
-                                  ((), ("held",), ("parked",), ("replaced",), ("status:unknown",), ("type:docs",)), (FRESH_HEAD_DAYS, STALE_HEAD_DAYS))
-        for state, merged, waits, labels, days in cases:
+                                  ((), ("held",), ("parked",), ("replaced",), ("status:unknown",), ("type:docs",)))
+        for state, merged, waits, labels in cases:
             if merged and state != "closed":
                 continue
-            with self.subTest(state=state, merged=merged, waits=waits, labels=labels, days=days):
-                add, remove, _judge = self.rule(state, merged, waits, labels, days)
+            with self.subTest(state=state, merged=merged, waits=waits, labels=labels):
+                add, remove, _judge = self.rule(state, merged, waits, labels)
                 extra = (add | remove) - allowed
-                self.assertEqual(extra, set(), f"the rule names {sorted(extra)} for {state}, merged={merged}, waits={waits}, labels={labels}, idle {days} d")
+                self.assertEqual(extra, set(), f"the rule names {sorted(extra)} for {state}, merged={merged}, waits={waits}, labels={labels}")
 
     def test_the_four_status_labels_are_the_spec_names_and_hold_nothing(self):
         got = getattr(merge, "STATUS_LABELS", None)
@@ -33327,7 +33318,7 @@ class StatusLabelSync(StatusEnv):
 
     def test_a_draft_whose_only_waits_line_predates_the_floor_shows_that_item_on_its_row(self):
         self.seed_writes()
-        self.add_status_pr(21, STALE_HEAD_DAYS, draft=True, created=STATUS_OUTSIDE, comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
+        self.add_status_pr(21, 20, draft=True, created=STATUS_OUTSIDE, comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])  # the head's age: the sweep reads no head date
         self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
         text, _made = self.sweep_text()
         waits = self.fields_of(text, 21)[1]  # scope first: #21 has a row
