@@ -4478,9 +4478,10 @@ try:
         return knob.get(str(n)) if isinstance(knob, dict) else knob
     rows = S.get("open_prs", [])
     numbered = {(r[3] if len(r) > 3 else 101 + i): r for i, r in enumerate(rows)}
-    def named_pr(n):  # a named pull request's state, merged flag and body: pr_extra, open and empty unless a case sets them
+    def named_pr(n):  # a named pull request's state, merged flag, draft, body and times: pr_extra, open and empty unless a case sets them (times: created_at and updated_at when set)
         ex = (S.get("pr_extra") or {}).get(str(n), {})
-        return {"state": ex.get("state", "open"), "merged": ex.get("merged", False), "body": ex.get("body", ""), "base_sha": ex.get("base_sha")}
+        return {"state": ex.get("state", "open"), "merged": ex.get("merged", False), "draft": ex.get("draft", False), "body": ex.get("body", ""), "base_sha": ex.get("base_sha"),
+                "times": {k: ex[k] for k in ("created_at", "updated_at") if k in ex}}
     canon = rel or "(repo)"
     line = "%s %s%s%s" % (method, canon, "".join(" %s=%s" % kv for kv in sorted(params.items())), "".join(" --" + f for f in ("paginate", "slurp") if f in flags))
     m_pr, m_put = re.fullmatch(r"pulls/(\d+)", rel), re.fullmatch(r"pulls/(\d+)/merge", rel)
@@ -4506,7 +4507,7 @@ try:
         want = params.get("state", "open")
         if (want != "open" and not (S.get("list_all_states") and want in ("closed", "all"))) or set(params) - {"state", "per_page", "page"}:  # closed and all are opt-in: list_all_states
             raise Refused(api_error(422, "fake gh: the open pull requests are read with state=open and per_page only, then matched on head.ref"))
-        items = [list_item(n, r[1], r[0], r[2], body=named_pr(n)["body"], state=named_pr(n)["state"], labels=pr_labels(n), base_sha=named_pr(n)["base_sha"])
+        items = [{**list_item(n, r[1], r[0], r[2], body=named_pr(n)["body"], state=named_pr(n)["state"], draft=named_pr(n)["draft"], labels=pr_labels(n), base_sha=named_pr(n)["base_sha"]), **named_pr(n)["times"]}
                  for n, r in numbered.items() if want == "all" or named_pr(n)["state"] == want]
         answer_list(items, None)
 
@@ -4516,7 +4517,7 @@ try:
             raise Refused(refused(S["pr_read_fail"], n))
         if n in numbered and n != num:
             r, ex = numbered[n], named_pr(n)
-            finish(one(pull(n, r[1], r[0], r[2], state=ex["state"], merged=ex["merged"], body=ex["body"], labels=pr_labels(n), base_sha=ex["base_sha"]), jq), 0, include)
+            finish(one({**pull(n, r[1], r[0], r[2], state=ex["state"], merged=ex["merged"], draft=ex["draft"], body=ex["body"], labels=pr_labels(n), base_sha=ex["base_sha"]), **ex["times"]}, jq), 0, include)
         if n != num:
             raise Refused(api_error(404, "Not Found"))
         head = feat_head()
@@ -33003,6 +33004,221 @@ class PrStatusRule(unittest.TestCase):
         since = getattr(merge, "STATUS_SINCE", None)
         self.assertIsNotNone(since, "merge.STATUS_SINCE is not defined")
         self.assertTrue(str(since).startswith("2026-11-14"), f"merge.STATUS_SINCE is {since!r}, want the sweep's default floor, 2026-11-14")
+
+STATUS_ROW = re.compile(r"; status: (?P<status>\S+) \((?P<why>[^;]*)\); waits: (?P<waits>[^;\s]+); head (?P<age>\d+)d")  # the fields of a sweep row, read as fragments
+STATUS_INSIDE, STATUS_OUTSIDE = "2026-11-20T00:00:00Z", "2026-10-05T00:00:00Z"  # a pull request's created and updated times inside the default floor, and before it
+FRESH_UPDATED = "2026-12-01T12:00:00Z"  # an updated_at a label write would give a draft: GitHub bumps it, the activity read never uses it
+
+def pointer_comment(n, body, created):
+    """A comment on pull request n, as issues/comments lists it (issue_url names the pull request)."""
+    return {"body": body, "issue_url": ISSUE_URL % n, "created_at": created}
+
+class StatusEnv(Env):
+    """The fake gh of the status sweep: a pinned clock, and the pull requests of seed_status, each on its own lane branch and refs/pull/N/head of origin.
+    No test lives here. A commit's dates are whole days before STATUS_NOW, so a row's `head <N>d` is exact."""
+    set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
+
+    def setUp(self):
+        super().setUp()
+        gh_case_setup(self)
+        local_checkout_env(self)
+        self.now = STATUS_NOW  # the sweep's Host.now: a fixed epoch, never the real clock (P5)
+
+    def lane(self, n, days_ago, base):
+        """Commit lane N on origin: one commit on `base` whose author and committer dates are `days_ago` days before STATUS_NOW, pushed as lane-N and as
+        refs/pull/N/head. -> its sha."""
+        o = self.other
+        when = f"@{STATUS_NOW - days_ago * STATUS_DAY} +0000"
+        sh(o, "git", "checkout", "-q", "-B", f"lane-{n}", base)
+        put(os.path.join(o, "lane", f"{n}.txt"), "x\n")
+        sh(o, "git", "add", "-A")
+        with unittest.mock.patch.dict(os.environ, {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}):
+            sh(o, "git", "commit", "-qm", f"lane {n}")
+        head = sh(o, "git", "rev-parse", "HEAD")
+        sh(o, "git", "push", "-q", "origin", f"lane-{n}", f"{head}:refs/pull/{n}/head")
+        return head
+
+    def seed_status(self, labels=None):
+        """The status fixture, one case per number (its head's age in days in brackets):
+        #8 closed, a `Replaced by #9` reply with no marker (5); #9 closed, `Merged in #7 as` (the close_members_after_merge text) (5); #10 closed, `Dead end:` (5);
+        #11 closed, the marker form of `Replaced by #9` (5); #12 merged (5); #13 draft, no Waits on: line, idle (20), with a fresh updated_at (activity is the head's date only);
+        #14 draft, a `Waits on: debt:merge-flake` line (2); #15 ready (2); #16 closed, a `Replaced by #9` then a later `Dead end:` (5); #17 closed, a `Replaced by #9`
+        reply (5), held by default; #18 closed, every time before the default floor (58); #19 closed, no pointer (5); #20 draft, no Waits on: line (2).
+        Every pull request but #18 is created and updated inside the default floor. -> {number: head sha}. `labels` replaces the default label seed."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        base = sh(o, "git", "rev-parse", "origin/main")
+        ages = {8: 5, 9: 5, 10: 5, 11: 5, 12: 5, 13: 20, 14: 2, 15: 2, 16: 5, 17: 5, 18: 58, 19: 5, 20: 2}
+        heads = {n: self.lane(n, days, base) for n, days in ages.items()}
+        rows = [[f"lane-{n}", heads[n], "main", n] for n in ages]
+        extra = {str(n): {"base_sha": base, "created_at": STATUS_INSIDE, "updated_at": STATUS_INSIDE} for n in ages}
+        for n in (8, 9, 10, 11, 16, 17, 18, 19):
+            extra[str(n)]["state"] = "closed"
+        extra["12"].update(state="closed", merged=True)
+        for n in (13, 14, 20):
+            extra[str(n)]["draft"] = True
+        extra["13"]["updated_at"] = FRESH_UPDATED
+        extra["18"].update(created_at=STATUS_OUTSIDE, updated_at=STATUS_OUTSIDE)
+        comments = [
+            pointer_comment(8, "Replaced by #9, which carries this work. This PR is closed and its branch stays.", "2026-11-20T04:00:00Z"),
+            pointer_comment(9, "Merged in #7 as 1a2b3c4d5. This PR's work is on the base through #7. Its branch stays.", "2026-11-21T04:00:00Z"),
+            pointer_comment(10, "Dead end: the batch rejected this design.", "2026-11-22T04:00:00Z"),
+            pointer_comment(11, merge.REPLACED_MARKER + "\nReplaced by #9, which carries this work.", "2026-11-22T05:00:00Z"),
+            pointer_comment(14, "Waits on: debt:merge-flake", "2026-11-28T04:00:00Z"),
+            pointer_comment(16, "Replaced by #9, which carries this work.", "2026-11-23T04:00:00Z"),
+            pointer_comment(16, "Dead end: the second try was dropped.", "2026-11-24T04:00:00Z"),
+            pointer_comment(17, "Replaced by #9, which carries this work.", "2026-11-25T04:00:00Z"),
+        ]
+        self.set(open_prs=rows, pr_extra=extra, issue_comments=comments, list_all_states=True, comments_since_filter=True,
+                 labels=labels if labels is not None else {"17": ["held"]})
+        return heads
+
+    def sweep(self, *flags):
+        """-> (exit code, output, the git calls the sweep made, each as its argument tuple): `merge --audit-prs --labels --status` with `flags`."""
+        made = []
+        real = merge.git
+        def counting(cwd, *a, **k):
+            made.append(a)
+            return real(cwd, *a, **k)
+        with unittest.mock.patch.object(merge, "git", counting):
+            rc, out, err = self.run_args("--audit-prs", "--labels", "--status", *flags, host=self.gh_host())
+        return rc, out + err, made
+
+    def sweep_text(self, *flags):
+        """-> (output, git calls) of a sweep that exits 0. On a main without the flag argparse exits 2, which this case reads as the failure."""
+        rc, text, made = self.sweep(*flags)
+        self.assertEqual(rc, 0, f"`merge --audit-prs --labels --status {' '.join(flags)}` exits {rc}, want 0 (exit 2 is argparse refusing a flag this main does not know): {text[-300:]}")
+        return text, made
+
+    def row_of(self, text, n):
+        """-> the one line of pull request n. Scope first: a pull request with no row cannot be read."""
+        lines = [l for l in text.splitlines() if l.startswith(f"#{n} ")]
+        self.assertEqual(len(lines), 1, f"#{n} printed {len(lines)} lines, want one: {text[-300:]}")
+        return lines[0]
+
+    def fields_of(self, text, n):
+        """-> (status, waits, age in days) of the row of #n, read by STATUS_ROW."""
+        line = self.row_of(text, n)
+        m = STATUS_ROW.search(line)
+        self.assertIsNotNone(m, f"#{n}'s row has no `; status: ...; waits: ...; head <N>d` part: {line}")
+        return m.group("status"), m.group("waits"), int(m.group("age"))
+
+    def writes(self):
+        """-> the write calls gh made since the case started (POST, PUT, PATCH, DELETE), each as its call-log line."""
+        return [l for l in self.calls().splitlines() if l.split(" ", 1)[0] in ("POST", "PUT", "PATCH", "DELETE")]
+
+    def comment_reads(self):
+        return [l for l in self.calls().splitlines() if l.startswith("GET issues/comments")]
+
+class AuditStatusLabels(StatusEnv):
+    """`merge --audit-prs --labels --status`, the dry run of the status labels (decision pr-ledger, `### Status labels`): one row per pull request inside the
+    date floor, `#n ...; status: <label|none> (why); waits: <item|none>; head <N>d`, with `; JUDGE: <reason>` where a person must read it. It sends no write,
+    runs no per-pull-request git diff, reads every head's date in one for-each-ref, and reads the comments since the floor (STATUS_SINCE; --since sets it).
+    A row is read by its fragments (STATUS_ROW), so the text before `; status:` is not pinned."""
+
+    def test_control_the_plain_labels_dry_run_still_prints_a_line_per_pull_request(self):  # green on origin/main: the control the status rows stand beside
+        self.seed_status()
+        rc, out, err = self.run_args("--audit-prs", "--labels", host=self.gh_host())
+        self.assertEqual(rc, 0, f"the plain --labels dry run exits {rc}: {out + err}")  # scope first
+        for n in (8, 9, 12, 13, 18):
+            self.assertEqual(len([l for l in out.splitlines() if l.startswith(f"#{n} ")]), 1, f"the plain dry run prints no one line for #{n}: {out[-300:]}")
+
+    def test_a_closed_pull_request_reads_the_status_its_pointer_names(self):
+        text, _made = self.sweep_text_after_seed()
+        for n, want in ((8, "status:superseded"), (9, "status:wrapped"), (10, "status:dead-end"), (11, "status:superseded"), (19, "status:unknown")):
+            with self.subTest(n=n):
+                status, _waits, _age = self.fields_of(text, n)
+                self.assertEqual(status, want, f"#{n} reads {status}, want {want}")
+
+    def test_the_newest_pointer_wins(self):
+        text, _made = self.sweep_text_after_seed()
+        status, _waits, _age = self.fields_of(text, 16)
+        self.assertEqual(status, "status:dead-end", f"#16 has a Replaced by pointer, then a later Dead end pointer, and reads {status}, not the newest")
+
+    def test_a_merged_pull_request_reads_no_status(self):
+        text, _made = self.sweep_text_after_seed()
+        self.assertEqual(self.fields_of(text, 12)[0], "none", "a merged pull request reads a status label")
+
+    def test_a_stale_draft_with_no_waits_line_reads_parked_and_is_judged(self):
+        text, _made = self.sweep_text_after_seed()
+        self.assertEqual(self.fields_of(text, 13), ("parked", "none", 20), f"#13 is an idle draft with no Waits on: line, so it reads parked: {self.row_of(text, 13)}")
+        self.assertIn("; JUDGE: ", self.row_of(text, 13), f"#13 is parked, and its row is not flagged for a person to read: {self.row_of(text, 13)}")
+
+    def test_a_draft_with_a_waits_line_names_its_item_and_is_not_judged(self):
+        text, _made = self.sweep_text_after_seed()
+        self.assertEqual(self.fields_of(text, 14), ("none", "debt:merge-flake", 2), f"#14 waits on debt:merge-flake, and its row says otherwise: {self.row_of(text, 14)}")
+        self.assertNotIn("; JUDGE: ", self.row_of(text, 14), f"#14 waits on an item, so its row is flagged: {self.row_of(text, 14)}")
+
+    def test_an_open_ready_pull_request_reads_no_status_and_no_judge(self):
+        text, _made = self.sweep_text_after_seed()
+        self.assertEqual(self.fields_of(text, 15), ("none", "none", 2), f"#15 is ready with no status label, and its row says otherwise: {self.row_of(text, 15)}")
+        self.assertNotIn("; JUDGE: ", self.row_of(text, 15), f"#15 is ready, and its row is flagged: {self.row_of(text, 15)}")
+
+    def test_a_closed_pull_request_with_a_hold_label_is_judged(self):
+        text, _made = self.sweep_text_after_seed()
+        self.assertEqual(self.fields_of(text, 17)[0], "status:superseded", f"#17 is closed with a Replaced by pointer: {self.row_of(text, 17)}")
+        self.assertIn("; JUDGE: ", self.row_of(text, 17), f"#17 is closed and carries held, and its row is not flagged: {self.row_of(text, 17)}")
+
+    def test_each_row_carries_its_status_waits_and_head_age(self):
+        text, _made = self.sweep_text_after_seed()
+        self.assertEqual(self.fields_of(text, 8), ("status:superseded", "none", 5), f"#8's row does not read status, waits and head age in that form: {self.row_of(text, 8)}")
+
+    def test_a_pull_request_with_every_time_before_the_floor_gets_no_row(self):
+        text, _made = self.sweep_text_after_seed()
+        self.row_of(text, 8)  # scope first: a pull request inside the floor has its row
+        self.assertEqual([l for l in text.splitlines() if l.startswith("#18 ")], [], "#18 is closed with every time before the default floor, yet it has a row")
+
+    def test_the_comment_read_starts_at_the_status_floor(self):
+        self.sweep_text_after_seed()
+        reads = self.comment_reads()
+        self.assertTrue(reads, "the sweep read no comment, so no pointer can name a pull request: " + self.calls())  # scope first
+        since = re.search(r"since=(\S+)", reads[0])
+        self.assertIsNotNone(since, "the comment read carries no since bound: " + reads[0])
+        self.assertGreaterEqual(since.group(1), "2026-11-14", "the comment read starts before the default floor: " + reads[0])
+
+    def test_since_moves_the_comment_read_floor(self):
+        self.sweep_text_after_seed("--since", "2026-12-01")
+        reads = self.comment_reads()
+        self.assertTrue(reads, "the sweep read no comment with --since: " + self.calls())  # scope first
+        since = re.search(r"since=(\S+)", reads[0])
+        self.assertIsNotNone(since, "the comment read carries no since bound: " + reads[0])
+        self.assertTrue(since.group(1).startswith("2026-12-01"), f"--since 2026-12-01 left the comment read at {since.group(1)}")
+
+    def test_a_dry_run_sends_no_write(self):
+        self.sweep_text_after_seed()
+        self.assertTrue(self.calls(), "the dry run made no gh call, so no write can be read")  # scope first
+        self.assertEqual(self.writes(), [], "the dry run sent a write call: " + "; ".join(self.writes()))
+
+    def test_a_dry_run_runs_no_per_pull_request_diff_and_one_for_each_ref(self):
+        _text, made = self.sweep_text_after_seed()
+        self.assertTrue(made, "the sweep made no git call")  # scope first
+        self.assertEqual([a for a in made if a[:1] == ("diff",)], [], "the status sweep runs a git diff for a pull request")
+        refs = [a for a in made if a[:1] == ("for-each-ref",)]
+        self.assertEqual(len(refs), 1, f"the status sweep runs {len(refs)} for-each-ref calls, want one, which reads every head's date")
+
+    def test_a_hundred_and_one_pull_requests_print_a_row_each_in_two_list_pages(self):  # P8: the full page and one more
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        base = sh(o, "git", "rev-parse", "origin/main")
+        numbers = list(range(1001, 1102))
+        sh(o, "git", "push", "-q", "origin", *[f"{base}:refs/pull/{n}/head" for n in numbers])
+        rows = [[f"lane-{n}", base, "main", n] for n in numbers]
+        extra = {str(n): {"base_sha": base, "created_at": STATUS_INSIDE, "updated_at": STATUS_INSIDE} for n in numbers}
+        self.set(open_prs=rows, pr_extra=extra, issue_comments=[], list_all_states=True, comments_since_filter=True, labels={})
+        text, _made = self.sweep_text()
+        self.assertEqual(len([l for l in text.splitlines() if re.match(r"#\d+ ", l)]), 101, f"101 open pull requests did not print 101 rows: {text[-300:]}")
+        pages = [l for l in self.calls().splitlines() if re.match(r"GET pulls( |$)", l)]
+        self.assertEqual(len(pages), 2, f"the list of 101 pull requests took {len(pages)} calls, want two, one per 100: {pages}")
+
+    def test_zero_pull_requests_print_no_status(self):
+        self.set(open_prs=[], issue_comments=[], list_all_states=True, comments_since_filter=True)
+        text, _made = self.sweep_text()
+        self.assertIn("no pull requests.", text, f"the sweep of no pull requests printed other text: {text[-200:]}")
+        self.assertNotIn("status:", text, "the sweep of no pull requests printed a status")
+
+    def sweep_text_after_seed(self, *flags):
+        self.seed_status()
+        return self.sweep_text(*flags)
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
