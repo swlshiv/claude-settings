@@ -4947,6 +4947,38 @@ def case_cs_step_holds_no_step_id_at_stop():
         c.cleanup()
 
 
+def pr_words_module():
+    """hooks/precompact_handoff.py loaded from PRECOMPACT, where pr_words and names_other_repo live."""
+    spec = importlib.util.spec_from_file_location("precompact_pr_words", PRECOMPACT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def case_look_alike_host_does_not_mark_its_pr_foreign():
+    """Fails on the old code, one cause. `notgithub.com` is a look-alike host, not github.com, and the line names no other
+    repo, so #12 stays judgeable. The old test `"github.com" in line` matches the substring and marks #12 foreign."""
+    foreign, words = pr_words_module().pr_words("- `#12` pull request to merge, mirror on notgithub.com")
+    step("#12 on a line that names only the look-alike host notgithub.com is not foreign, so it stays judgeable",
+         "" if "#12" not in foreign and "#12" in words else "foreign: %r, judgeable: %r" % (foreign, sorted(words)))
+
+
+def case_host_path_marks_its_pr_foreign():
+    """Green on the old code and after the fix. `github.com/example-owner/other-repo` names another repo, so #12 is foreign.
+    No owner/repo pair is found in that path (the slash before the owner blocks it), so only the host can mark it."""
+    foreign, _words = pr_words_module().pr_words("- `#12` pull request to merge, see github.com/example-owner/other-repo")
+    step("#12 on a line that names github.com/example-owner/other-repo is foreign",
+         "" if "#12" in foreign else "foreign: %r" % (foreign,))
+
+
+def case_subdomain_host_marks_its_pr_foreign():
+    """Green on the old code and after the fix. A subdomain of github.com, written without a scheme, names another host, so
+    #12 is foreign: a whole-host match must still count subdomains such as gist.github.com."""
+    foreign, _words = pr_words_module().pr_words("- `#12` pull request to merge, see gist.github.com/x")
+    step("#12 on a line that names gist.github.com/x, a subdomain with no scheme, is foreign",
+         "" if "#12" in foreign else "foreign: %r" % (foreign,))
+
+
 def main() -> int:
     print("Part 1: SessionEnd pointer, SessionStart reorient (hooks/precompact_handoff.py)")
     case_session_end_clear_writes_pointer()
@@ -5138,6 +5170,9 @@ def main() -> int:
     case_job_suffix_holds_its_job_id_at_stop()
     case_cs_step_is_no_step_id_at_compaction()
     case_cs_step_holds_no_step_id_at_stop()
+    case_look_alike_host_does_not_mark_its_pr_foreign()
+    case_host_path_marks_its_pr_foreign()
+    case_subdomain_host_marks_its_pr_foreign()
 
     if FAILED:
         print()
