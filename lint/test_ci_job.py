@@ -158,10 +158,12 @@ class Job(unittest.TestCase):
         return [sys.executable, *launch, script, job, "--workflow", path, *args], env
 
     def run_job(self, *steps, args=(), env=None, script=CI_JOB, launch=(), job="lane", other=None, other_runner="ubuntu-latest",
-                extra=(), stdin=None):
+                extra=(), stdin=None, encoding=None):
+        """One run of the job. encoding: how the caller decodes the job's output (ci-job writes UTF-8); None is the locale's."""
         argv, env = self.job_call(*steps, args=args, env=env, script=script, launch=launch, job=job, other=other,
                                   other_runner=other_runner, extra=extra)
-        done = subprocess.run(argv, cwd=self.root, capture_output=True, text=True, env=env, timeout=120, stdin=stdin)
+        done = subprocess.run(argv, cwd=self.root, capture_output=True, text=True, encoding=encoding, env=env, timeout=120,
+                              stdin=stdin)
         lines = [ln for ln in done.stdout.splitlines() if not ln.startswith("log=")]
         return done.returncode, lines, done.stdout + done.stderr
 
@@ -3143,6 +3145,41 @@ def action_step(name, run, extra=""):
 def probe_step(name, rc, marker, extra=""):
     """A step that runs the probe through the action's own folder, as the composite action writes it."""
     return action_step(name, "python3 ${{ github.action_path }}/../../lint/probe.py %s %s" % (rc, marker), extra)
+
+
+class StepRelayUtf8(Job):
+    """A local action's failing step adds its printed lines to the job's output (--step, named mode), one indented line each. The
+    job writes UTF-8, and a caller that decodes that output with the locale's code page (cp1252 on Windows) would show an accent or
+    an em dash as mojibake. The action prints its bytes with printf's octal escapes, so its bytes never depend on a code page:
+    \\303\\251 is é, \\342\\200\\224 is an em dash. The ASCII control is the same shape, so a missing relay fails both cases alike."""
+
+    # lint/say.py prints the text argv[1] names as UTF-8 bytes, then exits 1: the action's step is a lint command, so it runs as one.
+    SAY = ('import sys\n'
+           'text = {"utf8": "caf\\u00e9 \\u2014 dash\\n", "ascii": "plain text - dash\\n"}[sys.argv[1]]\n'
+           'sys.stdout.buffer.write(text.encode("utf-8"))\n'
+           'sys.exit(1)\n')
+    USES = step("Probe check", uses="$/actions/probe-check")
+
+    def run_with(self, which):
+        """The job with one local action whose step prints the text `which` names, then fails. Returns (rc, lines, out)."""
+        os.makedirs(os.path.join(self.root, "lint"), exist_ok=True)
+        with open(os.path.join(self.root, "lint", "say.py"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(self.SAY)
+        files = os.path.join(self.root, "actions", "probe-check")
+        os.makedirs(files)
+        with open(os.path.join(files, "action.yml"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(composite_action(action_step("Say", "python3 lint/say.py " + which)))
+        return self.run_job(self.USES, args=("--step", "Probe check"), encoding="utf-8")
+
+    def test_a_failing_local_action_relays_its_utf8_line_exactly(self):
+        rc, lines, out = self.run_with("utf8")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("  café — dash", lines, "the relayed line is not the step's UTF-8 text\n" + out)
+
+    def test_an_ascii_line_is_relayed_the_same_way(self):  # the control: the relay itself prints the step's line
+        rc, lines, out = self.run_with("ascii")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("  plain text - dash", lines, out)
 
 
 class LocalActionUnderLint(Job):
