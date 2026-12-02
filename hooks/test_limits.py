@@ -7,9 +7,9 @@ Run: python3 hooks/test_limits.py -v
 Interface the reader must meet (the outsider fixed numbers decision, step one).
 - rows(): the validated rows, in file order, each a dict with id, value, unit, imposer, source and date.
 - limit(id): the value of one row. An id with no row raises KeyError.
-- A row with no imposer, source or date, or with imposer "owner" and no owner_picked: true, makes rows() raise
-  LimitsError. The message names the id and the missing field. A duplicate id makes rows() raise LimitsError
-  that names the id.
+- A row with no imposer, source or date, or whose imposer names the owner ("owner", "the owner", "Owner's ruling",
+  "owner (Shivam)") and has no owner_picked: true, makes rows() raise LimitsError. The message names the id and the
+  missing field. A duplicate id makes rows() raise LimitsError that names the id.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
   a run folder and loads the copy, so the real file is never read.
 """
@@ -118,6 +118,29 @@ class RefusalTest(ReaderCase):
 
     def test_duplicate_id_is_refused_and_names_the_id(self):
         self.assert_refuses([OUTSIDER, dict(OUTSIDER, value=9)], "read-tool-tokens")
+
+    # An imposer that names the owner in any words is the owner's number, so it needs owner_picked: true, as the
+    # plain word "owner" already does. The control rows show the refusal turns on owner_picked, not on the words.
+    def owner_naming(self, imposer):
+        """The owner row with its imposer set to `imposer` and no owner_picked."""
+        return without(dict(OWNER, imposer=imposer), "owner_picked")
+
+    def test_owner_imposer_the_owner_without_owner_picked_is_refused_and_named(self):
+        self.assert_refuses([OUTSIDER, self.owner_naming("the owner")], "review-rounds", "owner_picked")
+
+    def test_owner_imposer_owners_ruling_without_owner_picked_is_refused_and_named(self):
+        self.assert_refuses([OUTSIDER, self.owner_naming("Owner's ruling")], "review-rounds", "owner_picked")
+
+    def test_owner_imposer_owner_with_a_name_without_owner_picked_is_refused_and_named(self):
+        self.assert_refuses([OUTSIDER, self.owner_naming("owner (Shivam)")], "review-rounds", "owner_picked")
+
+    def test_control_outsider_imposer_with_source_and_date_passes(self):
+        self.assertIsNone(self.refusal([dict(OUTSIDER, imposer="Anthropic"), OWNER]),
+                          "a real outsider imposer with a source and a date is refused, so the refusals above prove nothing")
+
+    def test_control_the_owner_imposer_with_owner_picked_passes(self):
+        self.assertIsNone(self.refusal([OUTSIDER, dict(OWNER, imposer="the owner")]),
+                          "an owner row with owner_picked: true is refused, so the refusals above prove nothing")
 
 
 if __name__ == "__main__":
