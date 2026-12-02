@@ -1,0 +1,1 @@
+- status-hold-sheet-position: STATUS_WRITE_HELD (merge/merge.py) says the status write waits on owner questions 36 and 37, and points to the owner's sheet by position: "open on the sheet at line 90". A line number on a sheet goes stale when the sheet changes. Seen: 2026-12-02 x1
