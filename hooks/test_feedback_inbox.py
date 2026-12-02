@@ -1196,6 +1196,14 @@ def expect_repo_unsent(name, p, item_id, slug):
     check("%s: names %s" % (name, slug), slug in reason, reason)
 
 
+def expect_paused_ignored(name, p, item_id):
+    """A block that names the item id and `paused`, so the reason says the field was ignored. The wording is not pinned."""
+    reason = block_reason(p) or ""
+    check(name + ": blocks", p.code == 0 and block_reason(p) is not None, p.desc())
+    check("%s: names %s" % (name, item_id), item_id in reason, reason)
+    check("%s: the reason names paused" % name, "paused" in reason.lower(), reason)
+
+
 def expect_stand_down(name, p, word, prefix=PAGE_FAIL_OPEN):
     """No block, and a systemMessage that starts with `prefix` and names `word`."""
     obj = guard_json(p) or {}
@@ -2423,6 +2431,57 @@ def case_repo_home_in_backticks_or_with_a_comma_is_not_malformed():
                      [owner_rec("rename"), send_rec("rename filed in acme/widgets")])
         expect_silent("repo: a home %s is not malformed, a send naming acme/widgets passes" % label,
                       p)
+
+
+def case_repo_paused_by_owner_ruling_passes():
+    """A repo item whose home is followed by `paused: owner <date> <time> <zone>, "<ruling>"` is held, so no send
+    is demanded. The comma after `owner` is optional, and the date and the time, with the zone after the time,
+    come in either order."""
+    for label, pause in (
+            ("date, then time", 'owner 2026-11-25 11:08 CST, "approved"'),
+            ("comma, then time, then date", 'owner, 11:08 CST 2026-11-25, "approved"'),
+            ("comma, then date, then time", 'owner, 2026-11-25 11:08 CST, "approved"'),
+            ("time, then date, no comma", 'owner 11:08 CST 2026-11-25, "approved"')):
+        p = page_run(new_cfg(), "repo-paused-ok", [("rename", (REPO_ITEM + " paused: " + pause,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_silent("repo paused: a valid owner pause (%s) holds the item, with no send" % label, p)
+
+
+def case_repo_paused_empty_or_malformed_blocks():
+    """A `paused:` field that is present but is not the accepted form is ignored: the item still blocks, and
+    the reason names `paused`, so the reader sees the pause was ignored. The forms: a bare field, a field with a
+    trailing space, an empty quote, a person other than owner, an unparsable date, no zone, no date and no quote,
+    and the field placed before the home's `->`."""
+    for label, item in (
+            ("a bare field", REPO_ITEM + " paused:"),
+            ("a trailing space", REPO_ITEM + " paused: "),
+            ("an empty quote", REPO_ITEM + ' paused: owner 2026-11-25 11:08 CST, ""'),
+            ("coordinator in place of owner", REPO_ITEM + ' paused: coordinator 2026-11-25 11:08 CST, "approved"'),
+            ("a bad date", REPO_ITEM + ' paused: owner 2026-13-40 11:08 CST, "approved"'),
+            ("no zone", REPO_ITEM + ' paused: owner 2026-11-25 11:08, "approved"'),
+            ("no date and no quote", REPO_ITEM + " paused: owner approved"),
+            ("the field before the arrow",
+             '- fb-0958-21 [repo] paused: owner 2026-11-25 11:08 CST, "approved" -> repo:acme/widgets')):
+        p = page_run(new_cfg(), "repo-paused-bad", [("rename", (item,))],
+                     [owner_rec("rename"), said_rec("Noted.")])
+        expect_paused_ignored("repo paused: a malformed pause (%s) still blocks" % label, p, "fb-0958-21")
+
+
+def case_repo_without_a_paused_field_still_blocks():
+    """The control for the paused cases: a repo item with no `paused:` field and no send still blocks."""
+    p = page_run(new_cfg(), "repo-no-paused", [("rename", (REPO_ITEM,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    expect_repo_unsent("repo: no paused field, no send, still blocks", p, "fb-0958-21", REPO_SLUG)
+
+
+def case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason():
+    """A well-formed pause does not rescue a malformed home: the reason is the malformed-home reason."""
+    item = '- fb-0958-23 [repo] -> repo:acme paused: owner 2026-11-25 11:08 CST, "approved"'
+    p = page_run(new_cfg(), "repo-bad-home-paused", [("rename", (item,))],
+                 [owner_rec("rename"), said_rec("Noted.")])
+    reason = expect_unproved("repo: a malformed home with a valid pause", p, "fb-0958-23")
+    check("repo: a malformed home with a valid pause gives the malformed-home reason",
+          "malformed" in reason.lower(), reason)
 
 
 def case_repo_only_stand_down_names_repo_sends_not_page():
@@ -5617,6 +5676,10 @@ CASES = (
     case_closed_repo_item_reads_no_transcript,
     case_repo_home_with_a_trailing_period_passes,
     case_repo_home_in_backticks_or_with_a_comma_is_not_malformed,
+    case_repo_paused_by_owner_ruling_passes,
+    case_repo_paused_empty_or_malformed_blocks,
+    case_repo_without_a_paused_field_still_blocks,
+    case_repo_malformed_home_with_a_valid_pause_keeps_the_home_reason,
     case_repo_only_stand_down_names_repo_sends_not_page,
     case_page_and_repo_stand_downs_both_give_a_note,
     case_chat_pick_without_a_send_blocks,
