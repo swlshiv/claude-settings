@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.join(ROOT, "hooks"))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 import stale_cites  # noqa: E402  backing_path and cite_kind: the one home of a cite (lint/stale_cites.py)
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import tracked_tree  # noqa: E402  removes a fixture tree, read-only git objects included (testing/tracked_tree.py)
@@ -160,9 +161,9 @@ def write_stub(case, answers):
     bin_dir, calls = os.path.join(case, "bin"), os.path.join(case, "calls")
     os.makedirs(bin_dir)
     os.makedirs(calls)
-    path = os.path.join(bin_dir, "claude")
-    write(path, STUB.replace("@PYTHON@", sys.executable).replace("@CALLS@", repr(calls)).replace("@ANSWERS@", repr(answers)))
-    os.chmod(path, 0o755)
+    # On Windows the helper reads only a python line of the form /usr/bin/env python3; its .cmd twin starts this run's python either way.
+    shebang = "/usr/bin/env python3" if os.name == "nt" else sys.executable
+    _test_standin.write_standin(bin_dir, "claude", STUB.replace("@PYTHON@", shebang).replace("@CALLS@", repr(calls)).replace("@ANSWERS@", repr(answers)))
     return bin_dir
 
 

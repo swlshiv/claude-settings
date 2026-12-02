@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 RUN_FOLDER = _test_temp.run_folder()
 MODULE = os.path.join(HERE, "check_comment_narration.py")
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
@@ -190,18 +191,22 @@ class Case(unittest.TestCase):
         folder = tempfile.mkdtemp(dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, folder, True)
         log = os.path.join(folder, name + ".log")
-        with open(os.path.join(folder, name), "w", encoding="utf-8", newline="\n") as f:
-            f.write("#!/bin/sh\n" + body.replace("@LOG@", log))
-        os.chmod(os.path.join(folder, name), 0o755)
+        _test_standin.write_standin(folder, name, "#!/bin/sh\n" + body.replace("@LOG@", log))
         return {"PATH": os.pathsep.join([folder, GIT_ENV["PATH"]])}, log
 
     def path_with(self, *tools):
-        """A PATH holding only the named tools, each linked from this machine. Returns {"PATH": folder}."""
+        """A PATH holding only the named tools, each linked from this machine. Returns {"PATH": folder}.
+        On Windows the link keeps the tool's suffix (only a name with its .exe starts), and the tool's own folder joins PATH,
+        since a linked .exe finds its DLLs through PATH and not beside the link."""
         folder = tempfile.mkdtemp(dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, folder, True)
+        dirs = [folder]
         for tool in tools:
-            os.symlink(shutil.which(tool, path=GIT_ENV["PATH"]), os.path.join(folder, tool))
-        return {"PATH": folder}
+            real = shutil.which(tool, path=GIT_ENV["PATH"])
+            os.symlink(real, os.path.join(folder, tool + os.path.splitext(real)[1]))
+            if os.name == "nt":
+                dirs.append(os.path.dirname(real))
+        return {"PATH": os.pathsep.join(dirs)}
 
     def hit_line(self, out, path, line):
         """The output line that names path:line, or None."""
