@@ -2322,7 +2322,7 @@ class GuardModuleFamilyTests(unittest.TestCase):
         scratchpad-owner and handoff-item-desc sections from its own row. The other three handoff families have no mutant
         in that module."""
         families = guard_table().get("hooks/guard_handoff.py") or []
-        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner"):
+        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"):
             with self.subTest(family=family):
                 self.assertIn(family, families, "hooks/guard_handoff.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                 "%s family, the family of one of its mutants" % family)
