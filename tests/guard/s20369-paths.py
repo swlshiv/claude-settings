@@ -201,6 +201,39 @@ SA = dict(A, cwd=SCRIPTREPO)   # a test-author, run in SCRIPTREPO
 OVER_LIMIT_PAD = "PAD = '" + "x" * (300 * 1024) + "'\n"
 
 
+# A script shaped as lint/test_rule_audit.py's section-file writer: the imports, a method that binds run_dir, a
+# try/finally, and a write to TARGET. The script is read as source text and never run, so the rmtree in it is text.
+# __TOP__ adds module-level lines, and __BIND__ binds run_dir. Each control changes one of those and nothing else.
+RUN_FOLDER_WRITER = '''import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+__TOP__
+
+
+class SectionFileCitation(unittest.TestCase):
+    def test_case_defined_only_in_a_section_file_resolves(self):
+        __BIND__
+        try:
+            os.makedirs(os.path.join(run_dir, "hooks"))
+            with open(__TARGET__, "w", encoding="utf-8") as f:
+                f.write("import os\\n")
+        finally:
+            shutil.rmtree(run_dir, ignore_errors=True)
+'''
+RUN_BIND = "run_dir = _test_temp.run_folder()"
+TEST_GUARD_TARGET = 'os.path.join(run_dir, "hooks", "test_guard.py")'
+
+
+def _writer(bind, target, top=""):
+    """The RUN_FOLDER_WRITER script with run_dir bound by `bind`, the write aimed at `target`, and `top` added at module level."""
+    return RUN_FOLDER_WRITER.replace("__TOP__", top).replace("__BIND__", bind).replace("__TARGET__", target)
+
+
 def _build_scriptrepo():
     """SCRIPTREPO: the scripts the script-file cases run, committed in one real checkout."""
     make_repo(SCRIPTREPO, {
@@ -239,6 +272,12 @@ def _build_scriptrepo():
         # A repo-relative write into tests/: no temp folder, so it stays a test write.
         "tools/gen_rel_tests.js": "const fs = require('fs');\nconst path = require('path');\n"
                                   "fs.writeFileSync(path.join('tests', 'a.test.js'), 'x');\n",
+        # The run-folder writer, then its controls: the same writer, one part changed each.
+        "tools/run_folder_writes_test.py": _writer(RUN_BIND, TEST_GUARD_TARGET),
+        "tools/run_folder_bound_dot.py": _writer("run_dir = ROOT", TEST_GUARD_TARGET, 'ROOT = "."'),
+        "tools/run_folder_real_test.py": _writer(RUN_BIND, 'os.path.join("tests", "guard", "s00001-kill.py")'),
+        "tools/run_folder_mkdtemp_dot.py": _writer("run_dir = tempfile.mkdtemp(dir='.')", TEST_GUARD_TARGET),
+        "tools/run_folder_mkdtemp_cwd.py": _writer("run_dir = tempfile.mkdtemp(dir=os.getcwd())", TEST_GUARD_TARGET),
     })
     run_vcs(SCRIPTREPO, "worktree", "add", "-q", SCRIPTWT, "-b", "scriptlane")
     os.makedirs(SCRIPTFRESH, exist_ok=True)
@@ -249,7 +288,11 @@ def _build_scriptrepo():
             or not os.path.isfile(os.path.join(SCRIPTWT, "tools", "build.py"))
             # The over-limit cases need a script past the read limit, or they test nothing.
             or os.path.getsize(os.path.join(SCRIPTREPO, "tools", "big_dist_write.py")) <= 256 * 1024
-            or os.path.getsize(os.path.join(SCRIPTREPO, "tools", "big_early_test.py")) <= 256 * 1024):
+            or os.path.getsize(os.path.join(SCRIPTREPO, "tools", "big_early_test.py")) <= 256 * 1024
+            # The run-folder cases need each writer, or the allowed row would pass on a missing file.
+            or not all(os.path.isfile(os.path.join(SCRIPTREPO, "tools", name)) for name in (
+                "run_folder_writes_test.py", "run_folder_bound_dot.py", "run_folder_real_test.py",
+                "run_folder_mkdtemp_dot.py", "run_folder_mkdtemp_cwd.py"))):
         sys.exit("fixture setup failed in _build_scriptrepo: %r lacks the scripts the cases name"
                  % SCRIPTREPO)
 
@@ -339,6 +382,20 @@ sh("builder script file: a node script writing tests/a.js under a folder from mk
 # write is the tools/gen.js case above.
 sh("builder script file: a node script writing tests/a.test.js by a repo-relative path.join is refused",
    "node tools/gen_rel_tests.js", "deny", rule=BT, **SB)
+# RED, the run folder of lint/test_rule_audit.py's section-file writer. _test_temp.run_folder() returns a fresh
+# temp folder, so the write lands outside the repo. The scan reads run_dir as a repo path, so it refuses today.
+sh("builder script file: a test path written under run_dir from _test_temp.run_folder(), the shape of lint/test_rule_audit.py, is allowed",
+   "python3 tools/run_folder_writes_test.py", "allow", **SB)
+# Controls, each refused: the same writer with run_dir bound to a folder of '.'; a run_folder() call beside a write
+# to a real test file; and a run_dir from mkdtemp with dir '.' or dir os.getcwd(), which lands in the working folder.
+sh("builder script file: the same writer with run_dir bound to ROOT of dot is refused",
+   "python3 tools/run_folder_bound_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: a run_folder() call beside a write to a real test file is refused",
+   "python3 tools/run_folder_real_test.py", "deny", rule=BT, **SB)
+sh("builder script file: the same writer with run_dir from mkdtemp(dir='.') is refused",
+   "python3 tools/run_folder_mkdtemp_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: the same writer with run_dir from mkdtemp(dir=os.getcwd()) is refused",
+   "python3 tools/run_folder_mkdtemp_cwd.py", "deny", rule=BT, **SB)
 
 add("test-author: Edit of product code is refused", "deny", rule=TA, tool="Edit",
     file_path="src/app.py", carries=("builder", "Report"), **A)
