@@ -1520,14 +1520,27 @@ def _py_env_at(tree, script: str = "", protected: bool = False):
     begins. One pass in source order; a later top-level assignment replaces the value, one inside an
     `if`, loop, `try` or function adds to it, since either may not run. `script` is the file the body
     came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder."""
+    import ast
     top = {id(statement) for statement in tree.body}
     events = _py_bindings(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            for arg in args.posonlyargs + args.args + args.kwonlyargs + [args.vararg, args.kwarg]:
+                if arg is not None:
+                    events.append(((node.lineno, node.col_offset), arg.arg, None, node))
+    events.sort(key=lambda event: event[0])
 
     def env_at(call):
         env = {"__file__": [script]} if script else {}
+        where = (call.lineno, call.col_offset)
         for end, name, value, node in events:
-            if end > (call.lineno, call.col_offset):
+            if end > where:
                 break
+            if value is None:   # a parameter: unknown inside its own function, so a same-named name another function bound is no temp folder here
+                if (node.lineno, node.col_offset) <= where <= (node.end_lineno, node.end_col_offset):
+                    env[name] = []
+                continue
             values = _py_paths(value, env, protected)
             if id(node) in top:
                 env[name] = values
