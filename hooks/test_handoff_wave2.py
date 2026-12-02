@@ -269,6 +269,10 @@ BAD_STDIN = (("empty", ""), ("JSON list", "[]"), ("JSON null", "null"), ("not JS
 # the case's fixture as bare keys ("#N"). Another owner/repo answers from "owner/repo#N", and a key with no entry
 # is a 404. No fixture at all fails every call. The stand-in is its own copy: test_ci_wake.py's stand-in is written at
 # that file's import, and test_guard's make_fake_gh is loaded into the guard harness, which this stdlib file does not run.
+# The one call that is no PR read is the repo-names read: one gh call per rewrite write, made only when a #N needs
+# classifying. The fixture's "names" key answers it with the owner's names, as `gh repo list --json name` prints them
+# (30 names unless --limit N or --paginate is passed). {"fail": ...} is a failed read; no "names" key is unsupported.
+# Both are rc 1. This repo's identity comes from GH_REPO alone: the case folder has no git remote.
 GH_LOCAL_REPO = "example-owner/example-repo"
 GH_MERGED = {"state": "closed", "merged": True}   # a fixture answer: the PR is merged
 GH_CLOSED = {"state": "closed"}                  # closed, not merged
@@ -276,7 +280,7 @@ GH_OPEN = {"state": "open"}
 GH_FAILS = {"fail": "HTTP 500: server error"}    # a REST failure, not a 404
 GH_ENV_DROP = {"PATH", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GH_CONFIG_DIR"}
 GH_STUB_SRC = r'''
-import json, os, re, sys
+import json, os, re, sys, time
 REST = re.compile(r"^repos/([^/]+)/([^/]+)/(?:pulls|issues)/(\d+)$")
 
 def key_of(argv):
@@ -293,20 +297,38 @@ def key_of(argv):
                 return "%s/%s#%s" % (owner, name, number), number
     return None, None
 
+def names_read(argv, table):
+    """The repo-names read, answered from the fixture's "names" list as gh repo list --json name prints it: a JSON list of
+    {"name", "full_name"} objects, the first 30 names unless --limit N or --paginate is given."""
+    answer = table.get("names")
+    if answer is None:
+        sys.stderr.write("stub gh: unsupported: %s\n" % " ".join(argv))
+        return 1
+    if isinstance(answer, dict):
+        sys.stderr.write("gh: %s\n" % answer.get("fail", "failed"))
+        return 1
+    if "--paginate" not in argv:
+        limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 30
+        answer = answer[:limit]
+    owner = os.environ.get("GH_STUB_LOCAL", "").split("/", 1)[0]
+    sys.stdout.write(json.dumps([{"name": name, "full_name": "%s/%s" % (owner, name)} for name in answer]) + "\n")
+    return 0
+
 def main(argv):
     log = os.environ.get("GH_STUB_LOG")
     if log:
-        with open(log, "a", encoding="utf-8") as f:
+        # One file per call, named by time and pid: the proof reads run at once, and two appends to one file can
+        # overwrite each other on Windows, which lost a call's line in some runs.
+        with open("%s.%020d.%d" % (log, time.time_ns(), os.getpid()), "w", encoding="utf-8") as f:
             f.write(json.dumps(argv) + "\n")
     key, number = key_of(argv)
-    if key is None:
-        sys.stderr.write("stub gh: unsupported: %s\n" % " ".join(argv))
-        return 1
     table = {}
     fixture = os.environ.get("GH_STUB_FIXTURE", "")
     if fixture and os.path.isfile(fixture):
         with open(fixture, encoding="utf-8") as f:
             table = json.load(f)
+    if key is None:
+        return names_read(argv, table)
     answer = table.get(key)
     if answer is None:
         sys.stderr.write("gh: Not Found (HTTP 404)\n")
@@ -357,11 +379,31 @@ GH_PATH = stub_path(GH_FOLDER)
 
 
 def gh_calls(c):
-    """The argv of each call the stand-in got in this case, in order. [] when there was none."""
-    if not os.path.isfile(c.gh_log):
-        return []
-    with open(c.gh_log, encoding="utf-8") as f:
-        return [json.loads(line) for line in f if line.strip()]
+    """The argv of each call the stand-in got in this case, in order: one file per call, sorted by its time stamp.
+    [] when there was none."""
+    folder, base = os.path.split(c.gh_log)
+    calls = []
+    for name in sorted(os.listdir(folder)):
+        if name.startswith(base + "."):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                calls.append(json.loads(f.read()))
+    return calls
+
+
+def load_stub_module():
+    """The stand-in's own file, imported: its key_of is the one home of what a PR read is, so gh_calls can split the calls."""
+    spec = importlib.util.spec_from_file_location("gh_stub", os.path.join(GH_FOLDER, "gh_stub.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+GH_STUB = load_stub_module()
+
+
+def pr_read(argv):
+    """True when the stand-in answers argv as a PR read: `pr view N`, or a REST pulls or issues read of one number."""
+    return GH_STUB.key_of(argv)[0] is not None
 
 
 def gh_answers(c, table):
@@ -4294,14 +4336,21 @@ DROP_LINES = (
     ("#3843", "- `#3843` pull request line whose REST read fails"),
     ("#3873", "- `#3873` open pull request line"),
     ("#3844", "- `#3844` is the acme/widgets pull request, merged"),
+    ("#959", "- `#959` on q_max main, the pull request to merge"),   # another repo of the owner, by its bare name
+    ("#960", "- `#960` on %s, the pull request to merge" % GH_LOCAL_REPO),   # this repo, by its owner/name
     ("fb-1320-1", "- `fb-1320-1` feedback line, closed in the inbox"),
     ("fb-1321-2", "- `fb-1321-2` feedback line, closed once and open once"),
     ("fb-1322-3", "- `fb-1322-3` feedback line, not in the inbox"),
 )
-DROP_GH = {"#3840": GH_MERGED, "#3841": GH_CLOSED, "#3843": GH_FAILS, "#3844": GH_MERGED, "#3873": GH_OPEN}
+# #959 and #960 are merged in the local repo's REST answers, so a wrong local lookup of either frees its drop.
+DROP_GH = {"#3840": GH_MERGED, "#3841": GH_CLOSED, "#3843": GH_FAILS, "#3844": GH_MERGED, "#3873": GH_OPEN,
+           "#959": GH_MERGED, "#960": GH_MERGED}
 INBOX_CLOSED = ("- fb-1320-1 [note] -> docs/notes/example.md [closed]\n"
                 "- fb-1321-2 [note] -> docs/notes/a.md [closed]\n"
                 "- fb-1321-2 [note] -> docs/notes/b.md\n")
+NAMES_FOR_OWNER = ["example-repo", "q_max"]   # this repo's bare name, and a second repo of the same owner
+NAMES_PAST_FIRST_PAGE = ["repo-%02d" % n for n in range(1, 31)] + ["q_max"]   # q_max is the 31st name
+STAND_LINES = ("- `#3873` open pull request line", "- `#3874` open pull request line")
 
 
 def tok_lines(tokens):
@@ -4514,16 +4563,17 @@ def case_no_drop_costs_no_gh_call():
 
 
 def case_drop_asks_once_per_distinct_id():
-    """Fails on the old code, the cost pin. A rewrite that drops two distinct PRs asks REST once for each, and no id twice."""
+    """A cost pin, green on the old code and on the fix. A rewrite that drops two distinct PRs asks REST once for each, and
+    no id twice. The repo-names read is not counted here: case_stand_and_names_reads_are_the_only_calls pins it."""
     c = Case("cost-two")
     try:
         f = drop_flow(c, ("#3840", "#3841"))
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
-        calls = gh_calls(c)
-        step("two dropped PRs make two gh calls at the write (%d made)" % len(calls),
-             "" if len(calls) == 2 else "gh calls: %r" % calls)
-        step("no id is asked twice", "" if len({json.dumps(a) for a in calls}) == len(calls) else "a repeated call: %r" % calls)
+        reads = [argv for argv in gh_calls(c) if pr_read(argv)]
+        step("two dropped PRs make two PR reads at the write (%d made)" % len(reads),
+             "" if len(reads) == 2 else "PR reads: %r" % reads)
+        step("no id is asked twice", "" if len({json.dumps(a) for a in reads}) == len(reads) else "a repeated read: %r" % reads)
     finally:
         c.cleanup()
 
@@ -4642,6 +4692,99 @@ def case_audit_brief_asks_for_step_and_lane_ids():
         for token in ("`step:", "`lane:"):
             step("the audit brief asks for %s ids" % token,
                  "" if token in proc.stdout else "the brief does not name %s" % token)
+    finally:
+        c.cleanup()
+
+
+def case_foreign_bare_name_line_keeps_its_pr():
+    """Fails on the old code. #959 sits on a line that names q_max, another repo of the owner, by its bare name. The names
+    read marks that line foreign, so no local read frees the drop. On the old code the local read shows #959 merged, and
+    Stop passes the drop."""
+    c = Case("bare-name")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a line that names q_max by its bare name, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_foreign_bare_name_past_first_page_keeps_its_pr():
+    """Fails on the old code. q_max is the 31st name the owner holds. gh repo list shows 30 names by default, so the names
+    read must ask for the whole list. A read of the first page misses q_max, the line is no foreign line, and the local read
+    frees #959."""
+    c = Case("bare-name-page")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_PAST_FIRST_PAGE))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a line that names q_max, the 31st name, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_names_read_failure_keeps_today_rule():
+    """GREEN control. The names read fails, so no name is known and the line is no foreign line. Today's rule stands: the local
+    read shows #959 merged, and the drop passes Stop, as it does on the old code."""
+    c = Case("names-fail")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names={"fail": "HTTP 500: server error"}))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959 passes Stop when the names read fails", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_empty_names_read_keeps_today_rule():
+    """GREEN control, the empty state. The owner's names list is empty, so no line names another repo, and the drop of #959
+    passes Stop on the local read, as it does on the old code."""
+    c = Case("names-empty")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=[]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959 passes Stop when the names list is empty", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_line_naming_this_repo_keeps_its_pr_provable():
+    """Fails on the old code. #960 sits on a line that names this repo (GH_LOCAL_REPO, the repo GH_REPO names). That line is
+    no other repo's, so the local read, which shows #960 merged, frees the drop. The old code reads the owner/name pair as
+    another repo, and refuses the drop at Stop."""
+    c = Case("self-line")
+    try:
+        f = drop_flow(c, ("#960",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #960, on a line that names this repo, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_stand_and_names_reads_are_the_only_calls():
+    """Fails on the old code, the cost pin. A rewrite that keeps two #N under Where things stand and drops nothing makes the
+    two stand reads and one names read across the whole flow, and no other gh call. The old code makes no names read."""
+    c = Case("cost-stand")
+    try:
+        gh = dict(DROP_GH, names=NAMES_FOR_OWNER)
+        gh["#3874"] = GH_OPEN
+        gh_answers(c, gh)
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(stand=STAND_LINES),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)], stand=STAND_LINES))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        calls = gh_calls(c)
+        reads = [argv for argv in calls if pr_read(argv)]
+        others = [argv for argv in calls if not pr_read(argv)]
+        step("the two stand #N make two PR reads (%d made)" % len(reads), "" if len(reads) == 2 else "PR reads: %r" % reads)
+        step("the one names read is the only other gh call (%d made)" % len(others),
+             "" if len(others) == 1 else "other gh calls: %r" % others)
     finally:
         c.cleanup()
 
@@ -4815,6 +4958,12 @@ def main() -> int:
     case_stop_without_proof_refuses_with_no_gh_call()
     case_no_drop_costs_no_gh_call()
     case_drop_asks_once_per_distinct_id()
+    case_foreign_bare_name_line_keeps_its_pr()
+    case_foreign_bare_name_past_first_page_keeps_its_pr()
+    case_names_read_failure_keeps_today_rule()
+    case_empty_names_read_keeps_today_rule()
+    case_line_naming_this_repo_keeps_its_pr_provable()
+    case_stand_and_names_reads_are_the_only_calls()
     case_stand_merged_pr_warns_not_refuses()
     case_stand_unknown_pr_does_not_warn()
     case_stand_warning_is_inside_the_window_only()
