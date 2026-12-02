@@ -12391,6 +12391,26 @@ class RecordsRebuild(RecordsEnv):
         self.assert_refused_untouched(rc, out, refs_before)
         self.assertEqual(self.claims(), 0, "claimed a number on a refused conflict")
 
+    def test_index_only_conflict_preview_names_the_repair_and_another_path_still_refuses(self):
+        """The preview of a conflict on the records page alone names the repair that confirm makes, and does not say CONFLICTING. The second
+        subcase reuses the same repos: both sides then also change shared.txt, and the preview refuses that conflict as CONFLICTING."""
+        self.page_conflict()
+        self.flag_follows_branch()
+        with self.subTest(conflict="records page alone"):
+            rc, out = self.run_merge_once("7")
+            self.assertEqual(rc, 0, "the preview refused a conflict on the records page alone:\n" + out)
+            self.assertNotIn("CONFLICTING", out, "the preview says CONFLICTING for a conflict on the records page alone:\n" + out)
+            self.assertIn("--confirm repairs it", out, "the preview does not name the repair of the records page:\n" + out)
+        self.on("feat", {"shared.txt": "head side\n"}, "feat: shared")
+        self.on("main", {"shared.txt": "main side\n"}, "main: shared")
+        head, main_tip = self.head(), self.head("main")
+        self.assertEqual(sorted(self.clean_merge_tree(main_tip, head, names=True, cwd=self.bare)), sorted([merge.RECORDS_PAGE, "shared.txt"]),
+                         "fixture: the conflict is not the records page and shared.txt")
+        with self.subTest(conflict="records page and another path"):
+            rc, out = self.run_merge_once("7")
+            self.assertEqual(rc, 1, "the preview of a conflict on another path too did not refuse:\n" + out)
+            self.assertIn("CONFLICTING", out, "the preview of a conflict on another path too does not say CONFLICTING:\n" + out)
+
     def test_hand_edited_page_in_the_three_not_carried(self):
         head, main_tip = self.page_conflict()
         c1, c2, c3 = self.pushed_three(head, c1_page=page("gap-a", "zz-1", "zz-2", "zz-3"), c3_page=page("gap-a", "gap-b", "zz-1", "zz-2", "zz-3", "hand-row"))
