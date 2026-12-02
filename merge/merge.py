@@ -470,21 +470,12 @@ REPO_CITE = "(decision merge-confirm-repo, -C names the checkout a merge acts in
 SH_TIMEOUT = None  # seconds; the guard sets it, so a hung `gh` cannot outlast its hook
 
 def resolve_program(name, env=None):
-    """Find the real program by full path. One home for sh(), block() and after_merge().
-
-    On Windows CreateProcess never reads PATHEXT, so a bare `gh` misses `gh.cmd`: shutil.which
-    covers that. For `bash` specifically, Windows also lists C:\\Windows\\System32 ahead of
-    Git's own bin on PATH, and that folder holds the WSL launcher stub, not Git Bash (decision
-    bare-bash-on-windows-can-resolve-to-the-wsl-stub). So bash comes from hooks/git_bash.py, the
-    one home of that lookup. On POSIX this is plain shutil.which."""
-    env = env or os.environ
-    path = env.get("PATH")
-    if name == "bash" and os.name == "nt":
-        from git_bash import find_git_bash  # hooks/git_bash.py, on sys.path from the top of this file
-        found = find_git_bash(nt=True, environ=env)
-        if found:
-            return found
-    return shutil.which(name, path=path) or name
+    """Find the real program by full path, for sh(), block() and after_merge(). The lookup (PATHEXT on Windows, and Git Bash for `bash`,
+    decision bare-bash-on-windows-can-resolve-to-the-wsl-stub) has one home, hooks/_nowindow.py `resolve_program`, which lint/report_guard.py calls too."""
+    home = getattr(_nowindow, "resolve_program", None)  # absent only when the helper failed to import at the top of this file
+    if home:
+        return home(name, env)
+    return shutil.which(name, path=(env or os.environ).get("PATH")) or name  # the degraded path: no Git Bash lookup, as the helper is missing
 
 # Set only inside `shared_deadline`, below. A fixed per-call SH_TIMEOUT would let a hung `gh`
 # hold the read for each call in turn; one shared deadline bounds the whole read. `Host.head_read` makes four calls (five with a branch name, one more
