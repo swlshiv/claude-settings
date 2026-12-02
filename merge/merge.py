@@ -2964,8 +2964,8 @@ def after_merge(root, cmds):
     """Run each command. True when every one passed. A failure never undoes the merge."""
     ok = True
     for cmd in cmds:
-        # nowindow: the afterMerge command prints on the caller's terminal; the wrapper's no-window flag could hide that output
         try:
+            # nowindow: the afterMerge command prints on the caller's terminal; the wrapper's no-window flag could hide that output
             c = subprocess.run([resolve_program("bash"), "-c", cmd], cwd=root).returncode
         except OSError as e:  # no Git Bash: resolve_program names a path that holds no file. The merge has landed, so this reads as a failed command, never a traceback
             c = 127
