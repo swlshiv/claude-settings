@@ -12315,6 +12315,21 @@ class RecordsRebuild(RecordsEnv):
             return False
         self.merge_tree_faults((rc, out), only=names_head)
 
+    def page_read_fails_once(self, sha):
+        """The first read of `sha` in page_only's form (`git log -1` with its parents and subject) returns a failed git call, as a read that could not
+        run. Every later call runs as git gives it. -> the list that holds one entry once the failure has been given."""
+        real_git = merge.git
+        failed = []
+        def git(cwd, *a, **k):
+            if not failed and a[:3] == ("log", "-1", "--format=%P%x09%s") and a[-1:] == (sha,):
+                failed.append(True)
+                return 128, "fatal: fault: the commit could not be read"
+            return real_git(cwd, *a, **k)
+        patch = unittest.mock.patch.object(merge, "git", git)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return failed
+
     def pushed_page_commit(self, parent, hand=None, rebuild=True):
         """The records page commit on `parent`, made by the tool's own commit (tool_page), pushed to feat. -> its sha."""
         sh(self.co, "git", "fetch", "-q", "origin")
@@ -12452,6 +12467,17 @@ class RecordsRebuild(RecordsEnv):
         self.assert_merge_shape(c2, c1, main_tip, clean=True)
         self.unreadable_merge_read(head)  # the shape read of (head, main) cannot run; the walk must end there, not carry the three
         self.assert_not_carried(head, "a shape read that could not run")
+
+    def test_a_failed_page_read_of_the_base_page_commit_ends_the_proof_walk(self):
+        # The base's page commit under the merge is read by repair_shape. A read that fails there must end the walk at the commit above the merge,
+        # not read the merge as no repair and carry its proof down to the head.
+        head, main_tip = self.page_conflict()
+        c1, c2, c3 = self.pushed_three(head, c1_page=page("gap-a", "zz-1", "zz-2", "zz-3"))
+        self.assertEqual(self.three_above(head, c3), [c1, c2, c3], "fixture: the three commits are not above the head")
+        self.assert_merge_shape(c2, c1, main_tip, clean=True)
+        failed = self.page_read_fails_once(c1)
+        self.assert_not_carried(head, "a failed read of the base's page commit under the merge")
+        self.assertTrue(failed, "fixture: the failed read of the base's page commit never ran")
 
     def test_a_rebuild_that_changes_nothing_pushes_nothing_and_says_so(self):
         self.page_base()
