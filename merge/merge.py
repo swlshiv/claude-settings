@@ -139,7 +139,7 @@
                           `Waits on:` line reads `none (draft, no Waits on: line)`, and a hand-set `parked` is never removed. A pointer is a comment line `Replaced by #M`,
                           `Merged in #N` or `Dead end: NOTE`, and the newest wins.
                           Without --write it is a dry run: GitHub GETs only, no git process, no label write. With --write it adds and removes only those labels, one write per change,
-                          none when nothing differs, and never closes a PR; --write is refused while STATUS_WRITE_OPEN is False (it waits on owner question 37).
+                          none when nothing differs, and never closes a PR; --write is refused while STATUS_WRITE_OPEN is False (owner question 37, answered 08:52 CST Dec 2, keeps it False).
                           A `Waits on:` line is read whatever its date, for every open draft with a row. Cost: one call per 100 PRs, one per page of repo comments since the floor (the pointer read),
                           a second read of the repo's comments since the oldest such draft was created, when that is before the floor (the Waits on: read: every comment page of the repo since that date, so its cost grows with the oldest draft's age, not with the draft count),
                           no git process.
@@ -7706,8 +7706,8 @@ REPLACED_SINCE = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's 
 STATUS_SINCE = REPLACED_SINCE  # the status sweep's default date floor (the --since flag sets another): a pull request with every time before it gets no row, and the closed-PR pointer read starts here
 STATUS_LABEL_CITE = "(decision pr-ledger, the status labels are set by one rule, and the sweep writes none until the owner opens it)"
 STATUS_WRITE_OPEN = False  # stays False: the owner's answer to question 37 (PRs closed before Nov 14; 08:52 CST Dec 2, 2026) leaves them unknown for now; read at call time, and --write is refused while it is False. 36 answered: no label comes from an idle time (owner, 08:52 CST Dec 2, 2026)
-STATUS_WRITE_HELD = ("the status label write is not open: it waits on owner question 37 (the PRs closed before Nov 14), asked 02:00 CST Dec 2. "
-                     "The dry run, without --write, still works. " + STATUS_LABEL_CITE)
+STATUS_WRITE_HELD = ("the status label write is not open: owner question 37 (the PRs closed before Nov 14) was answered at 08:52 CST Dec 2, and that answer keeps the gate closed. "
+                     "The dry run still works. " + STATUS_LABEL_CITE)
 
 def audit_pulls(h):
     """-> (pulls, merged): every pull request in any state, as one paged list read (one call per 100), and {number: whether it merged} for each one that is not open. A list
@@ -9084,7 +9084,7 @@ def build_parser():
     p.add_argument("--audit-prs", action="store_true", help="one line per open pull request (head, draft, review verdict, lint state) from two bulk reads, then the gh calls of each route; takes no lock, writes nothing (but with --labels --status --write, which writes labels)")
     p.add_argument("--labels", action="store_true", help="with --audit-prs: a dry run of the type labels, one line per pull request in any state with the types of its diff (and, for a closed unmerged one, replaced or no ruling); GitHub GETs only; the git fetches write refs and objects in the clone, not the work tree. With --status: the status labels instead")
     p.add_argument("--status", action="store_true", help="with --audit-prs --labels: a dry run of the status labels (status:wrapped, status:superseded, status:dead-end, status:unknown), one line per pull request inside the date floor (--since); GETs only, and no label write unless --write")
-    p.add_argument("--write", action="store_true", help="with --status: apply each row's label change (one POST for the labels it gains, one DELETE for each it loses; none when nothing differs); never closes a pull request; refused while STATUS_WRITE_OPEN is False (it waits on owner question 37)")
+    p.add_argument("--write", action="store_true", help="with --status: apply each row's label change (one POST for the labels it gains, one DELETE for each it loses; none when nothing differs); never closes a pull request; refused while STATUS_WRITE_OPEN is False (owner question 37, answered 08:52 CST Dec 2, keeps it False)")
     p.add_argument("--root", action="append", default=[], metavar="DIR", help="with --reviewed: a repo checkout to list, in place of the working directory's; repeat it for each repo")
     p.add_argument("--release-check", nargs="+", action="extend", type=pr_arg, metavar="N", help="one line per pull request: PASS, or FAIL and the reasons (open, review record done at the live head and unedited, lint verdict, clean merge, stack); a missing line is a FAIL; takes no lock, merges nothing")
     p.add_argument("--lint", action="append", type=lint_arg, default=[], metavar="N@SHA:VERDICT", help="with --release-check: the lint verdict of pull request N on head SHA (full lowercase 40-hex; PASS, FAIL or UNKNOWN-AT-CAP); a SHA that is not the live head FAILs, and a number with none FAILs")
