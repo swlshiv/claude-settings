@@ -22,7 +22,7 @@ for its rows, and the file is read at its rev through git, never from the workin
 
 The model is stubbed. A `claude` executable is the first entry on the child's PATH. It records each prompt under the
 case folder and answers from a table in the test, and decision_watch.invoke_model parses that answer for real.
-No case starts a model. Each case's HOME, TMPDIR and config folders sit inside the case folder.
+No case starts a model. Each case's HOME, TMPDIR and config folders sit inside the case folder, and on Windows so do TEMP and TMP.
 
 Each case asserts its scope first: the script printed its verdict line, or made its judge calls, before any negative
 assert (no file, no log, no extra call) is read. Each failure message names one cause.
@@ -171,9 +171,13 @@ def child_env(case, bin_dir):
     """The child's whole environment: the stub first, then git's folder. HOME, TMPDIR and the config folder sit in the case."""
     for name in ("home", "tmp", "config"):
         os.makedirs(os.path.join(case, name), exist_ok=True)
-    return {"PATH": os.pathsep.join([bin_dir, os.path.dirname(shutil.which("git"))]), "LANG": "C.UTF-8",
-            "PYTHONDONTWRITEBYTECODE": "1", "HOME": os.path.join(case, "home"),
-            "TMPDIR": os.path.join(case, "tmp"), "CLAUDE_CONFIG_DIR": os.path.join(case, "config")}
+    env = {"PATH": os.pathsep.join([bin_dir, os.path.dirname(shutil.which("git"))]), "LANG": "C.UTF-8",
+           "PYTHONDONTWRITEBYTECODE": "1", "HOME": os.path.join(case, "home"),
+           "TMPDIR": os.path.join(case, "tmp"), "CLAUDE_CONFIG_DIR": os.path.join(case, "config")}
+    if os.name == "nt":
+        # Windows starts no child without SystemRoot. decision_watch copies SystemRoot, TEMP and TMP from this env into the judge's.
+        env.update({"SystemRoot": os.environ["SystemRoot"], "TEMP": os.path.join(case, "tmp"), "TMP": os.path.join(case, "tmp")})
+    return env
 
 
 @contextlib.contextmanager
