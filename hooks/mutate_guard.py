@@ -4674,6 +4674,23 @@ class _Profile(tuple):
         return self
 
 
+def _module_walk(tree):
+    """(nodes, parents) of the module tree `tree`: its nodes in the order `ast.walk` yields them, and each node's parent. The
+    one breadth-first traversal enumerates each node's children once, so the parents cost no second pass over the tree."""
+    import ast
+    from collections import deque
+    order = []
+    parents = {}
+    todo = deque([tree])
+    while todo:
+        node = todo.popleft()
+        order.append(node)
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+            todo.append(child)
+    return order, parents
+
+
 def _load_profile(source: str):
     """(stems, loads, reads) of one Python text, read from its `ast` tree (never its text, so a comment, a string or a
     docstring that names a file is not a load). `stems` are the modules it imports or loads by name: `import`, `from ...
@@ -4719,7 +4736,7 @@ def _load_profile(source: str):
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         return _Profile(set(), set(), set())
-    nodes = list(ast.walk(tree))  # the one walk of the tree; each pass below reads one group of it, in walk order
+    nodes, parent = _module_walk(tree)  # the one traversal of the tree: its nodes in walk order, and each node's parent
     binding_nodes, import_nodes, def_nodes, chain_nodes = [], [], [], []
     group_of = {ast.Assign: binding_nodes, ast.AnnAssign: binding_nodes, ast.Import: import_nodes,
                 ast.ImportFrom: import_nodes, ast.FunctionDef: def_nodes, ast.AsyncFunctionDef: def_nodes,
@@ -4744,14 +4761,15 @@ def _load_profile(source: str):
     def_reads = {}  # a def's name -> the reads inside it
     listing_defs = set()  # the defs that list their own folder, directly or through a same-file def they call
     calls = set()  # (module stem, function) of each call through an import
-    parent = {}  # a node -> its parent, built on the first loader, so a file with none pays nothing
     fed = {}  # (a def, a parameter name) -> the argument expressions its calls pass for it
+    fed_built = []  # one entry once `fed` is built, on the first scope a read asks for
 
     def read_params() -> None:
+        """Build `fed` once: the arguments each def's calls pass for each of its parameters."""
+        if fed_built:
+            return
+        fed_built.append(True)
         defs = {}  # a function name -> its defs, in any scope
-        for node in nodes:  # every node, since a scope climbs through any of them
-            for child in ast.iter_child_nodes(node):
-                parent[child] = node
         for node in def_nodes:
             defs.setdefault(node.name, []).append(node)
         for node in chain_nodes:
@@ -4769,8 +4787,7 @@ def _load_profile(source: str):
 
     def scope_of(node) -> list:
         """The defs around `node`, innermost first: the parameters it can read."""
-        if not parent:
-            read_params()
+        read_params()
         scope = []
         up = parent.get(node)
         while up is not None:
