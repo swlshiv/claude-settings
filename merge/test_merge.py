@@ -15234,6 +15234,15 @@ class JobCapByCheckName(Env):
         self.assertEqual(caps.get("run (foo)"), 30, "a matrix pattern took the plain job's own cap")
         self.assertEqual(caps.get("run (windows-latest)"), 60, "a matrix leg finds no cap by its check-run name")
 
+    def test_a_plain_jobs_stored_cap_is_its_own_in_both_read_orders(self):
+        matrix = cap_workflow(60, job="legs", name="run (${{ matrix.os }})")
+        plain = cap_workflow(30, job="plain", name="run (foo)")
+        for order, texts in (("matrix file first", [matrix, plain]), ("plain file first", [plain, matrix])):
+            with self.subTest(order=order):
+                stored = merge.job_caps(texts)
+                self.assertEqual(dict.get(stored, "run (${{ matrix.os }})"), 60, "the matrix job's own cap is not stored")
+                self.assertEqual(dict.get(stored, "run (foo)"), 30, "the write path stored a matrix job's cap under a plain job's name")
+
 
 class StampDeadlineFloor(Env):
     """Recovery rule: a deadline under the floor does not stop the merge. The merge waits max(deadlineMinutes, floor)
