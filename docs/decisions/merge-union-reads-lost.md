@@ -16,7 +16,7 @@ This record narrows the lost-edit reading in `builders-cannot-edit-tests` (the m
 - A union is not a dropped edit (`_edit_dropped`) and is not a `body` change.
 - Still refused as `lost`: a result that drops any entry of either parent, a deliberate removal of a base entry that the other parent keeps, and a result that adds an entry neither parent had.
 - A case body is read as before. It is no union.
-- Open gap: a parent's deliberate deletion of a test case is not honoured (debt `merge-deliberate-case-removal-unhonoured`, deliberate removal unhonoured). This record does not touch it. A parent's rename of a registered call, row or helper is honoured below. A parent's rename of a `test_*` function is not (see the open gap below).
+- Open gap: the lane's own deliberate deletion of a test case is not honoured (debt `merge-deliberate-case-removal-unhonoured`, deliberate removal unhonoured). Main's removal or rename of a case the lane kept as in the base is honoured (decision `builders-cannot-edit-tests`, Ruling). A parent's rename of a registered call, row or helper is honoured below. A parent's rename of a `test_*` function is not (see the open gap below).
 
 Cost: no process and no file. One more walk of the parsed statements per conflicted test path, inside the guard hook already running (unmeasured).
 
