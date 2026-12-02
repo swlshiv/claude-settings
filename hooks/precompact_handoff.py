@@ -347,9 +347,11 @@ def _repo_top_level(cwd):
 _KEPT_PR = re.compile(r"(?<![\w&#])#\d{1,6}\b")
 _KEPT_FB = re.compile(r"\bfb-\d+(?:-\d+)+\b")
 _KEPT_ITEM = re.compile(r"(?<![\w/])(?:step|lane):[\w-]+")
-# A line that names another repository: an owner/repo pair, a URL or a github.com name. A `#N` on such a line is no
-# pull request of the local repo, so no read of the local repo proves it done.
-_OTHER_REPO = re.compile(r"(?<![\w./-])[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(?![\w/-]|\.\w)|://|github\.com")
+# A line that names another repository by an owner/repo pair, a URL or a github.com name (names_other_repo). A bare repo
+# name is told apart at the write, from the owner's repo list (reread_check.gather_proofs).
+_REPO_PAIR = re.compile(r"(?<![\w./-])[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(?![\w/-]|\.\w)")
+LINE_KEPT_CHARS = 240   # a baseline line is stored to this length
+LINES_KEPT = 120   # most baseline lines (each holding a `#N`) stored in the state file
 
 
 def kept_tokens(text):
@@ -358,27 +360,57 @@ def kept_tokens(text):
     return list(dict.fromkeys(tok for _, tok in sorted(found)))
 
 
-def foreign_tokens(text):
-    """The `#N` tokens of `text` with an occurrence on a line that names another repository (`_OTHER_REPO`). Such an id
-    is never proved done from the local repo: PreCompact stores them beside the baseline tokens."""
-    return list(dict.fromkeys(m.group(0) for line in text.splitlines() if _OTHER_REPO.search(line)
-                              for m in _KEPT_PR.finditer(line)))
+def names_other_repo(line, own=None):
+    """True when `line` names a repository other than `own`, a (owner, repo) pair or None: an owner/repo pair, a URL, or
+    a github.com name. This repo's own pair, and a github.com URL of it, are not another repo. A bare name is not told here."""
+    if own:
+        line = re.sub(r"(?:https?://)?github\.com[/:]%s/%s(?![\w.-])\S*" % tuple(re.escape(p) for p in own), " ", line, flags=re.I)
+    return (any(not own or m.group(0).lower() != "%s/%s" % (own[0].lower(), own[1].lower())
+                for m in _REPO_PAIR.finditer(line)) or "://" in line or "github.com" in line)
 
 
-def _baseline_tokens(session_id):
-    """(kept tokens, foreign `#N` tokens) of the handoff as it stands now (([], []) when it does not exist), or None when
-    it cannot be read."""
+def pr_lines(text, own=None):
+    """(foreign, lines) for the `#N` ids of `text`. `foreign` is each id with an occurrence on a line that names another
+    repository (names_other_repo): never proved done from this repo. `lines` is {id: [line, ...]} for the other ids, up to
+    LINES_KEPT lines in all, each cut to LINE_KEPT_CHARS: the write reads them against the owner's repo names."""
+    foreign, lines, kept = [], {}, 0
+    for line in text.splitlines():
+        ids = [m.group(0) for m in _KEPT_PR.finditer(line)]
+        if not ids:
+            continue
+        if names_other_repo(line, own):
+            foreign += ids
+        elif kept < LINES_KEPT:
+            kept += 1
+            for each in ids:
+                lines.setdefault(each, []).append(line.strip()[:LINE_KEPT_CHARS])
+    foreign = list(dict.fromkeys(foreign))
+    return foreign, {k: v for k, v in lines.items() if k not in foreign}
+
+
+def own_repo(cwd):
+    """This repo's (owner, repo) from its origin url, or None. Read by name (mail.repo_parts): a hook never dies for it."""
     try:
-        with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
-            text = f.read()
-        return kept_tokens(text), foreign_tokens(text)
-    except FileNotFoundError:
-        return [], []
+        import importlib
+        return importlib.import_module("mail").repo_parts(cwd)
     except Exception:
         return None
 
 
-def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None):
+def _baseline_tokens(session_id, cwd=None):
+    """(kept tokens, foreign `#N` tokens, {`#N`: lines}) of the handoff as it stands now (([], [], {}) when it does not
+    exist), or None when it cannot be read."""
+    try:
+        with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        return (kept_tokens(text),) + pr_lines(text, own_repo(cwd) if cwd else None)
+    except FileNotFoundError:
+        return [], [], {}
+    except Exception:
+        return None
+
+
+def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, lines=None):
     path = state_path(session_id)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     state = {
@@ -393,6 +425,8 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
         state["tokens"] = tokens
     if foreign:
         state["foreign"] = foreign
+    if lines:
+        state["lines"] = lines
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f)
@@ -427,8 +461,8 @@ def run_precompact(payload):
         digest_path_ = None
 
     try:
-        base = _baseline_tokens(session_id)
-        _write_state(session_id, digest_path_, repo_top, ok, failure, *(base if base is not None else (None, None)))
+        base = _baseline_tokens(session_id, cwd)
+        _write_state(session_id, digest_path_, repo_top, ok, failure, *(base if base is not None else (None, None, None)))
     except Exception as e:
         sys.stderr.write("precompact_handoff: could not write state: %s\n" % e)
     if failure:

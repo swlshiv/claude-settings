@@ -53,7 +53,8 @@ closed (the guard reads that when you write the handoff); or the owner-feedback 
 id closed. A token that none of these frees stays, even when the size limit is tight: summarize text
 around it. Name each step as `step:<slug>` and each lane as `lane:<slug>`, each with a description of
 4 or more words or a pointer (a file path, `#N` or `page:N`): the guard refuses a line that holds only
-the id. A list of ids under a line that ends with a colon and says what the list is also passes.
+the id. Each line needs words or a pointer of its own, or a lead-in line directly above it that ends with
+a colon and says what the line lists. For a long list, put the ids on one line with one shared description.
 
 ## 4. Rewrite the whole file
 

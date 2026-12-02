@@ -285,8 +285,9 @@ def handoff_stamp_hit(tool, tool_input, target, cwd, transcript, result):
 HANDOFF_ITEM_DESC_REASON = (
     "Rule (handoff-item-desc): this write leaves a line in the session handoff that names a step: or lane: id and "
     "says nothing about it. Remedy: add a description of 4 words or a pointer (a file path, #N or page:N) to each such "
-    "line, then repeat the call. A line of several ids may share one description, and so may a list under a line that "
-    "ends with a colon and says what the list is. "
+    "line, then repeat the call. Each such line needs words or a pointer of its own, or a lead-in directly above it: a "
+    "text line that ends with a colon and says what the line lists. For a long list, put the ids on one line with one "
+    "shared description. "
     "(decision precompact-handoff, a handoff item keeps its description)"
 )
 ITEM_DESC_WORDS = 4   # words outside the ids that describe an item, or that a lead-in line needs
