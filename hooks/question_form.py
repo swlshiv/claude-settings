@@ -2266,8 +2266,10 @@ STOPWORDS = frozenset(("that", "this", "with", "from", "have", "will", "should",
                        "such", "same", "after", "before", "because", "owner", "ruling", "rulings",
                        "the", "and", "for", "may", "its", "are", "not", "can", "was", "has", "had", "but", "you",
                        "any", "all", "out", "who", "how", "why", "our", "did", "yet", "nor", "per", "via"))
-# An id a refusal may cite: `decisions/<stem>` or `debts/<stem>`.
-RECORD_REF = re.compile(r"(?<![\w/-])(?:decisions|debts)/[\w.-]*\w")
+# The folder part of a candidate id `<folder>/<slug>` (records, notes, todo items, ledger gripes): its slug words count.
+RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes")
+# An id a refusal may cite: `<folder>/<slug>` of a RECORD_FOLDERS folder.
+RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(RECORD_FOLDERS))
 
 
 def has_unvetted(text) -> bool:
@@ -2526,7 +2528,6 @@ def _ruled_candidates(roots, unknown, words):
     return []
 
 
-RECORD_FOLDERS = ("decisions", "debts", "notes", "gripes")  # the folder part of an id `<folder>/<slug>`: its slug words count
 STORES_FILE = "item-stores.txt"  # the user-level list of stores outside the repo, one absolute path per line
 GRIPES_HEADING = re.compile(r"^##[ \t]+Open gripes\b", re.I)
 SLUG_LEAD = re.compile(r"^([A-Za-z0-9][\w.-]{0,39}):[ \t]+(\S.*)$")
@@ -2640,7 +2641,9 @@ def _line_words(line) -> set:
     if ident.startswith("ruled:"):
         text = text.rsplit(" (owner ", 1)[0]
     elif "/" in ident and ident.split("/", 1)[0] in RECORD_FOLDERS:
-        text += " " + ident.rsplit("/", 1)[-1].replace("-", " ")
+        slug = ident.rsplit("/", 1)[-1]
+        if not re.fullmatch(r"(?:line-)?\d+", slug):  # a todo or gripe numbered by its line says nothing in its id
+            text += " " + slug.replace("-", " ")
     return _words(text, plurals=True)
 
 
@@ -2783,8 +2786,8 @@ def candidates_block(candidates, unknown, questions=None) -> str:
 
 
 def _plain_records(text) -> str:
-    """`text` with `docs/decisions/<stem>.md` written as `decisions/<stem>`, the same record."""
-    return re.sub(r"(?<=[\w-])\.md\b", "", re.sub(r"(?<![\w/-])docs/(?=(?:decisions|debts)/)", "", text))
+    """`text` with `docs/decisions/<stem>.md` written as `decisions/<stem>` (a debt or a note likewise), the same record."""
+    return re.sub(r"(?<=[\w-])\.md\b", "", re.sub(r"(?<![\w/-])docs/(?=(?:decisions|debts|notes)/)", "", text))
 
 
 def _names_id(text, name) -> bool:
