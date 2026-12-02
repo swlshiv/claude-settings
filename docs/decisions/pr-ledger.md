@@ -94,7 +94,7 @@ Owner, K18 and L3 on Sim Manager's sheet, 2026-11-25 16:01 CST, after the Nov 24
 
 Not built: any label on a PR outside the two runs above and the backfill below. Each waits on the owner (questions on Sim Manager's sheet). The status labels are built; see `### Status labels`.
 
-Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only): on 2026-12-02 at 00:44 CST, type labels were added to 68 open PRs. The list came from the dry run `merge --audit-prs --labels`, and a one-off script that called `pr_types` and `Host.add_labels` wrote them. 4 already had theirs. PR 4123 was skipped: the one-off script's Windows cp1252 decode failed on its file. The skip was the script's, not the tool's. PR 4123 was labelled type:plumbing at 01:52 CST Dec 2. Totals: 69 labelled, and 72 of 73 open PRs carry a type label.
+Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only). At 00:30 CST Dec 2, 4 of 73 open PRs already had a type label. At 00:44 CST Dec 2, a one-off script added type labels to 68 open PRs, so 72 of 74 open PRs then had one. The list came from the dry run `merge --audit-prs --labels`, and the script called `pr_types` and `Host.add_labels`. PR 4123 was skipped: the one-off script's Windows cp1252 decode failed on its file. The skip was the script's, not the tool's. At 01:52 CST Dec 2, PR 4123 was labelled type:plumbing: 72 of 73 open PRs then had one (open PRs closed in between). The backfill labelled 69 PRs in all: 68 at 00:44 CST and PR 4123 at 01:52 CST.
 
 Readers:
 
