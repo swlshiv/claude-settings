@@ -374,16 +374,20 @@ def profile_file(profile):
     return path
 
 
+REPO_PROFILES = {}  # the profile of each tracked file of REPO, read once and shared by the walk_suites calls on REPO
+
+
 def walk_suites(target, repo=REPO, union=False, chain=False):
     """The suites the read finds for `target` before GUARD_MODULE_DROPPED_SUITES takes any away: `suites_for_paths` on the
     tracked files of `repo` (REPO unless a fixture is named), with no union unless asked. A drop is a choice of the selector,
-    not a miss of the read."""
+    not a miss of the read. The calls on REPO share `REPO_PROFILES`; a fixture repo reads its own files under the same paths."""
     previous = os.getcwd()
     os.chdir(repo)
     try:
         tracked, reason = mutate_guard._tracked_files()
         assert tracked is not None, reason
-        return set(mutate_guard.suites_for_paths([target], tracked, union=union, chain=chain))
+        cache = REPO_PROFILES if repo == REPO else None
+        return set(mutate_guard.suites_for_paths([target], tracked, union=union, chain=chain, cache=cache))
     finally:
         os.chdir(previous)
 
