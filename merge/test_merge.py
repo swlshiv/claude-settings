@@ -6699,7 +6699,7 @@ class GhHalf(Env):
         self.assert_draft_stops(rc, out, before)
 
     # A pull request whose lane lint PASSED for its exact head merges while its own run is still in progress or queued. These cases
-    # also pin three refusals: a PASS on an older head, a finished red run on the head, and a red main.
+    # also pin three refusals: a PASS on an older head, a finished red run on the head, and a main whose read is UNKNOWN.
 
     def pending_head(self, checks, runs):
         """The live head of feat, with feat's one pending record removed, so the run claims nothing and merges in one step. The head's checks
@@ -6752,8 +6752,8 @@ class GhHalf(Env):
         self.assertEqual(rc, 1, "a lane-lint PASS on an older head let the live head merge:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent for the live head on an older head's PASS")
 
-    def test_a_lint_pass_does_not_lift_a_pending_head_on_a_red_main(self):
-        """Re-pointed by ruling Q5 v (owner, chat, 10:42 CST Nov 20, 2026): the red main is no refusal here; the pending head still refuses the merge."""
+    def test_a_lint_pass_lifts_a_pending_head_on_a_red_main_and_the_merge_goes_through(self):
+        """A lane-lint PASS lifts a pending head on a red main, and the merge goes through (owner 12:44 CST Dec 1, 2026, ruling 26a). The red line still prints."""
         push_base(self, {".github/workflows/checks.yml": MAIN_WORKFLOW})  # only a workflow file on main is judged; the head takes main in before the PASS names it
         self.set(base_runs=[main_run(901, "failure")], base_jobs={"901": [main_job("scope", "success"), main_job("checks", "failure", 20)]})
         head = self.pending_head(checks=[("checks", "pending", "")], runs=[("checks", "in_progress", "")])
@@ -6763,9 +6763,25 @@ class GhHalf(Env):
         self.assertEqual(merge.lint_state(host.issue_comments("1970-01-01T00:00:00Z")[1].get(7, []), head), "pass", "scope: no lane-lint PASS names the live head")
         self.assertTrue(host.head_state(7).startswith("pending: "), "scope: the head is not pending: " + host.head_state(7))
         rc, out = self.run_merge("7", "--confirm", host=host)
-        self.assertEqual(rc, 1, "a lane-lint PASS let a pending head merge:\n" + out)
-        self.assertNotIn("No batch merges onto a red main", out, "the red main refused a pending head, which the ruling leaves to the head's own check")
-        self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent onto a red main")
+        self.assertIn("main is RED", out, "the red line did not print for a red main")
+        self.assertEqual(rc, 0, "ruling 26a: a lane-lint PASS did not lift a pending head on a red main:\n" + out)
+        self.assertNotIn("No batch merges onto a red main", out, "the red main refused the lifted head")
+        self.assertIn(MERGE_CALL, self.calls(), "the merge call was not sent for the lifted head on a red main")
+
+    def test_a_lint_pass_does_not_lift_a_pending_head_when_main_reads_unknown(self):
+        """An UNKNOWN read of main still refuses with a lane-lint PASS: ruling 26a lifts a known red only, and unknown never reads clear."""
+        push_base(self, {".github/workflows/checks.yml": MAIN_WORKFLOW})
+        self.set(base_runs=[main_run(904, "cancelled")], base_jobs={"904": [main_job("scope", "success"), main_job("checks", "cancelled", 2)]})
+        head = self.pending_head(checks=[("checks", "pending", "")], runs=[("checks", "in_progress", "")])
+        self.set(issue_comments=[lint_comment(501, head)])
+        host = self.gh_host()
+        # scope first: the PASS names the live head, and the head's own run is pending
+        self.assertEqual(merge.lint_state(host.issue_comments("1970-01-01T00:00:00Z")[1].get(7, []), head), "pass", "scope: no lane-lint PASS names the live head")
+        self.assertTrue(host.head_state(7).startswith("pending: "), "scope: the head is not pending: " + host.head_state(7))
+        rc, out = self.run_merge("7", "--confirm", host=host)
+        self.assertEqual(rc, 1, "a lane-lint PASS lifted a pending head past an UNKNOWN read of main:\n" + out)
+        self.assertIn("UNKNOWN", out, "the refusal does not name the UNKNOWN read of main:\n" + out)
+        self.assertNotIn(MERGE_CALL, self.calls(), "the merge call was sent past an UNKNOWN read of main")
 
     # A lane-lint result that is not a PASS lifts no pending run: a FAIL, an unreadable Result, or no comment for the live head. Each case
     # names its scope first, and asserts the refusal names the pending run, so a refusal from another cause cannot pass.
@@ -15502,6 +15518,8 @@ class MainRunsHost(FakeHost, merge.Host):
 
     def pages(self, rel, key=None, fields=None):
         self.reads.append(rel)
+        if rel == "issues/comments":  # the lane-lint read of a pending head (ruling 26a): no comment names the head here
+            return []
         m = re.fullmatch(r"actions/runs/(\d+)/jobs", rel)
         assert m and key == "jobs", rel
         fail = self.jobs_fail_of.get(int(m.group(1)), self.jobs_fail)
