@@ -33357,6 +33357,14 @@ class StatusWriteHeld(StatusEnv):
                 self.assertIsNone(re.search(r"\b36\b", joined), f"the refusal names question 36, which the owner has answered: {joined}")
             with self.subTest(check="no line 90"):
                 self.assertNotIn("line 90", text, f"the refusal names a line of the sheet, line 90: {text[-300:]}")
+            with self.subTest(check="answered"):
+                self.assertIn("answered", joined, f"the refusal does not say question 37 is answered: {joined}")
+            with self.subTest(check="answered 08:52 CST Dec 2"):
+                self.assertIn("08:52 CST Dec 2", joined, f"the refusal does not give the answer's time, 08:52 CST Dec 2: {joined}")
+            with self.subTest(check="no waits on question 37"):
+                self.assertIsNone(re.search(r"waits on owner question 37", joined, re.I), f"the refusal says it waits on question 37, which the owner has answered: {joined}")
+            with self.subTest(check="cites the label rule"):
+                self.assertIn(merge.STATUS_LABEL_CITE, joined, f"the refusal does not carry the label rule's cite: {joined}")
             for line in refusal:
                 self.assertIsNone(re.search(r"#\d|lane-|origin/|refs/", line), f"the refusal names a target, a pull request or a branch: {line}")
 
