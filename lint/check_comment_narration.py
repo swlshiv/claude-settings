@@ -827,9 +827,9 @@ def node_comments(paths, std):
         raise NodeToolFailed("%s is missing" % os.path.normpath(SCAN_SCRIPT))
     args = [SCAN_SCRIPT] + ["%s:%s" % (lang, p) for p, lang in paths]
     if os.environ.get("CODE_CHECK_TOOLS") == "path":
-        cmd = ["node", *args]
+        cmd = [_nowindow.resolve_program("node"), *args]
     else:
-        cmd = ["npx", "--yes", "-p", "typescript@" + std["tools"]["typescript"], "node", *args]
+        cmd = [_nowindow.resolve_program("npx"), "--yes", "-p", "typescript@" + std["tools"]["typescript"], "node", *args]
     try:
         r = _nowindow.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
     except OSError as e:
