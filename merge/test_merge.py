@@ -15194,8 +15194,8 @@ def api_job(name, conclusion, minutes):
 
 
 class JobCapByCheckName(Env):
-    """The cap of a matrix leg is found by its check-run name, as the callers look it up. The job is keyed by its name text, so
-    `run (windows-latest)` finds no cap; the cap is 60 in lane-touched-tests.yml, and a plain job id still maps."""
+    """The cap of a matrix leg is found by its check-run name, as the callers look it up. The job is keyed by its name text, and
+    `get` matches `run (windows-latest)` against that key; an exact key wins. The cap is 60 in lane-touched-tests.yml, and a plain job id still maps."""
     read = JobCapWarning.read  # the one step that captures what a caller prints (JobCapWarning)
 
     def setUp(self):
@@ -15225,6 +15225,14 @@ class JobCapByCheckName(Env):
         got, _, _ = CapsHost(self.co, [], [run("success")]).red_jobs([api_job("touched", "cancelled", 5)])
         (bucket, _), = got["touched"]
         self.assertIn(RE_CAP, bucket)
+
+    def test_an_exact_key_wins_over_a_matrix_pattern_and_a_matrix_leg_finds_its_cap(self):
+        caps = merge.job_caps([cap_workflow(30, job="plain", name="run (foo)"),
+                               cap_workflow(60, job="legs", name="run (${{ matrix.os }})")])
+        self.assertIn("run (foo)", caps, "the plain job's name is not a key")
+        self.assertIn("run (${{ matrix.os }})", caps, "the matrix job's name is not a key")
+        self.assertEqual(caps.get("run (foo)"), 30, "a matrix pattern took the plain job's own cap")
+        self.assertEqual(caps.get("run (windows-latest)"), 60, "a matrix leg finds no cap by its check-run name")
 
 
 class StampDeadlineFloor(Env):
@@ -15286,11 +15294,12 @@ def captured(fn):
     return result, out.getvalue()
 
 
-def cap_workflow(cap_text):
-    """A one-job workflow: job `checks` with `timeout-minutes: <cap_text>`, written as the file holds it."""
+def cap_workflow(cap_text, job="checks", name=None):
+    """A one-job workflow: job `job` with `timeout-minutes: <cap_text>`, named `name` when given, written as the file holds it."""
+    named = [f"    name: {name}"] if name else []
     return "\n".join([
         "name: checks", "on: push", "jobs:",
-        "  checks:", "    runs-on: ubuntu-latest", f"    timeout-minutes: {cap_text}", "    steps:", "      - run: echo ok",
+        f"  {job}:", "    runs-on: ubuntu-latest", *named, f"    timeout-minutes: {cap_text}", "    steps:", "      - run: echo ok",
     ]) + "\n"
 
 
