@@ -170,7 +170,8 @@ except ImportError:  # a hook never dies for a missing helper (it lands a moment
     _nowindow = types.SimpleNamespace(run=subprocess.run, run_text=lambda args, timeout=5: "(%s did not answer: ImportError)\n" % args[0],
                                       cpu_seconds=lambda text: 0.0, reaped_seconds=lambda pid: 0.0, cpu_advanced=lambda seen, cpu: False,
                                       proc_table=lambda timeout=5, runner=None: ({}, {}, "(ps did not answer: ImportError)"),
-                                      tree_cpu=lambda table, pid, own=False, reaped=None: {}, PS_DOWN="(ps did not answer")
+                                      tree_cpu=lambda table, pid, own=False, reaped=None: {}, PS_DOWN="(ps did not answer",
+                                      resolve_program=lambda name, env=None: name)
 try:
     from proc_env import AGENT_TAG_NAME  # the one home of the agent marker's name
 except ImportError:  # without it the hook cannot mark an agent call: it leaves the call unmarked
@@ -1493,7 +1494,7 @@ def pr_state(repo, number):
     if not PR_NUMBER.match(str(number)) or (repo is not None and not REPO_SLUG.match(repo)):
         raise ValueError("PR or repo name unreadable")
     cwd = SESSION_CWD if SESSION_CWD and os.path.isdir(SESSION_CWD) else None
-    proc = _nowindow.run(["gh", "api", "repos/%s/pulls/%s" % (repo or "{owner}/{repo}", number), "--jq",
+    proc = _nowindow.run([_nowindow.resolve_program("gh"), "api", "repos/%s/pulls/%s" % (repo or "{owner}/{repo}", number), "--jq",
                          '[.state, (.merged_at // "")] | join(" ")'],
                          capture_output=True, text=True, timeout=PR_STATE_TIMEOUT, cwd=cwd, stdin=subprocess.DEVNULL)
     if proc.returncode != 0:

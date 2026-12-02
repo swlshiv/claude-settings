@@ -14,6 +14,7 @@ fails cancels nothing, and an unreadable input exits non-zero so the run shows r
 import datetime
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -151,7 +152,8 @@ class ReadError(Exception):
 
 def gh_api(args):
     try:
-        return subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=False)
+        # Stdlib only (the workflow starts this one file and no script here imports hooks/), so the full path comes from shutil.which, not resolve_program.
+        return subprocess.run([shutil.which("gh") or "gh", "api", *args], capture_output=True, text=True, check=False)
     except OSError as e:
         raise ReadError(f"gh did not start: {e}")
 
