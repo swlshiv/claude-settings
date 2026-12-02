@@ -597,10 +597,15 @@ def one_line_with(out, *needles):
 
 
 def path_with(*tools):
-    """A PATH folder that links only the named tools from this machine. Returns the folder."""
+    """A PATH folder that holds only the named tools from this machine. Returns the folder. On Windows a link named `git` cannot
+    start (a start by name finds only `<name>.exe`), so each tool there is a stand-in that runs the real program, with its .cmd twin."""
     folder = tempfile.mkdtemp(dir=RUN_FOLDER)
     for tool in tools:
-        os.symlink(shutil.which(tool), os.path.join(folder, tool))
+        real = shutil.which(tool)
+        if os.name == "nt":
+            _test_standin.write_standin(folder, tool, '#!/bin/sh\nexec "%s" "$@"\n' % real.replace("\\", "/"))
+        else:
+            os.symlink(real, os.path.join(folder, tool))
     return folder
 
 
@@ -662,10 +667,8 @@ def stand_in_path(pipx=None, npx=None):
     calls = os.path.join(folder, "calls.txt")
     for shim, tools in (("pipx", pipx or {}), ("npx", npx or {})):
         arms = "".join("*%s==*|*%s@*) %s ;;\n" % (tool, tool, body) for tool, body in tools.items())
-        path = os.path.join(folder, shim)
-        with open(path, "w", newline="\n") as f:
-            f.write('#!/bin/sh\necho "%s $*" >> "%s"\ncase "$*" in\n%s*) exit 0 ;;\nesac\n' % (shim, calls, arms))
-        os.chmod(path, 0o755)
+        _test_standin.write_standin(folder, shim, '#!/bin/sh\necho "%s $*" >> "%s"\ncase "$*" in\n%s*) exit 0 ;;\nesac\n'
+                                    % (shim, calls.replace("\\", "/"), arms))
     return os.pathsep.join([folder, path_with("git")]), calls
 
 
