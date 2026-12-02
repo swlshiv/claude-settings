@@ -15195,6 +15195,71 @@ class JobCapWarning(Env):
         self.assertNotIn(RE_CAP, why)
 
 
+# ------------------------------------------------------------------ CI time caps: matrix legs
+# A matrix job's cap is keyed by its unexpanded name, `run (${{ matrix.os }})`, while its check run and job are named `run (windows-latest)`.
+# Two callers look a cap up by that name: Host.buckets (the check rows) and clear_rule.red_jobs (the jobs API rows), both through cap_minutes.
+# The cases pin those callers, so a fix may match at lookup time.
+LANE_TOUCHED = REPO / ".github" / "workflows" / "lane-touched-tests.yml"
+MATRIX_LEGS = ("run (windows-latest)", "run (macos-latest)")
+
+
+def api_job(name, conclusion, minutes):
+    """One Actions job as the jobs API lists it: started at START, finished `minutes` later."""
+    return {"name": name, "status": "completed", "conclusion": conclusion, "started_at": at(0), "completed_at": at(minutes),
+            "html_url": "https://github.com/swlshiv/claude-settings/actions/runs/100/job/201"}
+
+
+class JobCapByCheckName(Env):
+    """The cap of a matrix leg is found by its check-run name, as the callers look it up. The job is keyed by its name text, and
+    `get` matches `run (windows-latest)` against that key; an exact key wins. The cap is 60 in lane-touched-tests.yml, and a plain job id still maps."""
+    read = JobCapWarning.read  # the one step that captures what a caller prints (JobCapWarning)
+
+    def setUp(self):
+        super().setUp()
+        push_base(self, {".github/workflows/lane-touched-tests.yml": LANE_TOUCHED.read_text(encoding="utf-8")})
+
+    def test_checks_warns_a_matrix_leg_over_70_percent_of_its_cap(self):
+        for leg in MATRIX_LEGS:
+            with self.subTest(leg=leg):
+                host = CapsHost(self.co, [check("checks", "pass", 5), check(leg, "pass", 50)], [run("success")])
+                _, out = self.read(host, lambda h: h.checks(7))
+                hits = [l for l in out.splitlines() if f"job {leg}:" in l]
+                self.assertEqual(len(hits), 1, f"no 70% line for {leg} at 50 of its 60-minute cap: {out}")
+                self.assertIn("50 of 60 min", hits[0], out)
+
+    def test_red_jobs_reads_a_matrix_leg_cancelled_at_its_cap_as_a_timeout(self):
+        for leg in MATRIX_LEGS:
+            with self.subTest(leg=leg):
+                got, _, _ = CapsHost(self.co, [], [run("success")]).red_jobs([api_job(leg, "cancelled", 60)])
+                (bucket, _), = got[leg]
+                self.assertIn(RE_CAP, bucket, f"{leg} cancelled at its 60-minute cap reads as {bucket!r}, not a timeout")
+
+    def test_a_plain_job_name_still_maps_to_its_cap_on_both_callers(self):
+        host = CapsHost(self.co, [check("checks", "pass", 5), check("touched", "pass", 4)], [run("success")])
+        _, out = self.read(host, lambda h: h.checks(7))
+        self.assertIn("job touched: 4 of 5 min", out)
+        got, _, _ = CapsHost(self.co, [], [run("success")]).red_jobs([api_job("touched", "cancelled", 5)])
+        (bucket, _), = got["touched"]
+        self.assertIn(RE_CAP, bucket)
+
+    def test_an_exact_key_wins_over_a_matrix_pattern_and_a_matrix_leg_finds_its_cap(self):
+        caps = merge.job_caps([cap_workflow(30, job="plain", name="run (foo)"),
+                               cap_workflow(60, job="legs", name="run (${{ matrix.os }})")])
+        self.assertIn("run (foo)", caps, "the plain job's name is not a key")
+        self.assertIn("run (${{ matrix.os }})", caps, "the matrix job's name is not a key")
+        self.assertEqual(caps.get("run (foo)"), 30, "a matrix pattern took the plain job's own cap")
+        self.assertEqual(caps.get("run (windows-latest)"), 60, "a matrix leg finds no cap by its check-run name")
+
+    def test_a_plain_jobs_stored_cap_is_its_own_in_both_read_orders(self):
+        matrix = cap_workflow(60, job="legs", name="run (${{ matrix.os }})")
+        plain = cap_workflow(30, job="plain", name="run (foo)")
+        for order, texts in (("matrix file first", [matrix, plain]), ("plain file first", [plain, matrix])):
+            with self.subTest(order=order):
+                stored = merge.job_caps(texts)
+                self.assertEqual(dict.get(stored, "run (${{ matrix.os }})"), 60, "the matrix job's own cap is not stored")
+                self.assertEqual(dict.get(stored, "run (foo)"), 30, "the write path stored a matrix job's cap under a plain job's name")
+
+
 class StampDeadlineFloor(Env):
     """Recovery rule: a deadline under the floor does not stop the merge. The merge waits max(deadlineMinutes, floor)
     and prints one line naming the fix. The floor is the largest job timeout-minutes plus 5, clamped at 360."""
@@ -15254,11 +15319,12 @@ def captured(fn):
     return result, out.getvalue()
 
 
-def cap_workflow(cap_text):
-    """A one-job workflow: job `checks` with `timeout-minutes: <cap_text>`, written as the file holds it."""
+def cap_workflow(cap_text, job="checks", name=None):
+    """A one-job workflow: job `job` with `timeout-minutes: <cap_text>`, named `name` when given, written as the file holds it."""
+    named = [f"    name: {name}"] if name else []
     return "\n".join([
         "name: checks", "on: push", "jobs:",
-        "  checks:", "    runs-on: ubuntu-latest", f"    timeout-minutes: {cap_text}", "    steps:", "      - run: echo ok",
+        f"  {job}:", "    runs-on: ubuntu-latest", *named, f"    timeout-minutes: {cap_text}", "    steps:", "      - run: echo ok",
     ]) + "\n"
 
 

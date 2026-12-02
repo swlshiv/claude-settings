@@ -174,7 +174,7 @@ def parse_run(out):
 
 def gh_run_state(url):
     """(conclusion, head sha) of the run at `url`, read with `gh api` in the current repository. The CLI's run_state; the merge tool reads through its own gh retries and shares run_route and parse_run. Raises when the read fails."""
-    r = _nowindow.run(["gh", "api", "repos/{owner}/{repo}/" + run_route(url)], capture_output=True, encoding="utf-8", errors="replace")
+    r = _nowindow.run([_nowindow.resolve_program("gh"), "api", "repos/{owner}/{repo}/" + run_route(url)], capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode:
         raise RuntimeError(" ".join((r.stdout + r.stderr).split())[:300] or "gh exited %d" % r.returncode)
     return parse_run(r.stdout)
