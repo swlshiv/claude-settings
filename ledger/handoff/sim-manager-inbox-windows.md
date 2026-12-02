@@ -1286,3 +1286,37 @@ im concerned u cudnt find it iniitally
 
 
 ```
+### 2026-12-02 14:14 CST (UTC-06:00)
+- fb-1414-1 [note] -> noted (the "next:" gripe already exists: found, the every-reply judge section of the gripes file, line 389; my resume gripe folds into it; open sheet NIGHT RUN block, "OWNER REPLIES 14:14" entry)
+- fb-1414-2 [note] -> noted (check the list before adding a gripe or deciding a ruling, and a search tool whose "none" is its output; "id send a subagent to verify that + surf the web + plan": planner started; plan file ledger/group-plans/check-before-add-plan.md; same sheet entry)
+- fb-1414-3 [note] -> noted (question 38 "reasked in full again": re-asked in full 14:20; same sheet entry)
+```
+<!-- reply 3 -->
+> Deviations: the guard that would have stopped the idle lane is the rule to start each queued item when a lane ends; nothing mechanical checks it at a resume. I add it to the gripes for the roles lane as a check: a resume names every lane and its next item.
+
+im pretty sure already in the open gripes list is the item "next:" and it just says next asnd doesnt actually proceed furtehr despite it being clear whats next to  do -- also, a separate thing of value i feel would be that when you add something like this, just like how you always check for if there's open work on something before starting, it'd be useful if like before someone decides a ruling, or like here for example before you decide to add a new gripe, did u check the list? does it fit in it? is it rly new? is it not? there's no thinking yanno, but there are thinking in other areas, so its again a gap of not shared saving practices -- does this make sense?
+
+<!-- reply -->
+> On a better guard than end-of-turn: I know of no hook that runs before a reply's text is shown; the earliest point for reply text is the end of the turn. Two things could still shrink the gap. First, the check could also run when a "none found" goes into a message to a lane or a question to you, which it already does for feeds. Second, the search itself could be a small tool that searches the plain word and prints the hits, so a "none" is the tool's output and not my reading. I have not verified the hook list against the docs; I can have that checked if you want to pursue it.
+
+yeah shared savings gap good find agree, and agree on latter too but id send a subagent to verify that + surf the web + plan yannoo
+
+<!-- reply -->
+> Input Needed: question 38 is the one holding part of PR 4159: does the red on an idle draft with no Waits on: line end (38a, my pick), or stay as a red on the audit list only (38b)?
+
+ill need this reasked in full again
+
+
+
+```
+### 2026-12-02 14:21 CST (UTC-06:00)
+- fb-1421-1 [ruling] -> home: open sheet NIGHT RUN block, "OWNER RULES QUESTION 38" entry; relayed word for word to lane worker, whose change rewrites decision pr-ledger's Nov 29 12:20 line (38a: the red ends with the time-based label; "approved for now -- with a note that we'll get to these again evnetually")
+```
+<!-- reply 1 -->
+> 38a (my pick): the red ends together with the time-based label. A draft with no Waits on: line shows no red and no label; it is just an open draft. Gain: nothing is flagged from a time measure, which matches your question 36 answer. Lose: an old draft that waits on nothing can sit unnoticed, with no nudge to say what it waits for.
+
+approved for now -- with a note that we'll get to these again evnetually
+
+
+
+```
