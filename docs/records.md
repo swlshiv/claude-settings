@@ -96,6 +96,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `speak-one-name-per-thing` | `GLOSSARY.md`, beside this file, gives each workflow thing one name. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-never-explain-in-paragraph` | Never explain a rule in a paragraph. | [`CLAUDE.md`](../CLAUDE.md) |
 | `speak-rewrite-superseded-in-place` | Rewrite superseded text in place. | [`CLAUDE.md`](../CLAUDE.md) |
+| `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-write-in-ste` | Write plainly: short sentences, one term per meaning, no filler. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-never-paste-passing-output` | Rules for replies to me, and not to agents, live in the `shiv-stylisms` output style. | [`CLAUDE.md`](../CLAUDE.md) |
 | `output-bring-decisions-as-question` | Bring my choices as a question with options and a recommendation. | [`CLAUDE.md`](../CLAUDE.md) |
@@ -322,6 +323,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `source-prose-lint-ships-dark` | The comment-and-docstring mode of `ste_lint.py` stays off by default (`--source-prose` and `check_source`). | [`docs/decisions/source-prose-lint-ships-dark.md`](../docs/decisions/source-prose-lint-ships-dark.md) |
 | `spawn-searches-existing-builds` | Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn whose brief has no `Prior work:` line with text after it. | [`docs/decisions/spawn-searches-existing-builds.md`](../docs/decisions/spawn-searches-existing-builds.md) |
 | `spawns-use-no-window` | Owner, 2026-10-19 16:20 CDT: helper programs that hooks, mods and tools start use the "no window" option. | [`docs/decisions/spawns-use-no-window.md`](../docs/decisions/spawns-use-no-window.md) |
+| `speak-rule-reads-one-way` | Write each rule sentence to read one way, so a first read needs no other context. | [`docs/decisions/speak-rule-reads-one-way.md`](../docs/decisions/speak-rule-reads-one-way.md) |
 | `stable-branch` | Sessions and installers run from a branch named `stable` on origin. | [`docs/decisions/stable-branch.md`](../docs/decisions/stable-branch.md) |
 | `stable-fallback-warn` | Orchestrator pick, not an owner ruling, recorded 2026-11-12 15:27 CST under R42 part 2. | [`docs/decisions/stable-fallback-warn.md`](../docs/decisions/stable-fallback-warn.md) |
 | `stale-install-cost` | A cloud prompt makes no network call (owner, 2026-11-17 09:34 CST). | [`docs/decisions/stale-install-cost.md`](../docs/decisions/stale-install-cost.md) |
