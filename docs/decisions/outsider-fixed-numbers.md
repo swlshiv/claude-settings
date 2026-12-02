@@ -3,9 +3,12 @@
 ## The ruling
 
 A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the
-owner picked it. Each such number is one row in `hooks/limits.json`, the one home. Code reads the value
-from there, and no other file copies it. A number that no outsider imposes and the owner did not pick does
-not stop a run.
+owner picked it. Each such number is one row in `hooks/limits.json`, the one home. Step one lists the
+numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
+moves each reader to the home and deletes the copies. Copies stand until then. `hooks/precompact_handoff.py`
+holds 0.2 (`DEFAULT_SUMMARY_FRACTION`). `hooks/ci_wait_cap.json` holds 3600 (`cache_lifetime_seconds`).
+`hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A number that no outsider imposes and the
+owner did not pick does not stop a run.
 
 The owner's own words, with their times:
 
@@ -29,6 +32,7 @@ owner-picked row too, from the 12:59 CST word.
   Or the owner picked it: its row is marked `owner_picked: true`.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
+- The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
 
 This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
 
