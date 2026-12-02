@@ -3411,8 +3411,16 @@ class OutsiderNumbersSection(Tree):
         self.assertTrue([cells for cells in lines if [c.lower() for c in cells] == LIMITS_COLUMNS],
                         "the section has no table with the columns id, value, unit, imposer, source, date")
         for row in LIMITS_ROWS:
-            want = [str(row[column]) for column in LIMITS_COLUMNS]
-            self.assertIn(want, lines, "the section has no row %r for limit %s" % (want, row["id"]))
+            found = [cells for cells in lines if cells[:1] == [row["id"]]]
+            self.assertTrue(found, "the section has no row for limit %s" % row["id"])
+            cells = dict(zip(LIMITS_COLUMNS, found[0]))
+            for column in ("value", "unit", "date"):
+                self.assertEqual(cells[column], str(row[column]),
+                                 "limit %s: its %s cell is %r, not %r" % (row["id"], column, cells[column], str(row[column])))
+            for column in ("imposer", "source"):  # an owner-picked row may carry a marker after its imposer
+                self.assertTrue(cells[column].startswith(row[column]),
+                                "limit %s: its %s cell is %r, which does not start with %r"
+                                % (row["id"], column, cells[column], row[column]))
 
     def test_a_changed_limits_file_makes_the_page_stale_until_regenerated(self):
         root = self.limits_root(LIMITS_ROWS)
