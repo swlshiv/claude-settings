@@ -43,7 +43,11 @@ a turn end in these cases:
     case (REPO_HOME, _names_repo). A sentence period or a URL path after the name still counts;
     `acme/widgets.v2` and `acme/widgets-x` are other names. It needs no handoff id. It shares the
     transcript read and the anchoring of the page check (Pages.sent takes the proof). Its stand-down systemMessage reads
-    "Feedback guard: repo sends not checked" and the page one reads "page sends not checked";
+    "Feedback guard: repo sends not checked" and the page one reads "page sends not checked". A pause holds the
+    item with no send: after the home, `paused: owner <date> <time> <zone>, "<ruling>"` (REPO_PAUSED,
+    repo_paused; the comma after `owner` is optional, date and time come in either order, only `owner`
+    decides). Any other `paused:`, one before the `->` too, is ignored: the item still blocks, and the reason
+    says so and gives the form (paused_ignored). Owner ruling, 11:08 CST 2026-11-25, Q14 E1 (A4.12);
   - page-filed-check. A page item whose send is proved also needs its number filed: the waiting copy at
     origin/<record branch> (layout.record_branch, then the copy folder of layout.artifacts' waiting-page
     export, else layout.path "waiting-data") holds an item under `items/` whose field n equals the number
@@ -169,6 +173,7 @@ import os
 import posixpath
 import re
 import sys
+from datetime import datetime
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
@@ -204,6 +209,16 @@ _tool_verb = _transcript.tool_verb
 _writes_n = _transcript.writes_n
 _is_n = _transcript.is_n
 REPO_HOME = re.compile(r"repo:([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)")
+# A repo item's pause, after its home: `paused: owner <date> <time> <zone>, "<ruling>"`. The comma after `owner`
+# is optional; date and time come in either order, the zone right after the time. Only `owner` decides.
+_PAUSE_DATE = r"\d{4}-\d{2}-\d{2}"
+_PAUSE_TIME = r"\d{2}:\d{2}"
+_PAUSE_ZONE = r"(?:CST|CDT|UTC|[+-]\d{2}:\d{2})"
+REPO_PAUSED = re.compile(
+    r'(?<!\S)paused:\s+owner,?\s+(?:(?P<d1>%s)\s+(?P<t1>%s)|(?P<t2>%s))\s+%s(?(t2)\s+(?P<d2>%s)),\s+"[^"\n]*\S[^"\n]*"'
+    % (_PAUSE_DATE, _PAUSE_TIME, _PAUSE_TIME, _PAUSE_ZONE, _PAUSE_DATE))
+REPO_PAUSED_FIELD = re.compile(r"(?<!\S)paused:")
+PAUSED_FORM = 'paused: owner <YYYY-MM-DD> <HH:MM> <CST|CDT|UTC|+HH:MM>, "<ruling words>"'
 STEP_HOME = re.compile(r"step:([A-Za-z0-9_-]+)")
 STEP_PATH = override.STEP_DIR + "%s.json"  # where a `step:<slug>` home resolves, as a blob on some ref
 NOT_A_GRANT = "not-a-grant"  # the home of a [note] that says its grant word is no grant
@@ -891,16 +906,47 @@ def _names_repo(use, owner, name):
         msg, re.IGNORECASE) is not None
 
 
+def _after_home(rest):
+    """The text after the item's home word (the first word after `->`)."""
+    after = rest.split("->", 1)[1].split(None, 1) if "->" in rest else []
+    return after[1] if len(after) > 1 else ""
+
+
+def repo_paused(rest):
+    """True when the text after a repo item's home holds a valid pause: the owner, a date and a time that
+    parse, a zone, and a ruling in quotes with a non-blank word (REPO_PAUSED). Any other `paused:` is no pause."""
+    for m in REPO_PAUSED.finditer(_after_home(rest)):
+        try:
+            datetime.strptime("%s %s" % (m.group("d1") or m.group("d2"), m.group("t1") or m.group("t2")),
+                              "%Y-%m-%d %H:%M")
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def paused_ignored(rest):
+    """The sentence that says a present `paused:` field was ignored, else "". Reads the whole item text, so a
+    field placed before the `->` counts as present too."""
+    if REPO_PAUSED_FIELD.search(rest) is None:
+        return ""
+    return ". The `paused:` field was ignored: it counts only after the home, in the form `%s`" % PAUSED_FORM
+
+
 def repo_problem(item_id, rest, text, k, stamp, pages):
-    """None when the repo item's home is repo:<owner>/<name> and the send is proved, or the check stood down."""
+    """None when the repo item's home is repo:<owner>/<name> and the item is paused by the owner or the send is
+    proved, or the check stood down."""
     m = REPO_HOME.fullmatch(home_path(rest))
     if m is None:
         return "%s [repo] has a malformed repo home: it needs `repo:<owner>/<name>`" % item_id
+    if repo_paused(rest):
+        return None
     slug = "%s/%s" % m.groups()
     if pages is None or pages.sent(text, k, lambda use: _names_repo(use, *m.groups()), stamp, "repo"):
         return None
     return ("%s [repo] repo:%s: the transcript shows no send naming %s after the owner's message; send the"
-            " owner's message to that repo's triage session (send_message naming %s)" % (item_id, slug, slug, slug))
+            " owner's message to that repo's triage session (send_message naming %s)%s"
+            % (item_id, slug, slug, slug, paused_ignored(rest)))
 
 
 def answer_numbers(text):
@@ -1062,7 +1108,8 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
             if it is None:
                 out.append("the item line `%s` is malformed: it needs `- <id> [kind] -> home`" % ln[2:])
             elif not it[2]:
-                out.append("%s needs `[kind] -> home`, kind one of %s" % (it[0], ", ".join(KINDS)))
+                out.append("%s needs `[kind] -> home`, kind one of %s%s" % (
+                    it[0], ", ".join(KINDS), paused_ignored(it[1]) if it[1].startswith("[repo]") else ""))
             elif it[1].startswith("[page]"):
                 found = None if it[3] else page_problem(it[0], it[1], text, seen[text], b["stamp"], pages, homes)
                 if found:
