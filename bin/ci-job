@@ -247,7 +247,8 @@ def no_shell(name, nt=None):
 
 
 def git(*args, cwd=None):
-    done = _nowindow.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    # a path that is not UTF-8 round-trips (surrogateescape): a replaced name would match no suite path
+    done = _nowindow.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="surrogateescape")
     return done.stdout.strip() if done.returncode == 0 else None
 
 

@@ -61,12 +61,12 @@ PIN = pin_regex(PINNED)
 
 
 def out(*a):
-    # git writes ref names and paths as UTF-8; text=True alone decodes with the Windows locale (cp1252)
-    return _nowindow.run(["git", *a], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
+    # git writes ref names and paths as UTF-8; text=True alone decodes with the Windows locale (cp1252); a name that is not UTF-8 round-trips (surrogateescape), never a changed one
+    return _nowindow.run(["git", *a], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape").stdout.strip()
 
 
 def here(*a):
-    p = _nowindow.run(["git", "-C", ROOT, *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    p = _nowindow.run(["git", "-C", ROOT, *a], capture_output=True, text=True, encoding="utf-8", errors="surrogateescape")
     return p.stdout.strip() if p.returncode == 0 else None
 
 
