@@ -1409,7 +1409,9 @@ def _py_temp_head(node, env):
     """True when the first piece of a path expression is a folder a temp call made: the call itself, a
     name bound to one, its `.name`, or a join or `/` that starts with one. Any other head, such as
     `sys.argv[1]` or `Path(__file__).parents[1]`, may name a folder of the repo, so it is no temp head.
-    A temp call given a folder (`dir=`, a third argument, `*args` or `**kwargs`) may make it in the repo."""
+    A temp call given a folder (`dir=` or a third argument) makes a temp folder only when that folder is a temp head
+    too, as in `mkdtemp(dir=ROOT)` with `ROOT = os.path.join(gettempdir(), ...)`. `*args` or `**kwargs` may make it
+    in the repo."""
     import ast
     if isinstance(node, ast.Name):
         return env.get(node.id) == [_PY_TEMP]
@@ -1420,8 +1422,11 @@ def _py_temp_head(node, env):
     if isinstance(node, ast.Call):
         name = _py_call_name(node)
         if name in _PY_TEMP_CALLS:
-            return len(node.args) < 3 and not any(isinstance(arg, ast.Starred) for arg in node.args) \
-                and not any(keyword.arg in ("dir", None) for keyword in node.keywords)
+            if len(node.args) > 3 or any(isinstance(arg, ast.Starred) for arg in node.args) \
+                    or any(keyword.arg is None for keyword in node.keywords):
+                return False
+            where = node.args[2:3] + [keyword.value for keyword in node.keywords if keyword.arg == "dir"]
+            return all(_py_temp_head(folder, env) for folder in where)
         if name in _PATH_CTORS or name == "join":
             return bool(node.args) and _py_temp_head(node.args[0], env)
         if name in _PATH_PASS and isinstance(node.func, ast.Attribute):
