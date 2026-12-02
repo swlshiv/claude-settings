@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The item-search tool, bin/item-search (body in lint/search_claims.py). Owner ruling, 2026-12-02 15:03 CST.
+"""The item-search tool, bin/item-search (body in lint/search_claims.py), of decision search-claim-matches-search.
 
 The tool takes plain words, matches case-blind, and matches a word form whose root is four letters or more ("pruned"
 finds "prune" and "pruning"). It prints each hit as `path:line: text`, and its last line is always

@@ -16,7 +16,7 @@ SC_DIR = os.path.join(ROOT, "search-claim-send")
 SC_SHEET_REF = "origin/ledger/sim-manager"
 SC_SHEET = "ledger/claude-settings-open-work.md"
 SC_GREP = 'git show %s:%s | grep -n "merge queue"' % (SC_SHEET_REF, SC_SHEET)  # a plain grep: exit 1 backs no none
-SC_ITEM = 'bin/item-search "merge queue"'  # the search tool (owner ruling, 2026-12-02 15:03 CST)
+SC_ITEM = 'bin/item-search "merge queue"'  # the search tool (decision search-claim-matches-search)
 SC_ZERO = "0 hits in %s for merge queue" % SC_SHEET  # its 0 hits line, the sheet among its stores
 SC_THREE = ("%s:75: Feedback inbox has no named reader for merge queue work.\n"
             "%s:331: the merge queue trial\n"

@@ -2091,7 +2091,7 @@ def case_past_rulings_skips_the_debt_notes_file():
 
 # ------------------------------------------------------------------ past rulings: the notes and the todo list
 #
-# Owner ruling, 2026-12-02 15:03 CST: past_rulings also searches the notes (docs/notes, one file per note) and the todo
+# past_rulings also searches the notes (docs/notes, one file per note) and the todo
 # list (docs/todo.md), so a ruling in either reaches the judge. The decision that shares a word is the control: it is
 # found before and after the widening. Each case makes its own fixture repo through tcj.make_repo.
 CONTROL_MARK = "quartzcontrol"

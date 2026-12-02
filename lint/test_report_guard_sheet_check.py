@@ -49,7 +49,7 @@ NO_MATCH = "No matches found"
 EXIT_1 = "Exit code 1"  # grep found no match: a valid none
 EXIT_2 = "Exit code 2\ngrep: ledger/claude-settings-open-work.md: No such file or directory"  # grep failed: backs nothing
 GH_EMPTY = "[]"
-# The search tool (bin/item-search): its last line is the only backing for a none (owner ruling, 2026-12-02 15:03 CST).
+# The search tool (bin/item-search): its last line is the only backing for a none (decision search-claim-matches-search).
 ITEM_SEARCH = "bin/item-search"
 ZERO_HITS = "0 hits in ledger/claude-settings-open-work.md for merge queue"  # the tool's none line, the sheet in its stores
 ZERO_HITS_PRUNE = "0 hits in ledger/claude-settings-open-work.md for prune"
@@ -322,7 +322,7 @@ class SheetCheckStopTests(unittest.TestCase):
 
     def test_sc_red_plain_grep_exit_1_backs_no_none_is_blocked(self):
         # Catches: the incident of Dec 2, 2026. `grep prune` on the sheet exited 1, and the "none" passed. The sheet line
-        # says "pruning", so the none is false. Owner ruling, 2026-12-02 15:03 CST: only the tool's "0 hits" line backs a none.
+        # says "pruning", so the none is false. Only the tool's "0 hits" line backs a none (decision search-claim-matches-search).
         records = [trg.human("check the sheet"), *none_search(PRUNE_GREP, "tu_p0"), trg.assistant_text(LINE_PRUNE)]
         self.assert_blocked(self.stop(records), "a none of prune backed by a plain grep that exited 1")
 

@@ -687,7 +687,7 @@ def case_question():
 
 # ------------------------------------------------------------------ the question box: a none is backed by the tool
 #
-# Owner ruling, 2026-12-02 15:03 CST: a "none" in a question to the owner is checked on the question box too (the box runs
+# A "none" in a question to the owner is checked on the question box too (decision search-claim-matches-search; the box runs
 # through this judge, not guard.py). The judge answers ok in every case here, so a refusal can only come from the check
 # that reads the session transcript. A refusal names the rule search-claim-matches-search.
 SC_BOX_RULE = "search-claim-matches-search"

@@ -1,6 +1,6 @@
 # section 43880
 FAMILY = "check-before-add"
-# The check-before-add gate on the open sheet's `## Open gripes` section (owner ruling, 2026-12-02 15:03 CST). An Edit
+# The check-before-add gate on the open sheet's `## Open gripes` section (decision search-claim-matches-search). An Edit
 # that adds a top-level bullet (a line that starts `- `) under that heading must state one result in the bullet, `Check:
 # new`, `Check: fits <id>` or `Check: changes <id>`, and an item-search over the sheet must have run earlier in the session:
 # its last line names the sheet file among its stores. The guard proves the search ran and that a result is stated. It never
