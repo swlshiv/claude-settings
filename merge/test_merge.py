@@ -32894,6 +32894,116 @@ class AuditTypeLabels(Env):
         self.assertEqual(len(lines), 1, f"#13 printed {len(lines)} lines, want one (exit {rc}): {text[-200:]}")  # scope first
         self.assertEqual(lines[0].split("; types: ", 1)[-1], TYPE_PLUMBING, f"the dry run counted the rename's old doc path, want plumbing only: {lines[0]}")
 
+STATUS_NOW = calendar.timegm((2026, 12, 2, 0, 0, 0))  # the status cases' clock: a fixed epoch, so no case reads the real date or zone (P5)
+STATUS_DAY = 86400
+STALE_HEAD_DAYS, FRESH_HEAD_DAYS = 20, 3  # both well away from STALE_DAYS (14, unmeasured): a pick the owner makes moves neither past its side
+SPEC_STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # decision pr-ledger, `### Status labels`
+
+def label_names(x):
+    """-> the set of label names in `x`: None, one name, or a list or tuple of names (the add and the remove of a pure rule)."""
+    if x is None:
+        return set()
+    return {x} if isinstance(x, str) else set(x)
+
+class PrStatusRule(unittest.TestCase):
+    """pr_status(state, merged, pointer, waits, labels, head_at, now) -> (add, remove, why, judge): the one rule of the status labels (decision pr-ledger,
+    `### Status labels`). state is draft, open or closed; merged is a bool; head_at and now are epoch seconds. The sweep reads the pointers (the
+    AuditStatusLabels cases), so these cases pass pointer None: a closed pull request with no pointer reads status:unknown."""
+    def rule(self, state, merged=False, waits=None, labels=(), head_days=FRESH_HEAD_DAYS):
+        fn = getattr(merge, "pr_status", None)
+        self.assertIsNotNone(fn, "merge.pr_status is not defined, so the status rule decides no label for any pull request")
+        out = fn(state, merged, None, waits, list(labels), STATUS_NOW - head_days * STATUS_DAY, STATUS_NOW)
+        self.assertEqual(len(out), 4, f"pr_status gives {len(out)} values, want (add, remove, why, judge): {out!r}")
+        add, remove, _why, judge = out
+        return label_names(add), label_names(remove), judge
+
+    def test_a_merged_pull_request_gets_no_status_label(self):
+        add, _remove, _judge = self.rule("closed", merged=True)
+        self.assertEqual(add, set(), "a merged pull request was given a status label")
+
+    def test_a_closed_pull_request_with_no_pointer_gets_status_unknown(self):
+        add, _remove, _judge = self.rule("closed")
+        self.assertEqual(add, {"status:unknown"}, "a closed, unmerged pull request with no pointer did not read status:unknown")
+
+    def test_an_open_ready_pull_request_wants_no_status_label(self):
+        add, remove, _judge = self.rule("open")
+        self.assertEqual((add, remove), (set(), set()), "an open ready pull request with no status label was given a change")
+
+    def test_an_open_ready_pull_request_loses_its_status_label(self):
+        add, remove, _judge = self.rule("open", labels=["status:unknown"])
+        self.assertEqual(remove, {"status:unknown"}, "an open pull request kept its status label")
+        self.assertEqual(add, set(), "an open ready pull request was given a status label")
+
+    def test_an_open_draft_with_a_waits_line_is_left_alone_even_when_idle(self):
+        add, remove, _judge = self.rule("draft", waits="debt:merge-flake", head_days=STALE_HEAD_DAYS)
+        self.assertEqual((add, remove), (set(), set()), "a draft with a Waits on: line, idle past STALE_DAYS, was given a change")
+
+    def test_an_open_draft_idle_past_stale_days_with_no_waits_line_is_parked_and_judged(self):
+        add, remove, judge = self.rule("draft", head_days=STALE_HEAD_DAYS)
+        self.assertEqual(add, {"parked"}, "a stale draft with no Waits on: line and no hold label was not parked")
+        self.assertEqual(remove, set(), "a stale draft that was not parked lost a label")
+        self.assertTrue(judge, "a parked draft has no judge reason, so the dry run would not flag it for a person to read")
+
+    def test_an_open_draft_idle_a_few_days_gets_no_hold_label(self):
+        add, remove, _judge = self.rule("draft", head_days=FRESH_HEAD_DAYS)
+        self.assertEqual((add, remove), (set(), set()), "a fresh draft with no Waits on: line was given a change")
+
+    def test_a_stale_draft_already_held_is_not_given_parked(self):
+        add, remove, _judge = self.rule("draft", labels=["held"], head_days=STALE_HEAD_DAYS)
+        self.assertNotIn("parked", add, "a stale draft that is already held was given parked")
+        self.assertEqual((add, remove), (set(), set()), "a stale held draft with no Waits on: line was given a change")
+
+    def test_a_stale_draft_already_parked_keeps_it(self):
+        add, remove, _judge = self.rule("draft", labels=["parked"], head_days=STALE_HEAD_DAYS)
+        self.assertEqual((add, remove), (set(), set()), "a stale parked draft was given a change")
+
+    def test_a_parked_draft_whose_head_moved_within_stale_days_loses_parked(self):
+        add, remove, _judge = self.rule("draft", labels=["parked"], head_days=FRESH_HEAD_DAYS)
+        self.assertEqual(remove, {"parked"}, "a parked draft whose head moved within STALE_DAYS kept parked")
+        self.assertEqual(add, set(), "a parked draft whose head moved was given a label")
+
+    def test_a_closed_pull_request_with_a_hold_label_is_judged_and_keeps_the_label(self):
+        for label in ("held", "parked", "replaced"):
+            with self.subTest(label=label):
+                _add, remove, judge = self.rule("closed", labels=[label])
+                self.assertTrue(judge, f"a closed pull request carrying {label} is not flagged for a person to read")
+                self.assertNotIn(label, remove, f"a closed pull request lost its {label} label")
+
+    def test_an_open_pull_request_never_loses_a_hold_label(self):
+        for label in ("held", "replaced"):
+            with self.subTest(label=label):
+                _add, remove, _judge = self.rule("open", labels=[label, "status:unknown"])
+                self.assertNotIn(label, remove, f"an open pull request lost its {label} label")
+                self.assertEqual(remove, {"status:unknown"}, f"with {label} on it, the open pull request's status label was not the only removal")
+
+    def test_the_rule_names_only_status_labels_and_parked(self):
+        import itertools
+        allowed = {*SPEC_STATUS_LABELS, "parked"}
+        cases = itertools.product(("draft", "open", "closed"), (False, True), (None, "debt:merge-flake"),
+                                  ((), ("held",), ("parked",), ("replaced",), ("status:unknown",), ("type:docs",)), (FRESH_HEAD_DAYS, STALE_HEAD_DAYS))
+        for state, merged, waits, labels, days in cases:
+            if merged and state != "closed":
+                continue
+            with self.subTest(state=state, merged=merged, waits=waits, labels=labels, days=days):
+                add, remove, _judge = self.rule(state, merged, waits, labels, days)
+                extra = (add | remove) - allowed
+                self.assertEqual(extra, set(), f"the rule names {sorted(extra)} for {state}, merged={merged}, waits={waits}, labels={labels}, idle {days} d")
+
+    def test_the_four_status_labels_are_the_spec_names_and_hold_nothing(self):
+        got = getattr(merge, "STATUS_LABELS", None)
+        self.assertIsNotNone(got, "merge.STATUS_LABELS is not defined")
+        self.assertEqual(tuple(got), SPEC_STATUS_LABELS, "merge.STATUS_LABELS is not the spec's four names, in the spec's order")
+        self.assertEqual(set(got) & set(merge.PR_HOLD_LABELS), set(), "a status label is a hold label")
+
+    def test_control_the_hold_labels_are_held_parked_and_replaced(self):  # green on origin/main: the control the status cases stand beside, and the set they must not grow
+        self.assertEqual(tuple(merge.PR_HOLD_LABELS), ("held", "parked", "replaced"), "the hold labels changed, so the status rule's holds are no longer the ones the ledger reads")
+
+    def test_the_stale_days_and_the_status_floor_are_the_spec_values(self):
+        self.assertEqual(getattr(merge, "STALE_DAYS", None), 14, "merge.STALE_DAYS is not 14, the spec's unmeasured first guess")
+        since = getattr(merge, "STATUS_SINCE", None)
+        self.assertIsNotNone(since, "merge.STATUS_SINCE is not defined")
+        self.assertTrue(str(since).startswith("2026-11-14"), f"merge.STATUS_SINCE is {since!r}, want the sweep's default floor, 2026-11-14")
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
         # A run that holds the lock in its merge call for a minute, for a signal to reach. It prints READY once it holds the lock.
