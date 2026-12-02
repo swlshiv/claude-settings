@@ -10,6 +10,8 @@ Interface the reader must meet (the outsider fixed numbers decision, step one).
 - A row with no imposer, source or date, or whose imposer names the owner in any wording and has no
   owner_picked: true, makes rows() raise LimitsError. The message names the id and the missing field. A duplicate
   id makes rows() raise LimitsError that names the id.
+- field_cap(field): the smallest enforced, verified row's value whose fields list names the field, or None. A row
+  with no fields list caps nothing, and so does a row whose enforced or verified is false.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
   a run folder and loads the copy, so the real file is never read.
 """
@@ -40,6 +42,16 @@ def without(row, field):
     return out
 
 
+def hook_row(row_id, value, fields, **flags):
+    """A valid row that names `fields` (None: no fields list). `flags` sets enforced and verified."""
+    row = {"id": row_id, "value": value, "unit": "chars", "imposer": "Claude Code hooks",
+           "source": "https://example.invalid/hook-field", "date": "2026-12-02"}
+    if fields is not None:
+        row["fields"] = fields
+    row.update(flags)
+    return row
+
+
 class ReaderCase(unittest.TestCase):
     def require_reader(self):
         # hooks/limits.py is a new file: its absence is an assert that names the cause, never an import error.
@@ -67,6 +79,13 @@ class ReaderCase(unittest.TestCase):
         except Exception as exc:  # the reader's own refusal, whichever way it is raised
             return exc
         return None
+
+    def cap(self, rows, field):
+        """field_cap(field) of the reader loaded beside these rows. A reader with no field_cap fails the case by name."""
+        module = self.reader(rows)
+        if not hasattr(module, "field_cap"):
+            self.fail("hooks/limits.py has no field_cap(field): the builder adds it")
+        return module.field_cap(field)
 
 
 class ValidRowsTest(ReaderCase):
@@ -141,6 +160,49 @@ class RefusalTest(ReaderCase):
     def test_control_the_owner_imposer_with_owner_picked_passes(self):
         self.assertIsNone(self.refusal([OUTSIDER, dict(OWNER, imposer="the owner")]),
                           "an owner row with owner_picked: true is refused, so the refusals above prove nothing")
+
+
+class FieldCapTest(ReaderCase):
+    """field_cap(field) over fixture rows only: the enforced, verified row that names the field caps it."""
+
+    def test_field_cap_reads_row(self):
+        rows = [hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=True, verified=True)]
+        self.assertIsNone(self.cap(rows, "systemMessage"),
+                          "field_cap caps a field that no row names, so the value below proves nothing")
+        self.assertEqual(self.cap(rows, "additionalContext"), 50,
+                         "field_cap does not return the value of the enforced row that names the field")
+
+    def test_unverified_row_not_enforced(self):
+        control = [hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=True, verified=True)]
+        self.assertEqual(self.cap(control, "additionalContext"), 50,
+                         "scope: an enforced, verified row does not cap its field, so the cases below prove nothing")
+        unverified = [hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=True, verified=False)]
+        self.assertIsNone(self.cap(unverified, "additionalContext"),
+                          "field_cap caps a field from a row whose verified is false")
+        unenforced = [hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=False, verified=True)]
+        self.assertIsNone(self.cap(unenforced, "additionalContext"),
+                          "field_cap caps a field from a row whose enforced is false")
+
+    def test_smallest_enforced_wins(self):
+        big = hook_row("fixture-cap-10000", 10000, ["additionalContext"], enforced=True, verified=True)
+        small = hook_row("fixture-cap-8000", 8000, ["additionalContext"], enforced=True, verified=True)
+        self.assertEqual(self.cap([big], "additionalContext"), 10000,
+                         "scope: one enforced row does not cap its field, so the pair below proves nothing")
+        self.assertEqual(self.cap([big, small], "additionalContext"), 8000,
+                         "field_cap does not return the smallest enforced row that names the field")
+
+    def test_row_without_fields_caps_nothing(self):
+        with_fields = [hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=True, verified=True)]
+        self.assertEqual(self.cap(with_fields, "additionalContext"), 50,
+                         "scope: a row that names its field does not cap it, so the case below proves nothing")
+        without_fields = [hook_row("fixture-no-fields", 50, None, enforced=True, verified=True)]
+        self.assertIsNone(self.cap(without_fields, "additionalContext"),
+                          "field_cap caps a field from a row with no fields list")
+
+    def test_control_fixture_row_reads_through_limit(self):
+        module = self.reader([hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=True, verified=True)])
+        self.assertEqual(module.limit("fixture-cap-50"), 50,
+                         "limit() does not read the fixture row, so the field_cap cases above prove nothing")
 
 
 if __name__ == "__main__":
