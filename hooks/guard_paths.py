@@ -811,6 +811,9 @@ REBASE_PLAIN_STEPS = ("start", "finish", "abort", "pick", "reword", "edit")
 # How a builder's test path in one change counts: refused, logged, or logged as the upstream side a
 # rebase kept.
 OWN, NOTED, KEPT = "own", "noted", "kept"
+# The file in a worktree's own git folder where a test-author's stop appends `<HEAD sha> test-author`. The reflog
+# names no role, so the mark is what tells a builder's commits from the test-author's before it (`own_changes`).
+ROLE_STOP_MARK = "role-stop-mark"
 
 
 def entry_kind(subject: str) -> str:
@@ -921,6 +924,24 @@ def upstream_kept(root: str, orig: str, onto: str):
     return [p for p in replayed if p not in set(moved)]
 
 
+def role_mark_cut(gitdir: str, entries) -> int:
+    """The index in `entries` (the HEAD reflog, oldest first) of the newest non-builder role's stop mark, or -1 when
+    the worktree holds no mark the reflog knows: a commit at or before it is that role's, not the builder's. A
+    mark whose sha the reflog lacks is skipped, so a missing or unreadable file makes the builder's window wider,
+    never narrower."""
+    try:
+        with open(os.path.join(gitdir, ROLE_STOP_MARK), encoding="utf-8") as handle:
+            marks = [line.split() for line in handle.read().splitlines()]
+    except OSError:
+        return -1
+    for mark in reversed(marks):
+        if len(mark) == 2 and mark[1] != BUILDER_ROLE:
+            for index in range(len(entries) - 1, -1, -1):
+                if entries[index][0] == mark[0]:
+                    return index
+    return -1
+
+
 def own_changes(root: str, top: str = ""):
     """The agent's own change, as a list of `(old, new, paths, kind, conflicts)`; None when git could not
     answer: unknown, never clear. `new` None is the working tree, and `old` '' is no commit. `conflicts`
@@ -949,7 +970,10 @@ def own_changes(root: str, top: str = ""):
         return None
     entries = [line.partition(" ")[::2] for line in log.stdout.splitlines() if line.strip()][::-1]
     kinds = {}
-    for sha, subject in entries:
+    cut = role_mark_cut(gitdir.stdout.strip(), entries)
+    for index, (sha, subject) in enumerate(entries):
+        if index <= cut:
+            continue
         kind = entry_kind(subject)
         if kind in (OWN, NOTED):
             kinds.setdefault(sha, kind)
@@ -1371,20 +1395,48 @@ def _edit_dropped(first, second, base, result, union=()) -> bool:
     return False
 
 
+def _removed_on_purpose(mine, theirs, origin) -> bool:
+    """True when the other parent removed what `mine` still holds as the base had it: the base holds it (`origin`),
+    this parent left it as the base had it, and the other parent (`theirs`) holds none of it. The three are one
+    case's dump, one statement key's versions, or one call's count. The result may then lack it."""
+    return bool(origin) and mine == origin and not theirs
+
+
+def _kept_view(part, other, base):
+    """`part` (from `test_file_parts`) without what `other` removed on purpose since `base`: the cases, the
+    statements and the calls that `_removed_on_purpose` names. With no base, `part` itself."""
+    import collections
+    if base is None:
+        return part
+    cases = {key: held for key, held in part["cases"].items()
+             if not _removed_on_purpose(held[0], key in other["cases"], base["cases"].get(key, (None,))[0])}
+    mine, theirs, origin = _key_versions(part), _key_versions(other), _key_versions(base)
+    keys_gone = {key for key, versions in mine.items()
+                 if _removed_on_purpose(versions, theirs.get(key), origin.get(key))}
+    calls = [collections.Counter(d for d, _ in p["calls"]) for p in (part, other, base)]
+    calls_gone = {d for d, count in calls[0].items() if _removed_on_purpose(count, calls[1][d], calls[2][d])}
+    return dict(part, cases=cases, keys=[(k, d) for k, d in part["keys"] if k not in keys_gone],
+                key_nodes=[(k, n) for k, n in part["key_nodes"] if k not in keys_gone],
+                calls=[(d, n) for d, n in part["calls"] if d not in calls_gone])
+
+
 def merge_test_issue(result, first, second, elsewhere, base=None):
     """The class of loss in a merge result of a test file, else ''. `result`, `first`, `second` and `base` (the
     merge base's file; None skips the same-name check) come from `test_file_parts`; `elsewhere(key)` is True when
     another test file of the merge holds that case as new."""
     issues = set()
     parents = (first, second)
+    # What a parent left as the base had it, and the other parent removed or renamed on purpose, is no loss when
+    # the result lacks it: the loss checks below read these views.
+    views = (_kept_view(first, second, base), _kept_view(second, first, base))
     parent_keys = set(first["cases"]) | set(second["cases"])
     fresh = {k: v for k, v in result["cases"].items() if k not in parent_keys}
     fresh_shapes = {}
     for key, (_, node) in fresh.items():
         fresh_shapes.setdefault(_case_key(node), key)
     renamed = set()
-    for key in parent_keys - set(result["cases"]):
-        node = (first["cases"].get(key) or second["cases"][key])[1]
+    for key in (set(views[0]["cases"]) | set(views[1]["cases"])) - set(result["cases"]):
+        node = (views[0]["cases"].get(key) or views[1]["cases"][key])[1]
         if elsewhere(key):
             issues.add("moved")
         elif _case_key(node) in fresh_shapes:
@@ -1412,7 +1464,7 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
     # holds as many statements with its case key: a case that a rename or a flipped verdict carried over.
     have = _key_counts(result)
     base_keys = _key_counts(base) if base is not None else {}
-    for part in parents:
+    for part in views:
         gone = {key for key, count in _key_counts(part).items() if have.get(key, 0) < count}
         if gone:
             import collections
@@ -1443,14 +1495,14 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
             issues.add("skip" if _skip_marks(node) else "new")
     gone = [dump for dump in held_calls
             if sum(1 for d, _ in result["calls"] if d == dump)
-            < max(sum(1 for d, _ in p["calls"] if d == dump) for p in parents)]
+            < max(sum(1 for d, _ in p["calls"] if d == dump) for p in views)]
     if gone:
         # Held by key, not by text: a call whose description, function name or expected verdict changed still
         # holds its case. A case is lost only when the result holds fewer calls of its key than a parent.
         # A call the base holds is carried over by a rename; a call a parent added or edited is not.
         base_calls = {d for d, _ in base["calls"]} if base is not None else set()
         kept = _stable_counts(result)[1]
-        held = [_stable_counts(p, _def_renames(p, result, base))[1] for p in parents]
+        held = [_stable_counts(p, _def_renames(p, result, base))[1] for p in views]
         if any(d not in base_calls for d in gone) \
                 or any(kept[case] < max(h[case] for h in held) for h in held for case in h):
             issues.add("lost")
@@ -1650,6 +1702,23 @@ def diff_refusal(tool: str, role: str, root: str) -> None:
         record(tool, "noted", diff_rule(role), found or noted[0])
 
 
+def mark_role_stop(where: str, role: str) -> None:
+    """Append `<HEAD sha> <role>` to the worktree's `ROLE_STOP_MARK`, so a builder that commits after this stop
+    is judged on its own commits (`role_mark_cut`). One call to the version-control tool and one small write per
+    test-author stop, none on an ordinary tool call. Only the test-author marks: it is the one role whose commits
+    hold test paths, and a mark closes the window over every commit before it. A failed read or write leaves no
+    mark."""
+    found = guard_core._git(where, "rev-parse", "--absolute-git-dir", "HEAD")
+    names = found.stdout.split() if found is not None and found.returncode == 0 else []
+    if len(names) != 2:
+        return
+    try:
+        with open(os.path.join(names[0], ROLE_STOP_MARK), "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(names[1] + " " + role + "\n")
+    except OSError:
+        pass
+
+
 def judge_stop(payload) -> None:
     """A builder, test-author, record-writer or designer that stops has its own change judged. A
     builder's test change is refused at the first stop (rule `builder-diff`, with the undo route). A second
@@ -1677,3 +1746,5 @@ def judge_stop(payload) -> None:
         sys.exit(0)
     elif found or noted:
         record("SubagentStop", "noted", diff_rule(role), found or noted[0])
+    if role == AUTHOR_ROLE:
+        mark_role_stop(where, role)   # after the judge: the mark skips the author's own commits for a later read
