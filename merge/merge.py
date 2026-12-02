@@ -6343,7 +6343,10 @@ def proven_head(root, live, base, merges=None, claims=False, until=None):
         """-> True when the merge of `parents` is no repair's, or is a repair whose three commits are exactly the form; False when it is a repair of another form or a
         read could not run. `above` is the commit the walk came from, None at the live head."""
         first, second = parents
-        page_parent = page_only(root, first)
+        try:
+            page_parent = page_only(root, first, strict=True)  # a failed read of the commit raises Stop: unknown, never "no page commit"
+        except Stop:
+            return False
         if not page_parent:
             return True  # no page-only commit under the merge: a conflict between its parents would have failed base_merge_commit, so this is no repair
         try:
