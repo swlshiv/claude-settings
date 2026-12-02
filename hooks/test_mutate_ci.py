@@ -2701,5 +2701,34 @@ class LoadProfileWalkTests(unittest.TestCase):
                              "_load_profile walks the module tree %d times, where one walk would do" % len(module_walks))
 
 
+class TestsForSectionScanTests(unittest.TestCase):
+    """`--tests-for PATH` scans the guard section files for a loader of PATH, which can name `hooks/test_guard.py`. A path
+    with a GUARD_MODULE_FAMILIES row drops that name below, so its scan is not run and it reads no section file."""
+
+    def run_section_scan(self, path):
+        """(exit code, the section-file mock) of `--tests-for path`, with the tracked files and the suite read stubbed out,
+        so only the section scan is left to run."""
+        with mock.patch.object(mutate_guard, "_tracked_files", return_value=([], None)), \
+                mock.patch.object(mutate_guard, "suites_for_paths", return_value=set()), \
+                mock.patch.object(mutate_guard, "_guard_section_sources", return_value=[]) as sections, \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = mutate_guard.tests_for_main(["--tests-for", path])
+        return code, sections
+
+    def test_a_family_path_reads_no_guard_section_file(self):
+        self.assertIn("hooks/guard_env.py", mutate_guard.GUARD_MODULE_FAMILIES, "the fixture: guard_env.py has a family row")
+        code, sections = self.run_section_scan("hooks/guard_env.py")
+        self.assertEqual(code, 0)
+        self.assertFalse(sections.called, "--tests-for scans the guard section files for a family path, whose output drops "
+                         "hooks/test_guard.py anyway")
+
+    def test_an_unlisted_path_still_reads_the_guard_section_files(self):  # the control
+        self.assertNotIn("hooks/mutate_shared.py", mutate_guard.GUARD_MODULE_FAMILIES, "the fixture: no family row")
+        code, sections = self.run_section_scan("hooks/mutate_shared.py")
+        self.assertEqual(code, 0)
+        self.assertTrue(sections.called, "--tests-for drops the section scan of a path with no family row, which can name "
+                        "hooks/test_guard.py")
+
+
 if __name__ == "__main__":
     unittest.main()
