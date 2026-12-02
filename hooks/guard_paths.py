@@ -1426,9 +1426,10 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
     another test file of the merge holds that case as new."""
     issues = set()
     parents = (first, second)
-    # What a parent left as the base had it, and the other parent removed or renamed on purpose, is no loss when
-    # the result lacks it: the loss checks below read these views.
-    views = (_kept_view(first, second, base), _kept_view(second, first, base))
+    # What the lane (`first`) left as the base had it, and the merged-in parent (`second`, main) removed or renamed on
+    # purpose, is no loss when the result lacks it: the loss checks below read these views. The lane's own removal
+    # stays a loss: it is the builder's own act (debt merge-deliberate-case-removal-unhonoured).
+    views = (_kept_view(first, second, base), second)
     parent_keys = set(first["cases"]) | set(second["cases"])
     fresh = {k: v for k, v in result["cases"].items() if k not in parent_keys}
     fresh_shapes = {}
@@ -1494,6 +1495,10 @@ def merge_test_issue(result, first, second, elsewhere, base=None):
         if dump not in held_calls:
             issues.add("skip" if _skip_marks(node) else "new")
     gone = [dump for dump in held_calls
+            if sum(1 for d, _ in result["calls"] if d == dump)
+            < max(sum(1 for d, _ in p["calls"] if d == dump) for p in parents)]
+    # A call that the other parent removed on purpose is held by no view: the result may lack it.
+    gone = [dump for dump in gone
             if sum(1 for d, _ in result["calls"] if d == dump)
             < max(sum(1 for d, _ in p["calls"] if d == dump) for p in views)]
     if gone:
