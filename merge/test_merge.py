@@ -32897,7 +32897,7 @@ class AuditTypeLabels(Env):
 
 STATUS_NOW = calendar.timegm((2026, 12, 2, 0, 0, 0))  # the status cases' clock: a fixed epoch, so no case reads the real date or zone (P5)
 STATUS_DAY = 86400
-STALE_HEAD_DAYS, FRESH_HEAD_DAYS = 20, 3  # both well away from STALE_DAYS (14, unmeasured): a pick the owner makes moves neither past its side
+STALE_HEAD_DAYS, FRESH_HEAD_DAYS = 20, 3  # a head idle for 20 days, and one touched 3 days ago
 SPEC_STATUS_LABELS = ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown")  # decision pr-ledger, `### Status labels`
 
 def label_names(x):
@@ -32907,13 +32907,17 @@ def label_names(x):
     return {x} if isinstance(x, str) else set(x)
 
 class PrStatusRule(unittest.TestCase):
-    """pr_status(state, merged, pointer, waits, labels, head_at, now) -> (add, remove, why, judge): the one rule of the status labels (decision pr-ledger,
-    `### Status labels`). state is draft, open or closed; merged is a bool; head_at and now are epoch seconds. The sweep reads the pointers (the
-    AuditStatusLabels cases), so these cases pass pointer None: a closed pull request with no pointer reads status:unknown."""
+    """pr_status(state, merged, pointer, waits, labels) -> (add, remove, why, judge): the one rule of the status labels (decision pr-ledger,
+    `### Status labels`). state is draft, open or closed; merged is a bool. The sweep reads the pointers (the AuditStatusLabels cases), so these
+    cases pass pointer None: a closed pull request with no pointer reads status:unknown. The rule takes no head age. rule() passes one only to a
+    pr_status that names head_at, and the answer must be the same at every age."""
     def rule(self, state, merged=False, waits=None, labels=(), head_days=FRESH_HEAD_DAYS):
         fn = getattr(merge, "pr_status", None)
         self.assertIsNotNone(fn, "merge.pr_status is not defined, so the status rule decides no label for any pull request")
-        out = fn(state, merged, None, waits, list(labels), STATUS_NOW - head_days * STATUS_DAY, STATUS_NOW)
+        args = [state, merged, None, waits, list(labels)]
+        if "head_at" in inspect.signature(fn).parameters:
+            args += [STATUS_NOW - head_days * STATUS_DAY, STATUS_NOW]
+        out = fn(*args)
         self.assertEqual(len(out), 4, f"pr_status gives {len(out)} values, want (add, remove, why, judge): {out!r}")
         add, remove, _why, judge = out
         return label_names(add), label_names(remove), judge
@@ -32937,41 +32941,20 @@ class PrStatusRule(unittest.TestCase):
 
     def test_an_open_draft_with_a_waits_line_is_left_alone_even_when_idle(self):
         add, remove, _judge = self.rule("draft", waits="debt:merge-flake", head_days=STALE_HEAD_DAYS)
-        self.assertEqual((add, remove), (set(), set()), "a draft with a Waits on: line, idle past STALE_DAYS, was given a change")
+        self.assertEqual((add, remove), (set(), set()), "a draft with a Waits on: line, its head 20 days old, was given a change")
 
-    def test_an_open_draft_idle_past_stale_days_with_no_waits_line_is_parked_and_judged(self):
-        add, remove, judge = self.rule("draft", head_days=STALE_HEAD_DAYS)
-        self.assertEqual(add, {"parked"}, "a stale draft with no Waits on: line and no hold label was not parked")
-        self.assertEqual(remove, set(), "a stale draft that was not parked lost a label")
-        self.assertTrue(judge, "a parked draft has no judge reason, so the dry run would not flag it for a person to read")
+    def test_a_draft_with_no_waits_line_gets_no_label_and_no_judge_at_any_head_age(self):
+        for days in (FRESH_HEAD_DAYS, STALE_HEAD_DAYS):
+            with self.subTest(days=days):
+                add, remove, judge = self.rule("draft", head_days=days)
+                self.assertEqual((add, remove), (set(), set()), f"a draft with no Waits on: line, its head {days} days old, was given a label change")
+                self.assertFalse(judge, f"a draft with no Waits on: line, its head {days} days old, is judged, so a person is asked to read it")
 
-    def test_an_open_draft_idle_a_few_days_gets_no_hold_label(self):
-        add, remove, _judge = self.rule("draft", head_days=FRESH_HEAD_DAYS)
-        self.assertEqual((add, remove), (set(), set()), "a fresh draft with no Waits on: line was given a change")
-
-    def test_a_stale_draft_already_held_is_not_given_parked(self):
-        add, remove, _judge = self.rule("draft", labels=["held"], head_days=STALE_HEAD_DAYS)
-        self.assertNotIn("parked", add, "a stale draft that is already held was given parked")
-        self.assertEqual((add, remove), (set(), set()), "a stale held draft with no Waits on: line was given a change")
-
-    def test_a_stale_draft_already_parked_keeps_it(self):
-        add, remove, _judge = self.rule("draft", labels=["parked"], head_days=STALE_HEAD_DAYS)
-        self.assertEqual((add, remove), (set(), set()), "a stale parked draft was given a change")
-
-    def test_a_parked_draft_whose_head_moved_within_stale_days_loses_parked(self):
-        add, remove, _judge = self.rule("draft", labels=["parked"], head_days=FRESH_HEAD_DAYS)
-        self.assertEqual(remove, {"parked"}, "a parked draft whose head moved within STALE_DAYS kept parked")
-        self.assertEqual(add, set(), "a parked draft whose head moved was given a label")
-
-    def test_a_draft_whose_head_date_is_unread_is_judged_and_neither_parked_nor_unparked(self):
-        fn = getattr(merge, "pr_status", None)
-        self.assertIsNotNone(fn, "merge.pr_status is not defined, so no draft with an unread head date is judged")
-        for labels in ((), ("parked",)):
-            with self.subTest(labels=labels):
-                add, remove, why, judge = fn("draft", False, None, None, list(labels), None, STATUS_NOW)
-                self.assertEqual((label_names(add), label_names(remove)), (set(), set()), f"a draft with an unread head date was given a change, labels {labels}")
-                self.assertIn("unread", why, f"the row's reason does not say the head date is unread: {why!r}")
-                self.assertTrue(judge, "a draft with an unread head date is not flagged for a person to read")
+    def test_a_hand_set_parked_draft_is_never_given_a_change_at_any_head_age(self):
+        for days in (FRESH_HEAD_DAYS, STALE_HEAD_DAYS):
+            with self.subTest(days=days):
+                add, remove, _judge = self.rule("draft", labels=["parked"], head_days=days)
+                self.assertEqual((add, remove), (set(), set()), f"a hand-set parked draft, its head {days} days old, was given a label change")
 
     def test_a_closed_pull_request_with_a_hold_label_is_judged_and_keeps_the_label(self):
         for label in ("held", "parked", "replaced"):
@@ -32987,9 +32970,9 @@ class PrStatusRule(unittest.TestCase):
                 self.assertNotIn(label, remove, f"an open pull request lost its {label} label")
                 self.assertEqual(remove, {"status:unknown"}, f"with {label} on it, the open pull request's status label was not the only removal")
 
-    def test_the_rule_names_only_status_labels_and_parked(self):
+    def test_the_rule_names_only_status_labels(self):
         import itertools
-        allowed = {*SPEC_STATUS_LABELS, "parked"}
+        allowed = set(SPEC_STATUS_LABELS)
         cases = itertools.product(("draft", "open", "closed"), (False, True), (None, "debt:merge-flake"),
                                   ((), ("held",), ("parked",), ("replaced",), ("status:unknown",), ("type:docs",)), (FRESH_HEAD_DAYS, STALE_HEAD_DAYS))
         for state, merged, waits, labels, days in cases:
@@ -33009,15 +32992,17 @@ class PrStatusRule(unittest.TestCase):
     def test_control_the_hold_labels_are_held_parked_and_replaced(self):  # a control: the status cases stand beside it, and the hold set must not grow
         self.assertEqual(tuple(merge.PR_HOLD_LABELS), ("held", "parked", "replaced"), "the hold labels changed, so the status rule's holds are no longer the ones the ledger reads")
 
-    def test_the_stale_days_and_the_status_floor_are_the_spec_values(self):
-        self.assertEqual(getattr(merge, "STALE_DAYS", None), 14, "merge.STALE_DAYS is not 14, the spec's unmeasured first guess")
+    def test_stale_days_is_gone_from_merge(self):
+        self.assertFalse(hasattr(merge, "STALE_DAYS"), "merge.STALE_DAYS is still defined, so the rule still has an idle age to park a draft by")
+
+    def test_control_the_status_floor_is_the_spec_value(self):  # control: the sweep's floor is the same with no head age in the rule
         since = getattr(merge, "STATUS_SINCE", None)
         self.assertIsNotNone(since, "merge.STATUS_SINCE is not defined")
         self.assertTrue(str(since).startswith("2026-11-14"), f"merge.STATUS_SINCE is {since!r}, want the sweep's default floor, 2026-11-14")
 
-STATUS_ROW = re.compile(r"; status: (?P<status>\S+) \((?P<why>[^;]*)\); waits: (?P<waits>[^;\s]+); head (?P<age>\d+)d")  # the fields of a sweep row, read as fragments
+STATUS_ROW = re.compile(r"; status: (?P<status>\S+) \((?P<why>[^;]*)\); waits: (?P<waits>[^;\s]+)")  # the status and waits of a sweep row, read as fragments
 STATUS_INSIDE, STATUS_OUTSIDE = "2026-11-20T00:00:00Z", "2026-10-05T00:00:00Z"  # a pull request's created and updated times inside the default floor, and before it
-FRESH_UPDATED = "2026-12-01T12:00:00Z"  # an updated_at a label write would give a draft: GitHub bumps it, the activity read never uses it
+FRESH_UPDATED = "2026-12-01T12:00:00Z"  # updated after 2026-12-01: the --since case reads comments only when a pull request was updated after its day
 PRE_FLOOR = "2026-11-05T04:00:00Z"  # a comment before the default floor (STATUS_SINCE), so the comment read of the default sweep does not return it
 
 def pointer_comment(n, body, created):
@@ -33026,7 +33011,7 @@ def pointer_comment(n, body, created):
 
 class StatusEnv(Env):
     """The fake gh of the status sweep: a pinned clock, and the pull requests of seed_status, each on its own lane branch and refs/pull/N/head of origin.
-    No test lives here. A commit's dates are whole days before STATUS_NOW, so a row's `head <N>d` is exact."""
+    No test lives here. A commit's dates are whole days before STATUS_NOW."""
     set, calls, gh_host = GhHalf.set, GhHalf.calls, GhHalf.gh_host
 
     def setUp(self):
@@ -33052,7 +33037,7 @@ class StatusEnv(Env):
     def seed_status(self, labels=None):
         """The status fixture, one case per number (its head's age in days in brackets):
         #8 closed, a `Replaced by #9` reply with no marker (5); #9 closed, `Merged in #7 as` (the close_members_after_merge text) (5); #10 closed, `Dead end:` (5);
-        #11 closed, the marker form of `Replaced by #9` (5); #12 merged (5); #13 draft, no Waits on: line, idle (20), with a fresh updated_at (activity is the head's date only);
+        #11 closed, the marker form of `Replaced by #9` (5); #12 merged (5); #13 draft, no Waits on: line, its head 20 days old, updated after 2026-12-01;
         #14 draft, a `Waits on: debt:merge-flake` line (2); #15 ready (2); #16 closed, a `Replaced by #9` then a later `Dead end:` (5); #17 closed, a `Replaced by #9`
         reply (5), held by default; #18 closed, every time before the default floor (58); #19 closed, no pointer (5); #20 draft, no Waits on: line (2).
         Every pull request but #18 is created and updated inside the default floor. -> {number: head sha}. `labels` replaces the default label seed."""
@@ -33127,11 +33112,11 @@ class StatusEnv(Env):
         return lines[0]
 
     def fields_of(self, text, n):
-        """-> (status, waits, age in days) of the row of #n, read by STATUS_ROW."""
+        """-> (status, waits) of the row of #n, read by STATUS_ROW."""
         line = self.row_of(text, n)
         m = STATUS_ROW.search(line)
-        self.assertIsNotNone(m, f"#{n}'s row has no `; status: ...; waits: ...; head <N>d` part: {line}")
-        return m.group("status"), m.group("waits"), int(m.group("age"))
+        self.assertIsNotNone(m, f"#{n}'s row has no `; status: ...; waits: ...` part: {line}")
+        return m.group("status"), m.group("waits")
 
     def writes(self):
         """-> the write calls gh made since the case started (POST, PUT, PATCH, DELETE), each as its call-log line."""
@@ -33142,8 +33127,8 @@ class StatusEnv(Env):
 
 class AuditStatusLabels(StatusEnv):
     """`merge --audit-prs --labels --status`, the dry run of the status labels (decision pr-ledger, `### Status labels`): one row per pull request inside the
-    date floor, `#n ...; status: <label|none> (why); waits: <item|none>; head <N>d`, with `; JUDGE: <reason>` where a person must read it. It sends no write,
-    runs no per-pull-request git diff, reads every head's date in one for-each-ref, and reads the comments since the floor (STATUS_SINCE; --since sets it).
+    date floor, `#n ...; status: <label|none> (why); waits: <item|none>`, with `; JUDGE: <reason>` where a person must read it. It sends no write, runs no
+    per-pull-request git diff, no for-each-ref and no pull-head fetch, and reads the comments since the floor (STATUS_SINCE; --since sets it).
     A row is read by its fragments (STATUS_ROW), so the text before `; status:` is not pinned."""
 
     def test_control_the_plain_labels_dry_run_still_prints_a_line_per_pull_request(self):  # a control: the baseline the status rows stand beside
@@ -33157,31 +33142,34 @@ class AuditStatusLabels(StatusEnv):
         text, _made = self.sweep_text_after_seed()
         for n, want in ((8, "status:superseded"), (9, "status:wrapped"), (10, "status:dead-end"), (11, "status:superseded"), (19, "status:unknown")):
             with self.subTest(n=n):
-                status, _waits, _age = self.fields_of(text, n)
+                status, _waits = self.fields_of(text, n)
                 self.assertEqual(status, want, f"#{n} reads {status}, want {want}")
 
     def test_the_newest_pointer_wins(self):
         text, _made = self.sweep_text_after_seed()
-        status, _waits, _age = self.fields_of(text, 16)
+        status, _waits = self.fields_of(text, 16)
         self.assertEqual(status, "status:dead-end", f"#16 has a Replaced by pointer, then a later Dead end pointer, and reads {status}, not the newest")
 
     def test_a_merged_pull_request_reads_no_status(self):
         text, _made = self.sweep_text_after_seed()
         self.assertEqual(self.fields_of(text, 12)[0], "none", "a merged pull request reads a status label")
 
-    def test_a_stale_draft_with_no_waits_line_reads_parked_and_is_judged(self):
+    def test_a_draft_with_no_waits_line_reads_no_status_no_judge_and_says_why(self):
         text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 13), ("parked", "none", 20), f"#13 is an idle draft with no Waits on: line, so it reads parked: {self.row_of(text, 13)}")
-        self.assertIn("; JUDGE: ", self.row_of(text, 13), f"#13 is parked, and its row is not flagged for a person to read: {self.row_of(text, 13)}")
+        for n in (13, 20):
+            with self.subTest(n=n):
+                self.assertEqual(self.fields_of(text, n), ("none", "none"), f"#{n} is a draft with no Waits on: line, and its row reads a status or an item: {self.row_of(text, n)}")
+                self.assertIn("no Waits on: line", self.row_of(text, n), f"#{n} is a draft with no Waits on: line, and its row does not give that as the reason: {self.row_of(text, n)}")
+                self.assertNotIn("; JUDGE: ", self.row_of(text, n), f"#{n} has no status to set, and its row is flagged for a person to read: {self.row_of(text, n)}")
 
     def test_a_draft_with_a_waits_line_names_its_item_and_is_not_judged(self):
         text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 14), ("none", "debt:merge-flake", 2), f"#14 waits on debt:merge-flake, and its row says otherwise: {self.row_of(text, 14)}")
+        self.assertEqual(self.fields_of(text, 14), ("none", "debt:merge-flake"), f"#14 waits on debt:merge-flake, and its row says otherwise: {self.row_of(text, 14)}")
         self.assertNotIn("; JUDGE: ", self.row_of(text, 14), f"#14 waits on an item, so its row is flagged: {self.row_of(text, 14)}")
 
     def test_an_open_ready_pull_request_reads_no_status_and_no_judge(self):
         text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 15), ("none", "none", 2), f"#15 is ready with no status label, and its row says otherwise: {self.row_of(text, 15)}")
+        self.assertEqual(self.fields_of(text, 15), ("none", "none"), f"#15 is ready with no status label, and its row says otherwise: {self.row_of(text, 15)}")
         self.assertNotIn("; JUDGE: ", self.row_of(text, 15), f"#15 is ready, and its row is flagged: {self.row_of(text, 15)}")
 
     def test_a_closed_pull_request_with_a_hold_label_is_judged(self):
@@ -33189,9 +33177,10 @@ class AuditStatusLabels(StatusEnv):
         self.assertEqual(self.fields_of(text, 17)[0], "status:superseded", f"#17 is closed with a Replaced by pointer: {self.row_of(text, 17)}")
         self.assertIn("; JUDGE: ", self.row_of(text, 17), f"#17 is closed and carries held, and its row is not flagged: {self.row_of(text, 17)}")
 
-    def test_each_row_carries_its_status_waits_and_head_age(self):
+    def test_each_row_carries_its_status_and_waits_and_no_head_age(self):
         text, _made = self.sweep_text_after_seed()
-        self.assertEqual(self.fields_of(text, 8), ("status:superseded", "none", 5), f"#8's row does not read status, waits and head age in that form: {self.row_of(text, 8)}")
+        self.assertEqual(self.fields_of(text, 8), ("status:superseded", "none"), f"#8's row does not read status and waits in that form: {self.row_of(text, 8)}")
+        self.assertIsNone(re.search(r"; head (\d+d|unread)", self.row_of(text, 8)), f"#8's row still carries a head age: {self.row_of(text, 8)}")
 
     def test_a_pull_request_with_every_time_before_the_floor_gets_no_row(self):
         text, _made = self.sweep_text_after_seed()
@@ -33219,12 +33208,15 @@ class AuditStatusLabels(StatusEnv):
         self.assertTrue(self.calls(), "the dry run made no gh call, so no write can be read")  # scope first
         self.assertEqual(self.writes(), [], "the dry run sent a write call: " + "; ".join(self.writes()))
 
-    def test_a_dry_run_runs_no_per_pull_request_diff_and_one_for_each_ref(self):
-        _text, made = self.sweep_text_after_seed()
-        self.assertTrue(made, "the sweep made no git call")  # scope first
-        self.assertEqual([a for a in made if a[:1] == ("diff",)], [], "the status sweep runs a git diff for a pull request")
-        refs = [a for a in made if a[:1] == ("for-each-ref",)]
-        self.assertEqual(len(refs), 1, f"the status sweep runs {len(refs)} for-each-ref calls, want one, which reads every head's date")
+    def test_a_dry_run_runs_no_per_pull_request_diff_no_for_each_ref_and_no_pull_head_fetch(self):
+        text, made = self.sweep_text_after_seed()
+        self.row_of(text, 8)  # scope first: the sweep printed #8's row
+        with self.subTest(call="diff"):
+            self.assertEqual([a for a in made if a[:1] == ("diff",)], [], "the status sweep runs a git diff for a pull request")
+        with self.subTest(call="for-each-ref"):
+            self.assertEqual([a for a in made if a[:1] == ("for-each-ref",)], [], "the dry run runs a git for-each-ref, which reads every head's date")
+        with self.subTest(call="fetch"):
+            self.assertEqual([a for a in made if a[:1] == ("fetch",) and any("refs/pull/" in x for x in a)], [], "the dry run fetches the pull heads")
 
     def test_a_hundred_and_one_pull_requests_print_a_row_each_in_two_list_pages(self):  # P8: the full page and one more
         o = self.other
@@ -33255,15 +33247,6 @@ class AuditStatusLabels(StatusEnv):
         text, _made = self.sweep_text("--since", "2026-11-01")
         self.assertEqual(self.fields_of(text, 23)[0], "status:superseded", f"--since 2026-11-01 reaches the pointer, and #23 still reads status:unknown: {self.row_of(text, 23)}")
 
-    def test_a_draft_whose_head_date_is_unread_is_not_parked_and_its_row_says_so(self):
-        self.seed_status()
-        self.add_status_pr(24, STALE_HEAD_DAYS, draft=True, created=STATUS_OUTSIDE)
-        sh(self.other, "git", "push", "origin", ":refs/pull/24/head")  # the head ref is gone from origin, so the sweep cannot read the head's date
-        text, _made = self.sweep_text()
-        row = self.row_of(text, 24)  # scope first: #24 is inside the floor and has a row
-        self.assertIn("head unread", row, f"#24's head date cannot be read, and its row does not say so: {row}")
-        self.assertNotIn("parked", row, f"#24's head date cannot be read, so the idle check cannot run, and its row parks it: {row}")
-
     def test_control_status_since_still_takes_a_bare_day(self):
         self.seed_status()
         text, _made = self.sweep_text("--since", "2026-11-14")
@@ -33276,7 +33259,7 @@ class AuditStatusLabels(StatusEnv):
 class StatusLabelSync(StatusEnv):
     """`merge --audit-prs --labels --status --write`: the sweep that applies pr_status to each pull request inside the floor (decision pr-ledger, `### Status
     labels`). It changes only what differs: one POST per pull request that gains a label, one DELETE per label it loses, and no write when nothing differs.
-    It adds or removes `parked` by the rule and never a type or hold label, and it never removes held or replaced from a closed pull request."""
+    It writes status labels only: no type, hold or parked label, and it never removes held or replaced from a closed pull request."""
 
     def setUp(self):
         super().setUp()
@@ -33285,8 +33268,8 @@ class StatusLabelSync(StatusEnv):
         self.addCleanup(held_write.stop)
 
     def seed_writes(self, labels=None):
-        """seed_status with the labels the sync cases read: a stale draft with a type label (#13), a ready pull request with a status label (#15), a closed
-        pull request held (#17), and a fresh draft already parked (#20). `labels` replaces that seed."""
+        """seed_status with the labels the sync cases read: a draft with no Waits on: line and a type label (#13), a ready pull request with a status label (#15),
+        a closed pull request held (#17), and a draft a person set parked (#20). `labels` replaces that seed."""
         self.seed_status(labels=labels if labels is not None else {"13": ["type:docs"], "15": ["status:unknown"], "17": ["held"], "20": ["parked"]})
 
     def labels_on(self, n):
@@ -33304,27 +33287,23 @@ class StatusLabelSync(StatusEnv):
         self.sweep_text("--write")
         self.assertEqual(self.writes(), [], "a second --write with no change wrote a label: " + "; ".join(self.writes()))
 
-    def test_a_write_parks_a_stale_draft_beside_its_type_label_and_adds_no_hold_label(self):
+    def test_a_write_gives_a_draft_with_no_waits_line_no_label_and_keeps_its_type_label(self):
         self.seed_writes()
         self.sweep_text("--write")
-        self.assertEqual(self.labels_on(13), ["parked", "type:docs"], "the --write did not park the idle draft #13 and keep its type label")
+        self.assertEqual(self.labels_on(8), ["status:superseded"], "scope first: the --write labelled #8, so the write ran")
+        self.assertEqual(self.labels_on(13), ["type:docs"], "the --write gave #13, a draft with no Waits on: line, a label, or dropped its type label")
         self.assertEqual(self.labels_on(14), [], "the --write gave a label to #14, a draft with a Waits on: line")
 
-    def test_a_write_removes_parked_from_a_draft_whose_head_moved(self):
+    def test_a_hand_set_parked_is_never_removed_by_the_sweep(self):
         self.seed_writes()
+        self.add_status_pr(22, 2, draft=True, created=STATUS_OUTSIDE, labels=["parked"], comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
+        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
         self.sweep_text("--write")
-        self.assertEqual(self.labels_on(20), [], "the --write left parked on #20, a draft whose head moved within STALE_DAYS")
-        deletes = [w for w in self.writes() if w.startswith("DELETE ") and "issues/20/labels" in w]
-        self.assertEqual(len(deletes), 1, f"#20 got {len(deletes)} label DELETEs, want one, for parked: {deletes}")
-
-    def test_a_label_write_does_not_reset_activity(self):
-        self.seed_writes(labels={})
-        self.sweep_text("--write")
-        self.assertEqual(self.labels_on(13), ["parked"], "the first --write did not park #13, so the second run proves nothing")  # scope first
-        pathlib.Path(self.state, "calls.log").unlink()
-        text, _made = self.sweep_text("--write")
-        self.assertEqual(self.fields_of(text, 13)[2], 20, f"after the park, #13's head reads as a fresh age: the label write reset its activity: {self.row_of(text, 13)}")
-        self.assertEqual(self.writes(), [], "the second --write took parked off an idle draft, so the label write was read as activity: " + "; ".join(self.writes()))
+        self.assertEqual(self.labels_on(8), ["status:superseded"], "scope first: the --write labelled #8, so the write ran")
+        self.assertEqual(self.labels_on(20), ["parked"], "the --write took parked off #20, a draft a person set parked")
+        self.assertEqual(self.labels_on(22), ["parked"], "the --write took parked off #22, a draft a person set parked, whose Waits on: line predates the floor")
+        removed = [w for w in self.writes() if w.startswith("DELETE ") and "parked" in urllib.parse.unquote(w)]
+        self.assertEqual(removed, [], f"the --write sent a DELETE for parked: {removed}")
 
     def test_a_write_removes_a_status_label_from_an_open_pull_request(self):
         self.seed_writes()
@@ -33339,14 +33318,14 @@ class StatusLabelSync(StatusEnv):
         self.assertEqual(removed, [], f"the --write removed held from #17: {removed}")
         self.assertIn("held", self.labels_on(17), "held is gone from #17, a closed pull request")
 
-    def test_a_write_touches_only_status_labels_and_parked(self):
+    def test_a_write_touches_only_status_labels(self):
         self.seed_writes()
         self.sweep_text("--write")
         self.assertTrue(self.writes(), "the --write sent no write call, so no label name is read")  # scope first
-        touched = [w for w in self.writes() if any(x in urllib.parse.unquote(w) for x in ("type:", "held", "replaced", "batch"))]
-        self.assertEqual(touched, [], "the --write sent a type, hold or batch label: " + "; ".join(touched))
+        touched = [w for w in self.writes() if any(x in urllib.parse.unquote(w) for x in ("type:", "held", "replaced", "batch", "parked"))]
+        self.assertEqual(touched, [], "the --write sent a type, hold, batch or parked label: " + "; ".join(touched))
 
-    def test_an_idle_draft_whose_only_waits_line_predates_the_floor_shows_that_item_on_its_row(self):
+    def test_a_draft_whose_only_waits_line_predates_the_floor_shows_that_item_on_its_row(self):
         self.seed_writes()
         self.add_status_pr(21, STALE_HEAD_DAYS, draft=True, created=STATUS_OUTSIDE, comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
         self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
@@ -33354,38 +33333,21 @@ class StatusLabelSync(StatusEnv):
         waits = self.fields_of(text, 21)[1]  # scope first: #21 has a row
         self.assertEqual(waits, "debt:pre-floor-probe", f"#21's only Waits on: line predates the floor, so its row reads waits {waits}, not its item: {self.row_of(text, 21)}")
 
-    def test_a_write_does_not_park_an_idle_draft_whose_only_waits_line_predates_the_floor(self):
-        self.seed_writes()
-        self.add_status_pr(21, STALE_HEAD_DAYS, draft=True, created=STATUS_OUTSIDE, comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
-        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
-        self.sweep_text("--write")
-        self.assertIn("parked", self.labels_on(13), "scope first: the --write parked #13, so the write ran")
-        self.assertNotIn("parked", self.labels_on(21), "the --write parked #21, an idle draft whose only Waits on: line predates the floor")
-
-    def test_a_parked_draft_whose_waits_line_predates_the_floor_keeps_parked(self):
-        self.seed_writes()
-        self.add_status_pr(22, 2, draft=True, created=STATUS_OUTSIDE, labels=["parked"], comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
-        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
-        self.assertEqual(self.labels_on(22), ["parked"], "scope first: #22 is seeded parked")
-        self.sweep_text("--write")
-        self.assertIn("parked", self.labels_on(13), "scope first: the --write parked #13, so the write ran")
-        self.assertIn("parked", self.labels_on(22), "the --write took parked off #22, a draft whose head moved within STALE_DAYS and whose Waits on: line predates the floor")
-
     def test_a_refused_label_write_marks_its_row_unknown_and_the_sweep_goes_on_and_exits_one(self):
         self.seed_writes()
-        self.set(labels_fail={"13": "HTTP 422: Validation Failed: the label is not valid"})
+        self.set(labels_fail={"8": "HTTP 422: Validation Failed: the label is not valid"})
         rc, text, _made = self.sweep("--write")
-        self.assertIn("UNKNOWN: the labels were not written", self.row_of(text, 13), f"#13's label write was refused, and its row does not say so: {self.row_of(text, 13)}")
-        self.assertEqual(self.labels_on(16), ["status:dead-end"], "the sweep did not go on past the refused write: #16 got no label after #13")
-        self.assertEqual(self.labels_on(13), ["type:docs"], "#13 got parked although its label write was refused")
+        self.assertIn("UNKNOWN: the labels were not written", self.row_of(text, 8), f"#8's label write was refused, and its row does not say so: {self.row_of(text, 8)}")
+        self.assertEqual(self.labels_on(16), ["status:dead-end"], "the sweep did not go on past the refused write: #16 got no label after #8")
+        self.assertEqual(self.labels_on(8), [], "#8 got its label although its label write was refused")
         self.assertEqual(rc, 1, f"a sweep with a refused label write exits {rc}, want 1: {text[-300:]}")
 
 
 class StatusWriteHeld(StatusEnv):
-    """`merge --audit-prs --labels --status --write` refuses in code while owner questions 36 (the idle threshold) and 37 (the closed-pull-request floor) are open.
+    """`merge --audit-prs --labels --status --write` refuses in code while owner question 37 (the closed-pull-request floor) is open.
     The gate is the constant STATUS_WRITE_OPEN, read at call time. This case forces it False, so it holds whatever the owner answers."""
 
-    def test_the_write_is_refused_in_code_and_names_questions_36_and_37_without_a_target(self):
+    def test_the_write_is_refused_in_code_and_names_question_37_only_without_a_target(self):
         with unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", False, create=True):
             self.seed_status()
             text, _made = self.sweep_text()
@@ -33398,7 +33360,12 @@ class StatusWriteHeld(StatusEnv):
             refusal = [l for l in text.splitlines() if "question" in l.lower()]
             self.assertTrue(refusal, f"the refusal names no open question: {text[-300:]}")
             joined = " ".join(refusal)
-            self.assertTrue("36" in joined and "37" in joined, f"the refusal does not name question 36 and question 37: {joined}")
+            with self.subTest(check="names 37"):
+                self.assertIsNotNone(re.search(r"\b37\b", joined), f"the refusal does not name question 37: {joined}")
+            with self.subTest(check="no 36"):
+                self.assertIsNone(re.search(r"\b36\b", joined), f"the refusal names question 36, which the owner has answered: {joined}")
+            with self.subTest(check="no line 90"):
+                self.assertNotIn("line 90", text, f"the refusal names a line of the sheet, line 90: {text[-300:]}")
             for line in refusal:
                 self.assertIsNone(re.search(r"#\d|lane-|origin/|refs/", line), f"the refusal names a target, a pull request or a branch: {line}")
 
