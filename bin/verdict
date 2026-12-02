@@ -187,8 +187,7 @@ def hang_sample(proc):  # (the child's process-table rows, {pid: CPU seconds} fo
         cpu[str(proc.pid)] = total
     return table[0], cpu
 def exited(proc):  # True when the child has exited, reaped or not: a peek that leaves the zombie for the wait loop to reap, so Popen still reads the real rc. On Windows (no zombie) Popen's own poll is the peek: it keeps the rc for the wait loop. False where os.waitid is missing (macOS before Python 3.13, where hang_check reads the Z state in its ps sample instead) or the pid is not our child
-    if os.name == "nt": return proc.poll() is not None
-    try: return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
+    try: return proc.poll() is not None if os.name == "nt" else os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None
     except (OSError, AttributeError): return False
 def zombie_row(proc, sample):  # True when the sample's own row for the child has state Z (finished, not yet reaped); the state column only, so a command that contains Z does not count. False with no sample or no row for the pid
     row = sample[0].get(str(proc.pid)) if sample else None
