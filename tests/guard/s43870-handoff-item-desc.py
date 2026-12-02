@@ -1,9 +1,9 @@
 # section 43870
-# The item description rule, handoff-item-desc (owner ruling 17:19 CST Nov 26, 2026; Sim Manager pick 00:47 CST
+# The item description rule, handoff-item-desc (decision precompact-handoff, 17:19 CST Nov 26, 2026; pick 00:47 CST
 # Dec 2, 2026, part ii). A write to a session handoff is judged on every write, with no baseline and no REST read: a
 # line that holds a `step:` or `lane:` token needs 4 or more words outside its tokens, or a pointer (a tracked path, #N,
 # page:N, or a step blob). A token-only line also passes under a lead-in: the text line directly above it ends with `:`
-# and has 4 or more words (Sim Manager ruling, 01:10 CST Dec 2, 2026). A heading never counts. Its remedy says to add a
+# and has 4 or more words (decision precompact-handoff, 01:10 CST Dec 2, 2026). A heading never counts. Its remedy says to add a
 # description of 4 words or a pointer, and names no target. A write to a file that is not a session handoff is not judged.
 #
 # The handoff-sections fixtures (s38287) build every handoff here, so handoff-sections never decides a case. A rewrite
@@ -46,8 +46,8 @@ add("handoff-item-desc: FALSE-ALARM shape: several step: ids on one line share a
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
     file_path=HS_HANDOFF,
     content=hid_handoff_with("- step:a-one, step:b-two, step:c-three: the three merge-tool checks wait on PR 4141"))
-# Sim Manager ruling, 01:10 CST Dec 2, 2026: a token-only line also passes when the text line directly above it ends
-# with `:` and has 4 or more words (a lead-in). A heading never counts. The three cases pin the ruling's edges.
+# A token-only line passes when the text line directly above it ends with `:` and has 4 or more words (a lead-in), per
+# decision precompact-handoff, 01:10 CST Dec 2, 2026. A heading never counts. The three cases pin the edges of that rule.
 add("handoff-item-desc: a token-only list line under a lead-in line, directly below it, passes",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
     file_path=HS_HANDOFF,

@@ -58,10 +58,9 @@ Part 10, the rewrite check (hooks/reread_check.py --stop, decision precompact-ha
 the audit spawn judges the rewritten handoff. Required: the #N and fb- ids the handoff held at PreCompact
 (the token set state.json keeps), the audit's MISSING ids, and the job ids that stall_watch.scan_jobs shows
 live. The audit's DONE and STALE ids may go. An unreadable audit falls back to the baseline and the live jobs.
-Re-pinned under the owner ruling of 17:19 CST Nov 26, 2026 (option a), with the Sim Manager pick of 00:47 CST
-Dec 2, 2026: a #N or fb- id may also go on a proof, which the guard gathers at the write (REST shows the PR merged
-or closed; the owner-feedback inbox marks the id closed). Stop reads the proofs and makes no REST call. Part 12
-holds those cases, and the rest of Part 10 is unchanged.
+A #N or fb- id may also go on a proof (decision precompact-handoff, 17:19 CST Nov 26, 2026; 00:47 CST Dec 2, 2026):
+the guard gathers the proof at the write, when REST shows the PR merged or closed or the feedback inbox marks the
+id closed. Stop reads the proofs and makes no REST call. Part 12 holds those cases; the rest of Part 10 is unchanged.
 A failed PreCompact state passes and clears the flag with one line. Helper: `precompact_handoff.py
 --audit-brief` prints the brief, and the brief names the transcript path.
 
@@ -3632,7 +3631,7 @@ def case_stop_blocks_dropped_pr_or_fb():
 def case_done_or_stale_token_may_be_dropped():
     """A rewrite that drops the DONE PR, the STALE id and the dead baseline job passes Stop, and the passing Stop
     clears the rewrite flag. Its twin: a rewrite that drops a token the audit did not list is refused.
-    Re-pinned under the owner ruling of 17:19 CST Nov 26, 2026: the audit's DONE and STALE lists still free an id with
+    Re-pinned (decision precompact-handoff, 17:19 CST Nov 26, 2026): the audit's DONE and STALE lists still free an id with
     no REST read, so the DONE path makes no gh call (the stand-in is on PATH and fails by default). Part 12 holds the
     proof path. This case's expectations are unchanged."""
     c1 = Case("done-ok")
@@ -4273,12 +4272,12 @@ def case_checkpoint_flag_continuation_stop_keeps_one_exemption():
 
 
 # --------------------------------------------------------------------------- part 12
-# The drop check. Owner ruling, 17:19 CST Nov 26, 2026 (option a): a baseline #N or fb- id may go in a rewrite when a
-# proof shows it done. The proofs: GitHub REST shows the PR merged or closed, or the session's owner-feedback inbox marks
-# the feedback id closed. The guard gathers the proofs at the write, into <sid>.gone, while <sid>.rewrite exists. Stop
-# judges the rewrite against the proofs and makes no REST call. A failed read, a 404, a #N on a line that names another
-# owner/repo, an unreadable inbox and an id with an open twin keep the id. Sim Manager pick, 00:47 CST Dec 2, 2026: no
-# new guard refuses a dropped token at the write; the new rule handoff-item-desc is in the guard family file.
+# The drop check (decision precompact-handoff, 17:19 CST Nov 26, 2026; pick 00:47 CST Dec 2, 2026). A baseline #N or
+# fb- id may go in a rewrite when a proof shows it done. The proofs: GitHub REST shows the PR merged or closed, or the
+# session's feedback inbox marks the feedback id closed. The guard gathers the proofs at the write, into <sid>.gone,
+# while <sid>.rewrite exists. Stop judges the rewrite against the proofs and makes no REST call. A failed read, a 404, a
+# #N on a line that names another repo, an unreadable inbox and an id with an open twin keep the id. No guard refuses a
+# dropped token at the write; the rule handoff-item-desc is in the guard family file.
 
 FULL_SECTIONS = ("Goal", "Working premises", "Where things stand", "Work in flight", "Next steps", "Files and commands")
 PREMISE_LINE = "- P1 [ruling] Drops are proved by REST or the inbox. Source: owner, 2026-11-26. Checked never.\n"
@@ -4355,7 +4354,7 @@ def drop_flow(c, dropped, gh=DROP_GH, inbox=None, before_stop=None):
 
 
 def case_drop_merged_pr_may_go():
-    """RED on main. REST shows #3840 merged, so a rewrite that drops its line may go. The audit lists no id, so only
+    """Fails on the old code. REST shows #3840 merged, so a rewrite that drops its line may go. The audit lists no id, so only
     the proof can free it: on main the rewrite is refused."""
     c = Case("drop-merged")
     try:
@@ -4368,7 +4367,7 @@ def case_drop_merged_pr_may_go():
 
 
 def case_drop_closed_pr_may_go():
-    """RED on main. REST shows #3841 closed without a merge: the id may go, as a merged one may."""
+    """Fails on the old code. REST shows #3841 closed without a merge: the id may go, as a merged one may."""
     c = Case("drop-closed")
     try:
         f = drop_flow(c, ("#3841",))
@@ -4432,7 +4431,7 @@ def case_drop_other_repo_line_keeps():
 
 
 def case_drop_closed_inbox_fb_may_go():
-    """RED on main. The owner-feedback inbox marks fb-1320-1 closed, so a rewrite that drops its line may go."""
+    """Fails on the old code. The owner-feedback inbox marks fb-1320-1 closed, so a rewrite that drops its line may go."""
     c = Case("drop-fb-closed")
     try:
         f = drop_flow(c, ("fb-1320-1",), inbox=INBOX_CLOSED)
@@ -4471,7 +4470,7 @@ def case_drop_unreadable_inbox_keeps():
 
 
 def case_stop_reads_proofs_not_rest():
-    """RED on main. The write proves #3840 merged. Then REST fails for every id before Stop. Stop passes on the proof
+    """Fails on the old code. The write proves #3840 merged. Then REST fails for every id before Stop. Stop passes on the proof
     the write gathered, and makes no gh call during Stop (the count is the same before and after)."""
     c = Case("stop-proofs")
     try:
@@ -4515,7 +4514,7 @@ def case_no_drop_costs_no_gh_call():
 
 
 def case_drop_asks_once_per_distinct_id():
-    """RED on main, the cost pin. A rewrite that drops two distinct PRs asks REST once for each, and no id twice."""
+    """Fails on the old code, the cost pin. A rewrite that drops two distinct PRs asks REST once for each, and no id twice."""
     c = Case("cost-two")
     try:
         f = drop_flow(c, ("#3840", "#3841"))
@@ -4530,7 +4529,7 @@ def case_drop_asks_once_per_distinct_id():
 
 
 def case_stand_merged_pr_warns_not_refuses():
-    """RED on main. #3840 is merged and kept under Where things stand, inside the rewrite window: the write is allowed
+    """Fails on the old code. #3840 is merged and kept under Where things stand, inside the rewrite window: the write is allowed
     and carries a systemMessage that names it. A warning, not a refusal."""
     c = Case("stand-merged")
     try:
@@ -4582,7 +4581,7 @@ def case_stand_warning_is_inside_the_window_only():
 
 
 def case_step_hyphen_slug_is_not_held_by_its_prefix():
-    """RED on main, one cause. The audit's MISSING list names `step:foo`. The rewrite holds only `step:foo-bar`, a
+    """Fails on the old code, one cause. The audit's MISSING list names `step:foo`. The rewrite holds only `step:foo-bar`, a
     different id. Stop must refuse. On main, _held reads `step:foo` inside `step:foo-bar` as held, so Stop passes."""
     c = Case("step-hyphen")
     try:
@@ -4613,7 +4612,7 @@ def case_step_missing_id_is_refused():
 
 
 def case_precompact_state_holds_step_and_lane_ids():
-    """RED on main. PreCompact keeps the handoff's step: and lane: ids in state.json, as it keeps #N and fb- ids."""
+    """Fails on the old code. PreCompact keeps the handoff's step: and lane: ids in state.json, as it keeps #N and fb- ids."""
     c = Case("state-step-lane")
     try:
         put(c.handoff(SID), full_handoff(work=["- `step:foo-bar` open step with its own words here",
@@ -4633,7 +4632,7 @@ def case_precompact_state_holds_step_and_lane_ids():
 
 
 def case_audit_brief_asks_for_step_and_lane_ids():
-    """RED on main. The audit brief names step: and lane: ids among the tokens each list item carries."""
+    """Fails on the old code. The audit brief names step: and lane: ids among the tokens each list item carries."""
     c = Case("brief-step-lane")
     try:
         proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
