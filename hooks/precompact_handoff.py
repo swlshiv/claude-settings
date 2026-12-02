@@ -350,8 +350,8 @@ _KEPT_ITEM = re.compile(r"(?<![\w/])(?:step|lane):[\w-]+")
 # A line that names another repository by an owner/repo pair, a URL or a github.com name (names_other_repo). A bare repo
 # name is told apart at the write, from the owner's repo list (reread_check.gather_proofs).
 _REPO_PAIR = re.compile(r"(?<![\w./-])[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(?![\w/-]|\.\w)")
-LINE_KEPT_CHARS = 240   # a baseline line is stored to this length
-LINES_KEPT = 120   # most baseline lines (each holding a `#N`) stored in the state file
+WORDS_KEPT = 300   # most distinct words stored for one `#N`; a `#N` with more is UNKNOWN at the write, and kept
+IDS_KEPT = 200   # most `#N` ids stored; an id past it is UNKNOWN at the write, and kept
 
 
 def kept_tokens(text):
@@ -369,23 +369,38 @@ def names_other_repo(line, own=None):
                 for m in _REPO_PAIR.finditer(line)) or "://" in line or "github.com" in line)
 
 
-def pr_lines(text, own=None):
-    """(foreign, lines) for the `#N` ids of `text`. `foreign` is each id with an occurrence on a line that names another
-    repository (names_other_repo): never proved done from this repo. `lines` is {id: [line, ...]} for the other ids, up to
-    LINES_KEPT lines in all, each cut to LINE_KEPT_CHARS: the write reads them against the owner's repo names."""
-    foreign, lines, kept = [], {}, 0
+def line_words(line):
+    """The distinct lowercase words of `line`: the unit the write compares with the owner's repo names (reread_check.
+    names_a_repo). One home, so the words PreCompact stores and the words the write reads are cut the same way."""
+    return {w.rstrip(".-") for w in re.findall(r"[a-z0-9_][\w.-]*", line.lower())}
+
+
+def pr_words(text, own=None):
+    """(foreign, words) for the `#N` ids of `text`. `foreign` is each id with an occurrence on a line that names another
+    repository (names_other_repo): never proved done from this repo. `words` is {id: sorted words} for the other ids: every
+    distinct word of every line that holds the id, in full (line_words), so the write judges the whole line. An id whose
+    words pass WORDS_KEPT, or that comes after IDS_KEPT ids, has no entry: it is UNKNOWN at the write, and kept."""
+    foreign, words, over = [], {}, set()
     for line in text.splitlines():
         ids = [m.group(0) for m in _KEPT_PR.finditer(line)]
         if not ids:
             continue
         if names_other_repo(line, own):
             foreign += ids
-        elif kept < LINES_KEPT:
-            kept += 1
-            for each in ids:
-                lines.setdefault(each, []).append(line.strip()[:LINE_KEPT_CHARS])
+            continue
+        found = line_words(line)
+        for each in ids:
+            if each in over:
+                continue
+            if each not in words and len(words) >= IDS_KEPT:
+                over.add(each)
+                continue
+            words.setdefault(each, set()).update(found)
+            if len(words[each]) > WORDS_KEPT:
+                over.add(each)
+                del words[each]
     foreign = list(dict.fromkeys(foreign))
-    return foreign, {k: v for k, v in lines.items() if k not in foreign}
+    return foreign, {k: sorted(v) for k, v in words.items() if k not in foreign}
 
 
 def own_repo(cwd):
@@ -402,19 +417,19 @@ def own_repo(cwd):
 
 
 def _baseline_tokens(session_id, cwd=None):
-    """(kept tokens, foreign `#N` tokens, {`#N`: lines}) of the handoff as it stands now (([], [], {}) when it does not
+    """(kept tokens, foreign `#N` tokens, {`#N`: words}) of the handoff as it stands now (([], [], {}) when it does not
     exist), or None when it cannot be read."""
     try:
         with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
             text = f.read()
-        return (kept_tokens(text),) + pr_lines(text, own_repo(cwd) if cwd else None)
+        return (kept_tokens(text),) + pr_words(text, own_repo(cwd) if cwd else None)
     except FileNotFoundError:
         return [], [], {}
     except Exception:
         return None
 
 
-def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, lines=None):
+def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None, words=None):
     path = state_path(session_id)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     state = {
@@ -429,8 +444,8 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, f
         state["tokens"] = tokens
     if foreign:
         state["foreign"] = foreign
-    if lines:
-        state["lines"] = lines
+    if words:
+        state["words"] = words
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f)

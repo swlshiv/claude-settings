@@ -706,14 +706,14 @@ PROOF_MAX_IDS = 24
 PROOF_BUDGET = 30
 # One more read, once per write that has a `#N` to classify: the names of the repos of this repo's owner
 # (`gh repo list OWNER --limit PROOF_NAMES_LIMIT --json name`, one gh call, made beside the PR reads). A bare name of another
-# repo on a `#N`'s line makes the id foreign, so it is kept. A failed or empty read leaves only the owner/repo and URL test
-# that PreCompact made.
+# repo among a `#N`'s words makes the id foreign, so it is kept. A failed read, or an owner it cannot name, is UNKNOWN: a
+# dropped `#N` stays. A list that is known to name no other repo frees the id as before.
 PROOF_NAMES_TIMEOUT = 10
 PROOF_NAMES_LIMIT = 1000   # gh lists 30 repos unless told more
 def baseline(sid):
-    """(tokens, foreign, lines) PreCompact stored for the session: the ids the handoff held, the `#N` ids with a line that
-    names another repository, and {`#N`: lines} for the other `#N` ids. None when the state file is missing, unreadable or
-    not a good run."""
+    """(tokens, foreign, words) PreCompact stored for the session: the ids the handoff held, the `#N` ids with a line that
+    names another repository, and {`#N`: words} for the other `#N` ids that fit the caps (an id with no entry is UNKNOWN).
+    None when the state file is missing, unreadable or not a good run."""
     try:
         with open(ph.state_path(sid), "r", encoding="utf-8") as f:
             state = json.load(f)
@@ -721,10 +721,10 @@ def baseline(sid):
         base = base if isinstance(base, list) and all(isinstance(t, str) for t in base) else None
         foreign = state.get("foreign")
         foreign = foreign if isinstance(foreign, list) and all(isinstance(t, str) for t in foreign) else []
-        lines = state.get("lines")
-        lines = {k: [x for x in v if isinstance(x, str)] for k, v in lines.items() if isinstance(v, list)} \
-            if isinstance(lines, dict) else {}
-        return None if base is None else (base, foreign, lines)
+        words = state.get("words")
+        words = {k: {x for x in v if isinstance(x, str)} for k, v in words.items() if isinstance(v, list)} \
+            if isinstance(words, dict) else {}
+        return None if base is None else (base, foreign, words)
     except Exception:
         return None
 
@@ -814,24 +814,26 @@ def inbox_closed(sid, tokens):
 
 
 def repo_names(own, cwd):
-    """The lowercase bare names of the repos of `own`'s owner (an (owner, repo) pair), minus `own`'s own, from one gh read, or
-    None when `own` is unknown, the read fails or it lists none. Never raises."""
+    """The lowercase bare names of the repos of `own`'s owner (an (owner, repo) pair), minus `own`'s own, from one gh read:
+    a set, empty when the list names no other repo. None (UNKNOWN) when `own` is unknown or the read fails. Never raises."""
     try:
         if not own:
             return None
         rc, out, _err = importlib.import_module("ci_wake").gh(
             ["repo", "list", own[0], "--limit", str(PROOF_NAMES_LIMIT), "--json", "name"], cwd, PROOF_NAMES_TIMEOUT)
-        found = json.loads(out) if rc == 0 else []
+        if rc != 0:
+            return None
+        found = json.loads(out)
         names = {each["name"].lower() for each in found if isinstance(each, dict) and isinstance(each.get("name"), str)}
-        return names - {own[1].lower()} or None
+        return names - {own[1].lower()}
     except Exception:
         return None
 
 
-def names_a_repo(line, names):
-    """True when `line` holds the bare name of a repo in `names` (repo_names), as a whole word in any case. A repo named like
-    a common word keeps a `#N` on a line that holds it: the doubt keeps."""
-    return any(w.rstrip(".-") in names for w in re.findall(r"[a-z0-9_][\w.-]*", line.lower()))
+def names_a_repo(words, names):
+    """True when `words` (precompact_handoff.line_words of a line, or the words PreCompact stored) hold the bare name of a repo
+    in `names` (repo_names). A repo named like a common word keeps a `#N` on a line that holds it: the doubt keeps."""
+    return not names.isdisjoint(words)
 
 
 def gather_proofs(sid, after_text, cwd):
@@ -847,7 +849,7 @@ def gather_proofs(sid, after_text, cwd):
     try:
         if ph is None or not os.path.isfile(ph.rewrite_flag_path(sid)):
             return []
-        base, foreign, lines = baseline(sid) or ([], [], {})
+        base, foreign, words = baseline(sid) or ([], [], {})
         known = read_proofs(sid)
         dropped = [t for t in absent_items(base, after_text) if t not in known]
         prs = [t for t in dropped if t.startswith("#") and t not in foreign]
@@ -870,15 +872,18 @@ def gather_proofs(sid, after_text, cwd):
         done = [t for t in prs if states.get(int(t[1:])) in ("MERGED", "CLOSED")]
         merged = [t for t in stand if states.get(int(t[1:])) == "MERGED"]
 
-        def foreign_line(each):
-            return bool(names) and any(names_a_repo(line, names) for line in each)
+        def foreign_words(found):
+            return names_a_repo(found, names)
 
-        proven = {t for t in done if not foreign_line(lines.get(t, []))}
+        # A dropped `#N` is freed only when the names are known and the words PreCompact stored for it name no other repo.
+        # No names (a failed read, an unknown owner) or no stored words (past a cap) is UNKNOWN: the id stays.
+        proven = {t for t in done if names is not None and t in words and not foreign_words(words[t])}
         proven |= inbox_closed(sid, fbs) if fbs else set()
         if proven:
             write_proofs(sid, known | proven)
         return ["%s shows merged on GitHub, yet the handoff still keeps it under `%s`. Move it to what is done, or say it "
-                "is merged." % (t, name) for t in merged if not foreign_line(stand[t])]
+                "is merged." % (t, name) for t in merged
+                if names is None or not any(foreign_words(ph.line_words(line)) for line in stand[t])]
     except Exception as e:
         sys.stderr.write("reread_check: drop proofs: %s\n" % e)
         return []
