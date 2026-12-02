@@ -15179,6 +15179,54 @@ class JobCapWarning(Env):
         self.assertNotIn(RE_CAP, why)
 
 
+# ------------------------------------------------------------------ CI time caps: matrix legs
+# A matrix job's cap is keyed by its unexpanded name, `run (${{ matrix.os }})`, while its check run and job are named `run (windows-latest)`.
+# Two callers look a cap up by that name: Host.buckets (the check rows) and clear_rule.red_jobs (the jobs API rows), both through cap_minutes.
+# The cases pin those callers, so a fix may match at lookup time.
+LANE_TOUCHED = REPO / ".github" / "workflows" / "lane-touched-tests.yml"
+MATRIX_LEGS = ("run (windows-latest)", "run (macos-latest)")
+
+
+def api_job(name, conclusion, minutes):
+    """One Actions job as the jobs API lists it: started at START, finished `minutes` later."""
+    return {"name": name, "status": "completed", "conclusion": conclusion, "started_at": at(0), "completed_at": at(minutes),
+            "html_url": "https://github.com/swlshiv/claude-settings/actions/runs/100/job/201"}
+
+
+class JobCapByCheckName(Env):
+    """The cap of a matrix leg is found by its check-run name, as the callers look it up. The job is keyed by its name text, so
+    `run (windows-latest)` finds no cap; the cap is 60 in lane-touched-tests.yml, and a plain job id still maps."""
+    read = JobCapWarning.read  # the one step that captures what a caller prints (JobCapWarning)
+
+    def setUp(self):
+        super().setUp()
+        push_base(self, {".github/workflows/lane-touched-tests.yml": LANE_TOUCHED.read_text(encoding="utf-8")})
+
+    def test_checks_warns_a_matrix_leg_over_70_percent_of_its_cap(self):
+        for leg in MATRIX_LEGS:
+            with self.subTest(leg=leg):
+                host = CapsHost(self.co, [check("checks", "pass", 5), check(leg, "pass", 50)], [run("success")])
+                _, out = self.read(host, lambda h: h.checks(7))
+                hits = [l for l in out.splitlines() if f"job {leg}:" in l]
+                self.assertEqual(len(hits), 1, f"no 70% line for {leg} at 50 of its 60-minute cap: {out}")
+                self.assertIn("50 of 60 min", hits[0], out)
+
+    def test_red_jobs_reads_a_matrix_leg_cancelled_at_its_cap_as_a_timeout(self):
+        for leg in MATRIX_LEGS:
+            with self.subTest(leg=leg):
+                got, _, _ = CapsHost(self.co, [], [run("success")]).red_jobs([api_job(leg, "cancelled", 60)])
+                (bucket, _), = got[leg]
+                self.assertIn(RE_CAP, bucket, f"{leg} cancelled at its 60-minute cap reads as {bucket!r}, not a timeout")
+
+    def test_a_plain_job_name_still_maps_to_its_cap_on_both_callers(self):
+        host = CapsHost(self.co, [check("checks", "pass", 5), check("touched", "pass", 4)], [run("success")])
+        _, out = self.read(host, lambda h: h.checks(7))
+        self.assertIn("job touched: 4 of 5 min", out)
+        got, _, _ = CapsHost(self.co, [], [run("success")]).red_jobs([api_job("touched", "cancelled", 5)])
+        (bucket, _), = got["touched"]
+        self.assertIn(RE_CAP, bucket)
+
+
 class StampDeadlineFloor(Env):
     """Recovery rule: a deadline under the floor does not stop the merge. The merge waits max(deadlineMinutes, floor)
     and prints one line naming the fix. The floor is the largest job timeout-minutes plus 5, clamped at 360."""
