@@ -92,9 +92,9 @@ Owner, K18 and L3 on Sim Manager's sheet, 2026-11-25 16:01 CST, after the Nov 24
 - A refused or failed read or write prints one `UNKNOWN` line and the ready mark or the merge goes on.
 - `merge --audit-prs --labels` is the dry run: one line per PR in any state, with the types of its diff from git (`base.sha...head.sha`), no label written. A closed PR that was not merged reads `replaced by #N` only when a `REPLACED_MARKER` pointer comment names it, else `no ruling`.
 
-Not built: state labels, and any label on a PR outside the two runs above and the backfill below. Each waits on the owner (questions on Sim Manager's sheet).
+Not built: any label on a PR outside the two runs above and the backfill below. Each waits on the owner (questions on Sim Manager's sheet). The status labels are built; see `### Status labels`.
 
-Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only): on 2026-12-02 at 00:44 CST, type labels were added to 68 open PRs. The list came from the dry run `merge --audit-prs --labels`, and a one-off script that called `pr_types` and `Host.add_labels` wrote them. 4 already had theirs. PR 4123 was skipped, because its file read failed. REST count of open PRs with a type label: 4 of 73 before, 72 of 74 after.
+Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only). At 00:30 CST Dec 2, 4 of 73 open PRs already had a type label. At 00:44 CST Dec 2, a one-off script added type labels to 68 open PRs, so 72 of 74 open PRs then had one. The list came from the dry run `merge --audit-prs --labels`, and the script called `pr_types` and `Host.add_labels`. PR 4123 was skipped: the one-off script's Windows cp1252 decode failed on its file. The skip was the script's, not the tool's. At 01:52 CST Dec 2, PR 4123 was labelled type:plumbing: 72 of 73 open PRs then had one (open PRs closed in between). The backfill labelled 69 PRs in all: 68 at 00:44 CST and PR 4123 at 01:52 CST.
 
 Readers:
 
@@ -110,6 +110,46 @@ Build order. Part 3b starts only after part 1 merges. This record sets no other 
 3a. Ready and stalled steps get one next act in `skills/roadmap/build.py`, plus a ready count. Branch `ready-steps-next-act`.
 3b. After part 1 merges: `merge/merge.py` adds `--reviewed --json` and makes the stale-record act match this record. A held record on an old head falls through to the label rules, as above; part 1 tests stale first, so 3b fixes that order. The publisher runs it inside the read it already makes and passes the result in the live file. `skills/roadmap/build.py` shows each PR's next act and prints the `stalled pr:` line; it starts no process.
 4. `lint/report_guard.py` checks the report's `Unstarted:` line against the ready list, the on-merge Deviations line, and the parser gaps on PR #1503. It also holds triage until each `stalled pr:` line is disposed, as it does for `stalled step:` lines. Per the 13:20 ruling, those gaps are fixed here, not filed as notes.
+
+### Status labels
+
+Rulings:
+
+- Owner, 12:11 CST Nov 29, 2026: asked for the words superseded, wrapped, stale, unknown and dead-end on closed and idle pull requests. The label for an idle draft is `parked`. No `status:stale` label exists.
+- Owner, 12:20 CST Nov 29, "approved" (b): old open drafts are labelled held or parked. An idle draft with no `Waits on:` line is `parked`, and reads red until it gets one.
+- Owner, 19:03 CST Nov 24: labels are created on first use, with no per-repo setup.
+- Labels only, never a close. The sweep closes no pull request.
+
+What is built (`merge/merge.py`):
+
+- `STATUS_LABELS` names four labels: `status:wrapped`, `status:superseded`, `status:dead-end`, `status:unknown`. None is a hold label, so none holds a pull request.
+- `pr_status` is the one rule. It is pure: it reads no file and makes no call.
+  - Merged: no status label.
+  - Closed and not merged: the status of the newest pointer line, else `status:unknown`. `Replaced by #m` gives superseded, `Merged in #n` gives wrapped, `Dead end: <note>` gives dead-end. The `REPLACED_MARKER` form still counts. A hold label it carries is kept and judged.
+  - Open: any `status:*` label is removed.
+  - Open draft with a `Waits on:` line: no hold label changes.
+  - Open draft with no `Waits on:` line, head idle over `STALE_DAYS`, and no hold label: adds `parked`, with a JUDGE row. A draft that already carries held, parked or replaced gets nothing added.
+  - A parked draft with no `Waits on:` line whose head moved within `STALE_DAYS` loses `parked`.
+  - A head date that cannot be read: no change, with a JUDGE row.
+  - Open and ready: no status label.
+  - `held` and `replaced` are never removed.
+- Activity is the head commit's committer date, read from every pull head by one `git for-each-ref`. Never `updated_at`, which a label write bumps. A label write does not reset the idle clock.
+- The sweep is `merge --audit-prs --labels --status [--since DATE] [--write]`. Without `--write` it is a dry run (GitHub GETs, one git fetch, one for-each-ref, no label write): one row per pull request inside the date floor, `#n STATE; status: <label|none> (why); waits: <item|none>; head Nd`, plus `; JUDGE:` where a person must read it. With `--write`, it posts one write per pull request whose added labels change and one delete per removed label. It writes nothing when nothing differs. A failed write prints `UNKNOWN` on its row, and the sweep goes on. It touches no type, batch, held or replaced label, only `parked`, by the rule.
+- The date floor is `STATUS_SINCE` (the value of `REPLACED_SINCE`) unless `--status --since` gives a UTC time or a day. A pull request with every time before the floor gets no row. `--review-tally --since` takes a UTC time only.
+- The floor limits the pointer read only. A `Waits on:` line is read whatever its date, for every open draft with a row.
+- The write gate is `STATUS_WRITE_OPEN = False` in `merge/merge.py`, read at call time. While it is False, `--write` is refused: a non-zero exit, no POST or DELETE. The refusal says the write waits on owner questions 36 (the idle threshold) and 37 (the PRs closed before Nov 14), asked 02:00 CST Dec 2, open on the sheet at line 90. The owner's answer flips the constant. This is the coordinator's hold, not an owner ruling.
+
+Pending owner questions 36 and 37:
+
+- `merge/merge.py: STALE_DAYS = 14`. Unmeasured: a first guess, and the default pending the owner's pick.
+- `merge/merge.py: REPLACED_SINCE = "2026-11-14T04:01:58Z"`. `STATUS_SINCE`, the status sweep's default floor, takes this value.
+- No label is written live until the owner answers questions 36 and 37. The flag exists and the gate refuses it (`STATUS_WRITE_OPEN`, above). The build's tests write only to fakes.
+
+Cost (the docstring of `audit_status_labels`; the `Waits on:` read was measured once, at 05:12 CST Dec 2, 2026, from the oldest open draft's creation on Nov 12: 53 pages, 5293 comments, 34 s, cheaper than one read per open draft at about 70 calls; the pointer read is unmeasured): one `GET pulls?state=all` per 100 pull requests; one `GET pulls/N` for each closed row whose list row has no `merged_at`; one read of the repo's comments per page since the floor (the pointers); a second read of the repo's comments per page since the oldest open draft with a row was created, only when that is before the floor (the `Waits on:` lines: every comment page of the repo since that date, so its cost grows with the oldest draft's age, not with the draft count; a read past the page ceiling is a Stop); one `git fetch` of the pull heads and one `git for-each-ref`; and, with `--write`, one write per changed label call, none when nothing changes. No timer, no file, no process. It runs on demand.
+
+Test line: `PrStatusRule` (`merge/test_merge.py`) covers each branch of `pr_status`. `AuditStatusLabels` covers the dry-run row format, the JUDGE rows, no write without `--write`, and the `--since` floor. `StatusLabelSync` covers `--write`: it changes only what differs, and touches `parked` only by the rule. In `merge/test_pr_ledger.py`, `test_a_status_label_never_holds_a_pull_request` guards that no status label holds a pull request. The parked-red rule is covered by the existing `test_a_held_draft_with_no_waits_line_reads_red`.
+
+Known gap: a closed pull request whose only pointer predates the date floor reads `status:unknown`. A run with an earlier `--status --since` reads it.
 
 ## The cost
 

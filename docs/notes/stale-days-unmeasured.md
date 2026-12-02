@@ -1,0 +1,1 @@
+- stale-days-unmeasured: STALE_DAYS 14 in merge/merge.py is unmeasured and pending the owner's pick (question 36). Seen: 2026-12-02 x1

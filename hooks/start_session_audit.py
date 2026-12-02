@@ -23,10 +23,12 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import own_session  # noqa: E402  the one home of the local id shape
 
 
-# A session id such as session_abc. The field name session_id and the word session_start are not ids.
-SESSION_ID = re.compile(r"\bsession_(?!(?:id|start)\b)[A-Za-z0-9][A-Za-z0-9_-]*")
+# A session id such as session_abc, or a local id (own_session._LOCAL_ID, the one home of that shape). The field name
+# session_id and the word session_start are not ids.
+SESSION_ID = re.compile(r"\bsession_(?!(?:id|start)\b)[A-Za-z0-9][A-Za-z0-9_-]*|\b" + own_session._LOCAL_ID)
 
 
 def response_text(response, depth=0):
