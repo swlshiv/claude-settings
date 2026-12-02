@@ -9,7 +9,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # the owner in any wording: "owner", "the owner", "Owner's ruling"
+NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # matches the word "owner" alone, so every wording of the owner needs owner_picked
 REQUIRED = ("id", "value", "unit", "imposer", "source", "date")
 ID_FORM = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 DATE_FORM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
