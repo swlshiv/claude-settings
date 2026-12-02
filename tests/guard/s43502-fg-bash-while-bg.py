@@ -533,7 +533,8 @@ LOG_CHECKS = LOG_CHECKS + FG_SCOPE_CHECKS
 # line holds no end marker (`[exited with code N]` or `[killed]`), and it is under 24 h old. A missing output file reads
 # as not running. The age runs from the launch timestamp to the newest timestamp of the transcript, so no clock is read, and every
 # timestamp here is fixed. Only a long background command counts: `sleep`, `mail wait` and background agents do not.
-# The checkout is the folder of the run (the launch record's cwd), compared with the checkout the call moves, by stat.
+# The checkout is the folder of the run, compared with the checkout the call moves, by stat. The run's folder is the cd
+# target when its command starts with `cd <dir> &&` (guard_core._run_dir), else the launch record's cwd.
 
 BTS_TREE = os.path.join(ROOT, "bts-tree")  # the checkout a background merge runs in
 BTS_SECOND = os.path.join(ROOT, "bts-second")  # a second checkout of this session, with no background work in it
@@ -563,11 +564,12 @@ def bts_use(call_id, name, tool_input, timestamp, cwd=BTS_TREE):
         {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}]}}
 
 
-def bts_launch(call_id, command, job_id, out, timestamp=BTS_T0):
-    """A background command in BTS_TREE, and its launch result, which names the output file out."""
+def bts_launch(call_id, command, job_id, out, timestamp=BTS_T0, cwd=BTS_TREE):
+    """A background command launched from folder cwd (BTS_TREE by default), and its launch result, which names the output
+    file out."""
     text = "Command running in background with ID: %s. Output is being written to: %s" % (job_id, out)
     return [bts_use(call_id, "Bash", {"command": command, "description": "tree switch test", "run_in_background": True},
-                    timestamp),
+                    timestamp, cwd=cwd),
             fg_result(call_id, text, {"stdout": "", "stderr": "", "interrupted": False, "backgroundTaskId": job_id},
                       timestamp)]
 
@@ -625,6 +627,13 @@ BTS_STATES = {
     "midfile-end": (bts_merge_job("midfile-end"), "[exited with code 0]\nmore output came after the marker\n"),
     "empty": (bts_merge_job("empty"), ""),
     "long-live": (bts_merge_job("long-live"), "merge 4111: " + "still waiting on the checks, " * 12 + "\n"),
+    # A cd-prefixed run launched from BTS_SECOND. Its run's folder is the cd target BTS_TREE, not the launch folder.
+    "merge-cd-from-second": (bts_launch("call-merge-cd-from-second", "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                                        "job-merge-cd-from-second", bts_output("merge-cd-from-second"), cwd=BTS_SECOND),
+                             BTS_NOTE),
+    # The control: the same cd-prefixed run launched from BTS_TREE itself, so its folder is the launch folder too.
+    "merge-cd-from-tree": (bts_launch("call-merge-cd-from-tree", "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                                      "job-merge-cd-from-tree", bts_output("merge-cd-from-tree")), BTS_NOTE),
 }
 
 
@@ -696,6 +705,12 @@ bts_refuse("fg-bash-while-bg: tree switch: a switch with run_in_background true 
            "git switch " + BTS_BRANCH, "merge-live", lacks=(BTS_BRANCH,), run_in_background=True)
 bts_refuse("fg-bash-while-bg: tree switch: a detached checkout of a sha is still refused with an empty folder on PATH",
            "git checkout --detach " + BTS_SHA, "merge-live", lacks=(BTS_SHA,), env_path=NOGIT_PATH)
+bts_refuse("fg-bash-while-bg: tree switch: a switch to a dotted branch name, release-1.2, is refused while a background merge runs in its checkout",
+           "git switch release-1.2", "merge-live", lacks=("release-1.2",))
+bts_refuse("fg-bash-while-bg: tree switch: a checkout in the cd target is refused when the background cd merge was launched from another folder",
+           "git checkout " + BTS_BRANCH, "merge-cd-from-second", lacks=(BTS_BRANCH,))
+bts_refuse("fg-bash-while-bg: tree switch: a checkout in the folder of a background cd merge launched there is refused",
+           "git checkout " + BTS_BRANCH, "merge-cd-from-tree", lacks=(BTS_BRANCH,))
 
 # REFUSED on liveness. The output file is there and holds no end marker, or it is empty, or its marker is not last.
 bts_refuse("fg-bash-while-bg: tree switch: a background merge whose output ends mid-file with a marker and more output is refused",
@@ -707,7 +722,8 @@ bts_refuse("fg-bash-while-bg: tree switch: a background merge whose output file 
 bts_refuse("fg-bash-while-bg: tree switch: a background merge whose long output holds no end marker is refused",
            "git switch " + BTS_BRANCH, "long-live", lacks=(BTS_BRANCH,))
 
-# ALLOWED. Reads, new branches with no start point, detaches with no target, and the same command in another checkout.
+# ALLOWED. Reads, new branches with no start point, detaches with no target, path-only resets that touch the index, and
+# the same command in another checkout.
 bts_allow("fg-bash-while-bg: tree switch: a read, git log, is allowed while a background merge runs in its checkout",
           "git log --oneline -3", "merge-live")
 bts_allow("fg-bash-while-bg: tree switch: a read of a revision, git show HEAD:notes.txt, is allowed while a background merge runs",
@@ -742,6 +758,12 @@ bts_allow("fg-bash-while-bg: tree switch: a switch from an agent, with agent_id 
           "git switch " + BTS_BRANCH, "merge-live", agent_id="agent-own-call", agent_type="general-purpose")
 bts_allow("fg-bash-while-bg: tree switch: a switch with no transcript is allowed",
           "git switch " + BTS_BRANCH, None)
+bts_allow("fg-bash-while-bg: tree switch: a checkout in the launch folder is allowed when the background cd merge's run is in another folder",
+          "git checkout " + BTS_BRANCH, "merge-cd-from-second", cwd=BTS_SECOND)
+bts_allow("fg-bash-while-bg: tree switch: a reset of a path, git reset src, is allowed while a background merge runs in its checkout",
+          "git reset src", "merge-live")
+bts_allow("fg-bash-while-bg: tree switch: a reset of one path to a revision, git reset HEAD~1 file.txt, is allowed while a background merge runs",
+          "git reset HEAD~1 file.txt", "merge-live")
 
 # ALLOWED on liveness: an end marker that is last, a missing output file, and a launch more than 24 h before the newest timestamp.
 bts_allow("fg-bash-while-bg: tree switch: a switch is allowed once a short output file ends with an exit 0 marker",
@@ -779,6 +801,14 @@ BTS_SCOPE_CHECKS = (
                      bts_transcript("merge-live"), "merge-live")),
     ("fg-bash-while-bg scope: the old transcript holds a launch before BTS_T0 and a newer record at BTS_T0",
      bts_scope_check((BTS_OLD, BTS_T0), ("<task-notification>",), bts_transcript("old"), "old")),
+    ("fg-bash-while-bg scope: the merge-cd-from-second transcript launches from the second checkout and cd's into the first",
+     bts_scope_check(('"backgroundTaskId": "job-merge-cd-from-second"', "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                      '"cwd": "%s' % json.dumps(BTS_SECOND)[1:-1]), ("<task-notification>",),
+                     bts_transcript("merge-cd-from-second"), "merge-cd-from-second")),
+    ("fg-bash-while-bg scope: the merge-cd-from-tree transcript launches from the first checkout and cd's into it",
+     bts_scope_check(('"backgroundTaskId": "job-merge-cd-from-tree"', "cd '%s' && %s" % (slash(BTS_TREE), BTS_MERGE),
+                      '"cwd": "%s' % json.dumps(BTS_TREE)[1:-1]), ("<task-notification>",),
+                     bts_transcript("merge-cd-from-tree"), "merge-cd-from-tree")),
     ("fg-bash-while-bg scope: the missing state has a transcript and no output file",
      (lambda: (True, "the missing state has no output file") if not os.path.exists(bts_output("missing"))
       else (False, "the missing state's output file exists, so the missing-file case reads a file that is there"))),
