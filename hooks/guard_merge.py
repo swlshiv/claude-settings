@@ -3863,10 +3863,11 @@ def prior_work_lane_hit(tool: str, tool_input):
 
 
 # ---- A lane brief names a slug or a role, never a session id (rule brief-ids-in-roster)
-# A session id as a brief types it, in any case. SESSION_ID_RE (guard_shared_tree) is a full match, so this scans: the id
-# is `session_`, a digit, then letters and digits, so a parameter name such as `session_id` is no id, and a `.md`, a dot or
-# a dash after the id is not part of it.
-_BRIEF_ID = re.compile(r"(?<![A-Za-z0-9_])session_[0-9][A-Za-z0-9]*", re.IGNORECASE)
+# A session id as a brief types it, in any case: the `session_` form, or a local id (own_session._LOCAL_ID, the one home of
+# that shape). SESSION_ID_RE (guard_shared_tree) is a full match, so this scans: a `session_` id is `session_`, a digit, then
+# letters and digits, so a parameter name such as `session_id` is no id, and a `.md`, a dot or a dash after the id is not
+# part of it.
+_BRIEF_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + own_session._LOCAL_ID + ")", re.IGNORECASE)
 _DATA_QUOTES = "`\""  # an id with one of these right before it and right after it is data (an incident quote)
 # A line that opens a brief: an optional markdown lead, then Grant: or Lane brief:. The lead is _MARKDOWN_LEAD plus the
 # list dash, which the other readers of the lead do not take.
@@ -3908,7 +3909,7 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
         text = tool_input.get("prompt")
     else:
         return None
-    if not isinstance(text, str) or "session_" not in text.lower():
+    if not isinstance(text, str) or not any(word in text.lower() for word in ("session_", "local_")):
         return None
     try:
         bare = _bare_ids_in(text)

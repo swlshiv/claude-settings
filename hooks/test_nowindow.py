@@ -27,6 +27,10 @@ import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)  # hooks/_nowindow.py imports git_bash by name
+sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+
 HELPER_PATH = os.path.join(HERE, "_nowindow.py")
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -199,6 +203,42 @@ class HelperContract(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 self.fail("kill_tree did not end its process on POSIX")
             self.assertEqual(taskkill.call_count, 0, "kill_tree called taskkill_tree on POSIX")
+
+
+class BashLookupOnWindows(unittest.TestCase):
+    """On Windows, resolve_program("bash") with no Git Bash on the PATH it is given never returns the WSL launcher in System32."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = _test_temp.run_folder()  # not `run`: that name is TestCase.run
+
+    def setUp(self):
+        self.h = load_helper()
+        self.system32 = os.path.join(self.folder, "Windows", "System32")
+        os.makedirs(self.system32, exist_ok=True)
+        # The launcher's stand-in, in the PATHEXT spelling that shutil.which looks for on a case-sensitive runner too.
+        self.stub = os.path.join(self.system32, "bash.EXE")
+        with open(self.stub, "w") as handle:
+            handle.write("")
+        os.chmod(self.stub, 0o755)
+        self.env = {"PATH": self.system32, "SystemRoot": os.path.join(self.folder, "Windows")}
+
+    def test_bash_with_no_git_bash_is_not_the_wsl_launcher(self):
+        import git_bash
+        from git_bash import find_git_bash
+        self.assertTrue(os.path.isfile(self.stub), "scope: the launcher stand-in is not on disk")
+        self.assertIsNone(find_git_bash(nt=True, environ=self.env),
+                          "scope: find_git_bash found a Git Bash, so the fallback is not reached")
+        # resolve_program imports find_git_bash by name on each call, so the patch on the git_bash module is the one it reads.
+        # The real lookup calls shutil.which, which fails under the faked Windows platform on a non-Windows Python. This case pins the fallback, so the lookup is stubbed to None.
+        with on_platform(True), mock.patch.object(git_bash, "find_git_bash", return_value=None) as finder:
+            got = self.h.resolve_program("bash", self.env)
+        finder.assert_called_once_with(nt=True, environ=self.env)
+        self.assertIsInstance(got, str, "resolve_program(\"bash\") returned %r, not a program path" % (got,))
+        self.assertNotEqual(os.path.normcase(os.path.dirname(got)), os.path.normcase(self.system32),
+                            "resolve_program(\"bash\") returned the WSL launcher in System32: %r" % got)
+        self.assertTrue(os.path.isabs(got),
+                        "resolve_program(\"bash\") returned the bare name %r, which CreateProcess also finds in System32" % got)
 
 
 if __name__ == "__main__":
