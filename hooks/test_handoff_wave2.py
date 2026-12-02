@@ -4351,6 +4351,13 @@ INBOX_CLOSED = ("- fb-1320-1 [note] -> docs/notes/example.md [closed]\n"
 NAMES_FOR_OWNER = ["example-repo", "q_max"]   # this repo's bare name, and a second repo of the same owner
 NAMES_PAST_FIRST_PAGE = ["repo-%02d" % n for n in range(1, 31)] + ["q_max"]   # q_max is the 31st name
 STAND_LINES = ("- `#3873` open pull request line", "- `#3874` open pull request line")
+# A 295-character line: the bare name q_max sits past char 240, the cut the old PreCompact made. The control line has the
+# same length and names no repo.
+LONG_NAME_LINE = "- `#959` pull request to merge, " + "with its own words here, " * 10 + "on q_max main"
+LONG_PLAIN_LINE = "- `#959` pull request to merge, " + "with its own words here, " * 10 + "on the default branch"
+# 200 distinct ids, each on a line that names no repo, fill the id cap (IDS_KEPT = 200). #959 is the 201st id, past it.
+CAP_FILLER = ["- `#%d` open work line with its own words here" % n for n in range(4001, 4201)]
+CAP_PLAIN_959 = "- `#959` pull request to merge"
 
 
 def tok_lines(tokens):
@@ -4393,21 +4400,24 @@ def write_inbox(c, sid, text):
         f.write(text)
 
 
-def drop_flow(c, dropped, gh=DROP_GH, inbox=None, before_stop=None):
-    """One compaction, an audit that names no id, and a guard-routed rewrite that drops the `dropped` lines."""
+def drop_flow(c, dropped, gh=DROP_GH, inbox=None, before_stop=None, base_text=None, rewrite_text=None):
+    """One compaction, an audit that names no id, and a guard-routed rewrite that drops the `dropped` lines. `base_text`
+    and `rewrite_text` replace the handoff the compaction starts from and the rewrite the flow writes."""
     gh_answers(c, gh)
     if inbox is not None:
         write_inbox(c, SID, inbox)
-    return rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=drop_base_text(),
-                        rewrite_text=drop_text(dropped), before_stop=before_stop)
+    return rewrite_flow(c, SID, (), reply=NO_LIST, full=True,
+                        baseline_text=base_text if base_text is not None else drop_base_text(),
+                        rewrite_text=rewrite_text if rewrite_text is not None else drop_text(dropped),
+                        before_stop=before_stop)
 
 
 def case_drop_merged_pr_may_go():
     """Fails on the old code. REST shows #3840 merged, so a rewrite that drops its line may go. The audit lists no id, so only
-    the proof can free it: on main the rewrite is refused."""
+    the proof can free it: on main the rewrite is refused. The names list is the owner's known list, which the write reads."""
     c = Case("drop-merged")
     try:
-        f = drop_flow(c, ("#3840",))
+        f = drop_flow(c, ("#3840",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
         step("a rewrite that drops #3840, which REST shows merged, passes Stop", rewrite_passes_why(f["stop"]))
@@ -4419,7 +4429,7 @@ def case_drop_closed_pr_may_go():
     """Fails on the old code. REST shows #3841 closed without a merge: the id may go, as a merged one may."""
     c = Case("drop-closed")
     try:
-        f = drop_flow(c, ("#3841",))
+        f = drop_flow(c, ("#3841",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
         step("a rewrite that drops #3841, which REST shows closed, passes Stop", rewrite_passes_why(f["stop"]))
@@ -4523,7 +4533,8 @@ def case_stop_reads_proofs_not_rest():
     the write gathered, and makes no gh call during Stop (the count is the same before and after)."""
     c = Case("stop-proofs")
     try:
-        f = drop_flow(c, ("#3840",), before_stop=lambda cc: gh_answers(cc, {"#3840": GH_FAILS}))
+        f = drop_flow(c, ("#3840",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER),
+                      before_stop=lambda cc: gh_answers(cc, {"#3840": GH_FAILS}))
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
         step("Stop passes a drop that the write proved, with REST failing at Stop", rewrite_passes_why(f["stop"]))
@@ -4726,15 +4737,82 @@ def case_foreign_bare_name_past_first_page_keeps_its_pr():
         c.cleanup()
 
 
-def case_names_read_failure_keeps_today_rule():
-    """GREEN control. The names read fails, so no name is known and the line is no foreign line. Today's rule stands: the local
-    read shows #959 merged, and the drop passes Stop, as it does on the old code."""
+def case_long_line_name_past_cut_keeps_its_pr():
+    """Fails on the old code. #959's line is 295 characters and names q_max past char 240, the cut the old PreCompact stores.
+    The stored line names no other repo, so the local read, which shows #959 merged, frees the drop. The write judges the
+    whole line, every distinct word, so q_max is found and the id is kept (decision precompact-handoff, 17:19 CST Nov 26,
+    2026 and the Sim Manager pick, 00:47 CST Dec 2, 2026: UNKNOWN keeps the id)."""
+    c = Case("long-name")
+    try:
+        if not step("the fixture's bare name sits past the 240-character cut",
+                    "" if len(LONG_NAME_LINE) > 240 and LONG_NAME_LINE.find("q_max") >= 240 else "the name is inside the cut"):
+            return
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER),
+                      base_text=full_handoff(work=[LONG_NAME_LINE]), rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a line whose bare name q_max sits past the cut, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_long_line_plain_name_may_go():
+    """GREEN control, the same length. The 295-character line names no other repo at all, so the write reads it whole and the
+    merged #959 may go. Only the name past the cut decides the case above, not the length."""
+    c = Case("long-plain")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER),
+                      base_text=full_handoff(work=[LONG_PLAIN_LINE]), rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a long line that names no other repo, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_unstored_line_keeps_its_pr():
+    """Fails on the old code. #959 is the 201st distinct id, past the cap of 200 ids (IDS_KEPT), so PreCompact stores no entry
+    for it. An id with no entry is UNKNOWN, so it is kept and a rewrite that drops it is refused at Stop. On the old code,
+    where the cap was 120 lines, #959's line is unstored and the local read frees the drop."""
+    c = Case("unstored")
+    try:
+        f = drop_flow(c, ("#959",), base_text=full_handoff(work=CAP_FILLER + [CAP_PLAIN_959]),
+                      rewrite_text=full_handoff(work=CAP_FILLER + [job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, the line past the cap that PreCompact did not store, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_stored_line_plain_name_may_go():
+    """GREEN control. The same merged #959, on the first line that holds a #N, is stored, names no other repo, and may go.
+    Only the position past the cap separates this case from the one above."""
+    c = Case("stored")
+    try:
+        f = drop_flow(c, ("#959",), base_text=full_handoff(work=[CAP_PLAIN_959] + CAP_FILLER),
+                      rewrite_text=full_handoff(work=CAP_FILLER + [job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, stored on its own line, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_names_read_failure_keeps_the_id():
+    """Fails on the old code. The names read fails, so the write cannot tell whether q_max, which the line of #959 names,
+    is another repo of the owner. UNKNOWN keeps the id (decision precompact-handoff, 17:19 CST Nov 26, 2026 and
+    the Sim Manager pick, 00:47 CST Dec 2, 2026). The old code reads the local #959 as merged and passes Stop. The
+    known-empty control is case_empty_names_read_keeps_today_rule."""
     c = Case("names-fail")
     try:
         f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names={"fail": "HTTP 500: server error"}))
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
-        step("a rewrite that drops #959 passes Stop when the names read fails", rewrite_passes_why(f["stop"]))
+        step("a rewrite that drops #959 is refused at Stop when the names read fails", rewrite_block_why(f["stop"], "#959"))
     finally:
         c.cleanup()
 
@@ -4960,7 +5038,11 @@ def main() -> int:
     case_drop_asks_once_per_distinct_id()
     case_foreign_bare_name_line_keeps_its_pr()
     case_foreign_bare_name_past_first_page_keeps_its_pr()
-    case_names_read_failure_keeps_today_rule()
+    case_long_line_name_past_cut_keeps_its_pr()
+    case_long_line_plain_name_may_go()
+    case_unstored_line_keeps_its_pr()
+    case_stored_line_plain_name_may_go()
+    case_names_read_failure_keeps_the_id()
     case_empty_names_read_keeps_today_rule()
     case_line_naming_this_repo_keeps_its_pr_provable()
     case_stand_and_names_reads_are_the_only_calls()
