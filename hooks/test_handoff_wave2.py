@@ -4869,6 +4869,84 @@ def case_stand_and_names_reads_are_the_only_calls():
         c.cleanup()
 
 
+def missing_reply(token):
+    """An audit reply that lists `token` as its one MISSING item, with empty STALE and DONE lists."""
+    return "\n".join(["MISSING", "- `%s` the token the rewrite must keep" % token, "STALE", "- none", "DONE", "- none", ""])
+
+
+def case_fb_suffix_holds_its_feedback_id():
+    """The kept id of `fb-0102-3-x` is `fb-0102-3`, and a rewrite that keeps the line holds it. On the old code _held
+    reads the hyphen after `fb-0102-3` as the end of the token, so Stop refuses a rewrite that keeps the line."""
+    c = Case("fb-suffix")
+    try:
+        f = drop_flow(c, (), base_text=full_handoff(work=["- `fb-0102-3-x` feedback to answer on the merge"]),
+                      rewrite_text=full_handoff(work=["- `fb-0102-3-x` feedback to answer on the merge", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps the line fb-0102-3-x, which holds fb-0102-3, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_lease_brake_holds_lease_at_stop():
+    """The audit lists `lease` as MISSING. A rewrite that keeps the line `lease-brake` holds `lease`, so Stop passes. On the
+    old code _held reads the hyphen after `lease` as the end of the token, and Stop refuses the rewrite."""
+    c = Case("lease-brake")
+    try:
+        f = rewrite_flow(c, SID, (), reply=missing_reply("lease"), full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `lease-brake` brake to release on the merge", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps the line lease-brake, which holds the MISSING lease, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_job_suffix_holds_its_job_id_at_stop():
+    """The audit lists `b1x2y3` as MISSING. A rewrite that keeps the line `job b1x2y3-running` holds `b1x2y3`, so Stop
+    passes. On the old code _held reads the hyphen after `b1x2y3` as the end of the token, and Stop refuses the rewrite."""
+    c = Case("job-suffix")
+    try:
+        f = rewrite_flow(c, SID, (), reply=missing_reply("b1x2y3"), full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `job b1x2y3-running` background job, still running", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps the line job b1x2y3-running, which holds the MISSING b1x2y3, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_cs_step_is_no_step_id_at_compaction():
+    """`cs-step:foo-bar` is no step id, so PreCompact keeps no token for it: a rewrite that drops the line passes Stop.
+    On the old code the lookbehind reads the hyphen before `step:` as a word edge, so the id is kept and Stop refuses."""
+    c = Case("cs-step-kept")
+    try:
+        f = drop_flow(c, (), base_text=full_handoff(work=["- `cs-step:foo-bar` step line to finish"]),
+                      rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops the line cs-step:foo-bar, which is no step id, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_cs_step_holds_no_step_id_at_stop():
+    """The audit lists `step:foo` as MISSING. A rewrite that keeps only `cs-step:foo` does not hold `step:foo`, so Stop
+    refuses it for step:foo. On the old code _held reads `step:foo` inside `cs-step:foo` as held, so Stop passes."""
+    c = Case("cs-step-held")
+    try:
+        f = rewrite_flow(c, SID, (), reply=STEP_MISSING, full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `cs-step:foo` open step with its own words here", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps only cs-step:foo is refused at Stop for the MISSING step:foo",
+             rewrite_block_why(f["stop"], "step:foo"))
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     print("Part 1: SessionEnd pointer, SessionStart reorient (hooks/precompact_handoff.py)")
     case_session_end_clear_writes_pointer()
@@ -5055,6 +5133,11 @@ def main() -> int:
     case_step_missing_id_is_refused()
     case_precompact_state_holds_step_and_lane_ids()
     case_audit_brief_asks_for_step_and_lane_ids()
+    case_fb_suffix_holds_its_feedback_id()
+    case_lease_brake_holds_lease_at_stop()
+    case_job_suffix_holds_its_job_id_at_stop()
+    case_cs_step_is_no_step_id_at_compaction()
+    case_cs_step_holds_no_step_id_at_stop()
 
     if FAILED:
         print()
