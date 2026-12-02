@@ -58,6 +58,10 @@ Part 10, the rewrite check (hooks/reread_check.py --stop, decision precompact-ha
 the audit spawn judges the rewritten handoff. Required: the #N and fb- ids the handoff held at PreCompact
 (the token set state.json keeps), the audit's MISSING ids, and the job ids that stall_watch.scan_jobs shows
 live. The audit's DONE and STALE ids may go. An unreadable audit falls back to the baseline and the live jobs.
+Re-pinned under the owner ruling of 17:19 CST Nov 26, 2026 (option a), with the Sim Manager pick of 00:47 CST
+Dec 2, 2026: a #N or fb- id may also go on a proof, which the guard gathers at the write (REST shows the PR merged
+or closed; the owner-feedback inbox marks the id closed). Stop reads the proofs and makes no REST call. Part 12
+holds those cases, and the rest of Part 10 is unchanged.
 A failed PreCompact state passes and clears the flag with one line. Helper: `precompact_handoff.py
 --audit-brief` prints the brief, and the brief names the transcript path.
 
@@ -261,6 +265,111 @@ def spellings(path):
 
 BAD_STDIN = (("empty", ""), ("JSON list", "[]"), ("JSON null", "null"), ("not JSON", "{not json"))
 
+# The gh stand-in. Every case runs with it first on PATH and with the folder of the real gh left off PATH, so no case
+# reaches GitHub. GH_REPO names a fake repo (never the real origin), and the stand-in answers that repo's #N ids from
+# the case's fixture as bare keys ("#N"). Another owner/repo answers from "owner/repo#N", and a key with no entry
+# is a 404. No fixture at all fails every call. The stand-in is its own copy: test_ci_wake.py's stand-in is written at
+# that file's import, and test_guard's make_fake_gh is loaded into the guard harness, which this stdlib file does not run.
+GH_LOCAL_REPO = "example-owner/example-repo"
+GH_MERGED = {"state": "closed", "merged": True}   # a fixture answer: the PR is merged
+GH_CLOSED = {"state": "closed"}                  # closed, not merged
+GH_OPEN = {"state": "open"}
+GH_FAILS = {"fail": "HTTP 500: server error"}    # a REST failure, not a 404
+GH_ENV_DROP = {"PATH", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GH_CONFIG_DIR"}
+GH_STUB_SRC = r'''
+import json, os, re, sys
+REST = re.compile(r"^repos/([^/]+)/([^/]+)/(?:pulls|issues)/(\d+)$")
+
+def key_of(argv):
+    local = tuple(os.environ.get("GH_STUB_LOCAL", "").split("/", 1))
+    if argv[:2] == ["pr", "view"] and len(argv) > 2 and argv[2].isdigit():
+        return "#" + argv[2], None
+    if argv[:1] == ["api"]:
+        for arg in argv[1:]:
+            m = REST.match(arg)
+            if m:
+                owner, name, number = m.groups()
+                if (owner, name) in (("{owner}", "{repo}"), local):
+                    return "#" + number, number
+                return "%s/%s#%s" % (owner, name, number), number
+    return None, None
+
+def main(argv):
+    log = os.environ.get("GH_STUB_LOG")
+    if log:
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(json.dumps(argv) + "\n")
+    key, number = key_of(argv)
+    if key is None:
+        sys.stderr.write("stub gh: unsupported: %s\n" % " ".join(argv))
+        return 1
+    table = {}
+    fixture = os.environ.get("GH_STUB_FIXTURE", "")
+    if fixture and os.path.isfile(fixture):
+        with open(fixture, encoding="utf-8") as f:
+            table = json.load(f)
+    answer = table.get(key)
+    if answer is None:
+        sys.stderr.write("gh: Not Found (HTTP 404)\n")
+        return 1
+    if "fail" in answer:
+        sys.stderr.write("gh: %s\n" % answer["fail"])
+        return 1
+    merged = bool(answer.get("merged"))
+    state = "closed" if answer.get("state") == "closed" else "open"
+    if argv[:2] == ["pr", "view"]:
+        out = {"state": "MERGED" if merged else state.upper()}
+    else:
+        out = {"number": int(number), "state": state, "merged_at": "2026-11-26T17:19:00Z" if merged else None}
+    sys.stdout.write(json.dumps(out) + "\n")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+'''
+
+
+def write_gh_stub():
+    """The stand-in's folder: gh.cmd (what shutil.which finds on Windows) and an sh launcher, both run the stub file."""
+    folder = os.path.join(RUN_FOLDER, "gh-stub")
+    os.makedirs(folder, exist_ok=True)
+    stub_py = os.path.join(folder, "gh_stub.py")
+    with open(stub_py, "w", encoding="utf-8") as f:
+        f.write(GH_STUB_SRC)
+    with open(os.path.join(folder, "gh.cmd"), "w", encoding="utf-8", newline="") as f:
+        f.write('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, stub_py))
+    launcher = os.path.join(folder, "gh")
+    with open(launcher, "w", encoding="utf-8", newline="\n") as f:
+        f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, stub_py))
+    os.chmod(launcher, 0o755)
+    return folder
+
+
+def stub_path(folder):
+    """PATH with the stand-in folder first. Every folder that holds a real gh is left off, so a bare `gh` finds the stand-in."""
+    names = ("gh", "gh.exe", "gh.cmd", "gh.bat")
+    keep = [p for p in os.environ.get("PATH", "").split(os.pathsep)
+            if p and not any(os.path.isfile(os.path.join(p, n)) for n in names)]
+    return os.pathsep.join([folder] + keep)
+
+
+GH_FOLDER = write_gh_stub()
+GH_PATH = stub_path(GH_FOLDER)
+
+
+def gh_calls(c):
+    """The argv of each call the stand-in got in this case, in order. [] when there was none."""
+    if not os.path.isfile(c.gh_log):
+        return []
+    with open(c.gh_log, encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def gh_answers(c, table):
+    """Write the case's REST answers: {"#N": answer} for the local repo, {"owner/repo#N": answer} for another."""
+    with open(c.gh_fixture, "w", encoding="utf-8") as f:
+        json.dump(table, f)
+
 
 class Case(object):
     """A scratch home: config dir, one project dir, and a helper to make more dirs."""
@@ -271,6 +380,8 @@ class Case(object):
         self.cfg = os.path.join(self.home, ".claude")
         os.makedirs(self.cfg, exist_ok=True)
         self.proj = self.dir("proj")
+        self.gh_log = os.path.join(self.root, "gh.log")
+        self.gh_fixture = os.path.join(self.root, "gh.json")
 
     def dir(self, name):
         path = os.path.join(self.root, name)
@@ -278,7 +389,12 @@ class Case(object):
         return path
 
     def env(self):
-        env = dict(os.environ)
+        env = {k: v for k, v in os.environ.items() if k.upper() not in GH_ENV_DROP}   # every spelling of PATH goes
+        env["PATH"] = GH_PATH
+        env["GH_REPO"] = GH_LOCAL_REPO
+        env["GH_STUB_LOCAL"] = GH_LOCAL_REPO
+        env["GH_STUB_LOG"] = self.gh_log
+        env["GH_STUB_FIXTURE"] = self.gh_fixture
         env["CLAUDE_CONFIG_DIR"] = self.cfg
         env["HOME"] = self.home
         env["USERPROFILE"] = self.home
@@ -1319,10 +1435,10 @@ def write_call(c):
     return {"file_path": os.path.join(c.proj, "notes.md"), "content": "x"}
 
 
-def guard_call(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
+def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
                transcript=SESSION_TRANSCRIPT):
-    """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: (decision, reason).
-    An empty stdout is an allow. `agent_id` is set on a call made from inside an agent. `home` is the
+    """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: the process result (Result), for a case
+    that reads stdout itself (a systemMessage, which guard_call does not parse). The arguments are guard_call's. `agent_id` is set on a call made from inside an agent. `home` is the
     audit marker the home holds for this call (see ROOMY_DISK_SRC); None leaves the home as it is.
     `extra_env` adds variables to the guard's environment; `src` replaces the launcher (ROOMY_DISK_SRC).
     `transcript` is the payload's transcript_path (SESSION_TRANSCRIPT by default, as Claude Code sends it);
@@ -1342,6 +1458,15 @@ def guard_call(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=Non
     env.update(extra_env or {})
     proc = subprocess.run([sys.executable, "-c", src or ROOMY_DISK_SRC, GUARD], input=json.dumps(body),
                           capture_output=True, text=True, env=env, cwd=c.proj, timeout=120)
+    return Result(proc.returncode, proc.stdout or "", proc.stderr or "")
+
+
+def guard_call(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
+               transcript=SESSION_TRANSCRIPT):
+    """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: (decision, reason).
+    An empty stdout is an allow. The arguments are guard_proc's."""
+    proc = guard_proc(c, sid, tool, tool_input, agent_id=agent_id, home=home, extra_env=extra_env, src=src,
+                      transcript=transcript)
     out = (proc.stdout or "").strip()
     if proc.returncode != 0:
         return "exit %d" % proc.returncode, tail(proc.stderr)
@@ -3287,14 +3412,22 @@ def state_json(c, sid):
         return f.read()
 
 
-def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False):
+def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False,
+                 full=False, baseline_text=None, rewrite_text=None, before_stop=None):
     """One compaction, one audit and one rewrite. The handoff holds `baseline` at PreCompact. The audit's result is
     `mode`: sync (`reply`, or AUDIT_REPLY when none is given, as its tool result), async (the audit still runs: its
     launch result only), or null (a result the transcript cannot read). Then the handoff becomes handoff_with(tokens),
     and Stop runs. With `chained`, a Stop before the spawn blocks for the audit, and the Stop after the rewrite runs
     with stop_hook_active true, as a Stop does after an earlier block. Returns the runs and the rewrite flag: pre,
-    post, read, first (the Stop before the spawn; None unless chained), spawn (the guard's decision), flag, stop."""
-    put(c.handoff(sid), handoff_with(baseline))
+    post, read, first (the Stop before the spawn; None unless chained), spawn (the guard's decision), flag, stop.
+    `full` routes the rewrite through the guard instead: a six-section handoff (full_handoff) written by a plain Write
+    after one plain Bash call that opens the audit hold. `baseline_text`, `rewrite_text` replace the texts the flow
+    writes. `before_stop(c)` runs just before Stop, for a case that changes the gh answers. The result also holds
+    window (the rewrite flag after the plain call), write (the guard's process result for the Write), and calls and
+    calls_after (the gh calls before and after Stop)."""
+    base_text = baseline_text if baseline_text is not None else (
+        full_handoff(work=tok_lines(baseline)) if full else handoff_with(baseline))
+    put(c.handoff(sid), base_text)
     before = [rec("user", [{"type": "text", "text": "hello"}])] + launch_shell(JOB_DEAD, "tu-dead")
     write_transcript_at(c, before)
     pre = pre_compact_at(c, sid)
@@ -3313,15 +3446,53 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
             "isAsync": True, "status": "async_launched", "agentId": AUDIT_AGENT, "outputFile": "/wave2/audit.output"}))
     after += [finish(JOB_DEAD)] + launch_shell(JOB_NEW, "tu-new")
     write_transcript_at(c, before + after)
-    put(c.handoff(sid), handoff_with(tokens))
+    window = write = None
+    if full:
+        guard_proc(c, sid, "Bash", BASH)   # the plain call that opens the audit hold and sets <sid>.rewrite
+        window = os.path.isfile(c.state("%s.rewrite" % sid))
+        text = rewrite_text if rewrite_text is not None else full_handoff(work=tok_lines(tokens))
+        write = guard_proc(c, sid, "Write", {"file_path": c.handoff(sid), "content": text})
+        put(c.handoff(sid), text)
+        c.read(sid, c.handoff(sid))   # the whole read a guarded rewrite owes (rewrite_read_owed), before Stop
+    else:
+        put(c.handoff(sid), handoff_with(tokens))
+    if before_stop is not None:
+        before_stop(c)
+    calls = len(gh_calls(c))
     stop = stop_at(c, sid, probe_log, active=chained)
-    return {"pre": pre, "post": post, "read": rd, "first": first, "spawn": spawn, "flag": flag, "stop": stop}
+    return {"pre": pre, "post": post, "read": rd, "first": first, "spawn": spawn, "flag": flag, "stop": stop,
+            "window": window, "write": write, "calls": calls, "calls_after": len(gh_calls(c))}
 
 
 def flow_why(flow):
-    """'' when the compaction, the read and the audit spawn ran, and the spawn was allowed."""
-    return (exit_why(flow["pre"]) or exit_why(flow["post"]) or exit_why(flow["read"])
-            or allowed_why(flow["spawn"]))
+    """'' when the compaction, the read and the audit spawn ran, and the spawn was allowed. A guard-routed flow also
+    needs the plain call to open the rewrite window, and the rewrite's Write to be allowed."""
+    why = exit_why(flow["pre"]) or exit_why(flow["post"]) or exit_why(flow["read"]) or allowed_why(flow["spawn"])
+    if why or flow["write"] is None:
+        return why
+    if not flow["window"]:
+        return "the plain call did not open the rewrite window (no %s.rewrite)" % SID
+    return allowed_why(guard_verdict(flow["write"])[:2])
+
+
+def guard_verdict(proc):
+    """(decision, reason, systemMessage) of one guard process result. An empty stdout is an allow. A systemMessage
+    with no decision is an allow that carries the message, as a warning does."""
+    out = (proc.stdout or "").strip()
+    if proc.returncode != 0:
+        return "exit %d" % proc.returncode, tail(proc.stderr), ""
+    if not out:
+        return "allow", "", ""
+    obj = json_or_none(out)
+    if not isinstance(obj, dict):
+        return "unparsable", out[:120], ""
+    msg = str(obj.get("systemMessage", "") or "")
+    block = obj.get("hookSpecificOutput")
+    if isinstance(block, dict):
+        return str(block.get("permissionDecision", "unparsable")), str(block.get("permissionDecisionReason", "")), msg
+    if msg:
+        return "allow", "", msg
+    return "unparsable", out[:120], msg
 
 
 def rewrite_block_why(stop, token):
@@ -3460,7 +3631,10 @@ def case_stop_blocks_dropped_pr_or_fb():
 
 def case_done_or_stale_token_may_be_dropped():
     """A rewrite that drops the DONE PR, the STALE id and the dead baseline job passes Stop, and the passing Stop
-    clears the rewrite flag. Its twin: a rewrite that drops a token the audit did not list is refused."""
+    clears the rewrite flag. Its twin: a rewrite that drops a token the audit did not list is refused.
+    Re-pinned under the owner ruling of 17:19 CST Nov 26, 2026: the audit's DONE and STALE lists still free an id with
+    no REST read, so the DONE path makes no gh call (the stand-in is on PATH and fails by default). Part 12 holds the
+    proof path. This case's expectations are unchanged."""
     c1 = Case("done-ok")
     try:
         f = rewrite_flow(c1, SID, KEPT)
@@ -3468,6 +3642,7 @@ def case_done_or_stale_token_may_be_dropped():
             return
         step("a rewrite that drops the DONE PR, the STALE id and the dead job passes Stop",
              rewrite_passes_why(f["stop"]))
+        step("the DONE and STALE path makes no gh call", "" if not gh_calls(c1) else "gh calls: %r" % gh_calls(c1))
         step("the passing Stop clears the rewrite flag",
              "" if not os.path.isfile(c1.state("%s.rewrite" % SID)) else "the rewrite flag is still set after the pass")
     finally:
@@ -4097,6 +4272,381 @@ def case_checkpoint_flag_continuation_stop_keeps_one_exemption():
         c.cleanup()
 
 
+# --------------------------------------------------------------------------- part 12
+# The drop check. Owner ruling, 17:19 CST Nov 26, 2026 (option a): a baseline #N or fb- id may go in a rewrite when a
+# proof shows it done. The proofs: GitHub REST shows the PR merged or closed, or the session's owner-feedback inbox marks
+# the feedback id closed. The guard gathers the proofs at the write, into <sid>.gone, while <sid>.rewrite exists. Stop
+# judges the rewrite against the proofs and makes no REST call. A failed read, a 404, a #N on a line that names another
+# owner/repo, an unreadable inbox and an id with an open twin keep the id. Sim Manager pick, 00:47 CST Dec 2, 2026: no
+# new guard refuses a dropped token at the write; the new rule handoff-item-desc is in the guard family file.
+
+FULL_SECTIONS = ("Goal", "Working premises", "Where things stand", "Work in flight", "Next steps", "Files and commands")
+PREMISE_LINE = "- P1 [ruling] Drops are proved by REST or the inbox. Source: owner, 2026-11-26. Checked never.\n"
+NO_LIST = "MISSING\n- none\nSTALE\n- none\nDONE\n- none\n"      # a readable audit reply that names no id
+STEP_MISSING = "\n".join(["MISSING", "- `step:foo` open step with no line in the handoff",
+                          "STALE", "- none", "DONE", "- none", ""])
+# One line per drop-case token. The line holds its token and no other id of the drop cases, so a rewrite that drops a
+# token drops exactly that line. #3844 names another owner/repo on its line; the local repo has it merged, so a
+# wrong local lookup would drop it.
+DROP_LINES = (
+    ("#3840", "- `#3840` merged pull request line"),
+    ("#3841", "- `#3841` closed, not merged, pull request line"),
+    ("#3842", "- `#3842` pull request line that REST does not know"),
+    ("#3843", "- `#3843` pull request line whose REST read fails"),
+    ("#3873", "- `#3873` open pull request line"),
+    ("#3844", "- `#3844` is the acme/widgets pull request, merged"),
+    ("fb-1320-1", "- `fb-1320-1` feedback line, closed in the inbox"),
+    ("fb-1321-2", "- `fb-1321-2` feedback line, closed once and open once"),
+    ("fb-1322-3", "- `fb-1322-3` feedback line, not in the inbox"),
+)
+DROP_GH = {"#3840": GH_MERGED, "#3841": GH_CLOSED, "#3843": GH_FAILS, "#3844": GH_MERGED, "#3873": GH_OPEN}
+INBOX_CLOSED = ("- fb-1320-1 [note] -> docs/notes/example.md [closed]\n"
+                "- fb-1321-2 [note] -> docs/notes/a.md [closed]\n"
+                "- fb-1321-2 [note] -> docs/notes/b.md\n")
+
+
+def tok_lines(tokens):
+    """One line per token, with words beside it, as a handoff's Work in flight holds them."""
+    return ["- `%s` line of work" % t for t in tokens]
+
+
+def job_line(job):
+    return "- `%s` background job, still running at the Stop" % job   # the live-job rule needs it in every rewrite
+
+
+def full_handoff(work=(), stand=()):
+    """A handoff with all six sections: each line of `work` under Work in flight, each of `stand` under Where things
+    stand. The Working premises line is the same in every handoff a case writes, so no premise stamp changes."""
+    bodies = {
+        "Goal": "Fix the handoff drop check.\n",
+        "Working premises": PREMISE_LINE,
+        "Where things stand": "".join(line + "\n" for line in stand) or "Nothing standing.\n",
+        "Work in flight": "".join(line + "\n" for line in work) or "Nothing in flight.\n",
+        "Next steps": "The builder adds the check.\n",
+        "Files and commands": "hooks/reread_check.py and hooks/guard_handoff.py.\n",
+    }
+    return "# Handoff\n\n" + "".join("## %s\n%s\n" % (name, bodies[name]) for name in FULL_SECTIONS)
+
+
+def drop_base_text():
+    return full_handoff(work=[line for _, line in DROP_LINES])
+
+
+def drop_text(dropped):
+    """The rewrite of a drop case: every line but those of the `dropped` tokens, and the running job's line."""
+    return full_handoff(work=[line for tok, line in DROP_LINES if tok not in dropped] + [job_line(JOB_NEW)])
+
+
+def write_inbox(c, sid, text):
+    """The session's owner-feedback inbox, where local_time.inbox_paths puts it: <config>/handoffs/<sid>.inbox.md."""
+    path = os.path.join(c.cfg, "handoffs", "%s.inbox.md" % sid)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def drop_flow(c, dropped, gh=DROP_GH, inbox=None, before_stop=None):
+    """One compaction, an audit that names no id, and a guard-routed rewrite that drops the `dropped` lines."""
+    gh_answers(c, gh)
+    if inbox is not None:
+        write_inbox(c, SID, inbox)
+    return rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=drop_base_text(),
+                        rewrite_text=drop_text(dropped), before_stop=before_stop)
+
+
+def case_drop_merged_pr_may_go():
+    """RED on main. REST shows #3840 merged, so a rewrite that drops its line may go. The audit lists no id, so only
+    the proof can free it: on main the rewrite is refused."""
+    c = Case("drop-merged")
+    try:
+        f = drop_flow(c, ("#3840",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3840, which REST shows merged, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_closed_pr_may_go():
+    """RED on main. REST shows #3841 closed without a merge: the id may go, as a merged one may."""
+    c = Case("drop-closed")
+    try:
+        f = drop_flow(c, ("#3841",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3841, which REST shows closed, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_open_pr_is_kept():
+    """GREEN control. #3873 is open: the drop is refused at Stop, and the block names it."""
+    c = Case("drop-open")
+    try:
+        f = drop_flow(c, ("#3873",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops the open PR #3873 is refused at Stop", rewrite_block_why(f["stop"], "#3873"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_rest_failure_keeps():
+    """GREEN control. The REST read of #3843 fails (HTTP 500): UNKNOWN, so the id is kept and the drop is refused."""
+    c = Case("drop-rest-fails")
+    try:
+        f = drop_flow(c, ("#3843",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3843, whose REST read fails, is refused at Stop",
+             rewrite_block_why(f["stop"], "#3843"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_unknown_pr_keeps():
+    """GREEN control. REST answers 404 for #3842: no proof, so the id is kept and the drop is refused."""
+    c = Case("drop-404")
+    try:
+        f = drop_flow(c, ("#3842",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3842, which REST answers 404 for, is refused at Stop",
+             rewrite_block_why(f["stop"], "#3842"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_other_repo_line_keeps():
+    """GREEN control. The line of #3844 names acme/widgets, so its #N is no local PR. REST has the local #3844 merged;
+    a drop that reads the local repo would pass, so the refusal shows the proof was not taken from the local repo."""
+    c = Case("drop-other-repo")
+    try:
+        f = drop_flow(c, ("#3844",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3844, a #N on a line that names another owner/repo, is refused at Stop",
+             rewrite_block_why(f["stop"], "#3844"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_closed_inbox_fb_may_go():
+    """RED on main. The owner-feedback inbox marks fb-1320-1 closed, so a rewrite that drops its line may go."""
+    c = Case("drop-fb-closed")
+    try:
+        f = drop_flow(c, ("fb-1320-1",), inbox=INBOX_CLOSED)
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops fb-1320-1, closed in the inbox, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_fb_with_open_twin_is_kept():
+    """GREEN control. fb-1321-2 is closed on one inbox line and open on another: the open twin keeps it."""
+    c = Case("drop-fb-twin")
+    try:
+        f = drop_flow(c, ("fb-1321-2",), inbox=INBOX_CLOSED)
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops fb-1321-2, with an open twin in the inbox, is refused at Stop",
+             rewrite_block_why(f["stop"], "fb-1321-2"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_unreadable_inbox_keeps():
+    """GREEN control. The inbox path is a folder, so the inbox cannot be read: fb-1320-1 is kept, and the drop is refused."""
+    c = Case("drop-fb-unreadable")
+    try:
+        os.makedirs(os.path.join(c.cfg, "handoffs", "%s.inbox.md" % SID), exist_ok=True)
+        f = drop_flow(c, ("fb-1320-1",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops fb-1320-1 with an unreadable inbox is refused at Stop",
+             rewrite_block_why(f["stop"], "fb-1320-1"))
+    finally:
+        c.cleanup()
+
+
+def case_stop_reads_proofs_not_rest():
+    """RED on main. The write proves #3840 merged. Then REST fails for every id before Stop. Stop passes on the proof
+    the write gathered, and makes no gh call during Stop (the count is the same before and after)."""
+    c = Case("stop-proofs")
+    try:
+        f = drop_flow(c, ("#3840",), before_stop=lambda cc: gh_answers(cc, {"#3840": GH_FAILS}))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("Stop passes a drop that the write proved, with REST failing at Stop", rewrite_passes_why(f["stop"]))
+        step("Stop makes no gh call (%d before, %d after)" % (f["calls"], f["calls_after"]),
+             "" if f["calls_after"] == f["calls"] else "Stop made %d gh call(s)" % (f["calls_after"] - f["calls"]))
+    finally:
+        c.cleanup()
+
+
+def case_stop_without_proof_refuses_with_no_gh_call():
+    """GREEN control. A rewrite made with a plain put (no guard write, so no proof) drops #3840, which REST shows merged.
+    Stop refuses it, and Stop makes no gh call."""
+    c = Case("stop-no-proof")
+    try:
+        gh_answers(c, {"#3840": GH_MERGED})
+        f = rewrite_flow(c, SID, KEPT, reply=NO_LIST)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        step("a rewrite with no guard proof that drops #3840 is refused at Stop", rewrite_block_why(f["stop"], "#3840"))
+        step("Stop made no gh call", "" if f["calls_after"] == f["calls"] == 0 else "gh calls: %r" % gh_calls(c))
+    finally:
+        c.cleanup()
+
+
+def case_no_drop_costs_no_gh_call():
+    """GREEN control, the cost pin. A rewrite that drops nothing asks REST for nothing, at the write or at Stop."""
+    c = Case("cost-none")
+    try:
+        f = drop_flow(c, ())
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops nothing makes 0 gh calls (%d)" % len(gh_calls(c)),
+             "" if not gh_calls(c) else "gh calls: %r" % gh_calls(c))
+        step("and the rewrite passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_asks_once_per_distinct_id():
+    """RED on main, the cost pin. A rewrite that drops two distinct PRs asks REST once for each, and no id twice."""
+    c = Case("cost-two")
+    try:
+        f = drop_flow(c, ("#3840", "#3841"))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        calls = gh_calls(c)
+        step("two dropped PRs make two gh calls at the write (%d made)" % len(calls),
+             "" if len(calls) == 2 else "gh calls: %r" % calls)
+        step("no id is asked twice", "" if len({json.dumps(a) for a in calls}) == len(calls) else "a repeated call: %r" % calls)
+    finally:
+        c.cleanup()
+
+
+def case_stand_merged_pr_warns_not_refuses():
+    """RED on main. #3840 is merged and kept under Where things stand, inside the rewrite window: the write is allowed
+    and carries a systemMessage that names it. A warning, not a refusal."""
+    c = Case("stand-merged")
+    try:
+        gh_answers(c, {"#3840": GH_MERGED})
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=drop_base_text(),
+                         rewrite_text=full_handoff(work=[line for tok, line in DROP_LINES if tok != "#3840"]
+                                                   + [job_line(JOB_NEW)],
+                                                   stand=["- `#3840` merged pull request line"]))
+        if not step("the plain call opens the window and the stand write runs", flow_why(f)):
+            return
+        decision, reason, msg = guard_verdict(f["write"])
+        step("a kept merged #N under Where things stand is allowed, not refused",
+             "" if decision == "allow" else "%s: %s" % (decision, reason[:80]))
+        step("and it carries a systemMessage that names #3840",
+             "" if "#3840" in msg else "no systemMessage naming #3840: %r" % tail(msg))
+    finally:
+        c.cleanup()
+
+
+def case_stand_unknown_pr_does_not_warn():
+    """GREEN control. The REST read of the stand #N fails: UNKNOWN, so the write is allowed with no warning."""
+    c = Case("stand-unknown")
+    try:
+        gh_answers(c, {"#3840": GH_FAILS})
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=drop_base_text(),
+                         rewrite_text=full_handoff(work=[line for tok, line in DROP_LINES if tok != "#3840"]
+                                                   + [job_line(JOB_NEW)],
+                                                   stand=["- `#3840` merged pull request line"]))
+        if not step("the plain call opens the window and the stand write runs", flow_why(f)):
+            return
+        decision, reason, msg = guard_verdict(f["write"])
+        step("the write is allowed", "" if decision == "allow" else "%s: %s" % (decision, reason[:80]))
+        step("and carries no warning", "" if not msg else "a systemMessage: %r" % tail(msg))
+    finally:
+        c.cleanup()
+
+
+def case_stand_warning_is_inside_the_window_only():
+    """GREEN control. Outside a rewrite window, the same merged #N under Where things stand gets no warning."""
+    c = Case("stand-outside")
+    try:
+        gh_answers(c, {"#3840": GH_MERGED})
+        text = full_handoff(stand=["- `#3840` merged pull request line"])
+        verdict = guard_verdict(guard_proc(c, SID, "Write", {"file_path": c.handoff(SID), "content": text}))
+        step("the write outside a window is allowed", "" if verdict[0] == "allow" else "%s: %s" % verdict[:2])
+        step("and carries no warning", "" if not verdict[2] else "a systemMessage: %r" % tail(verdict[2]))
+    finally:
+        c.cleanup()
+
+
+def case_step_hyphen_slug_is_not_held_by_its_prefix():
+    """RED on main, one cause. The audit's MISSING list names `step:foo`. The rewrite holds only `step:foo-bar`, a
+    different id. Stop must refuse. On main, _held reads `step:foo` inside `step:foo-bar` as held, so Stop passes."""
+    c = Case("step-hyphen")
+    try:
+        f = rewrite_flow(c, SID, (), reply=STEP_MISSING, full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `step:foo-bar` open step with its own words here",
+                                                         job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that holds only step:foo-bar is refused at Stop for the MISSING step:foo",
+             rewrite_block_why(f["stop"], "step:foo"))
+    finally:
+        c.cleanup()
+
+
+def case_step_missing_id_is_refused():
+    """GREEN control. The rewrite holds neither step id, so the MISSING step:foo is refused as it should be."""
+    c = Case("step-missing")
+    try:
+        f = rewrite_flow(c, SID, (), reply=STEP_MISSING, full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `step:bar-baz` open step with its own words here",
+                                                         job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that holds neither step id is refused at Stop for the MISSING step:foo",
+             rewrite_block_why(f["stop"], "step:foo"))
+    finally:
+        c.cleanup()
+
+
+def case_precompact_state_holds_step_and_lane_ids():
+    """RED on main. PreCompact keeps the handoff's step: and lane: ids in state.json, as it keeps #N and fb- ids."""
+    c = Case("state-step-lane")
+    try:
+        put(c.handoff(SID), full_handoff(work=["- `step:foo-bar` open step with its own words here",
+                                               "- `lane:lane-one` lane with its own words here"]))
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        pre = pre_compact_at(c, SID)
+        if not step("PreCompact exits 0", exit_why(pre)):
+            return
+        raw = state_json(c, SID)
+        if not step("state.json records a good digest run (ok true)",
+                    "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
+            return
+        for token in ("step:foo-bar", "lane:lane-one"):
+            step("state.json holds the baseline id %s" % token, "" if token in raw else "state.json lacks %s" % token)
+    finally:
+        c.cleanup()
+
+
+def case_audit_brief_asks_for_step_and_lane_ids():
+    """RED on main. The audit brief names step: and lane: ids among the tokens each list item carries."""
+    c = Case("brief-step-lane")
+    try:
+        proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
+                                                    "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
+        if not step("--audit-brief exits 0", exit_why(proc)):
+            return
+        for token in ("`step:", "`lane:"):
+            step("the audit brief asks for %s ids" % token,
+                 "" if token in proc.stdout else "the brief does not name %s" % token)
+    finally:
+        c.cleanup()
+
+
 def main() -> int:
     print("Part 1: SessionEnd pointer, SessionStart reorient (hooks/precompact_handoff.py)")
     case_session_end_clear_writes_pointer()
@@ -4251,6 +4801,28 @@ def main() -> int:
     case_checkpoint_flag_past_cap_owes_read()
     case_checkpoint_flag_survives_silent_stop_within_cap()
     case_checkpoint_flag_continuation_stop_keeps_one_exemption()
+
+    print("Part 12: the drop check, a proof from REST or the owner-feedback inbox (hooks/guard_handoff.py, hooks/reread_check.py)")
+    case_drop_merged_pr_may_go()
+    case_drop_closed_pr_may_go()
+    case_drop_open_pr_is_kept()
+    case_drop_rest_failure_keeps()
+    case_drop_unknown_pr_keeps()
+    case_drop_other_repo_line_keeps()
+    case_drop_closed_inbox_fb_may_go()
+    case_drop_fb_with_open_twin_is_kept()
+    case_drop_unreadable_inbox_keeps()
+    case_stop_reads_proofs_not_rest()
+    case_stop_without_proof_refuses_with_no_gh_call()
+    case_no_drop_costs_no_gh_call()
+    case_drop_asks_once_per_distinct_id()
+    case_stand_merged_pr_warns_not_refuses()
+    case_stand_unknown_pr_does_not_warn()
+    case_stand_warning_is_inside_the_window_only()
+    case_step_hyphen_slug_is_not_held_by_its_prefix()
+    case_step_missing_id_is_refused()
+    case_precompact_state_holds_step_and_lane_ids()
+    case_audit_brief_asks_for_step_and_lane_ids()
 
     if FAILED:
         print()
