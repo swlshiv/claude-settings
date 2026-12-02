@@ -219,6 +219,14 @@ class GuardTreeTests(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.dest)),
                          ["git_reads.py", "guard.py", "guard_x.py", "new_shared.py", "shared_names.py"])
 
+    def test_guard_tree_copies_the_prompt_file_when_it_is_there(self):
+        # precompact_handoff reads its section names from this file; a copy without it makes no stand reads.
+        write_files(self.src, {"precompact_handoff_prompt.md": "## Step 4\n"})
+        mutate_shared.guard_tree(self.dest)
+        self.assertIn("precompact_handoff_prompt.md", os.listdir(self.dest),
+                      "guard_tree left hooks/precompact_handoff_prompt.md out of the copy")
+        self.assertEqual(read_file(self.dest, "precompact_handoff_prompt.md"), "## Step 4\n")
+
     def test_a_mutant_anchored_in_git_reads_mutates_git_reads(self):
         # The git and session reads the guard once held now live in git_reads.py, and the guard
         # mutants anchored on them must still land: a mutant no module holds reads STALE.
