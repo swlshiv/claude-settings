@@ -148,6 +148,10 @@ def guard_tree(dest: str) -> None:
     os.makedirs(dest, exist_ok=True)
     for path in module_files(HOOKS_DIR):
         shutil.copy(path, dest)
+    # precompact_handoff reads its section names from this file; a copy without it makes no stand reads.
+    prompt = os.path.join(HOOKS_DIR, "precompact_handoff_prompt.md")
+    if os.path.isfile(prompt):
+        shutil.copy(prompt, dest)
 
 
 def find_anchor(folder: str, old: str, files=None):
