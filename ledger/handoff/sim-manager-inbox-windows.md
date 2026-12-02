@@ -1310,7 +1310,7 @@ ill need this reasked in full again
 
 ```
 ### 2026-12-02 14:21 CST (UTC-06:00)
-- fb-1421-1 [ruling] -> home: open sheet NIGHT RUN block, "OWNER RULES QUESTION 38" entry; relayed word for word to lane worker, whose change rewrites decision pr-ledger's Nov 29 12:20 line (38a: the red ends with the time-based label; "approved for now -- with a note that we'll get to these again evnetually")
+- fb-1421-1 [standing] -> handoff (38a ruling; no home on main yet; handoff "Rulings with NO HOME YET"; open sheet NIGHT RUN block, "OWNER RULES QUESTION 38" entry); relayed word for word to lane worker, whose change rewrites decision pr-ledger's Nov 29 12:20 line (38a: the red ends with the time-based label; "approved for now -- with a note that we'll get to these again evnetually")
 ```
 <!-- reply 1 -->
 > 38a (my pick): the red ends together with the time-based label. A draft with no Waits on: line shows no red and no label; it is just an open draft. Gain: nothing is flagged from a time measure, which matches your question 36 answer. Lose: an old draft that waits on nothing can sit unnoticed, with no nudge to say what it waits for.
