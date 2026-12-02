@@ -33220,6 +33220,73 @@ class AuditStatusLabels(StatusEnv):
         self.seed_status()
         return self.sweep_text(*flags)
 
+class StatusLabelSync(StatusEnv):
+    """`merge --audit-prs --labels --status --write`: the sweep that applies pr_status to each pull request inside the floor (decision pr-ledger, `### Status
+    labels`). It changes only what differs: one POST per pull request that gains a label, one DELETE per label it loses, and no write when nothing differs.
+    It adds or removes `parked` by the rule and never a type or hold label, and it never removes held or replaced from a closed pull request."""
+
+    def seed_writes(self, labels=None):
+        """seed_status with the labels the sync cases read: a stale draft with a type label (#13), a ready pull request with a status label (#15), a closed
+        pull request held (#17), and a fresh draft already parked (#20). `labels` replaces that seed."""
+        self.seed_status(labels=labels if labels is not None else {"13": ["type:docs"], "15": ["status:unknown"], "17": ["held"], "20": ["parked"]})
+
+    def labels_on(self, n):
+        return sorted(json.loads(pathlib.Path(self.state, "state.json").read_text()).get("labels", {}).get(str(n), []))
+
+    def test_a_write_adds_one_status_label_per_changed_pull_request_then_nothing_on_a_second_run(self):
+        self.seed_writes()
+        self.sweep_text("--write")
+        posts = [l for l in self.writes() if l.startswith("POST ")]
+        self.assertTrue(posts, "the --write sent no label POST, so its labels are unread: " + self.calls())  # scope first
+        self.assertEqual(len([l for l in posts if "issues/8/labels" in l]), 1, f"#8 got {len([l for l in posts if 'issues/8/labels' in l])} label POSTs, want one: {posts}")
+        self.assertEqual(self.labels_on(8), ["status:superseded"], "the --write did not add status:superseded to #8, a closed pull request with a Replaced by pointer")
+        self.assertEqual(self.labels_on(16), ["status:dead-end"], "the --write did not add the newest pointer's status to #16")
+        pathlib.Path(self.state, "calls.log").unlink()
+        self.sweep_text("--write")
+        self.assertEqual(self.writes(), [], "a second --write with no change wrote a label: " + "; ".join(self.writes()))
+
+    def test_a_write_parks_a_stale_draft_beside_its_type_label_and_adds_no_hold_label(self):
+        self.seed_writes()
+        self.sweep_text("--write")
+        self.assertEqual(self.labels_on(13), ["parked", "type:docs"], "the --write did not park the idle draft #13 and keep its type label")
+        self.assertEqual(self.labels_on(14), [], "the --write gave a label to #14, a draft with a Waits on: line")
+
+    def test_a_write_removes_parked_from_a_draft_whose_head_moved(self):
+        self.seed_writes()
+        self.sweep_text("--write")
+        self.assertEqual(self.labels_on(20), [], "the --write left parked on #20, a draft whose head moved within STALE_DAYS")
+        deletes = [w for w in self.writes() if w.startswith("DELETE ") and "issues/20/labels" in w]
+        self.assertEqual(len(deletes), 1, f"#20 got {len(deletes)} label DELETEs, want one, for parked: {deletes}")
+
+    def test_a_label_write_does_not_reset_activity(self):
+        self.seed_writes(labels={})
+        self.sweep_text("--write")
+        self.assertEqual(self.labels_on(13), ["parked"], "the first --write did not park #13, so the second run proves nothing")  # scope first
+        pathlib.Path(self.state, "calls.log").unlink()
+        text, _made = self.sweep_text("--write")
+        self.assertEqual(self.fields_of(text, 13)[2], 20, f"after the park, #13's head reads as a fresh age: the label write reset its activity: {self.row_of(text, 13)}")
+        self.assertEqual(self.writes(), [], "the second --write took parked off an idle draft, so the label write was read as activity: " + "; ".join(self.writes()))
+
+    def test_a_write_removes_a_status_label_from_an_open_pull_request(self):
+        self.seed_writes()
+        self.sweep_text("--write")
+        self.assertEqual(self.labels_on(15), [], "the --write left status:unknown on #15, an open ready pull request")
+
+    def test_a_write_never_removes_a_hold_label_from_a_closed_pull_request(self):
+        self.seed_writes()
+        self.sweep_text("--write")
+        self.assertIn("status:superseded", self.labels_on(17), "the --write gave #17, a closed pull request with a Replaced by pointer, no status label")  # scope first
+        removed = [w for w in self.writes() if w.startswith("DELETE ") and "held" in urllib.parse.unquote(w)]
+        self.assertEqual(removed, [], f"the --write removed held from #17: {removed}")
+        self.assertIn("held", self.labels_on(17), "held is gone from #17, a closed pull request")
+
+    def test_a_write_touches_only_status_labels_and_parked(self):
+        self.seed_writes()
+        self.sweep_text("--write")
+        self.assertTrue(self.writes(), "the --write sent no write call, so no label name is read")  # scope first
+        touched = [w for w in self.writes() if any(x in urllib.parse.unquote(w) for x in ("type:", "held", "replaced", "batch"))]
+        self.assertEqual(touched, [], "the --write sent a type, hold or batch label: " + "; ".join(touched))
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
         # A run that holds the lock in its merge call for a minute, for a signal to reach. It prints READY once it holds the lock.
