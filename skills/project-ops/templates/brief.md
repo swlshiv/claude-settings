@@ -45,7 +45,7 @@ A coordinator-started lane hands in a draft PR to the batch runner. Only in clau
 
 ## Report cap
 
-Time: `~/.claude/bin/now-central`. Cap {{cap}} lines: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Send questions to triage, and the green head and branch to the coordinator.
+Time: `~/.claude/bin/now-central`. Succinct, big rocks{{cap}}: Done, Deviations, Input Needed, Next, "Port to other repos: yes or no, and why". Send questions to triage, and the green head and branch to the coordinator.
 
 End archive-ready (operating model, Lane bullet).
 
