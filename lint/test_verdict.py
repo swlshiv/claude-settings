@@ -2662,19 +2662,39 @@ class WindowsHangStop(unittest.TestCase):
             f.write(HANG_WIN_NOTE + "import subprocess, sys, time\n" + body)
         return path
 
-    def start(self, d, script):
-        """Starts verdict over script with VERDICT_HANG_SECONDS=4 and its log in d. Its handle is held. -> (the Popen, the output file, the log)."""
+    def start(self, d, script, launcher=None):
+        """Starts verdict over script with VERDICT_HANG_SECONDS=4 and its log in d. Its handle is held. launcher, when given, is a script
+        that runs verdict in its own process (see job_refused_launcher). -> (the Popen, the output file, the log)."""
         env = dict(os.environ)
         for name in ("VERDICT_HEARTBEAT", "STALL_WATCH_BEAT", "VERDICT_FULL_LOG", "VERDICT_LOG"):
             env.pop(name, None)  # the caller's values must not reach these runs (rule: set or strip each variable the code reads)
         env["VERDICT_HANG_SECONDS"] = str(HANG_WIN_N)
         env["VERDICT_LOG"] = os.path.join(d, "v.log")
         out = os.path.join(d, "out.txt")
+        argv = [sys.executable, V, sys.executable, script] if launcher is None else [sys.executable, launcher, V, sys.executable, script]
         with open(out, "wb") as fh:
-            proc = subprocess.Popen([sys.executable, V, sys.executable, script], stdin=subprocess.DEVNULL, stdout=fh,
-                                    stderr=subprocess.STDOUT, env=env, creationflags=CNW)
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT, env=env, creationflags=CNW)
         self.hold(proc.pid)
         return proc, out, env["VERDICT_LOG"]
+
+    def job_refused_launcher(self, d):
+        """A launcher script for start(launcher=...). It runs verdict in its own process, with _nowindow.put_in_job replaced by a stand-in
+        that makes no job: proc.job is None and False comes back, as the real put_in_job does when the job cannot be made. verdict ignores
+        that return, so the no-job path (job_cpu reads None) is the real one. The stand-in writes a marker first, so the case can show the
+        refusal ran in verdict's own process. -> (the launcher's path, the marker's path)."""
+        marker = os.path.join(d, "job-refused.txt")
+        hooks = os.path.abspath(os.path.join(HERE, "..", "hooks"))
+        body = ("import runpy\n"
+                "sys.path.insert(0, %r)\n"
+                "import _nowindow\n"
+                "def refused(proc):\n"
+                "    note(%r)\n"
+                "    proc.job = None\n"
+                "    return False\n"
+                "_nowindow.put_in_job = refused\n"
+                "sys.argv = sys.argv[1:]\n"
+                "runpy.run_path(sys.argv[0], run_name='__main__')\n") % (hooks, marker)
+        return self.script(d, "refuse_job.py", body), marker
 
     def await_pid(self, proc, path, what):
         """The pid that a fixture process wrote to path. Fails when the file does not appear before verdict ends."""
@@ -2707,6 +2727,23 @@ class WindowsHangStop(unittest.TestCase):
         text = read_text(out)
         self.assertEqual(len(self.hang_lines(text)), 1, "verdict printed no HANG line for a silent idle child: " + text)
         self.assertEqual(rc, _nowindow.HANG_EXIT, "verdict exited %s for a silent idle child, not HANG_EXIT: %s" % (rc, text))
+
+    def test_job_unavailable_silent_idle_child_is_not_stopped(self):
+        """The child's job cannot be made, so job_cpu reads None and no sample is taken. A silent child that sleeps 10 s is not stopped at
+        N = 4 s: no sample is no stop. verdict reads PASS, rc 0, and the child reaches its end (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        script = self.script(d, "fx.py", "note(%r)\ntime.sleep(10)\nprint('END-MARK', flush=True)\n" % child)
+        launcher, marker = self.job_refused_launcher(d)
+        proc, out, log = self.start(d, script, launcher=launcher)
+        self.hold(self.await_pid(proc, child, "the child"))
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent idle child with no job")
+        text = read_text(out)
+        self.assertTrue(os.path.exists(marker), "scope: put_in_job was not refused, so the case never reaches the no-job path: " + text)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a silent idle child with no job as a hang: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a silent idle child with no job, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the silent idle child was stopped before its end")
 
     def test_silent_busy_child_is_not_stopped(self):
         """Control, green on today's code. A child that prints nothing and burns CPU for 10 s advances its CPU, so at N = 4 s it is not
