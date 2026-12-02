@@ -33280,9 +33280,9 @@ class StatusLabelSync(StatusEnv):
 
     def setUp(self):
         super().setUp()
-        gate = unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", True, create=True)  # these cases test what the write does; StatusWriteGate tests the refusal
-        gate.start()
-        self.addCleanup(gate.stop)
+        held_write = unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", True, create=True)  # these cases test what the write does; StatusWriteHeld tests the refusal
+        held_write.start()
+        self.addCleanup(held_write.stop)
 
     def seed_writes(self, labels=None):
         """seed_status with the labels the sync cases read: a stale draft with a type label (#13), a ready pull request with a status label (#15), a closed
@@ -33381,7 +33381,7 @@ class StatusLabelSync(StatusEnv):
         self.assertEqual(rc, 1, f"a sweep with a refused label write exits {rc}, want 1: {text[-300:]}")
 
 
-class StatusWriteGate(StatusEnv):
+class StatusWriteHeld(StatusEnv):
     """`merge --audit-prs --labels --status --write` refuses in code while owner questions 36 (the idle threshold) and 37 (the closed-pull-request floor) are open.
     The gate is the constant STATUS_WRITE_OPEN, read at call time. This case forces it False, so it holds whatever the owner answers."""
 
