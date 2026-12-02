@@ -6,6 +6,6 @@
 
 **Decision.** none. Owner question 16 (how much local checking before a ready mark) is open and sets the fix.
 
-**Retire.** A new `lint/test_ready_run_suites.py`, written by the lane that closes this debt, expects `checks-2` and `checks-3` to run on a draft run. If question 16 picks a local check instead, the test expects that check to stand in for them. Closed when it passes on the fix's head.
+**Retire.** A new `lint/test_ready_run_suites.py`, written by the lane that closes this debt, expects `checks-2` and `checks-3` to run on a draft run. If question 16 picks a local check instead, the test expects that check to stand in for them. It closes once it passes on the fix's head.
 
 Seen: 2026-12-02 x2
