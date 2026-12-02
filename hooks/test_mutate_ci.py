@@ -2701,6 +2701,27 @@ class LoadProfileWalkTests(unittest.TestCase):
                              "_load_profile walks the module tree %d times, where one walk would do" % len(module_walks))
 
 
+class TraversalCountTests(unittest.TestCase):
+    """`_load_profile` enumerates the children of the module tree once per traversal. `ast.walk` makes one traversal, and a
+    pass that reads each node's children makes another, which the walk pin above cannot see, since it counts `ast.walk`
+    calls only."""
+
+    def test_load_profile_enumerates_the_module_children_at_most_once(self):
+        real_children = ast.iter_child_nodes
+        module_children = []
+
+        def counting_children(node):
+            if isinstance(node, ast.Module):
+                module_children.append(node)
+            return real_children(node)
+
+        with mock.patch.object(ast, "iter_child_nodes", side_effect=counting_children):
+            mutate_guard._load_profile(LoadProfileWalkTests.TEXT)
+        self.assertLessEqual(len(module_children), 1,
+                             "_load_profile enumerates the children of the module tree %d times, where one traversal would do"
+                             % len(module_children))
+
+
 class TestsForSectionScanTests(unittest.TestCase):
     """`--tests-for PATH` scans the guard section files for a loader of PATH, which can name `hooks/test_guard.py`. A path
     with a GUARD_MODULE_FAMILIES row drops that name below, so its scan is not run and it reads no section file."""
