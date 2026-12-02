@@ -80,7 +80,7 @@ the desktop app has none.
   newest pointer for the same project dir (none when that session has no handoff); with no
   pointer, the newest handoff whose PreCompact state `repo` is that dir; with none, says
   "no handoff". It also names the new session's own handoff. Every reorient then sweeps
-  unusable pointers and stale .dir, .reread, .audit, .rewrite and .checkpoint records (sweep()).
+  unusable pointers and stale .dir, .reread, .audit, .rewrite, .gone and .checkpoint records (sweep()).
   Spec: docs/decisions/precompact-handoff.md, item 8.
 
 Compaction check (no mode; hooks/daily_note.py calls it at SessionStart): cc_version_check()
@@ -117,7 +117,7 @@ DIGEST_CAP = 60_000
 DIGEST_SINCE_CAP = 200_000
 REFUSED_MAX_LINES = 50
 REFUSED_MAX_CHARS = 200
-# A .dir, .reread, .audit, .rewrite or .checkpoint record this old has no live session: Claude Code deletes a transcript after
+# A .dir, .reread, .audit, .rewrite, .gone or .checkpoint record this old has no live session: Claude Code deletes a transcript after
 # cleanupPeriodDays (default 30), so no session that old can resume. The record sets no value.
 STALE_AGE = 30 * 86400
 NUDGE_FLOOR = 200_000
@@ -341,30 +341,44 @@ def _repo_top_level(cwd):
     return cwd
 
 
-# The ids a rewritten handoff must keep (reread_check judges the rewrite against this set): a PR number `#N` and a
-# feedback id `fb-HHMM-N`. A job id is not stored: a job counts only while it still runs at the check.
+# The ids a rewritten handoff must keep (reread_check judges the rewrite against this set): a PR number `#N`, a
+# feedback id `fb-HHMM-N`, and a step or lane id `step:<slug>` or `lane:<slug>`. A job id is not stored: a job counts only
+# while it still runs at the check. A slug ends at the first character that is no word character or hyphen.
 _KEPT_PR = re.compile(r"(?<![\w&#])#\d{1,6}\b")
 _KEPT_FB = re.compile(r"\bfb-\d+(?:-\d+)+\b")
+_KEPT_ITEM = re.compile(r"(?<![\w/])(?:step|lane):[\w-]+")
+# A line that names another repository: an owner/repo pair, a URL or a github.com name. A `#N` on such a line is no
+# pull request of the local repo, so no read of the local repo proves it done.
+_OTHER_REPO = re.compile(r"(?<![\w./-])[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(?![\w/-]|\.\w)|://|github\.com")
 
 
 def kept_tokens(text):
-    """The `#N` and `fb-` tokens `text` holds, each once, in order of first sight."""
-    found = [(m.start(), m.group(0)) for rx in (_KEPT_PR, _KEPT_FB) for m in rx.finditer(text)]
+    """The `#N`, `fb-`, `step:` and `lane:` tokens `text` holds, each once, in order of first sight."""
+    found = [(m.start(), m.group(0)) for rx in (_KEPT_PR, _KEPT_FB, _KEPT_ITEM) for m in rx.finditer(text)]
     return list(dict.fromkeys(tok for _, tok in sorted(found)))
 
 
+def foreign_tokens(text):
+    """The `#N` tokens of `text` with an occurrence on a line that names another repository (`_OTHER_REPO`). Such an id
+    is never proved done from the local repo: PreCompact stores them beside the baseline tokens."""
+    return list(dict.fromkeys(m.group(0) for line in text.splitlines() if _OTHER_REPO.search(line)
+                              for m in _KEPT_PR.finditer(line)))
+
+
 def _baseline_tokens(session_id):
-    """The handoff's kept tokens as it stands now ([] when it does not exist), or None when it cannot be read."""
+    """(kept tokens, foreign `#N` tokens) of the handoff as it stands now (([], []) when it does not exist), or None when
+    it cannot be read."""
     try:
         with open(handoff_path(session_id), "r", encoding="utf-8", errors="replace") as f:
-            return kept_tokens(f.read())
+            text = f.read()
+        return kept_tokens(text), foreign_tokens(text)
     except FileNotFoundError:
-        return []
+        return [], []
     except Exception:
         return None
 
 
-def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None):
+def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None, foreign=None):
     path = state_path(session_id)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     state = {
@@ -377,6 +391,8 @@ def _write_state(session_id, digest_path_, repo_top, ok, failure, tokens=None):
         state["failure"] = failure
     if tokens is not None:
         state["tokens"] = tokens
+    if foreign:
+        state["foreign"] = foreign
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(state, f)
@@ -411,7 +427,8 @@ def run_precompact(payload):
         digest_path_ = None
 
     try:
-        _write_state(session_id, digest_path_, repo_top, ok, failure, _baseline_tokens(session_id))
+        base = _baseline_tokens(session_id)
+        _write_state(session_id, digest_path_, repo_top, ok, failure, *(base if base is not None else (None, None)))
     except Exception as e:
         sys.stderr.write("precompact_handoff: could not write state: %s\n" % e)
     if failure:
@@ -453,6 +470,13 @@ def rewrite_flag_path(session_id):
     return os.path.join(config_dir(), "state", "handoff", "%s.rewrite" % session_id)
 
 
+def gone_path(session_id):
+    """The proofs the guard gathers at a rewrite write: the baseline ids that may go because REST shows the PR merged or
+    closed, or the owner-feedback inbox marks the feedback id closed (a JSON list). reread_check reads it at Stop and makes
+    no REST call. Defined here so SessionEnd, PostCompact and sweep can drop it."""
+    return os.path.join(config_dir(), "state", "handoff", "%s.gone" % session_id)
+
+
 def checkpoint_flag_path(session_id):
     """The flag run_nudge leaves when the Stop checkpoint block fires: the handoff write it asked for is still to come, and
     that one write owes no re-read (reread_check.take_checkpoint). Defined here so SessionEnd, PostCompact and sweep can
@@ -487,7 +511,7 @@ def recorded_dir(session_id):
 
 def run_session_end(payload):
     """SessionEnd: record the dir for any reason. Only reason `clear` leaves a pointer to
-    the old session, and drops that session's re-read, audit, rewrite and checkpoint flags."""
+    the old session, and drops that session's re-read, audit, rewrite, gone and checkpoint flags."""
     session_id = payload.get("session_id", "")
     if not session_id:
         return 0
@@ -496,7 +520,7 @@ def run_session_end(payload):
     if payload.get("reason") != "clear":
         return 0
     for flag in (reread_flag_path(session_id), audit_flag_path(session_id), rewrite_flag_path(session_id),
-                 checkpoint_flag_path(session_id)):
+                 gone_path(session_id), checkpoint_flag_path(session_id)):
         try:
             os.remove(flag)
         except OSError:
@@ -557,12 +581,13 @@ def audit_brief(session_id, transcript):
         "",
         "Reply in 40 lines or fewer, as three lists, each under its own heading line `MISSING`, `STALE` or `DONE`. "
         "One item per line, each with exactly one backticked token that names it: a PR as `#N`, a feedback id "
-        "as `fb-HHMM-N`, a background job or agent by its id, a decision, rule or file by its name.",
+        "as `fb-HHMM-N`, a step as `step:<slug>`, a lane as `lane:<slug>`, a background job or agent by its id, a "
+        "decision, rule or file by its name.",
         "- MISSING: rulings, open PRs, running jobs and agents, questions owed, and work in the transcript that the "
         "handoff lacks.",
         "- STALE: handoff lines the transcript replaced.",
         "- DONE: handoff lines whose work landed on main, or whose question or feedback id is answered, closed or "
-        "withdrawn.",
+        "withdrawn, and a step or lane that is finished.",
         "",
     ])
 
@@ -622,7 +647,7 @@ def pointers():
 
 def sweep(cwd):
     """Drop records no session can use: a malformed pointer, a pointer for this dir whose
-    session has no handoff, and a .dir, .reread, .audit, .rewrite or .checkpoint record older than STALE_AGE. Another dir's
+    session has no handoff, and a .dir, .reread, .audit, .rewrite, .gone or .checkpoint record older than STALE_AGE. Another dir's
     pointer stays: that dir can be mid-/clear. Each failed delete is logged."""
     for path, (sid, pcwd) in pointers().items():
         if sid is None or (same_dir(pcwd, cwd) and not os.path.isfile(handoff_path(sid))):
@@ -632,7 +657,7 @@ def sweep(cwd):
     for name in os.listdir(sdir) if os.path.isdir(sdir) else []:
         base, ext = os.path.splitext(name)
         path = os.path.join(sdir, name)
-        if ext in (".dir", ".reread", ".audit", ".rewrite", ".checkpoint") and "." not in base and os.path.isfile(path):
+        if ext in (".dir", ".reread", ".audit", ".rewrite", ".gone", ".checkpoint") and "." not in base and os.path.isfile(path):
             try:
                 old = now - os.path.getmtime(path) > STALE_AGE
             except OSError:
@@ -1381,14 +1406,14 @@ _GOAL_CITE = re.compile(r"(?<![\w&#])#(\d{1,6})\b")
 _LINT_TARGET = re.compile(r"--lane-lint(?:=|\s+)(?!-)(\S+)")
 
 
-def goal_cites(text):
-    """The PR numbers the handoff's first required section cites as `#NNN`, in order, each once. [] for no
-    such section, no cite, or a prompt that names no sections. Fenced code is not read."""
-    names = required_sections()  # the marker's first name is the order-setting section; no code copies it
-    head = section_heading(re.escape(names[0])).search(text) if names else None
+def section_lines(text, name):
+    """The body lines of the section whose `#` or `##` heading starts with `name`, up to the next such heading, fenced
+    code left out. The line's rest after the name on the heading line counts as its first line. [] when the section is
+    absent."""
+    head = section_heading(re.escape(name)).search(text) if name else None
     if not head:
         return []
-    seen, fence = [], None
+    lines, fence = [], None
     for line in text[head.end():].splitlines():
         found = _FENCE.match(line)
         if found:
@@ -1397,9 +1422,28 @@ def goal_cites(text):
         if fence is None and _ANY_HEAD.match(line):
             break
         if fence is None:
-            for num in _GOAL_CITE.findall(line):
-                if int(num) not in seen:
-                    seen.append(int(num))
+            lines.append(line)
+    return lines
+
+
+def stand_section(names=None):
+    """The marker's name for the section of where things stand (the one whose name holds the word "stand"), or None. `names`
+    is required_sections()'s value, passed by a caller that has read the prompt already."""
+    for name in required_sections() if names is None else names:
+        if "stand" in name.lower():
+            return name
+    return None
+
+
+def goal_cites(text):
+    """The PR numbers the handoff's first required section cites as `#NNN`, in order, each once. [] for no
+    such section, no cite, or a prompt that names no sections. Fenced code is not read."""
+    names = required_sections()  # the marker's first name is the order-setting section; no code copies it
+    seen = []
+    for line in section_lines(text, names[0]) if names else []:
+        for num in _GOAL_CITE.findall(line):
+            if int(num) not in seen:
+                seen.append(int(num))
     return seen
 
 
@@ -1421,10 +1465,10 @@ def _goal_pr_state(number, cwd, cache, now, deadline=None):
     import ci_wake  # the one home of the PR read
     head = {}
     try:
-        pr = ci_wake.pr_fields(ci_wake.gh_json(["api", "repos/{owner}/{repo}/pulls/%d" % number], cwd,
-                                               gone="http 404", timeout=timeout))
-        state = pr["state"]
+        raw = ci_wake.gh_json(["api", "repos/{owner}/{repo}/pulls/%d" % number], cwd, gone="http 404", timeout=timeout)
+        state = ci_wake.pr_state(raw)   # a closed or merged PR needs no head fields
         if state == "OPEN":
+            pr = ci_wake.pr_fields(raw)
             head = {"ref": pr["headRefName"], "sha": pr["headRefOid"]}
     except ci_wake.NoPR:
         state = "NOTPR"
