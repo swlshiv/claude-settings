@@ -4719,9 +4719,17 @@ def _load_profile(source: str):
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         return _Profile(set(), set(), set())
-    nodes = list(ast.walk(tree))  # the one walk of the tree; each pass below reads this list, in the same order
+    nodes = list(ast.walk(tree))  # the one walk of the tree; each pass below reads one group of it, in walk order
+    binding_nodes, import_nodes, def_nodes, chain_nodes = [], [], [], []
+    group_of = {ast.Assign: binding_nodes, ast.AnnAssign: binding_nodes, ast.Import: import_nodes,
+                ast.ImportFrom: import_nodes, ast.FunctionDef: def_nodes, ast.AsyncFunctionDef: def_nodes,
+                ast.BinOp: chain_nodes, ast.Call: chain_nodes}
+    for node in nodes:  # one pass sorts each node into the group its pass reads; a node of another type is in none
+        group = group_of.get(type(node))
+        if group is not None:
+            group.append(node)
     bound = {}  # a name -> the expressions it is bound to, in any scope
-    for node in nodes:
+    for node in binding_nodes:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
@@ -4741,12 +4749,12 @@ def _load_profile(source: str):
 
     def read_params() -> None:
         defs = {}  # a function name -> its defs, in any scope
-        for node in nodes:
+        for node in nodes:  # every node, since a scope climbs through any of them
             for child in ast.iter_child_nodes(node):
                 parent[child] = node
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                defs.setdefault(node.name, []).append(node)
-        for node in nodes:
+        for node in def_nodes:
+            defs.setdefault(node.name, []).append(node)
+        for node in chain_nodes:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in defs:
                 for function in defs[node.func.id]:
                     params = [arg.arg for arg in function.args.posonlyargs + function.args.args]
@@ -4962,7 +4970,7 @@ def _load_profile(source: str):
         if record is not None:
             into.add(record)
 
-    for node in nodes:  # the names of other modules a read can reach, known before any read is followed
+    for node in import_nodes:  # the names of other modules a read can reach, known before any read is followed
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.asname:
@@ -4975,11 +4983,11 @@ def _load_profile(source: str):
                     imported[alias.asname or alias.name] = (last(node.module), alias.name)
                 modules[alias.asname or alias.name] = alias.name
     inner = set()  # a `/` chain that is an operand of another `/` chain is a part of that chain, not a path of its own
-    for node in nodes:
+    for node in chain_nodes:
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             inner.update(id(side) for side in (node.left, node.right)
                          if isinstance(side, ast.BinOp) and isinstance(side.op, ast.Div))
-    for node in nodes:  # each path expression gives its constant parts its glob record
+    for node in chain_nodes:  # each path expression gives its constant parts its glob record
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and id(node) not in inner:
             parts = path_pieces(node)
         elif isinstance(node, ast.Call) and is_path_call(node.func):
@@ -4989,7 +4997,7 @@ def _load_profile(source: str):
         record = path_record(parts)
         if record is not None:
             glob_ctx.update((id(part), record) for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str))
-    for node in nodes:
+    for node in import_nodes + chain_nodes:  # each pass fills sets only, so the two groups need no walk order between them
         if isinstance(node, ast.Import):
             stems.update(last(alias.name) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -5033,11 +5041,10 @@ def _load_profile(source: str):
 
     if listing_defs:  # a def joins them only by calling one, so a file that lists no folder walks no def body here
         own_calls = {}  # a def's name -> the bare names it calls in its own body
-        for node in nodes:
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                for part in own_body(node):
-                    if isinstance(part, ast.Call) and isinstance(part.func, ast.Name):
-                        own_calls.setdefault(node.name, set()).add(part.func.id)
+        for node in def_nodes:
+            for part in own_body(node):
+                if isinstance(part, ast.Call) and isinstance(part.func, ast.Name):
+                    own_calls.setdefault(node.name, set()).add(part.func.id)
         grown = True
         while grown:  # a def lists its folder when a same-file def it calls by name does: guard_tree lists through module_files
             grown = False
