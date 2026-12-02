@@ -587,7 +587,7 @@ def audit_brief(session_id, transcript):
         "handoff lacks.",
         "- STALE: handoff lines the transcript replaced.",
         "- DONE: handoff lines whose work landed on main, or whose question or feedback id is answered, closed or "
-        "withdrawn, and a step or lane that is finished.",
+        "withdrawn. A step or lane whose work is finished is DONE too.",
         "",
     ])
 
@@ -1427,8 +1427,8 @@ def section_lines(text, name):
 
 
 def stand_section(names=None):
-    """The marker's name for the section of where things stand (the one whose name holds the word "stand"), or None. `names`
-    is required_sections()'s value, passed by a caller that has read the prompt already."""
+    """The marker's name for the section that tells the handoff's current state (the one whose name holds the word
+    "stand"), or None. `names` is required_sections()'s value, passed by a caller that has read the prompt already."""
     for name in required_sections() if names is None else names:
         if "stand" in name.lower():
             return name
