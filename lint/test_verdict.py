@@ -2745,6 +2745,35 @@ class WindowsHangStop(unittest.TestCase):
         self.assertTrue(text.startswith("PASS "), text)
         self.assertIn("END-MARK", read_text(log), "the silent idle child was stopped before its end")
 
+    def test_busy_grandchild_of_an_ended_parent_keeps_the_silent_child_running(self):
+        """F2. The child starts a middle process, which starts a busy grandchild and ends at once. The child then waits, silent, for the
+        grandchild to end. The grandchild's parent has ended, so only the job's CPU shows the grandchild's work: at N = 4 s verdict reads
+        PASS, rc 0, and the child reaches its end (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        middle_file = os.path.join(d, "middle.pid")
+        grand = os.path.join(d, "grand.pid")
+        done = os.path.join(d, "grand.done")
+        busy = self.script(d, "busy.py", BUSY_BODY + "note(%r)\n" % done)
+        middle = self.script(d, "middle.py", "note(%r)\ng = subprocess.Popen([sys.executable, %r], creationflags=%d)\nnote(%r, g.pid)\n"
+                             % (middle_file, busy, CNW, grand))
+        body = ("note(%r)\n"
+                "subprocess.run([sys.executable, %r], creationflags=%d)\n"
+                "while not os.path.exists(%r): time.sleep(0.2)\n"
+                "print('END-MARK', flush=True)\n") % (child, middle, CNW, done)
+        proc, out, log = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, child, "the child"))
+        m = self.hold(self.await_pid(proc, middle_file, "the middle process"))
+        self.assertTrue(has_ended(m, TREE_CAP), "scope: the middle process did not end, so the grandchild's parent has not ended")
+        g = self.hold(self.await_pid(proc, grand, "the grandchild"))
+        self.assertFalse(has_ended(g, 0), "scope: the busy grandchild ended before the run, so the case proves nothing")
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent child whose busy grandchild outlived its parent")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a silent child whose busy grandchild outlived its parent: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a silent child whose busy grandchild outlived its parent, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the silent child was stopped before the grandchild ended")
+
     def test_silent_busy_child_is_not_stopped(self):
         """Control, green on today's code. A child that prints nothing and burns CPU for 10 s advances its CPU, so at N = 4 s it is not
         stopped: verdict reads PASS, rc 0, and the child reaches its end marker (decision hang-stop)."""
