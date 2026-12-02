@@ -8,7 +8,7 @@ Scope (the coordinator's summary; the owner's words were "approved" on option a,
 
 Form (the coordinator's summary; the owner's words were "approved" on 1c, 17:04 CST 2026-11-24): lease tools, a richer `sim-lease status` and the git lock everywhere; a standing resource-manager session only on a machine where the owner starts one.
 
-Remote resources (the coordinator's summary, option 2a, 17:02 CST 2026-11-24): remote resources lease through an origin-ref lock in git, like the triage lock.
+Remote kinds (owner, 17:02 CST 2026-11-24, "yeah it should be in git in a sense very similar with what i have been trying to accomplish with triaging"). The option text is the coordinator's summary: option 2a, remote kinds lease through the origin-ref lock built for triage.
 
 ## Existing decision on shared machines
 
@@ -23,7 +23,7 @@ Whether the resource-manager replaces these sentences or sits beside them is not
 
 The owner's question on filing it now (08:52 CST Dec 2, 2026, relayed by the coordinator): "why would it be that just cuz it's not on main it may not be right if it were on the "future" plans?"
 
-Source of the words: the coordinator's ledger, its owner-decisions file for gripes (claude-settings-gripes-owner-decisions.md), lines 224 and 228-233. The ledger is the coordinator's summary. This record quotes the owner only for the two "approved" answers above.
+Source of the words: the coordinator's ledger, its owner-decisions file for gripes (claude-settings-gripes-owner-decisions.md), lines 224 and 228-233. The ledger is the coordinator's summary. This record quotes the owner only for the two "approved" answers and the 17:02 CST answer above.
 
 Kind: process
 Home: docs/decisions/resource-manager.md
