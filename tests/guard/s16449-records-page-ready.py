@@ -155,9 +155,27 @@ def _build_ready_page():
 lazy_fixture([RPR], _build_ready_page)
 
 
+def _rpr_git_usr_bin():
+    """Git's usr\\bin folder on Windows, found from git's own program folder by walking up to the install root (the folder that holds
+    usr\\bin). Elsewhere, or when no such folder is found, "". A Windows git built under mingw64 crashes on a local fetch unless its
+    usr\\bin is on the PATH too."""
+    if os.name != "nt":
+        return ""
+    folder = GIT_PATH
+    while True:
+        candidate = os.path.join(folder, "usr", "bin")
+        if os.path.isdir(candidate):
+            return candidate
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            return ""
+        folder = parent
+
+
 def _rpr_env(fake):
-    """The guard's PATH: the fake gh's folder, git, and the interpreter's folder. Nothing else, so no real gh is reached."""
-    return fake + os.pathsep + GIT_PATH + os.pathsep + PY_PATH
+    """The guard's PATH: the fake gh's folder, git, git's usr\\bin on Windows, and the interpreter's folder. Nothing else, so no real gh is reached."""
+    usr = _rpr_git_usr_bin()
+    return os.pathsep.join([fake, GIT_PATH] + ([usr] if usr else []) + [PY_PATH])
 
 
 def rpr_bash(name, command, expected, fake, cwd=RPR_REPO, tool="Bash", carries=(), lacks=()):
