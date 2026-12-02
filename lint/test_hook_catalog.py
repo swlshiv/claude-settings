@@ -163,6 +163,8 @@ from hook_catalog import pull_request_run  # noqa: E402  one home for the record
 import hook_catalog  # noqa: E402  the generator; render_concept is looked up by name (ConceptPage.render)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 
+RUN_DIR = _test_temp.run_folder()  # the fixture trees of Tree below live in this run folder, never in the system temp dir
+
 
 def read(path, encoding="utf-8-sig"):
     with open(path, encoding=encoding) as handle:
@@ -670,7 +672,7 @@ class Tree(unittest.TestCase):
     """Cases that build a temp tree and run the generator on it. Holds no test of its own."""
 
     def tree(self, tree_files):
-        root = tempfile.mkdtemp(prefix="hook_catalog_")
+        root = tempfile.mkdtemp(prefix="hook_catalog_", dir=RUN_DIR)
         self.addCleanup(shutil.rmtree, root, True)
         for rel, text in tree_files.items():
             put(root, rel, text)
