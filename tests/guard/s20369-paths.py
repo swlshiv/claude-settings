@@ -227,6 +227,28 @@ class SectionFileCitation(unittest.TestCase):
 '''
 RUN_BIND = "run_dir = _test_temp.run_folder()"
 TEST_GUARD_TARGET = 'os.path.join(run_dir, "hooks", "test_guard.py")'
+S1_TARGET = 'os.path.join(run_dir, "tests", "guard", "s1.py")'
+# The cross-function leak: run_dir is bound to run_folder() in one function, and write_case writes under its own
+# run_dir parameter, which the call binds to '.'. Its shape differs from RUN_FOLDER_WRITER (the bind and the write
+# sit in different functions), so it is its own script. The script is read as source text and never run.
+RUN_FOLDER_LEAK = '''import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+
+
+def a():
+    run_dir = _test_temp.run_folder()
+
+
+def write_case(run_dir):
+    with open(os.path.join(run_dir, "tests", "guard", "s1.py"), "w", encoding="utf-8") as f:
+        f.write("pass")
+
+
+write_case(".")
+'''
 
 
 def _writer(bind, target, top=""):
@@ -278,6 +300,11 @@ def _build_scriptrepo():
         "tools/run_folder_real_test.py": _writer(RUN_BIND, 'os.path.join("tests", "guard", "s00001-kill.py")'),
         "tools/run_folder_mkdtemp_dot.py": _writer("run_dir = tempfile.mkdtemp(dir='.')", TEST_GUARD_TARGET),
         "tools/run_folder_mkdtemp_cwd.py": _writer("run_dir = tempfile.mkdtemp(dir=os.getcwd())", TEST_GUARD_TARGET),
+        # The refused run-folder shapes: the cross-function leak, and a run_folder() given a root, a keyword root or another owner.
+        "tools/run_folder_leaks_to_write_case.py": RUN_FOLDER_LEAK,
+        "tools/run_folder_arg_dot.py": _writer("run_dir = _test_temp.run_folder('.')", S1_TARGET),
+        "tools/run_folder_keyword_dot.py": _writer("run_dir = _test_temp.run_folder(temp_root='.')", S1_TARGET),
+        "tools/run_folder_other_owner.py": _writer("run_dir = other.run_folder()", S1_TARGET),
     })
     run_vcs(SCRIPTREPO, "worktree", "add", "-q", SCRIPTWT, "-b", "scriptlane")
     os.makedirs(SCRIPTFRESH, exist_ok=True)
@@ -292,7 +319,8 @@ def _build_scriptrepo():
             # The run-folder cases need each writer, or the allowed row would pass on a missing file.
             or not all(os.path.isfile(os.path.join(SCRIPTREPO, "tools", name)) for name in (
                 "run_folder_writes_test.py", "run_folder_bound_dot.py", "run_folder_real_test.py",
-                "run_folder_mkdtemp_dot.py", "run_folder_mkdtemp_cwd.py"))):
+                "run_folder_mkdtemp_dot.py", "run_folder_mkdtemp_cwd.py", "run_folder_leaks_to_write_case.py",
+                "run_folder_arg_dot.py", "run_folder_keyword_dot.py", "run_folder_other_owner.py"))):
         sys.exit("fixture setup failed in _build_scriptrepo: %r lacks the scripts the cases name"
                  % SCRIPTREPO)
 
@@ -396,6 +424,19 @@ sh("builder script file: the same writer with run_dir from mkdtemp(dir='.') is r
    "python3 tools/run_folder_mkdtemp_dot.py", "deny", rule=BT, **SB)
 sh("builder script file: the same writer with run_dir from mkdtemp(dir=os.getcwd()) is refused",
    "python3 tools/run_folder_mkdtemp_cwd.py", "deny", rule=BT, **SB)
+# REFUSED, and red on 03b2fa2ea2: run_dir is bound to run_folder() in function a, and write_case writes under its own
+# run_dir parameter, which the call binds to '.'. The write lands in the repo's tests/, so it is refused. The scan
+# must not read a parameter named run_dir as a temp folder.
+sh("builder script file: run_folder() bound in one function, written in another under a parameter, is refused",
+   "python3 tools/run_folder_leaks_to_write_case.py", "deny", rule=BT, **SB)
+# REFUSED: a run_folder() given a root is no temp call (the args check), and a call on another owner's name is no
+# temp call (the name check). The keyword is temp_root, the parameter of lint/_test_temp.py run_folder.
+sh("builder script file: run_folder('.') bound to run_dir, then a write under it, is refused",
+   "python3 tools/run_folder_arg_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: run_folder(temp_root='.') bound to run_dir, then a write under it, is refused",
+   "python3 tools/run_folder_keyword_dot.py", "deny", rule=BT, **SB)
+sh("builder script file: other.run_folder() bound to run_dir, then a write under it, is refused",
+   "python3 tools/run_folder_other_owner.py", "deny", rule=BT, **SB)
 
 add("test-author: Edit of product code is refused", "deny", rule=TA, tool="Edit",
     file_path="src/app.py", carries=("builder", "Report"), **A)
