@@ -11,7 +11,7 @@ MERGE_OPTIONS = (
     "--help", "--repo-dir", "--confirm", "--express", "--lane-lint", "--base", "--lint-unknown-ok", "--with",
     "--touched-tests", "--role", "--step", "--ready", "--fast-checks", "--unlock", "--undo-check-unknown-ok",
     "--base-red-ok", "--session", "--config", "--idle-lanes", "--draft-idle", "--live", "--reviewed", "--json", "--ledger", "--out",
-    "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--labels", "--root", "--release-check",
+    "--verdicts", "--subsumed", "--review-tally", "--since", "--split", "--audit-prs", "--labels", "--status", "--write", "--root", "--release-check",
     "--lint", "--review-record", "--head", "--kind", "--guard", "--round", "--fix-check", "--grant", "--accepted",
     "--net-value", "--touches", "--run", "--main-run", "--case", "--file",
 )
