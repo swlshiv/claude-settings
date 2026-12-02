@@ -4148,6 +4148,17 @@ class RerunCache(unittest.TestCase):
                     self.assertEqual(state_of(lines, name), "PASS (cached)", "%s did not print PASS (cached) on the rerun\n%s" % (name, out))
                 self.assertEqual(rc, 0, "a rerun where every step is cached must exit 0, not %d\n%s" % (rc, out))
 
+    # Named failure: cache_key reads the head message in the locale's codec, so UTF-8 bytes that cp1252 cannot decode (C4 81 here)
+    # raise UnicodeDecodeError before any step runs. On Linux the locale is UTF-8, so this passes on the old code too.
+    def test_a_head_message_with_bytes_cp1252_cannot_decode_still_runs_and_passes(self):
+        self.fixture()
+        self.amend("lane head ā")  # U+0101 is C4 81 in UTF-8; 0x81 is undefined in cp1252
+        rc, lines, ran, out = self.lane_run(rerun_step("check-a"))
+        self.assertNotIn("UnicodeDecodeError", out, "ci-job read the head message in the locale's codec and crashed before any step ran\n" + out)
+        self.assertEqual(rc, 0, "a head message of UTF-8 text changed the exit code to %d\n%s" % (rc, out))
+        self.assertEqual(ran, ["check-a"], "the step did not run under a head message of UTF-8 text, got %r\n%s" % (ran, out))
+        self.assertEqual(state_of(lines, "check-a"), "PASS", out)
+
     def test_a_rerun_runs_only_the_failed_and_the_unrun_steps(self):
         self.fixture()
         self.set_exit("check-b", 1)
