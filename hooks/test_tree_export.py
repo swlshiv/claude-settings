@@ -365,7 +365,7 @@ class TreeExportPipeCases(unittest.TestCase):
 
     def test_an_archive_with_an_unread_last_record_exports_without_exit_141(self):
         """Real git. Scope: on a Windows pipe (about 4 KiB) git blocks on the archive's last record and dies when the reader closes
-        it, so this case is red there. A Linux pipe (64 KiB) holds that record, so the case passes on main there: a regression check."""
+        it, so this case fails there. A Linux pipe (64 KiB) holds that record, so the case is a regression check there."""
         repo, sha = make_fixture(os.path.join(ROOT, "tail"), files={"pad.bin": PAD}, links={})
         zero, after = tar_end(git(repo, "archive", "--format=tar", sha, raw=True))
         if zero % RECORD != RECORD - 512 or after < 9 * 1024:
