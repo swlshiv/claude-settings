@@ -51,7 +51,7 @@ keeps the proof (owner ruling 22e, the records-page repair, 11:02 CST Dec 1, 202
 "repair and keep the proof. The tool takes main's index, merges main in, rebuilds the index, and keeps the
 existing proof. Gain: no lost pass and no extra CI run. Lose: the repaired head has no CI run of its own; a
 clean merge of main already carries proof that way today." It pushes three commits: the base's page, a clean
-merge of the base, and the rebuilt page. Only that exact form carries the proof (`proven_head`). A conflict on
+merge of the base, and the rebuilt page. Only that exact form carries the proof (`proven_head`). The review on the PR's head covers the repaired head, because the repair adds only the base's page, a clean merge of the base and the rebuilt page. A conflict on
 any other path, a claim to make, a draft, and `--ready` still refuse. A 22e merge can rest on a lane-lint PASS
 alone here, because this repo's requiredChecks is first-proof. The preview names the repair. A rebuild that
 changes nothing refuses, so the run pushes nothing. Owner ask to stop the double CI run: Oct 31 14:12 CDT,
