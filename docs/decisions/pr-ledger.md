@@ -116,7 +116,7 @@ Build order. Part 3b starts only after part 1 merges. This record sets no other 
 Rulings:
 
 - Owner, 12:11 CST Nov 29, 2026: asked for the words superseded, wrapped, stale, unknown and dead-end on closed and idle pull requests. No `status:stale` label exists.
-- Owner, 12:20 CST Nov 29, "approved" (b): old open drafts are labelled held or parked. The idle label is gone (question 36, below). Question 38 is open with the owner: does the red end with the idle label? This is the pick built meanwhile, option a (Sim Manager): the red ends with the idle label, so an idle draft with no `Waits on:` line reads no red. A hand-set `parked` with no `Waits on:` line still reads red (the rule under How it works).
+- Owner, 12:20 CST Nov 29, "approved" (b): old open drafts are labelled held or parked. An idle draft with no `Waits on:` line reads red until it gets one. The idle label is gone (question 36, below). Question 38 asks whether that red ends with the idle label.
 - Owner, 19:03 CST Nov 24: labels are created on first use, with no per-repo setup.
 - Owner, 08:52 CST Dec 2, 2026, question 36: "i wouldn't want to label prs from a time measurement". No status label comes from an idle time. A hand-set `parked` is kept.
 - Owner, 08:52 CST Dec 2, 2026, question 37: "it would leave them unknown for now, there are probably more important things that should be in your queue". The sweep gives the pull requests closed before Nov 14 no row, so they stay `status:unknown`. The write gate stays False.
