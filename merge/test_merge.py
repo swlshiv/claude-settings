@@ -967,6 +967,22 @@ class Flow(Env):
         self.assertNotIn("refs/heads/feat", self.refs())  # the rest of the cleanup still ran
         self.assertIn("id: D-002", self.show("main", "docs/decisions/second.md"))
 
+    def test_after_merge_with_no_git_bash_reads_as_a_failed_command(self):
+        """resolve_program names a path that holds no file when no Git Bash is found. The merge has landed, so a bash that cannot
+        start is a failed command: after_merge returns False and prints the line, and never raises (decision
+        bare-bash-on-windows-can-resolve-to-the-wsl-stub)."""
+        missing = os.path.join(self.t, "no-git-bash", "bash.exe")
+        buf = io.StringIO()
+        with unittest.mock.patch.object(merge, "resolve_program", lambda name, env=None: missing), contextlib.redirect_stdout(buf):
+            try:
+                ok = merge.after_merge(self.co, ["echo ran"])
+            except OSError as e:
+                self.fail("after_merge raised %r: a bash that cannot start must read as a failed command, not a traceback" % (e,))
+        out = buf.getvalue()
+        self.assertFalse(ok, out)
+        self.assertIn("could not start bash", out)
+        self.assertIn("FAILED (exit 127). The merge landed and stays.", out)
+
     def test_conflicting_pr_is_refused_before_any_claim(self):
         self.host.mergeable = "CONFLICTING"
         before = self.head()
