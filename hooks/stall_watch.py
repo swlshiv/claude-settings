@@ -833,7 +833,7 @@ def parse_time(text):
     return whole + (float("0." + m.group(7)) if m.group(7) else 0.0)
 
 
-def scan_jobs(transcript, keep_waiting=False):
+def scan_jobs(transcript, keep_waiting=False, extra=None):
     """Return ({job id: (output path or None, until note or '', (named logs, cwd, unresolved logs),
     start time or None, is an agent, seconds of its planned pause)}, previous Stop time or None) for every job with no terminal task notice and no TaskStop
     result, unless an agent was resumed after that close (a user record whose toolUseResult.resumedAgentId names it):
@@ -848,8 +848,13 @@ def scan_jobs(transcript, keep_waiting=False):
     (AGENT_WAITING_TEXT) does not close its agent. Each job's tuple then ends with three more items: the
     agent's description, the check-in calls of the session as (time, input text) pairs (read by ci_events,
     the one reader of check-ins; a check-in whose result was an error is not in it), and whether the agent
-    is waiting. A resume newer than the agent's latest waiting notice clears that flag: the agent is awake again. The default call reads none of this, so a long call's scan costs what it did."""
+    is waiting. A resume newer than the agent's latest waiting notice clears that flag: the agent is awake again. The default call reads none of this, so a long call's scan costs what it did.
+    extra (a dict, filled in place) is what job_running reads: extra["commands"] maps each returned job id to the
+    command of its starting call (None for an agent, or when the call is not found), and extra["newest"] is the
+    newest timestamp of any record in the file (None when none reads), so an age is measured against the transcript,
+    never the wall clock. It adds one pattern search per line, only for a caller that passes it."""
     jobs, done, stops, notes, job_call, logs, began, agents = {}, {}, set(), {}, {}, {}, {}, set()
+    cmds, newest = {}, None
     pauses, descs, waits, checkins = {}, {}, {}, {}  # waits: id -> record number of its latest waiting notice
     resumed, order = {}, 0  # resumed: id -> (record number, time) of its latest resume; done: id -> record number of its latest close
 
@@ -862,6 +867,11 @@ def scan_jobs(transcript, keep_waiting=False):
     prev_stop, blocked = None, False
     with open(transcript, "rb") as f:
         for line in f:
+            if extra is not None:
+                stamp = TIME_KEY.search(line)
+                seen = parse_time(stamp.group(1).decode("ascii", "replace")) if stamp else None
+                if seen is not None and (newest is None or seen > newest):
+                    newest = seen
             if not any(k in line for k in (b"backgroundTaskId", b"TaskStop", b"Successfully stopped", b"until:", b"tool_use", b"stop_hook_summary", b"async_launched", b"resumedAgentId", RESTART_REMINDER.encode()) + NOTICE_KEY):
                 continue
             order += 1
@@ -921,6 +931,7 @@ def scan_jobs(transcript, keep_waiting=False):
                             cwd = rec.get("cwd")
                             named, unresolved = read_named_logs(cmd)
                             pauses[b.get("id")] = pause_seconds(cmd)
+                            cmds[b.get("id")] = cmd
                             logs[b.get("id")] = (named, cwd if isinstance(cwd, str) else None, unresolved)
                 stops.update(b["id"] for b in content if isinstance(b, dict)
                              and b.get("type") == "tool_use" and b.get("name") == "TaskStop"
@@ -943,11 +954,46 @@ def scan_jobs(transcript, keep_waiting=False):
                     pass
     sent = sorted(checkins.values(), key=lambda c: c[0] or 0)
     # A job is closed only by a notice or a TaskStop newer than its latest resume. An agent's age counts from that resume.
+    open_ids = {k for k in jobs if k not in done or (k in resumed and done[k] < resumed[k][0])}
+    if extra is not None:
+        extra["commands"] = {k: cmds.get(job_call.get(k)) for k in open_ids}
+        extra["newest"] = newest
     return ({k: (v, notes.get(job_call.get(k)) or "", logs.get(job_call.get(k)) or ((), None, ()),
                  resumed[k][1] if k in agents and k in resumed else began.get(k),
                  k in agents, pauses.get(job_call.get(k), 0))
              + ((descs.get(k, ""), sent, k in waits and not (k in resumed and resumed[k][0] > waits[k])) if keep_waiting else ())
-             for k, v in jobs.items() if k not in done or (k in resumed and done[k] < resumed[k][0])}, prev_stop)
+             for k, v in jobs.items() if k in open_ids}, prev_stop)
+
+
+TIME_KEY = re.compile(rb'"timestamp":\s*"([^"]+)"')  # the record's own stamp: a quoted key, so escaped text in a result never matches
+# The end lines the harness writes last in a finished job's output file, 0 to 0.36 s after its notice (1,486 of 1,488
+# jobs measured). job_running reads them, so a job whose notice was lost no longer counts.
+JOB_END_LINE = re.compile(rb"\[(?:exited with code -?\d+|killed)\]\s*\Z")
+JOB_END_TAIL_BYTES = 64
+JOB_AGE_CAP_SECONDS = 24 * 3600
+
+
+def job_running(path, started, newest):
+    """True when an open background job (one scan_jobs returned) still runs: its output file exists, holds no end
+    line (`[exited with code N]` or `[killed]`) in its last JOB_END_TAIL_BYTES bytes, and it started less than
+    JOB_AGE_CAP_SECONDS before newest. A job whose notice was lost stays open in the transcript for good, so the
+    missing file and the age cap are what end it. started and newest are scan_jobs's epoch seconds. An unknown one,
+    or a job with no output path, is not shown to be running. A file that exists but cannot be read counts as
+    running. One stat and one small read, no process start."""
+    if not isinstance(path, str) or not path or started is None or newest is None:
+        return False
+    if newest - started >= JOB_AGE_CAP_SECONDS:
+        return False
+    try:
+        size = os.stat(path).st_size
+        with open(path, "rb") as handle:
+            handle.seek(max(0, size - JOB_END_TAIL_BYTES))
+            tail = handle.read(JOB_END_TAIL_BYTES)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        return True
+    return JOB_END_LINE.search(tail) is None
 
 
 def notice_summary(note):

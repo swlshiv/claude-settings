@@ -10,9 +10,10 @@ import re
 import shlex
 
 from guard_core import (
-    ASSIGNMENT, DURATION, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute, _pwsh_script, _skip_assignments_and_keywords,
+    ASSIGNMENT, DURATION, PATH_EXTENSION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
+    _checkout_root_by_stat, _pwsh_script, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
-    is_powershell, redirect_width, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
 from merge_options import MERGE_OPTIONS
@@ -1643,10 +1644,11 @@ def _fg_merge_inner_hit(segment: str, depth: int) -> str:
                  if (hit := fg_long_segment(part, depth + 1))), "")
 
 
-def fg_long_segment(segment: str, depth: int = 0) -> str:
+def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True) -> str:
     """The matched text when one segment can run long, else ''. A short merge tool call is exempt, but a long
-    command inside it is not; the other segments of the same call are still judged."""
-    if _fg_merge_exempt(segment):
+    command inside it is not; the other segments of the same call are still judged. merge_exempt=False judges a
+    command that already runs in the background, where a merge run is as long as its checks take."""
+    if merge_exempt and _fg_merge_exempt(segment):
         return _fg_merge_inner_hit(segment, depth)
     tokens = segment_tokens(segment)
     return _fg_tokens_hit(tokens, depth) if tokens else ""
@@ -1680,6 +1682,129 @@ FG_BACKGROUND_REASON = (
     "Remedy: rerun it with run_in_background and it is allowed. Read its result when its notice arrives. "
     "A quick read stays in the foreground."
 )
+
+
+# ------------------------------------------------------------------ a tree switch while a background command runs
+#
+# The second reason of rule fg-bash-while-bg (decision fg-bash-while-bg, section "A tree switch while a background
+# command runs"). A background command reads or writes its checkout (a test run, a merge confirm). A checkout, switch
+# or reset in that checkout changes the files and the HEAD it reads mid-run, so its verdict or its push is about a
+# tree nobody asked about. The call is refused when this session's own background command, a long one (the long forms
+# of fg_long_segment, a merge run included), still runs in the checkout the call changes. run_in_background on the
+# switch does not exempt it. A call from an agent is not judged, and no transcript allows.
+# A checkout or switch passes when it moves nothing: every start point is absent or HEAD/@ (`checkout -b new`,
+# `switch -c new`, `checkout --orphan new`, a bare `--detach`), or the call is a path operation (rule shared-tree
+# judges those). `switch --orphan` empties the tree, so it is refused. A reset is refused when it names a target
+# other than HEAD, or is --hard, --merge or --keep (rule shared-tree refuses --hard and --keep first).
+# The running job is read by stall_watch.job_running: one reader, shared with no other rule yet.
+# Cost: no process start. A call that is no checkout, switch or reset reads nothing. One of those reads the transcript
+# once (as the foreground reason does), then one stat and one 64-byte read per open long job in the same checkout.
+TREE_HEAD_NAMES = frozenset(("HEAD", "@"))
+TREE_RESET_FLAGS = frozenset(("--hard", "--merge", "--keep"))
+TREE_WORDS = ("checkout", "switch", "reset")
+
+TREE_SWITCH_REASON = (
+    "this session's background command still runs in this checkout, and a checkout, switch or reset here changes "
+    "its files or its HEAD mid-run, so its verdict or its push would be about a tree nobody asked about "
+    "(decision fg-bash-while-bg, incident 2026-12-01 09:43 CST). "
+    "Remedy: wait for its completion notice or TaskStop it; to read another revision use "
+    "`git show <rev>:<path>`, or use your own worktree."
+)
+
+
+def _tree_reset_moves(args) -> bool:
+    """True when a `git reset` names a target other than HEAD, or is --hard, --merge or --keep. A path operation (`--`,
+    `-p`, a word shaped like a file) and a reset to HEAD, which only unstages, move nothing."""
+    if any(arg in TREE_RESET_FLAGS for arg in args):
+        return True
+    if "--" in args or "-p" in args or "--patch" in args:
+        return False
+    plain = [arg for arg in args if not arg.startswith("-")]
+    if not plain or plain[0] in TREE_HEAD_NAMES:
+        return False
+    return not (PATH_PREFIX.match(plain[0]) or PATH_EXTENSION.search(plain[0]) or "\\" in plain[0]
+                or plain[0].endswith("/"))
+
+
+def tree_move_target(subcommand: str, args) -> str:
+    """The arguments of a `git checkout`, `git switch` or `git reset` call that changes the files or the HEAD of the
+    checkout, else ''. The checkout and switch parse is guard_pointer.parse_head_move, the one parse that
+    head_move_target reads too. The difference: a new branch passes when every start point is absent or HEAD/@, and
+    `main` is a target like any other."""
+    if subcommand == "reset":
+        return " ".join(args).strip() if _tree_reset_moves(args) else ""
+    import guard_pointer  # Lazy: only a call that names checkout, switch or reset pays for it.
+    parsed = guard_pointer.parse_head_move(subcommand, args)
+    if parsed is None:
+        return ""
+    new_branch, detached, orphan, plain = parsed
+    matched = " ".join(args).strip()
+    if new_branch or detached:
+        if orphan and subcommand == "switch":  # `switch --orphan` empties the tree; `checkout --orphan` keeps its files
+            return matched
+        return matched if any(word not in TREE_HEAD_NAMES for word in plain) else ""
+    target = guard_pointer.lone_branch_target(plain)
+    return matched if target and target not in TREE_HEAD_NAMES else ""
+
+
+def _tree_moves(stripped: str, cwd: str):
+    """The checkouts a call changes, as {root folder: 'git <subcommand>'}: each checkout, switch or reset segment, read
+    in the folder it runs in (a `git -C`, a `--git-dir`, or the cwd as earlier `cd` segments left it)."""
+    import guard_pointer
+    moves, here = {}, cwd
+    for segment in split_segments(stripped):
+        if not segment.strip():
+            continue
+        words = segment_tokens(segment)
+        moved = _segment_cd_target(words) if words else None
+        if moved is not None:
+            here = _absolute(moved, here)
+            continue
+        for subcommand, args in git_calls(segment):
+            if tree_move_target(subcommand, args):
+                root = _checkout_root_by_stat(guard_pointer.head_root(segment, here))
+                if root:
+                    moves.setdefault(os.path.normcase(os.path.realpath(root)), "git " + subcommand)
+    return moves
+
+
+def _tree_job_hit(transcript, moves) -> str:
+    """The matched text when this session has a long background shell command that still runs in one of the moved
+    checkouts, else ''. A background agent, a job with no starting folder and a short command (`sleep`, `mail wait`) do
+    not count. Any failure allows."""
+    try:
+        stall_watch = importlib.import_module("stall_watch")
+        extra = {}
+        jobs, _stop = stall_watch.scan_jobs(transcript, extra=extra)
+        for job_id, (path, _note, logs, started, is_agent, _pause) in jobs.items():
+            command, folder = extra["commands"].get(job_id), logs[1]
+            if is_agent or not command or not isinstance(folder, str) or not folder:
+                continue
+            root = _checkout_root_by_stat(folder)
+            subcommand = moves.get(os.path.normcase(os.path.realpath(root))) if root else None
+            if not subcommand:
+                continue
+            long_hit = next((hit for seg in split_segments(command) if (hit := fg_long_segment(seg, merge_exempt=False))), "")
+            if long_hit and stall_watch.job_running(path, started, extra["newest"]):
+                return subcommand + " while " + long_hit + " runs"
+    except Exception:
+        return ""
+    return ""
+
+
+def shell_hit(call) -> None:
+    """Refuse (rule fg-bash-while-bg, second reason) a checkout, switch or reset that changes a checkout where this
+    session's own long background command still runs. A call from an agent, a call with no transcript and a failed
+    read allow."""
+    stripped = getattr(call, "stripped", None)
+    transcript = call.transcript
+    if (not stripped or (call.payload or {}).get("agent_id") or not isinstance(transcript, str) or not transcript
+            or "git" not in stripped.lower() or not any(word in stripped.lower() for word in TREE_WORDS)):
+        return
+    moves = _tree_moves(stripped, call.cwd)
+    matched = _tree_job_hit(transcript, moves) if moves else ""
+    if matched:
+        refuse(call.tool, "deny", "fg-bash-while-bg", TREE_SWITCH_REASON, matched)
 
 
 # ------------------------------------------------------------------ a waiter loop over a pattern
