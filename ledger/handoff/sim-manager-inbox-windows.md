@@ -1400,6 +1400,7 @@ in general there's a lot of uncertainties and what ifs and what's windows relate
 
 ```
 ### 2026-12-02 15:40 CST (UTC-06:00)
+- fb-1540-1 [standing] -> handoff (question 54 "go" on 54d; relayed to lane worker; no home on main until the helper's record lands; handoff header line; open sheet NIGHT RUN block, "HOOK HELPER, 52a step 1 and QUESTION 54" entry)
 ```
 <!-- reply 1 -->
 > 54d (my pick): build the safe part, test the rest, then flip a row. Step one, right under every answer: every message puts its remedy and override line first, and the helper cuts only where the test proved a cut (additionalContext). The helper reads its size per field from the data file, so both sets of numbers sit there as rows, the unpublished ones marked unverified and not enforced. Step two: the same one-call test on each place you run (your Mac, a cloud session), about one cent each. Step three: where a test shows the smaller cut, that field's row is switched on. That is 54b for that field, as a one-line change. Gain: nothing is shortened on a guess, the remedy is safe meanwhile, and going to 54b later needs no rebuild. Lose: until the Mac and cloud tests run, detail past the first 2,000 characters of a refusal could be lost there.
