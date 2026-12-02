@@ -2089,6 +2089,103 @@ def case_past_rulings_skips_the_debt_notes_file():
           notes_mark not in text, text[:200])
 
 
+# ------------------------------------------------------------------ past rulings: the notes and the todo list
+#
+# Owner ruling, 2026-12-02 15:03 CST: past_rulings also searches the notes (docs/notes, one file per note) and the todo
+# list (docs/todo.md), so a ruling in either reaches the judge. The decision that shares a word is the control: it is
+# found before and after the widening. Each case makes its own fixture repo through tcj.make_repo.
+CONTROL_MARK = "quartzcontrol"
+NOTE_MARK = "zephyrnote"
+TODO_MARK = "zephyrtodo"
+CONTROL_RULING = "The quartzcontrol gate stays on (owner ruling, 2026-11-01 10:00 CST)."
+NOTE_TEXT = "The zephyrnote reader is not named yet (owner ruling, 2026-11-20 09:00 CST)."
+TODO_TEXT = "- Name the zephyrtodo reader for the inbox (owner ruling, 2026-11-22 09:00 CST).\n"
+MARKED_QUESTION = "quartzcontrol zephyrnote zephyrtodo: which reader is named?"
+
+
+def case_past_rulings_finds_a_note_and_a_todo_item():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings stores: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("past-notes-todo", decisions={"quartz-control": CONTROL_RULING},
+                         notes={"zephyr-note": NOTE_TEXT}, todo=TODO_TEXT)
+    candidates, _ = fn(MARKED_QUESTION, repo)
+    text = "\n".join(candidates)
+    check("past rulings stores: the decision that shares a word is still found (control)",
+          CONTROL_MARK in text, text[:300])
+    check("past rulings notes: a ruling in docs/notes reaches the candidates", NOTE_MARK in text, text[:300])
+    check("past rulings todo: a ruling in docs/todo.md reaches the candidates", TODO_MARK in text, text[:300])
+
+
+def case_past_rulings_empty_or_absent_stores_never_refuse():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings empty: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("past-notes-empty", decisions={"quartz-control": CONTROL_RULING})
+    os.makedirs(os.path.join(repo, "docs", "notes"), exist_ok=True)  # an empty notes folder, and no todo.md at all
+    candidates, unknown = fn(MARKED_QUESTION, repo)
+    text = "\n".join(candidates)
+    check("past rulings empty: the decision is still found with an empty notes folder and no todo list",
+          CONTROL_MARK in text, text[:300])
+    check("past rulings empty: an empty or absent store is never an unreadable source",
+          not question_form.unreadable_sources(unknown), str(unknown)[:300])
+
+
+def case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings full: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    notes = {"filler-note-%04d" % i: "Background note %04d: the review stack and its model pins stay as they are." % i
+             for i in range(1400)}  # 1400 notes that share one common word with the question
+    notes["zephyr-note"] = NOTE_TEXT  # one note that shares a rare word with it
+    repo = tcj.make_repo("past-notes-full", notes=notes)
+    question = "review zephyrnote"
+    candidates, unknown = fn(question, repo)
+    check("past rulings full: the rare word's note is ranked first among 1400 notes that share a common word",
+          bool(candidates) and NOTE_MARK in candidates[0], (candidates[:1] or ["(none)"])[0][:200])
+    block = question_form.candidates_block(candidates, unknown, [question])
+    # The question itself carries the rare word, so the check reads the note's own sentence, which only a candidate line holds.
+    check("past rulings full: the rare word's note survives the candidate cap", NOTE_TEXT in block, block[:200])
+
+
+# The user-level stores list, which names the stores outside the repo (the ledger's open sheet). Its file name and format are
+# not ruled (Input Needed): one absolute path per line, read from CLAUDE_CONFIG_DIR. The item-search tool and past_rulings
+# share this one list when it is ruled.
+LEDGER_STORES_FILE = "item-stores.txt"
+LEDGER_GRIPE_MARK = "zephyrgripe"
+
+
+def case_past_rulings_finds_a_ledger_gripe():
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings ledger: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    repo = tcj.make_repo("past-ledger-gripe", decisions={"quartz-control": CONTROL_RULING})
+    base = os.path.join(tcj.ROOT, "ledger-gripe")
+    sheet = os.path.join(base, "ledger", "claude-settings-open-work.md")
+    cfg = os.path.join(base, "config")
+    os.makedirs(os.path.dirname(sheet), exist_ok=True)
+    os.makedirs(cfg, exist_ok=True)
+    with open(sheet, "w", encoding="utf-8") as f:
+        f.write("# Open work\n\n## Open gripes\n\n- %s: The lanes stop at a resume (owner ruling, 2026-11-25 09:00 CST).\n"
+                % LEDGER_GRIPE_MARK)
+    with open(os.path.join(cfg, LEDGER_STORES_FILE), "w", encoding="utf-8") as f:
+        f.write(sheet + "\n")
+    with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": cfg}):
+        candidates, unknown = fn("%s resume quartzcontrol" % LEDGER_GRIPE_MARK, repo)
+    text = "\n".join(candidates)
+    check("past rulings ledger: the decision that shares a word is still found (control)", CONTROL_MARK in text, text[:300])
+    check("past rulings ledger: an Open gripes line in the ledger's open sheet reaches the candidates",
+          LEDGER_GRIPE_MARK in text, "%s | unknown: %s" % (text[:300], str(unknown)[:200]))
+
+
 # ------------------------------------------------------------------ past rulings: owner sentences past the index cap
 #
 # A decision's `## The ruling` section is cut to question_form.INDEX_CAP characters in the judge's index, so an owner
@@ -4725,6 +4822,8 @@ def main():
                  case_past_rulings_caps_and_ranks, case_past_rulings_reads_debts, case_key_overlap,
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
+                 case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_empty_or_absent_stores_never_refuse,
+                 case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap, case_past_rulings_finds_a_ledger_gripe,
                  case_past_ruling_owner_sentence_past_the_cap_reaches_the_line,
                  case_past_ruling_owner_sentence_inside_the_cap_reaches_the_line,
                  case_past_ruling_section_without_owner_sentence_is_cut_at_the_cap,
