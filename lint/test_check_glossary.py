@@ -48,6 +48,7 @@ class Fixture(unittest.TestCase):
         self.put("CLAUDE.md", CLAUDE_MD)
         self.put("docs/handoff.md", "# Handoff\n")
         self.put("GLOSSARY.md", HEAD + ROWS)
+        self.symlinks_made = False
 
     def put(self, rel, text="x\n"):
         path = os.path.join(self.tree, *rel.split("/"))
@@ -66,9 +67,21 @@ class Fixture(unittest.TestCase):
     def git(self, *args):
         return subprocess.run(["git", *args], cwd=self.tree, check=True, capture_output=True, encoding="utf-8").stdout
 
+    def make_symlink(self, target, rel):
+        """A symlink at rel. git on Windows defaults core.symlinks to false, which stores it as a plain file, so the repo turns it on."""
+        try:
+            os.symlink(target, os.path.join(self.tree, *rel.split("/")))
+        except (OSError, NotImplementedError):
+            self.skipTest("the file system refuses symlinks")
+        self.symlinks_made = True
+        if os.path.isdir(os.path.join(self.tree, ".git")):
+            self.git("config", "core.symlinks", "true")
+
     def base_repo(self):
         """Commit the tree as origin/main, then return; later puts are the change."""
         self.git("init", "-q")
+        if self.symlinks_made:
+            self.git("config", "core.symlinks", "true")
         self.git("-c", "user.email=t@t", "-c", "user.name=t", "add", "-A")
         self.git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "base")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -1032,10 +1045,7 @@ class UncommittedTests(Fixture):
         self.assertNotIn("UNKNOWN", out)
 
     def test_tracked_symlink_replaced_by_a_file_with_an_avoided_slug_fails(self):
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "link.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/link.md")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "link.md"))
         self.put("docs/link.md", "Fix in `block-the-act-early`.\n")
@@ -1111,10 +1121,7 @@ class UncommittedTests(Fixture):
         self.assertLessEqual(starts, 4, "the check started %d git processes with no arguments; the budget is 4" % starts)
 
     def test_clean_symlink_to_file_type_change_is_read_without_unknown_in_ci(self):
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "link.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/link.md")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "link.md"))
         self.put("docs/link.md", "Fine.\n")
@@ -1127,10 +1134,7 @@ class UncommittedTests(Fixture):
         self.put("docs/plain.md", "Fine.\n")
         self.base_repo()
         os.remove(os.path.join(self.tree, "docs", "plain.md"))
-        try:
-            os.symlink("handoff.md", os.path.join(self.tree, "docs", "plain.md"))
-        except (OSError, NotImplementedError):
-            self.skipTest("the file system refuses symlinks")
+        self.make_symlink("handoff.md", "docs/plain.md")
         self.assertState(" T docs/plain.md")
         code, out = self.run_check(ci=True)
         self.assertNotIn("UNKNOWN", out, "a clean file-to-symlink type change printed UNKNOWN\n" + out)
