@@ -92,7 +92,9 @@ Owner, K18 and L3 on Sim Manager's sheet, 2026-11-25 16:01 CST, after the Nov 24
 - A refused or failed read or write prints one `UNKNOWN` line and the ready mark or the merge goes on.
 - `merge --audit-prs --labels` is the dry run: one line per PR in any state, with the types of its diff from git (`base.sha...head.sha`), no label written. A closed PR that was not merged reads `replaced by #N` only when a `REPLACED_MARKER` pointer comment names it, else `no ruling`.
 
-Not built: state labels, any backfill of existing PRs, and any label on a PR outside the two runs above. Each waits on the owner (questions on Sim Manager's sheet).
+Not built: state labels, and any label on a PR outside the two runs above and the backfill below. Each waits on the owner (questions on Sim Manager's sheet).
+
+Backfill done, once (owner, 10:36 CST Nov 30, 2026, type labels only): on 2026-12-02 at 00:44 CST, type labels were added to 68 open PRs from `merge --audit-prs --labels`. 4 already had theirs. PR 4123 was skipped, because its file read failed. REST count of open PRs with a type label: 4 of 73 before, 72 of 74 after.
 
 Readers:
 
