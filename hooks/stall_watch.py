@@ -797,6 +797,7 @@ def hook():
 TASK_ID = re.compile(r"<task-id>(.*?)</task-id>", re.S)
 TASK_STATUS = re.compile(r"<status>(.*?)</status>", re.S)
 RESULT_PATH = re.compile(r"Output is being written to: (.*?\.output)", re.S)
+NOTICE_OUTPUT = re.compile(r"<output-file>(.*?)</output-file>", re.S)  # the output file a notice names; the merge guard matches it to RESULT_PATH's path
 STOPPED = re.compile(r"\s*Successfully stopped task: (\S+)")
 RESTART_TASK = re.compile(r"\(task (\w+)\)")  # how a restart notice names each task it stopped
 RESTART_REMINDER = "are now stopped"  # the text before the list of tasks a container restart stopped

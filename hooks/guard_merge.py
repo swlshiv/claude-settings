@@ -23,7 +23,7 @@ from guard_core import (
 import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -2629,14 +2629,15 @@ READY_RUN_FLAGS = ("--ready", "--confirm")
 READY_MARK_REASON = (
     "Rule (Git, ready-mcp-mark-guard): no `merge %(n)s --ready` run in this session passed its ready checks on %(head)s. A ready mark made without that pass "
     "skips the ready checks and the records step, so the confirm refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15). "
-    "Remedy: run `merge %(n)s --ready` in this session and let it pass, then retry this call once its draft run shows. "
+    "Remedy: run `merge %(n)s --ready` as its own command in this session and let it pass, then repeat this call as a separate command once its draft run shows. "
     "%(bg)s(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
 )
-# Added when a background `merge <pr> --ready` run of this session has an output file that nothing read yet: the pass counts only once the transcript reads it.
+# Added when a background `merge <pr> --ready` run of this session has an output file that nothing counted yet: no completed notice names it and no read of it shows.
 READY_MARK_BG_NOTE = (
-    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s and no read of it shows: "
-    "Read that output file once the run finishes, then repeat the call. "
+    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s, and no completed notice or read of it shows: "
+    "wait for its completion notice, or Read that output file once the run finishes, then repeat the call. "
 )
+READY_OUTPUT_READ_MAX = 4_000_000  # bytes read from the end of a counted run's output file: the pass line is printed last
 
 
 def _ready_stood_shas(text: str, merge) -> set:
@@ -2665,28 +2666,51 @@ def _started_in_background(tool_input, rec, text: str) -> bool:
             or any(marker in text for marker in READY_BACKGROUND_MARKERS))
 
 
-def _ready_pass_shas(transcript: str, merge, unread=None):
-    """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
-    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there, _started_in_background): a Read of the output file, or a
-    Bash or PowerShell command that names it, whose result holds the run's lines. The output path is the one the run's start result names
-    (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file.
-    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run whose file no call read.
-    That only feeds the refusal's text and never changes the shas."""
-    from guard_core import lint_dir  # lazy: the one home of where lint/ is
-    lint = lint_dir()
-    if lint not in sys.path:
-        sys.path.insert(0, lint)
+def _result_text(result) -> str:
+    """The text of one tool_result block: its string content, or the text blocks of a list content joined with a space."""
+    content = result.get("content")
+    return content if isinstance(content, str) else " ".join(
+        b.get("text", "") for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+
+
+def _notice_text(rec) -> str:
+    """The text of a task notice record, else '': a user record whose content is a string or holds text blocks (never a tool result, whose text may
+    quote a notice), or a queued_command attachment's prompt. stall_watch scan_jobs reads the same two forms."""
+    if rec.get("type") == "attachment":
+        att = rec.get("attachment")
+        prompt = att.get("prompt") if isinstance(att, dict) else None
+        return prompt if isinstance(prompt, str) else ""
+    if rec.get("type") != "user":
+        return ""
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str))
+    return ""
+
+
+def _read_output_file(path: str):
+    """The last READY_OUTPUT_READ_MAX bytes of the file at `path` as text, or None when it cannot be read."""
     try:
-        import _transcript
-        records = _transcript.read_transcript(transcript)
-        result_path = importlib.import_module("stall_watch").RESULT_PATH
-    except Exception:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - READY_OUTPUT_READ_MAX))
+            return handle.read().decode("utf-8", "replace")
+    except OSError:
         return None
+
+
+def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, shas: set, spawned=None) -> None:
+    """Add to `shas` the shas that the records of one transcript stand for (see _ready_pass_shas). `tools` is (the _transcript module, the stall_watch
+    module). `outputs` and `read_paths` hold the background-run bookkeeping of that transcript and are filled here. A dict passed as `spawned` is filled
+    with the agent ids that this transcript's own Agent results carry."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: guard_checkout imports this module
+    _transcript, stall = tools
     ready_calls = {}  # ready call id -> its input: only a background start result names an output file
     read_calls = set()
-    outputs = {}  # output file of each background ready run seen so far -> its start command
-    read_paths = set()
-    shas = set()
+    spawn_calls = set()
+    counted = set()  # output files that a completed notice already counted
     for rec in records:
         for use in _transcript.tool_uses(rec):
             tool_input = use.get("input") or {}
@@ -2702,19 +2726,72 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
             elif shell and any(path in command for path in outputs):
                 read_calls.add(use["id"])
                 read_paths.update(path for path in outputs if path in command)
+            elif spawned is not None and use.get("name") in SPAWN_TOOLS:
+                spawn_calls.add(use["id"])
         for result in _transcript.tool_results(rec):
-            content = result.get("content")
-            text = content if isinstance(content, str) else " ".join(
-                b.get("text", "") for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+            text = _result_text(result)
             if result.get("tool_use_id") in read_calls:
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
                 shas |= _ready_stood_shas(text, merge)
-                started = result_path.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
+                started = stall.RESULT_PATH.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
                     outputs[started.group(1)] = ready_calls[result["tool_use_id"]].get("command")
+            elif result.get("tool_use_id") in spawn_calls:
+                tur = rec.get("toolUseResult")
+                if isinstance(tur, dict) and isinstance(tur.get("agentId"), str):
+                    spawned[tur["agentId"]] = True
+        notice = _notice_text(rec) if outputs else ""  # no background ready start yet: no notice can name its file
+        for note in notice.split(TASK_NOTIFICATION_TAG)[1:]:
+            status, named = stall.TASK_STATUS.search(note), stall.NOTICE_OUTPUT.search(note)
+            path = named.group(1).strip() if named else ""
+            if not status or status.group(1).strip().lower() != "completed" or path not in outputs or path in counted:
+                continue
+            body = _read_output_file(path)  # the notice names the file, and a ready start of this transcript named the same path
+            if body is not None:
+                counted.add(path)
+                read_paths.add(path)
+                shas |= _ready_stood_shas(body, merge)
+
+
+def _ready_pass_shas(transcript: str, merge, unread=None):
+    """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
+    transcript cannot be read. Each counted pass names its head through its pass line, and the caller matches that sha to the pull request's head.
+    A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there,
+    _started_in_background): a Read of the output file, or a Bash or PowerShell command that names it, whose result holds the run's lines. The output path
+    is the one the run's start result names (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing.
+    It also stands once a completed task notice of this transcript names that same path (stall_watch NOTICE_OUTPUT): the guard then opens that one file.
+    A failed notice, a path no ready start named and a file with no pass line count nothing.
+    A ready run of an agent this session spawned counts as the parent's run does. The agent ids are those the toolUseResult of this transcript's own
+    Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path).
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
+    file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
+    from guard_core import lint_dir  # lazy: the one home of where lint/ is
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    try:
+        import _transcript
+        records = _transcript.read_transcript(transcript)
+        stall = importlib.import_module("stall_watch")
+    except Exception:
+        return None
+    tools = (_transcript, stall)
+    outputs = {}  # output file of each background ready run seen so far -> its start command
+    read_paths = set()
+    shas = set()
+    spawned = {}
+    _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned)
     if unread is not None:
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
+    from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
+    for agent in spawned:
+        path = own_session.agent_transcript_path(transcript, agent) if AGENT_ID.match(agent) else ""
+        try:
+            agent_records = _transcript.read_transcript(path) if path and os.path.isfile(path) else []
+        except Exception:  # an agent file that cannot be read counts nothing
+            continue
+        _scan_ready_records(agent_records, merge, tools, {}, set(), shas)
     return shas
 
 
