@@ -389,8 +389,12 @@ def pr_lines(text, own=None):
 
 
 def own_repo(cwd):
-    """This repo's (owner, repo) from its origin url, or None. Read by name (mail.repo_parts): a hook never dies for it."""
+    """This repo's (owner, repo): the GH_REPO variable gh itself reads ([HOST/]OWNER/REPO) when it is set, else the origin
+    url (mail.repo_parts, read by name: a hook never dies for it). None when neither names it."""
     try:
+        env = [p for p in os.environ.get("GH_REPO", "").split("/") if p]
+        if len(env) >= 2:
+            return env[-2], env[-1]
         import importlib
         return importlib.import_module("mail").repo_parts(cwd)
     except Exception:

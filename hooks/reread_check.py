@@ -704,15 +704,12 @@ REWRITE_SHOWN = 12
 PROOF_WORKERS = 8
 PROOF_MAX_IDS = 24
 PROOF_BUDGET = 30
-# One more read, only when a dropped `#N` shows merged or closed (or a kept one shows merged): the owner's repo names
-# (`gh api --paginate user/repos`, one gh call, once per write). A bare name of another repo on a `#N`'s line makes the id
-# foreign, so it is kept. A failed read leaves only the owner/repo and URL test that PreCompact made.
+# One more read, once per write that has a `#N` to classify: the names of the repos of this repo's owner
+# (`gh repo list OWNER --limit PROOF_NAMES_LIMIT --json name`, one gh call, made beside the PR reads). A bare name of another
+# repo on a `#N`'s line makes the id foreign, so it is kept. A failed or empty read leaves only the owner/repo and URL test
+# that PreCompact made.
 PROOF_NAMES_TIMEOUT = 10
-# The query goes as -f fields, never as a `&` in the endpoint: gh may be a .cmd launcher (Windows), which reads `&` as a command break.
-PROOF_NAMES_ARGS = ["api", "--paginate", "--method", "GET", "user/repos", "-f", "affiliation=owner,collaborator,organization_member",
-                    "-f", "per_page=100", "--jq", ".[].full_name"]
-
-
+PROOF_NAMES_LIMIT = 1000   # gh lists 30 repos unless told more
 def baseline(sid):
     """(tokens, foreign, lines) PreCompact stored for the session: the ids the handoff held, the `#N` ids with a line that
     names another repository, and {`#N`: lines} for the other `#N` ids. None when the state file is missing, unreadable or
@@ -816,23 +813,25 @@ def inbox_closed(sid, tokens):
     return {t for t in tokens if state.get(t) is True}
 
 
-def repo_names(cwd):
-    """The lowercase `owner/name` of each repo the gh user owns or works in, from one gh read, or None when the read fails
-    or lists none. Never raises."""
+def repo_names(own, cwd):
+    """The lowercase bare names of the repos of `own`'s owner (an (owner, repo) pair), minus `own`'s own, from one gh read, or
+    None when `own` is unknown, the read fails or it lists none. Never raises."""
     try:
-        rc, out, _err = importlib.import_module("ci_wake").gh(PROOF_NAMES_ARGS, cwd, PROOF_NAMES_TIMEOUT)
-        names = {line.strip().lower() for line in out.splitlines() if "/" in line} if rc == 0 else set()
-        return names or None
+        if not own:
+            return None
+        rc, out, _err = importlib.import_module("ci_wake").gh(
+            ["repo", "list", own[0], "--limit", str(PROOF_NAMES_LIMIT), "--json", "name"], cwd, PROOF_NAMES_TIMEOUT)
+        found = json.loads(out) if rc == 0 else []
+        names = {each["name"].lower() for each in found if isinstance(each, dict) and isinstance(each.get("name"), str)}
+        return names - {own[1].lower()} or None
     except Exception:
         return None
 
 
-def names_a_repo(line, names, own):
-    """True when `line` holds the bare name of a repo in `names` (repo_names) other than `own`, an (owner, repo) pair or None.
-    A whole word, any case. A repo named like a common word keeps a `#N` on a line that holds it: the doubt keeps."""
-    mine = "%s/%s" % (own[0].lower(), own[1].lower()) if own else ""
-    bare = {n.split("/", 1)[1] for n in names if n != mine}
-    return any(w.rstrip(".-") in bare for w in re.findall(r"[a-z0-9_][\w.-]*", line.lower()))
+def names_a_repo(line, names):
+    """True when `line` holds the bare name of a repo in `names` (repo_names), as a whole word in any case. A repo named like
+    a common word keeps a `#N` on a line that holds it: the doubt keeps."""
+    return any(w.rstrip(".-") in names for w in re.findall(r"[a-z0-9_][\w.-]*", line.lower()))
 
 
 def gather_proofs(sid, after_text, cwd):
@@ -840,11 +839,11 @@ def gather_proofs(sid, after_text, cwd):
     `#N` the text drops (a REST read, in parallel) and each `fb-` id (the inbox), and keeps the ids a proof frees in the
     .gone file, which Stop reads (judge_items). A `#N` with a line that names another repository is not freed: by an
     owner/repo pair or a URL (PreCompact's `foreign` list), or by the bare name of another of the owner's repos (the
-    repo_names read, made only when a dropped `#N` shows merged or closed, or a kept one shows merged). Returns the
+    repo_names read, made once beside the PR reads). Returns the
     warnings for the write: each distinct `#N` the text keeps under the stand section that REST shows merged. Cost: 0 gh
     calls when nothing is dropped and the stand section holds no `#N`; else one REST read per distinct `#N` dropped or
-    kept under the stand section (none for an id already proved, at most PROOF_MAX_IDS), plus one repo_names read when
-    one of them shows merged or closed. A failed read frees nothing and warns of nothing. Never raises."""
+    kept under the stand section (none for an id already proved, at most PROOF_MAX_IDS), plus one repo_names read. A
+    failed read frees nothing and warns of nothing. Never raises."""
     try:
         if ph is None or not os.path.isfile(ph.rewrite_flag_path(sid)):
             return []
@@ -859,13 +858,20 @@ def gather_proofs(sid, after_text, cwd):
             if not ph.names_other_repo(line, own):
                 for m in ph._KEPT_PR.finditer(line):
                     stand.setdefault(m.group(0), []).append(line)
-        states = read_pr_states([int(t[1:]) for t in prs + list(stand)], cwd)
+        numbers = [int(t[1:]) for t in prs + list(stand)]
+        if numbers:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=1) as one:
+                asked = one.submit(repo_names, own, cwd)   # beside the PR reads, so it adds no wait of its own
+                states = read_pr_states(numbers, cwd)
+                names = asked.result()
+        else:
+            states, names = {}, None
         done = [t for t in prs if states.get(int(t[1:])) in ("MERGED", "CLOSED")]
         merged = [t for t in stand if states.get(int(t[1:])) == "MERGED"]
-        names = repo_names(cwd) if done or merged else None
 
         def foreign_line(each):
-            return bool(names) and any(names_a_repo(line, names, own) for line in each)
+            return bool(names) and any(names_a_repo(line, names) for line in each)
 
         proven = {t for t in done if not foreign_line(lines.get(t, []))}
         proven |= inbox_closed(sid, fbs) if fbs else set()
