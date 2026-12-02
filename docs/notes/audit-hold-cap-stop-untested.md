@@ -1,0 +1,1 @@
+- audit-hold-cap-stop-untested: No test at the Stop level covers a held spawn past the audit-hold cap (1,200 s, hooks/reread_check.py line 316). The hold ends at the time computed on line 422. Decision owner-feedback-inbox. Seen: 2026-12-01 x1
