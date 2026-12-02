@@ -33335,8 +33335,9 @@ class StatusLabelSync(StatusEnv):
 
 
 class StatusWriteHeld(StatusEnv):
-    """`merge --audit-prs --labels --status --write` refuses in code while owner question 37 (the closed-pull-request floor) is open.
-    The gate is the constant STATUS_WRITE_OPEN, read at call time. This case forces it False, so it holds whatever the owner answers."""
+    """`merge --audit-prs --labels --status --write` refuses in code while STATUS_WRITE_OPEN is False.
+    Owner question 37 (the closed-pull-request floor) was answered at 08:52 CST Dec 2, and that answer keeps the gate closed.
+    The gate is read at call time. This case forces it False."""
 
     def test_the_write_is_refused_in_code_and_names_question_37_only_without_a_target(self):
         with unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", False, create=True):
