@@ -105,7 +105,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 MAX_BYTES = 8 * 1024 * 1024
-CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap", "fixed-number")
+CATEGORIES = ("sleep", "elapsed-assert", "test-cap", "wait-cap")  # the listing's categories; fixed-number (FIXED) is read only under --base
 CHECK_FAILS = ("sleep", "elapsed-assert")  # the categories --check fails on, besides an unread file
 FIXED = "fixed-number"  # fails only under --check --base, on an added line of a non-test .py file
 NEW_FAILS = CHECK_FAILS + (FIXED,)  # the categories --check --base fails on
