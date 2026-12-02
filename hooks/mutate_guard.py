@@ -4719,8 +4719,9 @@ def _load_profile(source: str):
         tree = ast.parse(source)
     except (SyntaxError, ValueError, RecursionError):
         return _Profile(set(), set(), set())
+    nodes = list(ast.walk(tree))  # the one walk of the tree; each pass below reads this list, in the same order
     bound = {}  # a name -> the expressions it is bound to, in any scope
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
@@ -4740,12 +4741,12 @@ def _load_profile(source: str):
 
     def read_params() -> None:
         defs = {}  # a function name -> its defs, in any scope
-        for node in ast.walk(tree):
+        for node in nodes:
             for child in ast.iter_child_nodes(node):
                 parent[child] = node
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 defs.setdefault(node.name, []).append(node)
-        for node in ast.walk(tree):
+        for node in nodes:
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in defs:
                 for function in defs[node.func.id]:
                     params = [arg.arg for arg in function.args.posonlyargs + function.args.args]
@@ -4961,7 +4962,7 @@ def _load_profile(source: str):
         if record is not None:
             into.add(record)
 
-    for node in ast.walk(tree):  # the names of other modules a read can reach, known before any read is followed
+    for node in nodes:  # the names of other modules a read can reach, known before any read is followed
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.asname:
@@ -4974,11 +4975,11 @@ def _load_profile(source: str):
                     imported[alias.asname or alias.name] = (last(node.module), alias.name)
                 modules[alias.asname or alias.name] = alias.name
     inner = set()  # a `/` chain that is an operand of another `/` chain is a part of that chain, not a path of its own
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             inner.update(id(side) for side in (node.left, node.right)
                          if isinstance(side, ast.BinOp) and isinstance(side.op, ast.Div))
-    for node in ast.walk(tree):  # each path expression gives its constant parts its glob record
+    for node in nodes:  # each path expression gives its constant parts its glob record
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div) and id(node) not in inner:
             parts = path_pieces(node)
         elif isinstance(node, ast.Call) and is_path_call(node.func):
@@ -4988,7 +4989,7 @@ def _load_profile(source: str):
         record = path_record(parts)
         if record is not None:
             glob_ctx.update((id(part), record) for part in parts if isinstance(part, ast.Constant) and isinstance(part.value, str))
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             stems.update(last(alias.name) for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -5030,19 +5031,20 @@ def _load_profile(source: str):
                 yield child
                 yield from own_body(child)
 
-    own_calls = {}  # a def's name -> the bare names it calls in its own body
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            for part in own_body(node):
-                if isinstance(part, ast.Call) and isinstance(part.func, ast.Name):
-                    own_calls.setdefault(node.name, set()).add(part.func.id)
-    grown = True
-    while grown:  # a def lists its folder when a same-file def it calls by name does: guard_tree lists through module_files
-        grown = False
-        for name, callees in own_calls.items():
-            if name not in listing_defs and callees & listing_defs:
-                listing_defs.add(name)
-                grown = True
+    if listing_defs:  # a def joins them only by calling one, so a file that lists no folder walks no def body here
+        own_calls = {}  # a def's name -> the bare names it calls in its own body
+        for node in nodes:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for part in own_body(node):
+                    if isinstance(part, ast.Call) and isinstance(part.func, ast.Name):
+                        own_calls.setdefault(node.name, set()).add(part.func.id)
+        grown = True
+        while grown:  # a def lists its folder when a same-file def it calls by name does: guard_tree lists through module_files
+            grown = False
+            for name, callees in own_calls.items():
+                if name not in listing_defs and callees & listing_defs:
+                    listing_defs.add(name)
+                    grown = True
     for name in listing_defs:
         def_reads.setdefault(name, set()).add((None, "*.py"))  # a listing reads each module of its folder
     return _Profile(stems, loads, {read for read in reads if isinstance(read, str)}, name_reads, frozenset(pending),
@@ -5289,8 +5291,10 @@ def tests_for_main(argv) -> int:
             return 2
         names = suites_for_paths([path], tracked, union=False)
         stem, extension = os.path.splitext(os.path.basename(path))
-        # The runner reads each guard section file, so it stands for a section file that loads the module.
-        if extension == ".py" and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
+        # The runner reads each guard section file, so it stands for a section file that loads the module. A path with a
+        # family row drops that name below, so its section scan is not run.
+        if extension == ".py" and path not in GUARD_MODULE_FAMILIES \
+                and any(_loads_module(source, stem) for source in _guard_section_sources(tracked)):
             names.add("hooks/test_guard.py")
         if path in GUARD_MODULE_FAMILIES:
             # The whole `hooks/test_guard.py` loads every guard module and takes minutes per mutant, so only its families run.
