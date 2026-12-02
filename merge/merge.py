@@ -7705,7 +7705,7 @@ def reviewed_read(h, cfgrel=None, facts=None, ledger=None):
 REPLACED_SINCE = "2026-11-14T04:01:58Z"  # the commit date of REPLACED_MARKER's first appearance: no pointer comment is older, so the audit's comment read starts here
 STATUS_SINCE = REPLACED_SINCE  # the status sweep's default date floor (the --since flag sets another): a pull request with every time before it gets no row, and the closed-PR pointer read starts here
 STATUS_LABEL_CITE = "(decision pr-ledger, the status labels are set by one rule, and the sweep writes none until the owner opens it)"
-STATUS_WRITE_OPEN = False  # the owner's answer to question 37 (PRs closed before Nov 14) flips this to True; read at call time, and --write is refused while it is False. 36 answered: no label comes from an idle time (owner, 08:52 CST Dec 2, 2026)
+STATUS_WRITE_OPEN = False  # stays False: the owner's answer to question 37 (PRs closed before Nov 14; 08:52 CST Dec 2, 2026) leaves them unknown for now; read at call time, and --write is refused while it is False. 36 answered: no label comes from an idle time (owner, 08:52 CST Dec 2, 2026)
 STATUS_WRITE_HELD = ("the status label write is not open: it waits on owner question 37 (the PRs closed before Nov 14), asked 02:00 CST Dec 2. "
                      "The dry run, without --write, still works. " + STATUS_LABEL_CITE)
 
