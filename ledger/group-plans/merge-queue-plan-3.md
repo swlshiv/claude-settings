@@ -136,6 +136,8 @@ Files are in /Users/shivinate/Developer/claude-settings:
 
 The probe facts are in /Users/shivinate/Developer/claude-settings-group-plans/merge-queue-probes.md.
 
+Note (added after the plan; the plan text above is unchanged): P10 line 25 is stale. `MERGE_TOOLS` in hooks/guard_merge.py now holds three entries (merge_pull_request, enable_pr_auto_merge, `APP_AUTO_MERGE_TOOL`), not two.
+
 ## Refuter verdict (Opus, 20:21 CST Nov 28): revise
 **Verdict: revise.**
 

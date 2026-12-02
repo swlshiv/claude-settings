@@ -851,16 +851,16 @@ my standing order of what exactly?
 
 ```
 ### 2026-12-02 09:17 CST (UTC-06:00)
-- fb-0917-1 [note] -> noted (doubted there was no check before a ready mark: there always was, the ready pass; my new word adds one suite; open sheet, NIGHT RUN entry 09:25 Dec 2)
-- fb-0917-2 [note] -> noted (why arbitrary time limits remain: his own rulings are in decisions hang-stop and ci-job-caps on main; the cap delete L3 is unfed and moves up; open sheet, NIGHT RUN entry 09:25; not-a-grant)
-- fb-0917-3 [note] -> noted (rapid7: asked for a web search; done, normal size about 60 MB, cause a guess; open sheet, NIGHT RUN entry 09:25)
-- fb-0917-4 [note] -> noted (question 36: the idle time was never his; it leaves in PR 4157; he asks whether bigger rocks are done before backlog labelling: no, no label write; open sheet, NIGHT RUN entry 09:25)
-- fb-0917-5 [note] -> noted (asks whether lanes keep their own lists by area and whether one-after-another feeding is better; and why N33 went ahead of a big relief item: a miss; feed by relief and by lane area; open sheet, NIGHT RUN entry 09:25)
-- fb-0917-6 [note] -> noted (question 34: no late fail wanted from a slow hook; explained the hook answers inside the one call; a refuter is running; open sheet, NIGHT RUN entry 09:25; not-a-grant)
-- fb-0917-7 [note] -> noted (question 35 "resolve": my reading is build 35a with both false alarms resolved; relayed to the machine lane; home when built: docs/decisions/fg-bash-while-bg.md; open sheet, NIGHT RUN entry 09:25)
-- fb-0917-8 [note] -> noted (gripe: the opus line prints though he named a role's default model; logged BIT Dec 2 on the open sheet, NIGHT RUN entry 09:25)
-- fb-0917-9 [note] -> noted (he prefers byte limits over line limits because line limits were gamed; question 39 now carries option 39d, a whole-file byte limit on the sheet; open sheet, NIGHT RUN entry 09:25; not-a-grant)
-- fb-0917-10 [note] -> noted (he thought guards already cover a word to a lane resting on a read: only neighbours exist; open sheet, NIGHT RUN entry 09:25)
+- fb-0917-1 [note] -> noted (doubted there was no check before a ready mark: there always was, the ready pass; my new word adds one suite; open sheet, NIGHT RUN entry 09:25 Dec 2) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-2 [note] -> noted (why arbitrary time limits remain: his own rulings are in decisions hang-stop and ci-job-caps on main; the cap delete L3 is unfed and moves up; open sheet, NIGHT RUN entry 09:25; not-a-grant) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-3 [note] -> noted (rapid7: asked for a web search; done, normal size about 60 MB, cause a guess; open sheet, NIGHT RUN entry 09:25) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-4 [note] -> noted (question 36: the idle time was never his; it leaves in PR 4157; he asks whether bigger rocks are done before backlog labelling: no, no label write; open sheet, NIGHT RUN entry 09:25) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-5 [note] -> noted (asks whether lanes keep their own lists by area and whether one-after-another feeding is better; and why N33 went ahead of a big relief item: a miss; feed by relief and by lane area; open sheet, NIGHT RUN entry 09:25) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-6 [note] -> noted (question 34: no late fail wanted from a slow hook; explained the hook answers inside the one call; a refuter is running; open sheet, NIGHT RUN entry 09:25; not-a-grant) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-7 [note] -> noted (question 35 "resolve": my reading is build 35a with both false alarms resolved; relayed to the machine lane; home when built: docs/decisions/fg-bash-while-bg.md; open sheet, NIGHT RUN entry 09:25) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-8 [note] -> noted (gripe: the opus line prints though he named a role's default model; logged BIT Dec 2 on the open sheet, NIGHT RUN entry 09:25) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-9 [note] -> noted (he prefers byte limits over line limits because line limits were gamed; question 39 now carries option 39d, a whole-file byte limit on the sheet; open sheet, NIGHT RUN entry 09:25; not-a-grant) repeats inbox:fcd74fd0@2026-12-02 08:52
+- fb-0917-10 [note] -> noted (he thought guards already cover a word to a lane resting on a read: only neighbours exist; open sheet, NIGHT RUN entry 09:25) repeats inbox:fcd74fd0@2026-12-02 08:52
 ```
 <!-- reply 12 -->
 > Pre-pass check. Nothing was built. The suite (lint/test_rule_audit.py) always existed and CI always ran it. What is new is only my word to the lanes to run it before a pass ask. No code enforces it; it lives in my handoff.
@@ -921,6 +921,65 @@ I thought this is why we prefer byte limits over "line limits" because sessions/
 > The planner proposed a new required line on any word to a lane about what a rule does, checked against a read of main. The refuter tested it and it fails: the first mistake cited a real line on main, about a different kind of test, so a read would have passed it. A phrase-matching version hit 12 of 12 honest sentences.
 
 i thought i already am supposed to have guards/hooks for this?
+
+
+
+```
+### 2026-12-02 09:49 CST (UTC-06:00)
+- fb-0949-1 [note] -> noted (rapid7 does not flush; answered: frees only on its restart, IT's program; ledger/pending-sheet-entries.md, then the open sheet NIGHT RUN line)
+- fb-0949-2 [note] -> noted (the number is not going down; answered: measured rising 11.6 GB to 13.15 GB; same sheet entry)
+- fb-0949-3 [note] -> noted (direction-change guard "ya thats good": queued HIGH for roles as step:build-adds-beyond-ruling; same sheet entry)
+- fb-0949-4 [note] -> noted (how the cleanup runs: answered, three agents in parallel; same sheet entry)
+- fb-0949-5 [note] -> noted (opus line gripe moves up in priority: queued HIGH for roles after PR 4150; same sheet entry)
+- fb-0949-6 [note] -> noted (shared savings should have filled the gap: his comment; same sheet entry)
+- fb-0949-7 [note] -> noted (why two head reads: answered, two rules, not a retry; question 34)
+- fb-0949-8 [note] -> noted (the 60 s limit is ours: answered, the number is in settings.json, the kill is the app's)
+- fb-0949-9 [note] -> noted (use agents in parallel, not in sequence: done from 09:52; handoff READ FIRST)
+```
+<!-- reply 9 -->
+> Rapid7, leaner without bypassing. Three honest levers, none of them touching the agent. One: IT restarts or updates it; 13 GB against a documented 60 MB looks like a leak or a
+
+i mean it just expands over time right it doesnt start there but it does seem it doesnt like *flush* ? not sure if ure able to have a flush occur liek it doesn't make sense if let's say i clear my whole desktop but i did a bunch of work it doesnt clear till i restart my pc?
+
+<!-- reply -->
+> on a tool call, and four lanes with agents do that thousands of times an hour. Whether that is what feeds it is unmeasured. I can measure it with a short sample of its size against our process starts, if you want the number for IT.
+
+i mean moreso i dont think the numbers going donw?
+
+<!-- reply -->
+> u approved. The guard I queued: a plan lists each thing it adds beyond your quoted words, and round 1 of review reads the diff against those words. It is on the sheet as a step, not yet fed.
+
+ya thats good bc maybe its a good chagne but i should at least be alerted we're changing direction yanno?
+
+<!-- reply -->
+> Lists kept tidy. No. The open sheet is 430,100 bytes with one 126,399-byte log line, and items carry stacked history. The done sheet's lines are long too. That is what the cleanup you approved fixes.
+
+how are you gonna engaeg in your cleanup
+
+<!-- reply -->
+> The opus line. You are right, it is not meant to work that way. The record (decision agent-model-cap, "the owner's model word") says a model you name holds for the roles you name. A small judge model read "ask an opus planner" as a hold. It held Opus for every agent, though you named one role, and that role already runs Opus. Logged as a gripe that bit today.
+
+id say it's prob something worth moving up in prio?
+
+<!-- reply -->
+> Messages and briefs. I overstated. They do get checks. Every message to a lane is read for wording, for whether the lane is busy, and for a cite of a replaced ruling. A claimed sheet search must have run. An agent brief is checked for its prior-work line, its model and its role. What none of them does is test an uncited statement of fact against main. That is the one gap.
+
+so it's more like there's gaps my *shared savings* in a sense of wanting the right outcomes applied everywhere should've filled this and it didnt
+
+<!-- reply -->
+> the guard reads the PR's head twice over the network;
+
+whytwice btw? as in like a retry?
+
+<!-- reply -->
+> e app's 60 s kill;
+
+isn't this also built by us tho
+
+<!-- reply -->
+> The ledger cleanup has not started yet; it is my next act.
+
+could you no thave used subagents to resolve this while thats going on why would it be so sequential
 
 
 

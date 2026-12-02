@@ -29,7 +29,7 @@ OTHER: feed order, lane worker. Live now: xcconfig-not-code, PR 3981 (guard load
 1. install-refuses-temp-clone | READY | Live incident 16:36: a temp-clone merge repointed ~/.claude/settings.json. Small. The "after PR 3981" gate is weak: the script runs install.sh (install_from_main.sh:9), which PR 3981 edits, but the fix sits in a different file.
 2. PR 3988 check before it goes | READY after PR 3981 | Owner 17:22. One reviewer read of every exit path, plus Windows and cloud. Small.
 3. shared-venv | PLAN, high | Owner "EXTREMELY frustrating"; every repo's worktrees. Large.
-4. L12 (batch or solo at merge time) | READY | Gate L10 is met. Main keeps `BUILD_THRESHOLD = 10` (merge/merge.py:3367) while session-tiers.md:126 says no count triggers a batch. Folds in C-127, the rest of Q25, and G18 F. Medium.
+4. L12 (batch or solo at merge time) | READY | Gate L10 is met. Main keeps `BUILD_THRESHOLD = 10` (merge/merge.py:3367) is false (see decision session-tiers, item 2: `BUILD_THRESHOLD` is gone, `batch_verdict` replaced it) while session-tiers.md:126 says no count triggers a batch. Folds in C-127, the rest of Q25, and G18 F. Medium.
 5. L8 (launchd PATH) plus the Q18 reload check | READY | The daily sweep exits 1; janitor/install_launchd.py has no PATH. Small.
 6. Split CI job checks-hooks | PLAN | 19 minutes on a docs-only PR. Takes the checks.yml slot after PR 3986. Medium to large.
 7. K27 (brake host config) | READY | Unblocks K30 and Q13. Medium.

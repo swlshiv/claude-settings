@@ -7,7 +7,7 @@
 - P2 holds: owner-decisions.md:168-169, docs/map/merge.md:7.
 - P3 holds. `confirm` reads the proven head's checks (merge/merge.py:5936), sets `pending_lifted` at :5940 before that read, and refuses at :5953. It reads the live head only after a green proof, at :5954-5959. Draft-skipped states come from :2036-2040 and :2042.
 - P4 holds: merge/merge.py:5689 and :5695, with `--ready` at :8642. The debt does cite stale lines (:5571, :8550). P5 holds: owner-decisions.md:232. P6 holds.
-- The plan calls item A "not a departure". That fails in wording. docs/decisions/merge-needs-current-base.md:15 says "A pending or red proven head refuses", and the fix changes exactly that. Add a non-blocking "Departs from:" line, backed by rule `git-integration-branch-merge` (each PR merges on its own green run).
+- The plan calls item A "not a departure". That fails in wording. docs/decisions/merge-needs-current-base.md:15 says "A pending or red proven head refuses" (stale: see decision merge-needs-current-base, now a finished red run refuses, except an older lane commit's failed run under a green live head whose own `checks` job passed), and the fix changes exactly that. Add a non-blocking "Departs from:" line, backed by rule `git-integration-branch-merge` (each PR merges on its own green run).
 - The cost claim fails. Line :35 does not say "2 GitHub reads"; it says "one read of the head's run". On the defect path the plan's route makes 2 reads, not 3.
 - Minor line drift: `open_merge_worktree` is called at :5670, not :5669. The report-guard test is at lint/test_report_guard_landing.py:192-193, not :191.
 

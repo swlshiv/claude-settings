@@ -96,6 +96,8 @@ Do C now, measure, then build B. Do not build A: the measures say it would not h
 - C:\Users\ShivamSemwal\Clones\claude-settings\docs\decisions\machine-load-brake.md
 - C:\Users\ShivamSemwal\Clones\claude-settings\docs\decisions\lanes-run-no-full-ci-job.md
 
+Note (added after the plan; the plan text above is unchanged): Premise 9 line 35 is false. See decision lanes-run-no-full-ci-job: every ready lint runs at once; `mutate_load_per_cpu` in merge/merge.py sizes mutation caps only, there is no lint gate that reads `os.getloadavg`.
+
 ## Refuter verdict (10:09 CST Dec 1): revise (Sim Manager's summary; the full text is in the session transcript)
 - P1 and P12 fail: the "second pass sat at 3 rows" was the sampler reading the dead first run's log; the retry passed in 2343.2 s; two at once did not stall (two-pass-measure.md:18, :35). Only the four-pass stall is real, cause unknown.
 - The stake "a second pass more than doubles the first" fails: 1500.9 s alone, 2408.9 s with a 16-minute overlap, 1.6 times.

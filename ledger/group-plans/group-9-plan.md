@@ -7,7 +7,7 @@ Group 9 (Page leftovers) is planned. Two of the three items are worth building a
 - P4 [notes] The "Unread answers" gripe says nothing runs `--unread`. **Fails.** SKILL.md:373 runs it at each comment wake (stale_pages.py:945). The real gap is no wake plus an idle owner session (owner-decisions:105).
 - P5 [ruling] Retry the wake from the page (owner 14:20 CST 2026-11-23). **Holds.** But page.html:2534-2535 says a send must follow the viewer's click, and :2544 says nothing retries. A retry without a click is unmeasured.
 - P6 [notes] The queue names a "repo doctor". **Fails.** None exists on main; `git grep doctor` finds only impeccable's doctor.
-- P7 [read] The stamp value `first-proof` exists. **Fails on main**: merge.py:2940 allows only protection, a list, or none. PR 3863 (open, mergeable) adds it, plus the transition sentence in private-repos-no-ci.md.
+- P7 [read] The stamp value `first-proof` exists. **Holds on main** (see decision merge-needs-current-base; `FIRST_PROOF` is at merge/merge.py:355): the earlier "merge.py:2940 allows only protection, a list, or none" is stale. PR 3863 (open, mergeable) adds it, plus the transition sentence in private-repos-no-ci.md.
 
 **1. Per item**
 - **waiting-page merge.** Still real: export_page.py:1052-1053 drops every doc the live page holds, and :938-943 drops copy closes. Defect to fix, per the owner's rulings (P3).
