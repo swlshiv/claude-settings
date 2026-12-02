@@ -3,6 +3,8 @@
 Why: a script with a `#!` line runs on POSIX by its name. On Windows a list-form start never runs a file with no extension, and
 resolve_program (hooks/_nowindow.py) finds a program there only as `<name>.exe` or through PATHEXT, so the stand-in also gets a `<name>.cmd`
 twin that starts the script's interpreter on it. Off Windows the twin is not written and nothing changes.
+The twin quotes the script and interpreter paths and passes its own arguments on as `%*`, so cmd.exe reads any `& ^ %` in those arguments as
+syntax: a test that hands a stand-in a file name must quote it, or pass it on stdin as lint/check_comment_narration.py does.
 """
 import os
 import re
