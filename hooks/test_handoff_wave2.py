@@ -4775,10 +4775,11 @@ def case_long_line_plain_name_may_go():
 def case_unstored_line_keeps_its_pr():
     """Fails on the old code. #959 is the 201st distinct id, past the cap of 200 ids (IDS_KEPT), so PreCompact stores no entry
     for it. An id with no entry is UNKNOWN, so it is kept and a rewrite that drops it is refused at Stop. On the old code,
-    where the cap was 120 lines, #959's line is unstored and the local read frees the drop."""
+    where the cap was 120 lines, #959's line is unstored and the local read frees the drop. The names read answers the
+    owner's names, so an absent read cannot be the reason for the block."""
     c = Case("unstored")
     try:
-        f = drop_flow(c, ("#959",), base_text=full_handoff(work=CAP_FILLER + [CAP_PLAIN_959]),
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER), base_text=full_handoff(work=CAP_FILLER + [CAP_PLAIN_959]),
                       rewrite_text=full_handoff(work=CAP_FILLER + [job_line(JOB_NEW)]))
         if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
             return
