@@ -310,7 +310,8 @@ if [ "$SCOPE" = "all" ]; then
   cat > "$AUDIT_PY" <<'PYEOF'
 import json, sys
 from ste_emit import emit
-d = json.load(open(sys.argv[1]))
+sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # not the Windows code page, and no CRLF
+d = json.load(open(sys.argv[1], encoding="utf-8"))
 s = d["summary"]
 excluded = int(sys.argv[2])
 print("### STE lint")
@@ -321,7 +322,7 @@ print("| File | Line | Rule | Message |")
 print("| --- | --- | --- | --- |")
 for f in d["findings"][:50]:
     print("| %s | %d | %s | %s |" % (f["path"], f["line"], f["code"], f["message"].replace("|", "\\|").replace("\n", " ")))
-with open(sys.argv[3], "w") as o:
+with open(sys.argv[3], "w", encoding="utf-8", newline="\n") as o:
     emit(d["findings"], o)
     print("ste-lint: audit, %d error(s), %d warning(s), report only" % (s["error"], s["warning"]), file=o)
 PYEOF
@@ -338,6 +339,10 @@ fi
 HUNK_MAP_PY="$(new_temp)"
 cat > "$HUNK_MAP_PY" <<'PYEOF'
 import re, sys
+# git writes UTF-8 and the next step reads UTF-8, whatever the Windows code page is. Content lines are never printed, so a
+# stray byte in one is replaced, not fatal; a file name is read from a header line.
+sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # not the Windows code page, and no CRLF
 cur = None
 out = []
 header = re.compile(r"^\+\+\+ b/(.*?)\t?$")  # git ends a name that holds a space with a tab
@@ -369,8 +374,9 @@ SPLIT_PY="$(new_temp)"
 cat > "$SPLIT_PY" <<'PYEOF'
 import json, sys
 from ste_emit import emit
+sys.stdout.reconfigure(encoding="utf-8", newline="\n")  # not the Windows code page, and no CRLF
 json_path, hunks_path, excluded, fail, log_path, failed_path = sys.argv[1:7]
-d = json.load(open(json_path))
+d = json.load(open(json_path, encoding="utf-8"))
 added = set()
 with open(hunks_path, encoding="utf-8") as f:
     for line in f:
@@ -414,7 +420,7 @@ if out_hunk:
     table(out_hunk)
 
 failing = fail == "true" and sev_count(in_hunk, "error") > 0
-with open(log_path, "w") as o:
+with open(log_path, "w", encoding="utf-8", newline="\n") as o:
     emit(in_hunk, o)
     print("ste-lint: %s, %d error(s), %d warning(s) on changed lines"
           % ("FAIL" if failing else "PASS", sev_count(in_hunk, "error"),
