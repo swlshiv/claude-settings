@@ -1320,3 +1320,18 @@ approved for now -- with a note that we'll get to these again evnetually
 
 
 ```
+### 2026-12-02 15:03 CST (UTC-06:00)
+```
+<!-- reply 2 -->
+> systemMessage reaches you only,
+
+huh? doesnt sendmessage though go from session to session?
+
+<!-- reply -->
+> 53a (my pick): the revised route. One search tool that takes plain words, matches word forms (root of four letters or more), prints each hit and a "0 hits" line. The guard accepts a "none" only from that line, and also checks a "none" in a message to a lane and in the question box. Check-before-add covers gripes and rulings only: a new gripe line needs the search and one of new, fits, or changes; rulings get it by widening the existing past-rulings search to the ledger gripes, notes and todo list. No on-screen marking. Gain: both of today's misses are closed where you would be hurt by them. Lose: a "none" in a chat reply to you is still caught only at the end of the turn, and notes, debts and roadmap steps are not gated.
+
+go
+
+
+
+```
