@@ -1798,7 +1798,8 @@ def shell_hit(call) -> None:
     read allow."""
     stripped = getattr(call, "stripped", None)
     transcript = call.transcript
-    if (not stripped or (call.payload or {}).get("agent_id") or not isinstance(transcript, str) or not transcript
+    payload = call.payload or {}  # an agent is read as guard.py reads it for the foreground reason: agent_id or agent_type
+    if (not stripped or payload.get("agent_id") or payload.get("agent_type") or not isinstance(transcript, str) or not transcript
             or "git" not in stripped.lower() or not any(word in stripped.lower() for word in TREE_WORDS)):
         return
     moves = _tree_moves(stripped, call.cwd)
