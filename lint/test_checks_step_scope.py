@@ -1685,7 +1685,8 @@ class HangStopWrap(unittest.TestCase):
             with self.subTest(job=job):
                 for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
                     self.assertNotIn("VERDICT_HANG_SECONDS", ws.step_env(st),
-                                     "%s: step %r sets VERDICT_HANG_SECONDS; no stop on Windows (decision hang-stop)" % (job, identity(st)))
+                                     "%s: step %r sets VERDICT_HANG_SECONDS; the stop works on Windows, and a Windows CI "
+                                     "step keeps its job cap (decision hang-stop)" % (job, identity(st)))
 
     def test_no_mutation_step_runs_through_verdict_or_sets_the_hang_stop(self):
         for job in MUTATION_JOBS:
