@@ -305,7 +305,7 @@ def run_command(work, extra=None, sub=None):
     env = {k: v for k, v in os.environ.items() if k not in STEP_ENV}
     env.update(extra or {})
     p = subprocess.run([sys.executable, CMD, "main"], cwd=os.path.join(work, sub) if sub else work, env=env,
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.returncode, p.stdout + p.stderr
 
 
@@ -681,7 +681,7 @@ def edit_ignored(work):
 
 
 def git_read(cwd, *a):
-    return subprocess.run(["git", "-C", cwd, *a], capture_output=True, text=True).stdout
+    return subprocess.run(["git", "-C", cwd, *a], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
 def uncommitted_run(change, base=UNCOMMITTED_BASE):
@@ -1413,6 +1413,7 @@ def ci_job_case(change, pin="A", step=False, home=None, knob=True):
             env.pop("XDG_CACHE_HOME", None)
             env.pop("CI_JOB_NO_CACHE", None)
             env["HOME"] = home
+            env["LOCALAPPDATA"] = os.path.join(home, ".cache")  # bin/ci-job reads LOCALAPPDATA on Windows: keep its cache here too
         if knob:  # the suite's env: the rerun cache stays out of the real pass folder, in every case
             env["CI_JOB_NO_CACHE"] = "1"
         else:  # the control: the knob unset, so the rerun cache saves
