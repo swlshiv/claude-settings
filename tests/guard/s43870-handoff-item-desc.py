@@ -158,3 +158,9 @@ def hid_edit_scope():
 HID_SCOPE_LABEL = "handoff-item-desc: scope: the Edit handoff on disk is the one the Edit cases edit"
 LOG_FAMILY[HID_SCOPE_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((HID_SCOPE_LABEL, hid_edit_scope),)
+
+# `cs-step:foo-bar` is no step id: a hyphen before `step:` means the token belongs to a longer name. The bare
+# `- step:foo-bar` line in the cases above is the control, and is refused.
+add("handoff-item-desc: a bare cs-step:foo-bar line is allowed, silently, because it is no step id",
+    "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
+    file_path=HS_HANDOFF, content=hid_handoff_with("- `cs-step:foo-bar`"))
