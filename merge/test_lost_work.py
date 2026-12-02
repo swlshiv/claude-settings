@@ -813,6 +813,21 @@ class LostWorkRows(LostWorkFixture):
         lines = self.block(self.host())
         self.assertEqual(branch_rows(lines, LEASE_BRANCH), [], "a state-f row names %s, a lease branch: %r" % (LEASE_BRANCH, lines))
 
+    def test_f_near_miss_of_the_lease_prefix_still_lists_a_row(self):
+        # The skip is the lease prefix with its slash. A branch named the prefix without the slash, then X, is no lease branch: it shares no commit
+        # with main, is two days old, and holds no pull request, so it stays lost work. A skip on the bare prefix would hide it.
+        near_miss = lease.REF_PREFIX.removeprefix("refs/heads/").removesuffix("/") + "X/fixture-held"
+        self.no_base_branch(near_miss)
+        self.push_branch(BRANCH, self.commit_on(self.main, {BRANCH_FILE: BRANCH_TEXT}))
+        self.publish()
+        found, why = merge.lost_work_branches(self.host(), set())
+        self.assertIsNone(why, "scope: the branch list does not read: %r" % why)
+        names = [branch["name"] for branch in found]
+        self.assertIn(BRANCH, names, "control: %s, ahead of main with no pull request, is not in the branch list: %r" % (BRANCH, names))
+        self.assertIn(near_miss, names, "%s, a branch named like the lease prefix without its slash, with no pull request, is not in the branch list: %r" % (near_miss, names))
+        lines = self.block(self.host())
+        self.assertEqual(len(branch_rows(lines, near_miss)), 1, "no state-f row names %s, a branch named like the lease prefix without its slash: %r" % (near_miss, lines))
+
     def test_f_listing_adds_no_gh_call_to_the_review_read(self):
         self.pr(7, log="done", at=60)
         self.lane("session_a")
