@@ -14,7 +14,7 @@ Accepted gap, approved with the ruling above (18:23 CST Nov 25 2026): under a cl
 
 - The run read is one read, with no wait under the lock. The lint proof is asked only when the read says the head is pending. A pending head with no PASS stops the merge at that read.
 - A PASS lifts a pending run only for the head it names. It carries to the live head over claim commits. For a PR that replaces a source PR, it also carries over an identical tree. Any other PASS refuses.
-- A finished red run refuses, except an older lane commit's failed run under a green live head whose own `checks` job passed. A red main does not: a PR may merge onto it (ruling Q5 v). A lane-lint PASS still lifts no pending head while main is red (decision `no-merge-onto-red-main`).
+- A finished red run refuses, except an older lane commit's failed run under a green live head whose own `checks` job passed. A red main does not: a PR may merge onto it (ruling Q5 v). A lane-lint PASS lifts a pending head on a red main too, as a green rollup does (decision `no-merge-onto-red-main`, roadmap step 26a).
 - The clean merge is `git merge-tree --write-tree` of the head and the base tip. `confirm` reads it before the claim and again after the claim push. A conflict refuses, except a conflict on `docs/records.md` alone, on a ready `--confirm` on the default base.
 That one is repaired (owner ruling 22e, the records-page repair, 11:02 CST Dec 1, 2026, typed "approved";
 decision `records-index-at-merge`). So does a read that cannot run.
