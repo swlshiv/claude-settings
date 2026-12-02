@@ -142,7 +142,9 @@ def run_step(d, work, env, action_dir=HERE):
     path = os.path.join(d, "step.sh")
     with open(path, "w", newline="\n") as f:
         f.write(step_script(action_dir))
-    p = subprocess.run([BASH, path.replace("\\", "/")], cwd=work, env=env, capture_output=True, text=True)
+    # The step prints its file names as the bytes git holds, which need not be UTF-8: decode with surrogateescape so they survive.
+    p = subprocess.run([BASH, path.replace("\\", "/")], cwd=work, env=env, capture_output=True, encoding="utf-8",
+                       errors="surrogateescape")
     return p.returncode, p.stdout + p.stderr
 
 
@@ -839,6 +841,30 @@ check("non-ASCII untracked: exits 0 with PASS on a clean sentence", rc == 0 and 
 names, rc, out = untracked_run("clean-note.md", "# Clean\n\nShort line.\n")
 check("ASCII untracked control: clean-note.md is listed, exits 0 and PASSes",
       "clean-note.md" in parts(out)["files"] and rc == 0 and "ste-lint: PASS" in out, out)
+
+
+# A tracked file whose name holds a 0xE9 byte, which is not UTF-8 (a Latin-1 "é"). The changed-line map read such a name with
+# errors="replace", so it became U+FFFD, never matched the name the linter reported, and an in-hunk error went report-only:
+# the step passed. The name must round-trip: the in-hunk STE013 fails the step, and the ::error line keeps the name's bytes.
+# On POSIX a str with a lone surrogate (U+DCE9) encodes to the raw byte. Windows cannot run this case: NTFS names are UTF-16,
+# Python refuses the raw byte in a bytes path, and bash hands the linter U+00E9 in place of the byte, so the file is never found.
+LATIN1_NAME = "caf\udce9.md"
+
+
+def latin1_change(work):
+    write(work, LATIN1_NAME, "# C\n\n" + BAD + "\n", "w")
+    git(work, "add", "."); git(work, "commit", "-qm", "latin-1 name")
+
+
+if os.name == "nt":
+    print("skip - latin-1 name: Windows cannot hold a 0xE9 byte in a file name or pass one to the linter's argv; "
+          "the Linux CI run is the proof")
+else:
+    rc, out = run("changed", base=BASE_FILES, change=latin1_change)
+    check("latin-1 name: exit 1 on the in-hunk STE013 in the 0xE9-named file", rc == 1, out)
+    check("latin-1 name: the verdict is ste-lint: FAIL", "ste-lint: FAIL" in out, out)
+    check("latin-1 name: the ::error line keeps the name's 0xE9 byte",
+          "::error file=%s,line=3::STE013 " % LATIN1_NAME in out, out)
 
 
 # A name with a space. git ends the `+++ b/` header of such a name with a tab, so the changed-line map read a name with
