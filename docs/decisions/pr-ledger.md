@@ -134,20 +134,22 @@ What is built (`merge/merge.py`):
   - Open and ready: no status label.
   - `held` and `replaced` are never removed.
 - Activity is the head commit's committer date, read from every pull head by one `git for-each-ref`. Never `updated_at`, which a label write bumps. A label write does not reset the idle clock.
-- The sweep is `merge --audit-prs --labels --status [--since DATE] [--write]`. Without `--write` it is a dry run: one row per pull request inside the date floor, `#n STATE; status: <label|none> (why); waits: <item|none>; head Nd`, plus `; JUDGE:` where a person must read it. With `--write`, it posts one write per pull request whose added labels change and one delete per removed label. It writes nothing when nothing differs. A failed write prints `UNKNOWN` on its row, and the sweep goes on. It touches no type, batch, held or replaced label, only `parked`, by the rule.
-- The date floor is `REPLACED_SINCE` unless `--since` gives a UTC time or a day. A pull request with every time before the floor gets no row.
+- The sweep is `merge --audit-prs --labels --status [--since DATE] [--write]`. Without `--write` it is a dry run (GitHub GETs, one git fetch, one for-each-ref, no label write): one row per pull request inside the date floor, `#n STATE; status: <label|none> (why); waits: <item|none>; head Nd`, plus `; JUDGE:` where a person must read it. With `--write`, it posts one write per pull request whose added labels change and one delete per removed label. It writes nothing when nothing differs. A failed write prints `UNKNOWN` on its row, and the sweep goes on. It touches no type, batch, held or replaced label, only `parked`, by the rule.
+- The date floor is `STATUS_SINCE` (the value of `REPLACED_SINCE`) unless `--status --since` gives a UTC time or a day. A pull request with every time before the floor gets no row. `--review-tally --since` takes a UTC time only.
+- The floor limits the pointer read only. A `Waits on:` line is read whatever its date, for every open draft with a row.
+- The write gate is `STATUS_WRITE_OPEN = False` in `merge/merge.py`, read at call time. While it is False, `--write` is refused: a non-zero exit, no POST or DELETE. The refusal says the write waits on owner questions 36 (the idle threshold) and 37 (the PRs closed before Nov 14), asked 02:00 CST Dec 2, open on the sheet at line 90. The owner's answer flips the constant. This is the coordinator's hold, not an owner ruling.
 
-Pending owner question 36:
+Pending owner questions 36 and 37:
 
 - `merge/merge.py: STALE_DAYS = 14`. Unmeasured: a first guess, and the default pending the owner's pick.
-- `merge/merge.py: REPLACED_SINCE = "2026-11-14T04:01:58Z"`, the status sweep's default floor.
-- No label is written live until the owner answers question 36. The flag exists; no live run uses it until then. The build's tests write only to fakes.
+- `merge/merge.py: STATUS_SINCE = REPLACED_SINCE` (`"2026-11-14T04:01:58Z"`), the status sweep's default floor.
+- No label is written live until the owner answers questions 36 and 37. The flag exists and the gate refuses it (`STATUS_WRITE_OPEN`, above). The build's tests write only to fakes.
 
-Cost (the docstring of `audit_status_labels`): one `GET pulls?state=all` per 100 pull requests; one `GET pulls/N` for each closed row whose list row has no `merged_at`; one read of the repo's comments per page since the floor; one `git fetch` of the pull heads and one `git for-each-ref`; and, with `--write`, one write per changed label call, none when nothing changes. No timer, no file, no process. It runs on demand.
+Cost (the docstring of `audit_status_labels`): one `GET pulls?state=all` per 100 pull requests; one `GET pulls/N` for each closed row whose list row has no `merged_at`; one read of the repo's comments per page since the floor (the pointers); a second read of the repo's comments per page since the oldest open draft with a row was created, only when that is before the floor (the `Waits on:` lines: every comment page of the repo since that date, so its cost grows with the oldest draft's age, not with the draft count; a read past the page ceiling is a Stop); one `git fetch` of the pull heads and one `git for-each-ref`; and, with `--write`, one write per changed label call, none when nothing changes. No timer, no file, no process. It runs on demand.
 
 Test line: `PrStatusRule` (`merge/test_merge.py`) covers each branch of `pr_status`. `AuditStatusLabels` covers the dry-run row format, the JUDGE rows, no write without `--write`, and the `--since` floor. `StatusLabelSync` covers `--write`: it changes only what differs, and touches `parked` only by the rule. In `merge/test_pr_ledger.py`, `test_a_status_label_never_holds_a_pull_request` guards that no status label holds a pull request. The parked-red rule is covered by the existing `test_a_held_draft_with_no_waits_line_reads_red`.
 
-Known gap: a `Waits on:` line or a pointer line posted before the date floor is not read. An idle draft whose only `Waits on:` line predates the floor is parked and judged. A closed pull request whose only pointer predates it reads `status:unknown`. A run with an earlier `--since` reads them.
+Known gap: a closed pull request whose only pointer predates the date floor reads `status:unknown`. A run with an earlier `--status --since` reads it.
 
 ## The cost
 
