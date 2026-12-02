@@ -67,6 +67,9 @@ def export_tree(src, sha, dest):
                     made.append(member)
                 except OSError:
                     deferred.append(member)
+            # tarfile stops at the end-of-archive block and leaves the record's padding unread; closing the pipe on it makes git die of SIGPIPE (exit 141)
+            while proc.stdout.read(1 << 16):
+                pass
         if proc.returncode != 0:
             return "git archive exited %d" % proc.returncode
         escaping = [m.name for m in made if not _inside(dest, os.path.join(dest, m.name))]
