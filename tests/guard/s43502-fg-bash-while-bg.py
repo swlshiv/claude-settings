@@ -650,7 +650,8 @@ def bts_git(tree, *args):
 
 def write_bts_fixtures():
     """Two real checkouts with two commits each, so a reset to HEAD~1 names a real parent. BTS_TREE also holds the refs
-    the reset rows name: packed-probe is packed before the second commit, which rewrites main as a loose ref, and
+    the reset rows name: packed-probe and packed-tag-probe are packed before the second commit, which rewrites main as a
+    loose ref, origin/main (a remote-tracking ref) and v1.0 (a tag) are loose refs made after the pack, and
     linked-probe is a loose branch checked out in the linked worktree BTS_LINKED. Then the output files of BTS_STATES
     and their transcripts. The empty folder NOGIT_PATH is made for the case that takes no git from the PATH."""
     commit = ("-c", "user.name=tree-switch", "-c", "user.email=tree-switch@example.invalid", "commit", "-q")
@@ -663,10 +664,14 @@ def write_bts_fixtures():
         bts_git(tree, *commit, "-m", "fixture one")
         if tree == BTS_TREE:
             bts_git(tree, "branch", "packed-probe")
+            bts_git(tree, "tag", "packed-tag-probe")
             bts_git(tree, "pack-refs", "--all")
         write(os.path.join(tree, "notes.txt"), "notes, second commit\n")
         bts_git(tree, "add", "notes.txt")
         bts_git(tree, *commit, "-m", "fixture two")
+        if tree == BTS_TREE:
+            bts_git(tree, "update-ref", "refs/remotes/origin/main", "HEAD")
+            bts_git(tree, "tag", "v1.0")
     if not os.path.exists(os.path.join(BTS_LINKED, ".git")):
         bts_git(BTS_TREE, "branch", "linked-probe")
         bts_git(BTS_TREE, "worktree", "add", "-q", BTS_LINKED, "linked-probe")
@@ -710,6 +715,14 @@ bts_refuse("fg-bash-while-bg: tree switch: a reset to a hex sha is refused while
            "git reset " + BTS_SHA, "merge-live", lacks=(BTS_SHA,))
 bts_refuse("fg-bash-while-bg: tree switch: a reset to a branch that exists only in packed-refs is refused while a background merge runs in its checkout",
            "git reset packed-probe", "merge-live", lacks=("packed-probe",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a loose remote-tracking branch, origin/main, is refused while a background merge runs in its checkout",
+           "git reset origin/main", "merge-live", lacks=("origin/main",))
+bts_refuse("fg-bash-while-bg: tree switch: a soft reset to a loose remote-tracking branch, origin/main, is refused while a background merge runs in its checkout",
+           "git reset --soft origin/main", "merge-live", lacks=("origin/main",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a loose tag, v1.0, is refused while a background merge runs in its checkout",
+           "git reset v1.0", "merge-live", lacks=("v1.0",))
+bts_refuse("fg-bash-while-bg: tree switch: a reset to a tag that exists only in packed-refs is refused while a background merge runs in its checkout",
+           "git reset packed-tag-probe", "merge-live", lacks=("packed-tag-probe",))
 bts_refuse("fg-bash-while-bg: tree switch: a reset to a branch checked out in a linked worktree is refused while a background merge runs in that worktree",
            "git reset linked-probe", "merge-live-linked", cwd=BTS_LINKED, lacks=("linked-probe",))
 bts_refuse("fg-bash-while-bg: tree switch: a checkout of a branch through git -C from another folder is refused while a background merge runs in that checkout",
@@ -819,20 +832,31 @@ def bts_scope_check(holds, lacks, path, state):
 
 
 def bts_refs_check():
-    """The BTS_TREE refs the reset rows name: packed-probe is a line of packed-refs with no loose file, and main is a
-    loose file, so the main row reads a loose ref and the packed row reads packed-refs."""
+    """The BTS_TREE refs the reset rows name. packed-probe and packed-tag-probe are lines of packed-refs with no loose
+    file, so their rows read packed-refs. main, origin/main and v1.0 are loose files, so their rows read a loose ref.
+    None of the five names is a branch under refs/heads/, so a reader that looks only there, as the mutant does, misses
+    every row that names a tag or a remote-tracking ref."""
     git = os.path.join(BTS_TREE, ".git")
     packed = os.path.join(git, "packed-refs")
     if not os.path.isfile(packed):
         return False, "the bts tree has no packed-refs file"
     with open(packed, encoding="utf-8") as handle:
-        if not any(line.rstrip().endswith("refs/heads/packed-probe") for line in handle):
-            return False, "packed-refs does not name refs/heads/packed-probe"
-    if os.path.exists(os.path.join(git, "refs", "heads", "packed-probe")):
-        return False, "refs/heads/packed-probe is a loose file, so the packed row would read a loose ref"
-    if not os.path.isfile(os.path.join(git, "refs", "heads", "main")):
-        return False, "refs/heads/main is not a loose file, so the main row would read packed-refs"
-    return True, "the bts tree holds packed-probe in packed-refs only, and main as a loose file"
+        lines = [line.rstrip() for line in handle]
+    for ref in ("refs/heads/packed-probe", "refs/tags/packed-tag-probe"):
+        if not any(line.endswith(ref) for line in lines):
+            return False, "packed-refs does not name %s" % ref
+        if os.path.exists(os.path.join(git, *ref.split("/"))):
+            return False, "%s is a loose file, so its packed row would read a loose ref" % ref
+    for ref in ("refs/heads/main", "refs/remotes/origin/main", "refs/tags/v1.0"):
+        if not os.path.isfile(os.path.join(git, *ref.split("/"))):
+            return False, "%s is not a loose file, so its row would read packed-refs" % ref
+    for name in ("origin/main", "v1.0", "packed-tag-probe"):
+        if os.path.exists(os.path.join(git, "refs", "heads", *name.split("/"))):
+            return False, "refs/heads/%s is a loose file, so the mutant would read a branch for it" % name
+        if any(line.endswith("refs/heads/" + name) for line in lines):
+            return False, "packed-refs names refs/heads/%s, so the mutant would read a branch for it" % name
+    return True, ("the bts tree holds packed-probe and packed-tag-probe in packed-refs only, main, origin/main and v1.0 "
+                  "as loose files, and no branch of those three names")
 
 
 def bts_linked_check():
@@ -867,7 +891,7 @@ BTS_SCOPE_CHECKS = (
     ("fg-bash-while-bg scope: the missing state has a transcript and no output file",
      (lambda: (True, "the missing state has no output file") if not os.path.exists(bts_output("missing"))
       else (False, "the missing state's output file exists, so the missing-file case reads a file that is there"))),
-    ("fg-bash-while-bg scope: the bts tree holds packed-probe in packed-refs only, and main as a loose ref",
+    ("fg-bash-while-bg scope: the bts tree holds its packed refs in packed-refs only, and its loose refs as loose files",
      bts_refs_check),
     ("fg-bash-while-bg scope: the linked worktree's .git names a common folder that holds linked-probe as a loose ref",
      bts_linked_check),
