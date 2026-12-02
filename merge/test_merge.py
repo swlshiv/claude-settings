@@ -32963,6 +32963,16 @@ class PrStatusRule(unittest.TestCase):
         self.assertEqual(remove, {"parked"}, "a parked draft whose head moved within STALE_DAYS kept parked")
         self.assertEqual(add, set(), "a parked draft whose head moved was given a label")
 
+    def test_a_draft_whose_head_date_is_unread_is_judged_and_neither_parked_nor_unparked(self):
+        fn = getattr(merge, "pr_status", None)
+        self.assertIsNotNone(fn, "merge.pr_status is not defined, so no draft with an unread head date is judged")
+        for labels in ((), ("parked",)):
+            with self.subTest(labels=labels):
+                add, remove, why, judge = fn("draft", False, None, None, list(labels), None, STATUS_NOW)
+                self.assertEqual((label_names(add), label_names(remove)), (set(), set()), f"a draft with an unread head date was given a change, labels {labels}")
+                self.assertIn("unread", why, f"the row's reason does not say the head date is unread: {why!r}")
+                self.assertTrue(judge, "a draft with an unread head date is not flagged for a person to read")
+
     def test_a_closed_pull_request_with_a_hold_label_is_judged_and_keeps_the_label(self):
         for label in ("held", "parked", "replaced"):
             with self.subTest(label=label):
@@ -33008,6 +33018,7 @@ class PrStatusRule(unittest.TestCase):
 STATUS_ROW = re.compile(r"; status: (?P<status>\S+) \((?P<why>[^;]*)\); waits: (?P<waits>[^;\s]+); head (?P<age>\d+)d")  # the fields of a sweep row, read as fragments
 STATUS_INSIDE, STATUS_OUTSIDE = "2026-11-20T00:00:00Z", "2026-10-05T00:00:00Z"  # a pull request's created and updated times inside the default floor, and before it
 FRESH_UPDATED = "2026-12-01T12:00:00Z"  # an updated_at a label write would give a draft: GitHub bumps it, the activity read never uses it
+PRE_FLOOR = "2026-11-05T04:00:00Z"  # a comment before the default floor (STATUS_SINCE), so the comment read of the default sweep does not return it
 
 def pointer_comment(n, body, created):
     """A comment on pull request n, as issues/comments lists it (issue_url names the pull request)."""
@@ -33072,6 +33083,25 @@ class StatusEnv(Env):
         self.set(open_prs=rows, pr_extra=extra, issue_comments=comments, list_all_states=True, comments_since_filter=True,
                  labels=labels if labels is not None else {"17": ["held"]})
         return heads
+
+    def add_status_pr(self, n, days_ago, draft=False, closed=False, created=STATUS_INSIDE, labels=(), comments=()):
+        """Add pull request n to the fixture after seed_status: its lane `days_ago` days before STATUS_NOW, created at `created` and updated inside the default floor,
+        a draft or closed as asked (a closed one closes inside the floor), with `labels` on it and `comments` ((body, created) pairs) on it. The fake's state is read
+        and written back, so the pull requests seed_status set stay as they are. -> its head sha."""
+        base = sh(self.other, "git", "rev-parse", "origin/main")
+        head = self.lane(n, days_ago, base)
+        s = json.loads(pathlib.Path(self.state, "state.json").read_text())
+        extra = {"base_sha": base, "created_at": created, "updated_at": STATUS_INSIDE}
+        if draft:
+            extra["draft"] = True
+        if closed:
+            extra.update(state="closed", closed_at=STATUS_INSIDE)
+        s["open_prs"].append([f"lane-{n}", head, "main", n])
+        s["pr_extra"][str(n)] = extra
+        s["labels"][str(n)] = list(labels)
+        s["issue_comments"] = s["issue_comments"] + [pointer_comment(n, body, when) for body, when in comments]
+        self.set(open_prs=s["open_prs"], pr_extra=s["pr_extra"], labels=s["labels"], issue_comments=s["issue_comments"])
+        return head
 
     def sweep(self, *flags):
         """-> (exit code, output, the git calls the sweep made, each as its argument tuple): `merge --audit-prs --labels --status` with `flags`."""
@@ -33216,6 +33246,29 @@ class AuditStatusLabels(StatusEnv):
         self.assertIn("no pull requests.", text, f"the sweep of no pull requests printed other text: {text[-200:]}")
         self.assertNotIn("status:", text, "the sweep of no pull requests printed a status")
 
+    def test_control_a_closed_pointer_before_the_floor_is_read_only_when_since_reaches_it(self):  # a control: green on the old code
+        self.seed_status()
+        self.add_status_pr(23, 5, closed=True, created=STATUS_OUTSIDE, comments=[("Replaced by #9, which carries this work.", PRE_FLOOR)])
+        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the pointer is dated before the default floor")
+        text, _made = self.sweep_text()
+        self.assertEqual(self.fields_of(text, 23)[0], "status:unknown", f"#23's only pointer predates the floor, so it reads status:unknown: {self.row_of(text, 23)}")
+        text, _made = self.sweep_text("--since", "2026-11-01")
+        self.assertEqual(self.fields_of(text, 23)[0], "status:superseded", f"--since 2026-11-01 reaches the pointer, and #23 still reads status:unknown: {self.row_of(text, 23)}")
+
+    def test_a_draft_whose_head_date_is_unread_is_not_parked_and_its_row_says_so(self):
+        self.seed_status()
+        self.add_status_pr(24, STALE_HEAD_DAYS, draft=True, created=STATUS_OUTSIDE)
+        sh(self.other, "git", "push", "origin", ":refs/pull/24/head")  # the head ref is gone from origin, so the sweep cannot read the head's date
+        text, _made = self.sweep_text()
+        row = self.row_of(text, 24)  # scope first: #24 is inside the floor and has a row
+        self.assertIn("head unread", row, f"#24's head date cannot be read, and its row does not say so: {row}")
+        self.assertNotIn("parked", row, f"#24's head date cannot be read, so the idle check cannot run, and its row parks it: {row}")
+
+    def test_control_status_since_still_takes_a_bare_day(self):
+        self.seed_status()
+        text, _made = self.sweep_text("--since", "2026-11-14")
+        self.assertEqual(self.fields_of(text, 8)[0], "status:superseded", f"--status --since with a bare day changed #8's row: {self.row_of(text, 8)}")
+
     def sweep_text_after_seed(self, *flags):
         self.seed_status()
         return self.sweep_text(*flags)
@@ -33224,6 +33277,12 @@ class StatusLabelSync(StatusEnv):
     """`merge --audit-prs --labels --status --write`: the sweep that applies pr_status to each pull request inside the floor (decision pr-ledger, `### Status
     labels`). It changes only what differs: one POST per pull request that gains a label, one DELETE per label it loses, and no write when nothing differs.
     It adds or removes `parked` by the rule and never a type or hold label, and it never removes held or replaced from a closed pull request."""
+
+    def setUp(self):
+        super().setUp()
+        gate = unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", True, create=True)  # these cases test what the write does; StatusWriteGate tests the refusal
+        gate.start()
+        self.addCleanup(gate.stop)
 
     def seed_writes(self, labels=None):
         """seed_status with the labels the sync cases read: a stale draft with a type label (#13), a ready pull request with a status label (#15), a closed
@@ -33286,6 +33345,89 @@ class StatusLabelSync(StatusEnv):
         self.assertTrue(self.writes(), "the --write sent no write call, so no label name is read")  # scope first
         touched = [w for w in self.writes() if any(x in urllib.parse.unquote(w) for x in ("type:", "held", "replaced", "batch"))]
         self.assertEqual(touched, [], "the --write sent a type, hold or batch label: " + "; ".join(touched))
+
+    def test_an_idle_draft_whose_only_waits_line_predates_the_floor_shows_that_item_on_its_row(self):
+        self.seed_writes()
+        self.add_status_pr(21, STALE_HEAD_DAYS, draft=True, created=STATUS_OUTSIDE, comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
+        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
+        text, _made = self.sweep_text()
+        waits = self.fields_of(text, 21)[1]  # scope first: #21 has a row
+        self.assertEqual(waits, "debt:pre-floor-probe", f"#21's only Waits on: line predates the floor, so its row reads waits {waits}, not its item: {self.row_of(text, 21)}")
+
+    def test_a_write_does_not_park_an_idle_draft_whose_only_waits_line_predates_the_floor(self):
+        self.seed_writes()
+        self.add_status_pr(21, STALE_HEAD_DAYS, draft=True, created=STATUS_OUTSIDE, comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
+        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
+        self.sweep_text("--write")
+        self.assertIn("parked", self.labels_on(13), "scope first: the --write parked #13, so the write ran")
+        self.assertNotIn("parked", self.labels_on(21), "the --write parked #21, an idle draft whose only Waits on: line predates the floor")
+
+    def test_a_parked_draft_whose_waits_line_predates_the_floor_keeps_parked(self):
+        self.seed_writes()
+        self.add_status_pr(22, 2, draft=True, created=STATUS_OUTSIDE, labels=["parked"], comments=[("Waits on: debt:pre-floor-probe", PRE_FLOOR)])
+        self.assertLess(PRE_FLOOR, merge.STATUS_SINCE, "scope first: the Waits on: line is dated before the default floor")
+        self.assertEqual(self.labels_on(22), ["parked"], "scope first: #22 is seeded parked")
+        self.sweep_text("--write")
+        self.assertIn("parked", self.labels_on(13), "scope first: the --write parked #13, so the write ran")
+        self.assertIn("parked", self.labels_on(22), "the --write took parked off #22, a draft whose head moved within STALE_DAYS and whose Waits on: line predates the floor")
+
+    def test_a_refused_label_write_marks_its_row_unknown_and_the_sweep_goes_on_and_exits_one(self):
+        self.seed_writes()
+        self.set(labels_fail={"13": "HTTP 422: Validation Failed: the label is not valid"})
+        rc, text, _made = self.sweep("--write")
+        self.assertIn("UNKNOWN: the labels were not written", self.row_of(text, 13), f"#13's label write was refused, and its row does not say so: {self.row_of(text, 13)}")
+        self.assertEqual(self.labels_on(16), ["status:dead-end"], "the sweep did not go on past the refused write: #16 got no label after #13")
+        self.assertEqual(self.labels_on(13), ["type:docs"], "#13 got parked although its label write was refused")
+        self.assertEqual(rc, 1, f"a sweep with a refused label write exits {rc}, want 1: {text[-300:]}")
+
+
+class StatusWriteGate(StatusEnv):
+    """`merge --audit-prs --labels --status --write` refuses in code while owner questions 36 (the idle threshold) and 37 (the closed-pull-request floor) are open.
+    The gate is the constant STATUS_WRITE_OPEN, read at call time. This case forces it False, so it holds whatever the owner answers."""
+
+    def test_the_write_is_refused_in_code_and_names_questions_36_and_37_without_a_target(self):
+        with unittest.mock.patch.object(merge, "STATUS_WRITE_OPEN", False, create=True):
+            self.seed_status()
+            text, _made = self.sweep_text()
+            self.assertEqual(self.fields_of(text, 8)[0], "status:superseded", f"scope first: the dry run gives #8 its status: {self.row_of(text, 8)}")
+            labels = json.loads(pathlib.Path(self.state, "state.json").read_text()).get("labels", {})
+            self.assertNotIn("status:superseded", labels.get("8", []), "scope first: #8 carries no status label, so a write would add one")
+            rc, text, _made = self.sweep("--write")
+            self.assertNotEqual(rc, 0, f"--write exits {rc}, want non-zero: the gate refused nothing: {text[-300:]}")
+            self.assertEqual(self.writes(), [], "--write sent a label write past the gate: " + "; ".join(self.writes()))
+            refusal = [l for l in text.splitlines() if "question" in l.lower()]
+            self.assertTrue(refusal, f"the refusal names no open question: {text[-300:]}")
+            joined = " ".join(refusal)
+            self.assertTrue("36" in joined and "37" in joined, f"the refusal does not name question 36 and question 37: {joined}")
+            for line in refusal:
+                self.assertIsNone(re.search(r"#\d|lane-|origin/|refs/", line), f"the refusal names a target, a pull request or a branch: {line}")
+
+
+class ReviewTallySinceForm(unittest.TestCase):
+    """`merge --review-tally --since` takes a UTC time only, as before: a bare day is a usage refusal (exit 2) that reads no comment. The status sweep's
+    --since takes a day as well (since_arg), so the two forms are read by different flags."""
+
+    def run_tally(self, *argv):
+        """-> (rc, output, host) of `merge --review-tally <argv>` through merge.main, with a PullsHost that holds no comment. A usage refusal exits through argparse."""
+        host = PullsHost([], {}, comments=[])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            try:
+                rc = merge.main(["--review-tally", *argv], host=host)
+            except SystemExit as e:
+                rc = e.code
+        return rc, out.getvalue(), host
+
+    def test_a_bare_day_after_review_tally_since_is_refused_as_before_and_reads_no_comment(self):
+        rc, out, host = self.run_tally("--since", "2026-11-14")
+        self.assertEqual(rc, 2, f"--review-tally --since 2026-11-14 exits {rc}, want the usage refusal, 2: {out[-300:]}")
+        self.assertIn("is not a UTC time like 2026-11-14T00:00:00Z", out, f"the refusal does not name the UTC form: {out[-300:]}")
+        self.assertEqual(host.list_calls, [], f"the refused run read the comments anyway: {host.list_calls}")
+
+    def test_control_a_utc_time_after_review_tally_since_still_runs_and_reads_the_comments(self):
+        rc, out, host = self.run_tally("--since", "2026-11-14T00:00:00Z")
+        self.assertEqual(rc, 0, f"--review-tally with a UTC --since exits {rc}: {out[-300:]}")
+        self.assertEqual([rel for rel, _fields in host.list_calls], ["issues/comments"], "the tally did not read the comments once")
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--sigchild":
