@@ -360,13 +360,17 @@ def kept_tokens(text):
     return list(dict.fromkeys(tok for _, tok in sorted(found)))
 
 
+# A whole `github.com` host. A hit only marks the line's `#N` ids foreign, which keeps them, so a miss is the unsafe side.
+_GITHUB_HOST = re.compile(r"(?<![\w.-])github\.com(?![\w-])", re.I)
+
+
 def names_other_repo(line, own=None):
     """True when `line` names a repository other than `own`, a (owner, repo) pair or None: an owner/repo pair, a URL, or
     a github.com name. This repo's own pair, and a github.com URL of it, are not another repo. A bare name is not told here."""
     if own:
         line = re.sub(r"(?:https?://)?github\.com[/:]%s/%s(?![\w.-])\S*" % tuple(re.escape(p) for p in own), " ", line, flags=re.I)
     return (any(not own or m.group(0).lower() != "%s/%s" % (own[0].lower(), own[1].lower())
-                for m in _REPO_PAIR.finditer(line)) or "://" in line or "github.com" in line)
+                for m in _REPO_PAIR.finditer(line)) or "://" in line or _GITHUB_HOST.search(line) is not None)
 
 
 def line_words(line):
