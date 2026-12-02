@@ -100,7 +100,8 @@ def git(cwd, *a):
 def write(work, name, content, mode="w"):
     path = os.path.join(work, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, mode, newline="\n") as f:
+    # UTF-8 on every OS: the step reads fixtures as UTF-8. A locale encoding (cp1252 on Windows) wrote é as a lone 0xE9.
+    with open(path, mode, encoding="utf-8", newline="\n") as f:
         f.write(content)
 
 
