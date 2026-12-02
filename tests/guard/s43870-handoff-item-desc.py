@@ -79,3 +79,21 @@ add("handoff-item-desc: the refusal's reason does not promise that a list under 
 add("handoff-item-desc: a Write to a file that is not a session handoff is not judged, so a bare step: line passes",
     "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
     file_path=os.path.join(NOGIT, "notes.md"), content="- `step:foo-bar`\n")
+# A fence that never closes hides nothing: the lines after it are judged as if it never opened. A fence that closes
+# still hides the lines between its two marks, so a bare id inside it passes.
+add("handoff-item-desc: a bare step: line after a fence that never closes is refused",
+    "deny", HID_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG,
+    file_path=HS_HANDOFF, content=hid_handoff_with("```\n- `step:foo-bar`"))
+add("handoff-item-desc: a bare step: line inside a fence that closes passes, silently",
+    "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
+    file_path=HS_HANDOFF, content=hid_handoff_with("```\n- `step:foo-bar`\n```"))
+# A bullet that holds its own lane: id is no lead-in for the bullet below it. The first bullet describes itself (seven
+# words outside its id), so the refusal can only come from the second bullet's bare id.
+add("handoff-item-desc: a bare lane: bullet under a bullet that holds its own lane: id is refused",
+    "deny", HID_RULE, tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG,
+    file_path=HS_HANDOFF,
+    content=hid_handoff_with("- `lane:a` review the merge lanes for the batch:\n- `lane:b`"))
+add("handoff-item-desc: a lane: bullet with its own seven-word description passes silently",
+    "allow", tool="Write", cwd=NOGIT, session=HS_SID, config=HS_CFG, silent=True,
+    file_path=HS_HANDOFF,
+    content=hid_handoff_with("- `lane:a` review the merge lanes for the batch:"))
