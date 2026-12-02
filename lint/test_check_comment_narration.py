@@ -34,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 RUN_FOLDER = _test_temp.run_folder()
 MODULE = os.path.join(HERE, "check_comment_narration.py")
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
@@ -190,18 +191,22 @@ class Case(unittest.TestCase):
         folder = tempfile.mkdtemp(dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, folder, True)
         log = os.path.join(folder, name + ".log")
-        with open(os.path.join(folder, name), "w", encoding="utf-8", newline="\n") as f:
-            f.write("#!/bin/sh\n" + body.replace("@LOG@", log))
-        os.chmod(os.path.join(folder, name), 0o755)
+        _test_standin.write_standin(folder, name, "#!/bin/sh\n" + body.replace("@LOG@", log))
         return {"PATH": os.pathsep.join([folder, GIT_ENV["PATH"]])}, log
 
     def path_with(self, *tools):
-        """A PATH holding only the named tools, each linked from this machine. Returns {"PATH": folder}."""
+        """A PATH holding only the named tools, each linked from this machine. Returns {"PATH": folder}.
+        On Windows the link keeps the tool's suffix (only a name with its .exe starts), and the tool's own folder joins PATH,
+        since a linked .exe finds its DLLs through PATH and not beside the link."""
         folder = tempfile.mkdtemp(dir=RUN_FOLDER)
         self.addCleanup(shutil.rmtree, folder, True)
+        dirs = [folder]
         for tool in tools:
-            os.symlink(shutil.which(tool, path=GIT_ENV["PATH"]), os.path.join(folder, tool))
-        return {"PATH": folder}
+            real = shutil.which(tool, path=GIT_ENV["PATH"])
+            os.symlink(real, os.path.join(folder, tool + os.path.splitext(real)[1]))
+            if os.name == "nt":
+                dirs.append(os.path.dirname(real))
+        return {"PATH": os.pathsep.join(dirs)}
 
     def hit_line(self, out, path, line):
         """The output line that names path:line, or None."""
@@ -1556,6 +1561,71 @@ class NpxPath(Case):
         self.assertIn("typescript@" + TS_PIN, argv, out)
         self.assertIn("node", argv, out)
         self.assertTrue(any(a.endswith("comment_scan.mjs") for a in argv), out)
+
+
+class NpxFileName(Case):
+    """On Windows npx is npx.cmd, and cmd.exe reads `&` in a file name as its own syntax. The scanned names go on stdin there, so no
+    repo path reaches the command line. Elsewhere they stay arguments, and the Windows assertions are not made."""
+
+    # The stand-in logs its argv, and copies its stdin only when the scan was handed --stdin, so a run with no pipe never blocks.
+    BODY = 'case " $* " in *" --stdin "*) cat > "@LOG@.stdin" ;; esac\nprintf "%s\\n" "$@" >> "@LOG@"\nexit 1\n'
+
+    def scan_of(self, name):
+        env, log = self.fake_tool("npx", self.BODY)
+        self.base({"keep.js": "const k = 1;\n"})
+        self.change({name: "const a = 1;\n"})
+        rc, out = self.lint(env=env)
+        return lines_of(log), lines_of(log + ".stdin"), out
+
+    def test_ampersand_name_goes_on_stdin_and_never_on_the_command_line(self):
+        name = "q&echo&x.ts"
+        argv, stdin, out = self.scan_of(name)
+        self.assertTrue(argv, "the npx stand-in did not run:\n" + out)
+        if os.name == "nt":
+            leaked = [a for a in argv if "&" in a or a.startswith(("typescript:", "javascript:"))]
+            self.assertEqual(leaked, [], "a scanned file name reached the npx command line:\n" + out)
+            self.assertEqual(stdin, ["typescript:" + name], out)
+        else:
+            self.assertIn("typescript:" + name, argv, out)
+            self.assertEqual(stdin, [], out)
+
+    def test_plain_name_reaches_the_scanner_whole_control(self):
+        argv, stdin, out = self.scan_of("app.ts")
+        self.assertTrue(argv, "the npx stand-in did not run:\n" + out)
+        self.assertIn("typescript:app.ts", argv + stdin, out)
+
+
+class ScanLoader(unittest.TestCase):
+    """comment_scan.mjs loads the TypeScript package beside the `tsc` it meets first on PATH. npm on Windows writes that `tsc` as a
+    script in node_modules/.bin, not a symlink, so the package is the bin folder's sibling: node_modules/typescript."""
+
+    NODE = shutil.which("node") or "node"
+    SCAN = os.path.join(HERE, "comment_scan.mjs")
+
+    def scan_with(self, bin_dir, module_at):
+        """Runs the scan with no items, so only the loader runs. Returns the finished process."""
+        for path, text in ((os.path.join(bin_dir, "tsc"), "#!/bin/sh\nexit 0\n"),
+                           (module_at, "module.exports = { ScriptKind: { JS: 1 } };\n")):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+        env = dict(GIT_ENV, PATH=os.pathsep.join([bin_dir, GIT_ENV["PATH"]]))
+        return subprocess.run([self.NODE, self.SCAN], env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+    def root(self):
+        root = tempfile.mkdtemp(dir=RUN_FOLDER)
+        self.addCleanup(shutil.rmtree, root, True)
+        return root
+
+    def test_typescript_beside_a_bin_script_is_found(self):
+        root = self.root()
+        p = self.scan_with(os.path.join(root, "node_modules", ".bin"), os.path.join(root, "node_modules", "typescript", "lib", "typescript.js"))
+        self.assertEqual(p.returncode, 0, p.stderr)
+
+    def test_typescript_beside_a_package_bin_script_is_found_control(self):
+        root = self.root()
+        p = self.scan_with(os.path.join(root, "pkg", "bin"), os.path.join(root, "pkg", "lib", "typescript.js"))
+        self.assertEqual(p.returncode, 0, p.stderr)
 
 
 class LandedTree(Case):
