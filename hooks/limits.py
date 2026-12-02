@@ -9,7 +9,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-OWNER = "owner"
+OWNER_WORD = re.compile(r"\bowner\b", re.IGNORECASE)  # the owner in any wording: "owner", "the owner", "Owner's ruling"
 REQUIRED = ("id", "value", "unit", "imposer", "source", "date")
 ID_FORM = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 DATE_FORM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -49,7 +49,7 @@ def _check_row(row, index):
     picked = row.get("owner_picked")
     if picked is not None and not isinstance(picked, bool):
         raise LimitsError("%s: field 'owner_picked' is not true or false" % where)
-    if row["imposer"].strip().lower() == OWNER and picked is not True:
+    if OWNER_WORD.search(row["imposer"]) and picked is not True:
         raise LimitsError("%s: imposer is the owner, so field 'owner_picked' must be true" % where)
 
 

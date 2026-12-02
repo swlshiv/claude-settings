@@ -79,14 +79,17 @@ Python only: an `.elapsed` attribute in an assert is an elapsed-assert, also ins
 check, so it is not listed. JS and Swift list no `.elapsed` read, only a clock call or a name that holds one.
 A file over 8 MiB is not scanned and is listed unread.
 Fixed numbers (`--check --base REF` only): the non-test `.py` files the branch touches are read through `ast`. A
-fixed-number is an added line that assigns a number literal (or a sum, product or the like of literals) to an
-all-capitals name with a time or size word in it (TIMEOUT, SECONDS, MINUTES, HOURS, DAYS, LIMIT, CAP, BYTES, CHARS,
-TOKENS, LINES, MAX, or a last word S or MS), or that passes `timeout=<number literal>` to a call. The number belongs
-in hooks/limits.json, read as `limits.limit("<id>")`. A line that reads it so holds no literal, so it passes. A line
-whose own comment holds `time-pinned-ok: <reason>` passes (a number that only changes what a person reads). Test files
-are never judged by this category. The listing and `--check` without `--base` read no source file, so an old number
-never fails; a changed line does. YAML, JSON and shell constants are out of step one. Limit: a function default
-(`def f(timeout=30)`) and a bare number in a call are not read.
+fixed-number is an added line that binds a number literal (or a sum, product or the like of literals, both arms of a
+conditional, or a literal default in an `os.environ.get(...)` or `os.getenv(...)` read, cast or not) to a name of any
+case with a time or size word in it (timeout, poll, interval, ttl, age, wait, delay, sleep, limit, cap, max, size, bytes,
+lines, tokens, chars, seconds, minutes, hours, days, or a last word s or ms), as a plain, attribute (`self.x`) or local
+name or as a function default (`def f(timeout=30)`). It also lists `timeout=<number literal>` passed to a call, and a bare
+number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. The number belongs in hooks/limits.json, read as
+`limits.limit("<id>")`. A line that reads it so holds no literal, so it passes. A line whose own comment holds
+`time-pinned-ok: <reason>` passes (a number that only changes what a person reads). Test files are never judged by this
+category. The listing and `--check` without `--base` read no source file, so an old number never fails; a changed line
+does. YAML, JSON and shell constants are out of step one. Limit: a number reached through another name or a helper
+(`n = 30; timeout = n`) is not read.
 Cost: one `git ls-files` (or one folder walk outside a git tree) and one read of each test file. No
 process stays running.
 """
@@ -901,18 +904,20 @@ def python_kept(text):
 
 # ---- fixed numbers in source files (Python, through ast) -------------------------------------------
 
-# A time or size word in an all-capitals constant name. S and MS count only as the last word (`POLL_S`, `WAIT_MS`).
-FIXED_WORDS = {"TIMEOUT", "SECONDS", "MINUTES", "HOURS", "DAYS", "LIMIT", "CAP", "BYTES", "CHARS", "TOKENS", "LINES", "MAX"}
+# A time or size word in a name of any case (`FOO_TIMEOUT`, `self.poll_interval`, `maxBytes`). S and MS count only as the
+# last word of a name with more than one word (`POLL_S`, `wait_ms`), so a bare `s` or `ms` stays clean.
+FIXED_WORDS = {"TIMEOUT", "POLL", "INTERVAL", "TTL", "AGE", "WAIT", "DELAY", "SLEEP", "LIMIT", "CAP", "MAX", "SIZE",
+               "BYTES", "LINES", "TOKENS", "CHARS", "SECONDS", "MINUTES", "HOURS", "DAYS"}
 FIXED_LAST_WORDS = {"S", "MS"}
 FIXED_OPS = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Pow, ast.Mod)
+FIXED_CALLS = {"wait", "settimeout", "sleep"}  # a bare number as the first argument of one of these is a fixed time
+ENV_READS = {"get", "getenv"}  # `os.environ.get("X", "30")`, `os.getenv("X", "30")`: the default is a literal
 
 
 def fixed_name(name):
-    """True for an all-capitals name with a time or size word, such as FOO_TIMEOUT, MAX_BYTES or POLL_S."""
-    if name != name.upper() or not any(ch.isalpha() for ch in name):
-        return False
-    words = [w for w in name.split("_") if w]
-    if words and words[-1] in FIXED_LAST_WORDS:
+    """True for a name with a time or size word, such as FOO_TIMEOUT, max_bytes, self.poll_interval or POLL_S."""
+    words = [w for w in re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).upper().split("_") if w]
+    if len(words) > 1 and words[-1] in FIXED_LAST_WORDS:
         return True
     return any(w in FIXED_WORDS or (w.endswith("S") and w[:-1] in FIXED_WORDS) for w in words)
 
@@ -928,8 +933,35 @@ def fixed_value(node):
     return False
 
 
+def numeric_text(node):
+    """True for a string literal that reads as a number (`"30"`): an env default is text until it is cast."""
+    if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+        return False
+    try:
+        float(node.value)
+    except ValueError:
+        return False
+    return True
+
+
+def holds_literal(node):
+    """True when the value is a fixed number: a literal, both arms of a conditional, a literal default in an env read,
+    or one of those cast by int() or float(). A call to limits.limit(...) holds none, so it is clean."""
+    if fixed_value(node):
+        return True
+    if isinstance(node, ast.IfExp):
+        return holds_literal(node.body) and holds_literal(node.orelse)
+    if isinstance(node, ast.Call):
+        name = target_name(node.func)
+        if name in ("int", "float") and len(node.args) == 1:
+            return holds_literal(node.args[0])
+        if name in ENV_READS and len(node.args) >= 2:
+            return fixed_value(node.args[1]) or numeric_text(node.args[1])
+    return False
+
+
 def target_name(t):
-    """The name an assignment target sets: a bare name, or the attribute of `self.X`; else None."""
+    """The name an assignment target sets or a call names: a bare name, or the attribute of `self.X`; else None."""
     if isinstance(t, ast.Name):
         return t.id
     if isinstance(t, ast.Attribute):
@@ -937,11 +969,22 @@ def target_name(t):
     return None
 
 
+def default_pairs(args):
+    """(argument name, default node) for each default in a function signature, positional and keyword-only."""
+    pos = args.posonlyargs + args.args
+    pairs = list(zip([a.arg for a in pos[len(pos) - len(args.defaults):]], args.defaults))
+    pairs += [(a.arg, d) for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None]
+    return pairs
+
+
 def scan_fixed_numbers(text):
     """(findings as (line, "fixed-number") pairs, lines whose statement or argument holds the keep marker).
-    A finding is a constant-style assignment of a number, or a `timeout=<number>` argument. A value read from
-    limits.limit(...) is a call, not a number, so it is never a finding."""
-    tree = ast.parse(text)
+    A finding is an assignment of a number to a name with a time or size word, a function default for such a name, a
+    `timeout=<number>` argument, or a bare number as the first argument of `.wait(`, `.settimeout(` or `sleep(`. A value
+    read from limits.limit(...) is a call, not a number, so it is never a finding."""
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # an odd escape in a string is a warning, not a reason to skip the file
+        tree = ast.parse(text)
     marked = python_kept(text)
     found, kept = set(), set()
 
@@ -951,14 +994,20 @@ def scan_fixed_numbers(text):
             kept.add(line)
 
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and fixed_value(node.value):
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None and holds_literal(node.value):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
             if any(fixed_name(n) for n in (target_name(t) for t in targets) if n):
                 add(node.lineno, node.lineno, node.end_lineno or node.lineno)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            for name, default in default_pairs(node.args):
+                if fixed_name(name) and holds_literal(default):
+                    add(default.lineno, default.lineno, default.end_lineno or default.lineno)
         elif isinstance(node, ast.Call):
             for kw in node.keywords:
                 if kw.arg == "timeout" and fixed_value(kw.value):
                     add(kw.value.lineno, kw.value.lineno, kw.value.end_lineno or kw.value.lineno)
+            if target_name(node.func) in FIXED_CALLS and node.args and fixed_value(node.args[0]):
+                add(node.args[0].lineno, node.args[0].lineno, node.args[0].end_lineno or node.args[0].lineno)
     return found, kept
 
 

@@ -89,7 +89,8 @@ LIMITS = "hooks/limits.json"  # the one home of the fixed limits
 LIMITS_TITLE = "Outsider fixed numbers"
 LIMITS_COLUMNS = ["Id", "Value", "Unit", "Imposer", "Source", "Date"]
 LIMITS_INTRO = ("These numbers are imposed on our runs by an outsider, or picked by the owner. "
-                "`%s` is the one home: change a number there, and every reader follows. A script reads one through `hooks/limits.py`." % LIMITS)
+                "`%s` is the one home: each number is listed there. A script reads one through `hooks/limits.py`. "
+                "Some code still holds a copy of a number. A later step moves each copy to the home." % LIMITS)
 
 
 class Unreadable(Exception):

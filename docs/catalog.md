@@ -85,7 +85,7 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 
 ## Outsider fixed numbers
 
-These numbers are imposed on our runs by an outsider, or picked by the owner. `hooks/limits.json` is the one home: change a number there, and every reader follows. A script reads one through `hooks/limits.py`.
+These numbers are imposed on our runs by an outsider, or picked by the owner. `hooks/limits.json` is the one home: each number is listed there. A script reads one through `hooks/limits.py`. Some code still holds a copy of a number. A later step moves each copy to the home.
 
 | Id | Value | Unit | Imposer | Source | Date |
 |---|---|---|---|---|---|
