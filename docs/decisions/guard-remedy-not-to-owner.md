@@ -271,6 +271,13 @@ Text: `SEARCH_CLAIM_REASON`. Decision `search-claim-matches-search` (a Sheet che
 - For a none asked of the owner, such as "the repo has no merge queue", the correction carries a `Sheet check: <term> -> none` line that rests on that search. For a none "in any state" of PRs, also run the PR search over every state (`gh pr list --state all --search "<words>"`).
 - A line inside a fence, a blockquote with no report label, a template line with `<placeholders>` and a line that does not start its row are not checked.
 
+### Search-claim guard (a send)
+
+Text: `SEARCH_CLAIM_REASON` in `hooks/guard_search_claim.py`. Decision `search-claim-matches-search`. The reason lists each Sheet check line that rests on no search. It is a send-time refusal, so it names no reply and no correction.
+
+- Run the search first, as under the reply form above: a Grep or a shell grep whose pattern holds each word of the line's terms, over the open sheet file itself. Then send the message again. A grep that exits 1 found nothing, which backs a none. A search a lane ran and relayed does not count.
+- The reason names no branch to check out and no target of the refused act.
+
 ## Shared tails
 
 - Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with ` (rule reports-order-of-labels)`, then, from a reply guard, the correction line below. That rule says the report's four labels go in order: Done, Deviations, Input Needed, Next. On the rewrite after a refusal, a triage hold gets the tail too.
