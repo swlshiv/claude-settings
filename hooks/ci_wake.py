@@ -555,12 +555,17 @@ def adds_workflow(pr, repo, cwd):
         str(f.get("filename", "")).startswith(".github/workflows/") for f in files if isinstance(f, dict))
 
 
+def pr_state(p):
+    """A REST pull request's state: OPEN, CLOSED or MERGED. The list endpoint has `merged_at` only, so either marks a
+    merge. The one home of that reading: pr_fields and precompact_handoff's goal read call it."""
+    return "MERGED" if p.get("merged") or p.get("merged_at") else p["state"].upper()
+
+
 def pr_fields(p):
     """A REST pull request as the dict the watch reads: number, isDraft, headRefName, headRefOid, state
-    (OPEN, CLOSED, MERGED) and url. The list endpoint has `merged_at` only, so either marks a merge."""
+    (OPEN, CLOSED, MERGED) and url."""
     return {"number": p["number"], "isDraft": bool(p.get("draft")), "headRefName": p["head"]["ref"],
-            "headRefOid": p["head"]["sha"], "url": p["html_url"],
-            "state": "MERGED" if p.get("merged") or p.get("merged_at") else p["state"].upper()}
+            "headRefOid": p["head"]["sha"], "url": p["html_url"], "state": pr_state(p)}
 
 
 def current_branch(cwd):

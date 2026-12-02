@@ -120,6 +120,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   fg-bash-while-bg     deny. A foreground call that can run long (a test, lint, merge, build or install, or a time
                        limit over 60000 ms), while this session has a background command or agent running, read from
                        the transcript. A call from an agent, a missing transcript and a failed read allow.
+                       A second reason denies a git checkout, switch or reset that moves HEAD or rewrites the tree of
+                       a checkout where this session's own long background command still runs.
                        (fg-bash-while-bg)
   playwright-browsers-path, playwright-install
                        deny. (playwright-browsers-path, playwright-install-once)
@@ -503,6 +505,7 @@ Other tools, in `judge` order:
   handoff-too-big      deny. Text: hooks/guard_handoff.py
   handoff-checked-stamp
                        deny. Text: hooks/guard_handoff.py
+  handoff-item-desc    deny. Text: hooks/guard_handoff.py
   handoff-shell-write  deny. Text: hooks/guard_handoff.py
   env-file, frozen-path, config-edit, agent-model-cap
                        the write-tool forms of the rules above. Every deny runs over all path
@@ -4070,9 +4073,9 @@ def judge(payload) -> None:
         if is_frozen(target, cwd):
             refuse(tool, "deny", "frozen-path", FROZEN_REASON, target)
 
-        # 7a. The three handoff rules (handoff-sections, handoff-too-big, handoff-checked-stamp). Not in never_lifted:
+        # 7a. The handoff rules (handoff-sections, handoff-too-big, handoff-checked-stamp, handoff-item-desc). Not in never_lifted:
         # the owner may mean the write.
-        judge_handoff_write(tool, tool_input, target, cwd, payload.get("transcript_path"))
+        judge_handoff_write(tool, tool_input, target, cwd, payload.get("transcript_path"), session_id=session_id_of(payload))
         # 7d. A path the repo that holds the target lists as protected (decision protected-path). Cost: the
         # holding checkout's extras file, read once per call, only when the target sits in a checkout.
         if is_protected(target, cwd):
