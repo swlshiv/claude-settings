@@ -9,7 +9,7 @@
 - `hooks/feedback_guard.py`, `problems()`: a closed repo item skips `repo_problem()`. On main, line 1071. On PR #4157's head, line 1119.
 - `hooks/feedback_guard.py`, `repo_paused()` and `repo_problem()`: the pause check. On PR #4157's head only.
 
-**Decision.** The feedback log decision (glossary term `feedback log`). Its "Closing an item" part says an item closes once its work is done. Its "Repos" part says a `[closed]` repo item is never checked. Neither part names a pause. The pause form exists only on PR #4157's head.
+**Decision.** The feedback log's own decision record (glossary term `feedback log`), the one with the "Closing an item" and "Repos" parts, not the session-tiers decision. Its "Closing an item" part says an item closes once its work is done. Its "Repos" part says a `[closed]` repo item is never checked. Neither part names a pause. The pause form exists only on PR #4157's head.
 
 **Retire.** `hooks/test_feedback_inbox.py` pins the closed case in `case_repo_closed_item_is_never_checked`, and passes on it today. The fix rewrites that case to expect a block on a closed repo item with no send. It adds a case that a self-written `paused:` line blocks. Red first, then green on the fix. It closes once that file passes on the fix's head.
 
