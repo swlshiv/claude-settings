@@ -28,7 +28,7 @@ Owner, 2026-10-27, roadmap step c95 (the cap rule):
 
 ## The hang stop (built for five steps)
 
-Decision `hang-stop` (the hang stop) holds the rule the consultant reads into the owner's 2026-11-23 ruling R2: a run is stopped only on a hang, never on time. Built for the five steps it names: no step cap, `VERDICT_HANG_SECONDS` 600, and the job cap is their net. Other steps keep their caps. Job caps stay as the last net for a busy-loop hang, Windows and action steps.
+Decision `hang-stop` (the hang stop) holds the rule the consultant reads into the owner's 2026-11-23 ruling R2: a run is stopped only on a hang, never on time. Built for the five steps it names: no step cap, `VERDICT_HANG_SECONDS` 600, and the job cap is their net. Other steps keep their caps. Job caps stay as the last net for a busy-loop hang and for action steps.
 
 The 2026-10-27 bullet above still applies to every step outside the five and to each job cap: a job that ends at its cap with no red test step is re-capped or split, never left.
 
