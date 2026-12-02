@@ -10,8 +10,8 @@ import re
 import shlex
 
 from guard_core import (
-    ASSIGNMENT, DURATION, PATH_EXTENSION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
-    _checkout_root_by_stat, _pwsh_script, _segment_cd_target, _skip_assignments_and_keywords,
+    ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
+    _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
     is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
@@ -1694,8 +1694,9 @@ FG_BACKGROUND_REASON = (
 # switch does not exempt it. A call from an agent is not judged, and no transcript allows.
 # A checkout or switch passes when it moves nothing: every start point is absent or HEAD/@ (`checkout -b new`,
 # `switch -c new`, `checkout --orphan new`, a bare `--detach`), or the call is a path operation (rule shared-tree
-# judges those). `switch --orphan` empties the tree, so it is refused. A reset is refused when it names a target
-# other than HEAD, or is --hard, --merge or --keep (rule shared-tree refuses --hard and --keep first).
+# judges those). `switch --orphan` empties the tree, so it is refused. A reset is refused when it names a revision with no path, or
+# is --hard, --merge or --keep (rule shared-tree refuses --hard and --keep first); a reset that names a path moves only the
+# index. The run's folder is read from its command (guard_core._run_dir), so a `cd T && ...` run counts as running in T.
 # The running job is read by stall_watch.job_running: one reader, shared with no other rule yet.
 # Cost: no process start. A call that is no checkout, switch or reset reads nothing. One of those reads the transcript
 # once (as the foreground reason does), then one stat and one 64-byte read per open long job in the same checkout.
@@ -1712,27 +1713,59 @@ TREE_SWITCH_REASON = (
 )
 
 
-def _tree_reset_moves(args) -> bool:
-    """True when a `git reset` names a target other than HEAD, or is --hard, --merge or --keep. A path operation (`--`,
-    `-p`, a word shaped like a file) and a reset to HEAD, which only unstages, move nothing."""
+REVISION_SHAPE = re.compile(r"^(?:HEAD|@|FETCH_HEAD|ORIG_HEAD|MERGE_HEAD)(?![\w.-])|[~^:]|@\{|^[0-9a-fA-F]{4,40}$")
+REF_FOLDERS = ("refs/heads/", "refs/tags/", "refs/remotes/")
+
+
+def _names_ref(root: str, word: str) -> bool:
+    """True when `word` is a branch, a tag or a remote-tracking branch of the checkout at root, read by stat and one
+    read of packed-refs, no process start. A linked worktree's refs sit in the common folder its `.git` file names.
+    A checkout that cannot be read answers True: the word then stays a revision, as it was before this read."""
+    try:
+        gitdir = os.path.join(root, ".git")
+        if os.path.isfile(gitdir):
+            with open(gitdir, encoding="utf-8", errors="replace") as handle:
+                gitdir = _absolute(handle.read().split("gitdir:", 1)[1].strip(), root)
+        common = gitdir
+        if os.path.isfile(os.path.join(gitdir, "commondir")):
+            with open(os.path.join(gitdir, "commondir"), encoding="utf-8", errors="replace") as handle:
+                common = _absolute(handle.read().strip(), gitdir)
+        if any(os.path.isfile(os.path.join(common, *(folder + word).split("/"))) for folder in REF_FOLDERS):
+            return True
+        packed = os.path.join(common, "packed-refs")
+        if os.path.isfile(packed):
+            with open(packed, encoding="utf-8", errors="replace") as handle:
+                return any(line.rstrip().endswith(folder + word) for line in handle for folder in REF_FOLDERS)
+        return False
+    except Exception:
+        return True
+
+
+def _tree_reset_moves(args, root: str = "") -> bool:
+    """True when a `git reset` names a revision with no path, or is --hard, --merge or --keep. A reset that names a path
+    (`--`, `-p`, `--pathspec-from-file`, a revision then paths, a lone word that is no revision) and a reset to HEAD
+    change only the index. A lone word is a revision when it is shaped like one (REVISION_SHAPE) or names a ref of the
+    checkout at root, else a path: git's own order."""
     if any(arg in TREE_RESET_FLAGS for arg in args):
         return True
-    if "--" in args or "-p" in args or "--patch" in args:
+    if "--" in args or "-p" in args or "--patch" in args or any(arg.startswith("--pathspec-from-file") for arg in args):
         return False
     plain = [arg for arg in args if not arg.startswith("-")]
-    if not plain or plain[0] in TREE_HEAD_NAMES:
+    if len(plain) != 1 or plain[0] in TREE_HEAD_NAMES:
         return False
-    return not (PATH_PREFIX.match(plain[0]) or PATH_EXTENSION.search(plain[0]) or "\\" in plain[0]
-                or plain[0].endswith("/"))
+    word = plain[0]
+    if PATH_PREFIX.match(word) or "\\" in word or word.endswith("/"):
+        return False
+    return bool(REVISION_SHAPE.search(word)) or _names_ref(root, word)
 
 
-def tree_move_target(subcommand: str, args) -> str:
+def tree_move_target(subcommand: str, args, root: str = "") -> str:
     """The arguments of a `git checkout`, `git switch` or `git reset` call that changes the files or the HEAD of the
     checkout, else ''. The checkout and switch parse is guard_pointer.parse_head_move, the one parse that
     head_move_target reads too. The difference: a new branch passes when every start point is absent or HEAD/@, and
-    `main` is a target like any other."""
+    `main` is a target like any other. root is the checkout, which a lone `reset` word is read against."""
     if subcommand == "reset":
-        return " ".join(args).strip() if _tree_reset_moves(args) else ""
+        return " ".join(args).strip() if _tree_reset_moves(args, root) else ""
     import guard_pointer  # Lazy: only a call that names checkout, switch or reset pays for it.
     parsed = guard_pointer.parse_head_move(subcommand, args)
     if parsed is None:
@@ -1743,7 +1776,7 @@ def tree_move_target(subcommand: str, args) -> str:
         if orphan and subcommand == "switch":  # `switch --orphan` empties the tree; `checkout --orphan` keeps its files
             return matched
         return matched if any(word not in TREE_HEAD_NAMES for word in plain) else ""
-    target = guard_pointer.lone_branch_target(plain)
+    target = guard_pointer.lone_branch_target(plain, switching=subcommand == "switch")
     return matched if target and target not in TREE_HEAD_NAMES else ""
 
 
@@ -1761,10 +1794,9 @@ def _tree_moves(stripped: str, cwd: str):
             here = _absolute(moved, here)
             continue
         for subcommand, args in git_calls(segment):
-            if tree_move_target(subcommand, args):
-                root = _checkout_root_by_stat(guard_pointer.head_root(segment, here))
-                if root:
-                    moves.setdefault(os.path.normcase(os.path.realpath(root)), "git " + subcommand)
+            root = _checkout_root_by_stat(guard_pointer.head_root(segment, here))
+            if root and tree_move_target(subcommand, args, root):
+                moves.setdefault(os.path.normcase(os.path.realpath(root)), "git " + subcommand)
     return moves
 
 
@@ -1777,10 +1809,10 @@ def _tree_job_hit(transcript, moves) -> str:
         extra = {}
         jobs, _stop = stall_watch.scan_jobs(transcript, extra=extra)
         for job_id, (path, _note, logs, started, is_agent, _pause) in jobs.items():
-            command, folder = extra["commands"].get(job_id), logs[1]
-            if is_agent or not command or not isinstance(folder, str) or not folder:
+            command, launched = extra["commands"].get(job_id), logs[1]
+            if is_agent or not command or not isinstance(launched, str) or not launched:
                 continue
-            root = _checkout_root_by_stat(folder)
+            root = _checkout_root_by_stat(_run_dir(command, launched))
             subcommand = moves.get(os.path.normcase(os.path.realpath(root))) if root else None
             if not subcommand:
                 continue

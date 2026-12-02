@@ -868,8 +868,8 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
     with open(transcript, "rb") as f:
         for line in f:
             if extra is not None:
-                stamp = TIME_KEY.search(line)
-                seen = parse_time(stamp.group(1).decode("ascii", "replace")) if stamp else None
+                found = TIME_KEY.search(line)
+                seen = parse_time(found.group(1).decode("ascii", "replace")) if found else None
                 if seen is not None and (newest is None or seen > newest):
                     newest = seen
             if not any(k in line for k in (b"backgroundTaskId", b"TaskStop", b"Successfully stopped", b"until:", b"tool_use", b"stop_hook_summary", b"async_launched", b"resumedAgentId", RESTART_REMINDER.encode()) + NOTICE_KEY):
@@ -965,7 +965,7 @@ def scan_jobs(transcript, keep_waiting=False, extra=None):
              for k, v in jobs.items() if k in open_ids}, prev_stop)
 
 
-TIME_KEY = re.compile(rb'"timestamp":\s*"([^"]+)"')  # the record's own stamp: a quoted key, so escaped text in a result never matches
+TIME_KEY = re.compile(rb'"timestamp":\s*"([^"]+)"')  # the record's own time: a quoted key, so escaped text in a result never matches
 # The end lines the harness writes last in a finished job's output file, 0 to 0.36 s after its notice (1,486 of 1,488
 # jobs measured). job_running reads them, so a job whose notice was lost no longer counts.
 JOB_END_LINE = re.compile(rb"\[(?:exited with code -?\d+|killed)\]\s*\Z")

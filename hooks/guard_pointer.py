@@ -251,15 +251,17 @@ def parse_head_move(subcommand: str, args):
     return new_branch, detached, orphan, plain
 
 
-def lone_branch_target(plain) -> str:
+def lone_branch_target(plain, switching: bool = False) -> str:
     """The one word of a plain `checkout` or `switch` that names a branch or revision, else ''. No word names a
-    branch, two name a start point plus a path (rule 1 governs those), and a word shaped like a file is a path."""
+    branch, two name a start point plus a path (rule 1 governs those), and a word shaped like a file is a path.
+    `git switch` has no path mode, so with switching true a dotted word (`release-1.2`) is a branch: only the
+    extension shape is dropped. The default, which rule pointer-head reads, is unchanged."""
     if len(plain) != 1:
         return ""
     target = plain[0]
     if (
         PATH_PREFIX.match(target)
-        or PATH_EXTENSION.search(target)
+        or (PATH_EXTENSION.search(target) and not switching)
         or "\\" in target
         or target.endswith("/")
     ):
