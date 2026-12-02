@@ -2680,5 +2680,26 @@ class LoadsModuleTests(unittest.TestCase):
                         "the known false selection: the keyword call feeds Reader.load, so _loads_module reads True")
 
 
+class LoadProfileWalkTests(unittest.TestCase):
+    """`_load_profile` walks the module tree once. Each walk of the tree costs about as much as the parse, and a
+    `--tests-for` run profiles every suite it reaches, so each extra walk is paid for every file read."""
+
+    TEXT = "import os\n\n\ndef f():\n    return open(os.path.join('a', 'b.py'))\n"
+
+    def test_load_profile_walks_the_module_tree_at_most_once(self):
+        real_walk = ast.walk
+        module_walks = []
+
+        def counting_walk(node):
+            if isinstance(node, ast.Module):
+                module_walks.append(node)
+            return real_walk(node)
+
+        with mock.patch.object(ast, "walk", side_effect=counting_walk):
+            mutate_guard._load_profile(self.TEXT)
+        self.assertLessEqual(len(module_walks), 1,
+                             "_load_profile walks the module tree %d times, where one walk would do" % len(module_walks))
+
+
 if __name__ == "__main__":
     unittest.main()
