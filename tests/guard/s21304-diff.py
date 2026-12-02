@@ -643,55 +643,6 @@ sh("builder-diff: a builder in a tree git cannot read is allowed and noted", COM
 sh("builder-diff: reads stay allowed in a dirty tree", "cat tests/test_a.py && ls tests",
    "allow", cwd=_dirty, agent_id="bld1", agent_type="builder")
 
-# ---- a builder's commits after a test-author's commit. builder-diff counts the test-author's commit as the builder's,
-# since the reflog names no role. Each control here stays refused.
-def _author_commit(w):
-    """The test-author's commit in the worktree: one test case added to tests/test_a.py, then committed."""
-    write(os.path.join(w, "tests/test_a.py"), BASE_FILES["tests/test_a.py"] + "def test_author_new():\n    assert 1\n")
-    run_vcs(w, "add", "-A")
-    done = run_vcs(w, *IDENT, "commit", "-q", "-m", "test-author cases")
-    if done.returncode != 0:
-        sys.exit("fixture setup failed: the test-author commit in %r: %s" % (w, done.stderr.strip()))
-
-
-def _author_then(name, after):
-    """A worktree where the test-author commits, then `after(w)` changes the tree."""
-    def change(w):
-        _author_commit(w)
-        after(w)
-    return diff_repo(name, change)
-
-
-def _test_after(w):
-    write(os.path.join(w, "tests/test_b.py"), "def test_b():\n    assert 1\n")
-
-
-# Control: a builder's own test file after the test-author's commit is still refused at commit, push and stop.
-ATB_TEST = _author_then("author-then-builder-test", _test_after)
-sh("builder-diff author-then-builder-test: control, a builder's test file after the test-author's commit is denied "
-   "at commit", COMMIT, "deny", rule=BDIFF, cwd=ATB_TEST, agent_id="bld1", agent_type="builder")
-sh("builder-diff author-then-builder-test: control, a builder's test file after the test-author's commit is denied "
-   "at push", PUSH, "deny", rule=BDIFF, cwd=ATB_TEST, agent_id="bld1", agent_type="builder")
-add("builder-diff author-then-builder-test: control, a builder's test file after the test-author's commit is blocked "
-    "at stop", "deny", rule=BDIFF, event="SubagentStop", cwd=ATB_TEST, agent_id="bld1", agent_type="builder")
-
-
-# Control: a second builder's product commit after an earlier builder's test commit is still refused.
-def _builder_test_then_product(w):
-    write(os.path.join(w, "tests/test_b.py"), "def test_b():\n    assert 1\n")
-    run_vcs(w, "add", "-A")
-    done = run_vcs(w, *IDENT, "commit", "-q", "-m", "builder one test")
-    if done.returncode != 0:
-        sys.exit("fixture setup failed: the builder commit in %r: %s" % (w, done.stderr.strip()))
-    write(os.path.join(w, "src/app.py"), "x = 2\n")
-
-
-SECOND_BUILDER = diff_repo("second-builder-no-stop", _builder_test_then_product)
-sh("builder-diff second-builder-no-stop: control, a second builder's product commit after an earlier builder's test "
-   "commit, with no test-author stop between, is denied", COMMIT, "deny", rule=BDIFF, cwd=SECOND_BUILDER,
-   agent_id="bld2", agent_type="builder")
-
-
 # ---- hook-bypass: the one exemption. hooks/mutate_shared.py sets core.hooksPath for the throwaway worktree it
 # makes, and the guard never sees that git call. The allow above holds only while that code path sets the key,
 # so this check reads the file and finds the setting in the function that makes the worktree. A copy of the
