@@ -2748,24 +2748,25 @@ class WindowsHangStop(unittest.TestCase):
     def test_busy_grandchild_of_an_ended_parent_keeps_the_silent_child_running(self):
         """F2. The child starts a middle process, which starts a busy grandchild and ends at once. The child then waits, silent, for the
         grandchild to end. The grandchild's parent has ended, so only the job's CPU shows the grandchild's work: at N = 4 s verdict reads
-        PASS, rc 0, and the child reaches its end (decision hang-stop)."""
+        PASS, rc 0, and the child reaches its end (decision hang-stop). The middle's end is the child's marker, written only after
+        subprocess.run returns, so the case holds no handle on the middle's pid and cannot race its exit."""
         d = self.run_folder()
         child = os.path.join(d, "child.pid")
-        middle_file = os.path.join(d, "middle.pid")
+        middle_ended = os.path.join(d, "middle.ended")
         grand = os.path.join(d, "grand.pid")
         done = os.path.join(d, "grand.done")
         busy = self.script(d, "busy.py", BUSY_BODY + "note(%r)\n" % done)
-        middle = self.script(d, "middle.py", "note(%r)\ng = subprocess.Popen([sys.executable, %r], creationflags=%d)\nnote(%r, g.pid)\n"
-                             % (middle_file, busy, CNW, grand))
+        middle = self.script(d, "middle.py", "g = subprocess.Popen([sys.executable, %r], creationflags=%d)\nnote(%r, g.pid)\n"
+                             % (busy, CNW, grand))
         body = ("note(%r)\n"
                 "subprocess.run([sys.executable, %r], creationflags=%d)\n"
+                "note(%r)\n"
                 "while not os.path.exists(%r): time.sleep(0.2)\n"
-                "print('END-MARK', flush=True)\n") % (child, middle, CNW, done)
+                "print('END-MARK', flush=True)\n") % (child, middle, CNW, middle_ended, done)
         proc, out, log = self.start(d, self.script(d, "fx.py", body))
         self.hold(self.await_pid(proc, child, "the child"))
-        m = self.hold(self.await_pid(proc, middle_file, "the middle process"))
-        self.assertTrue(has_ended(m, TREE_CAP), "scope: the middle process did not end, so the grandchild's parent has not ended")
         g = self.hold(self.await_pid(proc, grand, "the grandchild"))
+        self.assertTrue(wait_for(middle_ended, TREE_CAP, proc), "scope: the middle process did not end before verdict did, so the grandchild's parent has not ended")
         self.assertFalse(has_ended(g, 0), "scope: the busy grandchild ended before the run, so the case proves nothing")
         rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent child whose busy grandchild outlived its parent")
         text = read_text(out)
