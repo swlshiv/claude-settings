@@ -32996,7 +32996,7 @@ class PrStatusRule(unittest.TestCase):
         self.assertEqual(tuple(got), SPEC_STATUS_LABELS, "merge.STATUS_LABELS is not the spec's four names, in the spec's order")
         self.assertEqual(set(got) & set(merge.PR_HOLD_LABELS), set(), "a status label is a hold label")
 
-    def test_control_the_hold_labels_are_held_parked_and_replaced(self):  # green on origin/main: the control the status cases stand beside, and the set they must not grow
+    def test_control_the_hold_labels_are_held_parked_and_replaced(self):  # a control: the status cases stand beside it, and the hold set must not grow
         self.assertEqual(tuple(merge.PR_HOLD_LABELS), ("held", "parked", "replaced"), "the hold labels changed, so the status rule's holds are no longer the ones the ledger reads")
 
     def test_the_stale_days_and_the_status_floor_are_the_spec_values(self):
@@ -33116,7 +33116,7 @@ class AuditStatusLabels(StatusEnv):
     runs no per-pull-request git diff, reads every head's date in one for-each-ref, and reads the comments since the floor (STATUS_SINCE; --since sets it).
     A row is read by its fragments (STATUS_ROW), so the text before `; status:` is not pinned."""
 
-    def test_control_the_plain_labels_dry_run_still_prints_a_line_per_pull_request(self):  # green on origin/main: the control the status rows stand beside
+    def test_control_the_plain_labels_dry_run_still_prints_a_line_per_pull_request(self):  # a control: the baseline the status rows stand beside
         self.seed_status()
         rc, out, err = self.run_args("--audit-prs", "--labels", host=self.gh_host())
         self.assertEqual(rc, 0, f"the plain --labels dry run exits {rc}: {out + err}")  # scope first

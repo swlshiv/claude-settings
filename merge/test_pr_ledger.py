@@ -362,7 +362,7 @@ class NextActShapes(LedgerCase):
                                  f"#7 is a draft labelled {label} with `Waits on: debt:merge-flake`, so its act is waits on that item:\n{out}")
                 self.assertFalse(red, f"#7 waits on debt:merge-flake, which has no limit of its own, and its line reads RED:\n{out}")
 
-    def test_a_status_label_never_holds_a_pull_request(self):  # a guard: passes on origin/main, where no status label is read as a hold
+    def test_a_status_label_never_holds_a_pull_request(self):  # a guard: no status label is read as a hold today
         for label in ("status:wrapped", "status:superseded", "status:dead-end", "status:unknown"):
             with self.subTest(label=label):
                 bare_draft = self.reviewed(LedgerHost([pull(7, draft=True)]))
