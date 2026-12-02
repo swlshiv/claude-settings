@@ -444,4 +444,30 @@ MT_NEITHER = _mt_case("mt-drop-neither-removed", [(TEST_A, MT_BASE + MT_GONE + M
 _mt_refuse("builder-refuse: control, a merge that drops a case neither parent removed is refused as lost",
            MT_NEITHER, "lost", (MT_CARRY["lost"],))
 
+# ---- main's removal of a top-level statement or call that the branch left as in the base (merge_test_issue, the kept
+# view). Each allow row keeps that removal, and each row names the shared phrase "removal of a top-level" for MUTATE_ONLY.
+# The control has the branch remove the call that main kept, so the loss stays refused.
+MT_RM_STMT = "TABLE = [1, 2]\n"
+MT_RM_CALL = "register_case('gone')\n"
+MT_RM_STMT_FILES = {**BASE_FILES, TEST_A: MT_BASE + MT_RM_STMT}
+MT_RM_CALL_FILES = {**BASE_FILES, TEST_A: MT_BASE + MT_RM_CALL}
+
+MT_RM_STMT_REPO = _mt_case("mt-main-removes-statement", [(TEST_A, MT_BASE + MT_RM_STMT + MT_LANE)],
+                           [(TEST_A, MT_BASE + MT_MAIN)], [TEST_A],
+                           resolve=[(TEST_A, MT_BASE + MT_LANE + MT_MAIN)], stage=True, files=MT_RM_STMT_FILES)
+_mt_allow("builder-refuse: a builder's open merge that keeps main's removal of a top-level statement the branch left "
+          "as in the base is allowed", MT_RM_STMT_REPO)
+
+MT_RM_CALL_REPO = _mt_case("mt-main-removes-call", [(TEST_A, MT_BASE + MT_RM_CALL + MT_LANE)],
+                           [(TEST_A, MT_BASE + MT_MAIN)], [TEST_A],
+                           resolve=[(TEST_A, MT_BASE + MT_LANE + MT_MAIN)], stage=True, files=MT_RM_CALL_FILES)
+_mt_allow("builder-refuse: a builder's open merge that keeps main's removal of a top-level call the branch left as in "
+          "the base is allowed", MT_RM_CALL_REPO)
+
+MT_LANE_RM_CALL = _mt_case("mt-lane-removes-call", [(TEST_A, MT_BASE + MT_LANE)],
+                           [(TEST_A, MT_BASE + MT_RM_CALL + MT_MAIN)], [TEST_A],
+                           resolve=[(TEST_A, MT_BASE + MT_LANE + MT_MAIN)], stage=True, files=MT_RM_CALL_FILES)
+_mt_refuse("builder-refuse: control, the lane's removal of a top-level call that main kept is refused as lost",
+           MT_LANE_RM_CALL, "lost", (MT_CARRY["lost"],))
+
 FAMILY = _MT_PRIOR_FAMILY
