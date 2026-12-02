@@ -47,6 +47,8 @@ sys.path.insert(0, os.path.join(ROOT, "testing"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run folder (testing/tracked_tree.py)
 from workflow_steps import disables, drop_comment, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
 
 RUN_FOLDER = None  # set by setUpModule
 
@@ -184,7 +186,7 @@ def entries_of(matrix_text):
 
 def with_this_python(script):
     """The script with its `python -c` run by this interpreter, so the case needs no `python` on PATH."""
-    return re.sub(r"(?<![\w./-])python3?(?=\s+-c\b)", lambda _: shlex.quote(sys.executable), script)
+    return re.sub(r"(?<![\w./-])python3?(?=\s+-c\b)", lambda _: shlex.quote(sys.executable.replace("\\", "/")), script)
 
 
 def legs_run(matrix_text):
@@ -196,7 +198,7 @@ def legs_run(matrix_text):
     env.update(MATRIX=matrix_text, GITHUB_OUTPUT=out)
     if step is None:
         return None, "the touched job has no step with id legs", {}
-    proc = subprocess.run(["bash", "-c", with_this_python(run_body(step))], env=env, capture_output=True, text=True,
+    proc = subprocess.run([find_git_bash() or "bash", "-c", with_this_python(run_body(step))], env=env, capture_output=True, text=True,
                           timeout=HANG_GUARD)
     return proc.returncode, proc.stderr.strip(), read_outputs(out)
 
@@ -241,7 +243,7 @@ def run_step(step, env_values, runner_os):
     env = dict(os.environ)
     env.update(env_values)
     env.update(RUNNER_OS=runner_os, RECORD_FILE=record, PATH=bindir + os.pathsep + os.environ.get("PATH", ""))
-    proc = subprocess.run(["bash", "-c", with_this_python(run_body(step))], env=env, cwd=folder, capture_output=True,
+    proc = subprocess.run([find_git_bash() or "bash", "-c", with_this_python(run_body(step))], env=env, cwd=folder, capture_output=True,
                           text=True, timeout=HANG_GUARD)
     recorded = []
     if os.path.isfile(record):
