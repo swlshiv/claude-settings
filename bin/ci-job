@@ -247,7 +247,8 @@ def no_shell(name, nt=None):
 
 
 def git(*args, cwd=None):
-    done = _nowindow.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    # a path that is not UTF-8 round-trips (surrogateescape): a replaced name would match no suite path
+    done = _nowindow.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="surrogateescape")
     return done.stdout.strip() if done.returncode == 0 else None
 
 
@@ -262,7 +263,7 @@ def unshallow(block, top, dry, tally):
         return
     remotes = (git("remote", cwd=top) or "").split()
     done = _nowindow.run(["git", "fetch", "--unshallow", *(["origin"] if "origin" in remotes else remotes[:1])],
-                         cwd=top, capture_output=True, text=True)
+                         cwd=top, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if done.returncode == 0:
         print("%-15s the clone was shallow and CI checks out full history: ran git fetch --unshallow" % "fetched")
     else:
@@ -483,7 +484,7 @@ def pin_tree(sha):
     if not src:
         PIN_TREES[sha] = (None, "no claude-settings clone beside ci-job or at the pointer checkout")
     elif git("cat-file", "-e", sha + "^{commit}", cwd=src) is None and _nowindow.run(
-            ["git", "fetch", "-q", "origin", sha], cwd=src, capture_output=True, text=True,
+            ["git", "fetch", "-q", "origin", sha], cwd=src, capture_output=True, text=True, encoding="utf-8", errors="replace",
             env=dict(os.environ, GIT_TERMINAL_PROMPT="0")).returncode != 0:  # a credential prompt must fail, not hang the run
         PIN_TREES[sha] = (None, "commit %s is not in %s and could not be fetched" % (sha[:7], src))
     else:
@@ -854,7 +855,7 @@ def tree_key(top):
         index = os.path.join(tmp, "index")
         if real and os.path.isfile(real):
             shutil.copyfile(real, index)
-        kw = dict(cwd=top, capture_output=True, text=True, env={**os.environ, "GIT_INDEX_FILE": index},
+        kw = dict(cwd=top, capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "GIT_INDEX_FILE": index},
                   timeout=120, stdin=subprocess.DEVNULL)
         if _nowindow.run(["git", "add", "-A"], **kw).returncode == 0:
             done = _nowindow.run(["git", "write-tree"], **kw)
@@ -1207,7 +1208,7 @@ def run_step_uncached(name, step, install, detail, shell, env, cwd, ctx, log, su
         kept = []
         with _nowindow.Popen([sys.executable, os.path.join(BIN, "verdict"), *shell, script],
                              cwd=os.path.join(top, cwd) if cwd else top, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, text=True,
+                             stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace",
                              env={**hang_default(detail), **child_env(env, base, values), "VERDICT_LOG": log}) as proc:
             for line in proc.stdout:  # relay each heartbeat at once: the stall watch reads this job's output
                 if line.startswith("verdict: still running"):
