@@ -785,3 +785,22 @@ BTS_SCOPE_CHECKS = (
 for _bts_label, _bts_check in BTS_SCOPE_CHECKS:
     LOG_FAMILY[_bts_label] = FAMILY
 LOG_CHECKS = LOG_CHECKS + BTS_SCOPE_CHECKS
+
+
+# LOST NOTICE. A background job whose completion notice was lost, and whose output file was never written, reads as not
+# running: its output file is missing, so no reader can tell it is live. The foreground reason must allow a long call
+# then. This row is the existing reason's only row here, and it sits on its own branch.
+FG_LOST_OUT = os.path.join(FG_DIR, "lost.output")  # the output file the launch names, which is never written
+
+
+def write_fg_lost_transcript():
+    records = [fg_bash("lost1", "sleep 600", background=True),
+               fg_result("lost1", "Command running in background with ID: lostjob1. Output is being written to: %s"
+                         % FG_LOST_OUT, {"stdout": "", "stderr": "", "interrupted": False,
+                                         "backgroundTaskId": "lostjob1"})]
+    write(fg_path("lost-notice"), "\n".join(json.dumps(record) for record in records) + "\n")
+
+
+lazy_fixture([fg_path("lost-notice")], write_fg_lost_transcript)
+fg_allow("fg-bash-while-bg: npm test is allowed when a background job's output file is missing and its notice was lost",
+         "npm test", fg_path("lost-notice"))
