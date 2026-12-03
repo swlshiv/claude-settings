@@ -764,6 +764,254 @@ LOG_CHECKS_EXTRA.append(("other-checkout guard: _run_dir reads the last env -C f
                                       "with an env -C on every git segment, the first env -C folder was read, not the last")))
 
 
+# =========================================================================== refusal names home
+#
+# The other-checkout cd refusal names the session's recorded home. A read-only command gets `git -C <dir>`
+# or Read/Grep, and no EnterWorktree. The worktree-home refusal names the agent's recorded home, and says to
+# spawn a fresh agent when that home is gone. These rows are functions registered with LOG_CHECKS_EXTRA, not
+# sh/add rows: a printed home sits under the test root and `.claude`, which FORBIDDEN_IN_A_REASON forbids to
+# every rule. Each function names the fragments it checks, and the config-file names stay forbidden.
+RNH_SESSION = "rnh-session-0001"        # a session whose record names lane-a
+RNH_EMPTY = "rnh-session-0002"          # a session whose record file is empty
+RNH_NONE = "rnh-session-0003"           # a session with no record file
+RNH_AGENT = "rnhagent01"                # an isolated agent whose home is present
+RNH_GONE = "rnhagent02"                 # an isolated agent whose home was removed
+RNH_FREE = "rnhagent03"                 # an agent with no record at all
+RNH_ENV = {"CLAUDE_PROJECT_DIR": None}  # unset, so a lane cwd never reads as stranded
+_RNH = {}
+
+
+def _rnh_checkout():
+    """hooks/guard_checkout.py, loaded fresh, for its record path helpers. The record layout is the guard's."""
+    import importlib.util
+    folder = os.path.dirname(GUARD)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    spec = importlib.util.spec_from_file_location("guard_checkout_rnh", os.path.join(folder, "guard_checkout.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _rnh_setup_allow(tool, cwd, **kw):
+    """A setup call that the guard must allow. It writes a home record as a side effect."""
+    got, reason = _decide_full(tool, cwd, env=RNH_ENV, **kw)
+    if got != "allow":
+        sys.exit("fixture setup failed: the setup call %r from %r was %s: %s" % (kw, cwd, got, reason[:160]))
+
+
+def _rnh_fixture():
+    """One primary with lane-a and lane-b, and a clone of another repo. Records: a session that names lane-a
+    (the guard writes it on a top-level call from lane-a), an empty record, no record for a third session; an
+    agent whose home is present, and one whose home was removed. Built once."""
+    if _RNH:
+        return _RNH
+    primary, lane_a, lane_b, _ = _cross_checkout_fixture("rnh")
+    other = os.path.join(ROOT, "rnh_other")
+    _xcl_clone(other, "https://github.com/example-owner/other-repo.git")
+    agent_a = os.path.join(primary, ".claude", "worktrees", "agent-" + RNH_AGENT)
+    agent_g = os.path.join(primary, ".claude", "worktrees", "agent-" + RNH_GONE)
+    for folder, name in ((agent_a, RNH_AGENT), (agent_g, RNH_GONE)):
+        made = run_vcs(primary, "worktree", "add", "-q", folder, "-b", "rnh-" + name)
+        if made.returncode != 0:
+            sys.exit("fixture setup failed: the worktree add at %r: %s" % (folder, made.stderr.strip()))
+    core = _rnh_checkout()
+    session_record = core.session_home_record({"session_id": RNH_SESSION}, primary)
+    _rnh_setup_allow("Bash", lane_a, session=RNH_SESSION, command="echo hi")
+    if not os.path.isfile(session_record):
+        sys.exit("fixture setup failed: no session record at %r after a top-level call from lane-a" % session_record)
+    empty_record = core.session_home_record({"session_id": RNH_EMPTY}, primary)
+    os.makedirs(os.path.dirname(empty_record), exist_ok=True)
+    write(empty_record, "")
+    _rnh_setup_allow("Bash", agent_a, agent_id=RNH_AGENT, command="echo hi")
+    agent_record = core.agent_home_record_path(primary, RNH_AGENT)
+    if not agent_record or not os.path.isfile(agent_record):
+        sys.exit("fixture setup failed: no agent home record at %r" % agent_record)
+    _rnh_setup_allow("Bash", agent_g, agent_id=RNH_GONE, command="echo hi")
+    gone_record = core.agent_home_record_path(primary, RNH_GONE)
+    run_vcs(primary, "worktree", "remove", "--force", agent_g)
+    run_vcs(primary, "branch", "-D", "rnh-" + RNH_GONE)
+    if not gone_record or not os.path.isfile(gone_record) or os.path.exists(agent_g):
+        sys.exit("fixture setup failed: the removed home of %r is not as the row needs" % RNH_GONE)
+    _RNH.update(primary=primary, lane_a=lane_a, lane_b=lane_b, other=other, agent_a=agent_a,
+                agent_g=agent_g, target=os.path.join(primary, "src", "app.py"))
+    return _RNH
+
+
+def _rnh_forms(path):
+    """The spellings a printed path can take: as given, realpath'd (macOS maps /var to /private/var), slash form."""
+    return (path, os.path.realpath(path), slash(path))
+
+
+def _rnh_names(reason, path):
+    return any(form in reason for form in _rnh_forms(path))
+
+
+def _rnh_leaks(label, reason):
+    """The reason names no config file, whatever home it names."""
+    return ["%s: the refusal names %r" % (label, word)
+            for word in ("settings.json", "CLAUDE.md", "guard.py") if word in reason]
+
+
+def _rnh_refused(label, got, reason, rule):
+    if got != "deny":
+        return ["%s: want deny, got %s (%s)" % (label, got, reason[:120])]
+    if rule not in reason:
+        return ["%s: the refusal does not name %s: %s" % (label, rule, reason[:160])]
+    return []
+
+
+def _rnh_result(problems, ok_text):
+    return (False, "; ".join(problems)) if problems else (True, ok_text)
+
+
+def rnh_cd_read_only_case():
+    """Rule other-checkout, a cd into the sibling lane-b chained to a read-only command, from a session whose
+    record names lane-a: refused, names lane-a as the recorded home, says git -C or Read or Grep already pass,
+    names no EnterWorktree, names neither the refused checkout nor `cd` as a route."""
+    fix = _rnh_fixture()
+    problems = []
+    for words in ("git status", "ls"):
+        label = "cd into a sibling, then %s, from a session with a recorded home" % words
+        got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_SESSION, env=RNH_ENV,
+                                   command="cd %s && %s" % (slash(fix["lane_b"]), words))
+        problems += _rnh_refused(label, got, reason, "other-checkout")
+        if got != "deny":
+            continue
+        if not _rnh_names(reason, fix["lane_a"]):
+            problems.append("%s: the refusal does not name the recorded home: %s" % (label, reason[:160]))
+        if "EnterWorktree" in reason:
+            problems.append("%s: a read-only refusal names EnterWorktree" % label)
+        if "git -C" not in reason:
+            problems.append("%s: the refusal does not say git -C" % label)
+        if not re.search(r"\b(Read|Grep)\b", reason):
+            problems.append("%s: the refusal does not say Read or Grep already pass" % label)
+        if "`cd`" in reason:
+            problems.append("%s: the refusal names `cd` as a route" % label)
+        if _rnh_names(reason, fix["lane_b"]):
+            problems.append("%s: the refusal names the refused checkout" % label)
+        problems += _rnh_leaks(label, reason)
+    return _rnh_result(problems, "read-only cd refusals name the recorded home, say git -C or Read or Grep, and name no EnterWorktree")
+
+
+def rnh_cd_write_case():
+    """Rule other-checkout, a cd into lane-b chained to a redirect write, from a session whose record names
+    lane-a: refused, names the recorded home, and keeps the EnterWorktree call for a write."""
+    fix = _rnh_fixture()
+    label = "cd into a sibling, then a redirect write, from a session with a recorded home"
+    got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_SESSION, env=RNH_ENV,
+                               command="cd %s && echo x > note.txt" % slash(fix["lane_b"]))
+    problems = _rnh_refused(label, got, reason, "other-checkout")
+    if got == "deny":
+        if not _rnh_names(reason, fix["lane_a"]):
+            problems.append("%s: the refusal does not name the recorded home: %s" % (label, reason[:160]))
+        if "EnterWorktree" not in reason:
+            problems.append("%s: a write refusal drops the EnterWorktree call" % label)
+        problems += _rnh_leaks(label, reason)
+    return _rnh_result(problems, "the write refusal names the recorded home and keeps EnterWorktree")
+
+
+def rnh_cd_no_record_case():
+    """Control: a session with no record file gets the old text, with no path. The old text is the
+    stay-in-your-own-checkout line with the EnterWorktree call, for a write."""
+    fix = _rnh_fixture()
+    label = "cd into a sibling, then a redirect write, from a session with no record"
+    got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_NONE, env=RNH_ENV,
+                               command="cd %s && echo x > note.txt" % slash(fix["lane_b"]))
+    problems = _rnh_refused(label, got, reason, "other-checkout")
+    if got == "deny":
+        if "stay in your own checkout" not in reason:
+            problems.append("%s: the old text is not printed: %s" % (label, reason[:160]))
+        if "EnterWorktree" not in reason:
+            problems.append("%s: the old EnterWorktree call is missing" % label)
+        if _rnh_names(reason, fix["lane_a"]) or ".claude" in reason:
+            problems.append("%s: the refusal names a home with no record" % label)
+    return _rnh_result(problems, "a session with no record gets the old text and no path")
+
+
+def rnh_cd_empty_record_case():
+    """Control: a session whose record file is empty is refused with no home path and no crash."""
+    fix = _rnh_fixture()
+    label = "cd into a sibling, then a read, from a session with an empty record"
+    got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_EMPTY, env=RNH_ENV,
+                               command="cd %s && ls" % slash(fix["lane_b"]))
+    problems = _rnh_refused(label, got, reason, "other-checkout")
+    if got == "deny" and _rnh_names(reason, fix["lane_a"]):
+        problems.append("%s: the refusal names a home from an empty record: %s" % (label, reason[:160]))
+    return _rnh_result(problems, "an empty record gives no home path and no crash")
+
+
+def rnh_cd_other_repo_case():
+    """Control: a cd into a clone of a different repo from a session with a recorded home is allowed."""
+    fix = _rnh_fixture()
+    got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_SESSION, env=RNH_ENV,
+                               command="cd %s && ls" % slash(fix["other"]))
+    problems = []
+    if got != "allow":
+        problems.append("a cd into a clone of another repo is %s: %s" % (got, reason[:160]))
+    return _rnh_result(problems, "a cd into another repo's clone, from a session with a recorded home, is allowed")
+
+
+def rnh_agent_home_case():
+    """Rule worktree-home, an agent whose home is present writes into the primary's source: refused, names the
+    recorded home, and does not name the refused target."""
+    fix = _rnh_fixture()
+    label = "an agent's Write into the primary, from its own worktree, with its home present"
+    got, reason = _decide_full("Write", fix["agent_a"], agent_id=RNH_AGENT, env=RNH_ENV,
+                               file_path=fix["target"], content="x")
+    problems = _rnh_refused(label, got, reason, "worktree-home")
+    if got == "deny":
+        if not _rnh_names(reason, fix["agent_a"]):
+            problems.append("%s: the refusal does not name the recorded home: %s" % (label, reason[:160]))
+        if _rnh_names(reason, fix["target"]):
+            problems.append("%s: the refusal names the refused target" % label)
+        problems += _rnh_leaks(label, reason)
+    return _rnh_result(problems, "the agent refusal names its recorded home and not the target")
+
+
+def rnh_agent_gone_case():
+    """Rule worktree-home, an agent whose home was removed is refused from the primary: names the recorded
+    home, and says to spawn a fresh agent."""
+    fix = _rnh_fixture()
+    label = "an agent whose home was removed, from the primary"
+    got, reason = _decide_full("Bash", fix["primary"], agent_id=RNH_GONE, env=RNH_ENV, command="echo hi")
+    problems = _rnh_refused(label, got, reason, "worktree-home")
+    if got == "deny":
+        if not _rnh_names(reason, fix["agent_g"]):
+            problems.append("%s: the refusal does not name the recorded home: %s" % (label, reason[:160]))
+        if "fresh agent" not in reason:
+            problems.append("%s: the refusal does not say to spawn a fresh agent: %s" % (label, reason[:160]))
+        problems += _rnh_leaks(label, reason)
+    return _rnh_result(problems, "a removed home names its recorded path and says to spawn a fresh agent")
+
+
+def rnh_agent_free_case():
+    """Control: an agent with no record at all, from the primary, is allowed."""
+    fix = _rnh_fixture()
+    got, reason = _decide_full("Bash", fix["primary"], agent_id=RNH_FREE, env=RNH_ENV, command="echo hi")
+    problems = []
+    if got != "allow":
+        problems.append("an agent with no record is %s: %s" % (got, reason[:160]))
+    return _rnh_result(problems, "an agent with no record is allowed")
+
+
+LOG_CHECKS_EXTRA.append(("worktree-home: a read-only cd refusal from a session with a recorded home names the home, "
+                         "says git -C or Read or Grep, and names no EnterWorktree", rnh_cd_read_only_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of a redirect write from a session with a recorded home names "
+                         "the home and keeps EnterWorktree", rnh_cd_write_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal from a session with no record keeps the old text and names no path",
+                         rnh_cd_no_record_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal from a session with an empty record names no home path",
+                         rnh_cd_empty_record_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd into a clone of another repo from a session with a recorded home is allowed",
+                         rnh_cd_other_repo_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: an agent's write outside its present home names the home and not the target",
+                         rnh_agent_home_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: an agent whose home was removed is refused from the primary, names the home, "
+                         "and says to spawn a fresh agent", rnh_agent_gone_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: an agent with no record is allowed from the primary", rnh_agent_free_case))
+
+
 # The checkers that read the log. THE COUNT IS READ FROM THIS LIST, never written beside it: a
 # literal count drifts the moment a case is added, and a suite that miscounts its own cases is a
 # suite a reader stops trusting.
