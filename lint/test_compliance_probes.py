@@ -2853,8 +2853,10 @@ class Scorecard(unittest.TestCase):
     LINES = ("Layout: out - 1 folder (lint/compliance_probes.py layout)\n"
              "Design: in shape - one token file (lint/compliance_probes.py design)\n")
 
-    def run_card(self, repo, text):
-        done = subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=text, capture_output=True, text=True)
+    def run_card(self, repo, text, env=None):
+        # Bytes reach the pipe unchanged; a str is encoded by the locale codec, as the other cases expect.
+        done = subprocess.run([sys.executable, PROBES, "scorecard", repo.root], input=text, capture_output=True,
+                              text=not isinstance(text, bytes), env=env)
         path = os.path.join(repo.root, "docs", "health", "compliance.md")
         body = None
         if os.path.exists(path):
@@ -2966,6 +2968,17 @@ class Scorecard(unittest.TestCase):
         row = next(line for line in body.splitlines() if line.startswith("| STE lint on UI files |"))
         self.assertIn("| partial | in shape |", row)
         self.assertIn("known gap", row)
+
+    def test_utf8_stdin_keeps_an_em_dash_under_a_cp1252_locale(self):
+        # The probes write UTF-8, so the pipe holds UTF-8 bytes. PYTHONIOENCODING=cp1252 makes a text read of stdin
+        # decode them as cp1252, which turns the dash into mojibake on every platform.
+        env = dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp1252")
+        data = "Layout: out - a — b (src)\n".encode("utf-8")
+        code, body = self.run_card(Repo(self), data, env=env)
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(body)
+        self.assertIn("| Layout | out | in shape | a — b | src |", body,
+                      "scorecard decoded its UTF-8 stdin in the cp1252 locale codec")
 
 
 def listing(folder):
