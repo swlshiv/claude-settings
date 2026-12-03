@@ -10,15 +10,6 @@
       "note": "The default timeout of an agent hook."
     },
     {
-      "id": "archive-git-seconds",
-      "value": 120,
-      "unit": "s",
-      "imposer": "janitor sweep, this lane's own pick",
-      "source": "Own pick of the dirty-tree archive change (PR 4057), not measured. No outsider imposes it and the owner did not pick it. It is a hang guard on the archive's git add -A and git push in janitor/sweep.py.",
-      "date": "2026-12-02",
-      "note": "Unmeasured. An add of a big tree and a push outlast git_reads._git's 10 s read bound."
-    },
-    {
       "id": "bash-call-seconds",
       "value": 600,
       "unit": "s",
