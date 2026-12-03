@@ -5672,17 +5672,23 @@ def head_not_green(state):
         return "a check is " + state
     return "the read of the head's checks is unknown: " + state
 
-def head_check_red(state):
+def head_check_red(state, draft=False):
     """-> the red text of `state` (Host.head_state) when a check of the head failed, else None. A draft's run skips every job: classify
     words that NO_CHECK_RAN and judge_runs words each skipped workflow NO_JOB_RAN. That is the draft, not a failure, so those entries are not red
-    here, together or alone. Any other red entry beside them (a failed check or run) is red."""
+    here, together or alone. Any other red entry beside them (a failed check or run) is red.
+    `draft` (draft_step): the head is a draft, so a skipped workflow run is exempt with or without NO_CHECK_RAN. classify adds NO_CHECK_RAN
+    only when no check row passed, so one passing row from another app (dependabot) removes it, and the skipped run is then the lone entry.
+    A ready head keeps the stricter read: its skipped-run entry is exempt only beside NO_CHECK_RAN."""
     if not state.startswith("red: "):
         return None
     body = state[len("red: "):].split(" (ignored: ")[0]  # the ignored note after the red entries is no red
-    if not body.startswith(NO_CHECK_RAN) or READY_ROUTES not in body:
+    if body.startswith(NO_CHECK_RAN) and READY_ROUTES in body:
+        # classify's entry is first and ends with READY_ROUTES, which holds "; ", so it is cut off whole, not split; the entries after it join with "; "
+        rest = body[body.index(READY_ROUTES) + len(READY_ROUTES):]
+    elif draft:
+        rest = body
+    else:
         return "a check is " + state
-    # classify's entry is first and ends with READY_ROUTES, which holds "; ", so it is cut off whole, not split; the entries after it join with "; "
-    rest = body[body.index(READY_ROUTES) + len(READY_ROUTES):]
     others = [e for e in rest.split("; ") if e and not (e.startswith("workflow ") and e.endswith(NO_JOB_RAN))]
     return "a check is " + state if others else None
 
@@ -6294,7 +6300,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, in one worktree."""
     base = info["base"]
-    red = head_check_red(host.head_state(n, info["head"]))  # a head that will not merge never goes ready; before any push
+    red = head_check_red(host.head_state(n, info["head"]), draft=True)  # a head that will not merge never goes ready; before any push. A draft skips its run, so a skipped run is no red here
     if red:
         raise Stop(f"the head of #{n} has a red check, so it stays a draft and nothing was pushed {GREEN_CITE}: {red}.")
     refused = head_config_refusal(root, info["head"], base)
