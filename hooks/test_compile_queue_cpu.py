@@ -39,10 +39,6 @@ QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no 
 NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 
 
-class SimLeaseLoaded(Exception):
-    """Raised in place of bin/sim-lease's loader: the run loaded sim-lease."""
-
-
 def clean_env(config, **extra):
     """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, then `extra`."""
     env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
@@ -169,21 +165,16 @@ class NoOpRunTest(CompileCpuCase):
     def check_noop(self, var):
         env = clean_env(self.config, **{var: "true"})
         module = load_queue_module()
-
-        def loaded_sim_lease():
-            raise SimLeaseLoaded()
-
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(module, "sim_lease", loaded_sim_lease, create=True):
-            try:
-                rc = module.main(["run", "--", sys.executable, "-c", "pass"])
-            except SimLeaseLoaded:
-                self.fail("%s=true: the run loaded sim-lease, so it did not skip at once" % var)
+        with mock.patch.dict(os.environ, env, clear=True):
+            rc = module.main(["run", "--", sys.executable, "-c", "pass"])
         self.assertEqual(rc, 0, "%s=true: exit %s, want 0" % (var, rc))
         fields = self.last_run("%s=true" % var)
         self.assertEqual(fields.get("kind"), "skip", "%s=true: kind=%s, want skip" % (var, fields.get("kind")))
         self.assertEqual(fields.get("slot"), "-", "%s=true: a slot was taken (slot=%s)" % (var, fields.get("slot")))
         self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.git")),
                          "%s=true: the run created the local store, though it takes no slot" % var)
+        self.assertFalse(os.path.exists(os.path.join(self.config, "state", "sim-lease")),
+                         "%s=true: the run made state/sim-lease, though it skips the queue" % var)
 
     def test_ci_true_takes_no_slot_and_loads_no_sim_lease(self):
         self.check_noop("CI")

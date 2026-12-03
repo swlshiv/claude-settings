@@ -1323,6 +1323,49 @@ class CompileWaitTest(CompileCase):
         self.finish(b)
 
 
+class CompileLostTakeTest(CompileCase):
+    def lost_takes_run(self, label, burst):
+        """One queued run on the one slot whose first `burst` takes lose their race: put returns None, with no wait before the next try,
+        and each loss is logged to a file. The take after the burst lands. -> (the run's return code, the losses served)."""
+        lost = os.path.join(self.base, label + "-lost-takes.txt")
+        body = ("_real_put = lease.put\n"
+                "_lost = [0]\n"
+                "def _lose_then_real_put(*args, **kwargs):\n"
+                "    if _lost[0] < %d:\n"
+                "        _lost[0] += 1\n"
+                "        with open(%r, 'a', encoding='utf-8') as handle:\n"
+                "            handle.write('lost\\n')\n"
+                "        return None\n"
+                "    return _real_put(*args, **kwargs)\n"
+                "lease.put = _lose_then_real_put\n") % (burst, lost)
+        run = self.spawn(label, [], self.touch_cmd(label), env=self.queue_env(), body=body)
+        rc = self.finish(run, SLOT_WAIT_CAP_S)
+        return rc, read_text(lost).splitlines()
+
+    def test_a_burst_of_six_lost_takes_in_a_row_never_refuses_the_run(self):
+        """Six takes lose their race in a row. The served count is read first, so a run that ends before any take cannot pass as a
+        lost-take case. The run then takes the slot, runs its command and exits 0 with a grant that is not refused."""
+        self.need_queue()
+        self.slots(1)
+        rc, served = self.lost_takes_run("L", 6)
+        self.assertTrue(served, "the patch served no lost take: the run ended before its take (exit %s: %s)" % (rc, self.text("L").strip()))
+        self.assertEqual(rc, 0, "a burst of six lost takes refused the run: exit %s: %s" % (rc, self.text("L").strip()))
+        self.assertTrue(os.path.exists(self.mark("L")), "the run's command did not run after six lost takes")
+        self.assertNotEqual(self.last_fields().get("kind"), "refused", "the run's grant is logged as refused after six lost takes")
+        self.assertEqual(len(served), 6, "the patch served %d lost takes, want 6" % len(served))
+
+    def test_a_burst_of_four_lost_takes_in_a_row_takes_the_slot_control(self):
+        """Control: four takes in a row lose their race and the take after them lands. The run takes the slot and exits 0. It shows the
+        lost-take patch reaches the queue's take on this head."""
+        self.need_queue()
+        self.slots(1)
+        rc, served = self.lost_takes_run("C", 4)
+        self.assertTrue(served, "the patch served no lost take: the run ended before its take (exit %s: %s)" % (rc, self.text("C").strip()))
+        self.assertEqual(rc, 0, "four lost takes in a row refused the run: exit %s: %s" % (rc, self.text("C").strip()))
+        self.assertTrue(os.path.exists(self.mark("C")), "the run's command did not run after four lost takes")
+        self.assertEqual(len(served), 4, "the patch served %d lost takes, want 4" % len(served))
+
+
 class CompileTakeoverTest(CompileCase):
     def test_a_dead_holder_on_this_host_is_taken_over_and_logged_as_takeover(self):
         """A holder is killed while its command runs: its pid is gone, its slot record stays. The next run with one slot takes the slot
@@ -1373,6 +1416,29 @@ class CompileTakeoverTest(CompileCase):
         self.assertEqual(rc, 0, "a live holder with another start time was not taken over: rc=%s %s" % (rc, self.text("D")))
         self.assertTrue(os.path.exists(self.mark("D")), "the run that took the slot over did not run its command")
         self.assertIn("kind=takeover", "\n".join(self.log_lines()), "the takeover is not logged: %s" % self.log_lines())
+
+    def test_an_unreadable_start_read_counts_the_holder_live_and_takes_no_slot_over(self):
+        """The holder is this case's own pid, seeded with a start no live process has, so the start read alone decides it: a read that
+        works says dead, and the slot goes to the run. The patch makes the read for that pid unreadable, and a marker file shows the read
+        was made. The run waits out its one second on the synthetic clock, exits 1, runs no command and logs no takeover."""
+        self.need_queue()
+        self.slots(1)
+        marker = os.path.join(self.base, "unreadable-read.txt")
+        self.held(slot_name(QUEUE_HOST, 1), os.getpid(), DEAD_START)
+        body = CLOCK_BODY + ("import git_reads\n"
+                             "_real_start = git_reads._process_start_ms\n"
+                             "def _unreadable_for_holder(pid):\n"
+                             "    if pid == %d:\n"
+                             "        open(%r, 'w').close()\n"
+                             "        return git_reads.PROCESS_START_UNREADABLE\n"
+                             "    return _real_start(pid)\n"
+                             "git_reads._process_start_ms = _unreadable_for_holder\n") % (os.getpid(), marker)
+        run = self.spawn("U", ["--wait", "1"], self.touch_cmd("U"), env=self.queue_env(), body=body)
+        rc = self.finish(run)
+        self.assertTrue(os.path.exists(marker), "the holder's start was never read (exit %s: %s)" % (rc, self.text("U").strip()))
+        self.assertEqual(rc, 1, "an unreadable start read let the run take the live holder's slot: exit %s: %s" % (rc, self.text("U").strip()))
+        self.assertFalse(os.path.exists(self.mark("U")), "the command ran in a slot whose holder is live")
+        self.assertNotIn("kind=takeover", "\n".join(self.log_lines()), "the live holder's slot was taken over: %s" % self.log_lines())
 
 
 class CompileSessionTest(CompileCase):
@@ -2139,8 +2205,11 @@ class CompileLocalStoreTest(CompileCase):
         return path
 
     def extra_files(self):
-        """The files in the cell's ref folder other than the cell's ref: a .lock, or a renamed copy of one, left behind."""
-        return [name for name in os.listdir(self.cell_dir()) if name != self.cell_name()]
+        """The files a run leaves beside the cell's ref: in the cell's ref folder, a .lock other than the cell's ref; in the bare repo's
+        root, the renamed copy of a stale .lock, named `<cell>.stale.<pid>.<hex>` when the store moves it away."""
+        beside = [name for name in os.listdir(self.cell_dir()) if name != self.cell_name()]
+        moved = [name for name in os.listdir(self.remote) if name.startswith(self.cell_name() + ".stale.")]
+        return beside + moved
 
     def test_default_run_keeps_cells_in_local_bare_repo(self):
         """The default store of a queued run is the local bare repo under CLAUDE_CONFIG_DIR, and its lease ref is there. The launcher sets
@@ -2224,18 +2293,25 @@ class CompileLocalStoreTest(CompileCase):
         self.assertTrue(os.path.exists(lock), "a run renamed away a young .lock that a writer left after its stale check (exit %s)"
                         % proc.returncode)
 
+    def plant_unreachable(self, text):
+        """An unreachable blob in the fixture bare repo, its object file dated OLD_MTIME: far past the one-day window the prune uses.
+        -> the blob's sha."""
+        sha = git(self.remote, "hash-object", "-w", "--stdin", stdin=text).stdout.strip()
+        os.utime(os.path.join(self.remote, "objects", sha[:2], sha[2:]), (OLD_MTIME, OLD_MTIME))
+        return sha
+
     def test_daily_prune_drops_old_unreachable_keeps_live(self):
         """The daily prune of the store drops an unreachable object three days old and keeps a reachable one of the same age. The fixture
         repo turns off gc and autogc, so only the queue can prune it."""
         bare = self.remote
         git(bare, "config", "gc.auto", "0")
         git(bare, "config", "receive.autogc", "false")
-        old = git(bare, "hash-object", "-w", "--stdin", stdin="unreachable fixture\n").stdout.strip()
+        old = self.plant_unreachable("unreachable fixture\n")
         live = git(bare, "hash-object", "-w", "--stdin", stdin="reachable fixture\n").stdout.strip()
         tree = git(bare, "mktree", stdin="100644 blob %s\tkeep.txt\n" % live).stdout.strip()
         commit = git(bare, "commit-tree", tree, "-m", "keep").stdout.strip()
         git(bare, "update-ref", "refs/heads/keep-live", commit)
-        for sha in (old, live, tree, commit):
+        for sha in (live, tree, commit):
             os.utime(os.path.join(bare, "objects", sha[:2], sha[2:]), (OLD_MTIME, OLD_MTIME))
         self.assertEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0, "precondition: the unreachable object is missing")
         proc = self.run_store(self.ok_cmd())
@@ -2244,6 +2320,27 @@ class CompileLocalStoreTest(CompileCase):
                             "an unreachable object three days old survived the run: the daily prune did not run")
         self.assertEqual(git(bare, "cat-file", "-e", live, check=False).returncode, 0,
                          "a reachable object three days old was pruned")
+
+    def test_a_second_run_within_a_day_does_not_prune(self):
+        """The prune runs at most once a day. The first run prunes an unreachable object and sets the marker. The second run, a synthetic
+        hour after the marker, leaves a second unreachable object in place: only a run more than a day after the marker prunes it."""
+        bare = self.remote
+        git(bare, "config", "gc.auto", "0")
+        git(bare, "config", "receive.autogc", "false")
+        first = self.plant_unreachable("first unreachable fixture\n")
+        proc = self.run_store(self.ok_cmd())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        marker = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.pruned")
+        self.assertTrue(os.path.exists(marker), "the first run set no prune marker")
+        self.assertNotEqual(git(bare, "cat-file", "-e", first, check=False).returncode, 0,
+                            "the first run did not prune: the second run's case has nothing to show")
+        second = self.plant_unreachable("second unreachable fixture\n")
+        self.assertEqual(git(bare, "cat-file", "-e", second, check=False).returncode, 0, "precondition: the second object is missing")
+        body = "import time\ntime.time = lambda: %r\n" % (os.path.getmtime(marker) + 3600.0)
+        proc = self.run_store(self.ok_cmd(), body=body)
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertEqual(git(bare, "cat-file", "-e", second, check=False).returncode, 0,
+                         "a second run within a day pruned the store: the prune marker does not hold it off")
 
     def test_cannot_lock_ref_unmoved_is_unread_not_refused(self):
         """A push that reports `cannot lock ref` while the ref is unmoved means another writer holds the ref's lock. The run reads the store
