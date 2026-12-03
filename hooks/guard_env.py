@@ -548,6 +548,9 @@ _JS_MEMBER = re.compile(r"(" + _JS_NAME + r")(?:\s*(?::|\bas\b)\s*(" + _JS_NAME 
 # variable, an f-string field, a `${}`) keeps its static words and puts this in the part's place, so a rule reads the
 # line as it reads the typed `pkill -f $NAME`. A line that is only this, or starts with it, is not read.
 INLINE_UNREAD = "$unread"
+# The word for the home folder read from the environment (`process.env.HOME`, `os.environ["HOME"]`): as typed `$HOME`, which
+# the delete rules read as the home. Any other environment name stays `INLINE_UNREAD`.
+INLINE_HOME = "$HOME"
 
 
 def _call_args(script: str, at: int, parens: bool, shape: str = "", sep: str = ","):
@@ -631,8 +634,10 @@ def _js_module_names(script: str):
     a module name and `name(` for a call name. Those calls cannot be told. A module name comes from
     `const cp = require('child_process')`, `import cp from`, `import * as cp from`. A call name comes from
     `const {execSync, spawn: run} = require('child_process')` and `import {execSync as run} from`. `script`
-    is the code view of the script (`js_views`): a comment or a string that only names the module is no mention."""
-    names, calls, told = [], [], [found.span() for found in _JS_DIRECT.finditer(script)]
+    is the code view of the script (`js_views`): a comment or a string that only names the module is no mention.
+    `child_process` is also a module name: `node -e` holds it as a global, so `child_process.execSync(` needs no
+    require."""
+    names, calls, told = ["child_process"], [], [found.span() for found in _JS_DIRECT.finditer(script)]   # `node -e` holds child_process as a global
     for bind in _JS_BIND.finditer(script):
         names.append(bind.group(1))
         told.append(bind.span())

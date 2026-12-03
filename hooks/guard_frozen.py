@@ -14,7 +14,7 @@ from guard_core import (
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_tokens, split_segments, strip_heredoc_bodies,
 )
-from guard_env import INLINE_UNREAD, _JS_NAME, _quoted_words, _substitutions, script_spots
+from guard_env import INLINE_HOME, INLINE_UNREAD, _JS_NAME, _quoted_words, _substitutions, script_spots
 
 
 # ------------------------------------------------------------------ the frozen paths
@@ -1821,6 +1821,15 @@ def _py_words_template(node, literals, env, depth: int = 0):
     return None
 
 
+def _shell_word(word: str) -> str:
+    """`word` quoted as one shell word, except `INLINE_UNREAD` and `INLINE_HOME`, which stay bare so a shell reads `$name`."""
+    return word if word in (INLINE_UNREAD, INLINE_HOME) else shlex.quote(word)
+
+
+def _shell_join(words) -> str:
+    return " ".join(_shell_word(word) for word in words)
+
+
 def _py_unread_line(words=None, text=None):
     """The shell line for words or a text that hold `INLINE_UNREAD`, or '' when it names no program or no static
     word: the program is the first word, and a line of only unread parts says nothing a rule can judge."""
@@ -1828,7 +1837,7 @@ def _py_unread_line(words=None, text=None):
         if not words or words[0].startswith(INLINE_UNREAD) or not any(
                 word.replace(INLINE_UNREAD, "").strip() for word in words):
             return ""
-        return " ".join(word if word == INLINE_UNREAD else shlex.quote(word) for word in words)
+        return _shell_join(words)
     if text is None or text.lstrip().startswith(INLINE_UNREAD) or not text.replace(INLINE_UNREAD, "").strip():
         return ""
     return text
@@ -1880,6 +1889,30 @@ def _py_rm_targets(node, literals, env):
     return [text] if text is not None else [path for path in _py_paths(node, env) if path != _PY_TEMP]
 
 
+def _py_home_env(tree, bound):
+    """`tree` with each `os.environ["HOME"]` and `os.environ.get("HOME")` written as the literal `INLINE_HOME`, so every
+    reader of `_py_shell_lines` sees the home as a typed `$HOME`. `bound` resolves the names (`import os as o`, `from os
+    import environ`). Any other environment name is left as it is."""
+    import ast
+
+    def is_home(node):
+        if isinstance(node, ast.Subscript):
+            key = node.slice.value if type(node.slice).__name__ == "Index" else node.slice
+            return _py_dotted(node.value, bound) == "os.environ" and isinstance(key, ast.Constant) \
+                and key.value == "HOME"
+        return isinstance(node, ast.Call) and _py_dotted(node.func, bound) == "os.environ.get" and bool(node.args) \
+            and isinstance(node.args[0], ast.Constant) and node.args[0].value == "HOME"
+
+    for parent in ast.walk(tree):
+        for field, value in ast.iter_fields(parent):
+            if isinstance(value, list):
+                value[:] = [ast.copy_location(ast.Constant(value=INLINE_HOME), each) if is_home(each) else each
+                            for each in value]
+            elif is_home(value):
+                setattr(parent, field, ast.copy_location(ast.Constant(value=INLINE_HOME), value))
+    return tree
+
+
 def _py_shell_lines(tree):
     """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
     the argv of a call that takes a list (`shlex.join`), the argv of an `os.exec*` or `os.spawn*` call
@@ -1893,6 +1926,7 @@ def _py_shell_lines(tree):
     bound = _py_import_bindings(tree)
     if bound is None:
         return []
+    tree = _py_home_env(tree, bound)
     counts, literals = {}, {}
     for _end, name, value, statement in _py_bindings(tree):
         counts[name] = counts.get(name, 0) + 1
@@ -1914,7 +1948,7 @@ def _py_shell_lines(tree):
         arg = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
         if dotted in _PY_RM_LINES and node.args:
             for path in _py_rm_targets(node.args[0], literals, env):
-                add(_PY_RM_LINES[dotted] + " " + shlex.quote(path))
+                add(_PY_RM_LINES[dotted] + " " + _shell_word(path))
         elif dotted in ("os.kill", "os.killpg") and len(node.args) in (1, 2):
             pid = _py_int(node.args[0])
             signal = _py_signal(node.args[1]) if len(node.args) == 2 else ""
@@ -1927,7 +1961,7 @@ def _py_shell_lines(tree):
         elif dotted in _PY_ARGV_CALLS:
             words = [_py_text(each, literals, env) for each in node.args]
             if words and None not in words:
-                add(shlex.join(words))
+                add(_shell_join(words))
             else:
                 add(_py_unread_line(words=[_py_template(each, literals, env) for each in node.args]))
         elif dotted in ("os.system", "os.popen", "asyncio.create_subprocess_shell") or (
@@ -1939,7 +1973,7 @@ def _py_shell_lines(tree):
             if text is not None:
                 add(text)
             elif words:
-                add(shlex.join(words))
+                add(_shell_join(words))
             else:
                 listed = _py_words_template(arg, literals, env)
                 add(_py_unread_line(words=listed) if listed is not None
@@ -1947,7 +1981,7 @@ def _py_shell_lines(tree):
         elif isinstance(node.func, ast.Attribute) and node.func.attr in _PY_PATH_RM_LINES and not node.args \
                 and not dotted:
             for path in _py_rm_targets(node.func.value, literals, env):
-                add(_PY_PATH_RM_LINES[node.func.attr] + " " + shlex.quote(path))
+                add(_PY_PATH_RM_LINES[node.func.attr] + " " + _shell_word(path))
     return out
 
 
@@ -2134,10 +2168,14 @@ def _js_string(arg: str):
     return re.sub(r"\\(.)", lambda each: _JS_ESCAPES.get(each.group(1), each.group(1)), text)
 
 
+_JS_HOME_ENV = re.compile(r"process\s*\.\s*env\s*(?:\.\s*HOME|\[\s*(?P<q>['\"`])HOME(?P=q)\s*\])")
+
+
 def _js_unread_text(arg: str, literals=None, homedir=None) -> str:
     """The text of a js argument: a string literal, a template, or pieces joined with `+`, with each part it cannot
     tell (a name, a call, a `${}` field) written as `INLINE_UNREAD`. A name in `literals` (`_js_literals`) is its
-    string. A piece that the pattern `homedir` matches (`os.homedir()`) is `~`, as a shell reads the home."""
+    string. A piece that the pattern `homedir` matches (`os.homedir()`) is `~`, as a shell reads the home. `process.env.HOME` is `INLINE_HOME`, a typed `$HOME`; any other
+    environment name stays `INLINE_UNREAD`."""
     from guard_env import _call_args
     text = ""
     for piece in _call_args(arg.strip(), 0, True, sep="+"):
@@ -2151,6 +2189,8 @@ def _js_unread_text(arg: str, literals=None, homedir=None) -> str:
             text += literals[piece]
         elif homedir and homedir.fullmatch(piece):
             text += "~"
+        elif _JS_HOME_ENV.fullmatch(piece):
+            text += INLINE_HOME
         else:
             text += INLINE_UNREAD
     return text
@@ -2203,6 +2243,7 @@ def _js_literals(text: str, shape: str) -> dict:
 _JS_RM_NAMES = ("rmSync", "rmdirSync", "rm", "rmdir")
 _JS_FS_MODULE = r"(?:node:)?fs(?:/promises)?"
 _JS_OS_MODULE = r"(?:node:)?os"
+_JS_GLOBALS = {_JS_FS_MODULE: "fs", _JS_OS_MODULE: "os"}   # the built-in modules `node -e` holds as globals, with no require
 
 
 def _js_require(module: str, label: str) -> str:
@@ -2214,9 +2255,10 @@ def _js_module_use(text: str, shape: str, module: str):
     """(names, members) that a node script binds to the node module `module` (a pattern of its names, as
     `_JS_FS_MODULE`). `names` are the names of the whole module (`const fs = require("fs")`, `import fs from "fs"`,
     `import * as fs from "fs"`). `members` is {member: [bound name]} for the members it destructures
-    (`const {rmSync, rm: del} = require("fs")`, `import {rm as del} from "fs"`). Only a binding in code counts."""
+    (`const {rmSync, rm: del} = require("fs")`, `import {rm as del} from "fs"`). Only a binding in code counts. `node -e`
+    holds `fs` and `os` as globals (`_JS_GLOBALS`), so the global name is always one of the module's names."""
     from guard_env import _js_members
-    names, members = [], {}
+    names, members = [_JS_GLOBALS[module]], {}
 
     def code(found):
         return shape[found.start()] == text[found.start()]
@@ -2263,8 +2305,10 @@ def _js_homedir_pattern(text: str, shape: str):
 
 
 def _js_rm_line(path: str) -> str:
-    """`rm -rf <path>`, the path quoted as one shell word, with each `INLINE_UNREAD` in it left bare."""
-    return "rm -rf " + INLINE_UNREAD.join(shlex.quote(part) if part else "" for part in path.split(INLINE_UNREAD))
+    """`rm -rf <path>`, the path quoted as one shell word, with each `INLINE_UNREAD` and `INLINE_HOME` in it left bare."""
+    parts = re.split("(" + re.escape(INLINE_UNREAD) + "|" + re.escape(INLINE_HOME) + ")", path)
+    return "rm -rf " + "".join(part if part in (INLINE_UNREAD, INLINE_HOME) else shlex.quote(part) if part else ""
+                               for part in parts)
 
 
 def _js_delete_lines(text: str, shape: str, literals: dict) -> list:
@@ -2309,8 +2353,7 @@ def _js_shell_lines(script: str):
         words = [first]
         if len(args) > 1 and args[1].startswith("["):
             words += [_js_unread_text(each, literals) for each in _call_args(args[1], 1, True) if each.strip()]
-        line = " ".join(word if word == INLINE_UNREAD else shlex.quote(word) for word in words) \
-            if len(words) > 1 else first
+        line = _shell_join(words) if len(words) > 1 else first
         if line not in out:
             out.append(line)
     return out + [line for line in _js_delete_lines(text, shape, literals) if line not in out]
