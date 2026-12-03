@@ -52,6 +52,11 @@ def load(name, path):
     return module
 
 
+def units(text):
+    """The text's length in UTF-16 units, the count the app uses: an emoji is two."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 class FixtureCase(unittest.TestCase):
     def fixture(self, rows=None, raw=None):
         """A run folder with limits.py, a fixture limits.json (`raw` text, or `rows`), and hook_text.py once it exists."""
@@ -99,6 +104,14 @@ class HookTextTest(FixtureCase):
         self.assertEqual(module.fit(text, [], "", POINTER, "additionalContext"), text,
                          "fit changes a 9,999-character text, which is under the 10,000 cap")
         self.assertIn(text, self.printed(module, text), "emit does not print a 9,999-character text whole")
+
+    def test_text_10000_unchanged(self):
+        module = self.hook_text(rows=[CHARS_ROW])
+        last = "z" * (10000 - len(HEAD) - len(TAIL) - 2)  # two "\n" joins make up the rest
+        whole = "\n".join([HEAD, last, TAIL])
+        self.assertEqual(units(whole), 10000, "scope: the fixture text is not 10,000 UTF-16 units")
+        self.assertEqual(module.fit(HEAD, [last], TAIL, POINTER, "additionalContext"), whole,
+                         "fit changes a 10,000-unit text, which is at the cap, not over it")
 
     def test_long_list_keeps_first_items_and_says_n_more(self):
         module = self.hook_text(rows=[CHARS_ROW])
@@ -149,6 +162,36 @@ class HookTextTest(FixtureCase):
         uncut = module.fit(HEAD, ITEMS, TAIL, POINTER, "systemMessage")
         self.assertIn(ITEMS[-1], uncut, "fit cuts systemMessage, whose row is not enforced")
         self.assertIn(TAIL, uncut, "fit drops the tail of systemMessage, whose row is not enforced")
+
+    def test_utf16_counts_units(self):
+        module = self.hook_text(rows=[CHARS_ROW])
+        items = ["\U0001F600" * 1000] * 6  # 6,000 characters, but 12,000 UTF-16 units: an emoji is two
+        whole = "\n".join([HEAD] + items + [TAIL])
+        self.assertLess(len(whole), 10000, "scope: the text is over the cap in characters, so a character count cuts it too")
+        self.assertGreater(units(whole), 10000, "scope: the text is under the cap in UTF-16 units, so no cut is due")
+        text = module.fit(HEAD, items, TAIL, POINTER, "additionalContext")
+        self.assertLessEqual(units(text), 10000,
+                             "fit returns more than 10,000 UTF-16 units: it counts an emoji as one unit")
+        self.assertIn(TAIL, text, "fit does not keep the tail argument whole")
+
+    def test_lone_surrogate_notes_stderr(self):
+        module = self.hook_text(rows=[CHARS_ROW])
+        self.assertGreater(sum(len(item) for item in ITEMS), 10000,
+                           "scope: the list is under the cap, so the uncut print proves nothing")
+        items = ITEMS[:-1] + [ITEMS[-1] + "\ud800"]  # a lone surrogate: UTF-8 and UTF-16 cannot encode it
+        whole = "\n".join([HEAD] + items + [TAIL])
+        out, err = io.StringIO(), io.StringIO()
+        text, error = None, None
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                text = module.fit(HEAD, items, TAIL, POINTER, "additionalContext")
+            except Exception as caught:  # reported as a failed assert below, never as a crash of the case
+                error = caught
+        if error is not None:
+            self.fail("fit raises %s on a lone surrogate: %s" % (type(error).__name__, error))
+        self.assertEqual(text, whole, "fit does not print a text with a lone surrogate uncut")
+        notes = [ln for ln in err.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(len(notes), 1, "fit writes %d stderr lines for a lone surrogate, not one note" % len(notes))
 
 
 class FixtureControlTest(FixtureCase):
