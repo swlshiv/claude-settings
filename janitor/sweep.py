@@ -3301,21 +3301,12 @@ ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janito
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
 
 
-def _archive_git_seconds():
-    """The hang guard on the archive's add, push and blob reads, from the fixed-limits home. Read at the call, not at
-    import: guard.py imports this file, and a copy of it that lacks hooks/limits.json must still load. A failed read
-    raises into the caller's own handler, so the tree is kept, never archived on a guessed bound."""
-    import limits
-    return limits.limit("archive-git-seconds")
-
-
 def _git_long(path: str, args, env=None):
     """One git run in PATH, for the reads and writes that outlast `git_reads._git`'s 10 s. A prompt
-    never opens. None when git did not run or ran out of time."""
+    never opens. No bound of ours: the caller's hook or Bash timeout stops a hang. None when git did not run."""
     try:
         return _nowindow.run(
             ["git", "-C", path, *args], capture_output=True, encoding="utf-8", errors="replace",
-            timeout=_archive_git_seconds(),
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", **(env or {})})
     except Exception:
         return None
@@ -3370,7 +3361,7 @@ def _blob_reads(path: str, blobs):
 
     def run(mode, wanted):
         done = _nowindow.run(["git", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
-                             capture_output=True, timeout=_archive_git_seconds(), env=env)
+                             capture_output=True, env=env)
         return done.stdout if done.returncode == 0 else None
 
     try:
