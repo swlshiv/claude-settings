@@ -1,0 +1,1 @@
+- hang-stop-test-pin-line-cite: PR 4228 head (not merged): docs/decisions/hang-stop.md:18 cites lint/test_checks_step_scope.py "about line 1443", but the pin is at about line 1631. Seen: 2026-12-03 x1

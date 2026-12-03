@@ -1,0 +1,1 @@
+- draft-batch-macos-jobs-claim: PR 4228 head (not merged): docs/decisions/draft-until-reviewed.md:30 and docs/decisions/ci-job-caps.md:93 say "a batch" runs 5 macOS jobs, but macOS jobs start only on a dispatch or a daily run, not on a batch PR run. Seen: 2026-12-03 x1

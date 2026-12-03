@@ -1,0 +1,1 @@
+- test-comments-old-macos-counts: PR 4228 head (not merged): test-file comments still give old macOS job counts: lint/test_checks_step_scope.py:1580 ("the two macOS steps"), lint/test_ios_ship.sh:2 and lint/test_sim_test.sh:2 ("shell-macos job"), lint/test_ci_scope.py:736, 749 and 760, and actions/all-jobs-passed/test_action.sh:105. Seen: 2026-12-03 x1
