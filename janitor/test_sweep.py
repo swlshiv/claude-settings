@@ -13136,7 +13136,7 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         for its GitHub name; None leaves that name with no answer. GITHUB False gives a local origin.
         EXTRA, a dict of more files, is committed to main beside the base files."""
         root = os.path.join(self.base, name)
-        files = {"f.txt": "base\n", ".gitignore": "ignored.log\n"}
+        files = {"f.txt": "base\n", ".gitignore": "__pycache__/\nignored.log\n"}
         files.update(extra or {})
         make_repo(root, files)
         give_remote(root, github=(DTA_OWNER, name) if github else None)
@@ -13202,6 +13202,10 @@ class DirtyTreeArchiveTests(unittest.TestCase):
 
     def bare(self, repo):
         return repo.rstrip("/\\") + "-origin.git"
+
+    def git_ignored(self, path, rel):
+        """True when git ignores REL in PATH. A case requires it, so its file is the ignored kind it names."""
+        return run_vcs(path, "check-ignore", "-q", rel).returncode == 0
 
     def head(self, path):
         return run_vcs(path, "rev-parse", "HEAD").stdout.strip()
@@ -13321,7 +13325,8 @@ class DirtyTreeArchiveTests(unittest.TestCase):
     def test_1_dirty_private_tree_is_archived_then_removed(self):
         repo = self.repo("c1")
         tree = self.tree(repo, "c1")
-        write(os.path.join(tree, "ignored.log"), "matched by .gitignore\n")
+        write(os.path.join(tree, "__pycache__", "x.pyc"), "bytecode\n")  # throwaway: PACKAGE_DIRS keeps no tree
+        require(self.git_ignored(tree, "__pycache__/x.pyc"), "__pycache__/x.pyc is not git-ignored in %r" % tree)
         self.dirty(tree)
         tip = self.head(tree)
         twin = self.twin(repo, "c1")
@@ -13332,7 +13337,7 @@ class DirtyTreeArchiveTests(unittest.TestCase):
                          "archive/lane-c1 does not hold the edited tracked file")
         self.assertEqual(self.archived(repo, "lane-c1", "new.txt"), "uncommitted\n",
                          "archive/lane-c1 does not hold the untracked file")
-        self.assertNotIn("ignored.log", self.archive_files(repo, "lane-c1") or [],
+        self.assertNotIn("__pycache__/x.pyc", self.archive_files(repo, "lane-c1") or [],
                          "archive/lane-c1 holds a gitignored file")
         self.assertEqual(self.archive_parent(repo, "lane-c1"), tip,
                          "archive/lane-c1 is not the branch plus one commit")
@@ -13874,6 +13879,34 @@ class DirtyTreeArchiveTests(unittest.TestCase):
         self.assertEqual(self.archive_refs(pub), [], "a push reached origin for an oversized file on a public origin")
         line = self.row(out, keep) or ""
         self.assertIn("was not scanned", line, "the kept row does not name the unscanned file: %r" % line)
+
+    def test_30_dirty_tree_holding_a_non_throwaway_ignored_file_is_kept_and_pushes_nothing(self):
+        """Main's keep for a git-ignored entry outside the throwaway set (decision `when-a-worktree-may-be-removed`):
+        a dirty tree holding `ignored.log` is KEPT with `ignored-kept` naming that entry, and no archive/ ref is
+        pushed for it. The control is a dirty tree whose only ignored file is throwaway build output, so the run
+        did judge the dirty trees and the keep is the ignored file's doing."""
+        repo = self.repo("c30")
+        keep = self.tree(repo, "c30")
+        write(os.path.join(keep, "ignored.log"), "matched by .gitignore\n")
+        require(self.git_ignored(keep, "ignored.log"), "ignored.log is not git-ignored in %r" % keep)
+        self.dirty(keep)
+        twin = self.twin(repo, "c30")
+        control = self.tree(repo, "c30-ctl")
+        write(os.path.join(control, "__pycache__", "x.pyc"), "bytecode\n")
+        require(self.git_ignored(control, "__pycache__/x.pyc"), "__pycache__/x.pyc is not git-ignored in %r" % control)
+        self.dirty(control)
+        out = self.sweep([repo])
+        self.assertTwinRemoved(twin)
+        with self.subTest(arm="kept: dirty tree holding a non-throwaway ignored file"):
+            self.assertTrue(os.path.isdir(keep), "the dirty tree was removed, not kept")
+            self.assertIsNone(self.archive_sha(repo, "lane-c30"), "a push reached archive/lane-c30")
+            line = self.row(out, keep) or ""
+            self.assertRegex(line, r"ignored-kept: ignored\.log\s*$",
+                             "the kept row does not read ignored-kept and name ignored.log: %r" % line)
+        with self.subTest(control="dirty tree whose only ignored file is throwaway is archived"):
+            self.expect_archived(control, repo, "lane-c30-ctl", "control: dirty tree, only __pycache__ output ignored")
+        self.assertEqual(self.archive_refs(repo), ["lane-c30-ctl"],
+                         "archive/ holds a ref the kept tree pushed: %r" % self.archive_refs(repo))
 
 
 # ------------------------------------- Xcode DerivedData folders (janitor/sweep.py, full mode)
