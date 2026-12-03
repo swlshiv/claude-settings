@@ -268,6 +268,26 @@ WORKTREE_HOME_REASON = (
 )
 
 
+def worktree_home_reason(payload, cwd: str) -> str:
+    """The worktree-home refusal text. It names the agent's recorded home, never the refused target. A
+    home that is gone also says to spawn a fresh agent: a resume of this one stays refused. A call with
+    no readable record gets WORKTREE_HOME_REASON. File reads, no git beyond the record's own."""
+    status, home, _ = agent_worktree_home(payload, drive_form_cwd(cwd))
+    if status != "home" or not home:
+        return WORKTREE_HOME_REASON
+    if os.path.isdir(home):
+        return (
+            "Rule (worktree home): this call reaches outside this agent's own working tree, which is "
+            + home + ". "
+            "Remedy: make no further change outside it. Stop, and report this to your orchestrator."
+        )
+    return (
+        "Rule (worktree home): this agent's own working tree, " + home + ", is gone. "
+        "Remedy: make no further change. Stop, and report this to your orchestrator, who must spawn "
+        "a fresh agent: a resume of this one stays refused."
+    )
+
+
 OTHER_CHECKOUT_REASON = (
     "Rule (other checkout): this write lands in another checkout of this clone, not the one this "
     "session stands in. "
@@ -283,6 +303,81 @@ OTHER_CHECKOUT_CD_REASON = (
     "Remedy: stay in your own checkout. To work in a checkout you own, call the EnterWorktree tool "
     "with `path` set to it. To read another one, use `git -C <dir>` or a path."
 )
+
+
+# The session's record as it stood before this call's `session_home_keep` wrote it: a session whose
+# first call is the refused one has no recorded home yet, so its refusal names none.
+PRIOR_SESSION_HOME = {"home": ""}
+
+# The command words a `cd`-chained call may use and still be told that `git -C`, a path, Read and Grep
+# already read another checkout. Any other command word is treated as a write.
+READ_ONLY_GIT_WORDS = ("status", "log", "diff", "show", "ls-files", "rev-parse")
+READ_ONLY_COMMAND_WORDS = ("ls", "cat", "head", "tail", "grep", "rg")
+FIND_WRITE_FLAGS = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
+
+
+def _segment_reads_only(tokens) -> bool:
+    """True when the tokens of one shell segment are a known read form: `git` (with `-C <dir>` or
+    `--no-pager`) then a word of READ_ONLY_GIT_WORDS, a word of READ_ONLY_COMMAND_WORDS, or `find` with no
+    flag of FIND_WRITE_FLAGS."""
+    if not tokens or any(token == "&" or "`" in token or "$(" in token for token in tokens):
+        return False
+    word = os.path.basename(tokens[0])
+    rest = list(tokens[1:])
+    if word == "git":
+        while rest and (rest[0] == "--no-pager" or rest[0] == "-C"):
+            rest = rest[2:] if rest[0] == "-C" else rest[1:]
+        if any(token == "--output" or token.startswith("--output=") for token in rest):
+            return False
+        return bool(rest) and rest[0] in READ_ONLY_GIT_WORDS
+    if word == "find":
+        return not any(token in FIND_WRITE_FLAGS for token in rest)
+    return word in READ_ONLY_COMMAND_WORDS
+
+
+def shell_reads_only(raw: str) -> bool:
+    """True when every command part of the shell command RAW is a known read form. A `cd` part is skipped;
+    a part that cannot be parsed, or any other command, is not a read."""
+    for segment in split_segments(strip_heredoc_bodies(raw), []):
+        words = segment_tokens(segment)
+        if words is None:
+            return False
+        if not words or _segment_cd_target(words, ("cd", "set-location", "pushd")) is not None:
+            continue
+        if not _segment_reads_only(words):
+            return False
+    return True
+
+
+def other_checkout_cd_reason(tool_input, cwd: str = "") -> str:
+    """The other-checkout refusal text for a `cd` into another checkout of this clone. A session with a
+    home recorded before this call (PRIOR_SESSION_HOME) gets the worktree the call itself runs in named,
+    which is not the record's when the session switched lanes. A `cd` chained only to known read commands
+    also hears that `git -C` or Read and Grep already pass, with no EnterWorktree advice; a `cd` chained
+    to anything else keeps the EnterWorktree call. A bare `cd`, a call with no recorded home, and a cwd in
+    no session worktree keep OTHER_CHECKOUT_CD_REASON."""
+    home = PRIOR_SESSION_HOME["home"]
+    raw = str(tool_input.get("command", "") or "") if isinstance(tool_input, dict) else ""
+    if not home or not raw:
+        return OTHER_CHECKOUT_CD_REASON
+    segments = split_segments(strip_heredoc_bodies(raw), [])
+    bare = all((_segment_cd_target(segment_tokens(segment), ("cd", "set-location", "pushd")) is not None)
+               for segment in segments if segment_tokens(segment))
+    if bare:
+        return OTHER_CHECKOUT_CD_REASON
+    own = session_home_place(cwd)[1] if cwd else ""
+    if not own:
+        return OTHER_CHECKOUT_CD_REASON
+    head = ("Rule (other checkout): this command changes directory into another checkout of this clone, "
+            "not the one this session stands in, which is " + own + ". ")
+    write_remedy = head + "Remedy: " + OTHER_CHECKOUT_CD_REASON.split("Remedy: ", 1)[1]
+    if shell_may_write(raw):
+        return write_remedy
+    if not shell_reads_only(raw):
+        return write_remedy
+    return (head + "Remedy: stay in your own checkout. `git -C <dir>`, a path, Read and Grep already read "
+            "another checkout, so this command needs no change of directory.")
+
 
 OTHER_CLONE_DETAIL = "write into another clone: "
 OTHER_CLONE_CD_DETAIL = "cd into another clone: "
@@ -342,6 +437,13 @@ def worktree_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
 # redirect onto a stream (`2>&1`) or the null device writes no checkout, so it is dropped first.
 SHELL_QUIET_REDIRECT = re.compile(r"\d*>>?[ \t]*(?:&[0-9-]|/dev/null\b)")
 SHELL_WRITE_HINT = re.compile(r">|" + MUTATING_COMMAND + r"|\bsed\b")
+
+
+def shell_may_write(raw: str) -> bool:
+    """True when the shell command RAW may write a file: a write hint outside a quiet redirect, or an
+    interpreter that may write. It repeats the test in `other_checkout_hit`, whose line a mutant anchors on
+    (`hooks/mutate_guard.py`, "a quiet redirect pays the git read"); fold the two when that anchor moves."""
+    return bool(SHELL_WRITE_HINT.search(SHELL_QUIET_REDIRECT.sub(" ", strip_heredoc_bodies(raw)))) or interpreter_may_write(raw)
 
 
 def _owning_checkout(path: str, roots) -> str:
@@ -749,6 +851,7 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
                 held = handle.read().strip()
         except OSError:
             held = ""
+        PRIOR_SESSION_HOME["home"] = held
         if tool == "ExitWorktree":
             # An exit ends a record whose worktree still stands, from any cwd. A record whose
             # worktree is gone stays, and the guard keeps judging.

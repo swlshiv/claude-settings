@@ -66,7 +66,7 @@ Owner ask, 2026-10-29 16:49 CDT: a resumed top-level session whose worktree was 
 ### All three parts
 
 - **Read and Grep** are always allowed, so a session can still report (`verification-recovery-independent-of-state`).
-- **The refusal** never names the target or the home (`git-remedy-never-names-target`). The matched detail goes to the log.
+- **The refusal** never names the target; the worktree-home and `cd` refusals name the caller's recorded home, a read-only `cd` hears `git -C`, Read and Grep pass with no EnterWorktree advice, and a gone agent home says to spawn a fresh agent (gripe fix 62a item 5, owner, 22:49 CST Dec 2, 2026) (`git-remedy-never-names-target`). The matched detail goes to the log.
 - **Unreadable is not a hit.** No git, no common directory, an unreadable record, or a `cwd` in no checkout allows (`verification-report-unknown-reads`).
 - **The predicate is the act** (`predicate-is-the-act`). The rule reads `agent_id`, `cwd` and the write target.
 
