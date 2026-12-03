@@ -208,7 +208,7 @@ def rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it():
     if world.head_numbers != [12]:
         return False, "the mark made head reads %r, want one read of #12" % (world.head_numbers,)
     if world.mark is not None:
-        return False, "a pass on the head the mark read was refused: %r" % (world.mark,)
+        return False, "a pass for the head the mark read was refused: %r" % (world.mark,)
     return True, "the mark read #12's head once, and the pass on that head was allowed"
 
 
@@ -255,7 +255,7 @@ def rb_case_page_read_with_budget_left_runs():
     return True, "both page reads ran, with %r s granted" % (world.page_grants,)
 
 
-# 2b. The transcript read spends the call's whole budget, and the pass is on the head. The head read has no time, so the mark
+# 2b. The transcript read spends the call's whole budget, and the pass is for the head. The head read has no time, so the mark
 # refuses as unknown: a pass is not allowed on a head that was not read. Rests on 60a+ (owner, 22:49 CST Dec 2 2026).
 def rb_case_mark_with_budget_spent_refuses_unknown_not_a_pass():
     world = _rb_run("gh pr ready 12", stood={RB_HEAD}, spend=RB_BUDGET)
@@ -277,8 +277,8 @@ def rb_case_mark_with_budget_left_allows_the_pass_on_the_head():
     if world.clock != 0:
         return False, "scope: no transcript read should spend time here, the clock is at %s" % (world.clock,)
     if world.mark is not None:
-        return False, "a pass on the head was refused with budget left: %r" % (world.mark,)
-    return True, "the pass on the head was allowed with the whole budget left"
+        return False, "a pass for the head was refused with budget left: %r" % (world.mark,)
+    return True, "the pass for the head was allowed with the whole budget left"
 
 
 # 2c. Two pull requests of one repo, each with its own head. A ready mark on PR 13 reads PR 13's head, and PR 12's pass does not
@@ -458,14 +458,14 @@ def rb_case_selector_pass_is_judged_per_pull_request():
 
 
 # A6. The agent scan counts a ready pass of an agent this session spawned while the budget is left at the scan. The transcript read
-# spends RB_A6_SPEND s, which leaves RB_BUDGET - RB_A6_SPEND s at the scan, above the reserve. The agent holds the pass on the head
+# spends RB_A6_SPEND s, which leaves RB_BUDGET - RB_A6_SPEND s at the scan, above the reserve. The agent holds the pass for the head
 # the mark reads after the scan, so the pass counts and the mark is allowed. Rests on 61a (owner, 20:56 CST Dec 2 2026).
 RB_A6_PARENT = os.path.join(RPM, "budget-stop-parent.jsonl")  # this session spawned RB_A6_AGENT, and its ready run passed on RB_STOOD
 RB_A6_AGENT = "a1f0e9d8c7b6a507"                              # the agent whose file holds the ready pass on RB_HEAD
 RB_A6_SPEND = 35.0                                            # seconds the transcript read of the call spends, before the scan
 RB_A6_SCOPE_SPEND = 25.0                                      # the same, for the scope of the control below: budget left at the scan
 RB_A6_LABEL = ("ready-mcp-mark: a ready pass of an agent this session spawned counts while the call's budget is left at its scan, "
-               "on the head the mark reads after the scan")
+               "for the head the mark reads after the scan")
 RB_A6_CONTROL_LABEL = ("ready-mcp-mark: the agent scan opens no agent file once the call's budget is spent (control)")
 
 
@@ -510,9 +510,9 @@ def rb_case_agent_pass_counts_while_budget_is_left():
     if world.opened != [RB_A6_AGENT]:
         return False, "scope: with %s s left at the scan, the scan opened %r, want the agent" % (RB_BUDGET - RB_A6_SPEND, world.opened)
     if world.mark is not None:
-        return False, ("the mark was refused: the agent's pass on the head the mark read was not counted with %s s left at the scan: %r"
+        return False, ("the mark was refused: the agent's pass for the head the mark read was not counted with %s s left at the scan: %r"
                        % (RB_BUDGET - RB_A6_SPEND, world.mark[0][:120]))
-    return True, "the agent's pass on the head the mark read counted with %s s left at the scan" % (RB_BUDGET - RB_A6_SPEND)
+    return True, "the agent's pass for the head the mark read counted with %s s left at the scan" % (RB_BUDGET - RB_A6_SPEND)
 
 
 # The control of A6: the scan opens the agent while budget is left at it, and opens no agent once the call's whole budget is spent.
@@ -570,7 +570,7 @@ RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
     ("a page read with budget left runs (control)", rb_case_page_read_with_budget_left_runs),
     ("a mark after a transcript read that spent the call's budget refuses unknown, not a pass",
      rb_case_mark_with_budget_spent_refuses_unknown_not_a_pass),
-    ("a pass on the head with budget left is allowed (control)", rb_case_mark_with_budget_left_allows_the_pass_on_the_head),
+    ("a pass for the head with budget left is allowed (control)", rb_case_mark_with_budget_left_allows_the_pass_on_the_head),
     ("a ready mark on PR 13 is refused on its own head, not PR 12's pass", rb_case_mark_on_another_pr_is_refused_on_its_own_head),
     ("a ready mark on PR 12 is allowed on a pass for its own head (control)", rb_case_mark_on_the_pr_uses_its_own_head),
     ("a shell text holding already, and no gh pr ready, reads no head", rb_case_text_with_already_loads_no_merge_tool),
