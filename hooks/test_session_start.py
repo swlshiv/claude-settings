@@ -1237,6 +1237,33 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
                                 "ss_seen is %d units, but %d units of stdout print before the roster call: "
                                 "a print skips the shadow printf" % (seen, printed))
 
+    def test_the_roster_and_the_caution_print_before_the_first_slow_step_output(self):
+        """The roster block and the caution line print before the output of the first slow step, the waiting-page line
+        (wp) or the rulings lines (rs), whichever prints first. The fixture makes each part: a roster record and open
+        rulings on the roadmap ref, a waiting-page key in the extras with no page stamp, and a private visibility
+        for the caution. The hook runs to its end; no kill harness, so it runs on every platform."""
+        self.point_at()
+        self.write_extras({"visibility": "private", "waiting-page": WAITING_URL})
+        files = {"CLAUDE.md": roster_record(DEFAULT_ROSTER_ROWS)}
+        files.update(fixture.ruling_files({"ruled-apps-keep": fixture.entry("ruled-apps-keep"),
+                                           "ruled-pending": fixture.entry("ruled-pending")}))
+        fixture.point_ref(self.primary, fixture.STORE_REF, files, self.root)
+        lines = self.run_hook()
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "control: the hook printed no checkout line: %r" % lines)
+        roster = [i for i, line in enumerate(lines) if line.startswith("standing sessions of ")
+                  or any(sid in line for _role, sid in ROSTER_ROWS_ASSERTED)]
+        caution = [i for i, line in enumerate(lines) if line.startswith("repo caution: ")]
+        slow = [i for i, line in enumerate(lines) if re.search("waiting page", line, re.IGNORECASE)
+                or line.startswith("rulings not on main: ") or line.startswith("  ruled-")]
+        # Scope first: each part printed, so the order below compares real lines.
+        self.assertTrue(roster, "scope: the roster block is not printed: %r" % lines)
+        self.assertEqual(len(caution), 1, "scope: want one caution line, got %r" % lines)
+        self.assertTrue(slow, "scope: no slow step printed, so the order is unproven: %r" % lines)
+        first = min(slow)
+        self.assertLess(max(roster), first, "the roster block prints after the first slow step's output: %r" % lines)
+        self.assertLess(caution[0], first, "the caution line prints after the first slow step's output: %r" % lines)
+
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
 # so no reader depends on one form of session id. The uuids here are made up.
@@ -1812,7 +1839,7 @@ class GitFixtureMixin:
     def run_to_slow_step(self, path_dir=None):
         """The hook's stdout lines kept when its slow step is cut off, and whether the step was reached.
 
-        The slow step is the caution call, the hook's first python3 start, which runs before the grant block on main.
+        The slow step is the caution call. The hook makes it after the grant block and before the wp and rs steps.
         A shim stands in for python3: at that call it writes one line down a pipe the hook inherits, then sleeps. This
         reads the line, then ends the hook's own process group. The output printed before the step is kept and the
         rest is dropped, as a killed hook loses its later output. No clock decides the cut: it lands at the step. EOF
@@ -2458,7 +2485,7 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assert_windows_form_reaches_the_stub(git_first=False)
 
     # The grant line prints before a slow step, even when the refresh fails or is killed. The slow step is the caution
-    # call, which runs before the grant block on main. run_to_slow_step cuts the run there.
+    # call, which runs after the grant block and before the wp and rs steps. run_to_slow_step cuts the run there.
 
     def assert_refresh_lines_before_the_cut(self, path_dir=None):
         """A refresh that failed or was killed: its did-not-run line and the unrefreshed grant line print before
