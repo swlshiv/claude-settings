@@ -1219,7 +1219,8 @@ def scorecard(root):
         finding = FINDING_LINE.match(line)
         return ("%s: %s" % (name, finding.group(1)), "finding", finding.group(2), None)
 
-    for line in sys.stdin.read().splitlines():
+    # The probes write UTF-8 (main), so the pipe is read as UTF-8 too, not in the locale codec.
+    for line in sys.stdin.buffer.read().decode("utf-8", errors="replace").splitlines():
         found = GROUP_LINE.match(line)
         if found:
             group = found.group(1)
@@ -1842,6 +1843,8 @@ def main_lines(argv):
 
 
 def main(argv):
+    # A Facts label may hold a character cp1252 cannot write; print would raise after the group line and name no item.
+    _force_utf8_streams()
     if argv and argv[0] == "lines":
         return main_lines(argv[1:])
     # A root that is an option or no folder is refused: scorecard would write under the cwd.
@@ -1849,8 +1852,6 @@ def main(argv):
         print("usage: compliance_probes.py {%s} <child root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
-    # A Facts label may hold a character cp1252 cannot write; print would raise after the group line and name no item.
-    _force_utf8_streams()
     try:
         return GROUPS[argv[0]](root)
     except CannotRun as err:
