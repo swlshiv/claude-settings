@@ -3231,11 +3231,16 @@ def section_clash(wt, base_ref):
     """The refusal text when the head adds a guard test section file whose number a file of the base tip holds, else None. Main may have moved since the
     head was cut, and git merges the two files clean, so the tip is read now. Only a file the head adds counts (a head that edits an existing section file
     is no clash), and a file the head deletes or renames away no longer holds its number. The folder and the header read are lint/rule_audit.py
-    section_dir() and lint/_guard_sections.py, the tool's own, as the records generator is. A read that cannot run says UNKNOWN and refuses nothing."""
+    section_dir() and lint/_guard_sections.py, the tool's own, as the records generator is. A read that cannot run, or a missing runner, raises UnknownStop:
+    the clash is unknown, never clear (rules verification-report-unknown-reads, git-red-main-reverts)."""
     import _guard_sections, rule_audit
+
+    def unknown(why):
+        return UnknownStop(f"UNKNOWN: the guard test section numbers could not be read against {base_ref} ({why}), so the head was not checked for a clash {SECTION_CLASH_CITE}. "
+                           f"Fetch origin and run the merge again. Nothing was claimed or pushed. {UNKNOWN_CITE}")
     folder = rule_audit.section_dir()
     if not folder:
-        return None
+        raise unknown("the guard runner hooks/test_guard.py is missing, does not parse or names no section folder")
     try:
         names = {}
         for kind in ("A", "D"):
@@ -3251,8 +3256,7 @@ def section_clash(wt, base_ref):
         held = _guard_sections.from_texts(git_blobs(wt, base_ref, [x for x in out.split("\0") if x]))  # names are the paths from the repo root, so a refusal names the file
         added = _guard_sections.from_texts(git_blobs(wt, "HEAD", sorted(names["A"])))
     except (OSError, subprocess.TimeoutExpired, ValueError) as e:
-        say(f"merge: UNKNOWN: the guard test section numbers could not be read against {base_ref}, so a clash is not ruled out {SECTION_CLASH_CITE}: {e}")
-        return None
+        raise unknown(" ".join(str(e).split())[:200])
     kept = [h for h in held if h[0] not in names["D"]]
     clashes = [(name, n, [other for other, m, _ in kept if m == n and other != name]) for name, n, _ in added if n is not None]
     clashes = [(name, n, others) for name, n, others in clashes if others]
