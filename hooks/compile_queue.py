@@ -48,7 +48,7 @@ lease/<cell> on a git remote, with a record of `holder`, `pid`, `start`, `at` an
 --repo-dir or --remote the store is `default_store`: a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git, its own --repo-dir
 with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.packRefs=false (so a gc takes no packed-refs lock) and receive.autogc=false, and git's own gc.auto and gc.pruneExpire decide when a gc runs; a run that loses the init race reads
 `unread` for that run. A `.lock` on a cell's ref older than PUSH_TIMEOUT_S is taken as a dead writer's leftover, though the margin past PUSH_TIMEOUT_S is unmeasured: a taker renames it
-away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run starts `git gc --auto` in a local bare store, with no timeout; it never raises, and a hang costs only that
+away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run starts `git gc --auto` in a local bare store, in the foreground (`-c gc.autoDetach=false`), with no timeout; it never raises, and a hang costs only that
 run's exit, after its slot is given back. --repo-dir or --remote names another git store, which is read the same way.
 Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
 
@@ -427,11 +427,13 @@ class GitStore:
 
     def gc_after_give(self):
         """After a give back, a local bare store runs `git gc --auto`: git's own thresholds (gc.auto, gc.pruneExpire) decide whether it does
-        any work. No timeout: a hang costs only this run's exit, after its slot is given back. Never raises."""
+        any work. gc.autoDetach is false on the command line, so the gc ends before this run does (git's default forks it to the background
+        where the system can, which would leave a daemon). No timeout: a hang costs only this run's exit, after its slot is given back.
+        Never raises."""
         if not self.bare:
             return
         with contextlib.suppress(OSError, subprocess.SubprocessError):
-            _nowindow.run(["git", "gc", "--auto"], cwd=self.bare, capture_output=True)
+            _nowindow.run(["git", "-c", "gc.autoDetach=false", "gc", "--auto"], cwd=self.bare, capture_output=True)
 
     def read(self, host):
         lease = self.lease
