@@ -820,18 +820,19 @@ class LeaseCommandTest(LeaseCase):
 # Interface the cases hold the builder to: `run [--repo-dir D] [--remote R] [--wait S] -- CMD...` and `waits`, both as the queue's
 # command. Exit: CMD's code (a signal N ends as 128+N), 1 when a wait passes --wait (stderr names each holder's pid and its slot,
 # compile-<hosthash>-<n>), 2 when the run is refused (a refused push, a ref that keeps changing, a full disk, bad usage).
-# Store: no folder store (COMPILE_QUEUE_HOME goes away). --repo-dir or --remote names a git remote. With neither named, a Mac run that is
-# not a no-op takes a compile cell in sim-lease's state, ${CLAUDE_CONFIG_DIR:-~/.claude}/state/sim-lease/leases.json (bin/sim-lease). Log: $CLAUDE_CONFIG_DIR/state/
+# Store: --repo-dir or --remote names a git remote. With neither named, a run that is not a no-op takes a cell in the default store, the
+# GitStore over a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git. Log: $CLAUDE_CONFIG_DIR/state/
 # compile-queue.log, one line per run: `t=<UTC> slot=<name> waited=<whole seconds> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped> exit=<code>`
 # then `work=<label> cpu_s=<CPU seconds of CMD and its tree, or -> wall_s=<seconds CMD ran>`, and on Windows `cpu_src=<job|child|floor>`.
 # Env: COMPILE_SLOTS (a positive integer; the count is floored at 3 and never above the CPU count), COMPILE_SLOT_HELD (set by a run
 # for its CMD), COMPILE_QUEUE_HOST (the host id the queue hashes; the test seam for a second host), COMPILE_QUEUE_CPUS (the CPU count
 # the queue reads in place of os.cpu_count(); the test seam for a small count), CLAUDE_CODE_SESSION_ID, CLAUDE_CODE_REMOTE (cloud),
-# CI and GITHUB_ACTIONS (true: a no-op). A no-op is uname -s not Darwin, or any of those three: CMD runs at once, nothing is taken,
+# CI and GITHUB_ACTIONS (true: a no-op). A no-op is uname -s not Darwin (off Windows), any of those three, or Windows with COMPILE_SLOTS
+# unset: CMD runs at once, nothing is taken,
 # the store stays empty, and the log gets one line with kind=skip. A run that must wait prints one stderr line starting `waiting:`
 # when its wait starts. The queue is strict FIFO, except that a ticket holds back a free slot only while its run is live and waits:
-# a ticket whose run holds a slot, or whose pid has ended, holds back nothing. Liveness of a holder: its pid is alive and `ps -o
-# lstart=` gives the start time its record holds (bin/sim-lease start_time and is_live are the home to reuse). Module hooks/compile_queue.py: slot_count(env, cpus) ->
+# a ticket whose run holds a slot, or whose pid has ended, holds back nothing. Liveness of a holder: its pid is alive and its start time
+# (git_reads._process_start_ms) is the one its record holds. Module hooks/compile_queue.py: slot_count(env, cpus) ->
 # int, and main(argv) -> int, which reads the brake's disk floor as guard.read_load()["disk_free_gb"].
 # A simulator boot (`xcrun simctl boot`) or a test on an iOS Simulator destination exits 2 with one stderr line that names sim-test,
 # unless COMPILE_QUEUE_FROM_SIM_TEST=1: bin/sim-test sets that marker on the queue run it starts, and no other caller does.
@@ -889,12 +890,11 @@ QUEUED_LAUNCH = ("import argparse, sys\n"
                  "import lease\n"
                  "%(body)s\n"
                  "sys.exit(q.queued(argparse.Namespace(repo_dir=%(repo)r, remote=%(remote)r, work='compile'), %(cmd)r, %(wait)r))\n")
-# MAIN_LAUNCH runs q.main, the command path (refusals, the no-op check, signals), in a child, with `host` as the uname -s it reads.
+# MAIN_LAUNCH runs q.main, the command path (refusals, the no-op check, signals), in a child. spawn puts host_body(host) before its body.
 MAIN_LAUNCH = ("import sys\n"
                "sys.path.insert(0, %(hooks)r)\n"
                "import compile_queue as q\n"
                "import lease\n"
-               "q.uname_s = lambda: %(host)r\n"
                "%(body)s\n"
                "sys.exit(q.main(%(argv)r))\n")
 # SUBCOMMAND is the git subcommand of a lease._git call: the first argument after any `-c key=value` pairs the store puts first.
@@ -992,8 +992,19 @@ def moving_body(bare):
 
 
 def host_body(host):
-    """A body line that names `host` as the uname -s the command path reads (queue_off), with no shell shim."""
-    return "q.uname_s = lambda: %r" % (host,)
+    """A body that makes the command path read `host` as its uname -s, with no shell shim. queue_off reads uname -s only off
+    Windows, so its one call runs with on_windows false and the real platform back after it. The rest of the queue (the log's
+    byte lock, the CPU meter) keeps the real platform, so a Windows child still runs the Windows arms it runs on."""
+    return ("q.uname_s = lambda: %r\n"
+            "_real_queue_off = q.queue_off\n"
+            "def _queue_off_as_off_windows():\n"
+            "    real = q.on_windows\n"
+            "    q.on_windows = lambda: False\n"
+            "    try:\n"
+            "        return _real_queue_off()\n"
+            "    finally:\n"
+            "        q.on_windows = real\n"
+            "q.queue_off = _queue_off_as_off_windows") % (host,)
 
 
 def kill_quiet(pid):
@@ -1114,7 +1125,7 @@ class CompileCase(LeaseCase):
             code = QUEUED_LAUNCH % {"hooks": HERE, "body": body, "repo": opts.repo_dir, "remote": opts.remote, "cmd": list(cmd),
                                     "wait": RUN_WAIT_S if opts.wait is None else opts.wait}
         else:
-            code = MAIN_LAUNCH % {"hooks": HERE, "host": host, "body": body, "argv": ["run", *args, "--", *cmd]}
+            code = MAIN_LAUNCH % {"hooks": HERE, "body": host_body(host) + "\n" + body, "argv": ["run", *args, "--", *cmd]}
         return self.launch(label, code, env, cwd)
 
     def launch(self, label, code, env=None, cwd=None):
