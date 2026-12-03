@@ -20,6 +20,7 @@ The owner's own words, with their times:
 - Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
 - Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
 - Owner, 2026-12-02 15:40 CST, on plan 54d ("build the safe part, test the rest, then flip a row"): "go"
+- Owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists, on 58b (the guard hook's kill goes from 60 s to the app's 600 s): "approving this for now with follow ups/re-check as a debt".
 
 Reading of the 13:25 CST words: the hook-cap number stays in the home, as an outsider row. Its imposer is
 Claude Code hooks, and its row names the hooks page as source. It is not owner-picked: its row has no
@@ -82,12 +83,12 @@ safe part, test the rest, then flip a row.
 Each of these waits for its own record or for the owner:
 
 - Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
-- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit.
-- Measured floors and ratchets, such as `RULE_FLOOR`.
+- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. Move 2 (the ready-budget change) builds it. The budget stays 50 s until move 2. Other margins still wait.
+- Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
 - `LOAD_LIMIT`.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
-- Hook timeouts and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
-  time limits, only hangs" (owner, 2026-11-23 10:49 CST).
+- Hook timeouts other than the guard's, and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
+  time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`.
 
 ## Why and harm
 
