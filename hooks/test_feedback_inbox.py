@@ -232,6 +232,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 import shared_names  # noqa: E402  the one home of the audit marker (EXPLORE_AUDIT_MARKER, hooks/shared_names.py)
+import limits  # noqa: E402  the one reader of hooks/limits.json (field_cap: the per-field rows)
 LT_PATH =os.environ.get("LOCAL_TIME_UNDER_TEST") or os.path.join(HERE, "local_time.py")
 GUARD_PATH = os.environ.get("FEEDBACK_GUARD_UNDER_TEST") or os.path.join(HERE, "feedback_guard.py")
 PRECOMPACT_PATH = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
@@ -757,6 +758,25 @@ def case_guard_message_without_items_blocks_and_names_it():
           names_message(reason, "2026-10-13 10:09", text_b), reason)
     check("guard: the reason does not name the jotted first message",
           "2026-10-13 10:04" not in reason, reason)
+
+
+REMEDY_LEAD = "Send each page ruling to the page writer"
+
+
+def case_block_reason_remedy_first():
+    """A block reason opens with the remedy, which says where the items go, and lists the reasons after it. The move
+    cuts nothing: each message's reason and the end of the remedy are still there."""
+    cfg, sid = new_cfg(), "block-remedy-first"
+    write_inbox(cfg, sid, [(HOLD_HEADERS[0], HOLD_TEXTS[0], ()), (HOLD_HEADERS[1], HOLD_TEXTS[1], ())])
+    p = guard(cfg, sid)
+    expect_block("block remedy first", p)
+    reason = block_reason(p) or ""
+    remedy_at, first_reason_at = reason.find(REMEDY_LEAD), reason.find("the message at ")
+    check("block remedy first: the reason carries the remedy", remedy_at >= 0, reason)
+    check("block remedy first: the remedy comes before the first reason", 0 <= remedy_at < first_reason_at, reason)
+    check("block remedy first: the remedy keeps its last clause", "put open standing ids in the handoff" in reason,
+          reason)
+    hold_names_each_message("block remedy first", reason, cfg, sid)
 
 
 BAD_ITEMS = (
@@ -3331,9 +3351,10 @@ def hold_burst(cfg, sid):
         check("hold: message captured: %r" % text[:20], ran_central(p), p.desc())
 
 
-def hold_stop(cfg, sid, transcript, extra_env=None):
-    """One Stop with the guard's clock at HOLD_NOW and the session's transcript in the payload."""
-    return guard(cfg, sid, transcript=transcript, extra_env=dict(extra_env or {}, LOCAL_TIME_NOW=HOLD_NOW))
+def hold_stop(cfg, sid, transcript, extra_env=None, cwd=None):
+    """One Stop with the guard's clock at HOLD_NOW and the session's transcript in the payload. `cwd` is the session's
+    folder: the fixture repo unless a case names one."""
+    return guard(cfg, sid, cwd=cwd, transcript=transcript, extra_env=dict(extra_env or {}, LOCAL_TIME_NOW=HOLD_NOW))
 
 
 def hold_opens(cfg, sid, transcript):
@@ -3368,6 +3389,66 @@ def case_held_hold_defers_a_burst_with_no_items():
     sysmsg = str((obj or {}).get("systemMessage") or "")
     check("hold defer: the systemMessage says the hold defers the reasons", "defer" in sysmsg.lower(), p.desc())
     hold_names_each_message("hold defer", sysmsg, cfg, sid)
+
+
+HOLD_LIST_BLOCKS = 45  # no-item messages in one hold: their reasons run past 10,000 characters
+
+
+def hold_list_heading_time(i):
+    """A distinct Central heading time for each message of the long hold list, all before HOLD_NOW."""
+    return "2026-12-01 %02d:%02d CST (UTC-06:00)" % (10 + i // 60, i % 60)
+
+
+def hold_defer_lead():
+    """The text that HOLD_DEFER opens with, before its reasons. It is read from feedback_guard.py, the one home. None
+    when that module cannot load."""
+    try:
+        spec = importlib.util.spec_from_file_location("feedback_guard_for_inbox", GUARD_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.HOLD_DEFER.split("%s")[0]
+    except Exception:
+        return None
+
+
+def case_hold_defer_first():
+    """While the audit hold reads held, the systemMessage opens with the hold's line. A fail-open note that the same
+    Stop already carries (a ruling item whose repo is outside git) comes after that line, not before it."""
+    cfg, sid = new_cfg(), "hold-defer-first"
+    write_inbox(cfg, sid, [(HOLD_HEADERS[0], "a ruling with its home", ("- fb-1201-1 [ruling] -> decisions/a.md",)),
+                           (HOLD_HEADERS[1], HOLD_TEXTS[1], ())])
+    transcript = hold_transcript(cfg, sid, "sent")
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold defer first: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript, cwd=cfg)
+    obj = guard_json(p)
+    check("hold defer first: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold defer first: the fixture carries the fail-open note", FAIL_OPEN in sysmsg, p.desc())
+    lead = hold_defer_lead()
+    check("hold defer first: the hold's line is read from feedback_guard.py", bool(lead), p.desc())
+    check("hold defer first: the systemMessage opens with the hold's line, not the note",
+          bool(lead) and sysmsg.startswith(lead), sysmsg[:300])
+
+
+def case_hold_list_uncut():
+    """While the audit hold reads held, a long hold list is not cut. Every message in it is named, the last one too, and
+    the list runs past 10,000 characters. The row that would cut a systemMessage is unverified and not enforced."""
+    cfg, sid = new_cfg(), "hold-list-uncut"
+    write_inbox(cfg, sid, [(hold_list_heading_time(i), "message %d: no items jotted, and the audit hold defers it" % i, ())
+                           for i in range(HOLD_LIST_BLOCKS)])
+    transcript = hold_transcript(cfg, sid, "sent")
+    reading = hold_read(cfg, sid, transcript, "held")
+    check("hold list uncut: the fixture reads held", reading == "held", "audit_held reads %r" % reading)
+    p = hold_stop(cfg, sid, transcript)
+    obj = guard_json(p)
+    check("hold list uncut: no decision block while the hold reads held", not is_block(obj), p.desc())
+    sysmsg = str((obj or {}).get("systemMessage") or "")
+    check("hold list uncut: the systemMessage runs past 10,000 characters, so a cut at 10,000 would show",
+          len(sysmsg) > 10000, "%d characters" % len(sysmsg))
+    check("hold list uncut: the systemMessage row is not enforced", limits.field_cap("systemMessage") is None,
+          "field_cap reads %r" % (limits.field_cap("systemMessage"),))
+    hold_names_each_message("hold list uncut", sysmsg, cfg, sid)
 
 
 def case_hold_opened_by_report_blocks_the_burst_again():
@@ -5611,6 +5692,7 @@ CASES = (
     case_guard_no_inbox_and_empty_inbox_pass_silently,
     case_guard_all_jotted_passes_silently,
     case_guard_message_without_items_blocks_and_names_it,
+    case_block_reason_remedy_first,
     case_guard_item_without_kind_or_home_blocks,
     case_guard_malformed_item_line_blocks_and_names_it,
     table_guard_handoff_drops,
@@ -5754,6 +5836,8 @@ CASES = (
     case_page_check_reads_no_transcript_for_other_blocks,
     case_run_folder_sweep_removes_old_siblings_keeps_new,
     case_held_hold_defers_a_burst_with_no_items,
+    case_hold_defer_first,
+    case_hold_list_uncut,
     case_hold_opened_by_report_blocks_the_burst_again,
     case_hold_opened_by_cleared_flag_blocks_the_burst_again,
     case_denied_audit_spawn_owes_the_audit_and_blocks,
@@ -5928,17 +6012,25 @@ class CostTests(unittest.TestCase):
 def main():
     if case_runner_test.no_cases_exit(CASES, "test_feedback_inbox"):
         return 1
+    # Named cases: `test_feedback_inbox.py <case name> ...` runs only those, so a red run names its own cases. No name
+    # runs every case and CostTests, as CI does. An unknown name fails the run.
+    named = set(sys.argv[1:])
+    unknown = named - {case.__name__ for case in CASES}
+    if unknown:
+        print("test_feedback_inbox FAIL: no case named %s" % ", ".join(sorted(unknown)))
+        return 1
+    cases = [case for case in CASES if not named or case.__name__ in named]
     try:
-        for case in CASES:
+        for case in cases:
             run_case(case)
-        if not cost_probe.run_class(CostTests):
+        if not named and not cost_probe.run_class(CostTests):
             RED_CASES.append("CostTests")
     finally:
         shutil.rmtree(ROOT, ignore_errors=True)
     if RED_CASES:
-        print("test_feedback_inbox FAIL: %d of %d cases red" % (len(RED_CASES), len(CASES)))
+        print("test_feedback_inbox FAIL: %d of %d cases red" % (len(RED_CASES), len(cases)))
         return 1
-    print("test_feedback_inbox PASS: all %d cases green" % len(CASES))
+    print("test_feedback_inbox PASS: all %d cases green" % len(cases))
     return 0
 
 
