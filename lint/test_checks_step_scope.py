@@ -114,6 +114,7 @@ NO_MD = [
     'Stop-hook hand-off cite suite',
     'Stop-hook model line suite',
     'Stop-hook sheet check suite',
+    'Item search tool suite',
     'Clause parser suite',
     'Stop-hook landing fixture suite',
     'Ruling home fixture suite',
@@ -411,6 +412,7 @@ MAIN_STEPS = [
     'Stop-hook hand-off cite suite',
     'Stop-hook model line suite',
     'Stop-hook sheet check suite',
+    'Item search tool suite',
     'Clause parser suite',
     'Stop-hook cannot-claim suite',
     'Stop-hook landing fixture suite',
@@ -554,7 +556,7 @@ MAIN_STEPS = [
 # turns the guard red; so does a listed name the file no longer names.
 ALLOWED = {
     "hooks/test_agent_brief.py": (["debts/notes.md", "docs/debts/notes.md"], "the old notes file names the brief is compared against, in its text and in a temp cwd; neither file is opened"),
-    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md"], "README.md is written into a temp repo; the other name is in comments"),
+    "hooks/test_call_judge.py": (["README.md", "docs/design/last-answer-notes.md", "docs/todo.md"], "README.md and docs/todo.md are written into a temp repo; the other name is in comments"),
     "hooks/test_decision_watch.py": (["CLAUDE.md", "decisions/reply-judge-samples-never-refuses.md"], "CLAUDE.md is written into temp repos; the record name is in a comment"),
     "hooks/test_feedback_inbox.py": ([".claude/CLAUDE.md", "CLAUDE.md", "README.md", "docs/debts/notes.md", "docs/notes/README.md", "docs/todo.md"], "fixture repos track or write these names in temp dirs; docs/notes/README.md is written into a temp repo, and the suite never reads the root copy; the frozen notes file is named by the case that checks the home judge refuses it"),
     "hooks/test_prose_judge.py": (["README.md", "decisions/test-strategy-reset.md"], "a hook payload's file path and edit text"),
@@ -581,6 +583,7 @@ ALLOWED = {
         ".github/pull_request_template.md", "reference/document.md", "skills/impeccable/SKILL.md",
         "skills/impeccable/reference/document.md", "skills/plain-english-map/SKILL.md",
     ], "written into the temp tree by make_parent"),
+    "lint/test_item_search.py": (["docs/todo.md"], "fixture repo files written into temp repos, and the expected output lines; the suite never reads the repo's docs/todo.md"),
     "lint/test_notes_union_merge.py": (["docs/catalog.md", "docs/debts/notes.md", "docs/records.md"], "merge fixtures in temp repos"),
     "lint/test_report_guard_stalled.py": (["skills/roadmap/SKILL.md"], "a command in a fixture transcript"),
     "lint/test_ruled_store.py": (["README.md"], "a fixture file in make_repo"),
