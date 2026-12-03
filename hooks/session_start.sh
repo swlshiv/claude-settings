@@ -240,7 +240,7 @@ if [ -f "$main_ref_installer" ] && grep -qF 'main-ref-check: 1' "$main_ref_insta
           *) mr_body="${mr_body:+$mr_body }$mr_line" ;;
         esac
       done <"$mr_err"
-      # The Remedy line opens the message (owner ruling 54d); only the list part is capped, so the Remedy prints whole.
+      # The Remedy line opens the message so a reader sees the fix first; only the list part is capped, so the Remedy prints whole.
       [ -n "$mr_body" ] && mr_body=$(printf '%s' "$mr_body" | cut -c1-400)
       mr_body="${mr_body%"${mr_body##*[![:space:]]}"}"
       mr_text="${mr_fix:+$mr_fix }$mr_body"
