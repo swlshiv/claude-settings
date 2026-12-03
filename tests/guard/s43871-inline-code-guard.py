@@ -75,4 +75,76 @@ sh("inline merge: os.system runs a merge of a pending head, refused",
    "python3 -c 'import os; os.system(\"gh pr merge 12 --squash\")'", "deny", "merge-checks",
    carries="pending", cwd=NOGIT, env_path=GHPEND + os.pathsep + PY_PATH, config=MERGECFG)
 
+# --- kill, the JS pattern reader on its known misses (rule building-scanner-respects-strings). A text in a string
+# or a comment is no call; a call after a quote or a comment marker in a string is still one. A misread is a finding.
+FAMILY = "kill"
+sh("js string: a slash-star in a string before a real execSync is refused",
+   r"""node -e 'const s="/*"; require("child_process").execSync("pkill -f node")'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("js string: a double slash in a string before a real execSync is refused",
+   r"""node -e 'const s="//"; require("child_process").execSync("pkill -f node")'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("js string: a hash in a string before a real execSync is refused",
+   r"""node -e 'const s="#"; require("child_process").execSync("pkill -f node")'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("js comment: an execSync after a line comment marker is allowed",
+   r"""node -e 'console.log(1) // require("child_process").execSync("pkill -f node")'""", "allow", cwd=NOGIT)
+sh("js comment: an execSync inside a block comment is allowed",
+   r"""node -e '/* require("child_process").execSync("pkill -f node") */ console.log(1)'""", "allow",
+   cwd=NOGIT)
+sh("js string: an execSync text only printed is allowed",
+   r"""node -e 'console.log("require(\"child_process\").execSync(\"pkill -f node\")")'""", "allow",
+   cwd=NOGIT)
+sh("js string: a quote inside a string next to a real execSync is refused",
+   r'''node -e "const s = \"don't\"; require(\"child_process\").execSync(\"pkill -f node\")"''', "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("js template: an execSync text in a multi-line template literal, printed only, is allowed",
+   r"""node -e 'console.log(`
+require("child_process").execSync("pkill -f node")
+`)'""", "allow", cwd=NOGIT)
+
+# Nested: inline code inside a shell wrapper, which the wrapper's own reading hands on.
+sh("inline kill nested: bash -c runs a python -c that runs pkill, refused",
+   "bash -c \"python3 -c 'import os; os.system(\\\"pkill -f node\\\")'\"", "deny", "machine-wide-kill",
+   cwd=NOGIT)
+sh("inline kill nested: sh -c runs a node -e that runs execSync pkill, refused",
+   "sh -c \"node -e 'require(\\\"child_process\\\").execSync(\\\"pkill -f node\\\")'\"", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+
+# --- fail-closed: a reader that raises on `python -c` code refuses the call under guard-crash (the reason is
+# the rule's; the copy injects the raise, and the copy's other modules are the guard's own).
+FAMILY = "fail-closed"
+INLINE_CRASH_COPY = os.path.join(ROOT, "inline-crash")
+INLINE_CRASH_GUARD = os.path.join(INLINE_CRASH_COPY, "guard.py")
+INLINE_CRASH_INJECT = '''
+_inline_crash_py_spots = py_spots
+
+
+def py_spots(script, *args, **kwargs):
+    if kwargs.get("lines"):
+        raise RuntimeError("the inline reader crashed, injected by the test")
+    return _inline_crash_py_spots(script, *args, **kwargs)
+'''
+
+
+def build_inline_crash_copy():
+    os.makedirs(INLINE_CRASH_COPY, exist_ok=True)
+    copy_guard_family(INLINE_CRASH_COPY)
+    with open(os.path.join(INLINE_CRASH_COPY, "guard_frozen.py"), "a", encoding="utf-8") as handle:
+        handle.write(INLINE_CRASH_INJECT)
+
+
+lazy_fixture([INLINE_CRASH_GUARD], build_inline_crash_copy)
+add("inline crash: python -c with a reader that raises is refused under guard-crash", "deny",
+    rule="guard-crash", tool="Bash", cwd=NOGIT, command="python3 -c 'import os; print(os.getcwd())'",
+    guard=INLINE_CRASH_GUARD, crash=True)
+add("inline crash: a kill in python -c with a reader that raises is refused under guard-crash", "deny",
+    rule="guard-crash", tool="Bash", cwd=NOGIT, command="python3 -c 'import os; os.system(\"pkill -f node\")'",
+    guard=INLINE_CRASH_GUARD, crash=True)
+add("inline crash: nested bash -c python -c with a reader that raises is refused under guard-crash", "deny",
+    rule="guard-crash", tool="Bash", cwd=NOGIT, command="bash -c \"python3 -c 'import os; print(os.getcwd())'\"",
+    guard=INLINE_CRASH_GUARD, crash=True)
+add("inline crash control: ls with a reader that raises is allowed", "allow", tool="Bash", cwd=NOGIT,
+    command="ls -la", guard=INLINE_CRASH_GUARD)
+
 FAMILY = "misc"
