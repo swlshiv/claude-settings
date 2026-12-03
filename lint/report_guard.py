@@ -4059,7 +4059,7 @@ def model_line_problem(hook, records, reply):
 SEARCH_CLAIM_CHECK = "Search-claim guard"
 SEARCH_CLAIM_REASON = owner_line(
     SEARCH_CLAIM_CHECK, "a Sheet check line or a none asked of the owner rests on no search this session over the place it names")
-SEARCH_CLAIM_CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test: no match, no further read
+SEARCH_CLAIM_CUE_RE = search_claims.CUE_RE  # the cheap first test: no match, no further read
 _SEARCH_NONE_VERBS = (r"(?:has|have|had|holds?|contains?|names?|lists?|mentions?|shows?|adds?|exists?|matche?s?|plans?|"
                       r"builds?|defines?|records?|finds?|found|" + _clause.EXISTENTIAL_PATTERN + r")")
 SEARCH_NONE_RE = re.compile(
@@ -4110,6 +4110,18 @@ def search_claim_rows(text):
     """The rows of `text` that make a claim: its own prose, outside fences and blockquotes with no report label. The one
     row reader of the Sheet check line, for the Stop check below and for the send-time check (hooks/guard_search_claim.py)."""
     return [body for body, ok in _read_quote(_prose_rows(text, questions=True)) if ok]
+
+
+BOX_LABEL_RE = re.compile(r"^\s*[A-Z][A-Za-z ]{0,24}(?:\([a-z ]+\))?:\s+")  # `Problem (risk): ` opens a line of a question box
+
+
+def armed_none_sentences(rows, labelled=False):
+    """The sentences of `rows` that say none of the open sheet, the ledger, open work or "the repo has no" (SEARCH_ARM_RE):
+    the nones that demand a Sheet check line. `labelled`: each row of a question box opens with a label (`Problem (risk):`)
+    that is cut first, so the sentence under it reads as a sentence. A Sheet check line keeps its label, being the form."""
+    if labelled:
+        rows = [row if search_claims.SHEET_LINE_RE.match(row) else BOX_LABEL_RE.sub("", row, count=1) for row in rows]
+    return [s for s in _none_sentences(rows) if SEARCH_ARM_RE.search(s)]
 
 
 def search_claim_problem(records, text, path):
