@@ -93,16 +93,30 @@ def note_rules(cwd):
         return []
 
 
+NOTES_POINTER = "AGENT_FORM_RULES in lint/check_record_slugs.py"  # where the note rules live in full
+
+
+def fit_brief(head, items, tail):
+    """The brief: the standing rules (head), the note rules (items), the cite line (tail). hook_text cuts the
+    notes when the text passes the enforced additionalContext cap. A helper that will not load must not silence the
+    brief, so it falls back to the plain join."""
+    try:
+        import hook_text  # noqa: E402  the one home of the cut
+        return hook_text.fit(head, items, tail, NOTES_POINTER, "additionalContext")
+    except Exception as e:
+        print(f"agent_brief: hook_text not used: {e}", file=sys.stderr)
+        return "\n".join([head] + list(items) + ([tail] if tail else []))
+
+
 def build(agent_type, form=None, notes=()):
     key = agent_type.lower() if isinstance(agent_type, str) else agent_type  # the match ignores case
     writes = key not in {t.lower() for t in READ_ONLY}
     lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
-    text = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
-    for rule in notes:  # appended after format(): a rule may hold braces
-        text += "\n- " + rule
-    if form:  # appended after format(): a form may hold braces
-        text += "\n- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form
-    return text
+    head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
+    items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
+    # a form may hold braces, so it stays out of format()
+    tail = ("- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form) if form else ""
+    return fit_brief(head, items, tail)
 
 
 def main():
