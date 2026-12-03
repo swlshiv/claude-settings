@@ -120,7 +120,6 @@ def box_refusal(text, transcript):
     return BOX_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE
 
 
-GRIPE_RULE = "check-before-add"
 GRIPE_TOOLS = ("Edit", "MultiEdit", "Write")
 GRIPE_CUE = "open-work"  # the cheap first test of a path: the sheet's file name holds it, so a file without it reads nothing
 GRIPE_CITE = ("(decision check-before-add, a new gripe states its check and rests on an item-search of the sheet that "
@@ -191,7 +190,7 @@ def gripe_hit(call):
     elif searched is None and not missing:
         print("check-before-add check failed open: the call has no session transcript to read", file=sys.stderr)
     if missing:
-        refuse(call.tool, "deny", GRIPE_RULE,
+        refuse(call.tool, "deny", "check-before-add",
                GRIPE_REASON + "".join("\n- " + line for line in missing) + "\n" + GRIPE_CITE,
                added[0].splitlines()[0][:120])
 
