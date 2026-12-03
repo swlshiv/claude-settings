@@ -1,0 +1,1 @@
+- map-page-regex-traces: PR 4229 (merged): the MAP_PAGE regex `^docs\/map\/.+\.md$` (heading.mjs:317) also matches docs/map/traces/*.md, which MAP10 does not read. Harmless; `[^/]+` would scope it. Seen: 2026-12-03 x1

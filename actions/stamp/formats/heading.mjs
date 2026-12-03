@@ -312,7 +312,26 @@ function textFiles(root, walk) {
   return out;
 }
 
-function substitute(text, config, claims) {
+// A docs/map page names a debt by its file stem on a `- Debts:` line (the form the map check reads),
+// so a claimed debt's token becomes the stem of its rename target there, not the numbered id.
+const MAP_PAGE = /^docs\/map\/.+\.md$/;
+const MAP_DEBTS_LINE = /^\s*- Debts:/;
+
+function mapDebtStems(text, config, claims) {
+  const debts = claims.filter((c) => c.target && c.kind.folder.split("/").pop() === "debts");
+  if (!debts.length) return text;
+  return text.split("\n").map((line) => {
+    if (!MAP_DEBTS_LINE.test(line)) return line;
+    for (const c of debts) {
+      const re = new RegExp(config.cite.before + escapeRe(c.token) + config.cite.after, "gu");
+      line = line.replace(re, () => c.target.slice(c.target.lastIndexOf("/") + 1).replace(/\.md$/, ""));
+    }
+    return line;
+  }).join("\n");
+}
+
+function substitute(text, config, claims, rel) {
+  if (MAP_PAGE.test(rel)) text = mapDebtStems(text, config, claims);
   // A path cite of a pending file becomes the bare id. LONGEST TOKEN FIRST: when one pending slug
   // is a prefix of another, a claim-order pass lets the shorter one's `[\w-]*` tail swallow the
   // longer one's path and write the wrong id. The order changes nothing when no token is a
@@ -404,7 +423,7 @@ export function stamp(root, config, h, extra) {
     if (skip.has(rel)) continue;
     const abs = join(root, rel);
     const { text, eol } = h.readFileEol(abs);
-    let next = substitute(text, config, claims);
+    let next = substitute(text, config, claims, rel);
     if (glossMatch(rel)) next = glossFirstUses(next, claims);
     if (next !== text) { writeFileSync(abs, h.withEol(next, eol)); glossed += 1; }
   }

@@ -23,3 +23,13 @@ MERGE_CHECK_MODES = (
     "--ledger", "--review-tally", "--audit-prs", "--release-check", "--review-record", "--touches", "--main-run",
 )
 assert set(MERGE_CHECK_MODES) <= set(MERGE_OPTIONS)
+
+# The check modes that merge nothing and push nothing, and write no ready mark, lock, draft, file or label, so the repo's settings.json may allow them with no ask. The
+# ones left out of MERGE_CHECK_MODES write a ready mark, a lock, a draft, a file or a label: --ready, --unlock, --draft-idle, --ledger,
+# --audit-prs (its --write sets labels) and --help (no call to allow). --lane-lint posts one comment and pushes nothing. A rule for a mode
+# here admits that mode with any trailing flag, so the tool's own parse-time refusal of --confirm beside it is what stops a merge.
+MERGE_READ_ONLY_MODES = (
+    "--fast-checks", "--idle-lanes", "--review-tally", "--release-check", "--touches", "--main-run", "--reviewed", "--review-record",
+    "--lane-lint",
+)
+assert set(MERGE_READ_ONLY_MODES) <= set(MERGE_CHECK_MODES)
