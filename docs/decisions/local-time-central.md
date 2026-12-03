@@ -46,7 +46,7 @@ Where it lives:
 - `fill(text, at)` in `hooks/local_time.py` does the replacement. The marks map to `central_hhmm`, `central_full` and `central_iso` in that file.
 - `fill_stdin()` in `bin/now-central` holds the exit 0 and exit 3 paths. `main()` routes `--fill` to it.
 - `NOW_CENTRAL_POINTER` in `hooks/local_time.py` is the pointer the time line prints. It names `@@NOW@@` and `now-central --fill`.
-- Tests: `lint/test_now_central.py`, `test_fill_replaces_each_token_with_the_pinned_central_time` and `test_fill_with_no_token_in_stdin_exits_3`.
+- Tests: `lint/test_now_central.py`, `test_fill_replaces_each_token_with_the_pinned_central_time` and `test_fill_with_no_token_in_stdin_exits_3_and_writes_nothing`.
 
 Known miss: a clock time typed by hand still works. The fill does not stop it.
 
