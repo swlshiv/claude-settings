@@ -44,7 +44,8 @@ CHARS_ROW = {"id": "fixture-hook-text-chars", "value": 10000, "unit": "chars", "
              "date": "2026-12-02", "source_kind": "outside-doc",
              "fields": ["additionalContext"], "enforced": True, "verified": True}
 STDOUT_ROW = {"id": "fixture-stdout-chars", "value": 10000, "unit": "chars", "imposer": "Claude Code hooks",
-              "source": "https://example.invalid/stdout", "date": "2026-12-02",
+              "source": 'https://example.invalid/stdout, "a hook\'s stdout is capped at 10,000 characters"',
+              "date": "2026-12-02", "source_kind": "outside-doc",
               "fields": ["stdout"], "enforced": True, "verified": True}
 UNENFORCED_ROW = {"id": "fixture-system-message", "value": 4000, "unit": "chars", "imposer": "Claude Code hooks",
                   "source": 'https://example.invalid/system-message, "systemMessage is capped at 4,000 characters"',

@@ -4192,7 +4192,8 @@ MAIL_CUT_EPOCH = 1796271420.0  # MAIL_CUT_NOW in Unix seconds: message ages neve
 MAIL_CUT_CAP = 1000  # small enough that 80 open messages must be cut
 MAIL_CUT_SESSION = "mail-cut-session-0001"
 MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "chars", "imposer": "Claude Code hooks",
-                "source": "https://example.invalid/stdout", "date": "2026-12-02",
+                "source": 'https://example.invalid/stdout, "a hook\'s stdout is capped at 1,000 characters"',
+                "date": "2026-12-02", "source_kind": "outside-doc",
                 "fields": ["stdout"], "enforced": True, "verified": True}
 MAIL_CUT_DRIVER = ("import importlib.util, json, os, runpy, sys, types\n"
                    "folder, hook, real, spec = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])\n"

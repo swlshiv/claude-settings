@@ -26,7 +26,8 @@ SHARED = ("limits", "hook_text")  # the modules that read the stdout cap when th
 def stdout_row(value):
     """A limits row that caps the stdout field at `value` characters, enforced and verified as the live hook-text row is."""
     return {"id": "fixture-stdout-chars", "value": value, "unit": "chars", "imposer": "Claude Code hooks",
-            "source": "fixture, testing/capped_tree.py", "date": "2026-12-02", "fields": ["stdout"],
+            "source": 'https://example.invalid/stdout, "a hook\'s stdout is capped at %s characters"' % format(value, ","),
+            "date": "2026-12-02", "source_kind": "outside-doc", "fields": ["stdout"],
             "enforced": True, "verified": True}
 
 
