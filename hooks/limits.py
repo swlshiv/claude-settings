@@ -22,16 +22,21 @@ NAMES_SELF_PICK = re.compile(
     re.IGNORECASE)
 REQUIRED = ("id", "value", "unit", "imposer", "source", "date", "source_kind")
 # Each source_kind names the evidence its source must hold, as (pattern, what it finds). The self-pick wording check
-# cannot see a neutral wording such as "chosen to keep runs short", so the evidence is what refuses it.
+# cannot see a neutral wording such as "chosen to keep runs short". The evidence refuses only a row that has none; a row
+# that holds the evidence passes, whatever its wording.
 CLOCK_TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
 OUTSIDE_URL = re.compile(r"https?://\S+")
-QUOTED_PASSAGE = re.compile(r'"[^"\s][^"]*"|\u201c[^\u201d\s][^\u201d]*\u201d')
+# At least 3 words, and no space inside either quote mark. The edge rule refuses the lone quote in 5"x then a "passage".
+QUOTED_PASSAGE = re.compile(r'"[^"\s]+(?:\s+[^"\s]+){2,}"|\u201c[^\u201d\s]+(?:\s+[^\u201d\s]+){2,}\u201d')
 APP_VERSION = re.compile(r"\b\d+\.\d+\.\d+\b")
 SAMPLE_COUNT = re.compile(r"\bn = \d+\b")
 ISO_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 KIND_EVIDENCE = {
     "owner-ruling": ((CLOCK_TIME, "a clock time such as 12:59"),),
-    "outside-doc": ((OUTSIDE_URL, "an http or https URL"), (QUOTED_PASSAGE, "a quoted passage in double quotes")),
+    "outside-doc": (
+        (OUTSIDE_URL, "an http or https URL"),
+        (QUOTED_PASSAGE, "a quoted passage of at least 3 words in double quotes, with no space inside either quote mark"),
+    ),
     "outside-code": ((APP_VERSION, "a dotted app version such as 2.1.334"),),
     "outside-measured": ((SAMPLE_COUNT, "a sample count written n = N"), (ISO_DATE, "a date written YYYY-MM-DD")),
 }

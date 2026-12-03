@@ -33,7 +33,7 @@ Claude Code hooks, and its row names the hooks page as source. It is not owner-p
 - IN: our code uses the number to stop, refuse, fail, cut, alter or affect a run.
 - OUT: the number only changes what a person reads, and nothing downstream reads it to stop, refuse or hold
   a run. Example: a page line that says a question is 5 days old.
-- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source and a date.
+- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
   Or the owner picked it: its row is marked `owner_picked: true`.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
@@ -52,8 +52,8 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 - `source_kind` is where the number came from. It is one of four kinds, and the `source` text must hold that
   kind's evidence:
   - `owner-ruling`: `owner_picked` is true, and the source holds a clock time, H:MM or HH:MM.
-  - `outside-doc`: the source holds an http or https URL and a quoted passage in double quotes. A field label is
-    not a quote.
+  - `outside-doc`: the source holds an http or https URL and a quoted passage in double quotes of at least 3
+    words, with no space at either end of the quote. A field label is not a quote.
   - `outside-code`: the source holds a dotted app version, N.N.N, of the outside app the number was read from.
   - `outside-measured`: the source holds a sample count written `n = N` and a date written YYYY-MM-DD.
 - The reader, `hooks/limits.py`, standard library only. `rows()` returns the validated rows. `limit(id)`
