@@ -48,6 +48,19 @@ sh("inline delete: subprocess.run takes an rm -rf argv of the home directory, re
    "python3 -c 'import subprocess,os; subprocess.run([\"rm\",\"-rf\",os.path.expanduser(\"~\")])'",
    "deny", "destructive-delete", cwd=NOGIT)
 
+# A delete chained with `;` after an inline body is refused, whether the body is python or node. The rm is held
+# by the delete readers on the whole text and on each segment, so this pins the outcome, not the split.
+sh("inline delete chain: rm -rf of the home after a python -c body with a semicolon, refused",
+   "python3 -c 'print(1)'; rm -rf ~", "deny", "destructive-delete", cwd=NOGIT)
+sh("inline delete chain: rm -rf of the home after a node -e body with a semicolon, refused",
+   "node -e 'console.log(1)'; rm -rf ~", "deny", "destructive-delete", cwd=NOGIT)
+
+# Controls: a plain ls chained after the same bodies runs no delete, and stays allowed.
+sh("inline chain control: ls after a python -c body with a semicolon, allowed",
+   "python3 -c 'print(1)'; ls", "allow", cwd=NOGIT)
+sh("inline chain control: ls after a node -e body with a semicolon, allowed",
+   "node -e 'console.log(1)'; ls", "allow", cwd=NOGIT)
+
 # Control: a delete of a fresh temp folder is not a home, a root or a glob, and stays allowed.
 sh("inline delete control: rmtree of a fresh temp folder, allowed",
    "python3 -c 'import shutil,tempfile; shutil.rmtree(tempfile.mkdtemp())'", "allow", cwd=NOGIT)
@@ -151,6 +164,13 @@ sh("inline kill ES flag: require under --input-type=module runs a literal pkill,
    "machine-wide-kill", cwd=NOGIT)
 sh("inline kill plain: pkill -f with a variable name, refused",
    "pkill -f $NAME", "deny", "machine-wide-kill", cwd=NOGIT)
+
+# A kill chained with `&&` after an inline body is refused, whether the body is python or node. The `&&` split holds
+# it: with that split off, both cases allow.
+sh("inline kill chain: pkill -f after a python -c body with &&, refused",
+   "python3 -c 'print(1)' && pkill -f node", "deny", "machine-wide-kill", cwd=NOGIT)
+sh("inline kill chain: pkill -f after a node -e body with &&, refused",
+   "node -e 'console.log(1)' && pkill -f node", "deny", "machine-wide-kill", cwd=NOGIT)
 
 # --- fail-closed: a reader that raises on `python -c` code refuses the call under guard-crash (the reason is
 # the rule's; the copy injects the raise, and the copy's other modules are the guard's own).
