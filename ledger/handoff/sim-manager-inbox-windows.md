@@ -1467,3 +1467,7 @@ why would the guard split be scsred of compsction??? the way we operate literall
 ```
 From me: Owner, 20:20 CST Dec 2: for talk with the Mac lane only, as a test, use the mail doorbell (decision session-messages, section 'The doorbell: mail wait'; tool bin/mail). (1) Run bin/mail read to learn your address. (2) Put it as the top line of ledger/handoff/to-mac.md. (3) Read the Mac lane's address from from-mac.md on ledger/mac-lane and send with bin/mail send --to <addr> --kind inform --body-file <file>. (4) When idle, bin/mail read, then bin/mail wait in the background. Keep the files too until one round trip works. Not a switch for any other session
 ```
+### 2026-12-02 20:39 CST (UTC-06:00)
+```
+ok going forward ill be messaging u via the mac lane through the night understood?
+```
