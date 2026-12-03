@@ -18,8 +18,8 @@ bin/cheap-lints runs the repo's merge.readyChecks (.github/stamp.json) through m
 
 Each case builds a fixture repo in its own folder of the run folder. The repo has a two-job workflow of one-line
 Python steps and a stamp.json that names the case's checks. The CheapLints cases never read the real checks.yml;
-CodeCheckReady reads its Code check step and the repo's real readyChecks list, and nothing else of checks.yml. The checks job's
-records step is a stub: it exits 0 only when PR_BODY is non-empty, so the cases drive the no-body and body paths
+CodeCheckReady and TimePinnedReady read their steps of checks.yml and the repo's real readyChecks list, and nothing else of
+checks.yml. The checks job's records step is a stub: it exits 0 only when PR_BODY is non-empty, so the cases drive the no-body and body paths
 without the real action.
 """
 import json
@@ -544,12 +544,12 @@ sys.exit(1 if found else 0)
 """
 
 
-def checks_step(name):
-    """The raw text of the one step named `name` in checks.yml's job checks, read at test time. A missing or doubled step is a scope failure."""
+def checks_step(name, job="checks"):
+    """The raw text of the one step named `name` in checks.yml's job `job`, read at test time. A missing or doubled step is a scope failure."""
     with open(REAL_CHECKS, encoding="utf-8") as f:
-        steps = [st for st in ws.step_blocks(ws.job_block(f.read(), "checks")) if ws.step_key(st, "name") == name]
+        steps = [st for st in ws.step_blocks(ws.job_block(f.read(), job)) if ws.step_key(st, "name") == name]
     if len(steps) != 1:
-        raise AssertionError("scope: checks.yml job checks holds %d steps named %r, not one" % (len(steps), name))
+        raise AssertionError("scope: checks.yml job %s holds %d steps named %r, not one" % (job, len(steps), name))
     return steps[0]
 
 
@@ -620,10 +620,11 @@ FETCH_FAILS = 'echo "Could not fetch index" >&2\nexit 1'
 RUFF_RUNS = 'exec "%(ruff)s" "$@"'
 
 
-def ready_run(case, repo, tools, pipx=None):
+def ready_run(case, repo, tools, pipx=None, keep_path=False):
     """Runs bin/cheap-lints main in the fixture repo. With `tools`, the stand-in ruff comes first on PATH and CODE_CHECK_TOOLS=path, the
     switch code_check.py reads for tools already on PATH; without, PATH has no pipx. `pipx` (a sh body; %(ruff)s is the stand-in ruff's
-    path) is a pipx stand-in on PATH instead, which logs each call to case/pipx-calls.txt. -> (exit code, output lines)."""
+    path) is a pipx stand-in on PATH instead, which logs each call to case/pipx-calls.txt. `keep_path` leaves PATH as this machine has it,
+    for a case whose checks need no pipx and no stand-in tool: no_pipx_dir reads POSIX folders. -> (exit code, output lines)."""
     env = git_env(case)
     env.pop("CODE_CHECK_TOOLS", None)
     env["PR_BODY"] = "a pull request body"  # the records stub runs only with a body; cheap-lints drops it without one
@@ -642,7 +643,7 @@ def ready_run(case, repo, tools, pipx=None):
         write_file(shim, "pipx", '#!/bin/sh\necho "$*" >> "%s"\n%s\n' % (calls, pipx % {"ruff": os.path.join(bin_dir, "ruff")}))
         os.chmod(os.path.join(shim, "pipx"), 0o755)
         env["PATH"] = os.pathsep.join([shim, env.get("PATH", "")])
-    else:
+    elif not keep_path:
         env["PATH"] = no_pipx_dir(case)
     done = subprocess.run([sys.executable, CHEAP, "main"], cwd=repo, env=env, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=300)
@@ -725,6 +726,81 @@ class CodeCheckReady(unittest.TestCase):
         self.assertIn("ruff==", pipx_calls(calls), "pipx was never asked for ruff, so the control proves nothing: %r" % lines)
         self.assertIn(("pass", CODE_CHECK), verdicts(lines), "a clean ruff through pipx did not pass the ready run: %r" % lines)
         self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
+
+
+# The ready entry of CI's step Time-pinned new-finding check (checks.yml job checks-3). The entry names its job; the bare name is the step's.
+TIME_PINNED = "checks-3:Time-pinned new-finding check"
+TIME_PINNED_STEP = "Time-pinned new-finding check"
+# What that step runs and what its scope reads: the finder; the added-line reader it imports, with that reader's layout and move imports;
+# the hooks folder its imports read; and ci-scope.sh with the lists it reads. A missing list stops the script under CI's `bash -eo pipefail`
+# with no message, so ci-job reads no flag and every scope-gated step runs: the docs-only case would then pass for the wrong reason.
+TIME_PINNED_FILES = ("lint/find_time_pinned.py", "lint/check_comment_narration.py", "lint/layout.py", "lint/layout.json", "lint/diff_moves.py",
+                     "hooks/_nowindow.py", ".github/scripts/ci-scope.sh", ".github/guard-inputs.txt", "hooks/guard-set.txt", "landed-dirs.txt")
+TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on for fixed numbers in the incident
+TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
+
+
+def time_pinned_case(case, lane_files):
+    """A fixture repo for the checks-3 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
+    job checks-3 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
+    readyChecks entries that this fixture's steps name, in the repo's own order. -> the repo path."""
+    workflow = ("name: time-pinned fixture\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
+                + records_stub() + "  checks-3:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-3"))
+    ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)])
+    repo = make_fixture(case, ready_json, workflow=workflow)
+    for rel in TIME_PINNED_FILES:
+        dst = os.path.join(repo, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, rel), dst)
+    git_run(case, repo, "add", "-A")
+    git_run(case, repo, "commit", "-qm", "base")
+    git_run(case, repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git_run(case, repo, "checkout", "-qb", "lane")
+    for rel, text in lane_files.items():
+        os.makedirs(os.path.join(repo, os.path.dirname(rel)), exist_ok=True)
+        write_file(repo, rel, text)
+    git_run(case, repo, "add", "-A")
+    git_run(case, repo, "commit", "-qm", "lane")
+    return repo
+
+
+class TimePinnedReady(unittest.TestCase):
+    """The ready run runs CI's Time-pinned new-finding check (job checks-3) on the lane's diff, so a fixed number on a line the lane adds
+    fails the ready pass before the ready mark. Incident: a lane passed its local ready pass and was marked ready; CI run 47089744295 then
+    failed this step on five fixed numbers in hooks/compile_queue.py (lines 100, 101, 102, 153 and 440). This case guards that mistake.
+    It is not a decision of record. Each case asserts its row by name and its verdict: a case with no row printed is no pass."""
+
+    def run_on(self, lane_files):
+        case = new_case()
+        return ready_run(case, time_pinned_case(case, lane_files), False, keep_path=True)
+
+    def test_a_fixed_number_on_an_added_line_fails_the_ready_run(self):  # the incident's case: the pass must fail before the ready mark
+        rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE})
+        self.assertIn(("fail", TIME_PINNED), verdicts(lines),
+                      "the ready run printed no `fail %s` row for a fixed number on an added line: %r" % (TIME_PINNED, lines))
+        self.assertEqual(rc, 1, "a ready run with a failing check did not exit 1: %r" % lines)
+        log = re.search(r"log=(\S+)", "\n".join(lines))  # the ready run names the ci-job log it wrote; the finder's own lines sit there
+        self.assertTrue(log, "the ready run names no ci-job log, so the finding is not readable: %r" % lines)
+        with open(log.group(1), encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(TIME_PINNED_FIXED, text, "the ci-job log does not name the file with the fixed number: %r" % lines)
+
+    def test_a_time_pinned_ok_line_passes_the_ready_run(self):  # control: the same number with its keep marker passes the row
+        rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE.rstrip("\n") + "  # time-pinned-ok: only changes what a person reads\n"})
+        self.assertIn(("pass", TIME_PINNED), verdicts(lines),
+                      "the ready run printed no `pass %s` row for a marked fixed number: %r" % (TIME_PINNED, lines))
+        self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
+
+    def test_a_docs_only_lane_gets_the_scope_skip_on_the_time_pinned_row(self):  # CI's scope job skips the step for a .md-only diff
+        rc, lines = self.run_on({"docs/timing.md": "a note\n"})  # rc is not read: cheap-lints exits 2 on any row that is not a pass
+        skips = [line for line in lines if line.startswith("skip %s:" % TIME_PINNED)]
+        self.assertTrue(skips, "the ready run printed no `skip %s` row for a docs-only lane: %r" % (TIME_PINNED, lines))
+        self.assertIn("CI's scope job skips it for this diff", skips[0], "the skip row names another reason: %r" % skips[0])
+        self.assertNotIn(("fail", TIME_PINNED), verdicts(lines), "the step failed on a docs-only lane: %r" % lines)
+
+    def test_the_records_row_of_the_same_fixture_passes(self):  # control: the fixture and the runner read the listed records step
+        rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE})
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "the records row did not pass in the time-pinned fixture: %r" % lines)
 
 
 def tearDownModule():
