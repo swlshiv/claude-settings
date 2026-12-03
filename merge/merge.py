@@ -9240,6 +9240,14 @@ def main(argv, host=None, lock=None, hosts=None):
         p.error("--out, --verdicts and --subsumed go with --ledger")
     if a.ledger and not (a.reviewed and a.live is not None and a.verdicts is not None and not a.root):
         p.error("--ledger goes with --reviewed, --live FILE and --verdicts FILE, and no --root")
+    if a.ledger and a.out is not None:  # the reviewed rule admits --ledger with no prompt, so the write stays under the temp root
+        temp_root = os.path.realpath(tempfile.gettempdir())
+        try:
+            under_temp = os.path.commonpath([os.path.realpath(a.out), temp_root]) == temp_root
+        except ValueError:  # on Windows, a path on another drive lies under no root
+            under_temp = False
+        if not under_temp:
+            p.error(f"--out with --ledger must name a file under the temp folder {temp_root}")
     if a.json and not (a.reviewed and not a.root and a.live is None and not a.ledger):
         p.error("--json goes with --reviewed alone: no --root, --live or --ledger")
     if a.root and not a.reviewed:
