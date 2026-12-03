@@ -14,10 +14,10 @@ that pass on the base commit, and why each stays.
   The sender's address is cloud/<CLAUDE_CODE_REMOTE_SESSION_ID>. It writes mail/<addr>/<id>.md on
   refs/heads/mail with plumbing only, never a working tree. It exits 0 only when the pushed tip's tree holds
   that file and no path in the tree holds a CR. Otherwise it exits 1 with "not sent: <reason>", and the mail
-  ref does not move.
+  ref does not move. Its remote reads use the 30 s transfer bound, not the 3 s turn-start bound.
 - bin/mail read [<id>]  prints the open messages, or one message with its body, found under mail/ or, once taken,
   under done/ (its Taken-by line prints too). With no --addr, the open messages of the session's own folder
-  (CLAUDE_CODE_SESSION_ID locally) are listed too.
+  (CLAUDE_CODE_SESSION_ID locally) are listed too. Its remote reads use the 30 s transfer bound.
 - bin/mail take <id>    one commit moves mail/<addr>/<id>.md to done/<addr>/<id>.md with a
   Taken-by: line. A taker that finds the path gone prints "taken by another" and exits non-zero. Its remote
   reads use the 30 s transfer bound; the turn start's remote read keeps the 3 s bound.
@@ -57,7 +57,8 @@ Pinned choices (each one a departure or an open point, not settled by the spec):
    shrink and sum past 10; that build needs this case re-pointed. A build that passes no timeout= fails
    the no-None check. The case reads no clock (P5).
 9. A hang is simulated. Starts raises subprocess.TimeoutExpired for a named git subcommand, the exception
-   a real bound raises, so no case waits out a bound.
+   a real bound raises, so no case waits out a bound. Starts(slow_remote=SLOW_REMOTE) does the same for each
+   ls-remote, fetch or push whose bound is under 6 s.
 10. Cloud ids: CLAUDE_CODE_REMOTE_SESSION_ID cse_<x> is the address cloud/session_<x>. The older cases keep
    plain ids such as sess-b, which the cse_ mapping must not change.
 11. Cases that pass on the base commit. Each is a regression guard for its named claim, and each has a
@@ -119,6 +120,10 @@ IDENTITY = {"GIT_AUTHOR_NAME": "Mail Test", "GIT_AUTHOR_EMAIL": "mail-test@examp
 OTHER_IDENTITY = {"GIT_AUTHOR_NAME": "Mail Other", "GIT_AUTHOR_EMAIL": "mail-other@example.invalid",
                   "GIT_COMMITTER_NAME": "Mail Other", "GIT_COMMITTER_EMAIL": "mail-other@example.invalid"}
 UNKNOWN = "mail unknown: "
+# The git calls that reach the mailbox remote, and the seconds one remote read takes on the slow PC, where
+# git --version takes 3.5 s and ls-remote 6-10 s. Starts(slow_remote=SLOW_REMOTE) times out a shorter bound at once.
+REMOTE_SUBCOMMANDS = ("ls-remote", "fetch", "push")
+SLOW_REMOTE = 6
 # Git's author and committer dates and the Taken-by stamp are pinned, so two takers in one case build one commit.
 SAME_SECOND = {"GIT_AUTHOR_DATE": "1800000000 +0000", "GIT_COMMITTER_DATE": "1800000000 +0000"}
 PINNED_STAMP = "2026-01-01T00:00:00Z"
@@ -380,16 +385,19 @@ class Machine:
 class Starts:
     """Counts the processes started inside this block, and the timeout each git run was given. Popen covers
     subprocess.run and the no-window wrapper. `expire` names git subcommands whose run raises TimeoutExpired
-    at once, the exception a hang past its bound raises, so no case waits out a bound."""
+    at once, the exception a hang past its bound raises, so no case waits out a bound. `slow_remote` is the seconds
+    one remote read takes on the slow PC: an ls-remote, fetch or push whose bound is under it raises TimeoutExpired at
+    once, and a bound at or above it runs the real git."""
 
-    def __init__(self, expire=()):
+    def __init__(self, expire=(), slow_remote=None):
         self.argv = []
         self.bounds = []
         self.calls = []  # (git subcommand, timeout) for each git run, in order
         self.expire = tuple(expire)
+        self.slow_remote = slow_remote
 
     def __enter__(self):
-        starts, bounds, calls, expire = self.argv, self.bounds, self.calls, self.expire
+        starts, bounds, calls, expire, slow_remote = self.argv, self.bounds, self.calls, self.expire, self.slow_remote
         real = subprocess.Popen
         real_run = subprocess.run
 
@@ -400,10 +408,13 @@ class Starts:
 
         def counting_run(args, *rest, **kwargs):
             if program_name(args) == "git":
-                bounds.append(kwargs.get("timeout"))
-                calls.append((git_subcommand(args), kwargs.get("timeout")))
-                if git_subcommand(args) in expire:
-                    raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
+                timeout = kwargs.get("timeout")
+                bounds.append(timeout)
+                calls.append((git_subcommand(args), timeout))
+                slow = (slow_remote is not None and git_subcommand(args) in REMOTE_SUBCOMMANDS
+                        and timeout is not None and timeout < slow_remote)
+                if git_subcommand(args) in expire or slow:
+                    raise subprocess.TimeoutExpired(args, timeout)
             return real_run(args, *rest, **kwargs)
 
         self.patches = [mock.patch.object(subprocess, "Popen", Counting),
@@ -930,8 +941,8 @@ class PcCommands(MailCase):
 
 
 class TurnBound(MailCase):
-    def seeded_receiver(self):
-        store = self.store()
+    def seeded_receiver(self, store=None):
+        store = self.store() if store is None else store
         store.seed("cloud/sess-b", "0a1b2c3d4e71", "request", "cloud/sess-a", "Body marker: bound\n")
         return self.machine("b", store, session="sess-b")
 
@@ -976,6 +987,42 @@ class TurnBound(MailCase):
         # Literal 30: hooks/mail.py TRANSFER_BOUND. A take is not a prompt, so it gets the transfer bound, not 3 s.
         self.assertEqual(remote, [30] * len(remote), "take's ls-remote got timeouts %r, not the 30 s transfer bound"
                          % remote)
+
+    # send and read are not prompts, so they take the transfer bound too. Each case runs against a 6 s remote read.
+    def test_send_on_a_slow_remote_prints_sent_and_exits_0(self):
+        store = self.store()
+        self.seeded_receiver(store)
+        sender = self.machine("a", store, session="sess-a")
+        with Starts(slow_remote=SLOW_REMOTE) as sending:
+            code, out, err = cli_in_process(sender, "send", "--to", "cloud/sess-b", "--kind", "request",
+                                            "--body-file", self.body("slow-send"))
+        remote = sending.bounds_of("ls-remote")
+        self.assertTrue(remote, "control: send made no ls-remote call, so the slow remote was not hit: %r" % sending.calls)
+        self.assertEqual(code, 0, "send on a %d s remote read exited %d, not 0: its ls-remote bound was %r: %r"
+                         % (SLOW_REMOTE, code, remote, err))
+        self.assertTrue(out.startswith("sent "), "send on a %d s remote read printed no 'sent <id>' line: %r"
+                        % (SLOW_REMOTE, out))
+
+    def test_read_on_a_slow_remote_shows_the_body(self):
+        store = self.store()
+        reader = self.seeded_receiver(store)
+        with Starts(slow_remote=SLOW_REMOTE) as reading:
+            code, out, err = cli_in_process(reader, "read", "0a1b2c3d4e71")
+        remote = reading.bounds_of("ls-remote")
+        self.assertTrue(remote, "control: read made no ls-remote call, so the slow remote was not hit: %r" % reading.calls)
+        self.assertEqual(code, 0, "read on a %d s remote exited %d, not 0: its ls-remote bound was %r: %r"
+                         % (SLOW_REMOTE, code, remote, err))
+        self.assertIn("Body marker: bound", out, "read on a %d s remote did not show the body: %r" % (SLOW_REMOTE, out))
+
+    def test_take_on_a_slow_remote_still_takes(self):
+        receiver = self.seeded_receiver()
+        with Starts(slow_remote=SLOW_REMOTE) as taking:
+            code, out, err = cli_in_process(receiver, "take", "0a1b2c3d4e71")
+        remote = taking.bounds_of("ls-remote")
+        self.assertTrue(remote, "control: take made no ls-remote call, so the slow remote was not hit: %r" % taking.calls)
+        self.assertEqual(code, 0, "take on a %d s remote exited %d, not 0: its ls-remote bound was %r: %r"
+                         % (SLOW_REMOTE, code, remote, err))
+        self.assertIn("taken 0a1b2c3d4e71", out, "take on a %d s remote did not print taken: %r" % (SLOW_REMOTE, out))
 
     def test_turn_start_remote_read_keeps_the_three_second_bound(self):
         receiver = self.seeded_receiver()
