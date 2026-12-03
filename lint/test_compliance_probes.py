@@ -4676,6 +4676,22 @@ class FactsLive(unittest.TestCase):
         self.assert_unknown(repo, {REF_STABLE_PATH: (200, b"", "short")})
 
 
+class ScreenSuffixesOneHome(unittest.TestCase):
+    """SCREEN_SUFFIXES has one home, lint/ui_suffixes.py beside UI_SUFFIXES. compliance_probes reads that constant; it builds no copy of its own."""
+    def test_the_screen_suffixes_are_held_in_ui_suffixes(self):
+        import ui_suffixes
+        home = getattr(ui_suffixes, "SCREEN_SUFFIXES", None)
+        self.assertIsNotNone(home, "lint/ui_suffixes.py does not hold SCREEN_SUFFIXES, so the screen suffixes have no home beside UI_SUFFIXES")
+        self.assertEqual(home, set(ui_suffixes.UI_SUFFIXES) | {".swift", ".astro", ".svelte"}, "the screen suffixes in ui_suffixes.py are not the copy suffixes plus the three screen-only ones")
+
+    def test_compliance_probes_reads_the_one_home(self):
+        import ui_suffixes
+        import compliance_probes
+        home = getattr(ui_suffixes, "SCREEN_SUFFIXES", None)
+        self.assertIsNotNone(home, "lint/ui_suffixes.py does not hold SCREEN_SUFFIXES, so compliance_probes has no home to read")
+        self.assertIs(compliance_probes.SCREEN_SUFFIXES, home, "compliance_probes builds its own SCREEN_SUFFIXES instead of reading lint/ui_suffixes.py")
+
+
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 

@@ -50,14 +50,17 @@ after the handoff is read, naming the same remedy. The flag is <config dir>/stat
 A spawn that a later guard rule refuses has not run, so it clears nothing. The marker is read as the
 one home reads it (hooks/shared_names.py, EXPLORE_AUDIT_MARKER and BRIEF_MARKERS).
 The guard is a seam too: one JSON payload on stdin, the decision on stdout. An agent's payload
-(`agent_id`) is never refused and clears nothing. An Audit: brief clears the audit flag only when it
-names the session's transcript path (the payload's transcript_path). A spawn that clears the flag sets
-<sid>.rewrite.
+(`agent_id`) is never refused and marks nothing. An Audit: brief marks the audit flag `sent` only when it
+names the session's transcript path (the payload's transcript_path). The hold that a marked flag starts
+clears it on a later call, and that clear sets <sid>.rewrite (decision precompact-handoff, item 16).
 
 Part 10, the rewrite check (hooks/reread_check.py --stop, decision precompact-handoff). The next Stop after
 the audit spawn judges the rewritten handoff. Required: the #N and fb- ids the handoff held at PreCompact
 (the token set state.json keeps), the audit's MISSING ids, and the job ids that stall_watch.scan_jobs shows
 live. The audit's DONE and STALE ids may go. An unreadable audit falls back to the baseline and the live jobs.
+A #N or fb- id may also go on a proof (decision precompact-handoff, 17:19 CST Nov 26, 2026; 00:47 CST Dec 2, 2026):
+the guard gathers the proof at the write, when REST shows the PR merged or closed or the feedback inbox marks the
+id closed. Stop reads the proofs and makes no REST call. Part 12 holds those cases; the rest of Part 10 is unchanged.
 A failed PreCompact state passes and clears the flag with one line. Helper: `precompact_handoff.py
 --audit-brief` prints the brief, and the brief names the transcript path.
 
@@ -92,7 +95,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_precompact_handoff import (  # noqa: E402
-    HANDOFF_WITH_PREMISES, RUN_FOLDER, ids_in, put, put_bytes, transcript_line, write_transcript)
+    HANDOFF_WITH_PREMISES, RUN_FOLDER, checkpoint_clock, ids_in, put, put_bytes, set_checkpoint_mtime, transcript_line,
+    write_transcript)
 
 PRECOMPACT = os.environ.get("PRECOMPACT_HANDOFF_UNDER_TEST") or os.path.join(
     HERE, "precompact_handoff.py")
@@ -260,6 +264,153 @@ def spellings(path):
 
 BAD_STDIN = (("empty", ""), ("JSON list", "[]"), ("JSON null", "null"), ("not JSON", "{not json"))
 
+# The gh stand-in. Every case runs with it first on PATH and with the folder of the real gh left off PATH, so no case
+# reaches GitHub. GH_REPO names a fake repo (never the real origin), and the stand-in answers that repo's #N ids from
+# the case's fixture as bare keys ("#N"). Another owner/repo answers from "owner/repo#N", and a key with no entry
+# is a 404. No fixture at all fails every call. The stand-in is its own copy: test_ci_wake.py's stand-in is written at
+# that file's import, and test_guard's make_fake_gh is loaded into the guard harness, which this stdlib file does not run.
+# The one call that is no PR read is the repo-names read: one gh call per rewrite write, made only when a #N needs
+# classifying. The fixture's "names" key answers it with the owner's names, as `gh repo list --json name` prints them
+# (30 names unless --limit N or --paginate is passed). {"fail": ...} is a failed read; no "names" key is unsupported.
+# Both are rc 1. This repo's identity comes from GH_REPO alone: the case folder has no git remote.
+GH_LOCAL_REPO = "example-owner/example-repo"
+GH_MERGED = {"state": "closed", "merged": True}   # a fixture answer: the PR is merged
+GH_CLOSED = {"state": "closed"}                  # closed, not merged
+GH_OPEN = {"state": "open"}
+GH_FAILS = {"fail": "HTTP 500: server error"}    # a REST failure, not a 404
+GH_ENV_DROP = {"PATH", "GH_REPO", "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GH_CONFIG_DIR"}
+GH_STUB_SRC = r'''
+import json, os, re, sys, time
+REST = re.compile(r"^repos/([^/]+)/([^/]+)/(?:pulls|issues)/(\d+)$")
+
+def key_of(argv):
+    local = tuple(os.environ.get("GH_STUB_LOCAL", "").split("/", 1))
+    if argv[:2] == ["pr", "view"] and len(argv) > 2 and argv[2].isdigit():
+        return "#" + argv[2], None
+    if argv[:1] == ["api"]:
+        for arg in argv[1:]:
+            m = REST.match(arg)
+            if m:
+                owner, name, number = m.groups()
+                if (owner, name) in (("{owner}", "{repo}"), local):
+                    return "#" + number, number
+                return "%s/%s#%s" % (owner, name, number), number
+    return None, None
+
+def names_read(argv, table):
+    """The repo-names read, answered from the fixture's "names" list as gh repo list --json name prints it: a JSON list of
+    {"name", "full_name"} objects, the first 30 names unless --limit N or --paginate is given."""
+    answer = table.get("names")
+    if answer is None:
+        sys.stderr.write("stub gh: unsupported: %s\n" % " ".join(argv))
+        return 1
+    if isinstance(answer, dict):
+        sys.stderr.write("gh: %s\n" % answer.get("fail", "failed"))
+        return 1
+    if "--paginate" not in argv:
+        limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 30
+        answer = answer[:limit]
+    owner = os.environ.get("GH_STUB_LOCAL", "").split("/", 1)[0]
+    sys.stdout.write(json.dumps([{"name": name, "full_name": "%s/%s" % (owner, name)} for name in answer]) + "\n")
+    return 0
+
+def main(argv):
+    log = os.environ.get("GH_STUB_LOG")
+    if log:
+        # One file per call, named by time and pid: the proof reads run at once, and two appends to one file can
+        # overwrite each other on Windows, which lost a call's line in some runs.
+        with open("%s.%020d.%d" % (log, time.time_ns(), os.getpid()), "w", encoding="utf-8") as f:
+            f.write(json.dumps(argv) + "\n")
+    key, number = key_of(argv)
+    table = {}
+    fixture = os.environ.get("GH_STUB_FIXTURE", "")
+    if fixture and os.path.isfile(fixture):
+        with open(fixture, encoding="utf-8") as f:
+            table = json.load(f)
+    if key is None:
+        return names_read(argv, table)
+    answer = table.get(key)
+    if answer is None:
+        sys.stderr.write("gh: Not Found (HTTP 404)\n")
+        return 1
+    if "fail" in answer:
+        sys.stderr.write("gh: %s\n" % answer["fail"])
+        return 1
+    merged = bool(answer.get("merged"))
+    state = "closed" if answer.get("state") == "closed" else "open"
+    if argv[:2] == ["pr", "view"]:
+        out = {"state": "MERGED" if merged else state.upper()}
+    else:
+        out = {"number": int(number), "state": state, "merged_at": "2026-11-26T17:19:00Z" if merged else None}
+    sys.stdout.write(json.dumps(out) + "\n")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
+'''
+
+
+def write_gh_stub():
+    """The stand-in's folder: gh.cmd (what shutil.which finds on Windows) and an sh launcher, both run the stub file."""
+    folder = os.path.join(RUN_FOLDER, "gh-stub")
+    os.makedirs(folder, exist_ok=True)
+    stub_py = os.path.join(folder, "gh_stub.py")
+    with open(stub_py, "w", encoding="utf-8") as f:
+        f.write(GH_STUB_SRC)
+    with open(os.path.join(folder, "gh.cmd"), "w", encoding="utf-8", newline="") as f:
+        f.write('@echo off\r\n"%s" "%s" %%*\r\n' % (sys.executable, stub_py))
+    launcher = os.path.join(folder, "gh")
+    with open(launcher, "w", encoding="utf-8", newline="\n") as f:
+        f.write('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, stub_py))
+    os.chmod(launcher, 0o755)
+    return folder
+
+
+def stub_path(folder):
+    """PATH with the stand-in folder first. Every folder that holds a real gh is left off, so a bare `gh` finds the stand-in."""
+    names = ("gh", "gh.exe", "gh.cmd", "gh.bat")
+    keep = [p for p in os.environ.get("PATH", "").split(os.pathsep)
+            if p and not any(os.path.isfile(os.path.join(p, n)) for n in names)]
+    return os.pathsep.join([folder] + keep)
+
+
+GH_FOLDER = write_gh_stub()
+GH_PATH = stub_path(GH_FOLDER)
+
+
+def gh_calls(c):
+    """The argv of each call the stand-in got in this case, in order: one file per call, sorted by its time stamp.
+    [] when there was none."""
+    folder, base = os.path.split(c.gh_log)
+    calls = []
+    for name in sorted(os.listdir(folder)):
+        if name.startswith(base + "."):
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                calls.append(json.loads(f.read()))
+    return calls
+
+
+def load_stub_module():
+    """The stand-in's own file, imported: its key_of is the one home of what a PR read is, so gh_calls can split the calls."""
+    spec = importlib.util.spec_from_file_location("gh_stub", os.path.join(GH_FOLDER, "gh_stub.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+GH_STUB = load_stub_module()
+
+
+def pr_read(argv):
+    """True when the stand-in answers argv as a PR read: `pr view N`, or a REST pulls or issues read of one number."""
+    return GH_STUB.key_of(argv)[0] is not None
+
+
+def gh_answers(c, table):
+    """Write the case's REST answers: {"#N": answer} for the local repo, {"owner/repo#N": answer} for another."""
+    with open(c.gh_fixture, "w", encoding="utf-8") as f:
+        json.dump(table, f)
+
 
 class Case(object):
     """A scratch home: config dir, one project dir, and a helper to make more dirs."""
@@ -270,6 +421,8 @@ class Case(object):
         self.cfg = os.path.join(self.home, ".claude")
         os.makedirs(self.cfg, exist_ok=True)
         self.proj = self.dir("proj")
+        self.gh_log = os.path.join(self.root, "gh.log")
+        self.gh_fixture = os.path.join(self.root, "gh.json")
 
     def dir(self, name):
         path = os.path.join(self.root, name)
@@ -277,7 +430,12 @@ class Case(object):
         return path
 
     def env(self):
-        env = dict(os.environ)
+        env = {k: v for k, v in os.environ.items() if k.upper() not in GH_ENV_DROP}   # every spelling of PATH goes
+        env["PATH"] = GH_PATH
+        env["GH_REPO"] = GH_LOCAL_REPO
+        env["GH_STUB_LOCAL"] = GH_LOCAL_REPO
+        env["GH_STUB_LOG"] = self.gh_log
+        env["GH_STUB_FIXTURE"] = self.gh_fixture
         env["CLAUDE_CONFIG_DIR"] = self.cfg
         env["HOME"] = self.home
         env["USERPROFILE"] = self.home
@@ -375,9 +533,10 @@ class Case(object):
         """This session's handoff file exists, so a Stop block has a path to name."""
         put(self.handoff(sid), "HANDOFF %s\n" % sid)
 
-    def nudge(self, sid, cwd=None, size=1000):
+    def nudge(self, sid, cwd=None, size=1000, active=False):
         """A --nudge run for one session. A 1000-token first-turn line comes first, then a
-        line of `size` + 1000 input tokens, so the hook reads `size` message tokens."""
+        line of `size` + 1000 input tokens, so the hook reads `size` message tokens. `active` sets
+        stop_hook_active, the continuation Stop that follows a block."""
         tp = os.path.join(self.root, "nudge-%s.jsonl" % sid)
 
         def line(n):
@@ -387,7 +546,7 @@ class Case(object):
                 "model": "claude-test", "content": [], "usage": usage}})
         write_transcript(tp, [line(1000), line(size + 1000)])
         return self.run(PRECOMPACT, "--nudge", {
-            "session_id": sid, "hook_event_name": "Stop", "stop_hook_active": False,
+            "session_id": sid, "hook_event_name": "Stop", "stop_hook_active": active,
             "transcript_path": tp, "cwd": cwd or self.proj})
 
     def run_text(self, module, flag, text):
@@ -417,6 +576,22 @@ def case_session_end_clear_writes_pointer():
         check("session-end clear: a file holds the old session id and the project dir",
               any(holds_pointer(d, "old-1", c.proj) for d in new),
               "changed files: %d" % len(new))
+    finally:
+        c.cleanup()
+
+
+def case_session_end_clear_drops_checkpoint_flag():
+    """SessionEnd with reason clear drops the old session's checkpoint flag, as it drops the re-read, audit and rewrite
+    flags. Red on the old code, which lists three flags and leaves the checkpoint flag on disk."""
+    c = Case("end_clear_checkpoint")
+    try:
+        put(checkpoint_flag(c, "old-1"), "1")
+        proc = c.session_end("old-1", "clear")
+        if not step("session-end clear, with the checkpoint flag on disk, exits 0", exit_why(proc)):
+            return
+        step("session-end clear removes the checkpoint flag",
+             "" if not os.path.isfile(checkpoint_flag(c, "old-1"))
+             else "the checkpoint flag is still on disk after a SessionEnd clear")
     finally:
         c.cleanup()
 
@@ -953,7 +1128,7 @@ UNREADABLE_SRC = "\n".join([
 ])
 
 
-# The guard's load brake reads the free space of the home drive (hooks/guard.py _read_disk). On a nearly full drive
+# The guard's load brake reads the free space of the home drive (hooks/guard_load_brake.py _read_disk). On a nearly full drive
 # it refuses every Agent call, which stops these cases before the compaction-audit step they pin. The brake has its
 # own cases (tests/guard/s39497-load-brake.py), so the guard runs here with the drive read as roomy. The launcher runs
 # the guard as __main__ with its own folder first on sys.path, as `python guard.py` does.
@@ -1139,6 +1314,11 @@ def case_stale_rewrite_flag_is_swept():
     sweep_flag_step(".rewrite")
 
 
+def case_stale_checkpoint_flag_is_swept():
+    """A stale .checkpoint flag goes in a reorient run, and a .checkpoint flag under STALE_AGE old stays."""
+    sweep_flag_step(".checkpoint")
+
+
 def case_stale_audit_flag_is_swept():
     """A stale .audit flag goes in a reorient run, and an .audit flag under STALE_AGE old stays."""
     sweep_flag_step(".audit")
@@ -1211,7 +1391,7 @@ QUOTED_SPAWN = {"description": "look", "subagent_type": "Explore", "model": "son
 BLANK_SPAWN = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
                "prompt": "\n\n   Audit: check after blank lines\nTranscript: " + SESSION_TRANSCRIPT}
 PATHLESS_BLANK = dict(BLANK_SPAWN, prompt="\n\n   Audit: check after blank lines\nmore text")
-# An Explore may run Haiku (HAIKU_ROLES in hooks/guard.py), so an Explore spawn on Haiku passes every rule.
+# An Explore may run Haiku (HAIKU_ROLES in hooks/guard_rule9.py), so an Explore spawn on Haiku passes every rule.
 # A general-purpose spawn on Haiku is refused by agent-model-floor, a rule that runs after compaction-audit.
 HAIKU_AUDIT_SPAWN = {"description": "audit", "subagent_type": "general-purpose", "model": "haiku",
                      "prompt": "Audit: check the handoff against the repo. Transcript: " + SESSION_TRANSCRIPT}
@@ -1233,14 +1413,73 @@ def audit_flag(c, sid):
     return c.state("%s.audit" % sid)
 
 
+def rewrite_flag(c, sid):
+    """The flag the audit's pass sets once the audit clears: the rewritten handoff is still to be judged."""
+    return c.state("%s.rewrite" % sid)
+
+
+def checkpoint_flag(c, sid):
+    """The flag the Stop-hook checkpoint block leaves for the handoff write it asks for. The write it asks for owes no
+    read; any other handoff write owes one (decision precompact-handoff, rule 3)."""
+    return c.state("%s.checkpoint" % sid)
+
+
+def audit_hold_cap():
+    """AUDIT_HOLD_CAP_SECONDS as hooks/reread_check.py assigns it, read from the source so this suite runs no hook
+    code to learn it. The checkpoint flag is time-boxed by the audit hold's cap, one home (decision
+    precompact-handoff, rule 3). None when the file has no such integer assignment."""
+    with open(os.path.join(HERE, "reread_check.py"), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "AUDIT_HOLD_CAP_SECONDS"
+                                                for t in node.targets):
+            value = getattr(node.value, "value", None)
+            return value if isinstance(value, int) else None
+    return None
+
+
+def handoff_write_at(c, text, seconds):
+    """An agent's Write of the session's handoff, run at `seconds` past CHECKPOINT_BASE on the hook clock
+    (LOCAL_TIME_NOW). The checkpoint flag's age is that clock less the flag's mtime, which set_checkpoint_mtime sets."""
+    return guard_call(c, SID, "Write", {"file_path": c.handoff(SID), "content": text}, agent_id=AGENT_ID,
+                      extra_env={"LOCAL_TIME_NOW": checkpoint_clock(seconds)})
+
+
+def seed_window_flag(path):
+    """Put a window flag on disk as PostCompact or the audit's pass would: the post-compaction window is open."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("1")
+
+
+def flag_text(path):
+    """The text of a flag file, or None when the file is gone."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def audit_sent(c, sid):
+    """'' when the audit flag is on disk and reads `sent`, the mark an Audit: spawn leaves: the spawn passed, and the
+    hold clears the flag on a later call (decision precompact-handoff, item 16). Else why."""
+    path = audit_flag(c, sid)
+    if not os.path.isfile(path):
+        return "the audit flag is gone right after the Audit: spawn, so the audit does not hold while its agent runs"
+    with open(path, encoding="utf-8") as f:
+        text = f.read().strip()
+    return "" if text == "sent" else "the audit flag reads %r after the Audit: spawn, want the mark `sent`" % text
+
+
 def write_call(c):
     return {"file_path": os.path.join(c.proj, "notes.md"), "content": "x"}
 
 
-def guard_call(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
+def guard_proc(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
                transcript=SESSION_TRANSCRIPT):
-    """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: (decision, reason).
-    An empty stdout is an allow. `agent_id` is set on a call made from inside an agent. `home` is the
+    """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: the process result (Result), for a case
+    that reads stdout itself (a systemMessage, which guard_call does not parse). The arguments are guard_call's. `agent_id` is set on a call made from inside an agent. `home` is the
     audit marker the home holds for this call (see ROOMY_DISK_SRC); None leaves the home as it is.
     `extra_env` adds variables to the guard's environment; `src` replaces the launcher (ROOMY_DISK_SRC).
     `transcript` is the payload's transcript_path (SESSION_TRANSCRIPT by default, as Claude Code sends it);
@@ -1260,6 +1499,15 @@ def guard_call(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=Non
     env.update(extra_env or {})
     proc = subprocess.run([sys.executable, "-c", src or ROOMY_DISK_SRC, GUARD], input=json.dumps(body),
                           capture_output=True, text=True, env=env, cwd=c.proj, timeout=120)
+    return Result(proc.returncode, proc.stdout or "", proc.stderr or "")
+
+
+def guard_call(c, sid, tool, tool_input, agent_id=None, home=None, extra_env=None, src=None,
+               transcript=SESSION_TRANSCRIPT):
+    """One PreToolUse payload through hooks/guard.py, as Claude Code sends it: (decision, reason).
+    An empty stdout is an allow. The arguments are guard_proc's."""
+    proc = guard_proc(c, sid, tool, tool_input, agent_id=agent_id, home=home, extra_env=extra_env, src=src,
+                      transcript=transcript)
     out = (proc.stdout or "").strip()
     if proc.returncode != 0:
         return "exit %d" % proc.returncode, tail(proc.stderr)
@@ -1325,7 +1573,8 @@ def case_compaction_audit_refuses_bash_and_write():
 
 
 def case_audit_spawn_clears_flag_and_writes_pass():
-    """An Audit: spawn from the main session is allowed and clears the audit flag. After it, Bash, Write
+    """An Audit: spawn from the main session is allowed and marks the audit flag `sent`: the hold. The next call
+    finds no transcript (none is written here), so the hold opens and clears the flag. After it, Bash, Write
     and Stop all pass."""
     c = Case("clears")
     try:
@@ -1340,9 +1589,11 @@ def case_audit_spawn_clears_flag_and_writes_pass():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn from the main session is allowed", allowed_why(spawn)):
             return
-        step("the Audit: spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the Audit: spawn")
-        step("after the spawn, a Bash call is allowed", allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the Audit: spawn marks the audit flag sent, so the hold holds it", audit_sent(c, SID))
+        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the open hold clears the audit flag",
+             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the next call")
         step("after the spawn, a Write call is allowed", allowed_why(guard_call(c, SID, "Write", write_call(c))))
         stop = c.stop(SID)
         step("after the spawn, Stop is quiet",
@@ -1488,8 +1739,8 @@ def case_stop_quiet_without_compaction():
 
 
 def case_audit_marker_after_blank_lines_clears():
-    """The Audit: marker counts on the first non-blank line, after blank lines and spaces. That spawn clears
-    the audit flag."""
+    """The Audit: marker counts on the first non-blank line, after blank lines and spaces. That spawn marks
+    the audit flag sent (the hold)."""
     c = Case("blank-lines")
     try:
         post, rd = compact(c, SID)
@@ -1501,8 +1752,7 @@ def case_audit_marker_after_blank_lines_clears():
              refused_by(bare, AUDIT_RULE) or names_remedy(bare))
         spawn = guard_call(c, SID, "Agent", BLANK_SPAWN)
         step("an Audit: spawn whose marker follows blank lines is allowed", allowed_why(spawn))
-        step("that spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the spawn")
+        step("that spawn marks the audit flag sent, the hold", audit_sent(c, SID))
     finally:
         c.cleanup()
 
@@ -1544,9 +1794,9 @@ def case_refused_audit_spawn_keeps_flag():
 
 
 def case_refused_then_accepted_audit_spawn_clears():
-    """After a refused Audit: spawn, the same spawn on Sonnet is allowed, clears the audit flag, and
-    the next Bash call passes. Only the flag check is red on the current head: the refused spawn
-    clears the flag, so the accepted spawn has nothing left to clear. The other checks are green."""
+    """After a refused Audit: spawn, the same spawn on Sonnet is allowed, marks the audit flag sent (the hold),
+    and the next Bash call passes: no transcript is read, so the hold opens. The refused spawn leaves the
+    flag set, for the accepted spawn to mark."""
     c = Case("refused-then-ok")
     try:
         post, rd = compact(c, SID)
@@ -1560,8 +1810,7 @@ def case_refused_then_accepted_audit_spawn_clears():
              "" if os.path.isfile(audit_flag(c, SID)) else "the audit flag is gone after the refused Audit: spawn")
         accepted = dict(HAIKU_AUDIT_SPAWN, model="sonnet")
         step("the same Audit: spawn on Sonnet is allowed", allowed_why(guard_call(c, SID, "Agent", accepted)))
-        step("the accepted Audit: spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the accepted spawn")
+        step("the accepted Audit: spawn marks the audit flag sent, the hold", audit_sent(c, SID))
         step("after the accepted spawn, a Bash call passes", allowed_why(guard_call(c, SID, "Bash", BASH)))
     finally:
         c.cleanup()
@@ -1570,8 +1819,8 @@ def case_refused_then_accepted_audit_spawn_clears():
 def case_audit_marker_judged_like_the_home():
     """A brief whose first non-blank line opens `**Audit:**` carries the Audit: marker, as the one home
     reads it (hooks/shared_names.py: the first-line audit row of BRIEF_MARKERS, case-sensitive). Its
-    spawn clears the audit flag. A lowercase `audit:` first line does not carry it: its spawn is refused
-    by compaction-audit and clears nothing. The lowercase case is a green control."""
+    spawn marks the audit flag sent (the hold). A lowercase `audit:` first line does not carry it: its spawn
+    is refused by compaction-audit and marks nothing. The lowercase case is a green control."""
     bold = {"description": "audit", "subagent_type": "Explore", "model": "sonnet",
             "prompt": "**Audit:** check the handoff against the repo. Transcript: " + SESSION_TRANSCRIPT}
     c = Case("bold-audit")
@@ -1579,8 +1828,7 @@ def case_audit_marker_judged_like_the_home():
         compact(c, SID)
         step("a `**Audit:**` first line is the Audit: marker: its spawn is allowed",
              allowed_why(guard_call(c, SID, "Agent", bold)))
-        step("a `**Audit:**` first line: its spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the bold Audit: spawn")
+        step("a `**Audit:**` first line: its spawn marks the audit flag sent, the hold", audit_sent(c, SID))
     finally:
         c.cleanup()
     # The transcript path is named, so the path rule passes this brief and only the marker's case decides it.
@@ -1737,7 +1985,7 @@ def names_home_marker(home):
 def spawn_from_remedy(home, source):
     """A spawn whose brief opens with the marker one remedy names, and whose other fields are AUDIT_SPAWN's.
     `source` is "stop" (reread_check's Stop remedy) or "refusal" (the compaction-audit refusal). The spawn
-    must pass the guard and clear the owed audit flag, as the remedy promises."""
+    must pass the guard and mark the owed audit flag sent, as the remedy promises."""
     c = Case("spawn-%s" % source)
     try:
         if not step("the home holds one EXPLORE_AUDIT_MARKER line, so the mock reaches it", home_line_why()):
@@ -1762,8 +2010,7 @@ def spawn_from_remedy(home, source):
         got = guard_call(c, SID, "Agent", dict(AUDIT_SPAWN, prompt=marker + SPAWN_TAIL), home=home)
         if not step("a spawn built word for word from the %s remedy is allowed" % source, allowed_why(got)):
             return
-        step("that spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the spawn")
+        step("that spawn marks the audit flag sent, the hold", audit_sent(c, SID))
     finally:
         c.cleanup()
 
@@ -1878,14 +2125,24 @@ def case_f1_other_commands_stay_refused_while_owed():
         c.cleanup()
 
 
+def hook_dir(c, name):
+    """The hooks/ folder of a scratch install root: copies of reread_check.py, precompact_handoff.py and shared_names.py,
+    with lint/_transcript.py beside hooks/. The root holds hooks/ and lint/ as the repo does, so shared_names.install_root
+    finds lint/ and reread_check imports BLOB_TYPE from it. The one home of the copies a child process imports from."""
+    d = c.dir(os.path.join(name, "hooks"))
+    for src, dst in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
+                     (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
+        shutil.copy(src, os.path.join(d, dst))
+    lint = c.dir(os.path.join(name, "lint"))
+    shutil.copy(os.path.join(HERE, os.pardir, "lint", "_transcript.py"), os.path.join(lint, "_transcript.py"))
+    return d
+
+
 def parse_audit_of(c, text):
     """reread_check.parse_audit of `text`, run in a scratch folder that holds copies of the hook's modules:
     (the parsed lists or None, why), where `why` names a failed run."""
-    d = c.dir("parse")
-    shutil.copy(READ_CHECK, os.path.join(d, "reread_check.py"))
-    shutil.copy(PRECOMPACT, os.path.join(d, "precompact_handoff.py"))
-    shutil.copy(os.path.join(HERE, "shared_names.py"), os.path.join(d, "shared_names.py"))
-    code = "import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
+    d = hook_dir(c, "parse")
+    code ="import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
     proc = subprocess.run([sys.executable, "-c", code], input=text, capture_output=True, text=True, cwd=d,
                           env=c.env(), timeout=120)
     if proc.returncode != 0:
@@ -2047,13 +2304,16 @@ def case_own_compaction_owes_read_and_audit():
 
 def case_stop_checkpoint_owes_nothing():
     """The Stop-hook checkpoint at a large context (about 358k tokens, decision precompact-handoff) writes its
-    checkpoint state and no owed flag, so session A's Bash call is allowed."""
+    checkpoint state, the checkpoint flag for the handoff write it asks for, and no owed flag, so session A's Bash call
+    is allowed."""
     c = Case("checkpoint")
     try:
         c.seed_handoff(SID)
         nudge = c.nudge(SID, size=358000)
         if not step("the Stop-hook checkpoint exits 0", exit_why(nudge)):
             return
+        check("the Stop-hook checkpoint block leaves the checkpoint flag for the handoff write it asks for",
+              os.path.isfile(checkpoint_flag(c, SID)), "no checkpoint flag on disk after the checkpoint block")
         step("the Stop-hook checkpoint sets no owed flag for session A", no_owed_flag(c, SID))
         step("session A's Bash call is allowed after the Stop-hook checkpoint",
              allowed_why(guard_call(c, SID, "Bash", BASH)))
@@ -2566,7 +2826,9 @@ def case_over_limit_file_edit_shrink_passes_grow_refused():
 # --------------------------------------------------------------------------- part 8
 # A Read clears the reread flag only when its range counts: at most READ_CAP_TOKENS = 25000 tokens and at most
 # 2000 lines (the Read default when no limit is given). The hook cannot see what a Read returned, so a range over
-# the cap counts nothing. An agent's rewrite of the handoff sets the same flag (decision precompact-handoff, item 9).
+# the cap counts nothing. An agent's write of the handoff sets the read flag, unless the checkpoint flag asks for it:
+# only the write a pre-compaction checkpoint asked for owes no read (decision precompact-handoff, rule 3). A text
+# change while a read is owed drops the lines read.
 
 READ_CAP_TOKENS = 25000
 
@@ -2669,10 +2931,12 @@ def case_range_over_2000_lines_counts_nothing():
 
 
 def case_agent_write_sets_read_flag():
-    """An agent's Write of the session's handoff sets the reread flag. The main session's next Bash call is refused
-    by handoff-unread, and the refusal says an agent rewrote the handoff. The agent's write sets no audit flag."""
+    """Inside the post-compaction window (the audit flag on disk), an agent's Write of the session's handoff sets the
+    reread flag. The main session's next Bash call is refused by handoff-unread, and the refusal says an agent rewrote
+    the handoff. The agent's write leaves the audit flag as it was."""
     c = Case("agent-write-flag")
     try:
+        seed_window_flag(audit_flag(c, SID))
         put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
         step("no reread flag before the agent writes",
              "" if not flag_set(c, SID) else "the reread flag is set before any agent write")
@@ -2687,17 +2951,112 @@ def case_agent_write_sets_read_flag():
         step("the refusal says an agent rewrote the handoff",
              "" if "agent" in got[1].lower() and "rewrote" in got[1].lower()
              else "the refusal does not say an agent rewrote it: %r" % got[1][:120])
-        step("the agent's write sets no audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is set after the agent's write")
+        step("the agent's write leaves the audit flag as it was",
+             "" if flag_text(audit_flag(c, SID)) == "1"
+             else "the audit flag reads %r after the agent's write, want \"1\"" % flag_text(audit_flag(c, SID)))
+    finally:
+        c.cleanup()
+
+
+def case_agent_write_outside_window_without_checkpoint_owes_read():
+    """Outside the post-compaction window, with no checkpoint flag on disk, an agent's Write of the handoff is not the
+    write a checkpoint asked for. It owes the session one whole read: the session's next Bash call is refused by
+    handoff-unread, and the refusal names the agent's write. The Edit and MultiEdit paths share
+    reread_check.agent_rewrite's tool-name test with the Write path, so this one Write case covers them. Red on the old
+    code, which gates the agent's write to the window and sets no read flag outside it (decision precompact-handoff,
+    rule 3)."""
+    c = Case("agent-write-outside-window")
+    try:
+        put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
+        if not step("no window flag and no checkpoint flag before the agent writes",
+                    "" if not (os.path.isfile(audit_flag(c, SID)) or os.path.isfile(rewrite_flag(c, SID))
+                               or os.path.isfile(checkpoint_flag(c, SID)))
+                    else "a window or checkpoint flag is on disk before the agent's write"):
+            return
+        rewritten = handoff_text(700)
+        if not step("the agent's Write is allowed", allowed_why(write_handoff(c, rewritten, agent_id=AGENT_ID))):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        if not step("the agent's write with no checkpoint flag owes the read: the reread flag is set",
+                    "" if flag_set(c, SID)
+                    else "the agent's write outside the window, with no checkpoint flag, set no reread flag"):
+            return
+        got = guard_call(c, SID, "Bash", BASH)
+        if not step("the main session's next Bash call is refused by handoff-unread after the agent's write",
+                    refused_by(got, HANDOFF_RULE)):
+            return
+        step("the refusal says an agent rewrote the handoff",
+             "" if "agent" in got[1].lower() and "rewrote" in got[1].lower()
+             else "the refusal does not say an agent rewrote it: %r" % got[1][:120])
+    finally:
+        c.cleanup()
+
+
+def case_agent_checkpoint_write_outside_window_owes_nothing():
+    """Outside the post-compaction window, with the checkpoint flag on disk, an agent's Write of the handoff is the write
+    the checkpoint asked for: it owes no read, and it consumes the checkpoint flag. A Write of another file by the same
+    agent leaves the flag on disk, so only the handoff write consumes it. Red on the old code, which sets the reread flag
+    on an agent's write of the handoff and leaves the checkpoint flag alone (decision precompact-handoff, rule 3)."""
+    c = Case("agent-checkpoint-outside")
+    try:
+        put(checkpoint_flag(c, SID), "1")
+        put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
+        if not step("the checkpoint flag is on disk and no window flag before the agent writes",
+                    "" if os.path.isfile(checkpoint_flag(c, SID))
+                    and not (os.path.isfile(audit_flag(c, SID)) or os.path.isfile(rewrite_flag(c, SID)))
+                    else "the checkpoint flag is missing, or a window flag is on disk, before the agent's write"):
+            return
+        if not step("the agent's Write of another file is allowed",
+                    allowed_why(guard_call(c, SID, "Write", write_call(c), agent_id=AGENT_ID))):
+            return
+        step("an agent's Write of another file leaves the checkpoint flag on disk",
+             "" if os.path.isfile(checkpoint_flag(c, SID))
+             else "the agent's Write of another file consumed the checkpoint flag")
+        rewritten = handoff_text(700)
+        if not step("the agent's Write of the handoff is allowed",
+                    allowed_why(write_handoff(c, rewritten, agent_id=AGENT_ID))):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the agent's write with the checkpoint flag sets no reread flag",
+              not flag_set(c, SID), "the agent's write with the checkpoint flag set the reread flag")
+        check("the agent's write with the checkpoint flag consumes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        step("the main session's Bash call is allowed after the agent's checkpoint write",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+    finally:
+        c.cleanup()
+
+
+def case_agent_write_in_rewrite_window_sets_read_flag():
+    """Inside the post-compaction window with the rewrite flag alone (the audit has passed and the rewrite is owed its
+    judgment), an agent's Write of the handoff sets the reread flag: the main session's next Bash call is refused by
+    handoff-unread, and the refusal says an agent rewrote the handoff."""
+    c = Case("agent-write-rewrite-window")
+    try:
+        seed_window_flag(rewrite_flag(c, SID))
+        put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
+        rewritten = handoff_text(700)
+        if not step("the agent's Write is allowed", allowed_why(write_handoff(c, rewritten, agent_id=AGENT_ID))):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        got = guard_call(c, SID, "Bash", BASH)
+        if not step("the main session's Bash call is refused by handoff-unread after an agent's write in the rewrite window",
+                    refused_by(got, HANDOFF_RULE)):
+            return
+        step("the refusal says an agent rewrote the handoff",
+             "" if "agent" in got[1].lower() and "rewrote" in got[1].lower()
+             else "the refusal does not say an agent rewrote it: %r" % got[1][:120])
     finally:
         c.cleanup()
 
 
 def case_agent_edit_sets_read_flag():
-    """An agent's Edit of the session's handoff sets the reread flag, as its Write does: the main session's next
-    Bash call is refused by handoff-unread, and the refusal says an agent rewrote the handoff."""
+    """Inside the post-compaction window, an agent's Edit of the session's handoff sets the reread flag, as its Write
+    does: the main session's next Bash call is refused by handoff-unread, and the refusal says an agent rewrote the
+    handoff."""
     c = Case("agent-edit-flag")
     try:
+        seed_window_flag(audit_flag(c, SID))
         put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
         step("no reread flag before the agent edits",
              "" if not flag_set(c, SID) else "the reread flag is set before any agent edit")
@@ -2717,10 +3076,12 @@ def case_agent_edit_sets_read_flag():
 
 
 def case_agent_multiedit_sets_read_flag():
-    """An agent's MultiEdit of the session's handoff sets the reread flag, as its Edit does: the main session's next
-    Bash call is refused by handoff-unread, and the refusal says an agent rewrote the handoff."""
+    """Inside the post-compaction window, an agent's MultiEdit of the session's handoff sets the reread flag, as its
+    Edit does: the main session's next Bash call is refused by handoff-unread, and the refusal says an agent rewrote
+    the handoff."""
     c = Case("agent-multiedit-flag")
     try:
+        seed_window_flag(audit_flag(c, SID))
         put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
         step("no reread flag before the agent's MultiEdit",
              "" if not flag_set(c, SID) else "the reread flag is set before any agent MultiEdit")
@@ -2761,10 +3122,12 @@ def case_main_write_sets_no_flag():
 
 
 def case_agent_rewrite_partial_read_keeps_flag_whole_read_clears():
-    """After an agent's rewrite sets the flag, a partial Read (lines 1-10 of 20) keeps it set, and a whole Read
-    (no offset, no limit) clears it. The same range rule as a compaction's flag."""
+    """Inside the post-compaction window, after an agent's rewrite sets the flag, a partial Read (lines 1-10 of 20)
+    keeps it set, and a whole Read (no offset, no limit) clears it. The same range rule as a compaction's flag. The
+    audit is still owed, so the next Bash call is refused by compaction-audit, not allowed."""
     c = Case("agent-partial-whole")
     try:
+        seed_window_flag(audit_flag(c, SID))
         put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
         rewritten = handoff_text(700)
         if not step("the agent's Write is allowed", allowed_why(write_handoff(c, rewritten, agent_id=AGENT_ID))):
@@ -2783,8 +3146,105 @@ def case_agent_rewrite_partial_read_keeps_flag_whole_read_clears():
             return
         step("after the whole Read the reread flag is cleared",
              "" if not flag_set(c, SID) else "the whole Read did not clear the reread flag")
-        step("the main session's Bash call is allowed after the whole Read",
-             allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the main session's Bash call is refused by compaction-audit after the whole Read, the audit still owed",
+             refused_by(guard_call(c, SID, "Bash", BASH), AUDIT_RULE))
+    finally:
+        c.cleanup()
+
+
+# A read is owed after a compaction. Lines read of one text of the handoff count for none of another: a text change
+# drops them (the digest of the text the ranges were read from). The cases below read lines 1-10 of a 20-line handoff,
+# change the text at line 4, then read lines 11-20.
+
+TWENTY = handoff_text(600)   # 20 lines: the six sections (19 lines) and one filler line
+REWRITE = TWENTY.replace("Fix the handoff.", "Fix the handoff now.", 1)   # line 4 changes: lines 1-10 are unread
+
+
+def owed_split_read(c, rewrite):
+    """A compaction owes the handoff's read. Lines 1-10 of TWENTY are read. Then `rewrite(c)` changes the handoff to
+    REWRITE (None for no change), and lines 11-20 are read. True when the compaction, the partial Read, the rewrite and
+    the Read of lines 11-20 all hold."""
+    if not step("PostCompact exits 0", exit_why(compact_with(c, SID, TWENTY))):
+        return False
+    if not step("the Read of lines 1-10 exits 0", exit_why(read_range(c, SID, c.handoff(SID), offset=1, limit=10))):
+        return False
+    if not step("the Read of lines 1-10 keeps the reread flag set",
+                "" if flag_set(c, SID) else "the Read of lines 1-10 cleared the reread flag"):
+        return False
+    if rewrite is not None and not rewrite(c):
+        return False
+    return step("the Read of lines 11-20 exits 0", exit_why(read_range(c, SID, c.handoff(SID), offset=11, limit=10)))
+
+
+def agent_rewrite_owed(c):
+    """An agent's Write of REWRITE over the handoff, inside the window the owed read opened. True when it is allowed."""
+    if not step("the agent's Write of the handoff is allowed",
+                allowed_why(write_handoff(c, REWRITE, agent_id=AGENT_ID))):
+        return False
+    put_bytes(c.handoff(SID), REWRITE.encode("utf-8"))
+    return True
+
+
+def untagged_rewrite_owed(c):
+    """REWRITE replaces the handoff's text with no Write, Edit or MultiEdit for the guard to tag, as a write from a
+    Bash call would. The text change alone must drop the lines read, whoever made it."""
+    put_bytes(c.handoff(SID), REWRITE.encode("utf-8"))
+    return True
+
+
+def rewrite_then_read_rest(c):
+    """After owed_split_read with a rewrite: the flag stays set, Bash is refused by handoff-unread, a whole Read clears
+    the flag, and the audit is still owed, so Bash is then refused by compaction-audit. True when every step holds."""
+    if not step("the Read of lines 11-20 keeps the reread flag set after the rewrite",
+                "" if flag_set(c, SID) else "the Read of lines 11-20 cleared the reread flag, though lines 1-10 of "
+                "the rewritten handoff were never read"):
+        return False
+    if not step("the Bash call is refused by handoff-unread after the rewrite and the Read of lines 11-20",
+                refused_by(guard_call(c, SID, "Bash", BASH), HANDOFF_RULE)):
+        return False
+    whole = read_range(c, SID, c.handoff(SID))
+    if not step("the whole Read of the rewritten handoff exits 0", exit_why(whole)):
+        return False
+    if not step("the whole Read of the rewritten handoff clears the reread flag",
+                "" if not flag_set(c, SID) else "the whole Read did not clear the reread flag"):
+        return False
+    return step("the Bash call is then refused by compaction-audit, the audit flag still owed",
+                refused_by(guard_call(c, SID, "Bash", BASH), AUDIT_RULE))
+
+
+def case_rewrite_while_owed_drops_read_ranges():
+    """A compaction owes the handoff's read, and lines 1-10 of a 20-line handoff are read. Then the text changes at
+    line 4 with no tagged write. Lines 1-10 of the new text were never read, so the Read of lines 11-20 must leave the
+    reread flag set. Red where the ranges are not keyed to the text they were read from."""
+    c = Case("rewrite-owed")
+    try:
+        if owed_split_read(c, untagged_rewrite_owed):
+            rewrite_then_read_rest(c)
+    finally:
+        c.cleanup()
+
+
+def case_agent_rewrite_in_window_drops_read_ranges():
+    """The same split read, with the rewrite made by an agent's Write inside the post-compaction window. The Write sets
+    the reread flag and the lines read before it count for none of the new text, so the Read of lines 11-20 keeps the
+    flag set. Green on the old code too, where the agent's write already drops the ranges: it pins that rule."""
+    c = Case("agent-rewrite-owed")
+    try:
+        seed_window_flag(audit_flag(c, SID))
+        if owed_split_read(c, agent_rewrite_owed):
+            rewrite_then_read_rest(c)
+    finally:
+        c.cleanup()
+
+
+def case_owed_split_read_clears_without_rewrite():
+    """The control for the two cases above, with no rewrite: lines 1-10, then lines 11-20 of the same 20-line handoff
+    cover every line, so the second Read clears the reread flag. Green on the old code."""
+    c = Case("owed-split")
+    try:
+        if owed_split_read(c, None):
+            step("with no rewrite, the Reads of lines 1-10 and 11-20 clear the reread flag",
+                 "" if not flag_set(c, SID) else "the reread flag is still set after lines 1-10 and 11-20")
     finally:
         c.cleanup()
 
@@ -2935,6 +3395,13 @@ def spawn_result(tu, content, **extra):
     return rec("user", [{"type": "tool_result", "tool_use_id": tu, "content": content}], **extra)
 
 
+def request_blob(tu, tool_input):
+    """A resumed session's api-request-blob record: a copy of an earlier request, with no timestamp, that re-quotes the
+    spawn call `tu`. The shape is the one a real transcript holds: a top-level message whose content lists the call."""
+    return json.dumps({"type": "api-request-blob", "hash": "h1", "sessionId": SID,
+                       "message": {"content": [{"type": "tool_use", "id": tu, "name": "Agent", "input": tool_input}]}})
+
+
 def write_transcript_at(c, lines):
     """The session's transcript, where SESSION_TRANSCRIPT names it. The hooks run with cwd = c.proj."""
     put(os.path.join(c.proj, SESSION_TRANSCRIPT), "\n".join(lines) + "\n")
@@ -2986,14 +3453,22 @@ def state_json(c, sid):
         return f.read()
 
 
-def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False):
+def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseline=BASELINE, chained=False,
+                 full=False, baseline_text=None, rewrite_text=None, before_stop=None):
     """One compaction, one audit and one rewrite. The handoff holds `baseline` at PreCompact. The audit's result is
     `mode`: sync (`reply`, or AUDIT_REPLY when none is given, as its tool result), async (the audit still runs: its
     launch result only), or null (a result the transcript cannot read). Then the handoff becomes handoff_with(tokens),
     and Stop runs. With `chained`, a Stop before the spawn blocks for the audit, and the Stop after the rewrite runs
     with stop_hook_active true, as a Stop does after an earlier block. Returns the runs and the rewrite flag: pre,
-    post, read, first (the Stop before the spawn; None unless chained), spawn (the guard's decision), flag, stop."""
-    put(c.handoff(sid), handoff_with(baseline))
+    post, read, first (the Stop before the spawn; None unless chained), spawn (the guard's decision), flag, stop.
+    `full` routes the rewrite through the guard instead: a six-section handoff (full_handoff) written by a plain Write
+    after one plain Bash call that opens the audit hold. `baseline_text`, `rewrite_text` replace the texts the flow
+    writes. `before_stop(c)` runs just before Stop, for a case that changes the gh answers. The result also holds
+    window (the rewrite flag after the plain call), write (the guard's process result for the Write), and calls and
+    calls_after (the gh calls before and after Stop)."""
+    base_text = baseline_text if baseline_text is not None else (
+        full_handoff(work=tok_lines(baseline)) if full else handoff_with(baseline))
+    put(c.handoff(sid), base_text)
     before = [rec("user", [{"type": "text", "text": "hello"}])] + launch_shell(JOB_DEAD, "tu-dead")
     write_transcript_at(c, before)
     pre = pre_compact_at(c, sid)
@@ -3012,15 +3487,53 @@ def rewrite_flow(c, sid, tokens, mode="sync", probe_log=None, reply=None, baseli
             "isAsync": True, "status": "async_launched", "agentId": AUDIT_AGENT, "outputFile": "/wave2/audit.output"}))
     after += [finish(JOB_DEAD)] + launch_shell(JOB_NEW, "tu-new")
     write_transcript_at(c, before + after)
-    put(c.handoff(sid), handoff_with(tokens))
+    window = write = None
+    if full:
+        guard_proc(c, sid, "Bash", BASH)   # the plain call that opens the audit hold and sets <sid>.rewrite
+        window = os.path.isfile(c.state("%s.rewrite" % sid))
+        text = rewrite_text if rewrite_text is not None else full_handoff(work=tok_lines(tokens))
+        write = guard_proc(c, sid, "Write", {"file_path": c.handoff(sid), "content": text})
+        put(c.handoff(sid), text)
+        c.read(sid, c.handoff(sid))   # the whole read a guarded rewrite owes (rewrite_read_owed), before Stop
+    else:
+        put(c.handoff(sid), handoff_with(tokens))
+    if before_stop is not None:
+        before_stop(c)
+    calls = len(gh_calls(c))
     stop = stop_at(c, sid, probe_log, active=chained)
-    return {"pre": pre, "post": post, "read": rd, "first": first, "spawn": spawn, "flag": flag, "stop": stop}
+    return {"pre": pre, "post": post, "read": rd, "first": first, "spawn": spawn, "flag": flag, "stop": stop,
+            "window": window, "write": write, "calls": calls, "calls_after": len(gh_calls(c))}
 
 
 def flow_why(flow):
-    """'' when the compaction, the read and the audit spawn ran, and the spawn was allowed."""
-    return (exit_why(flow["pre"]) or exit_why(flow["post"]) or exit_why(flow["read"])
-            or allowed_why(flow["spawn"]))
+    """'' when the compaction, the read and the audit spawn ran, and the spawn was allowed. A guard-routed flow also
+    needs the plain call to open the rewrite window, and the rewrite's Write to be allowed."""
+    why = exit_why(flow["pre"]) or exit_why(flow["post"]) or exit_why(flow["read"]) or allowed_why(flow["spawn"])
+    if why or flow["write"] is None:
+        return why
+    if not flow["window"]:
+        return "the plain call did not open the rewrite window (no %s.rewrite)" % SID
+    return allowed_why(guard_verdict(flow["write"])[:2])
+
+
+def guard_verdict(proc):
+    """(decision, reason, systemMessage) of one guard process result. An empty stdout is an allow. A systemMessage
+    with no decision is an allow that carries the message, as a warning does."""
+    out = (proc.stdout or "").strip()
+    if proc.returncode != 0:
+        return "exit %d" % proc.returncode, tail(proc.stderr), ""
+    if not out:
+        return "allow", "", ""
+    obj = json_or_none(out)
+    if not isinstance(obj, dict):
+        return "unparsable", out[:120], ""
+    msg = str(obj.get("systemMessage", "") or "")
+    block = obj.get("hookSpecificOutput")
+    if isinstance(block, dict):
+        return str(block.get("permissionDecision", "unparsable")), str(block.get("permissionDecisionReason", "")), msg
+    if msg:
+        return "allow", "", msg
+    return "unparsable", out[:120], msg
 
 
 def rewrite_block_why(stop, token):
@@ -3093,7 +3606,8 @@ def case_foreign_audit_spawn_keeps_flag():
 
 
 def case_audit_spawn_sets_rewrite_flag():
-    """The Audit: spawn that clears the audit flag also sets <sid>.rewrite, the flag the Stop judgment waits for."""
+    """The Audit: spawn marks the audit flag sent, the hold. When the hold opens on the next call, that call sets
+    <sid>.rewrite, the flag the Stop judgment waits for. The spawn itself sets no rewrite flag."""
     c = Case("rewrite-flag")
     try:
         post, rd = compact(c, SID)
@@ -3102,10 +3616,13 @@ def case_audit_spawn_sets_rewrite_flag():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
-        step("the audit spawn clears the audit flag",
-             "" if not os.path.isfile(audit_flag(c, SID)) else "the audit flag is still set after the spawn")
-        step("the audit spawn sets the rewrite flag, state/handoff/<sid>.rewrite",
-             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the Audit: spawn" % SID)
+        step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
+        step("the spawn itself sets no rewrite flag",
+             "" if not os.path.isfile(c.state("%s.rewrite" % SID)) else "the rewrite flag is set by the spawn itself")
+        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the open hold sets the rewrite flag, state/handoff/<sid>.rewrite",
+             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)
     finally:
         c.cleanup()
 
@@ -3155,7 +3672,10 @@ def case_stop_blocks_dropped_pr_or_fb():
 
 def case_done_or_stale_token_may_be_dropped():
     """A rewrite that drops the DONE PR, the STALE id and the dead baseline job passes Stop, and the passing Stop
-    clears the rewrite flag. Its twin: a rewrite that drops a token the audit did not list is refused."""
+    clears the rewrite flag. Its twin: a rewrite that drops a token the audit did not list is refused.
+    Re-pinned (decision precompact-handoff, 17:19 CST Nov 26, 2026): the audit's DONE and STALE lists still free an id with
+    no REST read, so the DONE path makes no gh call (the stand-in is on PATH and fails by default). Part 12 holds the
+    proof path. This case's expectations are unchanged."""
     c1 = Case("done-ok")
     try:
         f = rewrite_flow(c1, SID, KEPT)
@@ -3163,6 +3683,7 @@ def case_done_or_stale_token_may_be_dropped():
             return
         step("a rewrite that drops the DONE PR, the STALE id and the dead job passes Stop",
              rewrite_passes_why(f["stop"]))
+        step("the DONE and STALE path makes no gh call", "" if not gh_calls(c1) else "gh calls: %r" % gh_calls(c1))
         step("the passing Stop clears the rewrite flag",
              "" if not os.path.isfile(c1.state("%s.rewrite" % SID)) else "the rewrite flag is still set after the pass")
     finally:
@@ -3269,8 +3790,11 @@ def case_failed_precompact_passes_and_clears():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
-        step("the audit spawn sets the rewrite flag",
-             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the spawn" % SID)
+        step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID))
+        step("the next call, with no transcript to read, opens the hold: Bash is allowed",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+        step("the open hold sets the rewrite flag",
+             "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the hold opened" % SID)
         put(c.handoff(SID), handoff_with(without(KEPT, BASE_PR_OPEN)))
         stop = stop_at(c, SID)
         step("with a failed PreCompact state, Stop passes without judging the rewrite", rewrite_passes_why(stop))
@@ -3397,16 +3921,33 @@ def case_f3_closed_feedback_done_may_be_dropped():
 def parse_audit_run(c, text):
     """parse_audit of `text`, run as the hook loads it: scratch copies of reread_check.py, precompact_handoff.py and
     shared_names.py in one dir. Returns (parsed, why): why names the one cause when the run itself fails."""
-    d = c.dir("parse_audit")
-    for src, name in ((READ_CHECK, "reread_check.py"), (PRECOMPACT, "precompact_handoff.py"),
-                      (os.path.join(HERE, "shared_names.py"), "shared_names.py")):
-        shutil.copy(src, os.path.join(d, name))
+    d = hook_dir(c, "parse_audit")
     code = "import json, sys; import reread_check as r; print(json.dumps(r.parse_audit(sys.stdin.read())))"
     proc = subprocess.run([sys.executable, "-c", code], cwd=d, input=text, capture_output=True, text=True,
                           env=c.env(), timeout=120)
     if proc.returncode != 0:
         return None, "parse_audit did not run: rc=%r err=%r" % (proc.returncode, tail(proc.stderr))
     return json.loads(proc.stdout.strip() or "null"), ""
+
+
+def audit_reply_of(c, lines):
+    """audit_reply of the transcript `lines`, written at SESSION_TRANSCRIPT in c.proj, run in a child process that
+    loads the scratch copies of the hook (hook_dir). The path stays relative: audit_spawn accepts a spawn only when its
+    prompt names the exact path that audit_reply is given. Returns (agent, parsed, why): `why` names the one cause when
+    the child run itself fails."""
+    write_transcript_at(c, lines)
+    d = hook_dir(c, "audit_reply")
+    code = ("import json, sys; sys.path.insert(0, %r); import reread_check as r; "
+            "print(json.dumps(r.audit_reply(%r)))" % (d, SESSION_TRANSCRIPT))
+    proc = subprocess.run([sys.executable, "-c", code], cwd=c.proj, capture_output=True, text=True,
+                          env=c.env(), timeout=120)
+    if proc.returncode != 0:
+        return None, None, "audit_reply did not run: rc=%r err=%r" % (proc.returncode, tail(proc.stderr))
+    try:
+        agent, parsed = json.loads(proc.stdout.strip())
+    except ValueError:
+        return None, None, "audit_reply printed no (agent, parsed) pair: %r" % tail(proc.stdout)
+    return agent, parsed, ""
 
 
 def case_n1_prose_line_is_not_a_heading():
@@ -3506,8 +4047,7 @@ def case_f6_missing_handoff_passes_and_keeps_flag():
         spawn = guard_call(c, SID, "Agent", AUDIT_SPAWN)
         if not step("the Audit: spawn is allowed", allowed_why(spawn)):
             return
-        if not step("the audit spawn sets the rewrite flag",
-                    "" if os.path.isfile(c.state("%s.rewrite" % SID)) else "no %s.rewrite flag after the spawn" % SID):
+        if not step("the audit spawn marks the audit flag sent, the hold", audit_sent(c, SID)):
             return
         os.remove(c.handoff(SID))
         stop = stop_at(c, SID)
@@ -3518,9 +4058,931 @@ def case_f6_missing_handoff_passes_and_keeps_flag():
         c.cleanup()
 
 
+def case_audit_reply_skips_request_blob():
+    """audit_reply skips a resumed session's api-request-blob record. The blob re-quotes the audit spawn's tool_use after
+    the spawn's own result. Read as a new spawn, it wipes the reply and the background agent id, so audit_reply gives
+    (None, None) and the Stop check takes the audit's reply for unreadable. Each blob check expects the reply the
+    control reads from the same records without the blob."""
+    c = Case("audit-reply-blob")
+    try:
+        lists = {"MISSING": [PR_MISSING], "STALE": [BASE_FB_STALE], "DONE": [BASE_PR_DONE]}
+        call = spawn_call("tu-audit", AUDIT_SPAWN)
+        launch = spawn_result("tu-audit", "Async agent launched", toolUseResult={
+            "isAsync": True, "status": "async_launched", "agentId": AUDIT_AGENT, "outputFile": "/wave2/audit.output"})
+        report = rec("user", [{"type": "text", "text": "<task-notification>\n<task-id>%s</task-id>\n<result>\n%s"
+                                                       "</result>\n</task-notification>" % (AUDIT_AGENT, AUDIT_REPLY)}])
+        blob = request_blob("tu-audit", AUDIT_SPAWN)
+
+        sync_reply = spawn_result("tu-audit", AUDIT_REPLY)
+        agent, parsed, why = audit_reply_of(c, [call, sync_reply])
+        if not step("control: audit_reply runs on a sync spawn's reply", why):
+            return
+        check("control: the sync reply is read, with no agent id", (agent, parsed) == (None, lists),
+              "audit_reply gave %r" % ((agent, parsed),))
+        agent, parsed, why = audit_reply_of(c, [call, sync_reply, blob])
+        if not step("blob: audit_reply runs with a request blob after a sync reply", why):
+            return
+        check("blob after a sync reply: audit_reply still reads the reply", (agent, parsed) == (None, lists),
+              "the blob that re-quotes the spawn wiped the reply: audit_reply gave %r" % ((agent, parsed),))
+
+        agent, parsed, why = audit_reply_of(c, [call, launch, report])
+        if not step("control: audit_reply runs on a background spawn's report", why):
+            return
+        check("control: the background report is read, with the agent id", (agent, parsed) == (AUDIT_AGENT, lists),
+              "audit_reply gave %r" % ((agent, parsed),))
+        agent, parsed, why = audit_reply_of(c, [call, launch, blob, report])
+        if not step("blob: audit_reply runs with a request blob after a background launch", why):
+            return
+        check("blob after a background launch: audit_reply still reads the agent and its report",
+              (agent, parsed) == (AUDIT_AGENT, lists),
+              "the blob that re-quotes the spawn wiped the agent id: audit_reply gave %r" % ((agent, parsed),))
+    finally:
+        c.cleanup()
+
+
+# --------------------------------------------------------------------------- part 11
+# The checkpoint flag (decision precompact-handoff, rule 3). The Stop-hook checkpoint block leaves <sid>.checkpoint for
+# the handoff write it asks for. That one write owes no read, and it consumes the flag. Every other handoff write owes
+# its read. PostCompact drops the flag. The SessionEnd clear and the sweep are in part 1, and the nudge's own drop and
+# write are in hooks/test_precompact_handoff.py. Without the flag, a main-session write in the rewrite window owes its one
+# whole read: tests/guard/s43741-compaction-audit-hold.py, _ah_rewrite_after_report_sets_read_flag and its twin
+# _ah_second_rewrite_same_window_sets_no_flag, which run under hooks/test_guard.py.
+
+
+def case_agent_checkpoint_write_in_rewrite_window_owes_nothing():
+    """Inside the post-compaction window (the rewrite flag on disk, unmarked), with the checkpoint flag on disk, an agent's
+    Write of the handoff owes no read: no reread flag, the checkpoint flag consumed, the rewrite flag left as it was, and
+    the session's next Bash call allowed. Red on the old code, which sets the reread flag on every agent write in the
+    window."""
+    c = Case("agent-checkpoint-window")
+    try:
+        seed_window_flag(rewrite_flag(c, SID))
+        put(checkpoint_flag(c, SID), "1")
+        put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
+        rewritten = handoff_text(700)
+        if not step("the agent's Write of the handoff is allowed",
+                    allowed_why(write_handoff(c, rewritten, agent_id=AGENT_ID))):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the agent's write in the rewrite window with the checkpoint flag sets no reread flag",
+              not flag_set(c, SID), "the agent's write set the reread flag")
+        check("the agent's write in the rewrite window with the checkpoint flag consumes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        check("the agent's write in the rewrite window leaves the rewrite flag as it was",
+              flag_text(rewrite_flag(c, SID)) == "1", "the rewrite flag reads %r" % flag_text(rewrite_flag(c, SID)))
+        step("the main session's Bash call is allowed after the agent's checkpoint write in the rewrite window",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+    finally:
+        c.cleanup()
+
+
+def case_main_checkpoint_write_in_rewrite_window_owes_nothing():
+    """Inside the post-compaction window (the rewrite flag on disk, unmarked), the main session's Write of the handoff
+    that the checkpoint asked for owes no read: no reread flag, the checkpoint flag consumed, and the rewrite flag not
+    marked as read. Red on the old code, whose rewrite_read_owed sets the read flag on the session's first write in the
+    window."""
+    c = Case("main-checkpoint-window")
+    try:
+        seed_window_flag(rewrite_flag(c, SID))
+        put(checkpoint_flag(c, SID), "1")
+        put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
+        rewritten = handoff_text(700)
+        if not step("the main session's Write of the handoff is allowed", allowed_why(write_handoff(c, rewritten))):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the main session's checkpoint write in the rewrite window sets no reread flag",
+              not flag_set(c, SID), "the main session's checkpoint write set the reread flag")
+        check("the main session's checkpoint write in the rewrite window consumes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        check("the main session's checkpoint write leaves the rewrite flag unmarked, so no read is owed",
+              flag_text(rewrite_flag(c, SID)) == "1", "the rewrite flag reads %r" % flag_text(rewrite_flag(c, SID)))
+        step("the main session's Bash call is allowed after its checkpoint write in the rewrite window",
+             allowed_why(guard_call(c, SID, "Bash", BASH)))
+    finally:
+        c.cleanup()
+
+
+def case_main_checkpoint_write_outside_window_consumes_flag():
+    """Outside the post-compaction window, with the checkpoint flag on disk, the main session's Write of the handoff
+    consumes the checkpoint flag, so the flag cannot wait for a later agent write. The Write itself sets no reread flag.
+    Red on the old code, which leaves the checkpoint flag alone."""
+    c = Case("main-checkpoint-outside")
+    try:
+        put(checkpoint_flag(c, SID), "1")
+        put_bytes(c.handoff(SID), handoff_text(600).encode("utf-8"))
+        rewritten = handoff_text(700)
+        if not step("the main session's Write of the handoff is allowed", allowed_why(write_handoff(c, rewritten))):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the main session's checkpoint write outside the window consumes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        check("the main session's checkpoint write outside the window sets no reread flag",
+              not flag_set(c, SID), "the main session's checkpoint write set the reread flag")
+    finally:
+        c.cleanup()
+
+
+def case_post_compact_drops_checkpoint_flag():
+    """PostCompact drops the checkpoint flag, so a checkpoint left before a compaction cannot exempt a write after it.
+    Red on the old code, which leaves the flag on disk."""
+    c = Case("post-compact-checkpoint")
+    try:
+        c.seed_handoff(SID)
+        put(checkpoint_flag(c, SID), "1")
+        post = c.post_compact(SID)
+        if not step("PostCompact exits 0", exit_why(post)):
+            return
+        step("PostCompact removes the checkpoint flag",
+             "" if not os.path.isfile(checkpoint_flag(c, SID))
+             else "the checkpoint flag is still on disk after PostCompact")
+    finally:
+        c.cleanup()
+
+
+def case_checkpoint_flag_past_cap_owes_read():
+    """A checkpoint flag older than AUDIT_HOLD_CAP_SECONDS is not honoured (the time-boxed flag pick, decision
+    precompact-handoff, rule 3). A continuation Stop, its ask ignored, leaves the flag on disk. Past the cap, the
+    agent's Write of the handoff is an unrelated write: it owes the session its read, and the stale flag is gone.
+    Red on the old code, which has no age test, so the Write takes the flag and owes nothing (finding F1)."""
+    cap = audit_hold_cap()
+    c = Case("checkpoint-past-cap")
+    try:
+        c.seed_handoff(SID)
+        block = c.nudge(SID, size=210000)
+        if not step("the Stop-hook checkpoint exits 0", exit_why(block)):
+            return
+        if not step("the Stop-hook checkpoint block leaves the checkpoint flag on disk",
+                    "" if os.path.isfile(checkpoint_flag(c, SID)) else "no checkpoint flag after the block"):
+            return
+        ignored = c.nudge(SID, size=210000, active=True)
+        if not step("the continuation Stop with the ask ignored exits 0", exit_why(ignored)):
+            return
+        if not step("hooks/reread_check.py assigns AUDIT_HOLD_CAP_SECONDS an integer, the flag's time box",
+                    "" if cap is not None else "no integer AUDIT_HOLD_CAP_SECONDS in hooks/reread_check.py"):
+            return
+        set_checkpoint_mtime(checkpoint_flag(c, SID))
+        rewritten = handoff_text(700)
+        got = handoff_write_at(c, rewritten, cap + 60)
+        if not step("the agent's Write of the handoff past the cap is allowed", allowed_why(got)):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the agent's write past the cap owes the read: the reread flag is set",
+              flag_set(c, SID), "the agent's write past the cap set no reread flag")
+        check("the agent's write past the cap removes the stale checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the stale checkpoint flag is still on disk")
+        step("the main session's Bash call is refused by handoff-unread after that write",
+             refused_by(guard_call(c, SID, "Bash", BASH), HANDOFF_RULE))
+    finally:
+        c.cleanup()
+
+
+def case_checkpoint_flag_survives_silent_stop_within_cap():
+    """A Stop that fires no block keeps a checkpoint flag within AUDIT_HOLD_CAP_SECONDS (the time-boxed flag pick,
+    decision precompact-handoff, rule 3). The checkpoint's own rewrite agent may still be writing when a Stop fires no
+    block, so the agent's handoff Write after that Stop owes nothing and takes the flag. Red on the old code, which
+    removes the flag at every Stop that fires no block (finding F2)."""
+    c = Case("checkpoint-silent-within-cap")
+    try:
+        c.seed_handoff(SID)
+        block = c.nudge(SID, size=210000)
+        if not step("the Stop-hook checkpoint exits 0", exit_why(block)):
+            return
+        if not step("the Stop-hook checkpoint block leaves the checkpoint flag on disk",
+                    "" if os.path.isfile(checkpoint_flag(c, SID)) else "no checkpoint flag after the block"):
+            return
+        set_checkpoint_mtime(checkpoint_flag(c, SID))
+        silent = c.nudge(SID, size=330000)
+        if not step("the Stop that fires no block exits 0", exit_why(silent)):
+            return
+        if not step("the 330k Stop, between two checkpoints, prints no checkpoint block",
+                    "" if "Context is about" not in silent.stdout
+                    else "it printed a checkpoint block: %r" % tail(silent.stdout, 120)):
+            return
+        check("a Stop that fires no block keeps the checkpoint flag within the cap on disk",
+              os.path.isfile(checkpoint_flag(c, SID)), "the Stop that fires no block removed the checkpoint flag")
+        rewritten = handoff_text(700)
+        got = handoff_write_at(c, rewritten, 60)
+        if not step("the agent's Write of the handoff within the cap is allowed", allowed_why(got)):
+            return
+        put_bytes(c.handoff(SID), rewritten.encode("utf-8"))
+        check("the agent's write within the cap after a silent Stop sets no reread flag",
+              not flag_set(c, SID), "the agent's write after the silent Stop set the reread flag, so it owes a read")
+        check("the agent's write within the cap after a silent Stop consumes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        step("the main session's Bash call is allowed after that write", allowed_why(guard_call(c, SID, "Bash", BASH)))
+    finally:
+        c.cleanup()
+
+
+def case_checkpoint_flag_continuation_stop_keeps_one_exemption():
+    """A continuation Stop (stop_hook_active true) leaves a fresh checkpoint flag on disk, and the flag exempts one
+    agent's handoff Write within AUDIT_HOLD_CAP_SECONDS (the time-boxed flag pick, decision precompact-handoff, rule
+    3): the first Write owes nothing and takes the flag, and the next Write owes the read. Green on the old code too,
+    which already returns before any removal at a continuation Stop, so this is the control for the keep side of the
+    pick."""
+    c = Case("checkpoint-continuation")
+    try:
+        c.seed_handoff(SID)
+        block = c.nudge(SID, size=210000)
+        if not step("the Stop-hook checkpoint exits 0", exit_why(block)):
+            return
+        if not step("the Stop-hook checkpoint block leaves the checkpoint flag on disk",
+                    "" if os.path.isfile(checkpoint_flag(c, SID)) else "no checkpoint flag after the block"):
+            return
+        cont = c.nudge(SID, size=210000, active=True)
+        if not step("the continuation Stop exits 0", exit_why(cont)):
+            return
+        check("a continuation Stop leaves the fresh checkpoint flag on disk",
+              os.path.isfile(checkpoint_flag(c, SID)), "the continuation Stop removed the checkpoint flag")
+        set_checkpoint_mtime(checkpoint_flag(c, SID))
+        first = handoff_write_at(c, handoff_text(700), 60)
+        if not step("the first agent's Write of the handoff within the cap is allowed", allowed_why(first)):
+            return
+        put_bytes(c.handoff(SID), handoff_text(700).encode("utf-8"))
+        check("the first agent's write within the cap owes nothing: the reread flag is not set",
+              not flag_set(c, SID), "the first agent's write set the reread flag")
+        check("the first agent's write within the cap takes the checkpoint flag",
+              not os.path.isfile(checkpoint_flag(c, SID)), "the checkpoint flag is still on disk")
+        second = handoff_write_at(c, handoff_text(800), 120)
+        if not step("the second agent's Write of the handoff is allowed", allowed_why(second)):
+            return
+        put_bytes(c.handoff(SID), handoff_text(800).encode("utf-8"))
+        check("the second agent's write owes the read: the reread flag is set",
+              flag_set(c, SID), "the second agent's write set no reread flag")
+    finally:
+        c.cleanup()
+
+
+# --------------------------------------------------------------------------- part 12
+# The drop check (decision precompact-handoff, 17:19 CST Nov 26, 2026; pick 00:47 CST Dec 2, 2026). A baseline #N or
+# fb- id may go in a rewrite when a proof shows it done. The proofs: GitHub REST shows the PR merged or closed, or the
+# session's feedback inbox marks the feedback id closed. The guard gathers the proofs at the write, into <sid>.gone,
+# while <sid>.rewrite exists. Stop judges the rewrite against the proofs and makes no REST call. A failed read, a 404, a
+# #N on a line that names another repo, an unreadable inbox and an id with an open twin keep the id. No guard refuses a
+# dropped token at the write; the rule handoff-item-desc is in the guard family file.
+
+FULL_SECTIONS = ("Goal", "Working premises", "Where things stand", "Work in flight", "Next steps", "Files and commands")
+PREMISE_LINE = "- P1 [ruling] Drops are proved by REST or the inbox. Source: owner, 2026-11-26. Checked never.\n"
+NO_LIST = "MISSING\n- none\nSTALE\n- none\nDONE\n- none\n"      # a readable audit reply that names no id
+STEP_MISSING = "\n".join(["MISSING", "- `step:foo` open step with no line in the handoff",
+                          "STALE", "- none", "DONE", "- none", ""])
+# One line per drop-case token. The line holds its token and no other id of the drop cases, so a rewrite that drops a
+# token drops exactly that line. #3844 names another owner/repo on its line; the local repo has it merged, so a
+# wrong local lookup would drop it.
+DROP_LINES = (
+    ("#3840", "- `#3840` merged pull request line"),
+    ("#3841", "- `#3841` closed, not merged, pull request line"),
+    ("#3842", "- `#3842` pull request line that REST does not know"),
+    ("#3843", "- `#3843` pull request line whose REST read fails"),
+    ("#3873", "- `#3873` open pull request line"),
+    ("#3844", "- `#3844` is the acme/widgets pull request, merged"),
+    ("#959", "- `#959` on q_max main, the pull request to merge"),   # another repo of the owner, by its bare name
+    ("#960", "- `#960` on %s, the pull request to merge" % GH_LOCAL_REPO),   # this repo, by its owner/name
+    ("fb-1320-1", "- `fb-1320-1` feedback line, closed in the inbox"),
+    ("fb-1321-2", "- `fb-1321-2` feedback line, closed once and open once"),
+    ("fb-1322-3", "- `fb-1322-3` feedback line, not in the inbox"),
+)
+# #959 and #960 are merged in the local repo's REST answers, so a wrong local lookup of either frees its drop.
+DROP_GH = {"#3840": GH_MERGED, "#3841": GH_CLOSED, "#3843": GH_FAILS, "#3844": GH_MERGED, "#3873": GH_OPEN,
+           "#959": GH_MERGED, "#960": GH_MERGED}
+INBOX_CLOSED = ("- fb-1320-1 [note] -> docs/notes/example.md [closed]\n"
+                "- fb-1321-2 [note] -> docs/notes/a.md [closed]\n"
+                "- fb-1321-2 [note] -> docs/notes/b.md\n")
+NAMES_FOR_OWNER = ["example-repo", "q_max"]   # this repo's bare name, and a second repo of the same owner
+NAMES_PAST_FIRST_PAGE = ["repo-%02d" % n for n in range(1, 31)] + ["q_max"]   # q_max is the 31st name
+STAND_LINES = ("- `#3873` open pull request line", "- `#3874` open pull request line")
+# A 295-character line: the bare name q_max sits past char 240, the cut the old PreCompact made. The control line has the
+# same length and names no repo.
+LONG_NAME_LINE = "- `#959` pull request to merge, " + "with its own words here, " * 10 + "on q_max main"
+LONG_PLAIN_LINE = "- `#959` pull request to merge, " + "with its own words here, " * 10 + "on the default branch"
+# 200 distinct ids, each on a line that names no repo, fill the id cap (IDS_KEPT = 200). #959 is the 201st id, past it.
+CAP_FILLER = ["- `#%d` open work line with its own words here" % n for n in range(4001, 4201)]
+CAP_PLAIN_959 = "- `#959` pull request to merge"
+
+
+def tok_lines(tokens):
+    """One line per token, with words beside it, as a handoff's Work in flight holds them."""
+    return ["- `%s` line of work" % t for t in tokens]
+
+
+def job_line(job):
+    return "- `%s` background job, still running at the Stop" % job   # the live-job rule needs it in every rewrite
+
+
+def full_handoff(work=(), stand=()):
+    """A handoff with all six sections: each line of `work` under Work in flight, each of `stand` under Where things
+    stand. The Working premises line is the same in every handoff a case writes, so no premise stamp changes."""
+    bodies = {
+        "Goal": "Fix the handoff drop check.\n",
+        "Working premises": PREMISE_LINE,
+        "Where things stand": "".join(line + "\n" for line in stand) or "Nothing standing.\n",
+        "Work in flight": "".join(line + "\n" for line in work) or "Nothing in flight.\n",
+        "Next steps": "The builder adds the check.\n",
+        "Files and commands": "hooks/reread_check.py and hooks/guard_handoff.py.\n",
+    }
+    return "# Handoff\n\n" + "".join("## %s\n%s\n" % (name, bodies[name]) for name in FULL_SECTIONS)
+
+
+def drop_base_text():
+    return full_handoff(work=[line for _, line in DROP_LINES])
+
+
+def drop_text(dropped):
+    """The rewrite of a drop case: every line but those of the `dropped` tokens, and the running job's line."""
+    return full_handoff(work=[line for tok, line in DROP_LINES if tok not in dropped] + [job_line(JOB_NEW)])
+
+
+def write_inbox(c, sid, text):
+    """The session's owner-feedback inbox, where local_time.inbox_paths puts it: <config>/handoffs/<sid>.inbox.md."""
+    path = os.path.join(c.cfg, "handoffs", "%s.inbox.md" % sid)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def drop_flow(c, dropped, gh=DROP_GH, inbox=None, before_stop=None, base_text=None, rewrite_text=None):
+    """One compaction, an audit that names no id, and a guard-routed rewrite that drops the `dropped` lines. `base_text`
+    and `rewrite_text` replace the handoff the compaction starts from and the rewrite the flow writes."""
+    gh_answers(c, gh)
+    if inbox is not None:
+        write_inbox(c, SID, inbox)
+    return rewrite_flow(c, SID, (), reply=NO_LIST, full=True,
+                        baseline_text=base_text if base_text is not None else drop_base_text(),
+                        rewrite_text=rewrite_text if rewrite_text is not None else drop_text(dropped),
+                        before_stop=before_stop)
+
+
+def case_drop_merged_pr_may_go():
+    """Fails on the old code. REST shows #3840 merged, so a rewrite that drops its line may go. The audit lists no id, so only
+    the proof can free it: on main the rewrite is refused. The names list is the owner's known list, which the write reads."""
+    c = Case("drop-merged")
+    try:
+        f = drop_flow(c, ("#3840",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3840, which REST shows merged, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_closed_pr_may_go():
+    """Fails on the old code. REST shows #3841 closed without a merge: the id may go, as a merged one may."""
+    c = Case("drop-closed")
+    try:
+        f = drop_flow(c, ("#3841",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3841, which REST shows closed, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_open_pr_is_kept():
+    """GREEN control. #3873 is open: the drop is refused at Stop, and the block names it."""
+    c = Case("drop-open")
+    try:
+        f = drop_flow(c, ("#3873",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops the open PR #3873 is refused at Stop", rewrite_block_why(f["stop"], "#3873"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_rest_failure_keeps():
+    """GREEN control. The REST read of #3843 fails (HTTP 500): UNKNOWN, so the id is kept and the drop is refused."""
+    c = Case("drop-rest-fails")
+    try:
+        f = drop_flow(c, ("#3843",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3843, whose REST read fails, is refused at Stop",
+             rewrite_block_why(f["stop"], "#3843"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_unknown_pr_keeps():
+    """GREEN control. REST answers 404 for #3842: no proof, so the id is kept and the drop is refused."""
+    c = Case("drop-404")
+    try:
+        f = drop_flow(c, ("#3842",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3842, which REST answers 404 for, is refused at Stop",
+             rewrite_block_why(f["stop"], "#3842"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_other_repo_line_keeps():
+    """GREEN control. The line of #3844 names acme/widgets, so its #N is no local PR. REST has the local #3844 merged;
+    a drop that reads the local repo would pass, so the refusal shows the proof was not taken from the local repo."""
+    c = Case("drop-other-repo")
+    try:
+        f = drop_flow(c, ("#3844",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #3844, a #N on a line that names another owner/repo, is refused at Stop",
+             rewrite_block_why(f["stop"], "#3844"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_closed_inbox_fb_may_go():
+    """Fails on the old code. The owner-feedback inbox marks fb-1320-1 closed, so a rewrite that drops its line may go."""
+    c = Case("drop-fb-closed")
+    try:
+        f = drop_flow(c, ("fb-1320-1",), inbox=INBOX_CLOSED)
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops fb-1320-1, closed in the inbox, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_fb_with_open_twin_is_kept():
+    """GREEN control. fb-1321-2 is closed on one inbox line and open on another: the open twin keeps it."""
+    c = Case("drop-fb-twin")
+    try:
+        f = drop_flow(c, ("fb-1321-2",), inbox=INBOX_CLOSED)
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops fb-1321-2, with an open twin in the inbox, is refused at Stop",
+             rewrite_block_why(f["stop"], "fb-1321-2"))
+    finally:
+        c.cleanup()
+
+
+def case_drop_unreadable_inbox_keeps():
+    """GREEN control. The inbox path is a folder, so the inbox cannot be read: fb-1320-1 is kept, and the drop is refused."""
+    c = Case("drop-fb-unreadable")
+    try:
+        os.makedirs(os.path.join(c.cfg, "handoffs", "%s.inbox.md" % SID), exist_ok=True)
+        f = drop_flow(c, ("fb-1320-1",))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops fb-1320-1 with an unreadable inbox is refused at Stop",
+             rewrite_block_why(f["stop"], "fb-1320-1"))
+    finally:
+        c.cleanup()
+
+
+def case_stop_reads_proofs_not_rest():
+    """Fails on the old code. The write proves #3840 merged. Then REST fails for every id before Stop. Stop passes on the proof
+    the write gathered, and makes no gh call during Stop (the count is the same before and after)."""
+    c = Case("stop-proofs")
+    try:
+        f = drop_flow(c, ("#3840",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER),
+                      before_stop=lambda cc: gh_answers(cc, {"#3840": GH_FAILS}))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("Stop passes a drop that the write proved, with REST failing at Stop", rewrite_passes_why(f["stop"]))
+        step("Stop makes no gh call (%d before, %d after)" % (f["calls"], f["calls_after"]),
+             "" if f["calls_after"] == f["calls"] else "Stop made %d gh call(s)" % (f["calls_after"] - f["calls"]))
+    finally:
+        c.cleanup()
+
+
+def case_stop_without_proof_refuses_with_no_gh_call():
+    """GREEN control. A rewrite made with a plain put (no guard write, so no proof) drops #3840, which REST shows merged.
+    Stop refuses it, and Stop makes no gh call."""
+    c = Case("stop-no-proof")
+    try:
+        gh_answers(c, {"#3840": GH_MERGED})
+        f = rewrite_flow(c, SID, KEPT, reply=NO_LIST)
+        if not step("the compaction, the read and the audit spawn run, and the spawn is allowed", flow_why(f)):
+            return
+        step("a rewrite with no guard proof that drops #3840 is refused at Stop", rewrite_block_why(f["stop"], "#3840"))
+        step("Stop made no gh call", "" if f["calls_after"] == f["calls"] == 0 else "gh calls: %r" % gh_calls(c))
+    finally:
+        c.cleanup()
+
+
+def case_no_drop_costs_no_gh_call():
+    """GREEN control, the cost pin. A rewrite that drops nothing asks REST for nothing, at the write or at Stop."""
+    c = Case("cost-none")
+    try:
+        f = drop_flow(c, ())
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops nothing makes 0 gh calls (%d)" % len(gh_calls(c)),
+             "" if not gh_calls(c) else "gh calls: %r" % gh_calls(c))
+        step("and the rewrite passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_drop_asks_once_per_distinct_id():
+    """A cost pin, green on the old code and on the fix. A rewrite that drops two distinct PRs asks REST once for each, and
+    no id twice. The repo-names read is not counted here: case_stand_and_names_reads_are_the_only_calls pins it."""
+    c = Case("cost-two")
+    try:
+        f = drop_flow(c, ("#3840", "#3841"))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        reads = [argv for argv in gh_calls(c) if pr_read(argv)]
+        step("two dropped PRs make two PR reads at the write (%d made)" % len(reads),
+             "" if len(reads) == 2 else "PR reads: %r" % reads)
+        step("no id is asked twice", "" if len({json.dumps(a) for a in reads}) == len(reads) else "a repeated read: %r" % reads)
+    finally:
+        c.cleanup()
+
+
+def case_stand_merged_pr_warns_not_refuses():
+    """Fails on the old code. #3840 is merged and kept under Where things stand, inside the rewrite window: the write is allowed
+    and carries a systemMessage that names it. A warning, not a refusal."""
+    c = Case("stand-merged")
+    try:
+        gh_answers(c, {"#3840": GH_MERGED})
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=drop_base_text(),
+                         rewrite_text=full_handoff(work=[line for tok, line in DROP_LINES if tok != "#3840"]
+                                                   + [job_line(JOB_NEW)],
+                                                   stand=["- `#3840` merged pull request line"]))
+        if not step("the plain call opens the window and the stand write runs", flow_why(f)):
+            return
+        decision, reason, msg = guard_verdict(f["write"])
+        step("a kept merged #N under Where things stand is allowed, not refused",
+             "" if decision == "allow" else "%s: %s" % (decision, reason[:80]))
+        step("and it carries a systemMessage that names #3840",
+             "" if "#3840" in msg else "no systemMessage naming #3840: %r" % tail(msg))
+    finally:
+        c.cleanup()
+
+
+def case_stand_unknown_pr_does_not_warn():
+    """GREEN control. The REST read of the stand #N fails: UNKNOWN, so the write is allowed with no warning."""
+    c = Case("stand-unknown")
+    try:
+        gh_answers(c, {"#3840": GH_FAILS})
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=drop_base_text(),
+                         rewrite_text=full_handoff(work=[line for tok, line in DROP_LINES if tok != "#3840"]
+                                                   + [job_line(JOB_NEW)],
+                                                   stand=["- `#3840` merged pull request line"]))
+        if not step("the plain call opens the window and the stand write runs", flow_why(f)):
+            return
+        decision, reason, msg = guard_verdict(f["write"])
+        step("the write is allowed", "" if decision == "allow" else "%s: %s" % (decision, reason[:80]))
+        step("and carries no warning", "" if not msg else "a systemMessage: %r" % tail(msg))
+    finally:
+        c.cleanup()
+
+
+def case_stand_warning_is_inside_the_window_only():
+    """GREEN control. Outside a rewrite window, the same merged #N under Where things stand gets no warning."""
+    c = Case("stand-outside")
+    try:
+        gh_answers(c, {"#3840": GH_MERGED})
+        text = full_handoff(stand=["- `#3840` merged pull request line"])
+        verdict = guard_verdict(guard_proc(c, SID, "Write", {"file_path": c.handoff(SID), "content": text}))
+        step("the write outside a window is allowed", "" if verdict[0] == "allow" else "%s: %s" % verdict[:2])
+        step("and carries no warning", "" if not verdict[2] else "a systemMessage: %r" % tail(verdict[2]))
+    finally:
+        c.cleanup()
+
+
+def case_step_hyphen_slug_is_not_held_by_its_prefix():
+    """Fails on the old code, one cause. The audit's MISSING list names `step:foo`. The rewrite holds only `step:foo-bar`, a
+    different id. Stop must refuse. On main, _held reads `step:foo` inside `step:foo-bar` as held, so Stop passes."""
+    c = Case("step-hyphen")
+    try:
+        f = rewrite_flow(c, SID, (), reply=STEP_MISSING, full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `step:foo-bar` open step with its own words here",
+                                                         job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that holds only step:foo-bar is refused at Stop for the MISSING step:foo",
+             rewrite_block_why(f["stop"], "step:foo"))
+    finally:
+        c.cleanup()
+
+
+def case_step_missing_id_is_refused():
+    """GREEN control. The rewrite holds neither step id, so the MISSING step:foo is refused as it should be."""
+    c = Case("step-missing")
+    try:
+        f = rewrite_flow(c, SID, (), reply=STEP_MISSING, full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `step:bar-baz` open step with its own words here",
+                                                         job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that holds neither step id is refused at Stop for the MISSING step:foo",
+             rewrite_block_why(f["stop"], "step:foo"))
+    finally:
+        c.cleanup()
+
+
+def case_precompact_state_holds_step_and_lane_ids():
+    """Fails on the old code. PreCompact keeps the handoff's step: and lane: ids in state.json, as it keeps #N and fb- ids."""
+    c = Case("state-step-lane")
+    try:
+        put(c.handoff(SID), full_handoff(work=["- `step:foo-bar` open step with its own words here",
+                                               "- `lane:lane-one` lane with its own words here"]))
+        write_transcript_at(c, [rec("user", [{"type": "text", "text": "hello"}])])
+        pre = pre_compact_at(c, SID)
+        if not step("PreCompact exits 0", exit_why(pre)):
+            return
+        raw = state_json(c, SID)
+        if not step("state.json records a good digest run (ok true)",
+                    "" if (json_or_none(raw) or {}).get("ok") is True else "state.json: %r" % tail(raw, 120)):
+            return
+        for token in ("step:foo-bar", "lane:lane-one"):
+            step("state.json holds the baseline id %s" % token, "" if token in raw else "state.json lacks %s" % token)
+    finally:
+        c.cleanup()
+
+
+def case_audit_brief_asks_for_step_and_lane_ids():
+    """Fails on the old code. The audit brief names step: and lane: ids among the tokens each list item carries."""
+    c = Case("brief-step-lane")
+    try:
+        proc = c.run(PRECOMPACT, "--audit-brief", {"session_id": SID, "hook_event_name": "PreCompact",
+                                                    "transcript_path": SESSION_TRANSCRIPT, "cwd": c.proj})
+        if not step("--audit-brief exits 0", exit_why(proc)):
+            return
+        for token in ("`step:", "`lane:"):
+            step("the audit brief asks for %s ids" % token,
+                 "" if token in proc.stdout else "the brief does not name %s" % token)
+    finally:
+        c.cleanup()
+
+
+def case_foreign_bare_name_line_keeps_its_pr():
+    """Fails on the old code. #959 sits on a line that names q_max, another repo of the owner, by its bare name. The names
+    read marks that line foreign, so no local read frees the drop. On the old code the local read shows #959 merged, and
+    Stop passes the drop."""
+    c = Case("bare-name")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a line that names q_max by its bare name, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_foreign_bare_name_past_first_page_keeps_its_pr():
+    """Fails on the old code. q_max is the 31st name the owner holds. gh repo list shows 30 names by default, so the names
+    read must ask for the whole list. A read of the first page misses q_max, the line is no foreign line, and the local read
+    frees #959."""
+    c = Case("bare-name-page")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_PAST_FIRST_PAGE))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a line that names q_max, the 31st name, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_long_line_name_past_cut_keeps_its_pr():
+    """Fails on the old code. #959's line is 295 characters and names q_max past char 240, the cut the old PreCompact stores.
+    The stored line names no other repo, so the local read, which shows #959 merged, frees the drop. The write judges the
+    whole line, every distinct word, so q_max is found and the id is kept (decision precompact-handoff, 17:19 CST Nov 26,
+    2026 and the Sim Manager pick, 00:47 CST Dec 2, 2026: UNKNOWN keeps the id)."""
+    c = Case("long-name")
+    try:
+        if not step("the fixture's bare name sits past the 240-character cut",
+                    "" if len(LONG_NAME_LINE) > 240 and LONG_NAME_LINE.find("q_max") >= 240 else "the name is inside the cut"):
+            return
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER),
+                      base_text=full_handoff(work=[LONG_NAME_LINE]), rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a line whose bare name q_max sits past the cut, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_long_line_plain_name_may_go():
+    """GREEN control, the same length. The 295-character line names no other repo at all, so the write reads it whole and the
+    merged #959 may go. Only the name past the cut decides the case above, not the length."""
+    c = Case("long-plain")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER),
+                      base_text=full_handoff(work=[LONG_PLAIN_LINE]), rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, on a long line that names no other repo, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_unstored_line_keeps_its_pr():
+    """Fails on the old code. #959 is the 201st distinct id, past the cap of 200 ids (IDS_KEPT), so PreCompact stores no entry
+    for it. An id with no entry is UNKNOWN, so it is kept and a rewrite that drops it is refused at Stop. On the old code,
+    where the cap was 120 lines, #959's line is unstored and the local read frees the drop. The names read answers the
+    owner's names, so an absent read cannot be the reason for the block."""
+    c = Case("unstored")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER), base_text=full_handoff(work=CAP_FILLER + [CAP_PLAIN_959]),
+                      rewrite_text=full_handoff(work=CAP_FILLER + [job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, the line past the cap that PreCompact did not store, is refused at Stop",
+             rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_stored_line_plain_name_may_go():
+    """GREEN control. The same merged #959, on the first line that holds a #N, is stored, names no other repo, and may go.
+    Only the position past the cap separates this case from the one above. The names read answers the owner's names: an
+    absent read keeps the id (UNKNOWN), which would block this case for a reason that is not the position."""
+    c = Case("stored")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER), base_text=full_handoff(work=[CAP_PLAIN_959] + CAP_FILLER),
+                      rewrite_text=full_handoff(work=CAP_FILLER + [job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959, stored on its own line, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_names_read_failure_keeps_the_id():
+    """Fails on the old code. The names read fails, so the write cannot tell whether q_max, which the line of #959 names,
+    is another repo of the owner. UNKNOWN keeps the id (decision precompact-handoff, 17:19 CST Nov 26, 2026 and
+    the Sim Manager pick, 00:47 CST Dec 2, 2026). The old code reads the local #959 as merged and passes Stop. The
+    known-empty control is case_empty_names_read_keeps_today_rule."""
+    c = Case("names-fail")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names={"fail": "HTTP 500: server error"}))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959 is refused at Stop when the names read fails", rewrite_block_why(f["stop"], "#959"))
+    finally:
+        c.cleanup()
+
+
+def case_empty_names_read_keeps_today_rule():
+    """GREEN control, the empty state. The owner's names list is empty, so no line names another repo, and the drop of #959
+    passes Stop on the local read, as it does on the old code."""
+    c = Case("names-empty")
+    try:
+        f = drop_flow(c, ("#959",), gh=dict(DROP_GH, names=[]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #959 passes Stop when the names list is empty", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_line_naming_this_repo_keeps_its_pr_provable():
+    """Fails on the old code. #960 sits on a line that names this repo (GH_LOCAL_REPO, the repo GH_REPO names). That line is
+    no other repo's, so the local read, which shows #960 merged, frees the drop. The old code reads the owner/name pair as
+    another repo, and refuses the drop at Stop."""
+    c = Case("self-line")
+    try:
+        f = drop_flow(c, ("#960",), gh=dict(DROP_GH, names=NAMES_FOR_OWNER))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops #960, on a line that names this repo, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_stand_and_names_reads_are_the_only_calls():
+    """Fails on the old code, the cost pin. A rewrite that keeps two #N under Where things stand and drops nothing makes the
+    two stand reads and one names read across the whole flow, and no other gh call. The old code makes no names read."""
+    c = Case("cost-stand")
+    try:
+        gh = dict(DROP_GH, names=NAMES_FOR_OWNER)
+        gh["#3874"] = GH_OPEN
+        gh_answers(c, gh)
+        f = rewrite_flow(c, SID, (), reply=NO_LIST, full=True, baseline_text=full_handoff(stand=STAND_LINES),
+                         rewrite_text=full_handoff(work=[job_line(JOB_NEW)], stand=STAND_LINES))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        calls = gh_calls(c)
+        reads = [argv for argv in calls if pr_read(argv)]
+        others = [argv for argv in calls if not pr_read(argv)]
+        step("the two stand #N make two PR reads (%d made)" % len(reads), "" if len(reads) == 2 else "PR reads: %r" % reads)
+        step("the one names read is the only other gh call (%d made)" % len(others),
+             "" if len(others) == 1 else "other gh calls: %r" % others)
+    finally:
+        c.cleanup()
+
+
+def missing_reply(token):
+    """An audit reply that lists `token` as its one MISSING item, with empty STALE and DONE lists."""
+    return "\n".join(["MISSING", "- `%s` the token the rewrite must keep" % token, "STALE", "- none", "DONE", "- none", ""])
+
+
+def case_fb_suffix_holds_its_feedback_id():
+    """The kept id of `fb-0102-3-x` is `fb-0102-3`, and a rewrite that keeps the line holds it. On the old code _held
+    reads the hyphen after `fb-0102-3` as the end of the token, so Stop refuses a rewrite that keeps the line."""
+    c = Case("fb-suffix")
+    try:
+        f = drop_flow(c, (), base_text=full_handoff(work=["- `fb-0102-3-x` feedback to answer on the merge"]),
+                      rewrite_text=full_handoff(work=["- `fb-0102-3-x` feedback to answer on the merge", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps the line fb-0102-3-x, which holds fb-0102-3, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_lease_brake_holds_lease_at_stop():
+    """The audit lists `lease` as MISSING. A rewrite that keeps the line `lease-brake` holds `lease`, so Stop passes. On the
+    old code _held reads the hyphen after `lease` as the end of the token, and Stop refuses the rewrite."""
+    c = Case("lease-brake")
+    try:
+        f = rewrite_flow(c, SID, (), reply=missing_reply("lease"), full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `lease-brake` brake to release on the merge", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps the line lease-brake, which holds the MISSING lease, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_job_suffix_holds_its_job_id_at_stop():
+    """The audit lists `b1x2y3` as MISSING. A rewrite that keeps the line `job b1x2y3-running` holds `b1x2y3`, so Stop
+    passes. On the old code _held reads the hyphen after `b1x2y3` as the end of the token, and Stop refuses the rewrite."""
+    c = Case("job-suffix")
+    try:
+        f = rewrite_flow(c, SID, (), reply=missing_reply("b1x2y3"), full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `job b1x2y3-running` background job, still running", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps the line job b1x2y3-running, which holds the MISSING b1x2y3, passes Stop",
+             rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_cs_step_is_no_step_id_at_compaction():
+    """`cs-step:foo-bar` is no step id, so PreCompact keeps no token for it: a rewrite that drops the line passes Stop.
+    On the old code the lookbehind reads the hyphen before `step:` as a word edge, so the id is kept and Stop refuses."""
+    c = Case("cs-step-kept")
+    try:
+        f = drop_flow(c, (), base_text=full_handoff(work=["- `cs-step:foo-bar` step line to finish"]),
+                      rewrite_text=full_handoff(work=[job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that drops the line cs-step:foo-bar, which is no step id, passes Stop", rewrite_passes_why(f["stop"]))
+    finally:
+        c.cleanup()
+
+
+def case_cs_step_holds_no_step_id_at_stop():
+    """The audit lists `step:foo` as MISSING. A rewrite that keeps only `cs-step:foo` does not hold `step:foo`, so Stop
+    refuses it for step:foo. On the old code _held reads `step:foo` inside `cs-step:foo` as held, so Stop passes."""
+    c = Case("cs-step-held")
+    try:
+        f = rewrite_flow(c, SID, (), reply=STEP_MISSING, full=True, baseline_text=full_handoff(),
+                         rewrite_text=full_handoff(work=["- `cs-step:foo` open step with its own words here", job_line(JOB_NEW)]))
+        if not step("the compaction, the read, the audit spawn and the guarded rewrite run and are allowed", flow_why(f)):
+            return
+        step("a rewrite that keeps only cs-step:foo is refused at Stop for the MISSING step:foo",
+             rewrite_block_why(f["stop"], "step:foo"))
+    finally:
+        c.cleanup()
+
+
+def pr_words_module():
+    """hooks/precompact_handoff.py loaded from PRECOMPACT, where pr_words and names_other_repo live."""
+    spec = importlib.util.spec_from_file_location("precompact_pr_words", PRECOMPACT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def case_look_alike_host_does_not_mark_its_pr_foreign():
+    """Fails on the old code, one cause. `notgithub.com` is a look-alike host, not github.com, and the line names no other
+    repo, so #12 stays judgeable. The old test `"github.com" in line` matches the substring and marks #12 foreign."""
+    foreign, words = pr_words_module().pr_words("- `#12` pull request to merge, mirror on notgithub.com")
+    step("#12 on a line that names only the look-alike host notgithub.com is not foreign, so it stays judgeable",
+         "" if "#12" not in foreign and "#12" in words else "foreign: %r, judgeable: %r" % (foreign, sorted(words)))
+
+
+def case_host_path_marks_its_pr_foreign():
+    """Green on the old code and after the fix. `github.com/example-owner/other-repo` names another repo, so #12 is foreign.
+    No owner/repo pair is found in that path (the slash before the owner blocks it), so only the host can mark it."""
+    foreign, _words = pr_words_module().pr_words("- `#12` pull request to merge, see github.com/example-owner/other-repo")
+    step("#12 on a line that names github.com/example-owner/other-repo is foreign",
+         "" if "#12" in foreign else "foreign: %r" % (foreign,))
+
+
+def case_subdomain_host_marks_its_pr_foreign():
+    """Green on the old code and after the fix. A subdomain of github.com, written without a scheme, names another host, so
+    #12 is foreign: a whole-host match must still count subdomains such as gist.github.com."""
+    foreign, _words = pr_words_module().pr_words("- `#12` pull request to merge, see gist.github.com/x")
+    step("#12 on a line that names gist.github.com/x, a subdomain with no scheme, is foreign",
+         "" if "#12" in foreign else "foreign: %r" % (foreign,))
+
+
 def main() -> int:
     print("Part 1: SessionEnd pointer, SessionStart reorient (hooks/precompact_handoff.py)")
     case_session_end_clear_writes_pointer()
+    case_session_end_clear_drops_checkpoint_flag()
     case_session_end_other_reason_writes_no_pointer()
     case_reorient_names_newest_pointer_same_dir()
     case_fork_ignores_stale_pointer()
@@ -3536,6 +4998,7 @@ def main() -> int:
     case_stale_records_are_swept()
     case_stale_rewrite_flag_is_swept()
     case_stale_audit_flag_is_swept()
+    case_stale_checkpoint_flag_is_swept()
     case_failed_pointer_delete_is_logged()
 
     print("Part 2: PostCompact flag, Read clears it, Stop blocks (hooks/reread_check.py)")
@@ -3616,17 +5079,23 @@ def main() -> int:
     case_over_limit_file_write_shrink_passes_grow_refused()
     case_over_limit_file_edit_shrink_passes_grow_refused()
 
-    print("Part 8: an agent's rewrite sets the reread flag, and a Read counts only within the cap (hooks/reread_check.py)")
+    print("Part 8: an agent's write sets the reread flag unless the checkpoint flag asks for it, a Read counts only within "
+          "the cap, and a text change drops the lines read (hooks/reread_check.py)")
     case_plain_read_over_cap_keeps_flag()
     case_range_over_cap_counts_nothing()
     case_pages_under_cap_clear_flag()
     case_plain_read_past_2000_lines_keeps_flag()
     case_range_over_2000_lines_counts_nothing()
     case_agent_write_sets_read_flag()
+    case_agent_write_outside_window_without_checkpoint_owes_read()
+    case_agent_write_in_rewrite_window_sets_read_flag()
     case_agent_edit_sets_read_flag()
     case_agent_multiedit_sets_read_flag()
     case_main_write_sets_no_flag()
     case_agent_rewrite_partial_read_keeps_flag_whole_read_clears()
+    case_rewrite_while_owed_drops_read_ranges()
+    case_agent_rewrite_in_window_drops_read_ranges()
+    case_owed_split_read_clears_without_rewrite()
 
     print("Part 9: the handoff check costs no open of the handoff on a call with no flag (hooks/guard.py, hooks/reread_check.py)")
     case_no_flag_call_opens_no_handoff()
@@ -3653,6 +5122,57 @@ def main() -> int:
     case_n3_f1_spellings_and_fence_lines_are_controls()
     case_n4_differing_rewrite_is_blocked_again()
     case_f6_missing_handoff_passes_and_keeps_flag()
+    case_audit_reply_skips_request_blob()
+
+    print("Part 11: the checkpoint flag, consumed by the one handoff write it asks for (hooks/reread_check.py, hooks/precompact_handoff.py)")
+    case_agent_checkpoint_write_outside_window_owes_nothing()
+    case_agent_checkpoint_write_in_rewrite_window_owes_nothing()
+    case_main_checkpoint_write_in_rewrite_window_owes_nothing()
+    case_main_checkpoint_write_outside_window_consumes_flag()
+    case_post_compact_drops_checkpoint_flag()
+    case_checkpoint_flag_past_cap_owes_read()
+    case_checkpoint_flag_survives_silent_stop_within_cap()
+    case_checkpoint_flag_continuation_stop_keeps_one_exemption()
+
+    print("Part 12: the drop check, a proof from REST or the owner-feedback inbox (hooks/guard_handoff.py, hooks/reread_check.py)")
+    case_drop_merged_pr_may_go()
+    case_drop_closed_pr_may_go()
+    case_drop_open_pr_is_kept()
+    case_drop_rest_failure_keeps()
+    case_drop_unknown_pr_keeps()
+    case_drop_other_repo_line_keeps()
+    case_drop_closed_inbox_fb_may_go()
+    case_drop_fb_with_open_twin_is_kept()
+    case_drop_unreadable_inbox_keeps()
+    case_stop_reads_proofs_not_rest()
+    case_stop_without_proof_refuses_with_no_gh_call()
+    case_no_drop_costs_no_gh_call()
+    case_drop_asks_once_per_distinct_id()
+    case_foreign_bare_name_line_keeps_its_pr()
+    case_foreign_bare_name_past_first_page_keeps_its_pr()
+    case_long_line_name_past_cut_keeps_its_pr()
+    case_long_line_plain_name_may_go()
+    case_unstored_line_keeps_its_pr()
+    case_stored_line_plain_name_may_go()
+    case_names_read_failure_keeps_the_id()
+    case_empty_names_read_keeps_today_rule()
+    case_line_naming_this_repo_keeps_its_pr_provable()
+    case_stand_and_names_reads_are_the_only_calls()
+    case_stand_merged_pr_warns_not_refuses()
+    case_stand_unknown_pr_does_not_warn()
+    case_stand_warning_is_inside_the_window_only()
+    case_step_hyphen_slug_is_not_held_by_its_prefix()
+    case_step_missing_id_is_refused()
+    case_precompact_state_holds_step_and_lane_ids()
+    case_audit_brief_asks_for_step_and_lane_ids()
+    case_fb_suffix_holds_its_feedback_id()
+    case_lease_brake_holds_lease_at_stop()
+    case_job_suffix_holds_its_job_id_at_stop()
+    case_cs_step_is_no_step_id_at_compaction()
+    case_cs_step_holds_no_step_id_at_stop()
+    case_look_alike_host_does_not_mark_its_pr_foreign()
+    case_host_path_marks_its_pr_foreign()
+    case_subdomain_host_marks_its_pr_foreign()
 
     if FAILED:
         print()

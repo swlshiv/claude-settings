@@ -1355,6 +1355,90 @@ class CostAndCliTests(RepoCase):
                          "check on an absent store printed an unknown line: %r" % proc.stdout)
 
 
+class ReadStoreAtCommitTests(RepoCase):
+    """read_store_at_commit's fetch: none when the repo holds the recorded commit, and at most one per process when it
+    does not. Each fetch is counted at the git start: the stub records each argv that holds "fetch", refuses it without
+    running it (no origin is touched), and passes every other start to the real run. _fetched is reset in each case."""
+
+    MISSING = ("1" * 40, "2" * 40)  # two commits that nothing in a repo holds, so each read takes the missing path
+
+    def fetch_stub(self):
+        """(fetches, stub): stub stands in for ruled_store._nowindow.run; fetches lists the argv of each fetch it sees."""
+        real = ruled_store._nowindow.run  # captured before any patch, so every other git start is the real one
+        fetches = []
+
+        def stub(argv, *args, **kwargs):
+            if "fetch" in argv:
+                fetches.append(list(argv))
+                return subprocess.CompletedProcess(argv, 1, stdout=b"", stderr=b"stub: fetch refused\n")
+            return real(argv, *args, **kwargs)
+
+        return fetches, stub
+
+    def test_a_commit_the_repo_holds_starts_no_fetch(self):
+        repo = self.make_repo("held", store=fixture.ruling_files({"o1": fixture.entry("o1")}))
+        commit = ruled_store.store_commit(repo)
+        self.assertEqual(ruled_store.store_commit(repo, commit), commit, "scope: the fixture repo does not hold its store commit")
+        fetches, stub = self.fetch_stub()
+        with mock.patch.object(ruled_store, "_fetched", False), mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            entries, state = ruled_store.read_store_at_commit(repo, commit)
+        self.assertEqual(fetches, [], "a fetch ran for a commit the repo holds: %r" % fetches)
+        self.assertEqual(state, "ok", "the store at a held commit did not read as ok: %r" % state)
+        self.assertEqual(ids(entries), ["o1"], "the store at a held commit lost its ruling: %r" % ids(entries))
+
+    def test_two_missing_commits_on_two_pages_start_at_most_one_fetch(self):
+        repo = self.make_repo("missing")
+        first, second = self.MISSING
+        fetches, stub = self.fetch_stub()
+        with mock.patch.object(ruled_store, "_fetched", False), mock.patch.object(ruled_store._nowindow, "run", new=stub):
+            self.assertEqual(ruled_store.read_store_at_commit(repo, first), ([], "absent"),
+                             "scope: a commit nothing holds did not read as absent")
+            self.assertEqual(len(fetches), 1, "scope: the first missing commit started %d fetches, want 1: %r" % (len(fetches), fetches))
+            self.assertEqual(ruled_store.read_store_at_commit(repo, second), ([], "absent"),
+                             "scope: the second missing commit did not read as absent")
+        self.assertLessEqual(len(fetches), 1, "two missing commits on two pages started %d fetches, want at most 1: %r"
+                             % (len(fetches), fetches))
+
+
+class FilesAtCommitStates(RepoCase):
+    """files_at_commit's three states, which the reads of the concept pages depend on: an absent path is left out and the
+    state is ok; a path whose blob is lost reads unreadable beside the paths that came back; a lost root tree reads
+    unreadable. The concept cases in test_hook_catalog.py depend on these states, so a batched reader must keep them."""
+
+    def commit_of(self, name, files):
+        """(repo, commit): a fixture repo whose one commit holds `files`, pointed at by refs/heads/states."""
+        repo = self.make_repo(name)
+        return repo, fixture.point_ref(repo, "refs/heads/states", files, self.root)
+
+    def drop_object(self, repo, sha):
+        """Remove the loose object `sha`: git still names it, but cannot read it."""
+        loose = os.path.join(repo, ".git", "objects", sha[:2], sha[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: %s is not a loose object, so this case cannot remove it" % sha)
+        os.chmod(loose, 0o666)  # git writes loose objects read-only, which Windows will not let os.remove take
+        os.remove(loose)
+        done = _nowindow.run([VCS, "-C", repo, "cat-file", "-e", sha], capture_output=True, env=ENV, timeout=60)
+        self.assertNotEqual(done.returncode, 0, "scope: %s is still readable after the removal" % sha)
+
+    def test_an_absent_path_is_left_out_and_the_state_is_ok(self):
+        repo, commit = self.commit_of("absent", {"docs/a.md": "# A\n"})
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/absent.md"])
+        self.assertEqual(state, "ok", "an absent path gave state %r, want ok" % state)
+        self.assertEqual(found, {"docs/a.md": b"# A\n"}, "the absent path should be left out and the present one returned: %r" % found)
+
+    def test_a_lost_blob_is_unreadable_and_the_readable_path_still_comes_back(self):
+        repo, commit = self.commit_of("lost-blob", {"docs/a.md": "# A\n", "docs/b.md": "# B, the lost one\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s:docs/b.md" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md", "docs/b.md"])
+        self.assertEqual(state, "unreadable", "a lost blob gave state %r, want unreadable" % state)
+        self.assertEqual(found.get("docs/a.md"), b"# A\n", "the readable path did not come back: %r" % found)
+
+    def test_a_lost_root_tree_is_unreadable(self):
+        repo, commit = self.commit_of("lost-tree", {"docs/a.md": "# A\n"})
+        self.drop_object(repo, fixture.git(repo, "rev-parse", "%s^{tree}" % commit))
+        found, state = ruled_store.files_at_commit(repo, commit, ["docs/a.md"])
+        self.assertEqual(state, "unreadable", "a lost tree gave state %r, want unreadable" % state)
+
+
 def tearDownModule():
     for folder in _RUN:
         shutil.rmtree(folder, ignore_errors=True)  # test-temp-standard: teardown removes the run folder

@@ -1,0 +1,1 @@
+- queue-windows-alive-unreachable: process_start, start_time and the Windows branch of alive in hooks/compile_queue.py (lines 176 to 202) are unreachable on Windows. Seen: 2026-12-01 x1

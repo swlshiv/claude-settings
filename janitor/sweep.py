@@ -60,6 +60,7 @@ import hashlib
 import json
 import math
 import os
+import plistlib
 import re
 import shutil
 import signal
@@ -942,6 +943,11 @@ def decide_worktree(where: str, entry: dict, attended: bool = False, agent_rule:
         return {"path": path, "action": "keep", "reason": "unreadable-subject"}
     if dirty:
         return {"path": path, "action": "keep", "reason": "dirty"}
+    # One read for the git-ignored entries: a tree holding one outside the throwaway set stays
+    # (decided 12:24 CST Nov 30, 2026). Every route that removes a tree judges through this function.
+    kept_ignored = _ignored_keep(where, path)
+    if kept_ignored:
+        return kept_ignored
     # The lock comes from the entry `parse_worktree_list` read once for the pass, not a fresh
     # `worktree list` per tree (measured: one of the reads that made a sweep outrun its 25 s).
     # `remove_worktree` still has git refuse a locked tree.
@@ -1536,11 +1542,35 @@ def _process_running_windows(pid: int):
         kernel32.CloseHandle(handle)
 
 
+_PARENT_TABLE = []  # [] outside a `parent_table_once` scope; inside, [None] until the first read, then [{pid: parent}]
+
+
+@contextlib.contextmanager
+def parent_table_once():
+    """Within this scope the Windows parent read (`_parent_pid_windows`) walks the process table once, at its first read, and answers
+    every later read from that table: one climb of many pids costs one walk, not one per step. The table is a snapshot, so a pid that
+    exits mid-scope still answers; the callers already treat a reused parent number as unknown. Off Windows the scope changes nothing."""
+    previous = _PARENT_TABLE[:]
+    _PARENT_TABLE[:] = [None]
+    try:
+        yield
+    finally:
+        _PARENT_TABLE[:] = previous
+
+
 def _parent_pid_windows(pid: int):
     """One `Process32First`/`Process32Next` walk of a `CreateToolhelp32Snapshot(
     TH32CS_SNAPPROCESS)` table, the same table `_list_all_pids_windows` below walks for every
     pid at once. `None` when the pid is not found in the table at all (it exited between being
-    listed and being asked about here) or the snapshot itself could not be taken."""
+    listed and being asked about here) or the snapshot itself could not be taken.
+    Inside a `parent_table_once` scope the walk is made once and kept."""
+    if _PARENT_TABLE:
+        if _PARENT_TABLE[0] is None:
+            table = {}
+            for entry_pid, entry_ppid in _toolhelp_process_entries():
+                table.setdefault(entry_pid, entry_ppid)  # the first row of a pid wins, as the plain walk below returns it
+            _PARENT_TABLE[0] = table
+        return _PARENT_TABLE[0].get(pid)
     for entry_pid, entry_ppid in _toolhelp_process_entries():
         if entry_pid == pid:
             return entry_ppid
@@ -2334,6 +2364,246 @@ def leftover_temp_pass(confirm: bool):
             except OSError as err:
                 failures += 1
                 print("  FAILED     %s (%s)" % (decision["path"], err))
+    return failures
+
+
+# Xcode writes one folder per project under DerivedData, named for the project and holding an info.plist whose
+# `WorkspacePath` is the project it built. Once that project is gone the folder is regenerable build output
+# (decision gone-workspace-derived-data). A read that cannot tell keeps the folder.
+DERIVED_DATA_ENV = "JANITOR_DERIVED_DATA"
+DERIVED_DATA_IDLE_SECONDS = 60 * 60
+
+
+def derived_data_root() -> str:
+    """The folder whose subfolders the pass judges: the env override, else Xcode's own."""
+    given = os.environ.get(DERIVED_DATA_ENV)
+    if given:
+        return given
+    return os.path.join(os.path.expanduser("~"), "Library", "Developer", "Xcode", "DerivedData")
+
+
+def _derived_workspace(folder: str):
+    """`(workspace_path, None)`, or `(None, reason)` when the folder's info.plist does not name one."""
+    plist = os.path.join(folder, "info.plist")
+    try:
+        info = os.lstat(plist)
+    except FileNotFoundError:
+        return None, "no info.plist, so its workspace is unknown"
+    except OSError as err:
+        return None, "info.plist unreadable (%s), so its workspace is unknown" % type(err).__name__
+    if not stat.S_ISREG(info.st_mode):
+        return None, "info.plist is not a plain file, so its workspace is unknown"
+    try:
+        with open(plist, "rb") as handle:
+            data = plistlib.load(handle)
+    except Exception as err:  # a malformed plist raises many types; every one means unknown
+        return None, "info.plist unreadable (%s), so its workspace is unknown" % type(err).__name__
+    path = data.get("WorkspacePath") if isinstance(data, dict) else None
+    if not isinstance(path, str) or not os.path.isabs(path):
+        return None, "info.plist names no absolute WorkspacePath, so its workspace is unknown"
+    return path, None
+
+
+def _workspace_gone(path: str):
+    """`(gone, reason)`. Gone only when the path is plain (no NUL byte, no `..`), its first two components
+    exist (an unmounted `/Volumes/X` does not), no existing ancestor is a link whose target is missing (the
+    target may sit on an unmounted volume), and the first component that does not exist is absent. Any other
+    error is unknown. The path is never normalized, so `..` cannot hide a link."""
+    if "\x00" in path:
+        return False, "the workspace path holds a NUL byte, so its workspace is unknown"
+    # On Windows the drive (`C:` or a UNC share) leads the path, so the walk starts at drive + sep; on POSIX
+    # the drive is "" and the root is "/".
+    drive, rest = os.path.splitdrive(path)
+    root = drive + os.sep
+    parts = [p for p in rest.split(os.sep) if p]
+    if ".." in parts:
+        return False, "the workspace path holds .., so its workspace is unknown"
+    anchor = root + os.sep.join(parts[:2])
+    try:
+        os.stat(anchor)
+    except (FileNotFoundError, NotADirectoryError):
+        return False, "its volume %s is not mounted, so its workspace is unknown" % anchor
+    except OSError as err:
+        return False, "the volume read failed (%s), so its workspace is unknown" % type(err).__name__
+    here = root
+    for part in parts:
+        here = os.path.join(here, part)
+        try:
+            os.lstat(here)
+        except (FileNotFoundError, NotADirectoryError):
+            return True, "its workspace is gone"
+        except OSError as err:
+            return False, "the workspace read failed (%s), so its workspace is unknown" % type(err).__name__
+        # is_link also sees a Windows junction, which S_ISLNK does not.
+        if is_link(here):
+            try:
+                os.stat(here)
+            except (FileNotFoundError, NotADirectoryError):
+                return False, "%s is a link to a missing target, so its workspace is unknown" % here
+            except OSError as err:
+                return False, "the link read failed (%s), so its workspace is unknown" % type(err).__name__
+    return False, "its workspace still exists"
+
+
+def _derived_judge(folder: str, now: float):
+    """`{"action": "keep"|None, "reason", "unknown"}` from the reads that cost one stat or one plist read.
+    None means every cheap check passed, and the session and process reads still decide."""
+    if is_link(folder):
+        return {"action": "keep", "reason": "a link; never followed", "unknown": False}
+    workspace, why = _derived_workspace(folder)
+    if workspace is None:
+        return {"action": "keep", "reason": why, "unknown": True}
+    gone, why = _workspace_gone(workspace)
+    if not gone:
+        return {"action": "keep", "reason": why, "unknown": "unknown" in why}
+    try:
+        newest = max(os.lstat(folder).st_mtime, os.lstat(os.path.join(folder, "info.plist")).st_mtime)
+    except OSError:
+        return {"action": "keep", "reason": "the idle read failed, so its age is unknown", "unknown": True}
+    idle = now - newest
+    if idle < DERIVED_DATA_IDLE_SECONDS:
+        return {"action": "keep", "reason": "idle %d min, under an hour" % (max(idle, 0) // 60), "unknown": False}
+    return {"action": None, "reason": "workspace gone, idle %d min" % (idle // 60), "unknown": False}
+
+
+def _tree_bytes(path: str) -> int:
+    """Disk bytes under PATH from one walk that follows no link. An entry the walk cannot read adds nothing."""
+    total = 0
+    for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+        for name in dirnames + filenames:
+            try:
+                info = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            total += getattr(info, "st_blocks", 0) * 512 or info.st_size
+    return total
+
+
+def _human_bytes(count: float) -> str:
+    for unit in ("B", "KB", "MB"):
+        if count < 1024:
+            return "%d B" % count if unit == "B" else "%.1f %s" % (count, unit)
+        count /= 1024.0
+    return "%.1f GB" % count
+
+
+@contextlib.contextmanager
+def _session_records_once():
+    """Reads the session records on the first ask and answers every later ask from that read, so one pass
+    reads the folder once, not once per candidate. The preview cache (`_begin_preview_cache`) does the same
+    for a preview only."""
+    real = git_reads.session_records
+    held = []
+
+    def once():
+        if not held:
+            held.append(real())
+        return held[0]
+
+    git_reads.session_records = once
+    try:
+        yield
+    finally:
+        git_reads.session_records = real
+
+
+def find_derived_data(root: str, now: float):
+    """One decision per real subfolder of ROOT, or `None` when ROOT cannot be listed (a missing root is `[]`).
+    A file in ROOT is no folder and gets no row. One batch reads the processes inside the folders that pass
+    every cheap check."""
+    try:
+        names = sorted(os.listdir(root))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError:
+        return None
+    decisions = []
+    candidates = []
+    with _session_records_once():
+        for name in names:
+            path = os.path.join(root, name)
+            if not is_link(path):
+                try:
+                    if not stat.S_ISDIR(os.lstat(path).st_mode):
+                        continue
+                except OSError:
+                    continue
+            try:
+                judged = _derived_judge(path, now)
+            except (ValueError, OSError) as err:  # one folder's odd read keeps that folder, never the pass
+                judged = {"action": "keep", "unknown": True,
+                          "reason": "the read failed (%s), so its workspace is unknown" % type(err).__name__}
+            decision = {"path": path, "name": name, **judged}
+            decisions.append(decision)
+            if decision["action"] is None:
+                # absent_is_out: one record whose cwd folder is gone would otherwise keep every folder as
+                # unknown. The flag is allowed for a caller that also keeps dirty, locked or unmerged trees;
+                # nothing here is a worktree, and the process read below backs the answer.
+                live = git_reads.worktree_live_session(path, absent_is_out=True)
+                if live is None:
+                    decision.update(action="keep", reason="the session read failed, so its sessions are unknown",
+                                    unknown=True)
+                elif live:
+                    decision.update(action="keep", reason="a live session has its cwd inside")
+                else:
+                    candidates.append(decision)
+    if candidates:
+        with fresh_process_reads(), shared_process_table():  # a removal rests on a read taken now
+            busy = _busy_reasons([d["path"] for d in candidates])
+        for decision in candidates:
+            why = busy[decision["path"]]
+            if why:
+                decision.update(action="keep", reason=why, unknown="could not be read" in why)
+            else:
+                decision["action"] = "reap"
+    return decisions
+
+
+def derived_data_pass(confirm: bool) -> int:
+    """The Xcode DerivedData step: removes each folder whose workspace is gone and that nothing uses (preview
+    without CONFIRM). Prints a row per folder and one summary line. Returns the number of folders it could not
+    remove."""
+    decisions = find_derived_data(derived_data_root(), time.time())
+    if decisions is None:
+        print("")
+        print("== Xcode DerivedData ==")
+        print("  derived-data  UNKNOWN -- the root could not be listed; nothing removed")
+        return 0
+    if not decisions:
+        return 0
+    print("")
+    print("== Xcode DerivedData ==")
+    failures = 0
+    reaped = 0
+    total = 0
+    for d in decisions:
+        if d["action"] != "reap":
+            print("  derived-data  KEEP  %s  %s" % (d["name"], d["reason"]))
+            continue
+        if confirm and _past_deadline():
+            print("  derived-data  KEEP  %s  not removed: deadline" % d["name"])
+            continue
+        size = _tree_bytes(d["path"])
+        line = "  derived-data  REAP  %s  %s, %s" % (d["name"], d["reason"], _human_bytes(size))
+        if confirm:
+            try:
+                shutil.rmtree(d["path"])  # never follows a link inside
+            except OSError as err:
+                # Windows has no open-file read (`_open_file_holders`), so a file held open shows up only here,
+                # as a sharing violation. The folder is in use: keep it, it is not a failure.
+                if getattr(err, "winerror", None) == 32:
+                    print("  derived-data  KEEP  %s  a live process holds a file inside it" % d["name"])
+                    continue
+                failures += 1
+                print("%s  [ERROR: remove failed: %s]" % (line, err))
+                continue
+        print(line)
+        reaped += 1
+        total += size
+    unknown = sum(1 for d in decisions if d["action"] == "keep" and d["unknown"])
+    print("  derived-data: %d folder%s %s, %s; %d kept as unknown (no info.plist, or no workspace read)"
+          % (reaped, "" if reaped == 1 else "s", "reaped" if confirm else "to reap", _human_bytes(total),
+             unknown))
     return failures
 
 
@@ -3626,6 +3896,21 @@ def reap_husk(root: str, decision: dict, names):
 # (agent_end_reap.py) and the sweep below both call them.
 
 DEFAULT_BUILD_DIRS = ("native/build", ".build", "DerivedData")
+# The one home for package and tool-cache folder names. Only `_ignored_keep` reads it, to tell a throwaway
+# ignored entry from one worth keeping (decision when-a-worktree-may-be-removed). The build reap never reads
+# it, so it never deletes these folders from a live tree.
+# Not in DEFAULT_BUILD_DIRS because the agent-end build reap deletes those names from live trees, and packages
+# must survive in a live tree. That split is the machine lane's pick (12:19 CST Nov 30), not an owner word.
+# The three tool caches join it by the Sim Manager's pick (13:56 CST Nov 30, undoable, not an owner word).
+PACKAGE_DIRS = ("node_modules", "__pycache__", ".venv", ".ruff_cache", ".mypy_cache", ".pytest_cache")
+# Named ignored files that are throwaway, matched as a path from the tree root (same pick). A nested
+# `.claude/worktrees/` is not listed, so it keeps its tree.
+THROWAWAY_PATHS = (".claude/settings.local.json",)
+# An env file is throwaway only on an allow list, case-sensitive: exactly `.env`, or `.env.` plus one of `local`,
+# `development`, `test`, `production` or `staging`, optionally followed by `.local`. Narrower than the guard's `.env`
+# prefix test on purpose: `.env.bak`, `.env.save`, `.envelope.xlsm` and a `.env-archive/` folder are the owner's files
+# and keep the tree, since a backup of secrets may be the only copy (machine lane's pick, undoable, not an owner word).
+ENV_THROWAWAY_RE = re.compile(r"^\.env(\.(?:local|development|test|production|staging)(\.local)?)?$")
 TRASH_RE = re.compile(r"^.+\.reap-trash-[0-9a-f]{12}$")
 
 
@@ -3642,6 +3927,55 @@ def build_dir_names(optout):
     """The folder names a reap deletes: the defaults plus `buildDirs`. None (delete nothing) when
     the opt-out file is unreadable or mis-shaped."""
     return None if optout is None else set(DEFAULT_BUILD_DIRS) | set(optout.get("buildDirs", []))
+
+
+IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
+
+
+def _is_throwaway_ignored(entry: str, names) -> bool:
+    """True when the git-ignored ENTRY (a status path, a folder with a trailing `/`) is build output,
+    a package or cache folder, a reap trash folder, or an env file. A name with `/` matches the path from
+    the tree root. A bare name matches any one folder in the path. NAMES is the set `build_dir_names`
+    gives, plus the package, cache and named-path sets. An env file is throwaway by `ENV_THROWAWAY_RE`, tested
+    here and not in the guard. A path that cannot be read as a plain name is not throwaway."""
+    if len(entry) >= 2 and entry[0] == entry[-1] == '"':
+        entry = entry[1:-1]
+    parts = [part for part in entry.rstrip("/").split("/") if part]
+    if not parts:
+        return False
+    whole = "/".join(parts)
+    for name in names:
+        if "/" in name:
+            if whole == name or whole.startswith(name.rstrip("/") + "/"):
+                return True
+        elif name in parts:
+            return True
+    if any(is_trash_name(part) for part in parts):
+        return True
+    return bool(ENV_THROWAWAY_RE.match(parts[-1]))
+
+
+def _ignored_keep(where: str, path: str):
+    """The keep decision for a clean tree PATH that holds a git-ignored entry outside the throwaway set,
+    else None. One `git status --porcelain --ignored` read. A failed read keeps. An unreadable opt-out
+    file leaves only the package and cache names throwaway, so an ignored build folder keeps (the safe side).
+    Throwaway also: `PACKAGE_DIRS` (with the tool caches), `THROWAWAY_PATHS` and `ENV_THROWAWAY_RE` env files
+    (Sim Manager picks, 13:56 CST Nov 30, undoable, not owner words). A nested `.claude/worktrees/` keeps."""
+    lines = git_reads.porcelain(path, ignored=True)
+    if lines is None:
+        return {"path": path, "action": "keep", "reason": "unreadable-subject"}
+    ignored = [line[3:] for line in lines if line.startswith("!! ")]
+    if not ignored:
+        return None
+    build_names = build_dir_names(read_optout(where))
+    names = set(PACKAGE_DIRS) | set(THROWAWAY_PATHS) | (build_names or set())
+    outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names)]
+    if not outside:
+        return None
+    shown = ", ".join(outside[:IGNORED_SHOWN])
+    if len(outside) > IGNORED_SHOWN:
+        shown += " and %d more" % (len(outside) - IGNORED_SHOWN)
+    return {"path": path, "action": "keep", "reason": "ignored-kept: " + shown}
 
 
 def scan_worktree(wt: str, names, stop_at=None):
@@ -4522,6 +4856,8 @@ def _sweep_roots(args, roots, restore_log_path, mode):
     failed = 0
     if not session_end and not _past_deadline():  # machine-wide: the scheduled job and a person's run
         failed += leftover_temp_pass(args.confirm)
+    if not session_end and not _past_deadline():  # machine-wide, like the leftover temp step
+        failed += derived_data_pass(args.confirm)
     if not _past_deadline():
         failed += temp_pass(args.confirm)
     if not session_end and not _past_deadline():  # the daily job and a person's run, not the SessionEnd hook

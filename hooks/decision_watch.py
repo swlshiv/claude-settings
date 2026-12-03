@@ -80,6 +80,14 @@ try:
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
 
+
+def _program(name, env):
+    """The full path of the program `name`, by the PATH in `env`. On Windows a list-form start misses a `.cmd` shim that a bare name needs
+    (hooks/_nowindow.py `resolve_program`); the bare name stands when that helper did not import."""
+    resolve = getattr(_nowindow, "resolve_program", None)
+    return resolve(name, env) if resolve else name
+
+
 # GUARD_UNDER_TEST mirrors hooks/config_watch.py's own hook, so a test can point this file at
 # a throwaway copy of guard.py with no second copy of that dependency in this file.
 _GUARD_PATH = os.environ.get("GUARD_UNDER_TEST")
@@ -706,7 +714,7 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     try:
         run = _nowindow.run(
             [
-                "claude", "-p",  # prompt goes on stdin: a Windows command line caps at 32,767 chars
+                _program("claude", env), "-p",  # prompt goes on stdin: a Windows command line caps at 32,767 chars
                 "--model", model,
             ] + (["--effort", effort] if effort else []) + [
                 "--output-format", "json",

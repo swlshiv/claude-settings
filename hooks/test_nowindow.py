@@ -16,9 +16,11 @@ Pins the contract that lint/test_no_window_spawn.py relies on:
   input=None. A no-window child cannot use an inherited console stdin. The suite patches fstat(0) for the type.
 - Elsewhere the wrapper adds no creationflags key. The kwargs reach subprocess unchanged.
 """
+import ast
 import contextlib
 import importlib.util
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -26,6 +28,12 @@ import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)  # hooks/_nowindow.py imports git_bash by name
+sys.path.append(os.path.join(ROOT, "lint"))  # appended: a module already in sys.modules wins
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import guard_paths  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard_paths.py)
+
 HELPER_PATH = os.path.join(HERE, "_nowindow.py")
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -171,6 +179,180 @@ class HelperContract(unittest.TestCase):
         with on_platform(False):
             self.h.run(["x"], creationflags=DETACHED_PROCESS)
         self.assertEqual(rec.call_args.kwargs, {"creationflags": DETACHED_PROCESS})
+
+    def test_run_default_still_calls_subprocess_run(self):
+        """With tree omitted, run calls subprocess.run as before: the timeout passed through, and no tree key. Both platforms."""
+        for windows in (True, False):
+            with self.subTest(windows=windows):
+                rec = self.recorder("run")
+                with on_platform(windows):
+                    got = self.h.run(["x"], timeout=2)
+                self.assertEqual(got, "ret-run")
+                rec.assert_called_once()
+                self.assertEqual(rec.call_args.kwargs.get("timeout"), 2)
+                self.assertNotIn("tree", rec.call_args.kwargs)
+
+    def test_posix_never_calls_taskkill(self):
+        """On POSIX, run(tree=True) keeps tree= away from subprocess.run, and kill_tree never reaches taskkill_tree."""
+        rec = self.recorder("run")
+        with on_platform(False), mock.patch.object(self.h, "taskkill_tree") as taskkill:
+            self.h.run(["x"], timeout=2, tree=True)
+            self.assertNotIn("tree", rec.call_args.kwargs, "tree= reached subprocess.run on POSIX")
+            proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            self.addCleanup(proc.kill)
+            self.h.kill_tree(proc, signal.SIGTERM)
+            try:
+                proc.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                self.fail("kill_tree did not end its process on POSIX")
+            self.assertEqual(taskkill.call_count, 0, "kill_tree called taskkill_tree on POSIX")
+
+
+class BashLookupOnWindows(unittest.TestCase):
+    """On Windows, resolve_program("bash") with no Git Bash on the PATH it is given never returns the WSL launcher in System32."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = _test_temp.run_folder()  # not `run`: that name is TestCase.run
+
+    def setUp(self):
+        self.h = load_helper()
+        self.system32 = os.path.join(self.folder, "Windows", "System32")
+        os.makedirs(self.system32, exist_ok=True)
+        # The launcher's stand-in, in the PATHEXT spelling that shutil.which looks for on a case-sensitive runner too.
+        self.stub = os.path.join(self.system32, "bash.EXE")
+        with open(self.stub, "w") as handle:
+            handle.write("")
+        os.chmod(self.stub, 0o755)
+        self.env = {"PATH": self.system32, "SystemRoot": os.path.join(self.folder, "Windows")}
+
+    def test_bash_with_no_git_bash_is_not_the_wsl_launcher(self):
+        import git_bash
+        from git_bash import find_git_bash
+        self.assertTrue(os.path.isfile(self.stub), "scope: the launcher stand-in is not on disk")
+        self.assertIsNone(find_git_bash(nt=True, environ=self.env),
+                          "scope: find_git_bash found a Git Bash, so the fallback is not reached")
+        # resolve_program imports find_git_bash by name on each call, so the patch on the git_bash module is the one it reads.
+        # The real lookup calls shutil.which, which fails under the faked Windows platform on a non-Windows Python. This case pins the fallback, so the lookup is stubbed to None.
+        with on_platform(True), mock.patch.object(git_bash, "find_git_bash", return_value=None) as finder:
+            got = self.h.resolve_program("bash", self.env)
+        finder.assert_called_once_with(nt=True, environ=self.env)
+        self.assertIsInstance(got, str, "resolve_program(\"bash\") returned %r, not a program path" % (got,))
+        self.assertNotEqual(os.path.normcase(os.path.dirname(got)), os.path.normcase(self.system32),
+                            "resolve_program(\"bash\") returned the WSL launcher in System32: %r" % got)
+        self.assertTrue(os.path.isabs(got),
+                        "resolve_program(\"bash\") returned the bare name %r, which CreateProcess also finds in System32" % got)
+
+
+GH_CALLS = ("run", "Popen", "call", "check_call", "check_output")
+SKIP_DIRS = (".git", ".claude", "__pycache__", "node_modules")  # .claude holds other sessions' worktrees, never repository content
+
+
+def repo_python_files(root):
+    """-> the non-test .py files under `root`, repo-relative with forward slashes. A filesystem walk, not git ls-files: a red run's copy has no .git."""
+    found = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for f in files:
+            rel = os.path.relpath(os.path.join(folder, f), root).replace(os.sep, "/")
+            if f.endswith(".py") and not guard_paths.is_test_rel(rel):
+                found.append(rel)
+    return sorted(found)
+
+
+def _bare_gh(node):
+    return isinstance(node, ast.Constant) and node.value == "gh"
+
+
+def gh_bound_names(tree):
+    """Names bound at statement level to a bare "gh": `gh = "gh"`, or one value of an `or` (`gh = os.environ.get(X) or "gh"`). A "gh" inside
+    a call's arguments binds nothing, so `gh = resolve_program(... or "gh")` is not a bare start."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            values = node.value.values if isinstance(node.value, ast.BoolOp) else [node.value]
+            if any(_bare_gh(v) for v in values):
+                names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return names
+
+
+def bare_gh_starts(src, name="<source>"):
+    """-> line numbers of the subprocess calls in `src` (GH_CALLS) whose argv list starts with the bare "gh", or with a name bound to it.
+    `sh([...])` is not scanned: that helper resolves argv[0] itself. A keyword argv (`args=[...]`) is not scanned."""
+    tree = ast.parse(src, filename=name)
+    names = gh_bound_names(tree)
+    lines = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        func = node.func
+        callee = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+        if callee not in GH_CALLS:
+            continue
+        argv = node.args[0]
+        if isinstance(argv, ast.BinOp) and isinstance(argv.op, ast.Add):
+            argv = argv.left  # `[gh] + argv`
+        if isinstance(argv, ast.List) and argv.elts:
+            first = argv.elts[0]
+            if _bare_gh(first) or (isinstance(first, ast.Name) and first.id in names):
+                lines.append(first.lineno)
+    return sorted(lines)
+
+
+class GhStartsResolve(unittest.TestCase):
+    """A subprocess start of `gh` in non-test Python goes through resolve_program, which finds the program by its full path on Windows
+    (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub). The scan parses each file with ast, so a string or a comment is never a call."""
+
+    def test_no_non_test_python_starts_gh_by_its_bare_name(self):
+        scanned, unread = {}, []
+        for rel in repo_python_files(ROOT):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
+                src = handle.read()
+            try:
+                scanned[rel] = bare_gh_starts(src, rel)
+            except SyntaxError as err:
+                unread.append("%s:%s" % (rel, err.lineno))
+        # Scope first: the walk reaches the helper, a file that uses resolve_program, and a start outside hooks/ and lint/.
+        for rel in ("hooks/_nowindow.py", "lint/report_guard.py", ".github/scripts/cancel_closed_pr_runs.py"):
+            self.assertIn(rel, scanned, "scope: the walk did not reach %s" % rel)
+        self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
+        hits = ["%s:%d" % (rel, line) for rel in sorted(scanned) for line in scanned[rel]]
+        self.assertEqual(hits, [], "a subprocess start of \"gh\" by its bare name, not through resolve_program: " + ", ".join(hits))
+
+    def test_a_real_file_that_uses_resolve_program_has_no_bare_start(self):
+        with open(os.path.join(ROOT, "lint", "report_guard.py"), encoding="utf-8") as handle:
+            self.assertEqual(bare_gh_starts(handle.read()), [],
+                             "lint/report_guard.py starts gh through resolve_program, so the scan must not flag it")
+
+    def test_the_scan_flags_each_subprocess_argv_that_starts_gh(self):
+        src = 'import subprocess\n_nowindow.run(["gh", "api", path])\nsubprocess.run(["gh", "api"])\nPopen(["gh"])\n'
+        self.assertEqual(bare_gh_starts(src), [2, 3, 4])
+
+    def test_the_scan_follows_a_name_bound_to_a_bare_gh_default(self):
+        src = 'gh = os.environ.get("WAITING_PAGE_GH") or "gh"\n_nowindow.run([gh] + argv)\n'
+        self.assertEqual(bare_gh_starts(src), [2])
+
+    def test_the_scan_passes_a_start_through_resolve_program(self):
+        src = ('gh = _nowindow.resolve_program(os.environ.get("WAITING_PAGE_GH") or "gh")\n'
+               '_nowindow.run([gh] + argv)\n'
+               '_nowindow.run([_nowindow.resolve_program("gh"), "api"])\n'
+               'sh(["gh", "api"])\n')  # merge's sh resolves argv[0] itself
+        self.assertEqual(bare_gh_starts(src), [])
+
+    def test_a_keyword_argument_binds_no_name(self):
+        self.assertEqual(bare_gh_starts('f(gh="gh")\n_nowindow.run([gh, "api"])\n'), [])
+
+    def test_strings_and_comments_are_text_not_calls(self):
+        cases = (
+            ("a comment opener inside a string, then a real start", 'x = "# not a comment"; _nowindow.run(["gh", "api"])\n', [1]),
+            ("a start inside a multi-line string", 'DOC = """\n_nowindow.run(["gh", "api"])\n"""\n', []),
+            ("a start inside a comment", '# _nowindow.run(["gh", "api"])\n', []),
+            ("a lone quote in a comment, then a real start", "# don't do this\n_nowindow.run([\"gh\", \"api\"])\n", [2]),
+            ("an empty file", "", []),
+        )
+        for label, src, want in cases:
+            with self.subTest(label):
+                self.assertEqual(bare_gh_starts(src), want)
 
 
 if __name__ == "__main__":

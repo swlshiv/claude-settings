@@ -43,7 +43,22 @@ from workflow_steps import CHECKS_SUITE_JOBS, gating_text, job_block, run_body, 
 from test_install_src_shards import list_cases  # noqa: E402  the one home of the install suite's case selection (--list)
 import _test_temp  # noqa: E402  test-temp-standard: the run folder's one home (lint/_test_temp.py)
 CHECKS = os.environ.get("CHECKS_YML") or os.path.join(HERE, "..", ".github", "workflows", "checks.yml")
+MERGE_CONFIG = os.path.join(HERE, "..", ".github", "stamp.json")
 MIN_JOBS = 3
+
+
+def read_lint_family(path):
+    """merge.lintJobs of the stamp at `path`: the checks.yml jobs of the lint family, as bin/ci-job reads them. A stamp with no list
+    names the one job `checks`, as bin/ci-job's LINT_JOBS_DEFAULT does. So does no stamp at all: a pinned copy that holds lint/ but no
+    .github/stamp.json (actions/push-skip/test_action.sh imports this module from one) reads the default, as bin/ci-job's lint_jobs does."""
+    if not os.path.exists(path):
+        return ("checks",)
+    with open(path, encoding="utf-8") as f:
+        jobs = json.load(f).get("merge", {}).get("lintJobs")
+    return tuple(jobs) if isinstance(jobs, list) and jobs else ("checks",)
+
+
+LINT_FAMILY = read_lint_family(MERGE_CONFIG)
 
 # The shard count of each split suite: the one home of the counts. A family is its base job and `<base>-2` to `<base>-<n>`, one job
 # per shard, each full step carrying its shard value (`<VAR>: <i>/<n>`, i = 1..n). Adding a shard means bumping its count here and
@@ -164,6 +179,7 @@ LINUX_SUITES = {
     "python3 hooks/test_page_link_check.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_daily_note.py": (None, None),
     "python3 hooks/test_nowindow.py": (NO_MD_SCOPE_CONDITION, None),
+    "python3 hooks/test_compile_queue_cpu.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_auto_mode_allow.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch.py": (NO_MD_SCOPE_CONDITION, None),
     "python3 hooks/test_stall_watch_stop.py": (NO_MD_SCOPE_CONDITION, None),
@@ -1028,8 +1044,9 @@ def scope_needs_of(text):
 
 def scope_problems(text):
     """A `scope` job on ubuntu with every flag as a job output; every other job passes job_check_problems
-    (the lint jobs in LINT_JOBS need scope but run always). checks has its own needs and if rules (checks_needs_problems,
-    checks_if_problems), and the Debt retire job its needs (checks_needs_problems, DebtRetireJob), so both are skipped here."""
+    (the lint jobs in LINT_JOBS need scope but run always). The lint family (LINT_FAMILY) has its own needs and if rules
+    (test_scope_job_checks_every_other_job reads them with checks_if_problems), and the Debt retire job its needs
+    (checks_needs_problems, DebtRetireJob), so each is skipped here."""
     jobs = all_jobs(text)
     problems = []
     sc = jobs.get("scope")
@@ -1047,7 +1064,7 @@ def scope_problems(text):
     for name, job in jobs.items():
         # ci-done is the fan-in that comments when a run ends red: it needs every job, not scope
         # alone (actions/ci-done-comment/test_comment.py checks its needs and if). The two skip jobs have their own checks.
-        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, CHECKS_JOB, CHECKS_DEBT_JOB):
+        if name not in ("scope", "ci-done", ALL_JOBS_PASSED_JOB, NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB, CHECKS_JOB, CHECKS_DEBT_JOB, *LINT_FAMILY):
             problems += job_check_problems(name, job, FLAG_OF.get(name))
     return problems
 
@@ -1522,6 +1539,17 @@ class WindowsSplit(unittest.TestCase):
         self.assertTrue(if_raw and if_raw.startswith("!cancelled() && "), f"checks: its if does not begin with !cancelled(): {if_raw}")
         # checks runs iff scope succeeded and the records-only skip is not set, whatever the guard shards did (checks_if_problems).
         self.assertEqual(checks_run_problems(self.text), [])
+        # The other lint family jobs (checks-2, checks-3) need scope and run on the same condition, each read with its own delta
+        # clauses off (delta_off names the job's clauses). Named failure: a family job's if lets it run on a failed scope or on the
+        # records-only skip. checks-3 carries the comment-delta clause, so this reading is what covers its if.
+        for job in LINT_FAMILY:
+            if job == CHECKS_JOB:
+                continue
+            with self.subTest(job=job):
+                self.assertIsNotNone(job_block(self.text, job), f"lint family job {job} is not in checks.yml")
+                self.assertEqual(job_needs_of(self.text, job), ["scope"], f"{job}: needs are not [scope]")
+                self.assertEqual(checks_if_problems(["scope"], delta_off(job, job_if_of(self.text, job)), job), [],
+                                 f"{job}: its run condition is not checks' condition (its if: {job_if_of(self.text, job)})")
         self.assertEqual(condition_problems(self.text), [], "a run step does not carry the records-only condition the spec gives it")
         # The guard and mutate jobs skip on the
         # guard flag. Named failure: a cut job runs or never runs on push, schedule and dispatch.
@@ -2035,10 +2063,10 @@ class SplitJobs(unittest.TestCase):
                          if "lint/test_guard_outcome.py" in p or "Guard outcome claims" in p],
                         "an if: that drops the records-only skip from the guard outcome suite is not flagged (%s)" % PUSH_RULING)
 
-    def test_every_lint_form_step_stays_in_the_checks_job(self):
-        """`merge --lane-lint` runs the `checks` job by name (bin/ci-job checks --lint), so a lint step moved into another Linux
-        split job would run in CI but never in lane lint. What counts as a lint step is bin/ci-job's one definition (is_lint),
-        read from it, never copied. Three times a merge of main put one in checks-hooks or checks-rest."""
+    def test_every_lint_form_step_stays_in_the_lint_family(self):
+        """`merge --lane-lint` runs the lint family (merge.lintJobs, read by bin/ci-job checks --lint), so a lint step moved into a
+        Linux split job outside the family would run in CI but never in lane lint. What counts as a lint step is bin/ci-job's one
+        definition (is_lint), read from it, never copied. Three times a merge of main put one in checks-hooks or checks-rest."""
         import importlib.machinery
         import importlib.util
         loader = importlib.machinery.SourceFileLoader("ci_job_for_split", os.path.join(HERE, "..", "bin", "ci-job"))
@@ -2046,7 +2074,7 @@ class SplitJobs(unittest.TestCase):
         loader.exec_module(ci_job)
         stray = []
         for job in CHECKS_SUITE_JOBS:
-            if job == "checks":
+            if job in LINT_FAMILY:
                 continue
             for step in step_blocks(job_block(self.text, job)):
                 if ci_job.is_lint(step):
@@ -3162,8 +3190,7 @@ MOD_JOBS = ["checks-rest", "checks-windows", "checks-macos"]
 MOD_SCRIPT_NAME = "mod-tests.sh"
 MOD_CMD = "bash .github/scripts/mod-tests.sh"
 MOD_SCRIPT = os.environ.get("MOD_TESTS_SH") or os.path.join(HERE, "..", ".github", "scripts", MOD_SCRIPT_NAME)
-STAMP = os.path.join(HERE, "..", ".github", "stamp.json")
-CHECKOUT = re.compile(r"^(?:      - |        )uses:[ \t]*actions/checkout@", re.M)
+CHECKOUT =re.compile(r"^(?:      - |        )uses:[ \t]*actions/checkout@", re.M)
 # A copy of either suite in a run command: the mod glob, a bare `node --test`, or the skill folder.
 INLINE_COPY = re.compile(r"\*\.test\.m?js|\bnode\s+--test\s*$|plain-english-map")
 
@@ -3309,7 +3336,7 @@ class ModTestStep(unittest.TestCase):
     def test_main_config_requires_first_proof_and_mods_adds_no_name(self):
         """Ruling own-merge-on-lint-pass: main's stamp pins merge.requiredChecks "first-proof", so a local confirm needs a proof of the head
         (decision merge-needs-current-base). The mod step adds no name to that pin, so a name added there would show as a list."""
-        with open(STAMP, encoding="utf-8") as f:
+        with open(MERGE_CONFIG, encoding="utf-8") as f:
             required = json.load(f)["merge"]["requiredChecks"]
         self.assertEqual(required, "first-proof", 'main\'s stamp must pin requiredChecks "first-proof" (decision merge-needs-current-base)')
 
@@ -4382,11 +4409,12 @@ def checks_needs_problems(needs, job):
             + [f"{job}: needs {name}, which is neither scope nor a guard shard" for name in sorted(set(needs) - DEBT_NEEDS)])
 
 
-def checks_if_problems(needs, expr):
+def checks_if_problems(needs, expr, job=CHECKS_JOB):
     """checks runs iff scope succeeded and the records-only skip is not set, whatever the guard shards did, on each event. The run
     is not cancelled. A shard that fails must not skip checks, or its lint suite is lost. A scope that did not succeed must skip
     checks: its steps skip on a pull request when the flags are empty, and a job whose steps all skip reads success (a silent pass).
-    `needs` is the job's needs as written; `expr` is its job-level if: as written, None for no if:."""
+    `needs` is the job's needs as written; `expr` is its job-level if: as written, None for no if:. `job` names the job in the
+    problems (checks by default; a lint family job reads the same condition)."""
     names = sorted(set(needs) | {"scope"})
     cond = condition_of(expr if expr is not None else "${{ success() }}")
     bad = []
@@ -4395,11 +4423,11 @@ def checks_if_problems(needs, expr):
         try:
             ran = bool(eval_value(cond, event, "true", results=results, needs=names, values={"records_only_skip": records}))
         except (KeyError, NameError, SyntaxError, TypeError) as e:
-            return [f"{CHECKS_JOB}: its if does not read as a condition over its needs: {e!r}"]
+            return [f"{job}: its if does not read as a condition over its needs: {e!r}"]
         if ran != (results["scope"] == "success" and records != "true"):
             bad.append(f"{results}, records-only {records}, {event}: ran={ran}")
     if bad:
-        return [f"{CHECKS_JOB}: wrong run condition in {len(bad)} cases, first: {bad[0]}"]
+        return [f"{job}: wrong run condition in {len(bad)} cases, first: {bad[0]}"]
     return []
 
 
@@ -4472,9 +4500,13 @@ def tree_repo(folder, merge_of):
 def run_step_script(script, folder, head_sha):
     """The step's script run as its runner runs it (bash -e, in `folder`) with the env the step gives it. Returns (the outputs
     the script wrote, the process)."""
+    from git_bash import find_git_bash  # hooks/git_bash.py, the one home of the Git Bash lookup (on sys.path from line 41)
+    bash = find_git_bash()  # a bare "bash" on Windows is the WSL launcher, which cannot see $GITHUB_OUTPUT
+    if bash is None:
+        raise AssertionError("Git Bash not found: find_git_bash() returned None (hooks/git_bash.py)")
     out = os.path.join(folder, "github-output.txt")
     env = {**os.environ, "HEAD_SHA": head_sha, "GITHUB_OUTPUT": out, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
-    got = subprocess.run(["bash", "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
+    got = subprocess.run([bash, "-e", "-c", script], cwd=folder, capture_output=True, text=True, env=env)
     if not os.path.exists(out):
         return {}, got
     with open(out, encoding="utf-8") as f:

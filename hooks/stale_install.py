@@ -22,7 +22,9 @@ installs nothing. Unknown is never reported as current.
   A refresh runs once per head, whatever its outcome, and the head is marked once the refresh has ended. A later prompt
   on a head the record still does not cover prints "install still stale", and runs nothing. While another install holds
   the install lock (a fresh <config dir>/.claude-settings-install.lock), the pin refresh prints nothing, runs nothing and
-  leaves the head unseen: a later prompt checks again. A refresh that timed out behind that lock acts the same.
+  leaves the head unseen: a later prompt checks again. A pin refresh that times out prints one line: the timeout text,
+  the pin at its short sha, and its commits behind the ref as last fetched, or that the lag is unknown. One that timed
+  out behind that lock prints the same line and leaves the head unseen.
 - the clone the config dir's CLAUDE.md points at (an @path line), when its HEAD is behind its own local origin ref:
   one line that names the clone and its commits behind, once per new head.
 A local session (CLAUDE_CODE_REMOTE not "true": a Mac or a Windows machine) acts on the live pin only. install.sh
@@ -351,12 +353,43 @@ def lock_held_by_other(own_pid=None):
     return not (own_pid is not None and holder.endswith(str(own_pid)))
 
 
+def head_sha_by_file(source):
+    """The commit the folder's detached HEAD holds, read from .git files with no git start, or None when a file will not
+    read or decode, or the HEAD is not a bare sha. A pin is refreshed only when its HEAD is detached (`is_pin`), so no
+    ref is looked up. The folder is a clone (.git is a directory) or a linked worktree (.git is a file naming its git
+    dir, which holds its own HEAD)."""
+    try:
+        dotgit = os.path.join(source, ".git")
+        gitdir = dotgit
+        if os.path.isfile(dotgit):
+            with open(dotgit, encoding="utf-8") as handle:
+                text = handle.read().strip()
+            if not text.startswith("gitdir:"):
+                return None
+            gitdir = os.path.join(source, text[len("gitdir:"):].strip())
+        with open(os.path.join(gitdir, "HEAD"), encoding="utf-8") as handle:
+            head = handle.read().strip()
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+    return head if re.fullmatch(r"[0-9a-f]{40}", head) else None
+
+
+def timeout_line(sha, failure, count, where):
+    """The line for a pin refresh that timed out: the timeout text, the pin at its short sha (`sha` None says the sha is
+    unknown), and how far that pin is behind `where` as last fetched (no fetch ran), or that the count is unknown."""
+    pin = sha[:SHORT] if sha else "unknown sha"
+    if count is None:
+        return PREFIX + "%s; pin at %s, lag behind %s unknown (as last fetched)" % (failure, pin, where)
+    return PREFIX + "%s; pin at %s is %s behind %s (as last fetched)" % (failure, pin, plural(count), where)
+
+
 def pin_lines(record, head, seen, local_ref, where):
     """The one line for a pin refresh toward `head`, the tip of `local_ref` (shown as `where`). The pin's
     merge/install_from_main.sh runs once per head, and the line states the commits the pin was behind, counted from
     local objects. The head is marked seen once the refresh has ended, so a hook that was cut short tries it again.
-    Another install holding the lock is no outcome of this refresh: the hook prints nothing and leaves the head unseen, so
-    a later prompt checks again. It also skips the run, which would only wait behind that lock."""
+    Another install holding the lock at the start skips the run, which would only wait behind that lock: the hook prints
+    nothing and leaves the head unseen. A refresh that timed out behind that lock prints the timeout line and leaves the
+    head unseen too, so a later prompt checks again."""
     source = record["source"]
     if lock_held_by_other():
         return []
@@ -365,9 +398,14 @@ def pin_lines(record, head, seen, local_ref, where):
     # line only so a process listing shows which head the refresh is for.
     failure = run_script(record, [script_path(os.path.join(source, PIN_SCRIPT)), head], "pin refresh", cwd=source)
     if getattr(failure, "timed_out", False) and lock_held_by_other(failure.pid):
-        return []  # the refresh waited behind another install's lock until the timeout
+        # The refresh waited behind another install's lock until the timeout: the pin did not move, so the count read
+        # before the run still holds. The head stays unseen, so a later prompt checks again.
+        return [timeout_line(record["sha"], failure, before, where)]
     add_seen(seen, "pin:" + head)
     after = commits_behind(source, "HEAD", local_ref)
+    if getattr(failure, "timed_out", False):
+        # Name the HEAD the count above used: the refresh may have moved the pin before it hung.
+        return [timeout_line(head_sha_by_file(source), failure, after, where)]
     if failure:
         return [PREFIX + failure]
     if after is None:

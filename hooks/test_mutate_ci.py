@@ -374,15 +374,20 @@ def profile_file(profile):
     return path
 
 
-def walk_suites(target):
+REPO_PROFILES = {}  # the profile of each tracked file of REPO, read once and shared by the walk_suites calls on REPO
+
+
+def walk_suites(target, repo=REPO, union=False, chain=False):
     """The suites the read finds for `target` before GUARD_MODULE_DROPPED_SUITES takes any away: `suites_for_paths` on the
-    tracked files of REPO, with no union. A drop is a choice of the selector, not a miss of the read."""
+    tracked files of `repo` (REPO unless a fixture is named), with no union unless asked. A drop is a choice of the selector,
+    not a miss of the read. The calls on REPO share `REPO_PROFILES`; a fixture repo reads its own files under the same paths."""
     previous = os.getcwd()
-    os.chdir(REPO)
+    os.chdir(repo)
     try:
         tracked, reason = mutate_guard._tracked_files()
         assert tracked is not None, reason
-        return set(mutate_guard.suites_for_paths([target], tracked, union=False))
+        cache = REPO_PROFILES if repo == REPO else None
+        return set(mutate_guard.suites_for_paths([target], tracked, union=union, chain=chain, cache=cache))
     finally:
         os.chdir(previous)
 
@@ -1748,8 +1753,12 @@ class TestsForTests(unittest.TestCase):
         runner = "hooks/test_guard.py"
         code, out, err = run_cli(["--tests-for", target])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
-        self.assertEqual(out.splitlines(), ["%s::rm-var" % runner],
-                         "guard_rm_var's only walk suite is the rm-var family line of %s" % runner)
+        self.assertEqual(out.splitlines(), [
+            "hooks/test_checks_never_raise.py", "%s::rm-var" % runner, "hooks/test_guard_beat.py", "hooks/test_mutate_shared.py",
+            "hooks/test_shared_names.py", "hooks/test_wrappers.py", "lint/test_check_hook_dup_names.py",
+            "lint/test_check_landed_dirs.py", "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py",
+            "lint/test_report_guard_stamped.py", "lint/test_rule_audit.py"],
+                         "guard_rm_var's walk suites are the rm-var family line of %s, plus each suite that reads it" % runner)
 
     def test_a_module_only_a_guard_section_file_loads_prints_the_whole_runner(self):
         """hooks/reread_check.py is loaded by a tests/guard section file alone. The runner that runs that section file is
@@ -1908,6 +1917,249 @@ class LintSuitesChainTests(unittest.TestCase):
                          % CHAIN_SUITE)
 
 
+class GuardGlobSuites(unittest.TestCase):
+    """suites_for_paths picks the suite whose import globs a guard module's name. lint/rule_audit.py globs hooks/guard*.py, and
+    lint/test_rule_audit.py imports it. The suite names guard_core nowhere, so only the glob reaches it. Two call shapes are
+    read: no union (--tests-for, and the report) and union with chain (the lane's --lint-suites). The repo is a fixture."""
+
+    MODULE = "hooks/guard_core.py"
+    GLOBBER = "lint/rule_audit.py"
+    SUITE = "lint/test_rule_audit.py"
+    GLOB_MODULE = ("import glob\nimport os\n\n\ndef guard_paths(root):\n"
+                   '    return sorted(glob.glob(os.path.join(root, "hooks", "guard*.py")))\n')
+    GLOB_SUITE = "import rule_audit\n\n\ndef test_guard_paths():\n    assert rule_audit.guard_paths('.') == []\n"
+
+    def repo(self):
+        repo = new_repo()
+        put(repo, {self.GLOBBER: self.GLOB_MODULE, self.SUITE: self.GLOB_SUITE, self.MODULE: "V = 1\n"})
+        commit(repo, "base")
+        self.assertNotIn(self.MODULE, dict(mutate_guard.REPORT_TARGETS),
+                         "the fixture: %s has a REPORT_TARGETS row, which answers before the read" % self.MODULE)
+        self.assertNotIn("guard_core", self.GLOB_SUITE, "the fixture: the suite names guard_core, so an import reaches it")
+        self.assertIn("guard*.py", mutate_guard._load_profile(self.GLOB_MODULE)[2], "the fixture: the glob is not a read")
+        self.assertIn(self.SUITE, git(repo, "ls-files").split("\n"), "the fixture: the suite is not tracked")
+        return repo
+
+    def test_suites_for_paths_with_no_union_lists_the_suite_whose_import_globs_a_guard_module(self):
+        found = walk_suites(self.MODULE, repo=self.repo(), union=False, chain=False)
+        self.assertIn(self.SUITE, found,
+                      "suites_for_paths(union=False) does not list %s for a change to %s, though it imports rule_audit, "
+                      "whose guard_paths globs hooks/guard*.py" % (self.SUITE, self.MODULE))
+
+    def test_suites_for_paths_with_union_and_chain_lists_the_suite_whose_import_globs_a_guard_module(self):
+        found = walk_suites(self.MODULE, repo=self.repo(), union=True, chain=True)
+        self.assertIn(self.SUITE, found,
+                      "suites_for_paths(union=True, chain=True) does not list %s for a change to %s, though it imports rule_audit, "
+                      "whose guard_paths globs hooks/guard*.py" % (self.SUITE, self.MODULE))
+
+
+class ChecksYmlSuites(unittest.TestCase):
+    """suites_for_paths picks each suite that reads .github/workflows/checks.yml from its own reads. A path join in the suite's
+    own text is read (the control). A helper that takes the path as a parameter, a name imported from another suite, and a
+    module attribute are not: the scanner follows a path only through a path expression that names the file, or a name the
+    same file binds to it. Lane lint's shape: union and chain. The repo is a fixture."""
+
+    WORKFLOW = ".github/workflows/checks.yml"
+    PRELUDE = 'import os\n\nREPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))\n'
+    HELPER_SUITE = "lint/test_checks_step_scope.py"
+    HELPER_TEXT = PRELUDE + ('WORKFLOW = ".github/workflows/checks.yml"\n\n\ndef read_repo(rel):\n'
+                             '    with open(os.path.join(REPO, rel), encoding="utf-8") as f:\n        return f.read()\n\n\n'
+                             'def test_steps():\n    assert "jobs:" in read_repo(WORKFLOW)\n')
+    OPEN_SUITE = "lint/test_checks_reader.py"
+    OPEN_TEXT = PRELUDE + ('\n\ndef test_steps():\n'
+                           '    with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:\n'
+                           '        assert f.read()\n')
+    DEFINER = "lint/test_defining_paths.py"
+    DEFINER_TEXT = PRELUDE + ('CHECKS = os.path.join(REPO, ".github", "workflows", "checks.yml")\n\n\ndef test_checks_file():\n'
+                              '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    IMPORT_SUITE = "lint/test_importing_paths.py"
+    IMPORT_TEXT = ('from test_defining_paths import CHECKS  # noqa: E402\n\n\ndef test_steps():\n'
+                   '    with open(CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    ATTRIBUTE_SUITE = "lint/test_attribute_paths.py"
+    ATTRIBUTE_TEXT = ('import test_defining_paths as paths  # noqa: E402\n\n\ndef test_steps():\n'
+                      '    with open(paths.CHECKS, encoding="utf-8") as f:\n        assert f.read()\n')
+    UNRELATED = "lint/test_unrelated.py"
+    UNRELATED_TEXT = "def test_nothing():\n    assert True\n"
+
+    def selected(self, suites):
+        """The suites `suites_for_paths` picks for the workflow path, over a fixture repo that tracks `suites` (path -> text)."""
+        repo = new_repo()
+        put(repo, dict(suites))
+        commit(repo, "base")
+        return walk_suites(self.WORKFLOW, repo=repo, union=True, chain=True)
+
+    def test_suites_for_paths_lists_the_suite_that_reads_checks_yml_through_a_helper(self):
+        found = self.selected({self.HELPER_SUITE: self.HELPER_TEXT})
+        self.assertIn(self.HELPER_SUITE, found,
+                      "suites_for_paths does not list %s for %s, though it reads the file through read_repo" % (self.HELPER_SUITE, self.WORKFLOW))
+
+    def test_suites_for_paths_lists_the_suite_that_opens_checks_yml_by_a_path_join(self):  # the control: this form is read today
+        found = self.selected({self.OPEN_SUITE: self.OPEN_TEXT})
+        self.assertIn(self.OPEN_SUITE, found, "suites_for_paths does not list %s, which opens the workflow by a path join" % self.OPEN_SUITE)
+
+    def test_suites_for_paths_lists_the_suite_that_imports_the_path_from_a_test(self):
+        found = self.selected({self.DEFINER: self.DEFINER_TEXT, self.IMPORT_SUITE: self.IMPORT_TEXT})
+        self.assertIn(self.DEFINER, found, "the fixture: the defining suite is not listed, so this case probes nothing")
+        self.assertIn(self.IMPORT_SUITE, found,
+                      "suites_for_paths does not list %s, which opens CHECKS, imported from %s" % (self.IMPORT_SUITE, self.DEFINER))
+
+    def test_suites_for_paths_lists_the_suite_that_reads_the_path_through_a_module_attribute(self):
+        found = self.selected({self.DEFINER: self.DEFINER_TEXT, self.ATTRIBUTE_SUITE: self.ATTRIBUTE_TEXT})
+        self.assertIn(self.DEFINER, found, "the fixture: the defining suite is not listed, so this case probes nothing")
+        self.assertIn(self.ATTRIBUTE_SUITE, found,
+                      "suites_for_paths does not list %s, which opens paths.CHECKS, a module attribute" % self.ATTRIBUTE_SUITE)
+
+    def test_suites_for_paths_does_not_list_a_suite_that_never_reads_checks_yml(self):  # the control
+        found = self.selected({self.UNRELATED: self.UNRELATED_TEXT})
+        self.assertNotIn(self.UNRELATED, found, "suites_for_paths lists %s, which never reads %s" % (self.UNRELATED, self.WORKFLOW))
+
+
+class GlobFolderSuites(unittest.TestCase):
+    """suites_for_paths reads a glob by its folder. lint/test_wild_listing.py globs a bare `*.py`, with no folder part, so
+    the glob names the suite's own folder. A change to a .py file in another folder must not select it: a bare `*.py` is
+    not every .py file of the repository. The repo is a fixture."""
+
+    SUITE = "lint/test_wild_listing.py"
+    SUITE_TEXT = ("import glob\nimport os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\n"
+                  'def listing():\n    return sorted(glob.glob(os.path.join(HERE, "*.py")))\n\n\n'
+                  "def test_listing():\n    assert callable(listing)\n")
+    OWN = "lint/other.py"
+    OTHER = "hooks/guard_core.py"
+
+    def selected(self, target):
+        """The suites `suites_for_paths` picks for `target` (union and chain: the lane's shape), over the fixture repo."""
+        repo = new_repo()
+        put(repo, {self.SUITE: self.SUITE_TEXT, self.OWN: "V = 1\n", self.OTHER: "V = 1\n"})
+        commit(repo, "base")
+        return walk_suites(target, repo=repo, union=True, chain=True)
+
+    def test_suites_for_paths_does_not_select_a_suite_whose_bare_glob_is_in_another_folder(self):
+        self.assertTrue(mutate_guard._load_profile(self.SUITE_TEXT).glob_reads, "the fixture: the glob is not a read")
+        found = self.selected(self.OTHER)
+        self.assertNotIn(self.SUITE, found,
+                         "suites_for_paths lists %s for %s, though its glob names only the .py files of its own folder"
+                         % (self.SUITE, self.OTHER))
+
+    def test_suites_for_paths_selects_a_suite_whose_bare_glob_names_the_changed_file_folder(self):
+        found = self.selected(self.OWN)
+        self.assertIn(self.SUITE, found,
+                      "suites_for_paths does not list %s for %s, a .py file in its own folder" % (self.SUITE, self.OWN))
+
+    FOLDER_SUITE = "hooks/test_folder_globs.py"
+    FOLDER_TEXT = ("import glob\nimport os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\n"
+                   "def test_each_folder():\n    found = []\n"
+                   '    for folder in ("hooks", "lint", "janitor"):\n'
+                   '        found.extend(glob.glob(os.path.join(HERE, "..", folder, "*.py")))\n'
+                   "    assert found is not None\n")
+
+    def folder_suite_picks(self, target):
+        """The suites `suites_for_paths` picks for `target` with no chain, the touched-tests shape, over a fixture repo that
+        holds FOLDER_SUITE. No chain: the direct read alone must pick the suite."""
+        repo = new_repo()
+        put(repo, {self.FOLDER_SUITE: self.FOLDER_TEXT, "lint/check_hook_dup_names.py": "V = 1\n",
+                   "janitor/sweep.py": "V = 1\n", "hooks/other.py": "V = 1\n"})
+        commit(repo, "base")
+        return walk_suites(target, repo=repo, union=True, chain=False)
+
+    def test_a_computed_folder_part_picks_the_suite_for_each_folder_it_names(self):
+        """The defect: a glob whose folder part is computed reads as the reader's own folder, so the suite that globs each of
+        hooks, lint and janitor (as hooks/test_shared_names.py does) is picked for hooks/ alone. Its glob names one level under
+        the repo for any folder, so a change to a .py file in lint/ or in janitor/ picks it."""
+        self.assertTrue(mutate_guard._load_profile(self.FOLDER_TEXT).glob_reads, "the fixture: the glob is not a read")
+        for target in ("lint/check_hook_dup_names.py", "janitor/sweep.py"):
+            self.assertIn(self.FOLDER_SUITE, self.folder_suite_picks(target),
+                          "suites_for_paths does not pick %s for %s, which it globs under a computed folder" % (self.FOLDER_SUITE, target))
+
+    def test_a_computed_folder_part_still_picks_the_suite_for_its_own_folder(self):  # the control: the reader's own folder
+        self.assertIn(self.FOLDER_SUITE, self.folder_suite_picks("hooks/other.py"),
+                      "suites_for_paths does not pick %s for hooks/other.py, a .py file in its own folder" % self.FOLDER_SUITE)
+
+
+class ScriptRunSuites(unittest.TestCase):
+    """suites_for_paths (the lint shape) picks each suite that runs .github/scripts/ci-scope.sh through a helper it calls. The
+    helper reads the script by path (its SCRIPT, passed to subprocess.run in run), and the suite names no path to the script:
+    lint/test_guard_inputs.py runs it through lint/test_ci_scope.py's run() this way. A suite that names the path is read today
+    (the control). The repo is a fixture."""
+
+    SCRIPT = ".github/scripts/ci-scope.sh"
+    HELPER = "lint/runner_helper.py"
+    HELPER_TEXT = ('import os\nimport subprocess\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n'
+                   'SCRIPT = os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh")\n\n\n'
+                   'def run(paths):\n    return subprocess.run(["bash", os.path.abspath(SCRIPT), *paths], capture_output=True, text=True)\n')
+    CALLER = "lint/test_runs_helper.py"
+    CALLER_TEXT = "import runner_helper  # noqa: E402\n\n\ndef test_scope():\n    assert runner_helper.run([]) is not None\n"
+    NAMER = "lint/test_names_script.py"
+    NAMER_TEXT = ("import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\ndef test_script():\n"
+                  '    assert os.path.isfile(os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh"))\n')
+
+    def selected(self):
+        """The suites `suites_for_paths` picks for the script, over a fixture repo that holds the helper and its two callers."""
+        repo = new_repo()
+        put(repo, {self.SCRIPT: "#!/bin/sh\n", self.HELPER: self.HELPER_TEXT, self.CALLER: self.CALLER_TEXT,
+                   self.NAMER: self.NAMER_TEXT})
+        commit(repo, "base")
+        return walk_suites(self.SCRIPT, repo=repo, union=True, chain=True)
+
+    def test_suites_for_paths_picks_the_suite_that_runs_the_script_through_a_helper(self):
+        found = self.selected()
+        self.assertIn(self.CALLER, found,
+                      "suites_for_paths does not pick %s for %s, which runs it through runner_helper.run" % (self.CALLER, self.SCRIPT))
+
+    def test_suites_for_paths_picks_the_suite_that_names_the_script_by_path(self):  # the control: this form is read today
+        found = self.selected()
+        self.assertIn(self.NAMER, found, "suites_for_paths does not pick %s, which names %s by path" % (self.NAMER, self.SCRIPT))
+
+
+class AddedFileSuites(unittest.TestCase):
+    """The lint selector (`--lint-suites BASE`) picks each suite that reads .github/scripts/ci-scope.sh for a file the diff ADDS
+    (git status A): the scope lists the script holds name every file, so a new file changes what those suites see. The suite
+    reads the script by path, as lint/test_ci_scope.py does. The controls: an edit to a file already there adds nothing, and a
+    suite that reads no scope list is not picked for an added file. The selector is the real one, run as CI runs it."""
+
+    MUTATE = os.path.join(HERE, "mutate_guard.py")
+    SCRIPT = ".github/scripts/ci-scope.sh"
+    READER = "lint/test_reads_scope.py"
+    READER_TEXT = ("import os\n\nHERE = os.path.dirname(os.path.abspath(__file__))\n\n\ndef test_scope_lists():\n"
+                   '    assert os.path.isfile(os.path.join(HERE, "..", ".github", "scripts", "ci-scope.sh"))\n')
+    UNRELATED = "lint/test_unrelated.py"
+    OLD = "lint/existing.py"
+    NEW = "lint/search_claims.py"
+
+    def base_repo(self):
+        repo = new_repo()
+        put(repo, {self.SCRIPT: "#!/bin/sh\n", self.READER: self.READER_TEXT,
+                   self.UNRELATED: "def test_nothing():\n    assert True\n", self.OLD: "V = 1\n"})
+        return repo, commit(repo, "base").strip()
+
+    def diff_picks(self, repo, base):
+        """The suites `--lint-suites base` prints for the diff base...HEAD of the fixture repo."""
+        done = subprocess.run([sys.executable, self.MUTATE, "--lint-suites", base], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, "--lint-suites exits %d: %s" % (done.returncode, done.stderr))
+        return set(done.stdout.split())
+
+    def test_lint_suites_picks_the_suite_that_reads_the_scope_script_for_an_added_file(self):
+        repo, base = self.base_repo()
+        put(repo, {self.NEW: "V = 1\n"})
+        commit(repo, "head")
+        self.assertIn(self.READER, self.diff_picks(repo, base),
+                      "--lint-suites does not pick %s for the added %s, though it reads %s, whose lists name every file"
+                      % (self.READER, self.NEW, self.SCRIPT))
+
+    def test_lint_suites_does_not_pick_the_reader_for_an_edit_to_a_file_already_there(self):  # the control
+        repo, base = self.base_repo()
+        put(repo, {self.OLD: "V = 2\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.READER, self.diff_picks(repo, base),
+                         "--lint-suites picks %s for an edit to %s, which adds no file" % (self.READER, self.OLD))
+
+    def test_lint_suites_does_not_pick_a_suite_that_reads_no_scope_list_for_an_added_file(self):  # the narrowness control
+        repo, base = self.base_repo()
+        put(repo, {self.NEW: "V = 1\n"})
+        commit(repo, "head")
+        self.assertNotIn(self.UNRELATED, self.diff_picks(repo, base),
+                         "--lint-suites picks %s for the added %s, though it reads no scope list" % (self.UNRELATED, self.NEW))
+
+
 # GUARD_MODULE_FAMILIES (hooks/mutate_guard.py) gives a guard module its family suites, hooks/test_guard.py::<family>,
 # and the import walk's suites come with them. row_walk_suites reads those walk suites for a row from walk_suites (the one
 # read of the tracked tree), so a suite that starts to load a module is counted with no list to update (rule
@@ -2031,6 +2283,34 @@ class GuardModuleFamilyTests(unittest.TestCase):
         self.assertIn("model-cap", families, "hooks/guard_model_cap.py needs a GUARD_MODULE_FAMILIES row that names the "
                                              "model-cap family, the family of its agent-model cap write")
 
+    def test_guard_paths_has_a_row_that_names_the_paths_families(self):
+        """The paths and diff rules moved to hooks/guard_paths.py, with builder-refuse, so its mutants meet those three sections from its own row."""
+        families = guard_table().get("hooks/guard_paths.py") or []
+        for family in ("paths", "diff", "builder-refuse"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_paths.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
+    def test_guard_rule9_has_a_row_that_names_the_rule9_families(self):
+        """The rule 9 family moved to hooks/guard_rule9.py, so its mutants meet the rule9 and agent-no-mcp-tools sections from its own row."""
+        families = guard_table().get("hooks/guard_rule9.py") or []
+        for family in ("rule9", "agent-no-mcp-tools"):
+            with self.subTest(family=family):
+                self.assertIn(family, families, "hooks/guard_rule9.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                                "%s family, the family of one of its mutants" % family)
+
+    def test_guard_load_brake_has_a_row_that_names_the_load_brake_family(self):
+        """The load-brake family moved to hooks/guard_load_brake.py, so its mutants meet the load-brake section from its own row."""
+        families = guard_table().get("hooks/guard_load_brake.py") or []
+        self.assertIn("load-brake", families, "hooks/guard_load_brake.py needs a GUARD_MODULE_FAMILIES row that names the "
+                                              "load-brake family, the family of its mutants")
+
+    def test_guard_scratchpad_owner_has_a_row_that_names_the_scratchpad_owner_family(self):
+        """The scratchpad-owner family moved to hooks/guard_scratchpad_owner.py, so its mutants meet that section from its own row."""
+        families = guard_table().get("hooks/guard_scratchpad_owner.py") or []
+        self.assertIn("scratchpad-owner", families, "hooks/guard_scratchpad_owner.py needs a GUARD_MODULE_FAMILIES row that "
+                                                    "names the scratchpad-owner family, the family of its mutants")
+
     def test_guard_simulator_has_a_row_that_names_the_simulator_family(self):
         """The simulator family moved to hooks/guard_simulator.py, so its mutants meet the simulator section from its own row."""
         families = guard_table().get("hooks/guard_simulator.py") or []
@@ -2038,10 +2318,11 @@ class GuardModuleFamilyTests(unittest.TestCase):
                                              "simulator family, the family of its boot and hold mutants")
 
     def test_guard_handoff_has_a_row_that_names_the_handoff_families(self):
-        """The handoff rules moved to hooks/guard_handoff.py, so its mutants meet the compaction-audit, handoff-too-big and
-        scratchpad-owner sections from its own row. The other three handoff families have no mutant in that module."""
+        """The handoff rules moved to hooks/guard_handoff.py, so its mutants meet the compaction-audit, handoff-too-big,
+        scratchpad-owner and handoff-item-desc sections from its own row. The other three handoff families have no mutant
+        in that module."""
         families = guard_table().get("hooks/guard_handoff.py") or []
-        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner"):
+        for family in ("compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"):
             with self.subTest(family=family):
                 self.assertIn(family, families, "hooks/guard_handoff.py needs a GUARD_MODULE_FAMILIES row that names the "
                                                 "%s family, the family of one of its mutants" % family)
@@ -2064,19 +2345,28 @@ class GuardModuleFamilyTests(unittest.TestCase):
     def test_tests_for_guard_kill_prints_its_family_lines_and_its_import_walk_suite(self):
         code, out, err = run_cli(["--tests-for", "hooks/guard_kill.py"])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
-        self.assertEqual(out.splitlines(), ["hooks/test_checks_never_raise.py", "hooks/test_guard.py::git-env",
-                                            "hooks/test_guard.py::kill", "hooks/test_guard_kill.py"],
-                         "guard_kill.py's suites are the git-env and kill family lines, plus the import walk's "
-                         "test_checks_never_raise.py, which reaches the kill checks the families miss, and "
+        self.assertEqual(out.splitlines(), [
+            "hooks/test_checks_never_raise.py", "hooks/test_guard.py::git-env", "hooks/test_guard.py::kill",
+            "hooks/test_guard_beat.py", "hooks/test_guard_kill.py", "hooks/test_mutate_shared.py", "hooks/test_shared_names.py",
+            "hooks/test_wrappers.py", "lint/test_check_hook_dup_names.py", "lint/test_check_landed_dirs.py",
+            "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py", "lint/test_report_guard_stamped.py",
+            "lint/test_rule_audit.py"],
+                         "guard_kill.py's suites are the git-env and kill family lines, plus each suite that reads it (a glob "
+                         "of hooks/guard*.py, a listing def reached by a call, or a call into a def that reads it), and "
                          "hooks/test_guard_kill.py, the suite beside it, sorted")
 
     def test_tests_for_guard_env_prints_its_family_lines_and_its_import_walk_suite(self):
         code, out, err = run_cli(["--tests-for", "hooks/guard_env.py"])
         self.assertEqual(code, 0, "exit %d\n%s%s" % (code, out, err))
-        self.assertEqual(out.splitlines(), ["hooks/test_guard.py::env", "hooks/test_guard.py::git-env",
-                                            "janitor/test_session_end_sweep.py"],
-                         "guard_env.py's suites are the env and git-env family lines, plus the import walk's "
-                         "janitor/test_session_end_sweep.py, sorted")
+        self.assertEqual(out.splitlines(), [
+            "hooks/test_checks_never_raise.py", "hooks/test_guard.py::env", "hooks/test_guard.py::git-env",
+            "hooks/test_guard_beat.py", "hooks/test_mutate_shared.py", "hooks/test_shared_names.py", "hooks/test_wrappers.py",
+            "janitor/test_session_end_sweep.py", "lint/test_check_hook_dup_names.py", "lint/test_check_landed_dirs.py",
+            "lint/test_guard_log_report.py", "lint/test_guard_merge_imports.py", "lint/test_report_guard_stamped.py",
+            "lint/test_rule_audit.py"],
+                         "guard_env.py's suites are the env and git-env family lines, plus each suite that reads it (a glob "
+                         "of hooks/guard*.py, a listing def reached by a call, or a call into a def that reads it), and "
+                         "janitor/test_session_end_sweep.py, which imports it, sorted")
 
     def test_every_table_module_prints_its_family_lines_and_its_walk_suites(self):
         table = guard_table()
@@ -2393,6 +2683,77 @@ class LoadsModuleTests(unittest.TestCase):
         self.assert_parses("the subject", subject)
         self.assertTrue(mutate_guard._loads_module(subject, "widget"),
                         "the known false selection: the keyword call feeds Reader.load, so _loads_module reads True")
+
+
+class LoadProfileWalkTests(unittest.TestCase):
+    """`_load_profile` walks the module tree once. Each walk of the tree costs about as much as the parse, and a
+    `--tests-for` run profiles every suite it reaches, so each extra walk is paid for every file read."""
+
+    TEXT = "import os\n\n\ndef f():\n    return open(os.path.join('a', 'b.py'))\n"
+
+    def test_load_profile_walks_the_module_tree_at_most_once(self):
+        real_walk = ast.walk
+        module_walks = []
+
+        def counting_walk(node):
+            if isinstance(node, ast.Module):
+                module_walks.append(node)
+            return real_walk(node)
+
+        with mock.patch.object(ast, "walk", side_effect=counting_walk):
+            mutate_guard._load_profile(self.TEXT)
+        self.assertLessEqual(len(module_walks), 1,
+                             "_load_profile walks the module tree %d times, where one walk would do" % len(module_walks))
+
+
+class TraversalCountTests(unittest.TestCase):
+    """`_load_profile` enumerates the children of the module tree once per traversal. `ast.walk` makes one traversal, and a
+    pass that reads each node's children makes another, which the walk pin above cannot see, since it counts `ast.walk`
+    calls only."""
+
+    def test_load_profile_enumerates_the_module_children_at_most_once(self):
+        real_children = ast.iter_child_nodes
+        module_children = []
+
+        def counting_children(node):
+            if isinstance(node, ast.Module):
+                module_children.append(node)
+            return real_children(node)
+
+        with mock.patch.object(ast, "iter_child_nodes", side_effect=counting_children):
+            mutate_guard._load_profile(LoadProfileWalkTests.TEXT)
+        self.assertLessEqual(len(module_children), 1,
+                             "_load_profile enumerates the children of the module tree %d times, where one traversal would do"
+                             % len(module_children))
+
+
+class TestsForSectionScanTests(unittest.TestCase):
+    """`--tests-for PATH` scans the guard section files for a loader of PATH, which can name `hooks/test_guard.py`. A path
+    with a GUARD_MODULE_FAMILIES row drops that name below, so its scan is not run and it reads no section file."""
+
+    def run_section_scan(self, path):
+        """(exit code, the section-file mock) of `--tests-for path`, with the tracked files and the suite read stubbed out,
+        so only the section scan is left to run."""
+        with mock.patch.object(mutate_guard, "_tracked_files", return_value=([], None)), \
+                mock.patch.object(mutate_guard, "suites_for_paths", return_value=set()), \
+                mock.patch.object(mutate_guard, "_guard_section_sources", return_value=[]) as sections, \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = mutate_guard.tests_for_main(["--tests-for", path])
+        return code, sections
+
+    def test_a_family_path_reads_no_guard_section_file(self):
+        self.assertIn("hooks/guard_env.py", mutate_guard.GUARD_MODULE_FAMILIES, "the fixture: guard_env.py has a family row")
+        code, sections = self.run_section_scan("hooks/guard_env.py")
+        self.assertEqual(code, 0)
+        self.assertFalse(sections.called, "--tests-for scans the guard section files for a family path, whose output drops "
+                         "hooks/test_guard.py anyway")
+
+    def test_an_unlisted_path_still_reads_the_guard_section_files(self):  # the control
+        self.assertNotIn("hooks/mutate_shared.py", mutate_guard.GUARD_MODULE_FAMILIES, "the fixture: no family row")
+        code, sections = self.run_section_scan("hooks/mutate_shared.py")
+        self.assertEqual(code, 0)
+        self.assertTrue(sections.called, "--tests-for drops the section scan of a path with no family row, which can name "
+                        "hooks/test_guard.py")
 
 
 if __name__ == "__main__":

@@ -696,10 +696,14 @@ def role_use(tool_id, name, tool_input=None):
         {"type": "tool_use", "id": tool_id, "name": name, "input": tool_input or {}}]}})
 
 
-def role_result(tool_id, text):
-    """The user line that carries the text result of call `tool_id`."""
-    return json.dumps({"type": "user", "message": {"role": "user", "content": [
-        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}})
+def role_result(tool_id, text, tool_use_result=None):
+    """The user line that carries the text result of call `tool_id`. `tool_use_result`, when given, is the line's top-level
+    toolUseResult: the harness's structured result, which a background start names its job in (backgroundTaskId)."""
+    line = {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool_id, "content": [{"type": "text", "text": text}]}]}}
+    if tool_use_result is not None:
+        line["toolUseResult"] = tool_use_result
+    return json.dumps(line)
 
 
 def role_record(tags, session=ROLE_OWN, title="a lane session"):
@@ -1438,7 +1442,7 @@ record_allow("the newest own record wins: a lane record, then a triage record, i
              VCS + " push origin roadmap", role_path("lane-then-triage"))
 # The incident python write is a triage command that ends in a push to roadmap, so it runs under a triage record.
 sh("env: heredoc-allow: the incident python write, an escaped quote and an env folder in the body, is allowed",
-   INCIDENT_PYTHON_WRITE, "allow", cwd=NOGIT, transcript=TRIAGE_TRANSCRIPT, env=ROLE_ENV)
+   INCIDENT_PYTHON_WRITE_PIPEFAIL, "allow", cwd=NOGIT, transcript=TRIAGE_TRANSCRIPT, env=ROLE_ENV)
 # A lane's pushes to other branches, and the fork's own name, are not the record branch.
 record_allow("a lane's push to lane/foo is allowed", VCS + " push origin lane/foo", LANE_TRANSCRIPT)
 record_allow("a lane's push to roadmap-notes, another branch, is allowed", VCS + " push origin roadmap-notes",

@@ -3,7 +3,7 @@
 ## The ruling
 
 `lint/check_silent_undo.py` is the one home. CI runs it on each pull request with `--strict`.
-`merge/merge.py` calls it through `undo_check` before it pushes or merges. It reads three things.
+`merge/merge.py` calls it through `undo_check` before it pushes or merges. It reads four things.
 
 - **Reversal.** Landing the branch on upstream puts a file back as an earlier first-parent commit of
   upstream had it: the exact blob, a `-U0` hunk reversed on all but one line, or lines main only added
@@ -20,6 +20,25 @@
   (decision `notes-merge-union`). The check replays the branch's own commits and counts copies per note.
   A note is its slug, or its whole line when it has no slug form. A rebase leaves no merge, so it is not read
   (debt `silent-undo-rebase-no-merge`).
+- **Lost quote.** The branch deletes a decision record whole, and an owner quote or a guard's mistake and harm
+  line of that record is in no place that stays. Owner quote: a span in straight or curly double quotes, outside
+  code spans and fences, in a unit (a paragraph, list item or table row) that the owner-date readers match
+  (`_OWNER_DATE` in `hooks/question_form.py`, `OWNER_CITE` in `hooks/answered_claims.py`, imported, never copied).
+  Mistake and harm unit (rule `building-guard-needs-incident`): a unit that holds a `Mistake` or `Harm` label (`Mistake:`,
+  `Mistake it stops:`, `**Mistake**:`, also after a sentence), or sits under a heading that names one. A fence that never
+  closes hides nothing after it, and a stray quote mark opens no span.
+  A unit survives when its text, whitespace collapsed and curly quotes made straight, is in a record that stays
+  (not the records index, a note or a test), in `CLAUDE.md`, in a concept page outside its generated block, or in
+  a file the record's `Home:` line names. A `Home: rule:<id>` line names no file, so only the other places count.
+  A quote of under three words must also sit in a unit that shares its date or clock time with the deleted one.
+  A plain `Drops-lines` reason excuses none of this. Only `Drops-lines: <path> -- superseded by <slug>` does, and
+  only when `<slug>` is a record on the merged tree whose latest owner date is later than the deleted record's.
+  The read judges no edit of a kept file. A record renamed and reworded counts as deleted, so a reworded quote
+  of it is lost. Owner rulings with no quote marks are not read. Cost: it runs only when the range deletes a
+  decision record, then at most one `git show` per deleted record, at most two `git ls-tree` reads of the record
+  folders and concept pages, at most one more `git ls-tree` for each Home name the tree lacks (up to eight per record),
+  and at most one `git cat-file --batch` process that reads the kept records. A record with no owner quote and no
+  Mistake or Harm unit adds no `ls-tree` read. No process stays running and no file is written.
 
 The escape is the line `Drops-lines: <path> -- <reason>`, one path per line. `bin/merge` reads it from the
 commit trailers of the branch and from the PR body. A bare path excuses nothing, and no reason excuses

@@ -1,0 +1,1 @@
+- drop-worktree-gone-tree-true: drop_worktree in merge/merge.py (line 3586) returns True for a tree that is already gone. This differs from drop-worktree-return-unread, which says no caller reads the value. Seen: 2026-12-01 x1

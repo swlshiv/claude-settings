@@ -1,0 +1,1 @@
+- session-board-count-nits: PR 4134 nits. The session board count overcounts, three reads are omitted, and a CPU sentence is unsourced (mods/session-board/hooks/register.mjs lines 61, 173, 423 to 446; mods/desktop-statusline/hooks/register.tsx line 121). Seen: 2026-12-01 x1

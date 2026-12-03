@@ -104,6 +104,12 @@ def ar_unquoted(folder, cfg, command):
     return bare, None, ""
 
 
+def ar_bare_windows(folder, cfg, command):
+    """The printed command with its quotes removed, read back with no check. On Windows shlex drops the backslashes of the
+    paths, so these words name other files than the remedy does, and the guard judges them as they are."""
+    return " ".join(ar_words(command)), None, ""
+
+
 def ar_single_quoted(folder, cfg, command):
     """The script and the handoff path in single quotes, the interpreter and the flags bare."""
     words = ar_words(command)
@@ -255,12 +261,20 @@ def ar_refused_check(name, spell):
 
 
 # Each spelling of the printed remedy that the rule must allow while the audit is owed. A case fails when its spelling is refused.
-AR_PASS_CASES = (
+# The unquoted spelling is POSIX only: on Windows it is the bare form below, which the rule must refuse.
+AR_PASS_CASES = (() if os.name == "nt" else (
     ("compaction-audit: the printed remedy with its quotes removed is allowed while the audit is owed",
      "unquoted", ar_unquoted),
+)) + (
     ("compaction-audit: the printed remedy with its script and handoff in single quotes is allowed while the audit is owed",
      "single-quoted", ar_single_quoted),
 )
+# Windows only: the printed remedy with its quotes removed. shlex drops the backslashes of the paths, so the bare form names
+# other files, and the rule must refuse it. ar_bare_windows reads no round trip, so the refusal is judged on those words.
+AR_BARE_WIN_CASES = (
+    ("compaction-audit: on Windows the printed remedy with its quotes removed is refused while the audit is owed",
+     "bare-windows", ar_bare_windows),
+) if os.name == "nt" else ()
 AR_PASS_LINK_CASES = (
     ("compaction-audit: the printed remedy, script spelled through a symlinked hooks folder, is allowed while owed",
      "hooks-link", ar_hooks_link),
@@ -311,6 +325,8 @@ AR_CHECKS = (
     + tuple((label, (lambda slug=slug, spell=spell: ar_pass_check(slug, spell))) for label, slug, spell in AR_PASS_CASES)
     + tuple((label, (lambda slug=slug, spell=spell: ar_refused_check(slug, spell)))
             for label, slug, spell in AR_REFUSED_CASES)
+    + tuple((label, (lambda slug=slug, spell=spell: ar_refused_check(slug, spell)))
+            for label, slug, spell in AR_BARE_WIN_CASES)
 )
 if LINKS_MADE:   # the symlink cases need the privilege s00442 probes at import, and skip where it is missing
     AR_CHECKS = AR_CHECKS + tuple(
@@ -325,3 +341,33 @@ else:
 LOG_CHECKS = LOG_CHECKS + AR_CHECKS
 for _label, _check in AR_CHECKS:
     LOG_FAMILY[_label] = FAMILY
+
+
+# The owed refusal (decision precompact-handoff, item 16) carries the remedy. Its command runs alone, in its own call: not chained,
+# and not beside another call. The case asserts that phrase, not the bare word "alone": the handoff and transcript paths the
+# refusal prints could carry that word.
+AR_ALONE_OWED_LABEL = ("compaction-audit: the owed refusal says the audit-brief command runs alone, in its own call: "
+                       "not chained")
+
+
+def ar_alone_owed():
+    """The refusal of an ordinary Bash call while the audit is owed says the audit-brief command runs alone. -> (ok, why)."""
+    folder = ca_copy("intact", drop_layout=False)
+    cfg = ca_config("ar-brief-owed-cfg", None)
+    _, why = ca_owed(folder, cfg)
+    if why:
+        return False, "setup: %s" % why
+    decision, reason, crashed = ar_judge(folder, cfg, CA_BASH["command"])
+    if crashed:
+        return False, "the guard crashed on the ordinary call, so it was not judged: %s" % ca_crash_line(cfg)
+    why = ov_want(decision, reason, "deny", AR_RULE)
+    if why:
+        return False, "the ordinary call while the audit is owed was not refused: %s" % why
+    if "in its own call: not chained" not in reason:
+        return False, ("the owed refusal does not say the audit-brief command runs alone, in its own call: not chained: %s"
+                       % reason[:120])
+    return True, "the owed refusal says the audit-brief command runs alone, in its own call: not chained"
+
+
+LOG_CHECKS = LOG_CHECKS + ((AR_ALONE_OWED_LABEL, ar_alone_owed),)
+LOG_FAMILY[AR_ALONE_OWED_LABEL] = FAMILY

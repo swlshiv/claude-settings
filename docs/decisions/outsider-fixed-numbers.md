@@ -1,0 +1,91 @@
+# Only an outsider's or the owner's number may stop or alter a run
+
+## The ruling
+
+A fixed number may stop, refuse, fail, cut, alter or affect a run only when an outsider imposes it or the
+owner picked it. Each such number is one row in `hooks/limits.json`, the one home. Step one lists the
+numbers there, with a reader, `hooks/limits.py`. Only the catalog generator reads the home today. Step two
+moves each reader to the home and deletes the copies. Copies stand until then. `hooks/precompact_handoff.py`
+holds 0.2 (`DEFAULT_SUMMARY_FRACTION`). `hooks/ci_wait_cap.json` holds 3600 (`cache_lifetime_seconds`).
+`hooks/cc_compaction_baseline.json` holds 0.2, 13000 and 20000. A number that no outsider imposes and the
+owner did not pick does not stop a run.
+
+The owner's own words, with their times:
+
+- Owner, 2026-12-02 10:27 CST: "the only fixed nubmers i want anywhere like time/size/etc are for outsiders enforcement on us, for example the amount of tokens a sesison will read in a handoff, the duration a check needs to be to not time out on another platform, etc, i never wanna be the imposer of any of them, and i only want to oblige to the ones that need them and i want them clearly noted in one referenceable area so they can be changed in one spot and others just point to it yanno? (ig glossary?)"
+- Owner, 2026-12-02 11:25 CST, on option 45a (this record's build): "ok 45a is approved then"
+- Owner, 2026-12-02 12:06 CST, on option 46a ("only numbers that stop, refuse, fail or cut a run"): "id use/include the words alter/affect a run too ? but yea prose numbers were a bit too broad i remember last time u thought a number couldn't eixst anywhere  even if it wa slike the page telling me this question is 5 days old -- if u need a planner to set this delineation more clearly for  u to then execute on that is allowed"
+- Owner, 2026-12-02 12:59 CST, on "three review rounds per change. Round 4 needs your grant.": "keep"
+- Owner, 2026-12-02 13:25 CST, on the 10,000-character hook cap: "ah i see -- this is probably still a worthwhile number to keep tucked away somehwere cuz im sure its applicable somewhere of ours?"
+- Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
+
+Reading of the 13:25 CST words: the hook-cap number stays in the home, as an owner-picked row. The handoff's
+10,000 tokens do not change in step one. The three-round cap (rule `roles-review-cap-three`) is an
+owner-picked row too, from the 12:59 CST word.
+
+## Scope test
+
+- IN: our code uses the number to stop, refuse, fail, cut, alter or affect a run.
+- OUT: the number only changes what a person reads, and nothing downstream reads it to stop, refuse or hold
+  a run. Example: a page line that says a question is 5 days old.
+- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source and a date.
+  Or the owner picked it: its row is marked `owner_picked: true`.
+- An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
+  on its line.
+- The reader cannot check a `time-pinned-ok:` reason, so a marker on an IN number is caught only by review.
+
+This scope replaces the broader one in restart plan item R37, whose home is decision `plain-prose-lint` (the plain-prose lint).
+
+Two terms, one meaning each. A fixed limit is an IN number in the home. A fixed number is a time or size
+number set in code outside the home. The lint flags a fixed number. The glossary row defines the fixed limit.
+
+## What step one builds
+
+- The home, `hooks/limits.json`: `{"rows": [...]}`. Each row has `id`, `value`, `unit`, `imposer`, `source`
+  and `date`, and may have `owner_picked` and `note`.
+- The reader, `hooks/limits.py`, standard library only. `rows()` returns the validated rows. `limit(id)`
+  returns the value. An unknown id raises `KeyError`. A row with no imposer, source or date raises
+  `LimitsError`, as does an owner row without `owner_picked`, and as does a duplicate id.
+- The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
+  from the rows.
+- The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
+  added lines of non-test `.py` files. It flags a number bound to a name of any case that a time or size word
+  matches (plain, `self.x`, local, or a function default), including a literal default in an env read and both
+  arms of a conditional. It also flags a call with `timeout=<number>` and a bare number given to `.wait(`,
+  `.settimeout(` or `sleep(`. It passes a line that calls `limits.limit("<id>")` or holds the
+  keep marker. A full-tree `--check` does not fail on it. YAML and JSON timeouts and shell constants are out
+  of step one.
+- The glossary row for `fixed limit`.
+
+Step one deletes and moves no existing number.
+
+## Not decided here
+
+Each of these waits for its own record or for the owner:
+
+- Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
+- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit.
+- Measured floors and ratchets, such as `RULE_FLOOR`.
+- `LOAD_LIMIT`.
+- The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
+- Hook timeouts and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
+  time limits, only hangs" (owner, 2026-11-23 10:49 CST).
+
+## Why and harm
+
+Mistake: we set time, size and count numbers ourselves, and spread them across files. Each one stops or
+refuses a run that no outsider asked us to stop. Restart plan item R37 (no fixed word cap) lists about 45 of them. Two contradict
+their own decisions: `merge/merge.py` warns at 70% of a job cap where decision `ci-job-caps` (the CI job caps) says 80%, and
+`bin/sim-lease` refuses on load average, which decision `machine-load-brake` (the machine load brake) forbids.
+
+Harm: a run stops or refuses on a number we chose, and the owner did not pick it. He said he does not want to
+be the one who imposes them: "i never wanna be the imposer of any of them" (owner, 2026-12-02 10:27 CST). A
+change to one number means finding every copy, and a copy that drifts makes two rules disagree. Unmeasured:
+how often a run stopped on one of these numbers.
+
+Cost: no new process and no long-lived one. The lint adds one pass over the added lines of a check that
+already runs (unmeasured). The reader reads `hooks/limits.json` in the process that imports it (unmeasured;
+no test counts it). No file is written.
+
+Kind: process
+Home: lint/find_time_pinned.py
