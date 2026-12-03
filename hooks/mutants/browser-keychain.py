@@ -1,0 +1,38 @@
+# Mutant rows for the browser-keychain rule (hooks/guard_browser.py, decision render-browser-no-keychain).
+# A spawn of a Chrome binary passes only with --headless and both keychain switches. Each row drops one part of that reading.
+# Row shape: (label, old text, new text, target, required case name), read by hooks/mutate_shared.py folder_files.
+
+ROWS = [
+    ("browser-keychain: a spawn is judged on the keychain switches alone, so a spawn with no --headless passes",
+     '_SPAWN_FLAGS = ("--headless",) + BROWSER_FLAGS',
+     '_SPAWN_FLAGS = BROWSER_FLAGS',
+     "guard", "a spawn with both keychain switches and no --headless is refused"),
+    ("browser-keychain: execFile is no spawn call, so a bare execFile of Chrome passes",
+     'spawn|spawnSync|execFile|execFileSync',
+     'spawn|spawnSync|execFileSync',
+     "guard", "execFiles a Chrome binary with no switches is refused"),
+    ("browser-keychain: a Python script is read for no spawn, so a bare Popen of Chrome passes",
+     '(_JS_SPAWN if lang == "js" else _PY_SPAWN).finditer(masked)',
+     '_JS_SPAWN.finditer(masked)',
+     "guard", "a Python script that Popens a Chrome binary with no switches is refused"),
+    ("browser-keychain: a name the script sets to a Chrome binary is not followed, so a spawn of it passes",
+     '    if _NAME.match(arg):',
+     '    if False:',
+     "guard", "a Chrome binary held in a constant and spawned with no switches is refused"),
+    ("browser-keychain: a spawn is found in the text with strings kept, so a template literal that names one is refused",
+     '(_JS_SPAWN if lang == "js" else _PY_SPAWN).finditer(masked)',
+     '(_JS_SPAWN if lang == "js" else _PY_SPAWN).finditer(plain)',
+     "guard", "a multi-line template literal that names a Chrome spawn is allowed"),
+    ("browser-keychain: --version is no exception for a spawn, so a version check is refused",
+     'or _OPENS_NO_BROWSER.search(span)',
+     'or False',
+     "guard", "a spawn of a Chrome binary with --version is allowed"),
+    ("browser-keychain: a constant of switches beside the spawn is not read, so a spawn with a named list is refused",
+     'if takes_constant and all(flag in plain for flag in _SPAWN_FLAGS):',
+     'if False:',
+     "guard", "a spawn whose args name a constant with all three switches is allowed"),
+    ("browser-keychain: the spawn reader is never run, so every spawn of Chrome passes",
+     'hits = _spawn_hits(masked, plain, lang) if lang in ("js", "py") else []',
+     'hits = []',
+     "guard", "a Write of a script that spawns a Chrome binary with no switches is refused"),
+]
