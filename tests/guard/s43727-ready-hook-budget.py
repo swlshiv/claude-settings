@@ -2,16 +2,18 @@
 FAMILY = "ready-mcp-mark-guard"
 #
 # One call's ready reads share one budget. A hook that runs past its 60 s timeout lets the call through, so the reads of one
-# `gh pr ready` (the records-page read of rule records-page-ready, its worktree's removal, and the head read of rule
-# ready-mcp-mark-guard) must end inside 50 s of the first read. The page read keeps 10 s back for the removal; a head read
-# that finds under 1 s left passes unread, and a page read that finds under 1 s left to use reads as unknown and refuses.
+# `gh pr ready` (the records-page read of rule records-page-ready, its worktree's removal, and the reads of rule
+# ready-mcp-mark-guard) must end inside 50 s of the first read. The page read keeps 10 s back for the removal. The page read reads
+# the pull request's head once, and the mark rule judges that head: it reads no head of its own. A page read that finds under 1 s
+# left to use reads as unknown and refuses. A mark with no page read handed over refuses. The agent scan of the mark rule stops
+# at the budget's end.
 #
 # WHY IN PROCESS. The verdict depends on elapsed time, so a synthetic clock stands in for time.monotonic and nothing sleeps.
 # Each check loads guard_merge fresh (_load_guard_merge, section 22192, the guard under test), because the budget's clock is
 # per process: one fresh load is one hook process. The merge tool, the pass shas and the clock are fakes, patched on that load;
 # the guard code between them is real, and ci_wake.triggers, the one parser of a ready mark, reads each command for real.
-# Names the old guard lacks (READY_HOOK_BUDGET, ready_budget_left) are never read here: the claim is the literal 50 s, so a
-# case on the old guard fails on an assert, not on a missing name.
+# Names the code may rename (READY_HOOK_BUDGET, ready_budget_left) are never read here: the claim is the literal 50 s, so a
+# case that fails fails on an assert, not on a missing name.
 #
 # SCOPE FIRST. Each case asserts that the reads it measures ran before it asserts what they cost, because a budget that no
 # read spent is a budget no read exceeded.
@@ -23,18 +25,20 @@ RB_BUDGET = 50        # seconds: the total the reads of one call may take
 RB_CLEANUP = 10       # seconds: the worktree's removal after a page read, which merge.py runs under its own 10 s
 RB_WHERE = "/work/repo"
 RB_STOOD = "aaaaaaa"  # a sha that a ready pass stood for
-RB_HEAD = "b" * 40    # the head of every fake pull request: no stood sha is a prefix of it, so a head read that runs refuses
+RB_HEAD = "b" * 40    # the head of every fake pull request: no stood sha is a prefix of it, so a head that is judged refuses
 
 
 class _RbWorld:
-    """The ready reads of one hook process against a synthetic clock. A fake page read spends page_spend(granted) seconds and
-    reads current; a fake head read spends head_spend(granted) and reads RB_HEAD. `granted` is the deadline the guard asked for."""
+    """The ready reads of one hook process against a synthetic clock. A fake page read reads its pull request's head first, as
+    merge.ready_page_state does, then spends page_spend(granted) seconds: the head read is inside that spend. `granted` is the
+    deadline the guard asked for. page_state is the state the fake page read returns: "current", or "skip" for a pull request the
+    page rule does not judge (a base that is not the default branch, a Record-claim head, a head behind the base tip)."""
 
-    def __init__(self, page_spend, head_spend=lambda granted: granted):
+    def __init__(self, page_spend, page_state="current"):
         self.clock = 0.0
         self.loads = 0                # merge_module() calls
         self.page_grants = []         # the deadline of each page read, in order
-        self.head_grants = []         # the deadline of each head read, in order
+        self.head_grants = []         # the deadline of each head read, in order: the page reads' and the mark's
         self.page = None              # ready_page_hit's answer
         self.mark = None              # ready_mark_hit's answer
         self._granted = None
@@ -47,20 +51,21 @@ class _RbWorld:
 
         class Host:
             def __init__(self, repo=None, cwd=None):
-                pass
+                self.head = None  # the head of the last pr() read, which the page rule hands to the mark rule
 
             def pr_number(self, selector):
                 return int(selector) if str(selector).isdigit() else 12
 
             def pr(self, number):
                 world.head_grants.append(world._granted)
-                world.clock += head_spend(world._granted)
+                self.head = RB_HEAD
                 return {"head": RB_HEAD}
 
         def ready_page_state(where, number, host):
             world.page_grants.append(world._granted)
+            host.pr(number)  # merge.ready_page_state reads the head before anything else
             world.clock += page_spend(world._granted)
-            return "current"
+            return page_state
 
         self.tool = _rb_types.SimpleNamespace(shared_deadline=shared_deadline, Host=Host, ready_page_state=ready_page_state)
         self.time = _rb_types.SimpleNamespace(monotonic=lambda: world.clock)
@@ -114,31 +119,32 @@ def _rb_fast(granted):
     return 5.0
 
 
-# 1. A page read that spends its whole deadline leaves the head read a capped timeout.
-def rb_case_page_read_leaves_head_read_a_cap():
+# 1. A page read that spends its whole deadline is the call's only head read: the mark rule reads no head of its own, so the reads
+# of the call stay within the budget.
+def rb_case_page_read_is_the_only_head_read():
     world = _RbWorld(_rb_whole_deadline).judge("gh pr ready 12", {RB_STOOD})
-    if len(world.page_grants) != 1 or len(world.head_grants) != 1:
-        return False, "scope: want one page read and one head read, got %r and %r" % (world.page_grants, world.head_grants)
-    granted = world.page_grants + world.head_grants
-    if sum(granted) > RB_BUDGET:
-        return False, "the page read was granted %s s and the head read %s s: %s s in all, over the %d s call budget" % (
-            granted[0], granted[1], sum(granted), RB_BUDGET)
+    if len(world.page_grants) != 1 or not world.head_grants:
+        return False, "scope: want one page read with its head read, got page grants %r and head reads %r" % (
+            world.page_grants, world.head_grants)
+    if len(world.head_grants) != 1:
+        return False, "the mark made a head read of its own after the page read: head reads %r, want the page read's only" % (
+            world.head_grants,)
     if world.clock > RB_BUDGET:
         return False, "the reads spent %s s on the synthetic clock, over the %d s call budget" % (world.clock, RB_BUDGET)
-    return True, "page read %s s, head read %s s: %s s in all, within %d s" % (granted[0], granted[1], sum(granted), RB_BUDGET)
+    return True, "page read %s s with its one head read, within %d s" % (world.page_grants[0], RB_BUDGET)
 
 
-# The control of 1: a quick page read leaves the head read its own 20 s, and a head no pass stood for is refused. So the cap of
-# case 1 comes from the budget spent, and not from a head read that never runs or never refuses.
-def rb_case_quick_page_read_leaves_head_read_its_timeout():
+# The control of 1: a quick page read hands its head to the mark, and a head no pass stood for is refused. So the head that case 1
+# counts is the head the mark judges, and the refusal comes from that head.
+def rb_case_quick_page_read_hands_its_head_to_the_mark():
     world = _RbWorld(_rb_fast).judge("gh pr ready 12", {RB_STOOD})
     if world.page is not None:
         return False, "scope: the page read refused: %r" % (world.page,)
-    if world.head_grants != [20]:
-        return False, "the head read was granted %r after a 5 s page read, want [20]" % (world.head_grants,)
+    if not world.head_grants:
+        return False, "scope: the page read made no head read"
     if world.mark is None or not world.mark[1].startswith("ready mark with no ready pass"):
         return False, "the head no pass stood for was not refused: %r" % (world.mark,)
-    return True, "the head read ran with 20 s and refused the head no pass stood for"
+    return True, "the page read's head read ran, and the mark refused the head no pass stood for"
 
 
 # 2a. With the call's budget spent, a page read reads unknown and refuses. The second mark of one call begins after the first
@@ -168,18 +174,71 @@ def rb_case_page_read_with_budget_left_runs():
     return True, "both page reads ran, with %r s granted" % (world.page_grants,)
 
 
-# 2b. With the call's budget spent, the head read passes unread.
-def rb_case_head_read_with_budget_spent_passes_unread():
+# 2b. With the call's budget spent, the mark judges the head the page read handed over: a pass for another head refuses it.
+def rb_case_mark_after_spent_budget_refuses_a_pass_for_another_head():
     world = _RbWorld(_rb_whole_deadline_and_removal).judge("gh pr ready 12", {RB_STOOD})
     if world.page is not None or len(world.page_grants) != 1 or world.clock < RB_BUDGET:
         return False, "scope: want one page read that passed and spent the %d s budget, got %r, grants %r, clock %s" % (
             RB_BUDGET, world.page, world.page_grants, world.clock)
-    if world.head_grants:
-        return False, "a head read was granted %r s after the page read spent the whole %d s budget" % (
-            world.head_grants, RB_BUDGET)
+    if world.mark is None:
+        return False, "the mark was allowed after the page read spent the whole %d s budget, with a pass for another head" % RB_BUDGET
+    reason, matched = world.mark
+    if "ready-mcp-mark-guard" not in reason:
+        return False, "the mark was refused, but the refusal does not name rule ready-mcp-mark-guard: %r" % (reason[:120],)
+    return True, "refused as %r: the head the page read handed over had no pass" % (matched,)
+
+
+# The control of 2b: after the same spent budget, a pass on the page read's head is allowed, so the refusal of 2b comes from the
+# head the mark judges and not from the budget.
+def rb_case_mark_after_spent_budget_allows_a_pass_on_the_page_head():
+    world = _RbWorld(_rb_whole_deadline_and_removal).judge("gh pr ready 12", {RB_HEAD})
+    if world.page is not None or len(world.page_grants) != 1 or world.clock < RB_BUDGET:
+        return False, "scope: want one page read that passed and spent the %d s budget, got %r, grants %r, clock %s" % (
+            RB_BUDGET, world.page, world.page_grants, world.clock)
     if world.mark is not None:
-        return False, "the unread head was refused: %r" % (world.mark,)
-    return True, "no head read ran, and the call passed"
+        return False, "a pass on the page read's head was refused after the budget was spent: %r" % (world.mark,)
+    return True, "the pass on the page read's head was allowed after the %d s budget was spent" % RB_BUDGET
+
+
+# 1b. After a quick page read, a ready pass for the head that page read handed over is allowed, and the mark reads no head of its own.
+def rb_case_mark_after_quick_page_read_reads_no_head():
+    world = _RbWorld(_rb_fast).judge("gh pr ready 12", {RB_HEAD})
+    if world.page is not None or len(world.page_grants) != 1:
+        return False, "scope: want one page read that passed, got %r with grants %r" % (world.page, world.page_grants)
+    if not world.head_grants:
+        return False, "scope: the page read made no head read, so the mark has no head to judge"
+    if len(world.head_grants) != 1:
+        return False, "the mark made a second head read: head reads %r, want the page read's only" % (world.head_grants,)
+    if world.mark is not None:
+        return False, "a pass on the page read's head was refused: %r" % (world.mark,)
+    return True, "one head read, the page read's, and the pass on that head was allowed"
+
+
+# The control of 1c: a page read the page rule skips (a pull request whose base is not the default branch) still hands its head
+# over, so a pass on that head is allowed. The skip is decided after the head read, so the mark has the head either way.
+def rb_case_skip_page_read_hands_its_head_to_the_mark():
+    world = _RbWorld(_rb_fast, page_state="skip").judge("gh pr ready 12", {RB_HEAD})
+    if world.page is not None:
+        return False, "scope: the skip page read refused the call: %r" % (world.page,)
+    if not world.head_grants:
+        return False, "scope: the skip page read made no head read"
+    if world.mark is not None:
+        return False, "a pass on the head of a pull request the page rule skipped was refused: %r" % (world.mark,)
+    return True, "the skip page read handed its head over, and the pass on that head was allowed"
+
+
+# 1d. A mark judged with no page read in its call refuses, even on a pass for the head: no page read handed a head over, so the
+# mark has no head it may judge.
+def rb_case_mark_with_no_page_read_is_refused():
+    world = _RbWorld(_rb_fast).judge("gh pr ready 12", {RB_HEAD}, page=False)
+    if world.loads != 1:
+        return False, "scope: a gh pr ready should load the merge tool once, it loaded it %d time(s)" % world.loads
+    if world.mark is None:
+        return False, "a pass on the head was allowed with no page read to hand the head over"
+    reason, matched = world.mark
+    if "ready-mcp-mark-guard" not in reason:
+        return False, "the refusal does not name rule ready-mcp-mark-guard: %r" % (reason[:120],)
+    return True, "refused as %r: the mark had no page head to judge" % (matched,)
 
 
 # 3. A shell text that holds "already", and no `gh pr ready`, loads no merge tool: it is only parsed.
@@ -221,14 +280,23 @@ def rb_case_bare_ready_with_no_pass_is_refused():
 
 
 RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
-    ("page read leaves the head read a capped timeout, so the call's reads stay within the budget",
-     rb_case_page_read_leaves_head_read_a_cap),
-    ("a quick page read leaves the head read its own timeout (control)",
-     rb_case_quick_page_read_leaves_head_read_its_timeout),
+    ("page read that spends its whole deadline is the only head read, within the budget",
+     rb_case_page_read_is_the_only_head_read),
+    ("a quick page read hands its head to the mark, and a head no pass stood for is refused (control)",
+     rb_case_quick_page_read_hands_its_head_to_the_mark),
     ("a page read with the call's budget spent reads unknown and refuses",
      rb_case_page_read_with_budget_spent_refuses_unknown),
     ("a page read with budget left runs (control)", rb_case_page_read_with_budget_left_runs),
-    ("a head read with the call's budget spent passes unread", rb_case_head_read_with_budget_spent_passes_unread),
+    ("a mark after a page read that spent the call's budget refuses a pass for another head",
+     rb_case_mark_after_spent_budget_refuses_a_pass_for_another_head),
+    ("a mark after a page read that spent the call's budget allows a pass on the page read's head (control)",
+     rb_case_mark_after_spent_budget_allows_a_pass_on_the_page_head),
+    ("a mark after a quick page read reads no head of its own",
+     rb_case_mark_after_quick_page_read_reads_no_head),
+    ("a skip page read, for a pull request off the default base, hands its head to the mark (control)",
+     rb_case_skip_page_read_hands_its_head_to_the_mark),
+    ("a mark with no page read in its call is refused, though a pass names the head",
+     rb_case_mark_with_no_page_read_is_refused),
     ("a shell text holding already, and no gh pr ready, loads no merge tool",
      rb_case_text_with_already_loads_no_merge_tool),
     ("a gh pr ready loads the merge tool (control)", rb_case_ready_mark_loads_the_merge_tool),
@@ -251,16 +319,17 @@ sh("ready-shell-mark: a bare gh pr ready after a dry-merge pass for this head is
    cwd=RPR_DEV_BEHIND_CLONE, env_path=_rpr_env(GHREADY_DEV_BEHIND), config=MERGECFG, transcript=RPM_DRY_PASS)
 
 
-# 6. The budget stop, at the path where the head read still runs. An agent this session spawned holds the only pass on the current
-# head. The records-page read spends RB_A6_PAGE_SPEND s of the call's RB_BUDGET s, so the budget at the agent scan is at or below
-# READY_MARK_READ_TIMEOUT and the scan skips the agent. The parent holds a pass for an older head, so the head read runs in time and
-# reads the current head, which no stood sha matches: the mark is refused. With the stop removed, the agent is scanned, its pass
-# counts for the head, and the mark is allowed.
+# 6. The agent scan counts a ready pass of an agent this session spawned while the call's budget is left at the scan. An agent holds
+# the only pass on the current head. The records-page read spends RB_A6_PAGE_SPEND s of the call's RB_BUDGET s, which leaves
+# RB_BUDGET - RB_A6_PAGE_SPEND s at the scan. The head that page read handed over is the current head, so the agent's pass counts
+# for it and the mark is allowed.
 RB_A6_PARENT = os.path.join(RPM, "budget-stop-parent.jsonl")  # this session spawned RB_A6_AGENT, and its ready run passed on RB_STOOD
 RB_A6_AGENT = "a1f0e9d8c7b6a507"                              # the agent whose file holds the ready pass on RB_HEAD
-RB_A6_PAGE_SPEND = 35.0                                       # seconds the records-page read of the call spends
-RB_A6_LABEL = ("ready-mcp-mark: a ready pass of an agent this session spawned is refused when the budget at its scan is at the stop "
-               "and the head read runs in time")
+RB_A6_PAGE_SPEND = 35.0                                       # seconds the records-page read of the call spends, its head read included
+RB_A6_SCOPE_SPEND = 25.0                                      # the same, for the scope of the control below: budget left at the scan
+RB_A6_LABEL = ("ready-mcp-mark: a ready pass of an agent this session spawned counts while the call's budget is left at its scan, "
+               "on the head the page read handed over")
+RB_A6_CONTROL_LABEL = ("ready-mcp-mark: the agent scan opens no agent file once the call's budget is spent (control)")
 
 
 def _rb_a6_build():
@@ -279,40 +348,71 @@ def _rb_a6_build():
 lazy_fixture([RB_A6_PARENT], _rb_a6_build)
 
 
-def rb_case_agent_pass_refused_when_head_read_runs_at_the_stop():
-    materialize(RB_A6_PARENT)  # the parent transcript, and the agent's file beside it
+def _rb_a6_files():
+    """Materialize the parent transcript and the agent's file beside it, and check they hold what the A6 cases need. -> "" or the scope reason."""
+    materialize(RB_A6_PARENT)
     agent_file = own_session.agent_transcript_path(RB_A6_PARENT, RB_A6_AGENT)
     if not os.path.isfile(RB_A6_PARENT) or not os.path.isfile(agent_file):
-        return False, "scope: the parent transcript or the agent's file was not built"
+        return "scope: the parent transcript or the agent's file was not built"
     with open(RB_A6_PARENT, encoding="utf-8") as handle:
         parent_text = handle.read()
     with open(agent_file, encoding="utf-8") as handle:
         agent_text = handle.read()
     if RB_A6_AGENT not in parent_text or _rpm_pass(RB_STOOD) not in parent_text or _rpm_pass(RB_HEAD) in parent_text:
-        return False, "scope: the parent does not spawn the agent and hold the pass on the older head alone"
+        return "scope: the parent does not spawn the agent and hold the pass on the older head alone"
     if _rpm_pass(RB_HEAD) not in agent_text:
-        return False, "scope: the agent's file does not hold the pass on the current head"
-    stop = _load_guard_merge().READY_MARK_READ_TIMEOUT  # read from the code, as the stop reads it
-    budget_at_scan = RB_BUDGET - RB_A6_PAGE_SPEND
-    if budget_at_scan > stop:
-        return False, "scope: the budget at the agent scan is %s s, above READY_MARK_READ_TIMEOUT (%s s), so the stop does not fire" % (
-            budget_at_scan, stop)
-    world = _RbWorld(lambda granted: RB_A6_PAGE_SPEND, head_spend=_rb_fast).judge("gh pr ready 12", None, transcript=RB_A6_PARENT)
+        return "scope: the agent's file does not hold the pass on the current head"
+    return ""
+
+
+def _rb_a6_scan(page_spend):
+    """One judge of the parent transcript, with a records-page read that spends page_spend s. -> (the agents the scan opened, the world).
+    An agent is opened through own_session.agent_transcript_path, the one place the scan names an agent's file."""
+    opened = []
+    real_path = own_session.agent_transcript_path
+
+    def counting_path(transcript, agent):
+        opened.append(agent)
+        return real_path(transcript, agent)
+
+    with mock.patch.object(own_session, "agent_transcript_path", counting_path):
+        world = _RbWorld(lambda granted: page_spend).judge("gh pr ready 12", None, transcript=RB_A6_PARENT)
+    return opened, world
+
+
+def rb_case_agent_pass_counts_while_budget_is_left():
+    reason = _rb_a6_files()
+    if reason:
+        return False, reason
+    world = _RbWorld(lambda granted: RB_A6_PAGE_SPEND).judge("gh pr ready 12", None, transcript=RB_A6_PARENT)
     if world.page is not None or len(world.page_grants) != 1:
         return False, "scope: the records-page read should pass and run once, got %r with grants %r" % (world.page, world.page_grants)
-    if world.head_grants != [budget_at_scan]:
-        return False, "scope: the head read was granted %r s, want the budget left at the agent scan, %s s" % (
-            world.head_grants, budget_at_scan)
-    if world.clock - RB_A6_PAGE_SPEND > world.head_grants[0]:
-        return False, "scope: the head read ran past its %s s grant, so the case does not reach the refusal it names" % world.head_grants[0]
-    if world.mark is None:
-        return False, ("the mark was allowed: the only pass on the current head sits in an agent whose scan the budget stopped, "
-                       "and the head read did not refuse it")
-    reason, matched = world.mark
-    if "ready-mcp-mark-guard" not in reason:
-        return False, "the mark was refused, but the refusal does not name rule ready-mcp-mark-guard: %r" % (reason[:120],)
-    return True, "refused as %r: the agent's pass was not counted at a %s s budget, and the head read ran in time" % (matched, budget_at_scan)
+    if world.mark is not None:
+        return False, ("the mark was refused: the agent's pass on the head the page read handed over was not counted with %s s left at the scan: %r"
+                       % (RB_BUDGET - RB_A6_PAGE_SPEND, world.mark[0][:120]))
+    return True, "the agent's pass on the page read's head counted with %s s left at the scan" % (RB_BUDGET - RB_A6_PAGE_SPEND)
+
+
+# The control of 6: the scan opens the agent while budget is left at it, and opens no agent once the call's whole budget is spent.
+# The stop at the budget's end keeps the scan inside the call's budget, so a scan that ran past it would read agent files after the
+# hook's kill is near.
+def rb_case_agent_scan_opens_no_agent_once_budget_is_spent():
+    reason = _rb_a6_files()
+    if reason:
+        return False, reason
+    opened, _ = _rb_a6_scan(RB_A6_SCOPE_SPEND)
+    if opened != [RB_A6_AGENT]:
+        return False, "scope: with %s s left at the scan, the scan opened %r, want the agent" % (RB_BUDGET - RB_A6_SCOPE_SPEND, opened)
+    opened, world = _rb_a6_scan(RB_BUDGET)
+    if world.page is not None or world.clock < RB_BUDGET:
+        return False, "scope: want the records-page read to pass and spend the whole %d s budget, got %r at clock %s" % (
+            RB_BUDGET, world.page, world.clock)
+    if opened:
+        return False, "the scan opened agent %r with the call's budget spent" % (opened,)
+    return True, "the scan opened the agent with %s s left, and no agent with the budget spent" % (RB_BUDGET - RB_A6_SCOPE_SPEND)
 
 
 LOG_FAMILY[RB_A6_LABEL] = FAMILY
-LOG_CHECKS = LOG_CHECKS + ((RB_A6_LABEL, rb_case_agent_pass_refused_when_head_read_runs_at_the_stop),)
+LOG_FAMILY[RB_A6_CONTROL_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((RB_A6_LABEL, rb_case_agent_pass_counts_while_budget_is_left),
+                           (RB_A6_CONTROL_LABEL, rb_case_agent_scan_opens_no_agent_once_budget_is_spent))
