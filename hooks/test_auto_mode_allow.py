@@ -65,9 +65,7 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
   Its Covers text names the session tagged cs-build:lane and says it prints and posts nothing. Its Never
   covers names each form in MERGE_REVIEW_REFUSED (decision `auto-mode-owner-acts`). A copy with its Never
   covers clause removed goes red on the same cases.
-- One "Merge Batch Label:" entry quotes `merge --batch-label <pr>`. Its Covers text names the target check the
-  tool holds (an open pull request whose head branch starts with `batch-`) and says a refusal writes nothing. Its
-  Never covers names each act in BATCH_LABEL_REFUSED (decision `auto-mode-owner-acts`).
+- No "Merge Batch Label:" entry: it named `merge --batch-label <pr>`, a flag the tool lacks.
 - One "Lane Own Merge:" entry. Its Covers text names the session's own pull request, its body-link proof
   and its head-ref proof, and the merge with the head flag. Its Never covers, read from its own capitalised
   sentence past the owner's lower-case quote, names each act in LANE_OWN_REFUSED: the reason flags, `--express`,
@@ -78,7 +76,7 @@ owner about a branch delete after the archive push that guard_branch_worktree's 
 - One "Merge Tool Read Checks:" entry names each limit the read-only flags keep: `--reviewed`,
   `--review-record` and `--lane-lint` (read from merge/merge.py's argparse), "takes no lock", the PASS and
   ref-or-commit comment rules, and both tool names. Its Never covers names each act in READ_CHECKS_REFUSED.
-  Its Covers text names the push target and its form, read from READ_CHECKS_PUSH.
+  Its Covers text names no push, read from READ_CHECKS_PUSH.
   No word in READ_CHECKS_DROPPED appears outside that sentence. Outside it, the entry also names `--lane-lint`
   run in the background through `verdict`, read from READ_CHECKS_BACKGROUND.
 AUTO_MODE_SETTINGS names another settings file to read (default: this repo's settings.json), so the
@@ -218,21 +216,6 @@ MERGE_REVIEW_REFUSED = tuple((flag, "`%s`" % flag) for flag in MERGE_REVIEW_NEVE
     ("any other merge form", "any other merge form"),
     ("a session not tagged cs-build:lane", r"not tagged `cs-build:lane`"))
 BATCH_LABEL = "Merge Batch Label:"
-BATCH_LABEL_COMMAND = "`merge --batch-label <pr>`"
-# The target check the tool holds, named in the Covers text: an open pull request whose head branch starts with `batch-`.
-BATCH_LABEL_TARGET = (("refuses a pull request that is not open", r"refuses a pull request that is not open"),
-                      ("head branch starts with batch-", r"head branch does not start with `batch-`"),
-                      ("a refusal writes nothing", r"writes nothing"))
-# Each act the "Merge Batch Label:" Never covers sentence must name (decision `auto-mode-owner-acts`). The lift flags
-# come from REASON_FLAGS_REFUSED, with the merge flag and the ready flag added.
-BATCH_LABEL_REFUSED = REASON_FLAGS_REFUSED + (
-    ("--confirm", r"`--confirm`"), ("--ready", r"`--ready`"),
-    ("any other flag that merges or lifts a check", "any other flag that merges or lifts a check"),
-    ("a label other than batch", r"a label other than `batch`"),
-    ("a pull request that is not a batch's integration pull request",
-     "a pull request that is not a batch's integration pull request"),
-    ("any other merge form", "any other merge form"), ("gh pr merge", r"`gh pr merge`"),
-    ("any push", r"\bany push\b"))
 # The "Merge Tool Read Checks:" entry. READ_CHECKS_DROPPED holds the refusal words the entry must not carry, so a
 # classifier reading it sees no refusal name. The other constants are what the entry still names.
 READ_CHECKS_DROPPED = (("the Incident sentence", r"(?i)\bincident:"), ("the refusal name", r"(?i)merge without review"),
@@ -248,10 +231,8 @@ READ_CHECKS_REFUSED = tuple((flag, "`%s`" % flag) for flag in READ_CHECKS_REFUSE
     ("a push to any branch but that pull request's own head branch",
      r"a push to any branch but that pull request's own head branch"),
     ("a conflict resolution", r"\ba conflict resolution\b"))
-# The Covers text names the push the lint makes: its target, its form, and that a conflicting merge pushes nothing.
-READ_CHECKS_PUSH = (("the push target, that pull request's own head branch", r"pushes it to that pull request's own head branch"),
-                    ("a plain push", r"\bwith a plain push\b"),
-                    ("a conflicting merge pushes nothing", r"\bA merge that conflicts pushes nothing and resolves nothing\."))
+# The Covers text names no push: the lane lint pushes nothing. Each pattern is a push word the entry must not carry.
+READ_CHECKS_PUSH = (("a push", r"(?i)\bpush"),)
 # The sentence outside the Never covers clause that lets a lane run `--lane-lint` in the background: the word, and the
 # verdict wrapper in its short form and its full-path form (decision auto-mode-owner-acts).
 READ_CHECKS_BACKGROUND = (("background", r"(?i)\bbackground\b"),
@@ -966,31 +947,12 @@ class MergeReviewLogIsAllowed(unittest.TestCase):
             self.fail("a case went red on another cause than the removed clause: %s" % last_line(other[0]))
 
 
-class MergeBatchLabelIsAllowed(unittest.TestCase):
-    def test_one_entry_names_the_batch_label(self):
+class MergeBatchLabelEntryIsGone(unittest.TestCase):
+    """The "Merge Batch Label:" entry named `merge --batch-label <pr>`, a flag the merge tool lacks, so no autoMode entry may name it."""
+    def test_no_entry_names_the_batch_label(self):
         hits = [e for e in auto_mode().get("allow", []) if e.startswith(BATCH_LABEL)]
-        self.assertEqual(len(hits), 1, "need exactly one '%s' entry in autoMode.allow, found %d"
-                         % (BATCH_LABEL, len(hits)))
-
-    def test_entry_quotes_the_batch_label_command(self):
-        covers = entry_part(self, BATCH_LABEL)
-        self.assertIn(BATCH_LABEL_COMMAND, covers, "Covers text does not quote %s" % BATCH_LABEL_COMMAND)
-
-    def test_covers_names_the_batch_label(self):
-        covers = entry_part(self, BATCH_LABEL)
-        self.assertIn("adds the `batch` label", covers, "Covers text does not say it adds the `batch` label")
-
-    def test_covers_states_the_target_check(self):
-        covers = entry_part(self, BATCH_LABEL)
-        for name, pattern in BATCH_LABEL_TARGET:
-            with self.subTest(term=name):
-                self.assertRegex(covers, pattern, "Covers text does not state the target check: %s" % name)
-
-    def test_never_covers_names_each_refused_act(self):
-        clause = entry_part(self, BATCH_LABEL, never=True)
-        for name, pattern in BATCH_LABEL_REFUSED:
-            with self.subTest(act=name):
-                self.assertRegex(clause, "(?i)" + pattern, "Never covers does not name %r" % name)
+        self.assertEqual(len(hits), 0, "autoMode.allow still holds %d '%s' entry, which names a flag the tool lacks"
+                         % (len(hits), BATCH_LABEL))
 
 
 class MergeToolReadChecksIsAllowed(unittest.TestCase):
@@ -1025,11 +987,12 @@ class MergeToolReadChecksIsAllowed(unittest.TestCase):
             with self.subTest(act=name):
                 self.assertRegex(clause, pattern, "Never covers does not name %r" % name)
 
-    def test_names_the_push_target_and_its_form(self):
+    def test_covers_text_names_no_push(self):
         covers = entry_part(self, MERGE_TOOL_READ)
         for name, pattern in READ_CHECKS_PUSH:
             with self.subTest(push=name):
-                self.assertRegex(covers, pattern, "Covers text does not say %r" % name)
+                found = re.search(pattern, covers)
+                self.assertIsNone(found, "Covers text still says a lane lint pushes (%s): %r" % (name, found and found.group(0)))
 
     def test_names_the_background_verdict_lane_lint_call(self):
         entry = allow_entry(MERGE_TOOL_READ)
