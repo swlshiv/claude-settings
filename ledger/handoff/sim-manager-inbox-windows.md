@@ -1410,3 +1410,30 @@ go
 
 
 ```
+### 2026-12-02 20:03 CST (UTC-06:00)
+```
+ok im back for a few mins, status? anything to answer?
+```
+### 2026-12-02 20:07 CST (UTC-06:00)
+- fb-2007-1 [question] -> answered (the fixed-number leftovers of PR 4173: one debt, four notes; reply 20:10)
+- fb-2007-2 [question] -> answered (PR 4174 fixed its own purpose; PR 4178 only deletes the debt record; reply 20:10)
+- fb-2007-3 [question] -> answered (the full lint run is barred by a brief line, no guard; queued as a gripe on the open sheet, NIGHT RUN block)
+- fb-2007-4 [question] -> answered (question 56 came from my 53a option text, added by the refuter; his 15:03 "go")
+- fb-2007-5 [standing] -> handoff (55a "55 a is approved": one more one-cent test of plain hook output, cut only on proof; relayed to lane worker; home when built: decision outsider-fixed-numbers)
+```
+what were the fixed number leftover findings that we filed away were they nothing big? so 4174’s purpose got fixed with 4178? also why is the full lint just “barred” why isnt it more mechanical? for 56 every “none” message to a lane? when did i ask for this with what context was it asked for? 55 a is approved
+```
+### 2026-12-02 20:08 CST (UTC-06:00)
+- fb-2008-1 [note] -> noted (asked 56, 43, 34, 40, 42, 44 in the 20:10 reply; he is out for the night; open sheet NIGHT RUN block)
+```
+ask me the other questions now so u can continue uninterrupted while i afk for the night if they wont help anything tn then we can skip
+```
+### 2026-12-02 20:09 CST (UTC-06:00)
+- fb-2009-1 [question] -> answered (the Mac can work as a lane on Mac-only items; it never writes the ledger branch; prompt given in the 20:10 reply) repeats roadmap:ci-batch-mac-runner
+```
+also, i have my mac on me and it can if u want run some mac side tests / work, is it dangerous for both of u to work or with the right prompt for u the mac can do the necessary tests + mac side work while not getting in ur way?
+```
+### 2026-12-02 20:11 CST (UTC-06:00)
+```
+(if u wanna try messaging mac  via git btw im open to trying that too)
+```
