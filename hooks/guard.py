@@ -655,7 +655,8 @@ def _forget_bytecode():
                     pass   # no cache there, or none that can be removed: the import compiles the source
 
 
-_load_deadline = time.monotonic() + _LOAD_WAIT_SECONDS
+_load_start = time.monotonic()  # the hook's own clock start: a load retry drops git_reads and every family module, so only this stamp survives one
+_load_deadline = _load_start + _LOAD_WAIT_SECONDS
 _forgot_bytecode = False
 _loading = "guard_core"   # the module being loaded, for the fallback line below
 while True:
@@ -1333,6 +1334,9 @@ while True:
         if not stopping:
             _print_crash_refuse()
         sys.exit(0)
+
+# The ready budget (guard_merge.ready_hook_budget) counts from the hook's load start, not from its first read.
+sys.modules["guard_merge"].HOOK_START = _load_start
 
 
 # `_git`, `config_dir` and the session reads are never bound here: a test or the janitor patches

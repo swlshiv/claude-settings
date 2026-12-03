@@ -472,28 +472,47 @@ def gh_write_of(segment: str) -> str:
 # Cost: only a call that marks a pull request ready starts anything. Per such call: the pull request's REST reads, one git fetch of the
 # base and one of the head, a temporary worktree, one run of the generator and the worktree's removal. No file stays and no
 # process outlives the call. One call's ready reads (the transcript read and agent scan and the head read of rule ready-mcp-mark-guard,
-# the page read and the worktree's removal) share READY_HOOK_BUDGET, counted from the first read, so a passing call ends well under the hook's
-# 60 s timeout, which a guard that runs past lets the call through. A page read keeps READY_PAGE_CLEANUP_SECONDS back for the removal.
+# the page read and the worktree's removal) share ready_hook_budget(), counted from the hook's load start (HOOK_START, set by guard.py), else from the first read, so a passing call ends
+# under the hook's kill, which a guard that runs past lets the call through. A page read keeps READY_PAGE_CLEANUP_SECONDS back for the removal.
 # A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
 # Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
 # after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
 # rule, which reads its page live (ready_mark_hit's second value, ready_page_hit's `unjudged`).
 READY_PAGE_CLEANUP_SECONDS = 10  # merge.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here
-READY_HOOK_BUDGET = 50
-READY_BUDGET_OUT_CAUSE = "the call's read budget of %d s ran out"
+READY_BUDGET_OUT_CAUSE = "the call's read budget of %g s ran out"
+READY_BUDGET_UNREAD_CAUSE = "the call's read budget could not be read from the limits file"
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process
+HOOK_START = None  # the monotonic time guard.py started loading, set by guard.py after its load loop; None when this module is loaded on its own
+_READY_BUDGET = []  # the budget read once per process: [seconds or None]
+
+
+def ready_hook_budget():
+    """Seconds the call's reads may take: limits row command-hook-timeout less limits row ready-hook-cleanup (ruling 59a), read once
+    per process. None when either row cannot be read (a missing id, a malformed row or file) or the result is not above 0: a read
+    that cannot run refuses (decision guard-hooks-fail-closed)."""
+    if not _READY_BUDGET:
+        try:
+            import limits  # lazy: the one home of the fixed limits, read only by a ready mark
+            budget = float(limits.limit("command-hook-timeout")) - float(limits.limit("ready-hook-cleanup"))
+        except Exception:
+            budget = None
+        _READY_BUDGET.append(budget if budget is not None and budget > 0 else None)
+    return _READY_BUDGET[0]
 
 
 def ready_elapsed() -> float:
-    """Seconds since the call's first ready read. The clock starts at the first call."""
+    """Seconds since the clock's start: the hook's load start when guard.py set it, else the call's first ready read."""
+    if HOOK_START is not None:
+        return time.monotonic() - HOOK_START
     if not _READY_START:
         _READY_START.append(time.monotonic())
     return time.monotonic() - _READY_START[0]
 
 
 def ready_budget_left() -> float:
-    """Seconds left of READY_HOOK_BUDGET."""
-    return READY_HOOK_BUDGET - ready_elapsed()
+    """Seconds left of the call's budget. A budget that cannot be read leaves nothing."""
+    budget = ready_hook_budget()
+    return 0.0 if budget is None else budget - ready_elapsed()
 
 
 def ready_head_reserve() -> float:
@@ -503,7 +522,7 @@ def ready_head_reserve() -> float:
         import limits  # lazy: the one home of the fixed limits, read only by a ready mark's scan
         return float(limits.limit("ready-mark-head-read"))
     except Exception:  # a missing or malformed row, or a malformed file
-        return float(READY_HOOK_BUDGET)
+        return ready_hook_budget() or 0.0
 
 
 def ready_read_cause(error: Exception, seconds: float) -> str:
@@ -577,9 +596,12 @@ def ready_page_read(selector: str, repo: str, where: str):
     if module is None:
         return "unknown", "the merge tool could not be loaded"
     selector = selector[1:] if selector[:1] == "#" and selector[1:].isdigit() else selector
+    budget = ready_hook_budget()
+    if budget is None:
+        return "unknown", READY_BUDGET_UNREAD_CAUSE
     seconds = ready_budget_left() - READY_PAGE_CLEANUP_SECONDS
     if seconds < 1:
-        return "unknown", READY_BUDGET_OUT_CAUSE % READY_HOOK_BUDGET
+        return "unknown", READY_BUDGET_OUT_CAUSE % budget
     try:
         with module.shared_deadline(seconds):
             host = module.Host(repo=repo or None, cwd=where)
@@ -2829,7 +2851,7 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     if unread is not None:
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
-    scan_ends = READY_HOOK_BUDGET - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
+    scan_ends = (ready_hook_budget() or 0.0) - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
     for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
         if ready_elapsed() >= scan_ends:  # keep back the head read's share: a call that runs past the hook's timeout is let through
             break
@@ -2887,7 +2909,11 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     module = merge_module()
     if module is None:
         return not_judged("no merge tool")
-    ready_budget_left()  # starts the call's clock before the transcript read, so that read counts against the budget
+    budget = ready_hook_budget()  # before the transcript read: a budget that cannot be read refuses the mark
+    if budget is None:
+        number = calls[0][0][1:] if calls[0][0][:1] == "#" else calls[0][0]
+        return _ready_mark_unknown(number if number.isdigit() else "<pr>", READY_BUDGET_UNREAD_CAUSE), []
+    ready_budget_left()  # starts the call's clock (when guard.py set none) before the transcript read, so that read counts against the budget
     unread = {}
     shas = _ready_pass_shas(transcript, module, unread)
     if shas is None:
@@ -2903,7 +2929,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
         if shas:  # no stood sha at all refuses without a head read
             seconds = ready_budget_left()
             if seconds < 1:
-                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % READY_HOOK_BUDGET), unjudged
+                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % budget), unjudged
             try:
                 with module.shared_deadline(seconds):
                     host = module.Host(repo=repo or None, cwd=where)
