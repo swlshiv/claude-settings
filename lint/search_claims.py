@@ -590,8 +590,8 @@ DEFAULT_STORES = ("docs/decisions", "docs/debts", NOTES_STORE, TODO_STORE)
 REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
 STORE_SUFFIXES = (".md", ".txt")
-SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit
-HIT_TEXT_MAX = 200
+SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
+HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
 Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
 
 
