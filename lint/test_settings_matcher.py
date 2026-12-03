@@ -865,20 +865,20 @@ class PermissionsAllow(unittest.TestCase):
                 if entry == "ArtifactComments" or entry.startswith("ArtifactComments(")]
         self.assertFalse(held, "ArtifactComments is on permissions.allow, but it posts visible text and must stay asking")
 
-    # The inline-code entries: one `python3 -c` and one `node -e` allow entry, and no other entry that starts with
-    # Bash(python or Bash(node. The entries' tail is the owner's open choice (`' *` or `'*`), so only the prefix is pinned.
+    # The inline-code entries: permissions.allow holds exactly one `Bash(python3 -c '*)` and one `Bash(node -e '*)`.
+    # A space before the star, or a bare `Bash(python3 -c *)`, is another entry and fails its pin.
     def inline_code_entries(self, prefix):
         return [entry for entry in self.allow_list() if entry.startswith(prefix)]
 
-    def test_one_python_c_allow_entry(self):
+    def test_python_c_allow_entry_is_the_no_space_form(self):
         held = self.inline_code_entries("Bash(python3 -c ")
-        self.assertEqual(len(held), 1, "permissions.allow holds %d entries that start with Bash(python3 -c , not one: %r"
-                         % (len(held), held))
+        self.assertEqual(held, ["Bash(python3 -c '*)"],
+                         "permissions.allow must hold exactly Bash(python3 -c '*) for inline python, not %r" % (held,))
 
-    def test_one_node_e_allow_entry(self):
+    def test_node_e_allow_entry_is_the_no_space_form(self):
         held = self.inline_code_entries("Bash(node -e ")
-        self.assertEqual(len(held), 1, "permissions.allow holds %d entries that start with Bash(node -e , not one: %r"
-                         % (len(held), held))
+        self.assertEqual(held, ["Bash(node -e '*)"],
+                         "permissions.allow must hold exactly Bash(node -e '*) for inline node, not %r" % (held,))
 
     def test_no_other_python_or_node_allow_entry(self):
         inline = ("Bash(python3 -c ", "Bash(node -e ")
