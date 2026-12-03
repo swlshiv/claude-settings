@@ -116,9 +116,25 @@ def table_problems(std, runners):
 
 
 def tracked(root, exclude):
-    raw = sh(["git", "ls-files", "-z"], root, text=False).stdout.decode("utf-8", "replace")
-    names = [n for n in raw.split("\0") if n and os.path.isfile(os.path.join(root, n))]
-    return [n for n in names if not any(n.startswith(p) for p in exclude)]
+    """(files, problem): problem is a `could not start` line when git cannot list the files, since an empty list would PASS having checked nothing."""
+    try:
+        p = sh(["git", "ls-files", "-z"], root, text=False)
+    except OSError as e:
+        return [], "git could not start: ls-files: %s" % e
+    if p.returncode:
+        said = p.stderr.decode("utf-8", "replace").strip().splitlines()
+        return [], "git could not start: ls-files exited %d: %s" % (p.returncode, said[0][:300] if said else "no message")
+    names = [n for n in p.stdout.decode("utf-8", "replace").split("\0") if n and os.path.isfile(os.path.join(root, n))]
+    return [n for n in names if not any(n.startswith(x) for x in exclude)], None
+
+
+def report(failures):
+    for f in failures:
+        print(f)
+        if f and not f.startswith((" ", "\t")):
+            print("::error title=code-check::%s" % f.replace("\n", " ").replace("%", "%25"))
+    print("code-check: %s" % ("FAIL, %d problems" % len(failures) if failures else "PASS"))
+    return 1 if failures else 0
 
 
 def interpreter(root, name):
@@ -399,7 +415,9 @@ def main(argv):
     for e in cfg.get("exclude", []):
         if not e.strip().strip("/"):
             failures.append("empty exclude entry %r in %s matches every file" % (e, CONFIG))
-    files = tracked(root, [e for e in cfg.get("exclude", []) if e.strip().strip("/")])
+    files, problem = tracked(root, [e for e in cfg.get("exclude", []) if e.strip().strip("/")])
+    if problem:
+        return report(failures + [problem])
     found, missing = classify(root, files, std)
     for n in missing:
         failures.append("%s: language has no row in lint/code_check_standard.json; add a row or list the path in %s exclude" % (n, CONFIG))
@@ -438,12 +456,7 @@ def main(argv):
     failures += comment_check(root, args.base, cfg.get("exclude", []))
     if args.list_lines:
         failures += list_lines_check(root, args.base, cfg.get("exclude", []))
-    for f in failures:
-        print(f)
-        if f and not f.startswith((" ", "\t")):
-            print("::error title=code-check::%s" % f.replace("\n", " ").replace("%", "%25"))
-    print("code-check: %s" % ("FAIL, %d problems" % len(failures) if failures else "PASS"))
-    return 1 if failures else 0
+    return report(failures)
 
 
 if __name__ == "__main__":
