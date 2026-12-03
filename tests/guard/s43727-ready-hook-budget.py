@@ -722,7 +722,7 @@ LOG_CHECKS = LOG_CHECKS + ((RB_NOTED_LABEL, rb_case_noted_row_for_unreadable_tra
 
 # R3, at the hook. A ready mark on a readable transcript, with a page read that would spend 45 s (over the page read's 40 s cap) and a
 # pass for the head, is allowed by guard.py's judge_shell, and no page is read: 60a+ (owner, 22:49 CST Dec 2 2026) takes the page
-# verdict from the pass, and the head read is pick 63b (owner to confirm). It retires debt ready-mark-read-timeout-refusal (a slow page
+# verdict from the pass, and the head read is pick 63b (owner to confirm). It retires the slow-page-read debt (a slow page
 # read refused a mark). judge_shell runs the guard's own call
 # order, which the in-process cases above cannot reach: in the page-first code judge_shell reads the page before the mark. The control is a call
 # with no transcript, which the page rule judges through the same fake, so the fake is shown to be installed at the hook.
@@ -851,7 +851,7 @@ LOG_CHECKS = LOG_CHECKS + ((RB_MCP_LABEL, rb_case_hook_mcp_slow_page_is_not_read
 # process on the synthetic clock: nothing sleeps.
 
 RB_B1_LABEL = "ready-budget: the first page read is granted the kill row less the cleanup row, less the 10 s hold-back (ruling 59a)"
-RB_B2_LABEL = ("ready-budget: a page read of 100 s with no transcript is allowed, which closes debt ready-mark-read-timeout-refusal "
+RB_B2_LABEL = ("ready-budget: a page read of 100 s with no transcript is allowed, which closes the slow-page-read debt "
                "(ruling 59a)")
 RB_B2_CONTROL_LABEL = "ready-budget: a page read past the derived budget is refused unknown (control, ruling 59a)"
 RB_B3_LABEL = "ready-budget: the clock counts from the hook's load start, so a judge 30 s after the load is granted 30 s less (ruling 59a)"
