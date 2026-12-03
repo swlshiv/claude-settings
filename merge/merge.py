@@ -5873,6 +5873,8 @@ READY_DRY_FMT = "merge: the dry merge of {head} into {base} is {dry}."  # a pass
 READY_UNCHECKED_FMT = "merge: the draft step ran no checks on #{n} at {sha}. Nothing was pushed."  # a base other than the default with no ready checks: no worktree, so no other line names the head
 READY_RECORDS_CURRENT_FMT = "merge: the records page on {branch} at {sha} is current. Nothing was pushed."
 READY_RECORDS_PUSHED_FMT = "merge: the records page pushed to {branch} at {sha}."
+READY_PAGE_FIRST_FMT = ("only the rebuilt records page was pushed, to {branch} at {sha}, before the checks ran. Next: dispatch a run on that head, and cite it in the PR body as "
+                        "`Retire-run: <slug> -- <run URL>` once it is green (decision debt-close-runs-retire)")
 READY_MERGED_FMT = "merge: {base} is merged into {branch} at {sha}, here only. Nothing is pushed yet."
 READY_CLAIM_STOP_FMT = "{sha} on {branch} holds a Record-claim ({claim}), so the draft step adds no page commit on top of it."  # the head of a Record-claim stop; the stop prints it first, after "merge: "
 READY_LINE_FIELDS = {"sha": r"[0-9a-f]{7,40}", "head": r"[0-9a-f]{7,40}", "dry": r"[0-9a-f]{7,40}", "n": r"\d+", "checks": r"[^)\n]*", "skipped": r"\d+", "base": r"\S+", "branch": r"\S+", "claim": r"[^)\n]*"}
@@ -6060,12 +6062,13 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None):
     say(*[f"{v} {name}" + (f" ({based[name]})" if v == "fail" and name in based else "") + (f": {d}" if d else "") for v, name, d in rows])
     return rows, (state, lines, log)
 
-def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None):
+def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, pushed=None):
     """The ready checks of the draft step: run the repo's `merge.readyChecks` through ci-job in the tree `wt`, which holds what the step
     would push (the merge of the head with the base, for a PR whose base is not the default branch: open_merge_worktree). One ci-job run per job.
     Returns on a pass; a FAIL or an unknown raises Stop, and no flag lifts it. `checks` is a non-empty list.
     A listed action step this tool cannot run, and a listed step CI's scope job skips for this diff (step_skip), are skipped, each with one `skip` line and a count on the pass line (READY_PASS_SKIPPED_FMT), when another listed step passes.
     `remedy` is the route the refusal names: the draft step's by default.
+    `pushed`, when given, is the sentence a refusal says in place of "nothing was pushed": the draft step pushed the rebuilt records page first (READY_PAGE_FIRST_FMT). The verdict is the same.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal."""
@@ -6074,13 +6077,13 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME  # pre_ready_rows stopped at the clash row: no job ran, so the bad-row refusal below names it
     if state != "pass" and not lone_clash:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
-                             f"#{n} stays a draft and nothing was pushed. {remedy} {READY_CHECKS_CITE}"])
+                             f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"])
         raise LintFail(message, lines, log) if state == "fail" else Stop(message)
     bad = [r for r in rows if r[0] not in ("pass", "skip")]
     if bad:
         failed = any(v == "fail" for v, _, _ in bad)
         message = "\n".join([f"the pre-ready run of {short} against {base} {'FAILs' if failed else 'is unknown, not a pass'}: " + ", ".join(f"{v} {name}" for v, name, _ in bad) + ".",
-                             f"#{n} stays a draft and nothing was pushed. {remedy} {READY_CHECKS_CITE}"])
+                             f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"])
         raise LintFail(message, [f"{v} {name}: {d}" for v, name, d in bad], []) if failed else Stop(message)
     skipped = sum(v == "skip" for v, _, _ in rows)
     say(READY_PASS_SKIPPED_FMT.format(checks=", ".join(checks), sha=short, skipped=skipped) if skipped else READY_PASS_FMT.format(checks=", ".join(checks), sha=short))
@@ -6285,6 +6288,18 @@ def sync_type_labels(host, n, info):
     except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
         say(f"merge: #{n} UNKNOWN: the type labels were not synced: {' '.join(str(e).split())[:300]}. The run goes on.")
 
+def closes_a_debt(wt, base, info):
+    """True when the head of the PR (info["head"]) deletes or renames out a debt file against origin/<base>: the one case where the debt retire row can refuse a draft that the page rebuild would fix.
+    A read that cannot run is False: the debt check then reads it again and says why."""
+    try:
+        debt = load_debt_retire()
+    except ImportError:
+        return False
+    try:
+        return bool(debt.closes(wt, f"origin/{base}", info["head"]))
+    except (debt.Unknown, OSError, subprocess.SubprocessError):
+        return False
+
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the records page on the head, push it, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
@@ -6332,15 +6347,25 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                         say(READY_MERGED_FMT.format(base=base, branch=info["branch"], sha=merged[:9]))
                 rebuilt = rebuild_records(wt)
                 sha = commit_claim(wt, None) if rebuilt else None
-                if checks:
-                    run_ready_checks(wt, n, base, checks, pre=pre)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the pre-merge head in info
-                if rebuilt or merged:
+                sent = False
+
+                def send():  # the one push of the step: HEAD holds the tool's own commits only (the merge of the base, the page), in a worktree cut from the head
+                    nonlocal sent
                     push_branch(wt, info["branch"])
+                    sent = True
                     if merged:
                         say(f"merge: the merge of {base} pushed to {info['branch']}.")
                     if rebuilt:
                         say(READY_RECORDS_PUSHED_FMT.format(branch=info["branch"], sha=sha[:9]))
-                else:
+
+                first = bool(checks and rebuilt and closes_a_debt(wt, base, info))  # the debt retire row may refuse this draft, and the stale page is what a run on the head would fail on: the page goes first
+                if first:
+                    send()
+                if checks:
+                    run_ready_checks(wt, n, base, checks, pre=pre, pushed=READY_PAGE_FIRST_FMT.format(branch=info["branch"], sha=sha[:9]) if first else None)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the pre-merge head in info
+                if (rebuilt or merged) and not sent:
+                    send()
+                elif not (rebuilt or merged):
                     say(READY_RECORDS_CURRENT_FMT.format(branch=info["branch"], sha=info["head"][:9]))
         finally:
             drop_worktree(root, tmp, wt)
