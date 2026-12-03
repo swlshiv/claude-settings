@@ -39,7 +39,7 @@ CITE = "Retire-run"
 CANNOT_RUN = 77  # a test exits 77 to say it could not run on this machine (the automake skip code): unknown, never red or pass
 TIMEOUT = 1800  # per suite; interim stopgap (owner 12:11 CST Nov 10, decision ci-job-caps; ends with step time-pinned-tests-go)
 # Each runnable suffix with the argv that starts it. The check never runs anything else.
-INTERPRETERS = {".py": ["python3"], ".mjs": ["node", "--test"], ".sh": ["bash"]}
+INTERPRETERS = {".py": ["python3"], ".mjs": ["node"], ".sh": ["bash"]}
 TEST_NAME = re.compile(r"^(?:test_[^/]+\.(?:py|mjs|sh)|[^/]+_test\.py|[^/]+\.test\.mjs)$")
 SPAN = re.compile(r"`([^`\s]+)`")  # no space inside: a lone backtick in prose never swallows the real span after it
 CITE_LINE = re.compile(r"\s*(\S+)\s+--\s+(\S+)\s*$")
