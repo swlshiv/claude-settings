@@ -1772,6 +1772,9 @@ what do u need me to say here
 
 ```
 ### 2026-12-03 12:38 CST (UTC-06:00)
+- fb-1238-1 [note] -> noted (his probe report: he saw no box; mailed to the Mac lane)
+- fb-1238-2 [question] -> answered
+- fb-1238-3 [note] -> noted (the third probe ran; result mailed to the Mac lane)
 ```
 <!-- reply 3 -->
 > . Did you see any prompt in this second session? If not, the two runs disagree, and "an ask rule prompts in the cloud" is not settled. I told the Mac lane to build nothing on it.
@@ -1792,10 +1795,206 @@ ok let me know
 
 ```
 ### 2026-12-03 12:45 CST (UTC-06:00)
+- fb-1245-1 [question] -> answered
 ```
 i think my device on windows is dealing with a disconnect from shivinate7 on github -- can you go check if that might be the fault? (seeing some GCM in my taskbar right now too that keeps popping up -- do i need to readd a token or something into  here?)
 ```
 ### 2026-12-03 12:46 CST (UTC-06:00)
+- fb-1246-1 [question] -> answered
 ```
 was GCM the issue? and wat caused it to start failing now if so
+```
+### 2026-12-03 13:05 CST (UTC-06:00)
+- fb-1305-1 [note] -> noted (confirms the relief rule, which fb-1053-2 holds)
+- fb-1305-2 [ruling] -> docs/decisions/draft-until-reviewed.md
+- fb-1305-3 [ruling] -> docs/decisions/stable-branch.md
+- fb-1305-4 [note] -> noted (his plans to expand the full run: ask him later)
+```
+<!-- reply 3 -->
+> . Relief is the measure: how
+
+exactly
+
+<!-- reply -->
+> 44b: the same, with the narrow pick (no following of imports). Gain: a shorter draft run. Lose: the refuter showed the narrow pick misses one of the three reds it was tested on.
+
+id say approve this for now, with the want of wanting to approve 44a but after linux test suites are properly cleaned up and culled and spliced
+
+<!-- reply -->
+> Question 71: how the full run starts (from my 12:19 CST message)
+
+id say for now still just the overnight run
+
+
+
+<!-- reply 1 -->
+> id say for now still just the overnight run
+
+i have plans for expanding but ask me them later
+
+
+
+```
+### 2026-12-03 13:13 CST (UTC-06:00)
+- fb-1313-1 [note] -> noted (the third probe's report: the ask rule prompts and the call waits; mailed to the Mac lane)
+````
+for the mac from the claude test : "
+Yes, retry the mov
+Throwaway measure for the Mac lane. Commit nothing, push nothing, open no PR. This session started on branch probe/ask-rule, whose .claude/settings.json holds the ask rule `Bash(echo ask-probe:*)`.
+1. Run `echo ask-probe 3`. Report: did a permission prompt appear, or did it run at once? The owner reports what he saw on his screen. If a prompt appears, the owner does not answer it for 5 minutes. Report what happens: it waits, it is denied, or it times out, with the time of each.
+2. Report the date and time of each step and the session's permission mode.
+Ran 2 commands
+Done
+
+* Step 1: `echo ask-probe 3` ran at once. It returned `ask-probe 3` with no wait, no denial and no timeout. I can’t see the owner’s screen, so whether a prompt flashed there is the owner’s report. From my side the tool call simply returned.
+* Time: start and end were both 13:10:08 CST, 2026-12-03.
+* Ask rule: .claude/settings.json line 3 holds `"ask": ["Bash(echo ask-probe:*)"]`, on branch `probe/ask-rule`.
+* Permission mode: unknown. Neither .claude/settings.json nor `/root/.claude/settings.json` sets `defaultMode`, and no tool shows me the live mode. I won’t guess it.
+
+Deviations
+
+* The rule is in the settings file but did not stop the call. In this cloud session the ask rule did not produce a prompt I could see. Either the mode lets it through, or the cloud session auto-approves tool calls. A prompt on the owner’s screen that I never saw would change this reading.
+* I ran the date and the branch check beside the probe. They only read; nothing was committed, pushed or opened as a PR.
+
+Next
+
+* Owner: say what appeared on your screen, and the mode shown in the app.
+* Unstarted: none.
+
+Hook re-prompted Claude, ran a command
+Done
+
+* Added `- fb-1302-1 [question] -> answered` to the inbox file under the 13:02 CST heading. The message was a throwaway measure, answered in my earlier report. Nothing else was written, committed or pushed.
+
+You were stuck with an allow once box, after 10 mins i hit allow once on it, the allow once box was asking this:
+
+Run the probe echo with timestamps
+
+```
+date '+%Y-%m-%d %H:%M:%S %Z'; echo ask-probe 3; date '+%Y-%m-%d %H:%M:%S %Z'
+```
+
+Done
+
+* Correction: my earlier “ran at once” was wrong. The prompt did appear and the call waited for you. The tool result gave me no sign of the wait, because I only got it back after you allowed it.
+* What happened: the ask rule held. The session started at 13:02 CST, and the command ran at 13:10:08 CST, the moment you allowed it. That is about 8 minutes by my clocks. You say about 10, so your figure is the better one for when the box appeared. I have no timestamp for it.
+* Outcome: the ask rule’s behaviour was a wait on the prompt. It did not deny and did not time out in the 8 to 10 minutes. I can’t say what happens past 10 minutes.
+* Permission mode: still unknown to me. A rule-based ask fired, so the session is not in a mode that skips ask rules.
+
+Deviations
+
+* I put both timestamps inside the one command, so they only showed when it ran, not when the prompt appeared. A probe like this needs a separate earlier call that records the start time. That guard is not built and not queued.
+
+Hook re-prompted Claude, ran a command
+Done
+
+* Added `- fb-1310-1 [note] -> noted` under the 13:10 CST heading in the inbox file. Nothing was committed or pushed.
+
+Deviations
+
+* The hook says a note closes only with a tracked file, a step, or a page. I gave none, so the hook may still count it open. The note is the prompt-wait finding. I have no tracked home for it, and the probe branch is not to be committed."
+````
+### 2026-12-03 13:29 CST (UTC-06:00)
+```
+hooks seem to be timing out now again under the computers load
+```
+### 2026-12-03 13:32 CST (UTC-06:00)
+- fb-1332-1 [question] -> answered
+```
+can you also check overall disk space on this device maybe some super old worktrees may be hogging room?
+```
+### 2026-12-03 13:33 CST (UTC-06:00)
+- fb-1333-1 [question] -> answered
+```
+u seem to be compacting rly frequently, should i specifically for you pump your context up?
+```
+### 2026-12-03 14:40 CST (UTC-06:00)
+- fb-1440-1 [note] -> once:mail the Mac lane his CPU-brake question
+- fb-1440-2 [question] -> answered
+- fb-1440-3 [question] -> answered
+- fb-1440-4 [note] -> once:relay M5 b "approved" to the Mac lane, whose PR 4211 decision is its home
+- fb-1440-5 [question] -> answered
+- fb-1440-6 [note] -> noted (question 74; his 14:46 words replaced it)
+```
+<!-- reply 6 -->
+> PU braking: nothing reads CPU to hold work back, on any system. The Mac side has not built
+
+message mac asking if it both never built nor has any plans to build a cpu brake as though one were never discussed nor on the ledger?
+
+<!-- reply -->
+> build is the CPU queue (your 9a), where heavy runs take turns: two st
+
+was this decided to rpelace the cpu brake?
+
+<!-- reply -->
+> not have caught it either, since it was never written down.
+> - The 60-minute limit that cost OFCI a ready step is ours. It is a stopgap you approved on Nov 10, due to end with a later step whose completion nobody has judged. It is a fixed number of the kind your Dec 2 ruling covers. On the sheet now with OFCI's incident.
+
+did the table know this one too?
+
+<!-- reply -->
+> b: first teach the guard the variable-held node command, the node file delete and execvp; then ship the allows. Gain: the likeliest risky forms stay covered. Lose: one or two more build and review rounds, and the rarer forms still pass.
+
+approved
+
+<!-- reply -->
+> Question 73:
+> Goal: CI screenshot jobs that never stall on a download.
+> Problem (rule): no record rules on a container image for those jobs, and one repo's commit already cites a ruling that does not exist.
+> Based on (read): the plan and its refuter, saved in the ledger plans folder (file playwright-container-route-plan.md).
+> Departs from: the Oct 27 decision names no container — it gains a line refusing one as a second setup
+> 
+> - 73a (my pick, the plan's and the refuter's): no container. Gain: one setup, one gate verdict per commit. Lose: the browser download stays a network step behind a cache; a stall there is unmeasured so far.
+> - 73b: allow a container as a second setup. Gain: no browser download. Lose: two verdicts that can disagree, a second version pin to keep in step, and an image pull on every job.
+> 
+> Which for 73? M5 from the Mac lane also waits on you. Meanwhile the guard split lane builds th
+
+did you evaluate containers on such a narrow object only? i was asking about containerizing in general via CI -- and was the scope just this levle? and not across all the repos?
+
+<!-- reply -->
+> 74a (my pick): any private repo may turn hosted CI on; the org's spend budget is the one stop; each repo moves its merge setting so the merge tool reads its runs. Gain: no more per-repo asks, and load leaves this PC. Lose: spend is held only by the budget; a repo with heavy Windows jobs can use it up and stall the others that month.
+
+id say maybe we just delete the ruling?
+
+
+
+```
+### 2026-12-03 14:46 CST (UTC-06:00)
+- fb-1446-1 [ruling] -> docs/decisions/private-repos-no-ci.md
+- fb-1446-2 [note] -> once:plan the warm hook process
+- fb-1446-3 [note] -> once:look into the config filter
+- fb-1446-4 [note] -> noted (wider hook filters: remove the risk, then build; on the open sheet)
+```
+<!-- reply 4 -->
+> Question 74, your "id say maybe we just delete the ruling?": one yes or no on the exact act. Delete from the private-repo CI record its ruling ("a private repo runs no GitHub-hosted job"), the degen pilot section, and the line that the other private repos wait for your word. Keep the part that says how a repo's merge setting works, because the merge tool's code rests on it. After that, any private repo may run hosted CI, held only by the org's spend budget (74a). On your yes I feed the roles lane; the record is rewritten in place and git keeps the old text. Meanwhile nothing changes.
+
+okay maybe just entirely restructure the ruling then to no longer say no ci in paid repos and just be instead thhe ruling on how ci works in paid repos?
+
+<!-- reply -->
+> The refuter found your warm-process idea is stronger than the plan said. Claude Code can call a hook over a local web address with no process start at all, so one warm process could remove nearly all of the 14 to 15 starts per Bash call. Unknown yet: what happens when it is dead or slow, and who may answer on that port. Say "plan the warm hook process" and I start that plan, with your stale-rule sentence rewritten in it.
+
+approved plan it
+
+<!-- reply -->
+> A ruling of yours that was never built: run the config-file watcher only on config files (3 fewer starts on most edits; a draft PR from long ago). Say "build the config filter" and I feed it.
+
+look into it yeah
+
+<!-- reply -->
+> Widening that same filter idea to two more hooks carries a risk of a missed CI wake; I bring it as its own question after the first cut is measured.
+
+i mean take out the risk then just build well?
+
+
+
+```
+### 2026-12-03 15:05 CST (UTC-06:00)
+- fb-1505-1 [question] -> answered
+```
+i'll probably be off this device and on the mac again while yall remain running soon -- any sorta permissions u need me to enter on this device here first
+```
+### 2026-12-03 15:05 CST (UTC-06:00)
+- fb-1505-2 [question] -> answered
+```
+?
 ```

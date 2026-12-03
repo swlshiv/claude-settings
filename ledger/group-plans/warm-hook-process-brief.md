@@ -1,0 +1,26 @@
+# Brief for a Plan agent: a warm hook process reached over http (Dec 3)
+
+Repo: swlshiv/claude-settings (local checkout C:\Users\ShivamSemwal\Clones\claude-settings, read main; write nothing; start no heavy command, the PC is loaded; grep narrow paths and exclude .claude/worktrees).
+
+## Read first
+C:\Users\ShivamSemwal\Clones\claude-settings-ledger-work\ledger\group-plans\process-starts-windows-plan.md (an earlier plan on cutting process starts, with its brief). Its refuter's verdict (revise) added this: the repo's own hook survey says `onFailure` takes only command and http hooks (docs/plans/builtin-hook-survey.md:60-61). An http-type hook posts the payload to a URL and starts no process. So a warm server that hooks reach over http could remove almost all of the 14 to 15 process starts per Bash call on Windows, not only what runs behind the shell wrapper.
+
+## The owner's words
+- 14:12 CST Dec 3: "couldl eaving long running processes running instead on this device and having the small runs run on those long living processes rather than open close open close save us on here?"
+- 14:20 CST, on the rule that a timer we build starts no new long-lived process (root CLAUDE.md, rule outcomes-mechanize-rules): "relatively stale ruling here"
+- 14:46 CST, on "Say 'plan the warm hook process' and I start that plan, with your stale-rule sentence rewritten in it": "approved plan it"
+
+## Measures (Dec 3, this PC, 24 cores)
+CPU 100% at 13:20 CST, 16.8 cores busy at 14:08; the antivirus scanner alone 3.91 cores, and it scans each process start (IT's tool, not ours to change). A bare git start took 3.47 s at 13:20. Hooks time out; a guard refused an agent spawn because git was too slow. Counted from code, unmeasured on the PC: one Bash call starts about 14 to 15 processes through hooks; Edit or Write about 9; a Stop 24.
+
+## What the plan must settle (verify against Claude Code's hook docs with the claude-code-guide knowledge you can read, and against the repo; mark each fact read, measured or unknown)
+1. The http hook type as it exists today: its settings.json shape, which events take it, what the harness sends and expects back (the same JSON as a command hook?), its timeout field, and what the harness does when the URL refuses the connection, is slow, or returns an error: does the tool call go through (fail open) or stop? Can `onFailure` make it stop? The repo's suite goes red today on a guard that carries `onFailure` (docs/decisions/guard-hooks-fail-closed.md:19): say what must change and that it needs the owner.
+2. Fail closed without the server: the guard must still judge when the server is dead (rule verification-recovery-independent-of-state). Options to weigh: a command-hook fallback entry beside the http entry; the harness's own failure behaviour; a tiny non-python client. Which keeps starts near zero in the normal case and still refuses when the server is down?
+3. The server: one per session, never one per PC (the guard reads per-session env such as CLAUDE_PROJECT_DIR); who starts it (a SessionStart hook, lazily from the first hook call), how it stops (SessionEnd, parent death), how it picks a port with no fixed number in code, how it stays fresh when hook code changes on disk (the risk hooks/launch_guard.py:10-14 exists to stop), how module state between calls is kept from leaking (lru_cache and module globals in hooks/guard.py and guard_core.py), what it costs idle (memory, CPU), measured or to measure.
+4. Who may answer: a local socket that replies "allow" is a way around every guard. How the session knows the reply came from its own server (a per-session secret in the URL or a header, a named pipe with an ACL, loopback only). Guards stop Claude's mistakes, not an attacker (decision guard-guards-mistakes-only), but a stale or wrong server answering is a mistake case: cover it.
+5. Windows, macOS and cloud: does the same shape work on all three, and what differs. Cloud sessions and the MSIX packaging on this PC (a packaged app's file and registry writes are redirected; see C:\Users\ShivamSemwal\.claude\rules\this-machine-msix-appdata.md) may matter for sockets or pipes: check.
+6. The rule sentence: the root CLAUDE.md says a timer we build starts no new long-lived process. Ruling 3.15 (docs/decisions/session-messages.md:52) already allows a waiting process whose record shows it costs less than it saves. Propose the exact new sentence, and what this server's record must state (process starts, memory, how often) and which test proves that cost.
+7. Rollout in steps that can each be measured and undone: which single hook moves first (the PreToolUse guard is the costliest and the most dangerous; an advisory hook is safer), the before and after measure on this PC (starts per tool call, wall time per guard call), and how a running session picks up the change (running sessions keep their hook list; on this PC the owner copies settings.json by hand).
+8. What must not be claimed without a measure, and the questions that are the owner's to answer (rule change, onFailure, any security trade), each in question form: Goal, Problem (stake), Based on (kind), Departs from, options with Gain and Lose.
+
+Report: a plan of at most 80 lines, big rocks only, each claim with its file and line, or the doc it was read from, or marked unknown.
