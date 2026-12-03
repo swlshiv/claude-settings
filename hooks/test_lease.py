@@ -1198,6 +1198,20 @@ class CompileCase(LeaseCase):
 
 
 class CompileSlotsTest(CompileCase):
+    def wait_two_polls(self, counted, event, what):
+        """Wait until the run whose git starts `counted` logs two more store polls (one ls-remote each), or `event` happens. The first poll
+        counted after the call may be a take that began before it, so the second settles it. The hang guard is SLOT_WAIT_CAP_S."""
+        polls = git_starts(counted).count("ls-remote")
+        self.wait_until(lambda: git_starts(counted).count("ls-remote") >= polls + 2 or event in self.events_list(),
+                        "%s: %s" % (what, self.events_list()), SLOT_WAIT_CAP_S)
+
+    def ticket_fields(self, name):
+        """The fields of the record a take wrote on waiter cell `name`, with seq as an int."""
+        message = git(self.remote, "show", "-s", "--format=%B", "refs/heads/lease/" + name).stdout
+        fields = dict(line.split(": ", 1) for line in message.splitlines() if ": " in line)
+        fields["seq"] = int(fields["seq"])
+        return fields
+
     def test_a_run_past_the_slots_waits_and_starts_only_after_a_slot_is_given_back(self):
         """COMPILE_SLOTS=2 and three runs. A and B start at once; C waits, and starts only after A's command has ended. Each run starts
         once the run before it holds its slot, so no two first takes race on the bare repo."""
@@ -1233,10 +1247,7 @@ class CompileSlotsTest(CompileCase):
         self.wait_until(lambda: "waiting:" in self.text("W2"), "W2 never printed its waiting: line")
         self.open_latch("H")
         self.assertEqual(self.finish(holder), 0, "H did not exit 0: " + self.text("H"))
-        polls = git_starts(counted).count("ls-remote")
-        # Two polls after H's end: the first poll's take may still be running when its ls-remote is counted, so the second settles it.
-        self.wait_until(lambda: git_starts(counted).count("ls-remote") >= polls + 2 or "W1-start" in self.events_list(),
-                        "W1 never polled twice after the slot was free: %s" % self.events_list(), SLOT_WAIT_CAP_S)
+        self.wait_two_polls(counted, "W1-start", "W1 never polled twice after the slot was free")
         self.assertIn("W1-start", self.events_list(),
                       "the earlier waiter W1 did not take the free slot in two polls: %s; W1 said %r; its git starts %s"
                       % (self.events_list(), self.text("W1"), git_starts(counted)))
@@ -1247,6 +1258,44 @@ class CompileSlotsTest(CompileCase):
         self.assertLess(events.index("W1-end"), events.index("W2-start"), "W2 started before W1 gave its slot back: %s" % events)
         self.open_latch("W2")
         self.assertEqual(self.finish(second), 0, "W2 did not exit 0: " + self.text("W2"))
+
+    def test_the_queue_is_strict_fifo_a_seeded_earlier_ticket_holds_a_run_back_and_a_later_one_holds_nothing(self):
+        """One slot held by H. Two live tickets are seeded on this process, with no waiter behind them: E in the first waiter cell, earlier
+        than run R (seq 1), and L in the second, later than R (a seq no clock reads before the year 2255). R files its ticket in the third
+        cell. Once H has ended, R does not start while E is live. Once E is released, R takes the slot within two polls although L is still
+        live: a later ticket holds nothing back. Without the order, R takes the free slot on its first poll after H ends, and the first
+        assertion fails. With `!=`, L holds R back, and the second assertion fails."""
+        self.need_queue()
+        self.slots(1)
+        queue = self.queue_module()
+        pid, start = os.getpid(), queue.start_time(os.getpid())
+        later_seq = 9 * 10 ** 18
+        holder = self.spawn("H", [], self.latch_cmd("H"), env=self.queue_env())
+        self.wait_for("H-start")
+        earlier, later = waiter_name(QUEUE_HOST, 1), waiter_name(QUEUE_HOST, 2)
+        self.held(earlier, pid, start, seq=1, holder="run-earlier")
+        self.held(later, pid, start, seq=later_seq, holder="run-later")
+        self.assertTrue(queue.alive({"pid": pid, "start": start}), "fixture: the seeded live tickets do not read as live")
+        counted = os.path.join(self.base, "r-git-starts.log")
+        run = self.spawn("R", ["--wait", "60"], self.latch_cmd("R"), env=self.queue_env(), body=count_body(counted))
+        self.wait_until(lambda: "waiting:" in self.text("R"), "R never printed its waiting: line")
+        self.assertNotIn("no ticket free", self.text("R"),
+                         "R filed no ticket, so the order has nothing to hold it by: %r" % self.text("R"))
+        mine = self.ticket_fields(waiter_name(QUEUE_HOST, 3))
+        self.assertTrue(1 < mine["seq"] < later_seq, "R's ticket is not between the seeded earlier and later tickets: %s" % mine)
+        self.open_latch("H")
+        self.assertEqual(self.finish(holder), 0, "H did not exit 0: " + self.text("H"))
+        self.wait_two_polls(counted, "R-start", "R never polled twice after the slot was free")
+        self.assertNotIn("R-start", self.events_list(),
+                         "R took the slot ahead of the earlier live ticket: %s; R said %r; its git starts %s"
+                         % (self.events_list(), self.text("R"), git_starts(counted)))
+        self.released(earlier)
+        self.wait_two_polls(counted, "R-start", "R never polled twice after the earlier ticket was released")
+        self.assertIn("R-start", self.events_list(),
+                      "R did not take the slot after the earlier ticket was released, with the later ticket still live: %s; R said %r; "
+                      "its git starts %s" % (self.events_list(), self.text("R"), git_starts(counted)))
+        self.open_latch("R")
+        self.assertEqual(self.finish(run), 0, "R did not exit 0: " + self.text("R"))
 
 
 class CompileWaitTest(CompileCase):

@@ -216,7 +216,7 @@ REFUSE_OPEN = ('q._WinTimes.open_process = lambda self, pid: (_ for _ in ()).thr
 REFUSE_JOIN = ('q._WinTimes.join_new_job = lambda self: (_ for _ in ()).throw(OSError(5, "test: nested job refused")); '
                'sys.exit(q.main(sys.argv[1:]))')
 # A stop reaches the run during Popen: the child starts, then the stop is raised from inside the start, as a signal raises it there.
-STOP_IN_POPEN =('real = q.subprocess.Popen; '
+STOP_IN_POPEN = ('real = q.subprocess.Popen; '
                  'q.subprocess.Popen = lambda cmd, env=None: (real(cmd, env=env), q._on_signal(15, None))[0]; '
                  'q.host_hash = lambda: "abcd1234"; q.start_time = lambda pid: "start"; '
                  'store = type("Store", (), {"give": lambda self, *a: None}); '
