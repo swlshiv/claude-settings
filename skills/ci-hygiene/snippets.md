@@ -338,8 +338,8 @@ Source: https://docs.github.com/en/billing/managing-billing-for-github-actions/a
 
 ## 19. Scope skip on a CI step
 
-Each job that needs `scope` carries the scope flag on its CI step. Three macOS jobs,
-`shell-macos`, `checks-macos` and `checks-macos-b`, also carry a flag in a job-level `if`, because
+Each job that needs `scope` carries the scope flag on its CI step. Five macOS jobs,
+`shell-macos`, `shell-macos-2`, `checks-macos`, `checks-macos-b` and `checks-macos-sweep`, also carry a flag in a job-level `if`, because
 a step-level skip still starts a runner.
 
 ```yaml

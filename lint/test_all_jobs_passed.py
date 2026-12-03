@@ -174,7 +174,7 @@ class AllJobsPassedJob(unittest.TestCase):
 
 # R61 planned shape, built from the real checks.yml: the nightly-skip job with scope waiting on it (part 3). The helper returns a
 # file that already has its change as it is, so the cases hold after it lands.
-MAC_JOBS = ("shell-macos", "checks-macos", "checks-macos-b")
+MAC_JOBS = MACOS_JOBS  # the one home of the macOS job names (test_windows_split.py)
 SCOPE_IF = "    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}\n"
 SKIPD_SCOPE_IF = ("    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) "
                   "&& needs.nightly-skip.outputs.skip != 'true' }}\n    needs: nightly-skip\n")
@@ -325,11 +325,13 @@ class MacOnceByBatchRollup(unittest.TestCase):
     def test_a_macos_job_whose_if_runs_on_a_pull_request_is_flagged(self):
         # Control: an if that is true on a pull_request makes its macOS job needed, and all-jobs-passed does not name it, so the rules refuse it.
         # The line swapped is shell-macos's own if, asserted present first, so the swap cannot be a no-op.
+        # shell-macos-2 carries the same if, so the swap is scoped to shell-macos's own block.
         jobs = all_jobs(self.text)
         old_if = jobs["shell-macos"]["if"]
         line = "    if: " + old_if + "\n"
-        self.assertEqual(self.text.count(line), 1, "shell-macos's if line is not in checks.yml: this case must follow it")
-        swapped = self.text.replace(line, "    if: ${{ github.event_name != 'push' }}\n", 1)
+        block = job_block(self.text, "shell-macos")
+        self.assertEqual(block.count(line), 1, "shell-macos's if line is not in its job block: this case must follow it")
+        swapped = self.text.replace(block, block.replace(line, "    if: ${{ github.event_name != 'push' }}\n", 1), 1)
         self.assertTrue(needs_problems(swapped) or off_problems(swapped), "a macOS job whose if runs on a pull_request passes the rules")
 
     def test_a_flag_reading_job_level_if_on_a_job_with_no_macos_role_is_flagged(self):
@@ -351,9 +353,9 @@ DAILY_DEFECTS = [
      "      - checks-waiting-page\n      - shell-macos\n"),
     ("a scope-skips input naming a macOS job", "all-jobs-passed", "          needs: ${{ toJSON(needs) }}\n",
      "          needs: ${{ toJSON(needs) }}\n          scope-skips: '{\"shell-macos\":[\"shell_macos\"]}'\n"),
-    ("the old scope skip restored on shell-macos", None, SHELL_MACOS_IF,
+    ("the old scope skip restored on shell-macos", "shell-macos", SHELL_MACOS_IF,
      "    if: ${{ github.event_name != 'push' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}\n"),
-    ("shell-macos's if runs on a pull_request", None, SHELL_MACOS_IF, "    if: ${{ github.event_name != 'push' }}\n"),
+    ("shell-macos's if runs on a pull_request", "shell-macos", SHELL_MACOS_IF, "    if: ${{ github.event_name != 'push' }}\n"),
 ]
 
 

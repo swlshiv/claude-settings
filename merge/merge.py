@@ -3207,6 +3207,68 @@ def parse_config(root, cfg, ref, where, path, cite, fill=True):
         say(f"merge: {path} on {where} leaves out {', '.join(filled)}. Using the defaults for those.")
     return cfg
 
+SECTION_CLASH_CITE = "(decision section-number-clash-ready, a guard test section number is held by one file)"
+
+def git_blobs(wt, ref, paths):
+    """[(path, text)] of each of `paths` as `ref` holds it: one `git cat-file --batch` call. A path `ref` lacks is left out. Raises OSError when the call fails."""
+    if not paths:
+        return []
+    c, out = sh(["git", "-C", wt, "cat-file", "--batch"], input="".join(f"{ref}:{p}\n" for p in paths).encode(), raw=True)
+    if c:
+        raise OSError(f"git cat-file --batch exited {c}")
+    found, at = [], 0
+    for p in paths:
+        end = out.index(b"\n", at)
+        fields = out[at:end].split()
+        at = end + 1
+        if len(fields) == 3 and fields[1] == b"blob":
+            size = int(fields[2])
+            found.append((p, out[at:at + size].decode("utf-8", "replace")))
+            at += size + 1
+    return found
+
+def section_clash(wt, base_ref):
+    """The refusal text when the head adds a guard test section file whose number a file of the base tip holds, else None. Main may have moved since the
+    head was cut, and git merges the two files clean, so the tip is read now. Only a file the head adds counts (a head that edits an existing section file
+    is no clash), and a file the head deletes or renames away no longer holds its number. The folder and the header read are lint/rule_audit.py
+    section_dir() and lint/_guard_sections.py, the tool's own, as the records generator is. A read that cannot run, or a missing runner, raises UnknownStop:
+    the clash is unknown, never clear (rules verification-report-unknown-reads, git-red-main-reverts)."""
+    import _guard_sections, rule_audit
+
+    def unknown(why, remedy="Fetch origin and run the merge again."):
+        return UnknownStop(f"UNKNOWN: the guard test section numbers could not be read against {base_ref} ({why}), so the head was not checked for a clash {SECTION_CLASH_CITE}. "
+                           f"{remedy} Nothing was claimed or pushed. {UNKNOWN_CITE}")
+    folder = rule_audit.section_dir()
+    if not folder:  # the runner is a file of the merge tool's own install, so fetching origin of the repo being merged cannot restore it
+        raise unknown("the guard runner hooks/test_guard.py is missing, does not parse or names no section folder",
+                      "Update the merge tool's own install so its hooks/test_guard.py is present and parses, then run the merge again.")
+    try:
+        names = {}
+        for kind in ("A", "D"):
+            c, out = git(wt, "diff", "--name-only", "--no-renames", "-z", f"--diff-filter={kind}", f"{base_ref}...HEAD", "--", folder)
+            if c:
+                raise OSError(f"git diff exited {c}: {out}")
+            names[kind] = {x for x in out.split("\0") if x}
+        if not names["A"]:
+            return None
+        c, out = git(wt, "ls-tree", "-r", "--name-only", "-z", base_ref, "--", folder + "/")
+        if c:
+            raise OSError(f"git ls-tree exited {c}: {out}")
+        held = _guard_sections.from_texts(git_blobs(wt, base_ref, [x for x in out.split("\0") if x]))  # names are the paths from the repo root, so a refusal names the file
+        added = _guard_sections.from_texts(git_blobs(wt, "HEAD", sorted(names["A"])))
+    except (OSError, subprocess.TimeoutExpired, ValueError) as e:
+        raise unknown(" ".join(str(e).split())[:200])
+    kept = [h for h in held if h[0] not in names["D"]]
+    clashes = [(name, n, [other for other, m, _ in kept if m == n and other != name]) for name, n, _ in added if n is not None]
+    clashes = [(name, n, others) for name, n, others in clashes if others]
+    if not clashes:
+        return None
+    free = _guard_sections.next_free(kept + added)
+    lines = [f"section number {n} is on {name}, which the head adds, and on {', '.join(others)}, which {base_ref} holds" for name, n, others in clashes]
+    return (f"the head adds a guard test section file whose number {base_ref} already holds {SECTION_CLASH_CITE}: " + "; ".join(lines)
+            + f". The next free number is {free}. Rename the head's file to {folder}/s{free}-<slug>.py and change its first line to `# section {free}`, commit and push that, "
+              "then run the merge again. Nothing was claimed or pushed.")
+
 def head_config_refusal(root, head, base, path=DEFAULT_CONFIG):
     """-> the one refusal line for a PR head whose `path` this running tool's parse_config refuses, else None. Only a PR whose diff against origin/`base` touches `path` is
     judged, so a head that inherits a stamp from an older main is left alone. A file the PR deletes reads as None: the base's stamp decides then (the same reading head_none_stamp takes).
@@ -6585,6 +6647,9 @@ def confirm(root, cfg, cfgrel, n, host, lock, unknown_ok="", session="", info=No
             raise Stop(stale + " This run claimed nothing.")
         if stands:
             say(f"merge: {stands}. The green run stands.")
+        clash = section_clash(wt, base_ref)  # before the checks wait, the claim and any push: the claim numbers pending records only, so no later step reads a section number
+        if clash:
+            raise Stop(clash)
         stamp_cfg = base_stamp_config(wt, tmp, cfgrel, base_ref)  # None: no config or no kinds, so no claim and no stamp
         resumed = own_claim(wt, stamp_cfg, base_ref) if base == cfg["defaultBranch"] else None
         claimed, trailer = bool(resumed), None  # claimed: the pushed commit holds a Record-claim
@@ -9075,7 +9140,7 @@ def build_parser():
     p.add_argument("-C", "--repo-dir", default=None, metavar="PATH", help="act in the checkout at PATH, not the one the process stands in; the last value wins")
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--express", action="store_true", help="with --confirm: merge a prose-only PR whose body names a ruling in origin/roadmap's store; any other PR refuses")
-    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref) as the batch runner's lint does; takes no lock, merges no pull request; a PR on main behind main's tip is linted merged, and a full pass pushes that merge commit to its branch")
+    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref) as the batch runner's lint does; takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment")
     p.add_argument("--base", default="", metavar="BRANCH", help="with --lane-lint on a commit or ref: the base branch to lint against (default main)")
     p.add_argument("--lint-unknown-ok", default="", metavar="REASON", help="with --lane-lint: go on when a lint step is unknown (never when one FAILs); logged")
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
@@ -9175,6 +9240,18 @@ def main(argv, host=None, lock=None, hosts=None):
         p.error("--out, --verdicts and --subsumed go with --ledger")
     if a.ledger and not (a.reviewed and a.live is not None and a.verdicts is not None and not a.root):
         p.error("--ledger goes with --reviewed, --live FILE and --verdicts FILE, and no --root")
+    if a.ledger and a.out is not None:  # the reviewed rule admits --ledger with no prompt, so the write stays under the temp root
+        temp_roots = [os.path.realpath(tempfile.gettempdir())]
+        if os.path.isdir("/tmp") and os.path.realpath("/tmp") not in temp_roots:  # a session scratchpad lives under /tmp where gettempdir() is elsewhere
+            temp_roots.append(os.path.realpath("/tmp"))
+        out_real = os.path.realpath(a.out)
+        def under_root(root):
+            try:
+                return os.path.commonpath([out_real, root]) == root
+            except ValueError:  # on Windows, a path on another drive lies under no root
+                return False
+        if not any(under_root(root) for root in temp_roots):
+            p.error("--out with --ledger must name a file under a temp folder: " + " or ".join(temp_roots))
     if a.json and not (a.reviewed and not a.root and a.live is None and not a.ledger):
         p.error("--json goes with --reviewed alone: no --root, --live or --ledger")
     if a.root and not a.reviewed:
