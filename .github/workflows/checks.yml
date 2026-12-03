@@ -788,6 +788,14 @@ jobs:
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_wait_until.py
 
+      - name: Hook-cap-test classify fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 lint/test_hook_cap_test.py
+
+      - name: Hook text helper fixture suite
+        if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python3 hooks/test_hook_text.py
+
       - name: Outline helper fixture suite
         if: ${{ !cancelled() && (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 lint/test_outline.py
@@ -3764,6 +3772,10 @@ jobs:
       - name: Compile queue CPU log suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_compile_queue_cpu.py
+
+      - name: Lease suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_lease.py
 
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)

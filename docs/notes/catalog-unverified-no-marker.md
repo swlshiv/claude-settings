@@ -1,0 +1,1 @@
+- catalog-unverified-no-marker: docs/catalog.md shows the five unverified rows of hooks/limits.json without a marker. The plan case catalog_marks_unverified was not built. Decision outsider-fixed-numbers governs the numbers this catalog lists. Seen: 2026-12-02 x1

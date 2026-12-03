@@ -6,8 +6,7 @@ Owner, 2026-10-27 13:22 CDT (cmsg_01DoF7thf3iq2Srr1UsfXgh2FS8R88VGL2A75ER5mnDyai
 HA Green box (4 GB) is loaded by home, degen and mailaudit. It crashed 3 times in 8 days. No
 repo owned its load budget, and fixes deadlocked across repos.
 
-- Each user repo owns its own deploy and restart scripts.
-- The owning repo owns only the shared health check (preflight) and the hold record.
+- Ownership of deploy and restart scripts, the preflight and the hold record is set out in decision `resource-manager` (shared-machine ownership).
 - A change to the preflight or the holds goes to the owner as a hand-off, never an override.
 - Every user repo's session runs the preflight before a deploy, a restart or a bulk import, and reads
   the holds.

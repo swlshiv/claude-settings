@@ -18,17 +18,22 @@ The owner's own words, with their times:
 - Owner, 2026-12-02 12:59 CST, on "three review rounds per change. Round 4 needs your grant.": "keep"
 - Owner, 2026-12-02 13:25 CST, on the 10,000-character hook cap: "ah i see -- this is probably still a worthwhile number to keep tucked away somehwere cuz im sure its applicable somewhere of ours?"
 - Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
+- Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
+- Owner, 2026-12-02 15:40 CST, on plan 54d ("build the safe part, test the rest, then flip a row"): "go"
+- Owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists, on 58b (the guard hook's kill goes from 60 s to the app's 600 s): "approving this for now with follow ups/re-check as a debt".
+- Owner, 2026-12-03 09:24 CST, on adding `source_kind` to each row of the home (feedback fb-0924-2): "ah understood add iii". The four kinds and their evidence are in the step-one list below.
 
-Reading of the 13:25 CST words: the hook-cap number stays in the home, as an owner-picked row. The handoff's
-10,000 tokens do not change in step one. The three-round cap (rule `roles-review-cap-three`) is an
-owner-picked row too, from the 12:59 CST word.
+Reading of the 13:25 CST words: the hook-cap number stays in the home, as an outsider row. Its imposer is
+Claude Code hooks, and its row names the hooks page as source. It is not owner-picked: its row has no
+`owner_picked`. The handoff's 10,000 tokens do not change in step one. The three-round cap (rule
+`roles-review-cap-three`) is an owner-picked row too, from the 12:59 CST word; its row has `owner_picked: true`.
 
 ## Scope test
 
 - IN: our code uses the number to stop, refuse, fail, cut, alter or affect a run.
 - OUT: the number only changes what a person reads, and nothing downstream reads it to stop, refuse or hold
   a run. Example: a page line that says a question is 5 days old.
-- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source and a date.
+- An IN number is one of two kinds. An outsider imposes it: its row names the imposer, a source, a date and a `source_kind`.
   Or the owner picked it: its row is marked `owner_picked: true`.
 - An OUT number stays where it is. It keeps the existing keep marker, `time-pinned-ok: <reason>`, in a comment
   on its line.
@@ -41,11 +46,22 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 
 ## What step one builds
 
-- The home, `hooks/limits.json`: `{"rows": [...]}`. Each row has `id`, `value`, `unit`, `imposer`, `source`
-  and `date`, and may have `owner_picked` and `note`.
+- The home, `hooks/limits.json`: `{"rows": [...]}`. Each row has `id`, `value`, `unit`, `imposer`, `source`,
+  `date` and `source_kind`, and may have `owner_picked`, `note`, and the hook text fields `fields`, `enforced`
+  and `verified` (see the section on hook text rows below).
+- `source_kind` is where the number came from. It is one of four kinds, and the `source` text must hold that
+  kind's evidence:
+  - `owner-ruling`: `owner_picked` is true, and the source holds a clock time, H:MM or HH:MM.
+  - `outside-doc`: the source holds an http or https URL and a quoted passage in double quotes of at least 3
+    words, with no space at either end of the quote. A field label is not a quote.
+  - `outside-code`: the source holds a dotted app version, N.N.N, of the outside app the number was read from.
+  - `outside-measured`: the source holds a sample count written `n = N` and a date written YYYY-MM-DD.
 - The reader, `hooks/limits.py`, standard library only. `rows()` returns the validated rows. `limit(id)`
   returns the value. An unknown id raises `KeyError`. A row with no imposer, source or date raises
   `LimitsError`, as does an owner row without `owner_picked`, and as does a duplicate id.
+  It also refuses a row with no `source_kind`, an unknown kind, or a source that lacks its kind's evidence
+  (`hooks/limits.py` `KIND_EVIDENCE`). It still refuses a row whose source or imposer names a self-pick
+  (`NAMES_SELF_PICK`), as the backstop for a wording the kind check cannot see.
 - The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
   from the rows.
 - The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
@@ -59,17 +75,31 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 
 Step one deletes and moves no existing number.
 
+## Hook text rows
+
+A row may cap the text of hook output fields. The owner's 15:40 CST "go" on plan 54d set the order: build the
+safe part, test the rest, then flip a row.
+
+- `fields`: a list of hook output field names that the row caps, such as `additionalContext`. A row with no
+  `fields` caps no field.
+- `enforced`: true or false. A row with `enforced: false` cuts nothing. It stays in the home as a reference
+  for a later flip. Switching a row on needs no code change.
+- `verified`: true only when a test has confirmed the row's value on the Claude Code version the row names.
+  A read of the code is not a test.
+- An unverified row is never enforced.
+- For a field, the cap is the smallest enforced row that names it. The smallest enforced row for a field wins.
+
 ## Not decided here
 
 Each of these waits for its own record or for the owner:
 
 - Pacing waits that never end a run. The scope test points at them, but step one does not sort them.
-- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit.
-- Measured floors and ratchets, such as `RULE_FLOOR`.
+- Safety margins under an outsider number, such as 540 s under the 600 s Bash call limit. The guard's ready budget is one. Move 2 (the ready-budget change) builds it. The budget stays 50 s until move 2. Other margins still wait.
+- Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
 - `LOAD_LIMIT`.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
-- Hook timeouts and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
-  time limits, only hangs" (owner, 2026-11-23 10:49 CST).
+- Hook timeouts other than the guard's, and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
+  time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`.
 
 ## Why and harm
 

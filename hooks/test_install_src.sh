@@ -118,6 +118,24 @@ landed_dirs() {
   manifest_lines "$REPO_ROOT/landed-dirs.txt"
 }
 
+# The folders whose direct files need not land: NESTED_NEEDS_NO_LANDING in lint/check_landed_dirs.py, the one home of
+# that list, read here so no folder name is copied into this file. CR is stripped, so a Windows python's line ends do
+# not break the match. A failed read returns non-zero, and the caller refuses its case; it never reads as "exempt nothing".
+nested_no_landing() {
+  _nnl=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_landed_dirs import NESTED_NEEDS_NO_LANDING as n; print("\n".join(sorted(n)))' "$REPO_ROOT/lint") || return 1
+  printf '%s\n' "$_nnl" | tr -d '\r'
+}
+# True when $1 is one whole line of the list $2 (one entry per line). The match is newline-wrapped, so an entry never matches inside another.
+in_list() {
+  [ -n "$1" ] || return 1
+  _il_nl='
+'
+  case "$_il_nl$2$_il_nl" in *"$_il_nl$1$_il_nl"*) return 0 ;; esac
+  return 1
+}
+# True when repo path $1 is a file directly in a folder that the list $2 names. A deeper file is not, so it still lands.
+nested_exempt_file() { in_list "${1%/*}" "$2"; }
+
 # The entries of manifest file $1, one per line, read as the installers read one: CR, `#` comments, outer blanks and
 # empty lines dropped. landed-dirs.txt and hooks/guard-set.txt are the two manifests.
 manifest_lines() {
@@ -417,7 +435,8 @@ case7() {
 # itself comes from landed-dirs.txt (see landed_dirs() above), not a hand-kept "hooks lint"
 # pair here, so this case cannot go blind to a directory the manifest adds.
 case8() {
-  name="case8: fallback mirror lands every tracked file under every landed directory"
+  name="case8: fallback mirror lands every tracked file under every landed directory, but not a direct file of a NESTED_NEEDS_NO_LANDING folder"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; scratch="$work/case8-scratch"
   mkdir -p "$scratch"
 
@@ -434,7 +453,7 @@ case8() {
   # shellcheck disable=SC2046
   for path in $(git -C "$REPO_ROOT" ls-files $(landed_dirs)); do
     [ -f "$h/claude-settings/$path" ] || missing="$missing mirror:$path"
-    [ -f "$cfg/$path" ] || missing="$missing landed:$path"
+    nested_exempt_file "$path" "$exempt" || [ -f "$cfg/$path" ] || missing="$missing landed:$path"
   done
 
   if [ $rc -ne 0 ]; then
@@ -445,6 +464,23 @@ case8() {
     ok "$name"
   fi
   rm -rf "$h"
+}
+
+# ---- nested_exempt1: the exemption covers only the direct files of a NESTED_NEEDS_NO_LANDING folder ----
+# case8 and putfile_nogap1 both read the exemption through nested_exempt_file, so this probe checks its shape on the
+# first listed folder: its direct file is exempt; a deeper file, a sibling whose name starts the same, and a file in the
+# folder's parent each still need landing. A copy of the repo (red-run) lists no git files, so case8 cannot run there.
+nested_exempt1() {
+  name="nested_exempt1: only a direct file of a NESTED_NEEDS_NO_LANDING folder is exempt from landing"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
+  folder=$(printf '%s\n' "$exempt" | sed -n 1p)
+  if [ -z "$folder" ]; then bad "$name" "NESTED_NEEDS_NO_LANDING is empty, so there is no folder to probe"; return; fi
+  wrong=""
+  nested_exempt_file "$folder/row.py" "$exempt" || wrong="$wrong direct-file-not-exempt:$folder/row.py;"
+  nested_exempt_file "$folder/sub/row.py" "$exempt" && wrong="$wrong deeper-file-exempt:$folder/sub/row.py;"
+  nested_exempt_file "$folder-x/row.py" "$exempt" && wrong="$wrong sibling-exempt:$folder-x/row.py;"
+  nested_exempt_file "${folder%/*}/row.py" "$exempt" && wrong="$wrong parent-exempt:${folder%/*}/row.py;"
+  if [ -n "$wrong" ]; then bad "$name" "the exemption is not exact:$wrong"; else ok "$name"; fi
 }
 
 # ---- Pointer-as-candidate cases: an existing ~/.claude/CLAUDE.md pointer is tried first --
@@ -913,8 +949,8 @@ case10() {
 # SCRIPT_DIR/settings.json directly, the same detection case3 exercises, with no git
 # requirement on the files under hooks/.
 run_local_install() {
-  # $1 = checkout dir, $2 = HOME, $3 = CLAUDE_CONFIG_DIR
-  ( cd "$1" && env -i PATH="$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
+  # $1 = checkout dir, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = optional dir of stubs put first on PATH
+  ( cd "$1" && env -i PATH="${4:+$4:}$PATH" HOME="$2" CLAUDE_CONFIG_DIR="$3" bash ./install.sh 2>&1 )
 }
 
 prune_case1() {
@@ -4107,6 +4143,7 @@ lock1sh() {
 # per-file layout logged one per hook.
 putfile_nogap1() {
   name="putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames no hook over its old file: the switch of .cs-current is the one rename"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/putfile_nogap1-bin"
   make_swap_bin "$swap_bin"
   one="$work/putfile_nogap1-one"; two="$work/putfile_nogap1-two"
@@ -4116,7 +4153,9 @@ putfile_nogap1() {
   printf '# plain hook two, longer\n' > "$two/hooks/notify.sh"
   ev1="$work/putfile_nogap1-ev1"; ev2="$work/putfile_nogap1-ev2"; : > "$ev1"; : > "$ev2"
   run_cloud "$one" "$cfg" "$ev1" > "$work/putfile_nogap1-run1" 2>&1; rc1=$?
-  names=$(ls "$two/hooks")
+  # A folder in NESTED_NEEDS_NO_LANDING is not a landed hook name, so it is left out of the names every check reads.
+  all_names=$(ls "$two/hooks"); names=""
+  for f in $all_names; do in_list "hooks/$f" "$exempt" || names="$names $f"; done
   missing1=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || missing1="$missing1 $f"; done
   run_cloud "$two" "$cfg" "$ev2" 4 > "$work/putfile_nogap1-run2" 2>&1 &
   p2=$!
@@ -4883,7 +4922,7 @@ guardset8() {
 # cap). The pairs are hand-kept: a new sidecar read needs its pair here. A read through `..` is not beside the
 # module and is not listed. A pair counts only when its module is in the manifest, so a module the
 # set does not ship is not asked of.
-GUARDSET_SIDECARS="ci_wait_cap.py:ci_wait_cap.json route_match.py:route_rows.json precompact_handoff.py:precompact_handoff_prompt.md"
+GUARDSET_SIDECARS="ci_wait_cap.py:ci_wait_cap.json route_match.py:route_rows.json precompact_handoff.py:precompact_handoff_prompt.md limits.py:limits.json"
 
 in_manifest() {  # $1 a file name: true when it is a whole entry of the manifest
   [ -r "$GUARD_SET_MANIFEST" ] && manifest_lines "$GUARD_SET_MANIFEST" | grep -Fx -- "$1" >/dev/null
@@ -6300,12 +6339,17 @@ move_install_shimmed() {
   move_install
   PATH=$shim_path_was; export PATH
 }
-merge_rule_count() { jq '[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length' "$h/.claude-cfg/settings.json" 2>/dev/null; }
-# The count main's merge/cloud_allow.json holds, read from the fixture's main (move_fixture set fx): install must write that many.
-want_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+# The merge-tool allow rules, counted by their home shim. One filter, so the installed file and main's settings.json count alike.
+MERGE_RULE_COUNT_JQ='[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length'
+merge_rule_count() { jq "$MERGE_RULE_COUNT_JQ" "$h/.claude-cfg/settings.json" 2>/dev/null; }
+# The count install must write, read from the fixture's main (move_fixture set fx): main's settings.json carries its read-only merge
+# rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_merge.py's RepoMergeRules pins.
+want_repo_merge_count() { git -C "$fx/src" show HEAD:settings.json | jq "$MERGE_RULE_COUNT_JQ"; }
+want_cloud_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
 
-# The count comes from the rules file, which holds the role rules as well as the confirm rules, so a tier added to the file needs no edit here.
-# A file with no rules fails: an empty file would otherwise pass as 0 = 0.
+# The count is main's merge rules plus the rules file's, so a tier added to the rules file needs no edit here. The rules file itself
+# must hold rules: an empty file would otherwise pass as 0 = 0.
 caseM1() {
   name="caseM1: a clean, detached checkout on an old main commit moves to main and gets the merge allow rules"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
@@ -6315,10 +6359,10 @@ caseM1() {
     bad "$name" "install.sh exited $rc: $(install_problems)"
   elif [ "$(git -C "$co" rev-parse HEAD)" != "$want" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null; then
     bad "$name" "the checkout is not detached at main [$want]: $(git -C "$co" rev-parse HEAD) $(install_problems)"
-  elif ! [ "$(want_merge_count)" -gt 0 ]; then
+  elif ! [ "$(want_cloud_count)" -gt 0 ]; then
     bad "$name" "main's merge/cloud_allow.json in the fixture has no allow rules, so the count proves nothing"
   elif [ "$(merge_rule_count)" != "$(want_merge_count)" ]; then
-    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count) from main's merge/cloud_allow.json"
+    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_count) from merge/cloud_allow.json"
   elif [ "$(git -C "$co" rev-parse --is-shallow-repository)" != false ]; then
     bad "$name" "the fetch made the checkout shallow"
   else
@@ -7181,6 +7225,232 @@ routecopy1c() {
   rm -rf "$rc_h"
 }
 
+# ---- xcdd: install.sh's Xcode DerivedData step, macOS local --------------------------------------------
+# Stubs only. Each run's PATH starts at its stub dir, and xcdd_stub_first refuses a run whose `defaults` does not
+# resolve to that stub, so the real defaults never runs and no real preference is read or written.
+
+# xcdd_stubs DIR OS ACCT_HOME: writes the stubs into DIR. uname answers OS, dscl the account home, id the account
+# name. defaults logs each call to defaults-calls. A read answers from `current` when that exists. With no `current`,
+# a read exits with `read-rc` (1 when absent) and prints `read-msg` when that exists (see xcdd_read_as); with neither,
+# it prints the missing-key text macOS prints for a key absent from an existing domain. `read-other-fail` makes a
+# read exit 2 with another text.
+xcdd_stubs() {
+  mkdir -p "$1"
+  make_uname_stub "$1" "$2"
+  printf '%s\n' "$3" > "$1/acct-home"
+  printf '%s\n' '#!/bin/sh' 'echo "NFSHomeDirectory: $(cat "$(dirname "$0")/acct-home")"' > "$1/dscl"
+  printf '%s\n' '#!/bin/sh' 'echo tester' > "$1/id"
+  cat > "$1/defaults" <<'STUB'
+#!/bin/sh
+d=$(dirname "$0")
+printf '%s\n' "$*" >> "$d/defaults-calls"
+case "$1" in
+  read)
+    if [ -e "$d/read-other-fail" ]; then echo "defaults: could not read $2" >&2; exit 2; fi
+    if [ -e "$d/current" ]; then cat "$d/current"; exit 0; fi
+    if [ -e "$d/read-msg" ]; then cat "$d/read-msg" >&2; exit "$(cat "$d/read-rc")"; fi
+    echo "Error: Could not find key '$3' in domain '$2'." >&2; exit 1 ;;
+  write) exit 0 ;;
+  *) exit 2 ;;
+esac
+STUB
+  chmod +x "$1/dscl" "$1/id" "$1/defaults"
+}
+
+# xcdd_stub_first DIR: true when `defaults` resolves to DIR's stub under the PATH a run gets.
+xcdd_stub_first() { [ "$(env -i PATH="$1:$PATH" sh -c 'command -v defaults')" = "$1/defaults" ]; }
+
+# xcdd_checkout DIR: a checkout holding the install.sh under test.
+xcdd_checkout() { make_checkout "$1" "# xcdd checkout"; cp "$INSTALL_SH" "$1/install.sh"; }
+
+# xcdd_run CO HOME BIN: one local install with BIN's stubs first on PATH. Sets xd_out and xd_rc.
+xcdd_run() { xd_out=$(run_local_install "$1" "$2" "$2/.claude-cfg" "$3"); xd_rc=$?; }
+
+# xcdd_writes BIN: how many `defaults write` calls BIN's stub logged.
+xcdd_writes() { n=$(grep -c '^write ' "$1/defaults-calls" 2>/dev/null); printf '%s' "${n:-0}"; }
+
+# xcdd_read_as BIN RC MSG: the next `defaults read` that finds no `current` file exits RC and prints MSG on stderr.
+xcdd_read_as() { printf '%s\n' "$2" > "$1/read-rc"; printf '%s\n' "$3" > "$1/read-msg"; }
+
+# xcdd_once_why CO HOME BIN: one install with BIN's stubs first on PATH. It must write the key once, as the step
+# names it. Prints why not, or nothing when it did. The caller sets the read state first.
+xcdd_once_why() {
+  if ! xcdd_stub_first "$3"; then echo "defaults does not resolve to the stub, so no run"; return; fi
+  xcdd_run "$1" "$2" "$3"
+  if [ "$xd_rc" -ne 0 ]; then echo "install exit $xd_rc, want 0"
+  elif [ "$(xcdd_writes "$3")" -ne 1 ]; then echo "defaults wrote $(xcdd_writes "$3") times, want 1"
+  elif ! grep -qxF 'write com.apple.dt.Xcode IDECustomDerivedDataLocation -string DerivedData' "$3/defaults-calls"; then
+    echo "the write is not the one the step names: $(grep '^write ' "$3/defaults-calls")"
+  fi
+}
+
+# xcdd_nowrite_why CO HOME BIN: one install with BIN's stubs first on PATH. It must read the key, finish, and not
+# write it. Prints why not, or nothing when it passed. The caller sets the read state first. The read check stops a
+# step that never reached defaults from passing as "no write".
+xcdd_nowrite_why() {
+  if ! xcdd_stub_first "$3"; then echo "defaults does not resolve to the stub, so no run"; return; fi
+  xcdd_run "$1" "$2" "$3"
+  if [ "$xd_rc" -ne 0 ]; then echo "install exit $xd_rc, want 0"
+  elif ! grep -qxF 'read com.apple.dt.Xcode IDECustomDerivedDataLocation' "$3/defaults-calls"; then
+    echo "the step did not read the key, so no write proves nothing"
+  elif [ "$(xcdd_writes "$3")" -ne 0 ]; then echo "defaults wrote $(xcdd_writes "$3") times after the read, want 0"
+  fi
+}
+
+# xcdd_control TAG: the control every no-write case runs first. Darwin, the account's own home, and the domain
+# missing: the step must write the key once, or a no-write result would prove nothing. The control reads the
+# missing-domain text, which install.sh matches, so it fails only when the run itself fails to reach the write.
+# (xcdd_absent covers the missing-key text.) Prints the failure, or nothing.
+xcdd_control() {
+  xc_h=$(new_home); xc_co="$work/$1-control"; xc_bin="$work/$1-control-bin"
+  xcdd_checkout "$xc_co"; xcdd_stubs "$xc_bin" Darwin "$xc_h"; xcdd_read_as "$xc_bin" 1 "Domain com.apple.dt.Xcode does not exist"
+  if ! xcdd_stub_first "$xc_bin"; then echo "control: defaults does not resolve to the stub, so no run"
+  else
+    xcdd_run "$xc_co" "$xc_h" "$xc_bin"
+    if [ "$(xcdd_writes "$xc_bin")" -ne 1 ]; then echo "control: a Darwin run with the key absent wrote $(xcdd_writes "$xc_bin") times, want 1"; fi
+  fi
+  rm -rf "$xc_h"
+}
+
+# xcdd_verdict NAME WHY: ok when WHY is empty, else one bad line naming WHY.
+xcdd_verdict() { if [ -n "$2" ]; then bad "$1" "$2"; else ok "$1"; fi; }
+
+# The first case: a Darwin run with the key absent writes it once, as the step names it.
+xcdd_absent() {
+  name="xcdd_absent: Darwin, key absent, own home: one write of IDECustomDerivedDataLocation to DerivedData"
+  h=$(new_home); co="$work/xcdd_absent-co"; bin="$work/xcdd_absent-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"
+  why=$(xcdd_once_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The domain is missing: macOS exits 1 with "Domain ... does not exist", and the step writes the key once.
+xcdd_nodomain() {
+  name="xcdd_nodomain: Darwin, domain missing, own home: one write of IDECustomDerivedDataLocation to DerivedData"
+  h=$(new_home); co="$work/xcdd_nodomain-co"; bin="$work/xcdd_nodomain-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 1 "Domain com.apple.dt.Xcode does not exist"
+  why=$(xcdd_once_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The key already holds DerivedData: no write, and the step says so.
+xcdd_same() {
+  name="xcdd_same: Darwin, key already DerivedData: no write, and the step logs that it is already set"
+  why=$(xcdd_control xcdd_same)
+  h=$(new_home); co="$work/xcdd_same-co"; bin="$work/xcdd_same-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; printf '%s\n' DerivedData > "$bin/current"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times over the value, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF 'Xcode IDECustomDerivedDataLocation is already DerivedData'; then
+      why="the step did not log that the key is already DerivedData"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# The key holds another path, a value a person set: no write, and the step logs that it is left as it is.
+xcdd_other() {
+  name="xcdd_other: Darwin, key set to another path: no write, and the step logs that it is left as it is"
+  why=$(xcdd_control xcdd_other)
+  h=$(new_home); co="$work/xcdd_other-co"; bin="$work/xcdd_other-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; printf '%s\n' /Volumes/Build/DerivedData > "$bin/current"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times over another value, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF 'is already set to /Volumes/Build/DerivedData, so it is left as it is'; then
+      why="the step did not log that the other value is left as it is"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# A Linux uname: the step does not run, so no write.
+xcdd_linux() {
+  name="xcdd_linux: Linux, key absent: no write"
+  why=$(xcdd_control xcdd_linux)
+  h=$(new_home); co="$work/xcdd_linux-co"; bin="$work/xcdd_linux-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Linux "$h"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times under Linux, want 0"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# A cloud session (--cloud), Darwin, key absent: the step does not run, so no write.
+xcdd_cloud() {
+  name="xcdd_cloud: Darwin cloud session, key absent: no write"
+  why=$(xcdd_control xcdd_cloud)
+  h=$(new_home); bin="$work/xcdd_cloud-bin"; cwd="$work/xcdd_cloud-cwd"; mkdir -p "$cwd" "$work/xcdd_cloud-tr"
+  xcdd_stubs "$bin" Darwin "$h"; make_curl_stub "$bin"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    cloud_install "$h" "$cwd" "$bin" "" CLAUDE_SETTINGS_TEMP_ROOTS="$work/xcdd_cloud-tr"
+    if [ "$rc" -ne 0 ]; then why="cloud install exit $rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times in a cloud session, want 0"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# HOME is not the account's home (dscl names another): no write, and the step says it left the key alone.
+xcdd_foreign() {
+  name="xcdd_foreign: Darwin, key absent, HOME not the account's home: no write, and the step logs it"
+  why=$(xcdd_control xcdd_foreign)
+  h=$(new_home); co="$work/xcdd_foreign-co"; bin="$work/xcdd_foreign-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h/elsewhere"
+  xcdd_stub_first "$bin" || why=${why:-"defaults does not resolve to the stub, so no run"}
+  if [ -z "$why" ]; then
+    xcdd_run "$co" "$h" "$bin"
+    if [ "$xd_rc" -ne 0 ]; then why="install exit $xd_rc, want 0"
+    elif [ "$(xcdd_writes "$bin")" -ne 0 ]; then why="defaults wrote $(xcdd_writes "$bin") times with a foreign HOME, want 0"
+    elif ! printf '%s\n' "$xd_out" | grep -qF "HOME is not this account's home"; then
+      why="the step did not log that HOME is not the account's home"
+    fi
+  fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read fails another way (exit 2, not the missing-key exit 1): no write, and the install still finishes.
+xcdd_readfail() {
+  name="xcdd_readfail: Darwin, defaults read fails another way: no write, and the install does not abort"
+  why=$(xcdd_control xcdd_readfail)
+  h=$(new_home); co="$work/xcdd_readfail-co"; bin="$work/xcdd_readfail-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; : > "$bin/read-other-fail"
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  if [ -z "$why" ] && [ ! -e "$h/.claude-cfg/.claude-settings-installed" ]; then why="the install stopped before its last step"; fi
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read exits 1 with a text that is neither the missing-key nor the missing-domain text: no write.
+xcdd_exit1_other() {
+  name="xcdd_exit1_other: Darwin, defaults read exits 1 with other text: no write"
+  why=$(xcdd_control xcdd_exit1_other)
+  h=$(new_home); co="$work/xcdd_exit1_other-co"; bin="$work/xcdd_exit1_other-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 1 "Error: the preferences file could not be parsed."
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
+# defaults read exits 2 with the missing-domain text. install.sh matches that text, so only the exit code keeps the
+# step from writing: a case with the missing-key text would pass on either half of the guard.
+xcdd_exit2_missing() {
+  name="xcdd_exit2_missing: Darwin, defaults read exits 2 with the missing-domain text: no write"
+  why=$(xcdd_control xcdd_exit2_missing)
+  h=$(new_home); co="$work/xcdd_exit2_missing-co"; bin="$work/xcdd_exit2_missing-bin"
+  xcdd_checkout "$co"; xcdd_stubs "$bin" Darwin "$h"; xcdd_read_as "$bin" 2 "Domain com.apple.dt.Xcode does not exist"
+  [ -n "$why" ] || why=$(xcdd_nowrite_why "$co" "$h" "$bin")
+  xcdd_verdict "$name" "$why"; rm -rf "$h"
+}
+
 # The runner's own HOME is a default home too, so a case that runs git without its own HOME (the
 # session_start.sh cases) gets the same redirect as every other case.
 default_home "$work/runner-home"; HOME="$work/runner-home"; export HOME
@@ -7405,6 +7675,17 @@ run cloud_stale2
 run cloud_stale3
 run routecopy1
 run routecopy1c
+run xcdd_absent
+run xcdd_same
+run xcdd_other
+run xcdd_linux
+run xcdd_cloud
+run xcdd_foreign
+run xcdd_readfail
+run xcdd_nodomain
+run xcdd_exit1_other
+run xcdd_exit2_missing
+run nested_exempt1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

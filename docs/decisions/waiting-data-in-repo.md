@@ -30,6 +30,7 @@ Git is each artifact's home. The claude.ai link is one account's view of it.
 - The lint check flags a repo that has a waiting page but no `waiting/` folder on its record branch. It reads git refs. A missing ref, such as in a shallow clone, prints `unknown`. The check never passes or fails on that. Tools read the folder name through `lint/layout.py`, never as a literal.
 - The export has an `--all` mode. It exports each registered artifact with the same scan and copy rules, and prints one verdict line per artifact. One artifact's refusal holds back no other. The skill step "Before you switch Claude accounts" runs it.
 - Briefs and handoffs are working files. The cite check does not read them.
+- Owner, 2026-12-03 09:47 CST (feedback fb-0947-9): "approved" on "b: build a check that refuses the copy. Gain: the copy can never drift. Lose: a guard with no incident behind it." `--rebuild` and `--merge` refuse a copy folder that sits in no git checkout: one `unknown` line, exit 2, no batch, renumbered map or design file written. The refusal needs no git. Its fix: check out the record branch in its own worktree. The mistake it stops: a rebuild or merge from a copy kept outside git. The harm: older answers set over newer ones on the page. No incident; the owner chose knowingly. The cost: rebuild loses its last path that needs no GitHub, because a copy now comes only from a checkout of the record branch.
 
 Cost: each run of the page writer makes one list call per page of each collection and starts one python process (unmeasured). It makes one commit when a file changed (unmeasured). No timer and no watcher.
 
@@ -42,6 +43,7 @@ Known limits:
 - A sightings file that cannot be read is unknown: its item is not deleted, and the export names the file. A deleted sightings file reads as no account holding the item open, so the writer fixes a bad file and never deletes it.
 - An account whose page stops holding an item, without closing it, keeps its label, so the item is never deleted until that account's fetch holds it closed.
 - These rules are the waiting page's. Another role's `items` collection, and `--rebuild` or `--merge` with `--collections`, keep a closed doc.
+- The refusal reads the copy's place, not its content. A batch folder built by hand, with no `--rebuild` or `--merge`, is not refused. `--out` of the export is not refused either.
 - An account's open sightings count only from its first export with `--account`. An account that has never exported that way is not known, so it cannot hold an item open.
 
 Basis: owner rulings fb-1456-1, fb-1458-1, fb-1458-2 and fb-1512-1 ("wb"), the coordinator's note of 11:49 CST, and a named incident (see Incidents). Landed: set at merge.

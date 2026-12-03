@@ -1733,6 +1733,16 @@ def main():
     return 0
 
 
+def fit_text(head, items, pointer):
+    """The systemMessage: HEAD first, then ITEMS, fitted to the systemMessage row. That row is not enforced, so nothing
+    is cut today. A broken helper must not silence the message, so it falls back to a plain join."""
+    try:
+        import hook_text
+        return hook_text.fit(head, items, "", pointer, "systemMessage")
+    except Exception:
+        return "\n".join([head] + list(items))
+
+
 def inbox_stop(hook):
     """The inbox check of one Stop: the output dict, empty for a pass. A crash goes to stderr and passes."""
     try:
@@ -1784,16 +1794,17 @@ def inbox_stop(hook):
                 out["systemMessage"] = " ".join(notes)
         if reasons and reread_check.audit_held(hook)[0] == "held":
             # The hold refuses the Edits and sends that would file the items, so a block here could never clear.
-            out["systemMessage"] = " ".join(filter(None, [out.get("systemMessage"), HOLD_DEFER % "; ".join(
-                r.rstrip(".") for r in reasons)]))
+            # The hold's line leads: it is the remedy. Any note the Stop already carries follows it.
+            out["systemMessage"] = fit_text(HOLD_DEFER % "; ".join(r.rstrip(".") for r in reasons),
+                                            [out["systemMessage"]] if out.get("systemMessage") else [], inbox)
             return out
         if reasons:
             out.update(decision="block", reason="Feedback inbox (decision owner-feedback-inbox): "
+                       + ("Send each page ruling to the page writer, each repo item's message to that repo's triage"
+                          " session, and put open standing ids in the handoff. Reasons: " if found else "")
                        + "; ".join(r.rstrip(".") for r in reasons)
-                       + (". The check reads the inbox file at each Stop, so items added in any later turn count,"
-                          " and no new heading is needed. Send each page ruling to the page writer, each repo item's"
-                          " message to that repo's triage session, and put open standing ids in the handoff."
-                          if found else "."))
+                       + (". The check reads the feedback log at each Stop, so items added in any later turn count,"
+                          " and no new heading is needed." if found else "."))
         return out
     except Exception as e:  # advisory: a crash passes, and says so on stderr
         print("feedback_guard: %s" % e, file=sys.stderr)

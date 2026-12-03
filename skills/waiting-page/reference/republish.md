@@ -56,8 +56,8 @@ live page.
    `python3 ~/.claude/skills/waiting-page/export_page.py --rebuild <copy folder> --batches <new folder>`.
    For an artifact other than the waiting page, add `--collections <names>`: the `collections` of its registry entry,
    or its folders are `unknown`. It prints `batches <k> docs <n>`. It loads open items and arbiter rulings only: another
-   closed item, its answer and its receipt stay deleted. An empty or missing copy folder is `unknown`. Stop
-   and say so. A page-only copy (registry `collections: []`) has no docs, so `--rebuild` reports it holds no docs.
+   closed item, its answer and its receipt stay deleted. It fetches the record branch first: a copy the branch has moved past, a copy whose
+   commit is not on the branch, or a copy in no git checkout is `unknown`. Check out the record branch in its own worktree, and name the copy folder there. An empty or missing copy folder is `unknown`. Stop and say so. A page-only copy (registry `collections: []`) has no docs, so `--rebuild` reports it holds no docs.
    Restore it by publishing its `page/page.html` (and `page/files/`) to a new page.
 4. Send each `batch-NNN.json` list to the new page as one `ArtifactData batch`, in order. Each entry is a `set`.
 5. Put the mockups back. Take main's `page.html`. Replace the text inside its `designData` script element with
@@ -80,7 +80,8 @@ is never changed.
    summary, not the raw page, is `unknown`.
 3. Make one new empty folder, `<out folder>`. Run
    `python3 ~/.claude/skills/waiting-page/export_page.py --merge <copy folder> --live <live folder> --batches <out folder> --live-page <html file>`.
-   For an artifact other than the waiting page, add `--collections <names>`.
+   For an artifact other than the waiting page, add `--collections <names>`. It fetches the record branch first and
+   refuses a stale or unpushed copy as `--rebuild` does, and a copy outside git is `unknown` (decision `waiting-data-in-repo`).
 4. Read the last line: `batches <k> docs <n> kept-live <s> renumbered <r> designs <d>`. `renumbered` counts the copied
    items that took a new `n` because the live page holds theirs. Each such item's answer takes the same `n`. A copy
    answer is skipped when the live page holds its item. A closed copy item, its answer and its receipt are skipped. An `unknown` line writes nothing. Say it in the reply.

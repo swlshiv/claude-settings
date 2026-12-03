@@ -1,0 +1,1 @@
+- merge-options-readonly-comment: On PR 4221's head (read-only merge modes from one constant), the comment at hooks/merge_options.py lines 27-30 says the modes it lists write no file. The fast-checks and release-check modes add temp worktrees and fetch refs. A lane-lint PASS writes saved-PASS files under the git dir. Seen: 2026-12-03 x1

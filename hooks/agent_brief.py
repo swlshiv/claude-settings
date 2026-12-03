@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a runner other than `python agent_brief.py` still finds guard_core
 try:
-    from guard_core import REFUTER_ROLE  # noqa: E402  the one home of the refuter role's name
+    from guard_core import AUTHOR_ROLE, MARK_START, REFUTER_ROLE, mark_role  # noqa: E402  the one home of the role names and the role mark
 except Exception as e:  # fail open, as the docstring says: READ_ONLY and SCOPE need the name, so stop here with exit 0
     print(f"agent_brief: {e}", file=sys.stderr)
     sys.exit(0)
@@ -93,16 +93,30 @@ def note_rules(cwd):
         return []
 
 
+NOTES_POINTER = "AGENT_FORM_RULES in lint/check_record_slugs.py"  # where the note rules live in full
+
+
+def fit_brief(head, items, tail):
+    """The brief: the standing rules (head), the note rules (items), the cite line (tail). hook_text cuts the
+    notes when the text passes the enforced additionalContext cap. A helper that will not load must not silence the
+    brief, so it falls back to the plain join."""
+    try:
+        import hook_text  # noqa: E402  the one home of the cut
+        return hook_text.fit(head, items, tail, NOTES_POINTER, "additionalContext")
+    except Exception as e:
+        print(f"agent_brief: hook_text not used: {e}", file=sys.stderr)
+        return "\n".join([head] + list(items) + ([tail] if tail else []))
+
+
 def build(agent_type, form=None, notes=()):
     key = agent_type.lower() if isinstance(agent_type, str) else agent_type  # the match ignores case
     writes = key not in {t.lower() for t in READ_ONLY}
     lines = [t for always, t in COMMON if (always or writes) and t is not None]  # a reset line that did not load is None
-    text = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
-    for rule in notes:  # appended after format(): a rule may hold braces
-        text += "\n- " + rule
-    if form:  # appended after format(): a form may hold braces
-        text += "\n- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form
-    return text
+    head = "\n".join(lines).format(scope=next((v for k, v in SCOPE.items() if k.lower() == key), GENERAL))
+    items = ["- " + rule for rule in notes]  # a rule may hold braces: none of it goes through format()
+    # a form may hold braces, so it stays out of format()
+    tail = ("- Cite a record in this repo's form: %s. Any other wrapper around a slug stays dead text." % form) if form else ""
+    return fit_brief(head, items, tail)
 
 
 def main():
@@ -114,6 +128,11 @@ def main():
         else:
             agent_type = agent_type.rsplit(":", 1)[-1]  # plugin prefix: my-plugin:builder
         cwd = data.get("cwd") if isinstance(data, dict) else None
+        if isinstance(cwd, str) and agent_type and agent_type.strip().lower() == AUTHOR_ROLE:
+            try:  # once per test-author spawn: the guard skips its commits for a later builder; the brief still goes out when this fails
+                mark_role(cwd, MARK_START, data.get("agent_id"))
+            except Exception as e:
+                print(f"agent_brief: role mark not written: {e}", file=sys.stderr)
         form = cite_form(cwd) if isinstance(cwd, str) and cwd else None
         try:
             notes = note_rules(cwd) if isinstance(cwd, str) and cwd else ()

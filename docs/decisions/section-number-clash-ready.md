@@ -4,7 +4,7 @@
 
 Question: how does a branch learn that another branch took the same guard test section number? Ruling: the step `Record slug length` joins `merge.readyChecks` in `.github/stamp.json`, and the fault names every file on the number and the next free one. The step already refuses two section files on one `# section <n>` number over the whole tree (`lint/check_record_slugs.py` `section_faults`, header read by `lint/_guard_sections.py`). It ran in the CI run only, so a draft that went ready on a tree older than main met no clash.
 
-Limit: the step runs at `--ready` (and in the lane lint), on the PR's own tree after main is merged in. It reads no other open PR. Two open PRs that are both marked ready before either lands both pass, and the clash lands on main. CI's own run on main then fails the section loader. The step shortens the window; it does not close it.
+Limit: the ready step reads no other open PR, so two open PRs that are both marked ready before either lands both pass it. The merge tool closes that window: `section_clash` in `merge/merge.py` reads the header through `lint/_guard_sections.py` and runs at confirm, before the claim, any wait and any push. It reads the base tip's section files and refuses a head that adds a section file whose number the tip holds. A file the head renames away or deletes holds no number, and a head that only edits a section file adds none. A read that cannot run, or a missing guard runner, refuses as UNKNOWN with nothing claimed or pushed (rules `verification-report-unknown-reads` and `git-red-main-reverts`).
 
 - The ready run takes the tree the draft step would push, after it has merged main. A branch whose sibling already landed is red there, and the second branch renumbers before it is marked ready.
 - An unreadable read is red in the ready run, never a pass. The step sets `CI` on its own `env:` in `.github/workflows/checks.yml`, so `lint/check_record_slugs.py` exits 1 on UNKNOWN there, as decision `ci-unknown-is-red` has it in CI. A local run of the script with no `CI` stays exit 0 on UNKNOWN, as that decision rules.
@@ -15,11 +15,11 @@ Limit: the step runs at `--ready` (and in the lane lint), on the PR's own tree a
 
 Incident: 2026-11-20 23:15 CST, PRs 3755 and 3756 each took section 43723 as the next free number on main. Again 2026-11-22: open PRs 3781 and 3784 each took 43725. Each branch counted from its own checkout, and nothing read the other. Risk kind: named incident. Harm: a red run after the first lands, and a renumber by hand on the second.
 
-Sections could take the number from the merge tool, which claims record numbers at merge (`.github/stamp.json`, decision "One shared parser, not four claim tools"). That is not built here: a section file's number is inside the file and its name, and the claim commit rewrites cites in `*.md` only.
+Sections could take the number from the merge tool's claim, which numbers record files at merge (`.github/stamp.json`, decision "One shared parser, not four claim tools"). That is not done: a section file's number is inside the file and its name, and the claim commit rewrites cites in `*.md` only. The merge tool refuses the clash instead, and the branch renumbers by hand.
 
-Cost: the ready run and the lane lint run the whole step, not the section read alone: one read of the section folder on disk with no outside call, then the reads the step always makes (a diff and a merge base against origin/main, and a show of each changed note or debt file, a count that grows with the diff and is unmeasured). No process is left running and no file is written. Not pinned beyond `lint/test_check_record_slugs.py`.
+Cost: the ready run and the lane lint run the whole step, not the section read alone: one read of the section folder on disk with no outside call, then the reads the step always makes (a diff and a merge base against origin/main, and a show of each changed note or debt file, a count that grows with the diff and is unmeasured). The merge tool's check at each confirm makes five git reads (counted from `section_clash`, not pinned by a test): two diffs (added and deleted section files against the base tip), one ls-tree of the tip's section folder, and two cat-file calls (the tip's section files, the head's added ones). The ls-tree and the cat-file calls run only when the head adds a section file. No process is left running and no file is written. Not pinned beyond `lint/test_check_record_slugs.py` and the `ClaimSectionNumber` cases in `merge/test_merge.py`.
 
-Reader: the draft step's `fail Record slug length` line, and the CI step of the same name.
+Reader: the draft step's `fail Record slug length` line, the CI step of the same name, and the merge tool's refusal at confirm (a clash, or UNKNOWN when a read or the guard runner fails).
 
 Kind: process
-Home: lint/_guard_sections.py
+Home: merge/merge.py

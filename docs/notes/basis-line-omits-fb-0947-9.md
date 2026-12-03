@@ -1,0 +1,1 @@
+- basis-line-omits-fb-0947-9: Nit. docs/decisions/waiting-data-in-repo.md:49 Basis line omits fb-0947-9, filed at :33. Seen: 2026-12-03 x1
