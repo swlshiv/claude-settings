@@ -5949,7 +5949,7 @@ class DraftRun(LaneFixture):
 class DraftRunJobNames(unittest.TestCase):
     """The job names the draft judge reads (merge.Host.DRAFT_TOUCHED, merge.Host.DRAFT_TEST_JOB) match the jobs of lane-touched-tests.yml. A renamed job
     leaves the judge no row to read, so a red run is skipped or a lane waits with no end. The workflow is read with workflow_steps, the one step parser,
-    and the selector's OS names with ast. The pin passes on today's names; its red is a mutant of a name, run on a scratch copy."""
+    and the selector's OS names with ast. The pin passes when each test job the selector names, and the Linux leg, is one the judge reads."""
 
     ROOT = os.path.dirname(HERE)
 
@@ -5968,7 +5968,7 @@ class DraftRunJobNames(unittest.TestCase):
         self.assertEqual(self.check_run_name(block, "touched"), merge.Host.DRAFT_TOUCHED,
                          "the touched job's check run is not named the judge's DRAFT_TOUCHED")
 
-    def test_each_windows_or_macos_test_job_the_selector_names_is_one_the_judge_matches(self):
+    def test_each_test_job_the_selector_names_and_the_linux_leg_is_one_the_judge_matches(self):
         block = job_block(self.read_workflow(), "run")
         self.assertIsNotNone(block, "lane-touched-tests.yml has no `run` job, so the judge reads no test row")
         template = self.check_run_name(block, "run")
@@ -5977,7 +5977,8 @@ class DraftRunJobNames(unittest.TestCase):
             tree = ast.parse(f.read())
         oses = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.endswith("-latest")}
         self.assertTrue({"windows-latest", "macos-latest"} <= oses, "the selector names no windows or macos matrix entry: %s" % sorted(oses))
-        for os_name in sorted(o for o in oses if not o.startswith("ubuntu")):  # the Linux lint runs ubuntu's own tests, so no row of it is read
+        # Owner ruling 44b (13:05 CST Dec 3, 2026): the draft run gains a Linux leg, so its ubuntu-latest test job is a row the judge reads too.
+        for os_name in sorted(oses | {"ubuntu-latest"}):
             shown = template.replace("${{ matrix.os }}", os_name)
             with self.subTest(os=os_name):
                 self.assertIsNotNone(merge.Host.DRAFT_TEST_JOB.match(shown),
