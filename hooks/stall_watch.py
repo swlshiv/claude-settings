@@ -123,7 +123,8 @@ Stop: stall_watch.py --stop
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
   names no repo matches the number in any repo.
   Second anchor: a read that shows a run of a PR this session opened still going also opens a wait (anchored at the read; a
-  check-in set between its call and its result covers it). A PR is opened by a Bash `gh pr create` whose result names a
+  check-in set between its call and its result covers it), but only when no wait is open for that PR: a running read of the PR
+  an open wait already names keeps that wait and its check-ins. A PR is opened by a Bash `gh pr create` whose result names a
   /pull/N URL, or an MCP create_pull_request whose result is the PR object; a failed create opens none. Reads (track_events,
   OpenedPRs): `gh pr checks` with a pending line, `gh api .../commits/<ref>/check-runs` and `gh run view --json` with an
   in_progress, queued or waiting status. A read ties by the PR's branch: its number; its branch (--head, the MCP head, else the
@@ -1699,6 +1700,8 @@ def scan_ci_wait(transcript):
                     id_marks.discard(ev[1].encode())
                     for kind, data, folder in entry[0]:
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
+                        if act and act[0] == "open" and wait is not None and wait[0] == act[1]:
+                            continue  # the wait already names this PR: it keeps its anchor and its check-ins
                         if act and act[0] == "open":  # a running read anchors a new wait; a check-in set since the call covers it
                             marks = []
                             wait, last = [act[1], set(entry[1]), act[2], "read"], None
