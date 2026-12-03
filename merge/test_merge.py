@@ -9437,6 +9437,134 @@ class ReadyRecordCites(Env):
         self.assertEqual((rc, self.host.readies), (0, [7]), "a ready list without the cites step refused a PR the cites probe would refuse:\n" + out)
 
 
+def example_heading():
+    """The heading format's example config, read at test time: the one home of that shape (actions/stamp/examples/heading.stamp.json)."""
+    with open(os.path.join(HERE, "..", "actions", "stamp", "examples", "heading.stamp.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+class HeadingKindClaim(Env):
+    """claim_only on a stamp config with a file kind (no `folder`, shape 3 of actions/stamp/README.md) beside a frontmatter kind. A file kind
+    matches no folder, so a claim on its file reads as not claim-only. The frontmatter control reads a claim as claim-only, unchanged."""
+
+    def mixed_config(self):
+        """The frontmatter decision kind of CONFIG beside the example's `code` file kind, in one config."""
+        code = [k for k in example_heading()["kinds"] if k["id"] == "code"][0]
+        return json.dumps(dict(CONFIG, kinds=[CONFIG["kinds"][0], code]))
+
+    def base_with(self, cfg_text):
+        """Put the stamp config on origin's main, pushed by origin. -> the new origin/main sha."""
+        sh(self.co, "git", "checkout", "-q", "-B", "main", "origin/main")
+        put(os.path.join(self.co, merge.DEFAULT_CONFIG), cfg_text)
+        sh(self.co, "git", "add", "-A"); sh(self.co, "git", "commit", "-q", "-m", "stamp config: the kind under test")
+        sh(self.co, "git", "push", "-q", "origin", "main")
+        return sh(self.co, "git", "rev-parse", "origin/main")
+
+    def commit_files(self, files, message):
+        for rel, text in files.items():
+            put(os.path.join(self.co, rel), text)
+        sh(self.co, "git", "add", "-A"); sh(self.co, "git", "commit", "-q", "-m", message)
+        return sh(self.co, "git", "rev-parse", "HEAD")
+
+    def claim_range(self, before, after, claim_id):
+        """A branch on origin's main: a pending commit (`before`, path -> text), then a claim commit (`after`) with a Record-claim trailer
+        naming `claim_id`. -> (linted, live)."""
+        sh(self.co, "git", "checkout", "-q", "-B", "claim-under-test", "origin/main")
+        linted = self.commit_files(before, "pending record")
+        live = self.commit_files(after, f"Claim the number\n\nRecord-claim: {claim_id}")
+        return linted, live
+
+    def assert_claim_range(self, linted, live, files):
+        """Scope before subject: the live commit is one commit on `linted`, it carries a Record-claim trailer, and it changes exactly `files`."""
+        self.assertEqual(sh(self.co, "git", "rev-parse", live + "^"), linted, "the claim commit is not one commit on the pending commit")
+        self.assertTrue(merge.head_claim(self.co, live), "the claim commit has no Record-claim trailer")
+        changed = sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", live).split()
+        self.assertEqual(sorted(changed), sorted(files), "the claim commit changes other files than the fixture names")
+
+    def verdict(self, linted, live):
+        """claim_only's answer on the range: True, False, or the Stop it raised. Any other exception fails here by name, so the red is an assert."""
+        try:
+            return merge.claim_only(self.co, merge.DEFAULT_CONFIG, "main", linted, live)
+        except merge.Stop as e:
+            return e
+        except Exception as e:
+            self.fail(f"claim_only raised {type(e).__name__}: {e} on the claim range {linted[:9]}..{live[:9]}")
+
+    def test_file_kind_beside_a_frontmatter_kind_reads_its_claim_as_not_claim_only(self):
+        self.base_with(self.mixed_config())
+        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n"},
+                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n"}, "C1")
+        self.assert_claim_range(linted, live, ["docs/codes.md"])
+        got = self.verdict(linted, live)
+        self.assertIs(got, False, f"a claim on a file kind's file matches no folder kind, so it is not claim-only, got {got!r}")
+
+    def test_claim_that_also_edits_another_file_is_not_claim_only(self):
+        self.base_with(self.mixed_config())
+        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n", "docs/guide.md": "See C-alpha for the code.\n"},
+                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n", "docs/guide.md": "See C1 for the code.\n"}, "C1")
+        self.assert_claim_range(linted, live, ["docs/codes.md", "docs/guide.md"])
+        got = self.verdict(linted, live)
+        self.assertIs(got, False, f"a claim commit that also edits docs/guide.md is not claim-only, got {got!r}")
+
+    def test_frontmatter_claim_stays_claim_only(self):
+        """Control: the frontmatter kind in build_repos's origin/main, with no config change, reads a claim as claim-only."""
+        linted, live = self.claim_range({"docs/decisions/second.md": record("pending", "second")},
+                                        {"docs/decisions/second.md": record("D-002", "second")}, "D-002")
+        self.assert_claim_range(linted, live, ["docs/decisions/second.md"])
+        got = self.verdict(linted, live)
+        self.assertIs(got, True, f"a frontmatter claim must stay claim-only, got {got!r}")
+
+class ResumedClaimConfirm(Env):
+    """`merge N --confirm` on a head that holds a resumed claim. head_under_claims (merge.py :2573) names the commit under the claim when
+    claim_only reads that claim as claim-only, and the head itself when it does not (:2586). The lane head it returns is what the confirm's
+    cited run and undo check read (merge.py :6575). These pins read that path on today's code, through the real confirm."""
+
+    def watch_lane_heads(self):
+        """Each head_under_claims call of the run as (sha given, sha returned). The real function runs."""
+        real = merge.head_under_claims
+        seen = []
+
+        def watched(wt, cfgrel, base, sha):
+            got = real(wt, cfgrel, base, sha)
+            seen.append((sha, got))
+            return got
+        patch = unittest.mock.patch.object(merge, "head_under_claims", watched)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return seen
+
+    def resumed_claim(self, files, claim_id):
+        """A claim commit on origin's feat: a Record-claim trailer over the feat head, with `files` (path -> text) in it. -> (below, head):
+        the commit under the claim and the new head."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        below = sh(o, "git", "rev-parse", "HEAD")
+        for rel, text in files.items():
+            put(os.path.join(o, rel), text)
+        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-q", "-m", "Claim record numbers", "-m", f"Record-claim: {claim_id}")
+        sh(o, "git", "push", "-q", "origin", "feat")
+        return below, self.head("feat")
+
+    def test_resumed_claim_that_is_not_claim_only_names_its_own_head_as_the_lane_head(self):
+        seen = self.watch_lane_heads()
+        below, head = self.resumed_claim({"docs/decisions/second.md": record("D-002", "second"),
+                                          "docs/guide.md": "See D-002 for the second record.\n"}, "D-002")
+        rc, out = self.run_merge("7", "--confirm")
+        lanes = [got for sha, got in seen if sha == head]
+        self.assertEqual(lanes, [head], f"head_under_claims did not name the head as the lane head: {lanes}; {out[-300:]}")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("#7 merged", out, "the confirm did not merge on the head's own green run")
+        self.assertNotIn("Traceback", out)
+
+    def test_control_resumed_claim_that_is_claim_only_names_the_commit_under_it_as_the_lane_head(self):
+        seen = self.watch_lane_heads()
+        below, head = self.resumed_claim({"docs/decisions/second.md": record("D-002", "second")}, "D-002")
+        rc, out = self.run_merge("7", "--confirm")
+        lanes = [got for sha, got in seen if sha == head]
+        self.assertEqual(lanes, [below], f"head_under_claims did not name the commit under the claim: {lanes}; {out[-300:]}")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out)
+
 class ClaimSkipped(Env):
     """A base with no stamp kinds: the claim and the numbering check are skipped, and stamp.mjs never runs."""
     def setUp(self):
