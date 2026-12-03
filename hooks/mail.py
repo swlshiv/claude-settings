@@ -74,7 +74,7 @@ def git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
     try:
         done = _nowindow.run(prefix + args, env=run_env, input=data, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        raise MailError("timeout")
+        raise MailError("timeout in %s" % args[0])
     except OSError as error:
         raise MailError("git: %s" % error)
     return done.returncode, _text(done.stdout), _text(done.stderr)
@@ -95,7 +95,7 @@ def git_bounded(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None):
     try:
         done = _run_windows(prefix + args, run_env, data, timeout)
     except subprocess.TimeoutExpired:
-        raise MailError("timeout")
+        raise MailError("timeout in %s" % args[0])
     except OSError as error:
         raise MailError("git: %s" % error)
     return done.returncode, _text(done.stdout), _text(done.stderr)
