@@ -278,6 +278,13 @@ Text: `SEARCH_CLAIM_REASON` in `hooks/guard_search_claim.py`. Decision `search-c
 - Run the search first, as under the reply form above: a Grep or a shell grep whose pattern holds each word of the line's terms, over the open sheet file itself. Then send the message again. A line that says none needs `bin/item-search <words>` instead: its last line `0 hits in <stores> for <words>`, with the sheet among the stores, backs the none. A grep that exits 1 backs no none. A search a lane ran and relayed does not count.
 - The reason names no branch to check out and no target of the refused act.
 
+### Check-before-add guard (a gripe)
+
+Text: `GRIPE_REASON` in `hooks/guard_search_claim.py`. Decision `check-before-add`. The reason lists what is missing: a stated `Check: new`, `Check: fits <id>` or `Check: changes <id>` on the added gripe, or an item-search this session whose stores line names the sheet.
+
+- Run `bin/item-search <words of the gripe>`, read the hits, add one of the three marks to the gripe's line, and make the edit again.
+- The reason names no path and no target of the refused act.
+
 ## Shared tails
 
 - Every refusal, except a notes fix (R14; not built; step `notes-fix-no-owner-line`), opens with the owner line from `owner_line()`, which cites this record, and ends with ` (rule reports-order-of-labels)`, then, from a reply guard, the correction line below. That rule says the report's four labels go in order: Done, Deviations, Input Needed, Next. On the rewrite after a refusal, a triage hold gets the tail too.

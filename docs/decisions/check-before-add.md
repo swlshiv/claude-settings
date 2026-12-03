@@ -31,12 +31,12 @@ The mistake: adding to a list that other lanes work from without checking that t
 
 Risk kind: named incident, Dec 2, 2026.
 
-Cost of the guard, per guarded act. No new process, log, file written or timer: the guard's own process does all of it. Measured Dec 2, 2026 with the open counter of `tests/guard/s43880-check-before-add.py` (it counts opens of the session transcript in one guard run): an Edit of a sheet that adds a gripe opened the transcript 1 time; an Edit of a file that is not the sheet opened it 0 times (pinned by that file's cost pin).
+Cost of the guard, per guarded act. It starts no new process and writes no file, log or timer: the guard's own process does all of it. Measured Dec 2, 2026 with the open counter of the `check-before-add` family in `hooks/test_guard.py`, which counts opens of the session transcript in one guard run: an Edit of a sheet that adds a gripe opens the transcript at most once (measured: once), and an Edit of a file that is not the sheet opens no transcript (pinned by that family's cost pin).
 
-- An Edit, MultiEdit or Write of a path with no `open-work` in it: stops at one string test. 0 transcript opens (measured).
-- A sheet edit whose new text holds no line that starts `- `: stops before any read, by the code (`_gripe_texts`). Unmeasured.
-- A sheet edit that may add a gripe: one read of the sheet by the code, unmeasured, and 1 open of the session transcript (measured). The agent transcripts are listed and read only when the session's own searches leave the sheet uncovered (unmeasured).
-- The item-search tool costs one process per search, as in decision `search-claim-matches-search`.
+- An Edit, MultiEdit or Write of a path with no `open-work` in it stops at one string test and opens no transcript (pinned by `hooks/test_guard.py`).
+- A sheet edit whose new text holds no line that starts `- ` stops before any read, by the code (`_gripe_texts`). Not pinned.
+- A sheet edit that may add a gripe reads the sheet at most once, by the code, not pinned. It opens the session transcript at most once, when it adds a gripe (pinned by `hooks/test_guard.py`). The agent transcripts are listed and read only when the session's own searches leave the sheet uncovered, not pinned.
+- The item-search tool costs at most one process per search, as in decision `search-claim-matches-search`.
 
 False alarms the check can raise, and how each is handled:
 
