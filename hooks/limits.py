@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""The fixed limits: numbers an outsider imposes on our runs, or that the owner picked.
+
+hooks/limits.json is the one home. Each row names its imposer, its source and the date the
+source was read. Read a number through limit(id); never copy it into code. Standard library only.
+"""
+import json
+import os
+import re
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # matches the word "owner" alone, so every wording of the owner needs owner_picked
+REQUIRED = ("id", "value", "unit", "imposer", "source", "date")
+ID_FORM = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+DATE_FORM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+class LimitsError(ValueError):
+    """The limits file holds a row that cannot stand as a fixed limit."""
+
+
+def limits_path():
+    return os.path.join(HERE, "limits.json")
+
+
+def _text(row, field, where):
+    value = row.get(field)
+    if not isinstance(value, str) or not value.strip():
+        raise LimitsError("%s: missing or empty field '%s'" % (where, field))
+    return value
+
+
+def _check_row(row, index):
+    if not isinstance(row, dict):
+        raise LimitsError("row #%d: not an object" % index)
+    where = "row '%s'" % row["id"] if isinstance(row.get("id"), str) and row["id"] else "row #%d" % index
+    for field in REQUIRED:
+        if field not in row:
+            raise LimitsError("%s: missing field '%s'" % (where, field))
+    for field in ("id", "unit", "imposer", "source", "date"):
+        _text(row, field, where)
+    if not ID_FORM.match(row["id"]):
+        raise LimitsError("%s: field 'id' is not kebab-case" % where)
+    value = row["value"]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise LimitsError("%s: field 'value' is not a number: %r" % (where, value))
+    if not DATE_FORM.match(row["date"]):
+        raise LimitsError("%s: field 'date' is not YYYY-MM-DD: %r" % (where, row["date"]))
+    picked = row.get("owner_picked")
+    if picked is not None and not isinstance(picked, bool):
+        raise LimitsError("%s: field 'owner_picked' is not true or false" % where)
+    if NAMES_OWNER.search(row["imposer"]) and picked is not True:
+        raise LimitsError("%s: imposer is the owner, so field 'owner_picked' must be true" % where)
+
+
+def rows(path=None):
+    """The validated rows, read from the data file on each call.
+
+    A missing or unreadable file raises, and so does a malformed one. A silent default would
+    hide a lost source.
+    """
+    path = path or limits_path()
+    with open(path, encoding="utf-8") as handle:
+        try:
+            data = json.load(handle)
+        except ValueError as error:
+            raise LimitsError("%s is not valid JSON: %s" % (path, error))
+    listed = data.get("rows") if isinstance(data, dict) else None
+    if not isinstance(listed, list):
+        raise LimitsError("%s: no 'rows' list" % path)
+    seen = set()
+    for index, row in enumerate(listed):
+        _check_row(row, index)
+        if row["id"] in seen:
+            raise LimitsError("row '%s': id appears more than once" % row["id"])
+        seen.add(row["id"])
+    return listed
+
+
+def limit(limit_id, path=None):
+    """The value of row `limit_id`. An unknown id raises KeyError."""
+    for row in rows(path):
+        if row["id"] == limit_id:
+            return row["value"]
+    raise KeyError(limit_id)

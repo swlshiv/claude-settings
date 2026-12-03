@@ -29,7 +29,7 @@ An unreadable state logs `role-diff-unread` and is allowed. A second stop with a
 
 **Known gap.** A builder after a test author in one worktree is still refused: the reflog names no role (fix-2 lane queued).
 
-**Known gap.** A builder running `lint/test_rule_audit.py` is still refused: its writes under `_test_temp.run_folder()` read as test writes (fix-3 lane queued; incident 2026-12-01 06:28:07 CST).
+**Known gap (closed).** A builder may run `lint/test_rule_audit.py`: `_py_temp_head` reads a path under `_test_temp.run_folder()` (no argument) as temp.
 
 **Known gap.** A squash merge or a `cherry-pick -n`, once committed, is a plain own commit: git removes its marker at the commit. Its test change is refused at push and stop.
 

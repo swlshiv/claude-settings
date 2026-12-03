@@ -83,11 +83,11 @@ def pinned(path, text, *pairs):
     return {(path, lineno(text, needle), cat) for needle, cat in pairs}
 
 
-def run(root, *extra):
+def run(root, *extra, env=None):
     if not os.path.isfile(MODULE):
         raise AssertionError("lint/find_time_pinned.py is missing (the tool is not built)")
     return subprocess.run(
-        [sys.executable, MODULE, root, *extra], capture_output=True, text=True, timeout=60,
+        [sys.executable, MODULE, root, *extra], capture_output=True, text=True, timeout=60, env=env,
     )
 
 
@@ -2640,6 +2640,9 @@ BUDGET_BASE = src("import time", "", "def test_budget():", "    t0 = time.monoto
                   "    assert total == 2")
 FINDING_ROW = re.compile(r"^(?P<path>[^\s:]+):(?P<line>[0-9]+): (?P<cat>[a-z-]+): ")
 OLD_COUNT = re.compile(r"\b([0-9]+) old\b")
+BASE_PRODUCT = src("import os", "import subprocess", "", "", "def wait():", "    return os.getpid()")
+FIXED_ANCHOR = "hooks/anchor_user.py"  # a product line the finder flags today: each fixed-number case lists it as its scope
+FIXED_ANCHOR_TEXT = "ANCHOR_TIMEOUT = 30\n"
 
 
 class BaseModeCase(FinderCase):
@@ -2675,8 +2678,14 @@ class BaseModeCase(FinderCase):
         proc = run(self.root, "--check")
         return proc.returncode, proc.stdout
 
+    def new_run(self, ref="base"):
+        """The --check --base run, with its stderr. PYTHONWARNINGS is stripped from the child, so an environment
+        filter cannot hide a warning that the finder prints."""
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONWARNINGS"}
+        return run(self.root, "--check", "--base", ref, env=env)
+
     def new_mode(self, ref="base"):
-        proc = run(self.root, "--check", "--base", ref)
+        proc = self.new_run(ref)
         self.assertTrue(proc.stdout.strip(),
                         "--check --base %s printed no listing (exit %d, stderr %r): the flag is not recognised"
                         % (ref, proc.returncode, proc.stderr[-200:]))
@@ -2815,6 +2824,219 @@ class BaseModeCase(FinderCase):
         self.assertEqual(code, 1, "--check --base exits %d on a real new sleep, not 1" % code)
         self.assertEqual(self.rows(out), {real_row},
                          "--check --base lists a sleep that sits in a string or a comment as a finding")
+
+
+    # Category fixed-number (decision outsider-fixed-numbers): an added line that assigns a number literal to a time
+    # or size name, or passes a number literal as timeout=, in a non-test .py file fails --check --base. A
+    # limits.limit(...) call passes, a keep marker with a reason passes, an old line passes, a test file is not
+    # judged, and a full-tree --check does not fail on it. Each case shows the red on the one new number it adds,
+    # then the green beside it, so the case cannot pass by the category being absent.
+
+    def test_added_time_named_literal_in_a_product_file_fails_and_names_file_and_line(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        text = BASE_PRODUCT + "FOO_TIMEOUT = 30\n"
+        self.change({"hooks/waiter.py": text})
+        self.assertIn("hooks/waiter.py", self.git("diff", "--name-only", "base", "HEAD"),
+                      "scope: the change does not add hooks/waiter.py")
+        new = ("hooks/waiter.py", lineno(text, "FOO_TIMEOUT = 30"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d on an added FOO_TIMEOUT = 30 in a product file, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base does not list the added FOO_TIMEOUT = 30 as fixed-number at its file and line")
+        self.assert_remedy(out, new[0], new[1])
+
+    def test_added_timeout_keyword_with_a_literal_fails_and_names_file_and_line(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        text = BASE_PRODUCT + '\n\ndef run():\n    return subprocess.run(["true"], timeout=30)\n'
+        self.change({"hooks/waiter.py": text})
+        new = ("hooks/waiter.py", lineno(text, "timeout=30"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d on an added timeout=30 in a product file, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base does not list the added timeout=30 as fixed-number at its file and line")
+        self.assert_remedy(out, new[0], new[1])
+
+    def test_limit_call_passes_while_a_literal_beside_it_fails(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        literal = "FOO_TIMEOUT = 30\n"
+        limited = 'import limits\n\nBAR_TIMEOUT = limits.limit("bash-call-seconds")\n'
+        self.change({"hooks/literal_user.py": literal, "hooks/limit_user.py": limited})
+        new = ("hooks/literal_user.py", lineno(literal, "FOO_TIMEOUT"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added literal FOO_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base does not list exactly the literal: a limits.limit(...) call is listed or the literal is not")
+
+    def test_marked_number_passes_while_an_unmarked_one_beside_it_fails(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        marked = "FOO_TIMEOUT = 30  # time-pinned-ok: display-only cut, no run stops on it\n"
+        unmarked = "BAR_TIMEOUT = 30\n"
+        self.change({"hooks/marked_user.py": marked, "hooks/unmarked_user.py": unmarked})
+        new = ("hooks/unmarked_user.py", lineno(unmarked, "BAR_TIMEOUT"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added unmarked BAR_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base lists the marked FOO_TIMEOUT line, or misses the unmarked one")
+
+    def test_old_number_the_branch_did_not_touch_passes_beside_a_new_one(self):
+        old = "OLD_TIMEOUT = 30\n"
+        self.base({"hooks/old_user.py": old})
+        new_text = "NEW_TIMEOUT = 30\n"
+        self.change({"hooks/new_user.py": new_text, "hooks/old_user.py": old + "NOTE = 'kept'\n"})
+        new = ("hooks/new_user.py", lineno(new_text, "NEW_TIMEOUT"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added NEW_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base lists the old OLD_TIMEOUT line the branch did not touch, or misses the new one")
+
+    def test_number_in_a_test_file_is_not_judged_while_a_product_one_fails(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        self.change({"lint/test_waiter.py": "FOO_TIMEOUT = 30\n", "hooks/product_user.py": "BAR_TIMEOUT = 30\n"})
+        new = ("hooks/product_user.py", 1, "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(code, 1, "--check --base exits %d with an added product BAR_TIMEOUT = 30, not 1" % code)
+        self.assertEqual(self.rows(out), {new},
+                         "--check --base judges the test file's FOO_TIMEOUT = 30 as fixed-number, or misses the product one")
+
+    def test_full_tree_check_does_not_fail_on_a_fixed_number_the_branch_adds(self):
+        self.base({"hooks/waiter.py": BASE_PRODUCT})
+        text = BASE_PRODUCT + "NEW_TIMEOUT = 30\n"
+        self.change({"hooks/waiter.py": text})
+        new = ("hooks/waiter.py", lineno(text, "NEW_TIMEOUT = 30"), "fixed-number")
+        code, out = self.new_mode()
+        self.assertEqual(self.rows(out), {new},
+                         "scope: --check --base does not list the added number, so the full-tree result below proves nothing")
+        plain_code, plain_out = self.plain()
+        self.assertEqual(plain_code, 0, "a full-tree --check exits %d on a fixed-number, not 0: %r" % (plain_code, plain_out[-200:]))
+
+    # Fixed-number forms, the scanner's string traps, and the SyntaxWarning. Each case adds its snippet to its own
+    # product file beside FIXED_ANCHOR, a line the finder flags today. The anchor is the scope: a run that does not
+    # list it proves nothing about the snippet. One repo per case, so a red names one form.
+
+    def shape_run(self, rel, snippet, base_text=BASE_PRODUCT):
+        """Adds `snippet` to file `rel` on top of `base_text`, with the anchor, then runs --check --base. Returns
+        (the run, the text of `rel` after the change). Scope first: the change adds `rel`, `rel` parses (no UNREAD
+        line), and the anchor's line is listed."""
+        self.base({rel: base_text})
+        text = base_text + snippet
+        self.change({rel: text, FIXED_ANCHOR: FIXED_ANCHOR_TEXT})
+        self.assertIn(rel, self.git("diff", "--name-only", "base", "HEAD").split(),
+                      "scope: the change does not add %s" % rel)
+        proc = self.new_run()
+        self.assertTrue(proc.stdout.strip(), "--check --base printed no listing: %r" % proc.stderr[-200:])
+        self.assertNotIn("UNREAD", proc.stdout,
+                         "scope: %s does not parse, so the case proves nothing: %r" % (rel, proc.stdout[-300:]))
+        self.assertIn((FIXED_ANCHOR, 1, "fixed-number"), self.rows(proc.stdout),
+                      "scope: the anchor line is not listed, so the case proves nothing: %r" % proc.stdout[-300:])
+        return proc, text
+
+    def assert_flagged_form(self, rel, snippet, needle, form):
+        """Shared step: the line that holds `needle` in the snippet is listed as fixed-number, at its file and line."""
+        proc, text = self.shape_run(rel, snippet)
+        shape = (rel, lineno(text, needle), "fixed-number")
+        self.assertIn(shape, self.rows(proc.stdout),
+                      "--check --base does not list %s as fixed-number at its file and line" % form)
+        self.assert_remedy(proc.stdout, shape[0], shape[1])
+
+    def assert_clean_form(self, rel, snippet, form, base_text=BASE_PRODUCT):
+        """Shared step: the snippet adds no fixed-number row, so the anchor is the only row listed."""
+        proc, _ = self.shape_run(rel, snippet, base_text)
+        self.assertEqual(self.rows(proc.stdout), {(FIXED_ANCHOR, 1, "fixed-number")},
+                         "--check --base lists %s as fixed-number, but it must stay clean" % form)
+
+    def test_fixed_number_form_local_timeout_in_a_function_is_flagged(self):
+        self.assert_flagged_form("hooks/form_local.py", "def run():\n    timeout = 30\n    return timeout\n",
+                                 "timeout = 30", "a local timeout = 30 in a function")
+
+    def test_fixed_number_form_self_timeout_attribute_is_flagged(self):
+        self.assert_flagged_form("hooks/form_attr.py", "class Waiter:\n    def __init__(self):\n        self.timeout = 30\n",
+                                 "self.timeout = 30", "self.timeout = 30")
+
+    def test_fixed_number_form_lowercase_poll_s_is_flagged(self):
+        self.assert_flagged_form("hooks/form_poll_s.py", "def poll():\n    poll_s = 5\n    return poll_s\n",
+                                 "poll_s = 5", "poll_s = 5")
+
+    def test_fixed_number_form_poll_interval_is_flagged(self):
+        self.assert_flagged_form("hooks/form_interval.py", "POLL_INTERVAL = 5\n", "POLL_INTERVAL = 5", "POLL_INTERVAL = 5")
+
+    def test_fixed_number_form_cache_ttl_is_flagged(self):
+        self.assert_flagged_form("hooks/form_ttl.py", "CACHE_TTL = 3600\n", "CACHE_TTL = 3600", "CACHE_TTL = 3600")
+
+    def test_fixed_number_form_stale_age_is_flagged(self):
+        self.assert_flagged_form("hooks/form_age.py", "STALE_AGE = 30\n", "STALE_AGE = 30", "STALE_AGE = 30")
+
+    def test_fixed_number_form_env_read_with_a_literal_default_is_flagged(self):
+        self.assert_flagged_form("hooks/form_env.py", 'X_TIMEOUT = int(os.environ.get("X_TIMEOUT", "30"))\n',
+                                 "X_TIMEOUT = int(", 'X_TIMEOUT = int(os.environ.get("X_TIMEOUT", "30"))')
+
+    def test_fixed_number_form_conditional_value_of_two_literals_is_flagged(self):
+        self.assert_flagged_form("hooks/form_cond.py", "def pick(d):\n    TIMEOUT = 30 if d else 60\n    return TIMEOUT\n",
+                                 "TIMEOUT = 30 if d else 60", "TIMEOUT = 30 if d else 60")
+
+    def test_fixed_number_form_positional_wait_argument_is_flagged(self):
+        self.assert_flagged_form("hooks/form_wait.py", "def reap(proc):\n    proc.wait(30)\n",
+                                 "proc.wait(30)", "proc.wait(30)")
+
+    def test_fixed_number_form_positional_settimeout_argument_is_flagged(self):
+        self.assert_flagged_form("hooks/form_settimeout.py", "def dial(sock):\n    sock.settimeout(30)\n",
+                                 "sock.settimeout(30)", "sock.settimeout(30)")
+
+    def test_fixed_number_form_function_default_is_flagged(self):
+        self.assert_flagged_form("hooks/form_default.py", "def f(timeout=30):\n    return timeout\n",
+                                 "def f(timeout=30):", "def f(timeout=30):")
+
+    def test_fixed_number_control_count_three_stays_clean(self):
+        self.assert_clean_form("hooks/ctl_count.py", "def tally():\n    count = 3\n    return count\n", "count = 3")
+
+    def test_fixed_number_control_limit_read_at_module_level_stays_clean(self):
+        self.assert_clean_form("hooks/ctl_limit_read.py", 'x = limits.limit("hook-timeout")\n',
+                               'x = limits.limit("hook-timeout")')
+
+    def test_fixed_number_control_limit_read_into_a_timeout_name_stays_clean(self):
+        self.assert_clean_form("hooks/ctl_limit_local.py",
+                               'def wait_hook():\n    timeout = limits.limit("hook-timeout")\n    return timeout\n',
+                               'timeout = limits.limit("hook-timeout")')
+
+    def test_fixed_number_control_kept_timeout_with_a_reason_stays_clean(self):
+        self.assert_clean_form("hooks/ctl_kept.py", "TIMEOUT = 30  # time-pinned-ok: display only\n",
+                               "TIMEOUT = 30 with the keep marker and a reason")
+
+    def test_fixed_number_control_unchanged_timeout_line_beside_a_clean_add_stays_clean(self):
+        old = BASE_PRODUCT + "\n\ndef wait_old(proc):\n    timeout = 30\n    return timeout\n"
+        self.assert_clean_form("hooks/ctl_unchanged.py", "def tally():\n    count = 3\n    return count\n",
+                               "count = 3 beside an unchanged timeout = 30", base_text=old)
+
+    def test_fixed_number_scan_marker_inside_a_string_on_the_number_line_does_not_exempt(self):
+        self.assert_flagged_form("hooks/scan_string.py", 'X_TIMEOUT = 30; s = "# time-pinned-ok: x"\n',
+                                 "X_TIMEOUT = 30", "X_TIMEOUT = 30 with a marker inside a string")
+
+    def test_fixed_number_scan_marker_inside_a_multi_line_string_on_the_number_line_does_not_exempt(self):
+        self.assert_flagged_form("hooks/scan_multiline.py", 's = """\n# time-pinned-ok: x"""; X_TIMEOUT = 30\n',
+                                 "X_TIMEOUT = 30", "X_TIMEOUT = 30 after a marker inside a triple-quoted string")
+
+    def test_fixed_number_scan_hash_inside_a_string_does_not_end_the_code(self):
+        self.assert_flagged_form("hooks/scan_hash.py", 's = "#"; X_TIMEOUT = 30\n',
+                                 "X_TIMEOUT = 30", 'X_TIMEOUT = 30 after s = "#"')
+
+    def test_fixed_number_scan_lone_quote_in_a_comment_does_not_break_the_scan(self):
+        self.assert_flagged_form("hooks/scan_quote.py", "# don't tune this without the owner\nX_TIMEOUT = 30\n",
+                                 "X_TIMEOUT = 30", "X_TIMEOUT = 30 under a comment with a lone quote")
+
+    def test_fixed_number_warn_backslash_d_in_a_product_line_prints_no_syntax_warning(self):
+        proc, text = self.shape_run("hooks/warn_product.py", "FOO_TIMEOUT = 30; PAT = '\\d+'\n")
+        flagged = ("hooks/warn_product.py", lineno(text, "FOO_TIMEOUT = 30"), "fixed-number")
+        self.assertIn(flagged, self.rows(proc.stdout),
+                      "scope: the flagged FOO_TIMEOUT line is not listed, so the warning check proves nothing")
+        self.assertNotIn("SyntaxWarning", proc.stderr,
+                         "--check --base prints a SyntaxWarning for an added '\\d' literal in a product file: %r"
+                         % proc.stderr[-300:])
+
+    # scan_python already silences the parse warning for a test file, so this control is green on the old code.
+    def test_fixed_number_control_backslash_d_in_a_test_line_prints_no_syntax_warning(self):
+        proc, _ = self.shape_run("lint/test_warn_user.py", "PAT = '\\d+'\n")
+        self.assertNotIn("SyntaxWarning", proc.stderr,
+                         "--check --base prints a SyntaxWarning for an added '\\d' literal in a test file: %r"
+                         % proc.stderr[-300:])
 
 
 if __name__ == "__main__":

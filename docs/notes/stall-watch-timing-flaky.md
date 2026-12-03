@@ -1,0 +1,1 @@
+- stall-watch-timing-flaky: hooks/test_stall_watch.py cases 23e and 25b (timing, about 4 s expected) failed once at 6.8 s and 18.7 s on the Mac with load average near 40, and passed on a rerun with load lower (PR 4073 merge of main, 2026-12-02). A flaky-test candidate, not a blocker. Seen: 2026-12-02 x1

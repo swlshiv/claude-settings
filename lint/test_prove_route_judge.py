@@ -22,7 +22,7 @@ for its rows, and the file is read at its rev through git, never from the workin
 
 The model is stubbed. A `claude` executable is the first entry on the child's PATH. It records each prompt under the
 case folder and answers from a table in the test, and decision_watch.invoke_model parses that answer for real.
-No case starts a model. Each case's HOME, TMPDIR and config folders sit inside the case folder.
+No case starts a model. Each case's HOME, TMPDIR and config folders sit inside the case folder, and on Windows so do TEMP and TMP.
 
 Each case asserts its scope first: the script printed its verdict line, or made its judge calls, before any negative
 assert (no file, no log, no extra call) is read. Each failure message names one cause.
@@ -50,6 +50,7 @@ sys.path.insert(0, os.path.join(ROOT, "hooks"))
 sys.path.insert(0, os.path.join(ROOT, "merge"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 import stale_cites  # noqa: E402  backing_path and cite_kind: the one home of a cite (lint/stale_cites.py)
 sys.path.insert(0, os.path.join(ROOT, "testing"))
 import tracked_tree  # noqa: E402  removes a fixture tree, read-only git objects included (testing/tracked_tree.py)
@@ -160,9 +161,9 @@ def write_stub(case, answers):
     bin_dir, calls = os.path.join(case, "bin"), os.path.join(case, "calls")
     os.makedirs(bin_dir)
     os.makedirs(calls)
-    path = os.path.join(bin_dir, "claude")
-    write(path, STUB.replace("@PYTHON@", sys.executable).replace("@CALLS@", repr(calls)).replace("@ANSWERS@", repr(answers)))
-    os.chmod(path, 0o755)
+    # On Windows the helper reads only a python line of the form /usr/bin/env python3; its .cmd twin starts this run's python either way.
+    shebang = "/usr/bin/env python3" if os.name == "nt" else sys.executable
+    _test_standin.write_standin(bin_dir, "claude", STUB.replace("@PYTHON@", shebang).replace("@CALLS@", repr(calls)).replace("@ANSWERS@", repr(answers)))
     return bin_dir
 
 
@@ -170,9 +171,13 @@ def child_env(case, bin_dir):
     """The child's whole environment: the stub first, then git's folder. HOME, TMPDIR and the config folder sit in the case."""
     for name in ("home", "tmp", "config"):
         os.makedirs(os.path.join(case, name), exist_ok=True)
-    return {"PATH": os.pathsep.join([bin_dir, os.path.dirname(shutil.which("git"))]), "LANG": "C.UTF-8",
-            "PYTHONDONTWRITEBYTECODE": "1", "HOME": os.path.join(case, "home"),
-            "TMPDIR": os.path.join(case, "tmp"), "CLAUDE_CONFIG_DIR": os.path.join(case, "config")}
+    env = {"PATH": os.pathsep.join([bin_dir, os.path.dirname(shutil.which("git"))]), "LANG": "C.UTF-8",
+           "PYTHONDONTWRITEBYTECODE": "1", "HOME": os.path.join(case, "home"),
+           "TMPDIR": os.path.join(case, "tmp"), "CLAUDE_CONFIG_DIR": os.path.join(case, "config")}
+    if os.name == "nt":
+        # Windows starts no child without SystemRoot. decision_watch copies SystemRoot, TEMP and TMP from this env into the judge's.
+        env.update({"SystemRoot": os.environ["SystemRoot"], "TEMP": os.path.join(case, "tmp"), "TMP": os.path.join(case, "tmp")})
+    return env
 
 
 @contextlib.contextmanager

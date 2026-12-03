@@ -16,6 +16,7 @@ Pins the contract that lint/test_no_window_spawn.py relies on:
   input=None. A no-window child cannot use an inherited console stdin. The suite patches fstat(0) for the type.
 - Elsewhere the wrapper adds no creationflags key. The kwargs reach subprocess unchanged.
 """
+import ast
 import contextlib
 import importlib.util
 import os
@@ -27,9 +28,11 @@ import unittest
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)  # hooks/_nowindow.py imports git_bash by name
-sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
+sys.path.append(os.path.join(ROOT, "lint"))  # appended: a module already in sys.modules wins
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+import guard_paths  # noqa: E402  is_test_rel, the one home of what a test path is (hooks/guard_paths.py)
 
 HELPER_PATH = os.path.join(HERE, "_nowindow.py")
 CREATE_NO_WINDOW = 0x08000000
@@ -239,6 +242,117 @@ class BashLookupOnWindows(unittest.TestCase):
                             "resolve_program(\"bash\") returned the WSL launcher in System32: %r" % got)
         self.assertTrue(os.path.isabs(got),
                         "resolve_program(\"bash\") returned the bare name %r, which CreateProcess also finds in System32" % got)
+
+
+GH_CALLS = ("run", "Popen", "call", "check_call", "check_output")
+SKIP_DIRS = (".git", ".claude", "__pycache__", "node_modules")  # .claude holds other sessions' worktrees, never repository content
+
+
+def repo_python_files(root):
+    """-> the non-test .py files under `root`, repo-relative with forward slashes. A filesystem walk, not git ls-files: a red run's copy has no .git."""
+    found = []
+    for folder, dirs, files in os.walk(root):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
+        for f in files:
+            rel = os.path.relpath(os.path.join(folder, f), root).replace(os.sep, "/")
+            if f.endswith(".py") and not guard_paths.is_test_rel(rel):
+                found.append(rel)
+    return sorted(found)
+
+
+def _bare_gh(node):
+    return isinstance(node, ast.Constant) and node.value == "gh"
+
+
+def gh_bound_names(tree):
+    """Names bound at statement level to a bare "gh": `gh = "gh"`, or one value of an `or` (`gh = os.environ.get(X) or "gh"`). A "gh" inside
+    a call's arguments binds nothing, so `gh = resolve_program(... or "gh")` is not a bare start."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            values = node.value.values if isinstance(node.value, ast.BoolOp) else [node.value]
+            if any(_bare_gh(v) for v in values):
+                names.update(t.id for t in node.targets if isinstance(t, ast.Name))
+    return names
+
+
+def bare_gh_starts(src, name="<source>"):
+    """-> line numbers of the subprocess calls in `src` (GH_CALLS) whose argv list starts with the bare "gh", or with a name bound to it.
+    `sh([...])` is not scanned: that helper resolves argv[0] itself. A keyword argv (`args=[...]`) is not scanned."""
+    tree = ast.parse(src, filename=name)
+    names = gh_bound_names(tree)
+    lines = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        func = node.func
+        callee = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", None)
+        if callee not in GH_CALLS:
+            continue
+        argv = node.args[0]
+        if isinstance(argv, ast.BinOp) and isinstance(argv.op, ast.Add):
+            argv = argv.left  # `[gh] + argv`
+        if isinstance(argv, ast.List) and argv.elts:
+            first = argv.elts[0]
+            if _bare_gh(first) or (isinstance(first, ast.Name) and first.id in names):
+                lines.append(first.lineno)
+    return sorted(lines)
+
+
+class GhStartsResolve(unittest.TestCase):
+    """A subprocess start of `gh` in non-test Python goes through resolve_program, which finds the program by its full path on Windows
+    (decision bare-bash-on-windows-can-resolve-to-the-wsl-stub). The scan parses each file with ast, so a string or a comment is never a call."""
+
+    def test_no_non_test_python_starts_gh_by_its_bare_name(self):
+        scanned, unread = {}, []
+        for rel in repo_python_files(ROOT):
+            with open(os.path.join(ROOT, rel), encoding="utf-8") as handle:
+                src = handle.read()
+            try:
+                scanned[rel] = bare_gh_starts(src, rel)
+            except SyntaxError as err:
+                unread.append("%s:%s" % (rel, err.lineno))
+        # Scope first: the walk reaches the helper, a file that uses resolve_program, and a start outside hooks/ and lint/.
+        for rel in ("hooks/_nowindow.py", "lint/report_guard.py", ".github/scripts/cancel_closed_pr_runs.py"):
+            self.assertIn(rel, scanned, "scope: the walk did not reach %s" % rel)
+        self.assertEqual(unread, [], "scope: these files do not parse, so the scan cannot read them: " + ", ".join(unread))
+        hits = ["%s:%d" % (rel, line) for rel in sorted(scanned) for line in scanned[rel]]
+        self.assertEqual(hits, [], "a subprocess start of \"gh\" by its bare name, not through resolve_program: " + ", ".join(hits))
+
+    def test_a_real_file_that_uses_resolve_program_has_no_bare_start(self):
+        with open(os.path.join(ROOT, "lint", "report_guard.py"), encoding="utf-8") as handle:
+            self.assertEqual(bare_gh_starts(handle.read()), [],
+                             "lint/report_guard.py starts gh through resolve_program, so the scan must not flag it")
+
+    def test_the_scan_flags_each_subprocess_argv_that_starts_gh(self):
+        src = 'import subprocess\n_nowindow.run(["gh", "api", path])\nsubprocess.run(["gh", "api"])\nPopen(["gh"])\n'
+        self.assertEqual(bare_gh_starts(src), [2, 3, 4])
+
+    def test_the_scan_follows_a_name_bound_to_a_bare_gh_default(self):
+        src = 'gh = os.environ.get("WAITING_PAGE_GH") or "gh"\n_nowindow.run([gh] + argv)\n'
+        self.assertEqual(bare_gh_starts(src), [2])
+
+    def test_the_scan_passes_a_start_through_resolve_program(self):
+        src = ('gh = _nowindow.resolve_program(os.environ.get("WAITING_PAGE_GH") or "gh")\n'
+               '_nowindow.run([gh] + argv)\n'
+               '_nowindow.run([_nowindow.resolve_program("gh"), "api"])\n'
+               'sh(["gh", "api"])\n')  # merge's sh resolves argv[0] itself
+        self.assertEqual(bare_gh_starts(src), [])
+
+    def test_a_keyword_argument_binds_no_name(self):
+        self.assertEqual(bare_gh_starts('f(gh="gh")\n_nowindow.run([gh, "api"])\n'), [])
+
+    def test_strings_and_comments_are_text_not_calls(self):
+        cases = (
+            ("a comment opener inside a string, then a real start", 'x = "# not a comment"; _nowindow.run(["gh", "api"])\n', [1]),
+            ("a start inside a multi-line string", 'DOC = """\n_nowindow.run(["gh", "api"])\n"""\n', []),
+            ("a start inside a comment", '# _nowindow.run(["gh", "api"])\n', []),
+            ("a lone quote in a comment, then a real start", "# don't do this\n_nowindow.run([\"gh\", \"api\"])\n", [2]),
+            ("an empty file", "", []),
+        )
+        for label, src, want in cases:
+            with self.subTest(label):
+                self.assertEqual(bare_gh_starts(src), want)
 
 
 if __name__ == "__main__":
