@@ -16,7 +16,9 @@ SC_DIR = os.path.join(ROOT, "search-claim-send")
 SC_SHEET_REF = "origin/ledger/sim-manager"
 SC_SHEET = "ledger/claude-settings-open-work.md"
 SC_GREP = 'git show %s:%s | grep -n "merge queue"' % (SC_SHEET_REF, SC_SHEET)  # a plain grep: exit 1 backs no none
-SC_ITEM = 'bin/item-search "merge queue"'  # the search tool (decision search-claim-matches-search)
+SC_ITEM = 'bin/item-search "merge queue"'  # the search tool (owner, 15:03 CST Dec 2, 2026, ruling 53a)
+SC_ITEM_MERGE = 'bin/item-search "merge"'  # the same tool, the one word of the queue
+SC_MERGE_ZERO = "0 hits in %s for merge" % SC_SHEET  # its 0 hits line for the one word
 SC_ZERO = "0 hits in %s for merge queue" % SC_SHEET  # its 0 hits line, the sheet among its stores
 SC_THREE = ("%s:75: Feedback inbox has no named reader for merge queue work.\n"
             "%s:331: the merge queue trial\n"
@@ -26,6 +28,7 @@ SC_UNSEARCHED = os.path.join(SC_DIR, "unsearched.jsonl")
 SC_SEARCHED = os.path.join(SC_DIR, "searched.jsonl")
 SC_HITS = os.path.join(SC_DIR, "hits.jsonl")  # the tool printed three hits for the word
 SC_GREP_NONE = os.path.join(SC_DIR, "grep-none.jsonl")  # a plain grep of the sheet exited 1
+SC_MERGE_SEARCHED = os.path.join(SC_DIR, "merge-searched.jsonl")  # the tool's 0 hits line for merge alone
 SC_BODY = "Checking the merge queue work for the lane."
 SC_MERGE_LINE = 'Sheet check: "merge queue" -> none'
 SC_BOLD_LINE = '**Sheet check**: "merge queue" -> none'
@@ -63,15 +66,22 @@ def sc_grep_none_lines():
     ]
 
 
+def sc_merge_searched_lines():
+    """The same session, after the tool's search of the word merge alone over the sheet: its 0 hits line backs a none of
+    merge, and of every term that holds merge too."""
+    return sc_unsearched_lines() + [role_use("s4", "Bash", {"command": SC_ITEM_MERGE}), role_result("s4", SC_MERGE_ZERO)]
+
+
 def write_sc_transcripts():
     os.makedirs(SC_DIR, exist_ok=True)
     for path, lines in ((SC_UNSEARCHED, sc_unsearched_lines()), (SC_SEARCHED, sc_searched_lines()),
-                        (SC_HITS, sc_hits_lines()), (SC_GREP_NONE, sc_grep_none_lines())):
+                        (SC_HITS, sc_hits_lines()), (SC_GREP_NONE, sc_grep_none_lines()),
+                        (SC_MERGE_SEARCHED, sc_merge_searched_lines())):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
-lazy_fixture([SC_UNSEARCHED, SC_SEARCHED, SC_HITS, SC_GREP_NONE], write_sc_transcripts)
+lazy_fixture([SC_UNSEARCHED, SC_SEARCHED, SC_HITS, SC_GREP_NONE, SC_MERGE_SEARCHED], write_sc_transcripts)
 
 
 def sc_fields(tool, text):
@@ -97,8 +107,8 @@ sc_refuse("a SendMessage Sheet check line with no search before it is refused", 
 sc_refuse("the same line through mcp__ccd_session_mgmt__send_message is refused", SC_BODY + "\n" + SC_MERGE_LINE,
           tool=SC_CCD)
 sc_refuse("a bold Sheet check label with no search before it is refused", SC_BODY + "\n" + SC_BOLD_LINE)
-# The tool's none is the only backing: a plain grep that exited 1 (the Dec 2 incident's search) and three printed hits
-# both refuse a none. A prose none in a send to a lane is judged too, and the owner's apostrophe does not hide it.
+# The tool's none is the only backing (owner, 15:03 CST Dec 2, 2026, ruling 53a): a plain grep that exited 1 (the Dec 2
+# incident's search) and three printed hits both refuse a none. A prose none in a send to a lane is judged too, and the owner's apostrophe does not hide it.
 sc_refuse("a plain grep that exited 1 backs no none in a send (the Dec 2 incident)", SC_BODY + "\n" + SC_MERGE_LINE,
           transcript=SC_GREP_NONE)
 sc_refuse("a none with three hits printed by the tool is refused", SC_BODY + "\n" + SC_MERGE_LINE, transcript=SC_HITS)
@@ -107,6 +117,13 @@ sc_refuse("a none after a lone apostrophe is still refused", "Owner's note: the 
 
 sc_allow("the same line after the sheet search that ran is allowed", SC_BODY + "\n" + SC_MERGE_LINE,
          transcript=SC_SEARCHED)
+# A none backs only a term at least as narrow as its 0 hits search. A 0 hits line for "merge queue" says no line holds both
+# words, so it says nothing of a line that holds merge alone. A 0 hits line for "merge" says no line holds merge at all,
+# so it backs a none of "merge queue" too.
+sc_refuse("a 0-hit search for merge queue backs no none of merge alone", SC_BODY + '\nSheet check: "merge" -> none',
+          transcript=SC_SEARCHED)
+sc_allow("a 0-hit search for merge backs a none of merge queue", SC_BODY + '\nSheet check: "merge queue" -> none',
+         transcript=SC_MERGE_SEARCHED)
 sc_allow("a blockquoted relayed Sheet check line is no claim", SC_BODY + "\n" + SC_BLOCKQUOTE)
 sc_allow("a quoted Sheet check line is no claim", SC_BODY + "\n" + SC_QUOTED)
 sc_allow("a template Sheet check line with placeholders is no claim", SC_BODY + "\n" + SC_TEMPLATE)
