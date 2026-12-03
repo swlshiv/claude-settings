@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""sim-lease: the one Mac-wide queue and lease for phone simulators, whose state also holds the compile queue's cells (decision sim-lease-tool).
+"""sim-lease: the one Mac-wide queue and lease for phone simulators (decision sim-lease-tool).
 
 Usage:
   sim-lease take --device duo|pro --pid PID [--session ID] [--wait S] [--udid]
@@ -13,7 +13,7 @@ take  finds the phones by name (see Devices), then queues PID and waits for its 
       SIM_LEASE_POLL (default 2) seconds. --pid is required on take and give: without it, or with any other bad argument, one usage line goes to stderr and the
       exit is 2. --session defaults to $CLAUDE_CODE_SESSION_ID.
 give  frees PID's lease and its queue place. It is idempotent and always exits 0.
-status  prints one line per lease, one per waiter, one per live compile cell or compile waiter, and the load.
+status  prints one line per lease, one per waiter, and the load.
 
 Devices: no device id lives in the repo. A take reads `xcrun simctl list devices -j` once, before the queue, and finds
 each slot's phone by its exact name (SLOT_NAME) among the available devices. A duo take needs both Duo names, so a
@@ -29,10 +29,6 @@ Limits on every grant: the 5-minute load is under 100 and the 1-minute load is u
 The queue is strict FIFO: only its head is granted, so a later take never passes an earlier one.
 Reaping, on every call: a lease or waiter whose pid is dead, or whose `ps -o lstart=` start time differs from the one
 recorded at take, is dropped. A holder that dies therefore never needs to give.
-Compile cells: the compile queue (hooks/compile_queue.py) keeps its slots in this state as entries of `leases` with device `compile` and
-a slot named `compile-<hosthash>-<n>` (a waiter's ticket `compile-<hosthash>-w<k>`). No device decision reads one and none reads a
-device lease; `give --pid` frees no compile cell. `live_leases` returns one too, which grants the guard nothing: a compile cell records no
-`udid`. A compile cell whose pid is dead, or whose start time differs, is reaped like a lease.
 Load: `sysctl -n vm.loadavg` only. No-op: when `uname -s` is not Darwin, or CI or GITHUB_ACTIONS equals `true`,
 take prints `none` (with --udid too) and exits 0, give exits 0, and no file is written. On Darwin, a no-op take also prints one stderr
 line saying no lease was taken. Any other CI value, such as `false` or empty, is not a no-op.
@@ -43,8 +39,7 @@ under an fcntl.flock on the file lock in the same folder. The lock is held for o
 while sleeping.
 Cost: per call, one `uname`, one `ps` per recorded pid, and one `sysctl` on take and status (take: one `sysctl` per poll;
 a take that is not a no-op also makes one `simctl list devices -j`, never one per poll). Files written:
-leases.json, only when its content changes, plus the empty lock file. No daemon, no log. The compile queue's take, poll and give add
-no `uname` or `sysctl` of their own here: a locked read or write of leases.json, and its own `ps` per live cell it reads.
+leases.json, only when its content changes, plus the empty lock file. No daemon, no log.
 Reader: the guard calls live_leases() and reads each lease's recorded `udid` to let a session's MCP launch boot the device
 its own live lease holds; a lease with no `udid` (an older take) grants nothing. It takes no flock and writes nothing: one read of leases.json and one `ps` per lease.
 macOS only in effect; it runs under python3's standard library alone.
@@ -53,7 +48,6 @@ import argparse
 import fcntl
 import json
 import os
-import re
 import signal
 import subprocess
 import sys
@@ -154,12 +148,6 @@ def is_live(entry):
     return bool(entry.get("start")) and isinstance(pid, int) and start_time(pid) == entry["start"]
 
 
-def is_compile(entry):
-    """True when the lease ENTRY is a compile cell (hooks/compile_queue.py): a slot `compile-<hosthash>-<n>` or a waiter
-    `compile-<hosthash>-w<k>`. A device decision never reads one, and a compile cell never reads a device lease."""
-    return entry.get("device") == "compile" and isinstance(entry.get("slot"), str)
-
-
 def live_leases():
     """The lease records whose holder is live, read from leases.json with no flock and no write: a reader that
     reaps through State would rewrite the file and create the lock. No file means no leases. A file that cannot be
@@ -176,9 +164,8 @@ def live_leases():
 class State:
     """The leases and the queue, under the file lock. Use as a context manager; call save() to write."""
 
-    def __init__(self, create, reap=True):
+    def __init__(self, create):
         self.dir = state_dir()
-        self.reap_on_enter = reap
         self.path = os.path.join(self.dir, "leases.json")
         self.create = create
         self.fd = None
@@ -200,8 +187,7 @@ class State:
         self.data.setdefault("leases", [])
         self.data.setdefault("queue", [])
         self.before = json.dumps(self.data, sort_keys=True)
-        if self.reap_on_enter:
-            self.reap()
+        self.reap()
         return self
 
     def __exit__(self, *exc):
@@ -224,12 +210,12 @@ class State:
         os.replace(tmp, self.path)
 
     def drop(self, pid):
-        """Free PID's device lease and queue place. A compile cell of that pid stays: the compile queue gives it back."""
-        self.data["leases"] = [e for e in self.data["leases"] if e["pid"] != pid or is_compile(e)]
+        """Free PID's device lease and queue place."""
+        self.data["leases"] = [e for e in self.data["leases"] if e["pid"] != pid]
         self.data["queue"] = [e for e in self.data["queue"] if e["pid"] != pid]
 
     def lease_of(self, pid):
-        return next((e for e in self.data["leases"] if e["pid"] == pid and not is_compile(e)), None)
+        return next((e for e in self.data["leases"] if e["pid"] == pid), None)
 
 
 def decide(data, entry, load):
@@ -239,7 +225,7 @@ def decide(data, entry, load):
     one, five = float(load[0]), float(load[1])
     if five >= MAX_5MIN or one >= MAX_1MIN:
         return None
-    held = {e["slot"] for e in data["leases"] if not is_compile(e)}
+    held = {e["slot"] for e in data["leases"]}
     if entry["device"] == "pro":
         return None if "pro" in held else "pro"
     if "1" not in held:
@@ -250,8 +236,7 @@ def decide(data, entry, load):
 
 
 def describe(data, load):
-    holders = ", ".join("slot %s pid %s (%s)" % (e["slot"], e["pid"], e["device"]) for e in data["leases"]
-                        if not is_compile(e)) or "none"
+    holders = ", ".join("slot %s pid %s (%s)" % (e["slot"], e["pid"], e["device"]) for e in data["leases"]) or "none"
     waiters = ", ".join("pid %s (%s)" % (e["pid"], e["device"]) for e in data["queue"]) or "none"
     shown = "unreadable" if load is None else "1-min %s 5-min %s 15-min %s" % load
     return "holders: %s; waiting: %s; load %s" % (holders, waiters, shown)
@@ -334,15 +319,10 @@ def cmd_status(_args):
         return 0
     with State(create=False) as st:
         for e in st.data["leases"]:
-            if is_compile(e):
-                continue
             print("lease slot %s pid %s device %s session %s udid %s" % (e["slot"], e["pid"], e["device"],
                                                                         e.get("session") or "-", e.get("udid") or "-"))
         for e in st.data["queue"]:
             print("waiter pid %s device %s session %s" % (e["pid"], e["device"], e.get("session") or "-"))
-        for e in st.data["leases"]:
-            if is_compile(e):
-                print("compile %s %s pid %s" % ("waiter" if re.search(r"-w\d+$", e["slot"]) else "cell", e["slot"], e["pid"]))
     load = read_load()
     print("load %s" % ("unreadable" if load is None else "1-min %s 5-min %s 15-min %s" % load))
     return 0
@@ -358,7 +338,7 @@ class OneLineParser(argparse.ArgumentParser):
 
 
 def main():
-    p = OneLineParser(prog="sim-lease", description="The Mac-wide simulator queue and lease; its state also holds compile cells.")
+    p = OneLineParser(prog="sim-lease", description="The Mac-wide simulator queue and lease.")
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("take")
     t.add_argument("--device", required=True, choices=("duo", "pro"))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""compile-queue: the one Mac-wide queue for compiles (a build or a test run that fills the CPUs).
+"""compile-queue: the one queue per machine for compiles (a build or a test run that fills the CPUs).
 
 Usage:
   compile-queue run [--repo-dir D] [--remote R] [--wait S] [--work LABEL] -- CMD...
@@ -16,19 +16,21 @@ waits  reads the log and prints the runs, the runs that waited, the median wait 
 --work LABEL names the kind of work (default `compile`; letters, digits, `.`, `_` and `-`). It reaches only the log: `kind=` still
        names the grant.
 
-Slots: COMPILE_SLOTS when a positive integer, else a quarter of the CPUs; never fewer than 3 and never more than the CPU count
-(`slot_count`). COMPILE_QUEUE_CPUS stands in for os.cpu_count(). Slot `compile-<hosthash>-<n>` belongs to one host (COMPILE_QUEUE_HOST,
+Slots: COMPILE_SLOTS when a positive integer, else a quarter of the CPUs (a Mac only: Windows has no guessed count, see No-op); never fewer
+than 3 and never more than the CPU count (`slot_count`). COMPILE_QUEUE_CPUS stands in for os.cpu_count(). Slot `compile-<hosthash>-<n>` belongs to one host (COMPILE_QUEUE_HOST,
 else the hardware id, else the hostname, hashed), so a holder of another host is never judged or taken over.
 Order: strict first come, first served. A run that cannot take a slot at once files a ticket in one of the host's waiter cells
 `compile-<hosthash>-w<k>`, and only the earliest live ticket may take a free slot; a newcomer behind a live ticket files its own.
 Past 16 waiters a run waits with no ticket. A ticket of a dead run is ignored.
-Liveness: a holder is live when its pid is alive and its start time is the one its record holds: `ps -o lstart=` on a Mac (bin/sim-lease
-`is_live`, the one home), the process creation time (hooks/git_reads.py `_process_start_ms`) on Windows. A slot whose holder is dead is
-taken over, and the log says so. SIGKILL is recovered at the next take.
+Liveness: a holder is live when its pid is alive and its start time is the one its record holds (epoch ms as text, read by hooks/git_reads.py
+`_process_start_ms`: `ps -o lstart=` on a Mac, the creation time and the exit code on Windows, where a process that has exited is dead even
+while a handle to its pid stays open). A read that cannot tell counts as live. A slot whose holder is dead is taken over, and the log says so.
+SIGKILL is recovered at the next take.
 Nested: COMPILE_SLOT_HELD set, the run takes and gives nothing and runs CMD at once.
-No-op (`queue_off`, which loads no sim-lease): CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`).
-Also a cloud session (CLAUDE_CODE_REMOTE is `true`) and every Windows run, which has no store yet: CMD runs at once, nothing is taken
-and no store is touched. The CPU of CMD is still timed and logged on every one of those paths.
+No-op: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows (`uname -s`), or Windows with COMPILE_SLOTS unset or not a positive
+integer (`queue_off` and `compile_slots`). Also a cloud session (CLAUDE_CODE_REMOTE is `true`). CMD runs at once, nothing is taken, no store is
+made or touched, and the log says kind=skip. The CPU of CMD is still timed and logged on every one of those paths. Gap: nothing sets COMPILE_SLOTS
+on a Windows machine yet (a later step's count), so the Windows queue stays off until it is set by hand.
 Simulator: a command that boots a simulator (`simctl boot`, or xcodebuild `test` or `test-without-building` on an iOS Simulator destination;
 a generic destination only builds) is refused with exit 2 unless COMPILE_QUEUE_FROM_SIM_TEST=1, which bin/sim-test sets on its own run. The command is read as the outer guard
 reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time`), `sh -c` and `bash -c` strings with several commands, and
@@ -36,14 +38,17 @@ reads one (hooks/guard_simulator.py): through prefix words (`env`, `nice`, `time
 run (the no-op modes) loads no guard_simulator; the refusal still comes before the skip check.
 Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
-read (decision lease, unknown reads; compile kind only). An older bin/sim-lease, without the compile cells, reads as an unread store. A refused push and a slot that kept changing still refuse.
+read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
+while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock and a slot that kept changing still refuse.
 
-Store: two backends behind one interface (read the host's cells, take a cell, give a cell back). With no --repo-dir or --remote, a Mac run
-keeps its cells in bin/sim-lease's state (SimLeaseStore): lease entries of device `compile` named `compile-<hosthash>-<n>` in leases.json, under
-sim-lease's flock, with its State class, its liveness test and its state folder. --repo-dir or --remote names the git one: a cell is the
-lease ref lease/<cell> on that remote (hooks/lease.py), with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname,
-user name, path or calling repo. A git home can replace the default store later: the interface is read, take and give.
-Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 1 s (sim-lease) or 5 s (git).
+Store: one interface (read the host's cells, take a cell, give a cell back), one backend (`GitStore`, hooks/lease.py): a cell is the lease ref
+lease/<cell> on a git remote, with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname, user name, path or calling repo. With no
+--repo-dir or --remote the store is `default_store`: a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git, its own --repo-dir
+with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.auto=0 and receive.autogc=false; a run that loses the init race reads
+`unread` for that run. A `.lock` on a cell's ref older than PUSH_TIMEOUT_S is a hard kill's leftover: a taker renames it away and only the run whose
+rename won deletes it. After a give back, a run prunes a local bare store at most once a day (`git prune --expire=1.day.ago`, marker file
+state/compile-queue.pruned). --repo-dir or --remote names another git store, which is read the same way.
+Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
@@ -57,21 +62,19 @@ and after (each child the run waited for, grandchildren included). Windows: the 
 job's accounting total over the window minus this process's own GetProcessTimes over the window.
 A fault of the queue itself logs kind=error exit=1 and its traceback reaches stderr.
 A run ended by SIGKILL writes none. Reader: `waits`.
-Cost per run (one run of `true`): `uname`, `ioreg` and `ps` once each, 0.6 s wall with the guard import, and no git on the sim-lease store.
-A take is one locked read and one locked write of leases.json, a give back one locked write; a poll while waiting is one locked read
-(every 1 s) and one `ps` per live holder or ticket. The git store adds 13 git starts for a take and its give back (one `ls-remote`; 6 for
-the take's push; 6 for the give back's push), plus 2 (`fetch`, `log`) per record on the remote that this process has not read, and a take
-of a cell that holds a released record reads it; each poll is one `ls-remote` (every 5 s).
+Cost per run (one run of `true`, no wait): the git store's 13 git starts for a take and its give back (one `ls-remote`; 6 for the take's push; 6 for the
+give back's push), plus 2 (`fetch`, `log`) per record on the store that this process has not read, at most the slots plus 16 waiter cells (R), and a
+take of a cell that holds a released record reads it: 13 + 2R, about 1 s at R=0 and under 3 s at the worst R. A Mac run adds `ioreg` once for the host
+id and one `ps` per live holder it reads; a Windows run starts no such process. A waiting run adds 13 for its ticket and one `ls-remote` per poll (every
+5 s). First use of the default store adds 3 starts (`git init`, two `git config`); the daily prune is one `git prune`, outside the take's count.
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
-one log line about 37 bytes longer. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s. A Windows run starts no process of its own (no `uname`, `ioreg` or `ps`).
-Files written: the log line (on Windows too, under a byte lock), and for the sim-lease store leases.json (rewritten on a change) and its lock file. No daemon and no timer.
+one log line about 37 bytes longer. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
+Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
+`.lock`); the daily prune's marker file. The read's fetch writes no FETCH_HEAD. No daemon and no timer.
 """
 import argparse
 import contextlib
 import hashlib
-import inspect
-import importlib.machinery
-import importlib.util
 import os
 import re
 import shlex
@@ -90,8 +93,8 @@ import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_
 SLOT_FLOOR = 3
 WAITER_CELLS = 16
 DEFAULT_WAIT_S = 540  # inside one 600 s foreground call
-LOCAL_POLL_S = 1.0
 GIT_POLL_S = 5.0
+PRUNE_EVERY_S = 24 * 3600
 LOST_TAKES_MAX = 5  # takes lost in a row with no wait between: the cell keeps changing
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
@@ -121,9 +124,14 @@ class Stopped(Exception):
 def slot_count(env, cpus):
     """The slot count: COMPILE_SLOTS when a positive integer, else a quarter of the CPUs, floored at SLOT_FLOOR and capped at the CPU count."""
     cpus = max(1, int(cpus))
-    raw = env.get("COMPILE_SLOTS", "")
-    wanted = int(raw) if re.fullmatch(r"[0-9]+", raw) and int(raw) > 0 else cpus // 4
+    wanted = compile_slots(env) or cpus // 4
     return min(cpus, max(SLOT_FLOOR, wanted))
+
+
+def compile_slots(env):
+    """COMPILE_SLOTS as a positive integer, or 0 when it is unset or not one."""
+    raw = env.get("COMPILE_SLOTS", "")
+    return int(raw) if re.fullmatch(r"[0-9]+", raw) and int(raw) > 0 else 0
 
 
 def cpu_count(env):
@@ -131,50 +139,34 @@ def cpu_count(env):
     return int(raw) if re.fullmatch(r"[0-9]+", raw) and int(raw) > 0 else (os.cpu_count() or 1)
 
 
-_sim_lease_module = []
-
-
-def sim_lease():
-    """bin/sim-lease, loaded by path as hooks/guard_simulator.py sim_lease_holds loads it: the one home of start_time and is_live."""
-    if not _sim_lease_module:
-        keep = sys.dont_write_bytecode
-        try:
-            sys.dont_write_bytecode = True
-            path = os.path.join(HERE, "..", "bin", "sim-lease")
-            loader = importlib.machinery.SourceFileLoader("sim_lease", path)
-            spec = importlib.util.spec_from_loader("sim_lease", loader)
-            module = importlib.util.module_from_spec(spec)
-            loader.exec_module(module)
-        finally:
-            sys.dont_write_bytecode = keep
-        _sim_lease_module.append(module)
-    return _sim_lease_module[0]
-
-
 def on_windows():
     return sys.platform.startswith("win")
 
 
-def uname_s():
-    """`uname -s`, or '' when it cannot be read. Not bin/sim-lease's `out`: that module imports fcntl, which Windows lacks, and the
-    off-switch must answer before any sim-lease load."""
+def cmd_out(cmd):
+    """The stdout of a command, stripped; '' when it fails or is missing."""
     try:
-        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, timeout=30)
+        done = _nowindow.run(cmd, capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def uname_s():
+    """`uname -s`, or '' when it cannot be read."""
+    return cmd_out(["uname", "-s"])
+
+
 def queue_off():
-    """True when the queue is off for this host: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows. Loads no
-    sim-lease (bin/sim-lease is_noop reads the same two variables and `uname -s`, but imports fcntl). Windows starts no process here."""
+    """True when the queue is off for this host: CI or GITHUB_ACTIONS is `true`, or the host is neither a Mac nor Windows. Windows starts
+    no process here."""
     if "true" in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
         return True
     return False if on_windows() else uname_s() != "Darwin"
 
 
 def process_start(pid):
-    """Windows: the pid's creation time (git_reads._process_start_ms, epoch ms) as text; None when the pid is confirmed dead;
+    """The pid's start time (git_reads._process_start_ms, epoch ms) as text; None when the pid is confirmed dead;
     git_reads.PROCESS_START_UNREADABLE when the read could not tell."""
     import git_reads
     start = git_reads._process_start_ms(pid)
@@ -182,12 +174,9 @@ def process_start(pid):
 
 
 def start_time(pid):
-    """The start-time text a record holds for pid: sim-lease's `ps -o lstart=` text on a Mac, the creation time in ms on Windows.
-    '' when the pid is dead or the read failed."""
-    if on_windows():
-        start = process_start(pid)
-        return start if isinstance(start, str) else ""
-    return sim_lease().start_time(pid)
+    """The start-time text a record holds for pid (epoch ms). '' when the pid is dead or the read failed."""
+    start = process_start(pid)
+    return start if isinstance(start, str) else ""
 
 
 def alive(entry):
@@ -195,8 +184,6 @@ def alive(entry):
         pid = int(entry.get("pid"))
     except (TypeError, ValueError):
         return False
-    if not on_windows():
-        return sim_lease().is_live({"pid": pid, "start": entry.get("start")})
     if not entry.get("start"):
         return False
     start = process_start(pid)
@@ -210,7 +197,7 @@ def host_hash():
     if not raw:
         found = None
         if sys.platform == "darwin":
-            found = re.search(r'"IOPlatformUUID" = "([0-9A-Fa-f-]+)"', sim_lease().out(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]))
+            found = re.search(r'"IOPlatformUUID" = "([0-9A-Fa-f-]+)"', cmd_out(["ioreg", "-rd1", "-c", "IOPlatformExpertDevice"]))
         raw = found.group(1) if found else socket.gethostname()
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
 
@@ -229,8 +216,12 @@ def say(text):
 
 # ---------------------------------------------------------------- the log
 
+def state_dir():
+    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state")
+
+
 def log_path():
-    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"), "state", "compile-queue.log")
+    return os.path.join(state_dir(), "compile-queue.log")
 
 
 LOG_LOCK_OFFSET = 1 << 40  # Windows byte lock: a byte past any log data, so a reader never meets it (hooks/guard_core.py _log_lock)
@@ -342,49 +333,38 @@ def cmd_waits():
 
 # ---------------------------------------------------------------- the stores
 
-class SimLeaseStore:
-    """The default store on a Mac: compile cells in bin/sim-lease's own state (leases.json under its flock), as lease entries of device
-    `compile` whose slot is the cell's name. The state class, the liveness test and the state folder are sim-lease's. Reads do not reap, so
-    a dead holder's cell is still there for the take that logs it as a takeover; bin/sim-lease reaps it on its own calls like a device lease."""
-    poll_s = LOCAL_POLL_S
+def local_bare(repo_dir, remote):
+    """The bare repo directory a store lives in when the store is a local path (remote `.` in a bare repo, or a remote that is a path to
+    one), else None: only such a store has a `.lock` this run can read and a prune it can run."""
+    base = repo_dir if remote == "." else os.path.join(repo_dir, remote)
+    if all(os.path.exists(os.path.join(base, name)) for name in ("HEAD", "objects", "refs")) and not os.path.exists(os.path.join(base, ".git")):
+        return base
+    return None
 
-    def __init__(self):
-        self.sim = sim_lease()
-        # An older bin/sim-lease has no `reap` option and no compile cells: read as an unreadable store, not a TypeError mid-run.
-        self.skew = None
-        if "reap" not in inspect.signature(self.sim.State).parameters or not hasattr(self.sim, "is_compile"):
-            self.skew = "bin/sim-lease is older than the compile queue (no compile cells); update it"
 
-    def read(self, host):
-        if self.skew:
-            raise StoreUnread(self.skew)
-        prefix = cell_name(host, "")
-        try:
-            with self.sim.State(create=False, reap=False) as state:
-                return {e["slot"]: Cell(e, e) for e in state.data["leases"] if self.sim.is_compile(e) and e["slot"].startswith(prefix)}
-        except OSError as err:
-            raise StoreUnread("cannot read the sim-lease state: %s" % err.strerror) from None
+def init_store(path):
+    """The first use of the default store: a plain `git init --bare` with gc and auto gc off (no run's push may start a gc), so a run is
+    never the one that repacks it. A failure, such as a second first run that lost the init race, is an unread store for this one run."""
+    import lease
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        steps = [(os.path.dirname(path), ["init", "-q", "--bare", path]), (path, ["config", "gc.auto", "0"]),
+                 (path, ["config", "receive.autogc", "false"])]
+        for repo, args in steps:
+            code, out, err = lease._git(repo, args, lease.PUSH_TIMEOUT_S)
+            if code:
+                raise StoreUnread("cannot set up the local store %s: %s" % (path, err or out))
+    except (OSError, lease.Unknown) as err:
+        raise StoreUnread("cannot set up the local store %s: %s" % (path, err)) from None
 
-    def take(self, name, entry, token):
-        try:
-            with self.sim.State(create=True, reap=False) as state:
-                current = next((e for e in state.data["leases"] if self.sim.is_compile(e) and e["slot"] == name), None)
-                # A cell the caller read as a dead holder's may be gone by now, reaped by a sim-lease call: still the take of that cell.
-                if current != token and not (current is None and token is not None and not self.sim.is_live(token)):
-                    return False
-                state.data["leases"] = [e for e in state.data["leases"] if e is not current]
-                state.data["leases"].append(dict(entry, slot=name, device="compile"))
-                return True
-        except OSError as err:
-            raise StoreUnread("cannot write the sim-lease state: %s" % err.strerror) from None
 
-    def give(self, name, holder):
-        try:
-            with self.sim.State(create=False, reap=False) as state:
-                state.data["leases"] = [e for e in state.data["leases"]
-                                        if not (self.sim.is_compile(e) and e["slot"] == name and e.get("holder") == holder)]
-        except OSError as err:
-            raise StoreUnread("cannot write the sim-lease state: %s" % err.strerror) from None
+def default_store():
+    """The default store: the lease family in a local bare repo, ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git, which is its own
+    --repo-dir with remote `.` (nothing is pushed anywhere). It is made on first use."""
+    path = os.path.join(state_dir(), "compile-queue.git")
+    if not os.path.isfile(os.path.join(path, "HEAD")):
+        init_store(path)
+    return GitStore(path, ".")
 
 
 class GitStore:
@@ -395,7 +375,55 @@ class GitStore:
     def __init__(self, repo_dir, remote):
         import lease
         self.lease, self.repo, self.remote = lease, repo_dir, remote
+        self.bare = local_bare(repo_dir, remote)
         self.mine = {}  # cell -> the sha of the record this run pushed, so its give back needs no read
+
+    def lock_verdict(self, name):
+        """A push refused with the cell's ref unmoved: look for the `.lock` of a writer in the local bare repo. A young one is a writer
+        at work, so the store reads as unread (StoreUnread). One older than PUSH_TIMEOUT_S is a hard kill's leftover (receive-pack removes
+        its own, and the push timeout kills only the client): it is renamed away, and only the run whose rename won deletes it. -> True when
+        the take is to be tried again, False when no lock explains the refusal."""
+        if not self.bare:
+            return False
+        lock = os.path.join(self.bare, "refs", "heads", "lease", name + ".lock")
+        try:
+            age = time.time() - os.stat(lock).st_mtime
+        except OSError:
+            return False
+        if age <= self.lease.PUSH_TIMEOUT_S:
+            raise StoreUnread("another writer holds the lock on %s" % name)
+        moved = os.path.join(self.bare, "%s.stale.%d.%s" % (name, os.getpid(), os.urandom(4).hex()))  # outside refs/: no ref read sees it
+        try:
+            os.rename(lock, moved)
+        except FileNotFoundError:
+            return True  # another run's rename won, or the writer finished
+        except OSError as err:
+            raise StoreUnread("cannot clear the stale lock on %s: %s" % (name, err.strerror)) from None
+        with contextlib.suppress(OSError):
+            os.remove(moved)
+        return True
+
+    def prune(self):
+        """The daily prune of a local bare store: at most one a day, set by the mtime of a marker file, `git prune --expire=1.day.ago`. It
+        takes no pack-refs (that brings back a packed-refs lock). A second prune at once is harmless. Run outside the take's count of git
+        starts, and never raises."""
+        if not self.bare:
+            return
+        marker = os.path.join(state_dir(), "compile-queue.pruned")
+        try:
+            if time.time() - os.stat(marker).st_mtime < PRUNE_EVERY_S:
+                return
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return
+        try:
+            os.makedirs(os.path.dirname(marker), exist_ok=True)
+            with open(marker, "a"):
+                os.utime(marker)
+            _nowindow.run(["git", "prune", "--expire=1.day.ago"], cwd=self.bare, capture_output=True, timeout=120)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
     def read(self, host):
         lease = self.lease
@@ -419,6 +447,8 @@ class GitStore:
         try:
             sha = self.lease.put(self.repo, self.remote, name, token or "", "\n".join(lines))
         except self.lease.Refused as err:
+            if self.lock_verdict(name):
+                return False
             raise Refused(str(err)) from None
         except self.lease.Unknown as err:
             raise StoreUnread(str(err)) from None
@@ -900,8 +930,8 @@ def cmd_run(args):
         write_log("", 0, "refused", 2, args.work)
         return 2
     with handling_signals():
-        # Windows has no store yet (a later step): it takes the skip path. queue_off loads no sim-lease, which imports fcntl.
-        noop = queue_off() or on_windows()
+        # Windows queues only when COMPILE_SLOTS names a count: it has no guessed cap, so with none the run takes the skip path.
+        noop = queue_off() or (on_windows() and not compile_slots(os.environ))
         if not noop:
             import guard_core  # the one home of the cloud check
             noop = guard_core.is_cloud()
@@ -923,8 +953,12 @@ def queued(args, cmd, wait_s):
     try:
         host = host_hash()
         nslots = slot_count(os.environ, cpu_count(os.environ))
-        store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
-                 else SimLeaseStore())
+        unread = None
+        try:
+            store = (GitStore(args.repo_dir or os.getcwd(), args.remote or "origin") if (args.repo_dir or args.remote)
+                     else default_store())
+        except StoreUnread as err:  # the run is granted over the cap below, as for any unread store
+            store, unread = None, err
         start = start_time(os.getpid())
         entry = {"holder": "run-%s-%d-%s" % (host, os.getpid(), hashlib.sha1(start.encode("utf-8")).hexdigest()[:6]),
                  "pid": os.getpid(), "start": start, "at": now_utc()}
@@ -935,6 +969,8 @@ def queued(args, cmd, wait_s):
     asked = time.monotonic()
     try:
         try:
+            if unread:
+                raise unread
             grant = acquire(store, host, nslots, entry, wait_s)
             slot, kind = grant.slot, grant.kind
             owned = kind in ("taken", "takeover")
@@ -962,6 +998,8 @@ def queued(args, cmd, wait_s):
             with contextlib.suppress(StoreUnread, Refused):
                 store.give(slot, entry["holder"])
         write_log(slot or "", waited, kind or "stopped", code, args.work, cost)
+        if owned and hasattr(store, "prune"):
+            store.prune()
     return code
 
 
@@ -988,7 +1026,7 @@ def main(argv=None):
     if "--" in argv:
         cut = argv.index("--")
         argv, cmd = argv[:cut], argv[cut + 1:]
-    p = OneLineParser(prog="compile-queue", description="The Mac-wide queue for compiles.")
+    p = OneLineParser(prog="compile-queue", description="The per-machine queue for compiles.")
     sub = p.add_subparsers(dest="verb", required=True)
     run = sub.add_parser("run")
     run.add_argument("--repo-dir")
