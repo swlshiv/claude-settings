@@ -1219,29 +1219,32 @@ class CompileSlotsTest(CompileCase):
             self.assertEqual(self.finish(proc), 0, "run %s did not exit 0: %s" % (label, self.text(label)))
 
     def test_the_queue_is_strict_fifo_an_earlier_waiter_gets_the_next_slot(self):
-        """One slot held by H, and a live ticket of an earlier waiter (this process, seq 1) in the first waiter cell. W2 files a later
-        ticket, then polls. Once H has ended and W2 has polled the free slot, W2 has not started: the earlier live ticket holds the slot.
-        Released, that ticket stops holding it, and W2 takes the slot on its next poll. Without the order, W2 takes the free slot on its
-        first poll."""
+        """One slot held by H. Waiter W1 files its ticket, then waiter W2 files a later one. Once H has ended, the earlier waiter W1 takes
+        the slot within two of its polls, and W2 starts only after W1 has given it back. A mutant that makes each waiter wait on every other
+        live ticket leaves W1 waiting, so the case fails after two polls, not at the hang guard."""
         self.need_queue()
         self.slots(1)
-        queue = self.queue_module()
         holder = self.spawn("H", [], self.latch_cmd("H"), env=self.queue_env())
         self.wait_for("H-start")
-        self.held(waiter_name(QUEUE_HOST, 1), os.getpid(), queue.start_time(os.getpid()), seq=1, holder="run-earlier")
-        counted = os.path.join(self.base, "w2-git-starts.log")
-        second = self.spawn("W2", ["--wait", "60"], self.latch_cmd("W2"), env=self.queue_env(), body=count_body(counted))
+        counted = os.path.join(self.base, "w1-git-starts.log")
+        first = self.spawn("W1", ["--wait", "60"], self.latch_cmd("W1"), env=self.queue_env(), body=count_body(counted))
+        self.wait_until(lambda: "waiting:" in self.text("W1"), "W1 never printed its waiting: line")
+        second = self.spawn("W2", ["--wait", "60"], self.latch_cmd("W2"), env=self.queue_env())
         self.wait_until(lambda: "waiting:" in self.text("W2"), "W2 never printed its waiting: line")
         self.open_latch("H")
         self.assertEqual(self.finish(holder), 0, "H did not exit 0: " + self.text("H"))
         polls = git_starts(counted).count("ls-remote")
         # Two polls after H's end: the first poll's take may still be running when its ls-remote is counted, so the second settles it.
-        self.wait_until(lambda: git_starts(counted).count("ls-remote") >= polls + 2 or "W2-start" in self.events_list(),
-                        "W2 never polled twice after the slot was free: %s" % self.events_list())
-        self.assertNotIn("W2-start", self.events_list(), "W2 took the slot ahead of the earlier waiter: %s; W2 said %r; its git starts %s"
-                         % (self.events_list(), self.text("W2"), git_starts(counted)))
-        self.released(waiter_name(QUEUE_HOST, 1))
-        self.wait_until(lambda: "W2-start" in self.events_list(), "W2 never took the slot the earlier waiter gave up", SLOT_WAIT_CAP_S)
+        self.wait_until(lambda: git_starts(counted).count("ls-remote") >= polls + 2 or "W1-start" in self.events_list(),
+                        "W1 never polled twice after the slot was free: %s" % self.events_list(), SLOT_WAIT_CAP_S)
+        self.assertIn("W1-start", self.events_list(),
+                      "the earlier waiter W1 did not take the free slot in two polls: %s; W1 said %r; its git starts %s"
+                      % (self.events_list(), self.text("W1"), git_starts(counted)))
+        self.open_latch("W1")
+        self.assertEqual(self.finish(first), 0, "W1 did not exit 0: " + self.text("W1"))
+        self.wait_until(lambda: "W2-start" in self.events_list(), "W2 never took the slot W1 gave back", SLOT_WAIT_CAP_S)
+        events = self.events_list()
+        self.assertLess(events.index("W1-end"), events.index("W2-start"), "W2 started before W1 gave its slot back: %s" % events)
         self.open_latch("W2")
         self.assertEqual(self.finish(second), 0, "W2 did not exit 0: " + self.text("W2"))
 
@@ -2103,16 +2106,15 @@ class CompileLocalStoreTest(CompileCase):
                         "the local bare repo holds no compile cell: %s" % refs)
 
     def test_mac_run_loads_no_sim_lease(self):
-        """A run on the default store loads no bin/sim-lease. The case calls queued() in a child, not main(): main() skips on Windows, so
-        on a Windows host the store is the one a Mac run would use."""
-        mark = os.path.join(self.base, "sim-lease-loaded")
-        body = ("def loaded(*args, **kwargs):\n"
-                "    open(%r, 'w').close()\n"
-                "    raise RuntimeError('bin/sim-lease was loaded')\n"
-                "q.sim_lease = loaded\n") % mark
-        proc = self.child(body, self.queued_call(None, None, self.ok_cmd()), **self.queue_env())
-        self.assertFalse(os.path.exists(mark), "a run on the default store loaded bin/sim-lease (child exit %s): its cells belong in the "
-                         "local bare repo" % proc.returncode)
+        """A run on the default store writes no state/sim-lease/ folder. The case calls queued() in a child, not main(): main() skips on
+        Windows, so on a Windows host the store is the one a Mac run would use. The local bare repo is checked first, so the run is shown
+        to have taken the default store, and the folder's absence means something."""
+        proc = self.child("", self.queued_call(None, None, self.ok_cmd()), **self.queue_env())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.isdir(self.bare_store()),
+                        "the run did not take the default store: no local bare repo at %s" % self.bare_store())
+        sim_dir = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "sim-lease")
+        self.assertFalse(os.path.exists(sim_dir), "a run on the default store made %s: its cells belong in the local bare repo" % sim_dir)
 
     @unittest.skipUnless(os.name == "nt", "the Windows queue: COMPILE_SLOTS on Windows is the switch this case names")
     def test_windows_compile_slots_1_second_run_waits(self):
@@ -2150,6 +2152,28 @@ class CompileLocalStoreTest(CompileCase):
         self.assertFalse(os.path.exists(lock), "the stale .lock is still there after the run")
         self.assertEqual(self.extra_files(), [], "a copy of the stale .lock was left behind")
         self.assertEqual(self.last_fields().get("kind"), "taken", "kind=%s: a stale .lock, want taken" % self.last_fields().get("kind"))
+
+    def test_a_young_lock_swapped_in_before_the_stale_rename_is_kept(self):
+        """The stale-lock race. Run A stats a stale .lock. Before A renames it, run B renames that lock away and deletes it, and writer C
+        leaves a young .lock at the same path. The patch makes that happen between A's stat and A's rename: on the first rename of the
+        lock's path it swaps the lock. A's rename then moves C's young lock, so the young lock must still be on the cell's ref afterwards."""
+        lock = self.plant_lock(old=True)
+        swapped = os.path.join(self.base, "swapped")
+        body = ("import os\n"
+                "real_rename = os.rename\n"
+                "def swap_then_rename(src, dst, *args, **kwargs):\n"
+                "    if os.path.basename(src) == %r and not os.path.exists(%r):\n"
+                "        open(%r, 'w').close()\n"
+                "        os.remove(src)\n"
+                "        with open(src, 'w', encoding='utf-8') as handle:\n"
+                "            handle.write('young writer\\n')\n"
+                "    return real_rename(src, dst, *args, **kwargs)\n"
+                "os.rename = swap_then_rename\n") % (os.path.basename(lock), swapped, swapped)
+        proc = self.run_store(self.ok_cmd(), body=body)
+        self.assertTrue(os.path.exists(swapped), "the race did not run: no rename of the stale .lock was reached (exit %s: %s)"
+                        % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.exists(lock), "a run renamed away a young .lock that a writer left after its stale check (exit %s)"
+                        % proc.returncode)
 
     def test_daily_prune_drops_old_unreachable_keeps_live(self):
         """The daily prune of the store drops an unreachable object three days old and keeps a reachable one of the same age. The fixture
@@ -2192,7 +2216,8 @@ class CompileLocalStoreTest(CompileCase):
         self.assertEqual(proc.returncode, 0, "exit %s: a `cannot lock ref` push with the ref unmoved refused the run: %s"
                          % (proc.returncode, proc.stderr.strip()))
         self.assertTrue(os.path.exists(mark), "the run's command did not run")
-        self.assertNotEqual(self.last_fields().get("kind"), "refused", "the run logged kind=refused")
+        kind = self.last_fields().get("kind")
+        self.assertEqual(kind, "unread", "kind=%s: a `cannot lock ref` push with the ref unmoved, want unread" % kind)
 
     def test_young_lock_never_removed(self):
         """Control: a young .lock on the cell's ref stays where it is, with no copy beside it. The run may refuse or read unread; it never

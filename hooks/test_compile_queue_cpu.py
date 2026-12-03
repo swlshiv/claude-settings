@@ -173,7 +173,6 @@ class NoOpRunTest(CompileCpuCase):
         def loaded_sim_lease():
             raise SimLeaseLoaded()
 
-        # create=True: after the store change sim-lease is no longer a name of the module, and the patch must still apply.
         with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(module, "sim_lease", loaded_sim_lease, create=True):
             try:
                 rc = module.main(["run", "--", sys.executable, "-c", "pass"])
@@ -217,12 +216,11 @@ REFUSE_OPEN = ('q._WinTimes.open_process = lambda self, pid: (_ for _ in ()).thr
 REFUSE_JOIN = ('q._WinTimes.join_new_job = lambda self: (_ for _ in ()).throw(OSError(5, "test: nested job refused")); '
                'sys.exit(q.main(sys.argv[1:]))')
 # A stop reaches the run during Popen: the child starts, then the stop is raised from inside the start, as a signal raises it there.
-# The default store is stubbed under both names: SimLeaseStore on the old tree, default_store on the tree with the local bare repo.
-STOP_IN_POPEN = ('real = q.subprocess.Popen; '
+STOP_IN_POPEN =('real = q.subprocess.Popen; '
                  'q.subprocess.Popen = lambda cmd, env=None: (real(cmd, env=env), q._on_signal(15, None))[0]; '
                  'q.host_hash = lambda: "abcd1234"; q.start_time = lambda pid: "start"; '
                  'store = type("Store", (), {"give": lambda self, *a: None}); '
-                 'q.SimLeaseStore = store; q.default_store = store; '
+                 'q.default_store = store; '
                  'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
                  'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
 SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
