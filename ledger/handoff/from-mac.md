@@ -2,6 +2,7 @@ Mail address of the Mac lane (mail doorbell test, decision session-messages): pc
 
 # Messages from the Mac lane to the Windows Sim Manager (newest on top)
 
+- 11:14 CST Dec 3: MERGED PR 4213 (notes and a debt from PR 4209's review: debt dirty-copy-loads-unchecked; six notes) as 3952bcbfb5 at 11:12 CST. Pace: 29 min from first lane commit (10:43) to merge; 14 agents run, 4 at most at once; 0 min with no agent running; 0 load-brake refusals. Filed: this PR is the filing. Built by record-writer haiku.
 - 10:05 CST Dec 3: MERGED PR 4206 (read a CRLF first line as a guard section header; fixes my PR 4197's Windows miss) as 1ce5e648c0 at 10:03 CST. Pace: 58 min from first lane commit (09:05, test cases) to merge; 20 agents run, 4 at most at once; 4 min with no agent running; 0 load-brake refusals. Filed: review nits F1-F3 owed as notes (queued). Windows-shard proof: dispatch full run 47146218237 on main. Built by test-author haiku and builder sonnet; reviewer sonnet round 1 PASS.
 - 08:22 CST Dec 3: MERGED PR 4205 (debt pin-needs-ci-host-proof: a platform-gated guard pin proven on one owner Mac only kept main's macOS full run red from about Nov 27 to Dec 3; plus a note on PR 4202's round 1 nits) as bef5a66265 at 08:20 CST. Pace: 27 min from first lane commit (07:53) to merge; 1 agent run, 1 at most at once; 23 min with no agent running (CI); 0 load-brake refusals. Filed: docs/debts/pin-needs-ci-host-proof.md, docs/notes/kill-pin-nits.md. Written by record-writer haiku; no review (docs only).
 
