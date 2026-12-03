@@ -13,9 +13,11 @@ NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # matches the word "owner
 # Phrases that name a lane, a session or a self-pick as the one who picked the number. They match picker wording only,
 # never the bare words, because an outside source may say "session transcripts" and a note may say "this lane".
 NAMES_SELF_PICK = re.compile(
-    r"\bself[- ]?picks?\b|\bour own (pick|choice)\b|\bown pick\b|\b(lane|session)(?:'s|s')? (?:own )?(pick|choice)\b"
-    r"|\b(?:picked|chosen|chose|selected|set|decided) by (?:this |the |a |our )?(?:lane|session)\b"
-    r"|\b(?:this|the|our) (?:lane|session) (?:picked|chose|selected|set|decided)\b",
+    r"\bself[- ]?pick(?:s|ed)?\b|\bour own (pick|choice)\b|\bown pick\b|\bmy (?:pick|choice)\b"
+    r"|\bI (?:picked|chose|selected|decided)\b|\bpicked here\b"
+    r"|\b(?:lane|session)(?:'s|s')? (?:own )?pick\b"
+    r"|\b(?:picked|chosen|chose|selected|decided) by (?:this |the |a |our )?(?:lane|session)\b"
+    r"|\b(?:this |the |our )?(?:lane|session) (?:picked|chose|selected|decided)\b",
     re.IGNORECASE)
 REQUIRED = ("id", "value", "unit", "imposer", "source", "date")
 ID_FORM = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
