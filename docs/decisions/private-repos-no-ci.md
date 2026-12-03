@@ -7,7 +7,7 @@ slug: private-repos-no-ci
 
 ## The ruling
 
-This record says how CI works in a private (paid) repo, under the owner's Dec 3 2026 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI. The title takes its wording from the 14:46 CST words below. Owner ruling, Dec 3 2026, word for word:
+This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI. The title takes its wording from the 14:46 CST words below. Owner ruling, 2026-12-03, word for word:
 
 - 14:34 CST, typed in the OFCI session and relayed by it: "oh tell sim manager this is so stale now why does it still exist"
 - 14:39 CST, in Sim Manager's chat: "id say maybe we just delete the ruling?"
@@ -37,12 +37,10 @@ Under `"none"`, nothing: the tool reads no CI run at all, no check row and no wo
 - Under `"none"`, a pending required check on the base's branch protection is still GitHub's to refuse. The tool names that cause when GitHub reads the pull request BLOCKED.
 - Under `"none"` or `"first-proof"` (`no_ci`, in `confirm`), the tool assumes no check runs on a commit it pushes, so a heal pushes and merges in one run.
 
-## Open with the owner
+## Owner rulings on hosted CI
 
-Two questions are open with the owner. This record gives no answer to either.
-
-- Who decides that a private repo goes onto hosted CI?
-- What stops hosted CI spend?
+- Who turns hosted CI on: the owner rules on each private repo before it turns on hosted CI. Owner, 17:04 CST, Dec 3 2026, typed in the Mac lane's chat, answering option 75b ("you rule on each repo"): "yes me". Relayed by mail 57148fbf65b3 to Sim Manager, 17:06 CST.
+- What stops hosted CI spend: the org's Actions budget is the one spend stop. There is no per-repo minutes cap. Owner, 17:04 CST, Dec 3 2026, typed in the Mac lane's chat, answering option 76a ("the org budget is the one stop"): "correct". Relayed by mail 57148fbf65b3 to Sim Manager, 17:06 CST.
 
 Kind: build
 Plan: docs/decisions/private-repos-no-ci.md#the-value (all)
