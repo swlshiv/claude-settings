@@ -268,6 +268,26 @@ WORKTREE_HOME_REASON = (
 )
 
 
+def worktree_home_reason(payload, cwd: str) -> str:
+    """The worktree-home refusal text. It names the agent's recorded home, never the refused target. A
+    home that is gone also says to spawn a fresh agent: a resume of this one stays refused. A call with
+    no readable record gets WORKTREE_HOME_REASON. File reads, no git beyond the record's own."""
+    status, home, _ = agent_worktree_home(payload, drive_form_cwd(cwd))
+    if status != "home" or not home:
+        return WORKTREE_HOME_REASON
+    if os.path.isdir(home):
+        return (
+            "Rule (worktree home): this call reaches outside this agent's own working tree, which is "
+            + home + ". "
+            "Remedy: make no further change outside it. Stop, and report this to your orchestrator."
+        )
+    return (
+        "Rule (worktree home): this agent's own working tree, " + home + ", is gone. "
+        "Remedy: make no further change. Stop, and report this to your orchestrator, who must spawn "
+        "a fresh agent: a resume of this one stays refused."
+    )
+
+
 OTHER_CHECKOUT_REASON = (
     "Rule (other checkout): this write lands in another checkout of this clone, not the one this "
     "session stands in. "
@@ -283,6 +303,34 @@ OTHER_CHECKOUT_CD_REASON = (
     "Remedy: stay in your own checkout. To work in a checkout you own, call the EnterWorktree tool "
     "with `path` set to it. To read another one, use `git -C <dir>` or a path."
 )
+
+
+# The session's record as it stood before this call's `session_home_keep` wrote it: a session whose
+# first call is the refused one has no recorded home yet, so its refusal names none.
+PRIOR_SESSION_HOME = {"home": ""}
+
+
+def other_checkout_cd_reason(tool_input) -> str:
+    """The other-checkout refusal text for a `cd` into another checkout of this clone. A session with a
+    home recorded before this call (PRIOR_SESSION_HOME) gets it named. A `cd` chained to a read-only
+    command also hears that `git -C` or Read and Grep already pass, with no EnterWorktree advice; a `cd`
+    chained to a write keeps the EnterWorktree call. A bare `cd`, and a call with no readable home, keep OTHER_CHECKOUT_CD_REASON."""
+    home = PRIOR_SESSION_HOME["home"]
+    raw = str(tool_input.get("command", "") or "") if isinstance(tool_input, dict) else ""
+    if not home or not raw:
+        return OTHER_CHECKOUT_CD_REASON
+    segments = split_segments(strip_heredoc_bodies(raw), [])
+    bare = all((_segment_cd_target(segment_tokens(segment), ("cd", "set-location", "pushd")) is not None)
+               for segment in segments if segment_tokens(segment))
+    if bare:
+        return OTHER_CHECKOUT_CD_REASON
+    head = ("Rule (other checkout): this command changes directory into another checkout of this clone, "
+            "not the one this session stands in, which is " + home + ". ")
+    if shell_may_write(raw):
+        return head + "Remedy: " + OTHER_CHECKOUT_CD_REASON.split("Remedy: ", 1)[1]
+    return (head + "Remedy: stay in your own checkout. `git -C <dir>`, a path, Read and Grep already read "
+            "another checkout, so this command needs no change of directory.")
+
 
 OTHER_CLONE_DETAIL = "write into another clone: "
 OTHER_CLONE_CD_DETAIL = "cd into another clone: "
@@ -342,6 +390,13 @@ def worktree_home_hit(payload, tool: str, tool_input: dict, cwd: str) -> str:
 # redirect onto a stream (`2>&1`) or the null device writes no checkout, so it is dropped first.
 SHELL_QUIET_REDIRECT = re.compile(r"\d*>>?[ \t]*(?:&[0-9-]|/dev/null\b)")
 SHELL_WRITE_HINT = re.compile(r">|" + MUTATING_COMMAND + r"|\bsed\b")
+
+
+def shell_may_write(raw: str) -> bool:
+    """True when the shell command RAW may write a file: a write hint outside a quiet redirect, or an
+    interpreter that may write. It repeats the test in `other_checkout_hit`, whose line a mutant anchors on
+    (`hooks/mutate_guard.py`, "a quiet redirect pays the git read"); fold the two when that anchor moves."""
+    return bool(SHELL_WRITE_HINT.search(SHELL_QUIET_REDIRECT.sub(" ", strip_heredoc_bodies(raw)))) or interpreter_may_write(raw)
 
 
 def _owning_checkout(path: str, roots) -> str:
@@ -749,6 +804,7 @@ def session_home_keep(payload, tool: str, cwd: str) -> None:
                 held = handle.read().strip()
         except OSError:
             held = ""
+        PRIOR_SESSION_HOME["home"] = held
         if tool == "ExitWorktree":
             # An exit ends a record whose worktree still stands, from any cwd. A record whose
             # worktree is gone stays, and the guard keeps judging.
