@@ -1,0 +1,6 @@
+# The reviewed merge rule admits a ledger write through stdout
+
+- **What.** `merge --reviewed --ledger --live FILE --verdicts FILE --out PATH` is refused since this PR when PATH is outside the temp roots (`realpath(tempfile.gettempdir())` and `realpath("/tmp")`). The route that stays open is stdout: `bin/merge --reviewed --live F --ledger --verdicts V > FILE` writes anywhere, and `Bash(bin/merge --reviewed *)` may admit the redirect (the harness matcher is unmeasured). The `settings.json` entry "Merge Tool Read Checks" says `--reviewed` "only reads and prints", which is not true for `--ledger --out`.
+- **Where.** `settings.json` `permissions.allow`: the `Bash(bin/merge --reviewed *)` rule and its `Bash(~/.claude/bin/merge --reviewed *)` twin, and the "Merge Tool Read Checks" text in `autoMode`. `merge/merge.py`: the `--ledger` and `--out` argument checks in `main()`.
+- **Decision.** `auto-mode-owner-acts` (which acts auto mode allows with no ask).
+- **Retire.** Closes when the rule no longer admits `--ledger`, or the redirect is measured as refused by the harness matcher and the "Merge Tool Read Checks" text is true. Check: `hooks/test_auto_mode_allow.py`, once it holds a case that fails on today's rule. The test passes today, so a builder adds that case first.

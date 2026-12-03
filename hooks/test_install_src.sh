@@ -6339,12 +6339,17 @@ move_install_shimmed() {
   move_install
   PATH=$shim_path_was; export PATH
 }
-merge_rule_count() { jq '[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length' "$h/.claude-cfg/settings.json" 2>/dev/null; }
-# The count main's merge/cloud_allow.json holds, read from the fixture's main (move_fixture set fx): install must write that many.
-want_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+# The merge-tool allow rules, counted by their home shim. One filter, so the installed file and main's settings.json count alike.
+MERGE_RULE_COUNT_JQ='[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length'
+merge_rule_count() { jq "$MERGE_RULE_COUNT_JQ" "$h/.claude-cfg/settings.json" 2>/dev/null; }
+# The count install must write, read from the fixture's main (move_fixture set fx): main's settings.json carries its read-only merge
+# rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_merge.py's RepoMergeRules pins.
+want_repo_merge_count() { git -C "$fx/src" show HEAD:settings.json | jq "$MERGE_RULE_COUNT_JQ"; }
+want_cloud_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
 
-# The count comes from the rules file, which holds the role rules as well as the confirm rules, so a tier added to the file needs no edit here.
-# A file with no rules fails: an empty file would otherwise pass as 0 = 0.
+# The count is main's merge rules plus the rules file's, so a tier added to the rules file needs no edit here. The rules file itself
+# must hold rules: an empty file would otherwise pass as 0 = 0.
 caseM1() {
   name="caseM1: a clean, detached checkout on an old main commit moves to main and gets the merge allow rules"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
@@ -6354,10 +6359,10 @@ caseM1() {
     bad "$name" "install.sh exited $rc: $(install_problems)"
   elif [ "$(git -C "$co" rev-parse HEAD)" != "$want" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null; then
     bad "$name" "the checkout is not detached at main [$want]: $(git -C "$co" rev-parse HEAD) $(install_problems)"
-  elif ! [ "$(want_merge_count)" -gt 0 ]; then
+  elif ! [ "$(want_cloud_count)" -gt 0 ]; then
     bad "$name" "main's merge/cloud_allow.json in the fixture has no allow rules, so the count proves nothing"
   elif [ "$(merge_rule_count)" != "$(want_merge_count)" ]; then
-    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count) from main's merge/cloud_allow.json"
+    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_count) from merge/cloud_allow.json"
   elif [ "$(git -C "$co" rev-parse --is-shallow-repository)" != false ]; then
     bad "$name" "the fetch made the checkout shallow"
   else

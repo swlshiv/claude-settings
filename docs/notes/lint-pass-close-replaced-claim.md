@@ -1,0 +1,1 @@
+- lint-pass-close-replaced-claim: On PR 4221's head (read-only merge modes from one constant), docs/decisions/auto-mode-owner-acts.md line 99 says a lint PASS on a batch integration PR calls close_replaced. merge/merge.py lane_lint calls only reopen_dropped. close_replaced is called only from draft_step. Seen: 2026-12-03 x1

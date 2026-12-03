@@ -7,6 +7,7 @@
       "imposer": "Claude Code hooks",
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "The default timeout of an agent hook."
     },
     {
@@ -14,8 +15,9 @@
       "value": 600,
       "unit": "s",
       "imposer": "Claude Code Bash tool",
-      "source": "https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: the most the model can set for a foreground Bash or PowerShell command (default 600000 ms, 10 minutes)",
+      "source": "https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: \"Maximum timeout the model can set for a foreground Bash or PowerShell tool command, in milliseconds (default: 600000, or 10 minutes).\"",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "A foreground command that runs longer is cut. The cap is the larger of this and BASH_DEFAULT_TIMEOUT_MS."
     },
     {
@@ -25,6 +27,7 @@
       "imposer": "Claude Code hooks",
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it."
     },
     {
@@ -34,6 +37,7 @@
       "imposer": "Claude Code compaction",
       "source": "hooks/cc_compaction_baseline.json facts.blocking_margin (Claude Code 2.1.316) and decision precompact-handoff item 1: the hard trigger is the effective window minus 13,000",
       "date": "2026-11-01",
+      "source_kind": "outside-code",
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record and baseline on 2026-12-02."
     },
     {
@@ -43,6 +47,7 @@
       "imposer": "Claude Code compaction",
       "source": "decision precompact-handoff item 1: the compact window defaults to 500,000 when no env or settings value sets it (Claude Code 2.1.316)",
       "date": "2026-11-01",
+      "source_kind": "outside-code",
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record on 2026-12-02."
     },
     {
@@ -52,6 +57,7 @@
       "imposer": "Claude Code compaction",
       "source": "hooks/cc_compaction_baseline.json facts.output_reserve (Claude Code 2.1.316) and decision precompact-handoff item 1: E is the window minus min(max output tokens, 20,000)",
       "date": "2026-11-01",
+      "source_kind": "outside-code",
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record and baseline on 2026-12-02."
     },
     {
@@ -61,6 +67,7 @@
       "imposer": "Claude Code compaction",
       "source": "hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/precompact_handoff.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on)",
       "date": "2026-11-01",
+      "source_kind": "outside-code",
       "note": "Date is the record's code read of Claude Code 2.1.316; this lane re-read the record and baseline on 2026-12-02. Remote flags can change it."
     },
     {
@@ -70,6 +77,7 @@
       "imposer": "GitHub Actions, GitHub-hosted runners",
       "source": "https://docs.github.com/en/actions/reference/limits: \"Each job in a workflow can run for up to 6 hours of execution time. If a job reaches this limit, the job is terminated and fails.\"",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "Self-hosted runners allow 5 days."
     },
     {
@@ -79,8 +87,11 @@
       "imposer": "Claude Code hooks",
       "source": "read from code, app 2.1.334",
       "date": "2026-12-02",
+      "source_kind": "outside-code",
       "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
-      "fields": ["additionalContext"],
+      "fields": [
+        "additionalContext"
+      ],
       "enforced": false,
       "verified": false
     },
@@ -91,8 +102,11 @@
       "imposer": "Claude Code hooks",
       "source": "read from code, app 2.1.334",
       "date": "2026-12-02",
+      "source_kind": "outside-code",
       "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
-      "fields": ["permissionDecisionReason"],
+      "fields": [
+        "permissionDecisionReason"
+      ],
       "enforced": false,
       "verified": false
     },
@@ -103,8 +117,11 @@
       "imposer": "Claude Code hooks",
       "source": "read from code, app 2.1.334",
       "date": "2026-12-02",
+      "source_kind": "outside-code",
       "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
-      "fields": ["reason"],
+      "fields": [
+        "reason"
+      ],
       "enforced": false,
       "verified": false
     },
@@ -115,8 +132,11 @@
       "imposer": "Claude Code hooks",
       "source": "read from code, app 2.1.334",
       "date": "2026-12-02",
+      "source_kind": "outside-code",
       "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
-      "fields": ["stopReason"],
+      "fields": [
+        "stopReason"
+      ],
       "enforced": false,
       "verified": false
     },
@@ -127,8 +147,11 @@
       "imposer": "Claude Code hooks",
       "source": "read from code, app 2.1.334",
       "date": "2026-12-02",
+      "source_kind": "outside-code",
       "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
-      "fields": ["systemMessage"],
+      "fields": [
+        "systemMessage"
+      ],
       "enforced": false,
       "verified": false
     },
@@ -137,10 +160,14 @@
       "value": 10000,
       "unit": "chars",
       "imposer": "Claude Code hooks",
-      "source": "https://code.claude.com/docs/en/hooks.md: a hook's additionalContext, systemMessage and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters; over the cap the output goes to a file and a preview of up to 2,000 characters replaces it. Verified on Claude Code 2.1.334 (docs/plans/hook-cap-test-1202.md: additionalContext over the cap is replaced by a file and a preview)",
+      "source": "https://code.claude.com/docs/en/hooks.md: \"A hook's `additionalContext`, `systemMessage`, and `initialUserMessage` strings, and its plain stdout, are capped at 10,000 characters\" and \"The 10,000-character cap has no setting or environment variable to raise it.\" Verified on Claude Code 2.1.334 (docs/plans/hook-cap-test-1202.md: additionalContext over the cap is replaced by a file and a preview; q55 run: a hook's plain stdout over the cap is replaced the same way at SessionStart and UserPromptSubmit)",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "Counted per string. No setting raises it. PreCompact stdout is exempt.",
-      "fields": ["additionalContext"],
+      "fields": [
+        "additionalContext",
+        "stdout"
+      ],
       "enforced": true,
       "verified": true
     },
@@ -149,8 +176,9 @@
       "value": 3600,
       "unit": "s",
       "imposer": "Claude Code prompt cache",
-      "source": "https://code.claude.com/docs/en/prompt-caching.md, section \"Which TTL each request gets\": the main conversation gets a one-hour cache only on a Claude subscription within the plan's included usage; usage credits, an API key or a cloud provider get five minutes",
+      "source": "https://code.claude.com/docs/en/prompt-caching.md, section \"Which TTL each request gets\": \"Unless you choose a TTL yourself, Claude Code requests the one-hour TTL only on a Claude subscription within your plan's included usage.\" Usage credits, an API key or a cloud provider get five minutes",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "The same fact also sits in hooks/ci_wait_cap.json (cache_lifetime_seconds, read 2026-11-14). A later step folds that file into this row."
     },
     {
@@ -160,6 +188,7 @@
       "imposer": "Claude Code hooks",
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "The default timeout of a prompt hook. Also noted in docs/plans/builtin-hook-survey.md."
     },
     {
@@ -169,6 +198,7 @@
       "imposer": "Claude Code Read tool",
       "source": "https://code.claude.com/docs/en/tools-reference.md, Large files: \"By default one call returns at most 25,000 tokens\"; https://code.claude.com/docs/en/env-vars.md, CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "A Read with allow_large can go past it."
     },
     {
@@ -179,6 +209,7 @@
       "owner_picked": true,
       "source": "owner, 12:59 CST Dec 2 2026: keep (rule roles-review-cap-three)",
       "date": "2026-12-02",
+      "source_kind": "owner-ruling",
       "note": "Round 4 needs the owner's grant."
     },
     {
@@ -186,8 +217,9 @@
       "value": 30,
       "unit": "days",
       "imposer": "Claude Code transcript cleanup",
-      "source": "https://code.claude.com/docs/en/settings-reference.md, cleanupPeriodDays: Default 30; a background sweep deletes session transcripts older than the retention period",
+      "source": "https://code.claude.com/docs/en/settings-reference.md, cleanupPeriodDays: \"Claude Code runs the deletion as a background sweep after a session starts, as long as it can safely determine the retention period.\" Default: 30",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "The owner can set cleanupPeriodDays; 30 is the value when none is set."
     },
     {
@@ -197,6 +229,7 @@
       "imposer": "Windows CreateProcessW",
       "source": "https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw, lpCommandLine: \"The maximum length of this string is 32,767 characters, including the Unicode terminating null character.\"",
       "date": "2026-12-02",
+      "source_kind": "outside-doc",
       "note": "Counts the terminating null."
     }
   ]

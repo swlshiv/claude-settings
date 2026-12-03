@@ -2075,6 +2075,17 @@ def worktree_home_cd_exempt_case():
     return True, "the recorded home, the own red-run folder and the session's recorded home pass"
 
 
+def _names_outside_own_home(reason, home, paths):
+    """True when REASON names one of PATHS, or a path under the test root other than HOME, the caller's own
+    recorded home. A worktree-home refusal may name that home (gripe fix 62a item 5, owner, 22:49 CST Dec 2),
+    in any of its spellings. The home is cut only where it ends, so a folder whose name starts with the same
+    text, such as `agent-<id>b-red`, still counts as named."""
+    rest = reason
+    for form in (home, os.path.realpath(home), slash(home), slash(os.path.realpath(home))):
+        rest = re.sub(re.escape(form) + r"(?![\w-])", "", rest)
+    return any(text in rest for text in tuple(paths) + (ROOT, slash(ROOT)))
+
+
 def worktree_home_red_write_case():
     """Rule 0, other-checkout, the write act's exemption for the caller's own red-run folder: an
     agent's writes into `agent-<its id>-red` pass from its home, as a `cd` chained to a write, a `cp`,
@@ -2115,8 +2126,8 @@ def worktree_home_red_write_case():
     for target in (sibling_red, prefix_trap, primary):
         for tool, tool_input in writes_into(target):
             got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
-            if got != "deny" or any(text in reason for text in (ROOT, slash(ROOT), target, slash(target))):
-                problems.append("%s: want deny naming no path, got %s (%s)"
+            if got != "deny" or _names_outside_own_home(reason, home, (target, slash(target))):
+                problems.append("%s: want deny naming no path but its own home, got %s (%s)"
                                 % (label(tool, tool_input), got, reason[:120]))
     for tool, tool_input in writes_into(red):
         got, reason = _decide_full(tool, home, **tool_input)
@@ -2153,8 +2164,8 @@ def worktree_home_red_root_case():
         got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
         if tool == "Bash":
             problems += _other_checkout_problems(label, got, reason, paths)
-        elif got != "deny" or any(text in reason for text in paths):
-            problems.append("%s: want deny naming no path, got %s (%s)" % (label, got, reason[:120]))
+        elif got != "deny" or _names_outside_own_home(reason, home, (red, slash(red))):
+            problems.append("%s: want deny naming no path but its own home, got %s (%s)" % (label, got, reason[:120]))
     for label, tool, tool_input in (
         ("cp t.py <red>/", "Bash", {"command": "cp t.py %s/" % slash(red)}),
         ("cd <red> && cp x .", "Bash", {"command": "cd %s && cp x ." % slash(red)}),
@@ -2191,8 +2202,8 @@ def worktree_home_red_nested_case():
         got, reason = _decide_full(tool, home, agent_id=CD_AGENT_HOME, **tool_input)
         if tool == "Bash":
             problems += _other_checkout_problems(label, got, reason, paths)
-        elif got != "deny" or any(text in reason for text in paths):
-            problems.append("%s: want deny naming no path, got %s (%s)" % (label, got, reason[:120]))
+        elif got != "deny" or _names_outside_own_home(reason, home, (nested, slash(nested), lane_b, slash(lane_b))):
+            problems.append("%s: want deny naming no path but its own home, got %s (%s)" % (label, got, reason[:120]))
     if problems:
         return False, "; ".join(problems)
     return True, "a red-run folder nested under another linked worktree is refused to a cd, a shell write and a Write"
