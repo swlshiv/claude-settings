@@ -65,7 +65,8 @@ def main(argv):
         return 2
     try:
         with open(os.path.join(top, ".github", "stamp.json"), encoding="utf-8") as f:
-            checks = json.load(f).get("merge", {}).get(DIFF_KEY if diff else "readyChecks")
+            cfg = json.load(f)
+            checks = cfg.get("merge", {}).get(DIFF_KEY if diff else "readyChecks")
     except (OSError, ValueError, AttributeError) as e:
         print("unknown cheap-lints: .github/stamp.json cannot be read: %s" % e)
         return 2
@@ -83,6 +84,12 @@ def main(argv):
     except ImportError as e:
         print("unknown cheap-lints: the merge tool cannot be loaded: %s" % e)
         return 2
+    if diff:  # a malformed row list is refused by the merge tool's own shape check, never read as rows
+        try:
+            merge.parse_config(top, cfg, "HEAD", "this checkout", merge.DEFAULT_CONFIG, "", fill=False, caps=False)
+        except merge.Stop as e:
+            print("unknown cheap-lints: %s" % " ".join(str(e).split()))
+            return 2
     body = os.environ.get("PR_BODY")
     if body is None:  # the records step reads the PR body; with none it cannot judge, and the merge tool's ready step (which has the body) is the gate for it
         kept = [c for c in checks if (merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) != merge.RECORDS_STEP]
