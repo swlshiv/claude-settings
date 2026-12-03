@@ -92,4 +92,15 @@ ats_write("agent-tree-scratch: an agent's Write of a pr-body file that is not .m
           os.path.join(ATS_TREE, "docs", "pr-body.txt"), content="body\n")
 ats_shell("agent-tree-scratch: an agent's cat of pr-body.md, a read, passes", "allow", "cat pr-body.md")
 
+# ---- E. Passes: a cleanup, a move, and the .sh and tmp/ names the rule does not reach. Each has a mutant that refuses it.
+ats_shell("agent-tree-scratch: an agent's rm of pr-body.md in its worktree passes", "allow", "rm pr-body.md")
+ats_shell("agent-tree-scratch: an agent's mv of pr-body.md into the session scratchpad passes", "allow",
+          "mv pr-body.md " + ATS_SCRATCH_CMD + "/")
+ats_shell("agent-tree-scratch: an agent's mv of pr-body.md to a name outside the list in its worktree passes", "allow",
+          "mv pr-body.md docs/body.md")
+ats_write("agent-tree-scratch: an agent's Write of scripts/tmp-cut.sh, a .sh file outside tmp/, passes", "allow",
+          os.path.join(ATS_TREE, "scripts", "tmp-cut.sh"), content="echo 1\n")
+ats_write("agent-tree-scratch: an agent's Write of tmp/x.txt, a file under tmp/ that is not a .sh, passes", "allow",
+          os.path.join(ATS_TREE, "tmp", "x.txt"), content="note\n")
+
 TEMP_DIR = ATS_SAVED_TEMP
