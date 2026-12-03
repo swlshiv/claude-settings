@@ -117,6 +117,10 @@ def tree_listed(cwd, path):
 
 def put(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if isinstance(text, bytes):  # the bytes as given, so a case writes its line ends the same on every platform
+        with open(path, "wb") as f:
+            f.write(text)
+        return
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
@@ -11835,6 +11839,10 @@ def page(*names):
 
 def put_lf(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if isinstance(text, bytes):  # the bytes as given, so a case writes its line ends the same on every platform
+        with open(path, "wb") as f:
+            f.write(text)
+        return
     with open(path, "w", newline="\n") as f:
         f.write(text)
 
@@ -12155,6 +12163,10 @@ def section_text(number):
     """A guard test section file: its first line names its number, as hooks/test_guard.py reads it."""
     return "# section %d\n" % number
 
+def section_crlf(number):
+    """section_text with CRLF line ends, as bytes: what a Windows editor saves, and what git keeps when core.autocrlf is false."""
+    return section_text(number).replace("\n", "\r\n").encode("utf-8")
+
 class ClaimSectionNumber(RecordsEnv):
     """A guard test section file carries its number in its name and in its header. The claim numbers only pending records (the --claim pass of
     actions/stamp/stamp.mjs), and this repo's stamp config lists no kinds, so no claim touches a section file. The duplicate check reads the
@@ -12165,11 +12177,17 @@ class ClaimSectionNumber(RecordsEnv):
         super().setUp()
         self.kinds_off()  # this repo's stamp config lists no kinds: the claim has nothing to number
 
-    def cut_head_and_land_main(self, head_file, head_number):
+    def no_newline_translation(self):
+        """Each clone keeps the line ends a case writes: core.autocrlf false, so the runner's own git config turns no CRLF into LF."""
+        for repo in (self.co, self.other):
+            sh(repo, "git", "config", "core.autocrlf", "false")
+
+    def cut_head_and_land_main(self, head_file, head_number, text=section_text, main_text=section_text):
         """The head adds head_file, then main lands SECTION_ON_MAIN from the second clone, as another head's merge does after this one was cut.
+        `text` and `main_text` are the file texts of the head's section file and main's, each a function of the number: section_text, or section_crlf.
         Scope first: main holds its file, the head holds its own and not main's. -> the refs before the run."""
-        self.on("feat", {head_file: section_text(head_number)}, "guard section for the head")
-        self.main_moves({SECTION_ON_MAIN: section_text(43880)})
+        self.on("feat", {head_file: text(head_number)}, "guard section for the head")
+        self.main_moves({SECTION_ON_MAIN: main_text(43880)})
         self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
         self.assertIn(head_file, self.tree_names("origin/feat"), "fixture: the head does not add its own section file")
         self.assertNotIn(SECTION_ON_MAIN, self.tree_names("origin/feat"), "fixture: the head already holds main's section file")
@@ -12184,6 +12202,34 @@ class ClaimSectionNumber(RecordsEnv):
         self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name the file main holds: %s" % out)
         self.assertTrue(audit.cites(out, CITE_HOMES), "the refusal prints no decision or rule cite: %s" % out)
         self.assert_refused_untouched(rc, out, refs_before)
+
+    def blob_size(self, ref, path):
+        """The stored size in bytes of path at ref in the fixture clone: 17 for a CRLF section file, 16 for an LF one."""
+        return int(sh(self.co, "git", "cat-file", "-s", "%s:%s" % (ref, path)))
+
+    def assert_crlf_head_refused(self, refs_before):
+        """The refusal a head adding section 43880 gets when main holds 43880, as the CRLF cases read it. Scope: the run refuses, then names."""
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when main's section file holds 43880 as CRLF bytes: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged over main's section 43880 held as CRLF bytes: %s" % out)
+        self.assertIn("43880", out, "the refusal does not name section 43880: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name the file main holds: %s" % out)
+        self.assertTrue(audit.cites(out, CITE_HOMES), "the refusal prints no decision or rule cite: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def test_a_crlf_head_adding_a_section_number_main_holds_is_refused_before_the_merge(self):
+        self.no_newline_translation()
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880, text=section_crlf, main_text=section_crlf)
+        self.assertEqual(self.blob_size("origin/main", SECTION_ON_MAIN), len(section_crlf(43880)), "fixture: main's section file is not the CRLF bytes of 43880")
+        self.assertEqual(self.blob_size("origin/feat", SECTION_HEAD_TAKEN), len(section_crlf(43880)), "fixture: the head's section file is not the CRLF bytes of 43880")
+        self.assert_crlf_head_refused(refs_before)
+
+    def test_a_lf_head_adding_a_section_number_main_holds_as_crlf_is_refused_before_the_merge(self):  # the measured Windows shape: main's file is CRLF
+        self.no_newline_translation()
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880, text=section_text, main_text=section_crlf)
+        self.assertEqual(self.blob_size("origin/main", SECTION_ON_MAIN), len(section_crlf(43880)), "fixture: main's section file is not the CRLF bytes of 43880")
+        self.assertEqual(self.blob_size("origin/feat", SECTION_HEAD_TAKEN), len(section_text(43880)), "fixture: the head's section file is not the LF bytes of 43880")
+        self.assert_crlf_head_refused(refs_before)
 
     def test_control_a_head_adding_a_free_section_number_merges(self):  # control: green on the old code
         self.cut_head_and_land_main(SECTION_HEAD_FREE, 43881)

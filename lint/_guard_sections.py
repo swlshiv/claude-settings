@@ -8,7 +8,7 @@ name is `s<n>-<slug>.py`.
 import os
 import re
 
-HEADER = re.compile(r"# section (\d+)\n")  # matched at the start of the text: the first line only
+HEADER = re.compile(r"# section (\d+)\r?\n")  # matched at the start of the text: the first line only
 NAME_NUMBER = re.compile(r"[sS]?(\d+)")  # any leading digits: s43501_x, s43501x, 43501-x and S43501-x each read as 43501
 
 
