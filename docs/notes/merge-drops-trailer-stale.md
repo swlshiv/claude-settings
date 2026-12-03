@@ -1,0 +1,1 @@
+- merge-drops-trailer-stale: PR 4225 (merged): commit 15f19cea6b keeps a stale `Drops-lines:` trailer and a "close its debt" subject, though the debt stayed open. Nothing reads the trailer as a delete. Seen: 2026-12-03 x1

@@ -1,0 +1,1 @@
+- ready-gated-red-run-id-lost: debt `ready-run-suites-gated` lacks the red run id of PR 4152, 46878471362. The deleted note held that id, so the debt no longer names the run it came from. Seen: 2026-12-03 x1

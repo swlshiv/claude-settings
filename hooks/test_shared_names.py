@@ -68,9 +68,9 @@ GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN = "shivinate7", "ssemwal-cdc"  # the default
 CLOCK = "2026-07-04T10:30:00-05:00"
 TIME_LINE = "Local time: 2026-07-04 10:30 CDT (UTC-05:00)\n"
 # What local_time may load beyond the standard library: itself, shared_names, and the light
-# siblings it already loaded before this lane (stdlib only at import: precompact_handoff,
-# override, _nowindow).
-LIGHT = {"local_time", "shared_names", "precompact_handoff", "override", "_nowindow"}
+# siblings its prompt path loads (stdlib only at import: precompact_handoff, override, _nowindow;
+# hook_text, which imports sys and limits; limits, which imports json, os and re).
+LIGHT = {"local_time", "shared_names", "precompact_handoff", "override", "_nowindow", "hook_text", "limits"}
 PROBE = r"""
 import json, runpy, sys
 before = set(sys.modules)
