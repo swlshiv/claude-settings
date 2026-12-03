@@ -18,8 +18,8 @@ The helper's clock is hooks/local_time.py's, the one home of the Central clock. 
   with a reason when tzdata is missing. Every helper run drops LOCAL_TIME_NOW and sets TZ=Asia/Tokyo.
 
 The fill cases pin the clock with LOCAL_TIME_NOW, the hook's own pin, and run the helper as a Python script
-(sys.executable), so they run on Windows too. Their stdin and stdout are bytes: the expected bytes hold no carriage
-return, so an equal-bytes check is the no-carriage-return check.
+(sys.executable), so they run on Windows too. Their stdin and stdout are bytes, so an equal-bytes check also catches a carriage return
+added or dropped: each case's expected bytes hold the carriage returns its input had, no more.
 
 The pointer cases check that each named file pins the code span it uses for the helper, and that the hook's
 printed line ends with the pointer constant the hook emits (hooks/local_time.py NOW_CENTRAL_POINTER). They also pin the
@@ -69,7 +69,8 @@ STYLE_LINE = "Read a time from `~/.claude/bin/now-central` %s<!-- rule:style-tim
 # The pinned clock for the fill cases: 15:33 UTC is 09:33 CST, in winter time.
 FILL_INSTANT = "2026-12-02T15:33:00+00:00"
 # (case, stdin bytes, the bytes --fill must write). The token forms, two tokens on a line, and text around a token
-# with comment openers, a dash and an accented letter, over two lines.
+# with comment openers, a dash and an accented letter, over two lines. Last, CRLF line ends and bytes that are not
+# UTF-8: both come back as they went in.
 FILL_CASES = (
     ("full token", b"- @@NOW:full@@ merged\n", b"- 2026-12-02 09:33 CST merged\n"),
     ("bare token", b"- @@NOW@@ merged\n", b"- 09:33 CST merged\n"),
@@ -78,6 +79,9 @@ FILL_CASES = (
     ("text around a token, over two lines",
      "fb: /* // # Don't \N{EM DASH} \N{LATIN SMALL LETTER U WITH DIAERESIS} @@NOW@@\n# a line with a hash\n".encode("utf-8"),
      "fb: /* // # Don't \N{EM DASH} \N{LATIN SMALL LETTER U WITH DIAERESIS} 09:33 CST\n# a line with a hash\n".encode("utf-8")),
+    ("CRLF line ends, kept as they came in", b"- @@NOW@@ merged\r\n- @@NOW:full@@ merged\r\n",
+     b"- 09:33 CST merged\r\n- 2026-12-02 09:33 CST merged\r\n"),
+    ("bytes that are not UTF-8, kept as they came in", b"\xff @@NOW@@ \xfe\n", b"\xff 09:33 CST \xfe\n"),
 )
 # Fixed instants, with the expected central_full and central_iso text. Checked by hand against America/Chicago:
 # a summer instant (CDT), a winter instant (CST), and both sides of each change. Spring forward is 08:00 UTC on
