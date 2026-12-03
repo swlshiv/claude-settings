@@ -424,8 +424,8 @@
     },
     "building-never-drop-item-silently": {
       "mechanism": {
-        "kind": "unmechanized",
-        "reason": "No check compares a task's item list against a reply to catch a silently dropped item."
+        "kind": "judgment",
+        "reason": "Round 1 review flags each step of the brief's plan or pick that the diff and the brief leave out without saying so (agents/reviewer.md, Dropped steps). No code check can see a step missing from a brief, since the pick it came from is not in the spawn call."
       }
     },
     "building-one-home-per-capability": {
