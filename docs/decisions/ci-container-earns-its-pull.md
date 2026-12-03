@@ -2,14 +2,14 @@
 
 ## The ruling
 
-Owner, 2026-12-03 17:04 CST, question 73, option 73c, "agreed": a CI container (a `container:` or `services:` key on a job) is used only where it pays. It is never a general rule. The answer was typed in a lane's chat, relayed from a Windows-side question.
+73c was typed by the owner in the Mac lane's chat at 17:04 CST, 2026-12-03 ("agreed"), answering the Windows Sim Manager's question 73, which the Mac lane relayed. Option 73c: a CI container (a `container:` or `services:` key on a job) is used only where it pays. It is never a general rule. Option 73c names banchi's `design-check` job as the measured example. This record keeps that job as the case to measure first, not as a proven pass.
 
 ## The test
 
 A Linux job earns a container when one of two legs holds. Measure the leg on that job.
 
 - **L1, service:** the job's suite needs a running service, such as a database or a browser grid. Use `services:`. No time test applies.
-- **L2, time:** the step "Initialize containers" (the image pull plus start) costs less than the CI steps it removes. Those steps are measured on the best route without a container: a setup action plus a cache, such as `actions/playwright-setup`. Count 10 or more runs, and count the skipped runs too. Time both routes back to back under the same machine load (step 1 of the CI hygiene skill).
+- **L2, time:** the step "Initialize containers" (the image pull plus start) costs less than the CI steps it removes, and those steps cannot be cached, or still cost more than the pull after caching. Those steps are measured on the best route without a container: a setup action plus a cache, such as `actions/playwright-setup`. Measuring method, from the plan the refuter upheld (not from the owner): count 10 or more runs, and count the skipped runs too. Time both routes back to back under the same machine load (step 1 of the CI hygiene skill).
 
 The test is a before-and-after measure, not a fixed limit. It sets no time target (decision `ci-speed-no-time-targets`, which sets no CI time targets).
 
@@ -17,9 +17,8 @@ The test is a before-and-after measure, not a fixed limit. It sets no time targe
 
 - Containers need a Linux runner. Job containers and service containers "must use a Linux runner" ([GitHub docs](https://docs.github.com/en/actions/use-cases-and-examples/using-containerized-services/about-service-containers)). A macOS or Windows job cannot use one.
 - Each GitHub-hosted runner is a new VM ([GitHub docs](https://docs.github.com/en/actions/concepts/runners/github-hosted-runners)). Single-CPU runners are the exception: they run in a container on a shared VM. Our reading: a new VM starts with no cached image, so each job pays the full pull.
-- Pin each image by digest. Prefer an image from MCR or GHCR.
-- No claude-settings job passes the test. None needs a service (L1), and none has an L2 measure. None uses `container:` or `services:`. At origin/main 2b30960310, 25 of 57 literal `runs-on` lines name macOS or Windows, where a container cannot run. One matrix line picks its OS at run time.
-- banchi's `design-check` job is unproven either way. Its container pull took 27 s over 53 shard runs. The pull replaced a browser install of 13 to 33 s and an apt install that hung. A cached browser install took 3 to 7 s in the run data read on 2026-12-03. A skipped shard still pays the pull. L2 for this job stays unmeasured until both routes run back to back over 10 or more runs.
+- No claude-settings job passes the test. None needs a service (L1), and none has an L2 measure. None uses `container:` or `services:`. At 2b30960310 (an ancestor of main; the counts match main's tip), 25 of 57 literal `runs-on` lines name macOS or Windows, where a container cannot run. One matrix line picks its OS at run time.
+- banchi's `design-check` job: the gain is unproven either way. The container replaced browser and apt installs that cost 13 to 33 s per shard and were the source of mirror-stall hangs (banchi `.github/workflows/checks.yml`, lines 702-704, at banchi origin/main 3d3ef2eebb). A skipped job still pays the pull (same file, lines 664-666). L2 for this job stays unmeasured until both routes run back to back over 10 or more runs.
 
 ## Scope
 
