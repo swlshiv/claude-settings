@@ -58,7 +58,7 @@ class Repo:
         self.tmp = tempfile.TemporaryDirectory(dir=RUN)
         REPOS.append(self)
         self.dir = os.path.join(self.tmp.name, "w")
-        origin = os.path.join(self.tmp.name, "o.git")
+        origin = self.origin = os.path.join(self.tmp.name, "o.git")  # the bare that shallow_clone reads
         self.sh("init", "-q", "--bare", origin, cwd=self.tmp.name)
         if origin_head is False:
             self.sh("symbolic-ref", "HEAD", "refs/heads/unborn", cwd=origin)  # no branch: no fetch makes origin/HEAD
@@ -98,6 +98,14 @@ class Repo:
         got, self.notes = C.check(self.dir, "origin/main", head)
         return got
 
+    def shallow_clone(self, branch):
+        """`git clone --depth 1` of origin's `branch`, in this repo's temp folder. --depth implies --single-branch, which would
+        drop origin/main from the clone; --no-single-branch keeps it, so the read has its base."""
+        dst = os.path.join(self.tmp.name, "clone-" + branch)
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-single-branch", "--branch", branch, "file://" + self.origin, dst],
+                       check=True, capture_output=True)
+        return dst
+
 
 def base_repo():
     r = Repo()
@@ -108,18 +116,23 @@ def base_repo():
     return r
 
 
+def land_pr_on_main(r, branch="pr1", msg="delete Card", **files):
+    """PR 1 on `branch`, cut from main: its commit `msg` (default: deletes Card from app.txt) merges into main with a merge commit.
+    `files` replaces that edit. Pushes main."""
+    r.sh("checkout", "-q", "-b", branch)
+    r.commit(msg, **(files or {"app_txt": BODY}))
+    r.sh("checkout", "-q", "main")
+    r.sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", branch)
+    r.push()
+
+
 class Red(unittest.TestCase):
     def setUp(self):
         self.r = base_repo()
 
     def merged_pr(self, branch="pr1", msg="delete Card", **files):
         """PR 1: deletes Card from app.txt, merges into main with a merge commit. `files` replaces that edit."""
-        r = self.r
-        r.sh("checkout", "-q", "-b", branch)
-        r.commit(msg, **(files or {"app_txt": BODY}))
-        r.sh("checkout", "-q", "main")
-        r.sh("merge", "-q", "--no-ff", "-m", "Merge pull request #1", branch)
-        r.push()
+        land_pr_on_main(self.r, branch, msg, **files)
 
     def test_revert_of_a_prior_pr(self):
         self.merged_pr()
@@ -1513,6 +1526,102 @@ class MergeTool(unittest.TestCase):
         self.assertIn("app.txt", str(cm.exception))
         r.sh("checkout", "-q", "main")
         merge.undo_check(r.dir, "origin/main")  # a branch at main: green, no raise
+
+
+def undo_outcome(wt):
+    """(class name, message) of what merge.undo_check says about wt's HEAD against origin/main; ("clean", "") when it returns."""
+    import merge
+    try:
+        merge.undo_check(wt, "origin/main")
+    except merge.Stop as e:
+        return type(e).__name__, str(e)
+    return "clean", ""
+
+
+def landed_pr_repo(revert=True):
+    """PR 1 has landed on main, and branch `lane` is cut from main after that. With `revert`, lane reverts the merge, which puts
+    Card back: a silent undo of main's work. Without it, lane only edits other.txt. lane is pushed; the checkout is on lane."""
+    r = base_repo()
+    land_pr_on_main(r)
+    merged = r.sh("rev-parse", "main")
+    r.sh("checkout", "-q", "-b", "lane")
+    r.commit("tidy other", other_txt="other v2\n")
+    if revert:
+        r.sh("revert", "--no-edit", "-m", "1", merged)
+    r.sh("push", "-q", "origin", "lane")
+    return r
+
+
+class ShallowDeepen(unittest.TestCase):
+    """On a shallow clone the merge tool's gate deepens the history and reads the branch, where it read unknown. A deepen that
+    fails stays unknown and refuses. Each control reads the same fixture whole, so a red case fails on the shallow read, not on
+    its fixture."""
+
+    def assert_shallow_clone(self, r, sh, branch):
+        """Premise: the clone is shallow, holds origin/main, and its HEAD is origin's `branch` tip."""
+        self.assertEqual(r.sh("rev-parse", "--is-shallow-repository", cwd=sh), "true", "premise: the clone is not shallow")
+        self.assertTrue(r.sh("rev-parse", "--verify", "-q", "origin/main", cwd=sh, ok=False), "premise: the clone has no origin/main")
+        self.assertEqual(r.sh("rev-parse", "HEAD", cwd=sh), r.sh("rev-parse", "origin/" + branch, cwd=sh),
+                         "premise: HEAD is not origin/%s" % branch)
+
+    def test_a_shallow_clone_is_deepened_and_its_silent_undo_is_found(self):
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "Dropped", "the shallow clone's silent undo is not found; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+
+    def test_a_shallow_clone_with_no_undo_reads_clean_after_the_deepen(self):
+        r = landed_pr_repo(revert=False)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "clean", "a shallow clone with no undo is not read clean; the read is %s: %s" % (kind, msg))
+
+    def test_a_failed_deepen_stays_unknown_and_refuses(self):
+        for how in ("remote_gone", "no_remote"):
+            with self.subTest(how=how):
+                r = landed_pr_repo(revert=True)
+                sh = r.shallow_clone("lane")
+                self.assert_shallow_clone(r, sh, "lane")
+                if how == "remote_gone":
+                    shutil.rmtree(r.origin)
+                else:
+                    r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
+                kind, msg = undo_outcome(sh)
+                self.assertEqual(kind, "Liftable", "a failed deepen is not refused as unknown; the read is %s: %s" % (kind, msg))
+
+    def test_control_full_clone_reads_both_fixtures(self):
+        for revert, want in ((True, "Dropped"), (False, "clean")):
+            with self.subTest(revert=revert):
+                r = landed_pr_repo(revert)
+                kind, msg = undo_outcome(r.dir)
+                self.assertEqual(kind, want, "the whole clone reads the fixture as %s, not %s: %s" % (kind, want, msg))
+                if revert:
+                    self.assertIn("app.txt", msg, "the whole clone's refusal does not name app.txt: %s" % msg)
+
+    def test_control_unshallowed_clone_refuses_the_same_undo(self):
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        r.sh("fetch", "-q", "--unshallow", "origin", cwd=sh)
+        kind, msg = undo_outcome(sh)
+        self.assertEqual(kind, "Dropped", "the clone once unshallowed does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the unshallowed clone's refusal does not name app.txt: %s" % msg)
+
+
+class OctopusUndoCheck(MainLineDrop, unittest.TestCase):
+    """The merge tool's gate passes a clean octopus merge with no reason flag. The flag's text lists an octopus merge among the
+    causes of an unread history. The check reads a clean octopus pairwise (lint/check_silent_undo.py, lost_lines), so it is not unknown."""
+
+    def test_a_clean_octopus_merge_passes_the_undo_check_with_no_flag(self):
+        for carrier in ("feat", "side-a", "side-b"):
+            with self.subTest(carrier=carrier):
+                head, _ = self.octopus_of(carrier, ("side-a", "side-b"))
+                self.assertEqual(self.parent_count(head), 3, "premise: the head is an octopus merge of three parents")
+                kind, msg = undo_outcome(self.r.dir)
+                self.assertEqual(kind, "clean", "a clean octopus merge with %s holding the line stops at the gate: %s: %s" % (carrier, kind, msg))
 
 
 # ------------------------------------------------------ scan cost and NUL lines
