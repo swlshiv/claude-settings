@@ -100,6 +100,16 @@
       "note": "A Read with allow_large can go past it."
     },
     {
+      "id": "ready-mark-head-read",
+      "value": 2.868,
+      "unit": "s",
+      "samples": 20,
+      "imposer": "GitHub REST read time, measured",
+      "source": "20 samples, in one fresh Python process run through `verdict python -I`, on this Windows machine, 2026-12-03 00:29 CST. Each sample is timed with time.monotonic around the whole head-read block of rule ready-mcp-mark-guard: host = merge_module().Host(repo=None, cwd=<clone>); number = host.pr_number(\"4180\"); host.pr(int(number)). Readings in s, in run order: 2.868 (cold), 1.802, 0.763, 0.854, 0.839, 0.854, 0.839, 0.772, 0.850, 0.782, 0.789, 0.862, 0.816, 0.746, 0.807, 0.852, 0.815, 0.838, 0.930, 1.046.",
+      "date": "2026-12-03",
+      "note": "65a, owner to confirm. The value is the max sample. The agent scan stops once the call's budget left is at or below it, so the head read that follows keeps its time. Measured on Windows only: Mac and cloud are unmeasured. A shell selector that is a branch or empty adds a pull request list read, which this block did not time."
+    },
+    {
       "id": "review-rounds",
       "value": 3,
       "unit": "rounds",
