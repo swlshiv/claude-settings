@@ -14,10 +14,15 @@ if [ "$ss_self" != "$0" ] && ss_real=$(cd "$(dirname "$ss_self")" 2>/dev/null &&
   exec sh "$ss_real/$(basename "$ss_self")" "$@"
 fi
 # Plain stdout has one cap for the whole start (the stdout row of hooks/limits.json). This printf runs the builtin and keeps
-# the text it was given, format and arguments, in ss_seen: never less than what it printed. A print in a pipe or a $( )
-# runs in a subshell and keeps nothing, which is right, since that text never reaches stdout. The two parts that grow, the
-# roster rows and the caution facts, print last and are cut to the room ss_seen leaves (hooks/hook_text.py fit).
+# the text it was given, format and arguments, in ss_seen. That is a count of what printed only while no print pads: a
+# width or a padding spec (%10s, %-10s) prints more than its text, and so does any output that is not this printf (a
+# command that writes to stdout itself). A precision (%.12s) prints less, so ss_seen then runs over. No print in this
+# script pads. A print in a pipe or a $( ) runs in a subshell and keeps nothing, which is right, since that text never
+# reaches stdout. The parts that grow, the roster rows, the caution facts and the ruled-store entries, each print where
+# they always did and are cut to a share of the room ss_seen leaves (hooks/hook_text.py fit, share=). ss_parts counts the
+# parts still to print; each takes one share and one more stays for the fixed lines after it, so the sum stays under the cap.
 # Cost: one string append per print; no process, no file.
+ss_parts=3
 ss_seen=""
 printf() {
   command printf "$@"
@@ -273,12 +278,15 @@ fi
 # roster_lines: the standing sessions of this repo with their ids, so a session never types an id by hand (decision
 # brief-ids-in-roster). The rows are the Standing sessions section of CLAUDE.md on the local origin/roadmap ref, read
 # by hooks/own_session.py; no row prints one line that says so. Status is the record's, not live: a hook cannot call
-# list_sessions (see tier_line). The roster prints last, at the end of this script, where its size is cut to the cap.
+# list_sessions (see tier_line). The roster rows are cut to a share of the stdout cap (hooks/own_session.py roster-lines).
 # Cost: once per SessionStart event, one python start and two read-only reads of the
 # checkout (the record, the origin url); no network, no file written, no process kept.
 if command -v python3 >/dev/null 2>&1; then
   ro_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/own_session.py"
   if [ -f "$ro_script" ]; then
+    ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" roster-lines "$toplevel" $((ss_parts + 1)) 2>/dev/null)
+    [ -n "$ro_lines" ] && printf '%s\n' "$ro_lines"
+    ss_parts=$((ss_parts - 1))
     # The standing merge role (decision session-tiers): a cloud session whose id is a coordinator, triage or consultant row of
     # that roster gets state/merge-role.json, so `merge <pr> --confirm` needs no hand step; the file is removed when the roster
     # no longer names it. A local read of the same ref, never a fetch; one more python start, in a cloud session only.
@@ -586,6 +594,24 @@ sys.exit(0 if json.load(sys.stdin) == json.load(open(sys.argv[1])) else 1)' sett
   fi
 fi
 
+# The repo's caution level, once per session: its facts and expected acts, so the session reads them and
+# never infers them. lint/layout.py caution is the one home (decision repo-kind-and-caution). A read that
+# cannot run is reported as unknown, never as a level. The facts are cut to a share of the stdout cap, with ss_seen on
+# stdin. One python start, no file written.
+if [ -n "$d" ] && [ -f "$d/lint/layout.py" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    caution_text=$(printf '%s' "$ss_seen" | python3 "$d/lint/layout.py" caution "$toplevel" $((ss_parts + 1)) "repo " 2>/dev/null) || caution_text=""
+  else
+    caution_text=""
+  fi
+  if [ -n "$caution_text" ]; then
+    printf '%s\n' "$caution_text"
+  else
+    printf 'repo caution: unknown, the level could not be read\n'
+  fi
+fi
+ss_parts=$((ss_parts - 1))
+
 # The session's own repo: when its default branch is checked out and behind origin, say so.
 # Skipped for the claude-settings clone, whose line above already covers it. Never pulls;
 # the fetch never moves a local branch (it may write FETCH_HEAD and remote-tracking refs). An unknown default branch means no line.
@@ -656,14 +682,14 @@ fi
 # origin/main of the claude-settings clone ($d), else of this checkout, as the fetches above left them: no fetch of its
 # own. Any failure is silent and never changes the exit. Cost: once per SessionStart event, one python start and two
 # read-only git processes (ls-tree, cat-file --batch), plus a third cat-file when an open entry names the text it lands
-# in; no file written, no timer, no process kept.
+# in; no file written, no timer, no process kept. The entry lines are cut to a share of the stdout cap, with ss_seen on stdin.
 if command -v python3 >/dev/null 2>&1; then
   rs_script="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/../lint/ruled_store.py"
   [ -f "$rs_script" ] || rs_script="$config_dir/lint/ruled_store.py"
   if [ -f "$rs_script" ]; then
     rs_repo="$toplevel"
     [ -n "$d" ] && [ -e "$d/.git" ] && rs_repo="$d"
-    rs_lines=$(python3 "$rs_script" --session-line "$rs_repo" 2>/dev/null)
+    rs_lines=$(printf '%s' "$ss_seen" | python3 "$rs_script" --session-line "$rs_repo" $((ss_parts + 1)) 2>/dev/null)
     [ -n "$rs_lines" ] && printf '%s\n' "$rs_lines"
   fi
 fi
@@ -759,32 +785,6 @@ if [ -f "$stop_hook" ] && [ -w "$stop_hook" ] && [ -w "$config_dir" ] \
     fi
   else
     printf 'claude-settings: Stop-hook patch not applied, the platform script text changed (%s)\n' "$stop_hook"
-  fi
-fi
-
-# The two parts that grow print last, so ss_seen holds every other line. Each is cut at its source to the room
-# the cap leaves (hooks/hook_text.py fit): the roster rows to half of it, the caution facts to the rest, so neither takes
-# all of it and the whole stays under the cap. ss_seen goes in on stdin. Each cut keeps its lead lines and names where the
-# full list lives. A read that cannot run prints nothing for the roster; for the caution it prints the unknown line.
-# Cost: the two python starts the roster and the caution made before; no network, no file written.
-if [ -n "${ro_script:-}" ] && [ -f "$ro_script" ]; then
-  ro_lines=$(printf '%s' "$ss_seen" | python3 "$ro_script" roster-lines "$toplevel" 2 2>/dev/null)
-  [ -n "$ro_lines" ] && printf '%s\n' "$ro_lines"
-fi
-
-# The repo's caution level, once per session: its facts and expected acts, so the session reads them and
-# never infers them. lint/layout.py caution is the one home (decision repo-kind-and-caution). A read that
-# cannot run is reported as unknown, never as a level. One python start, no file written.
-if [ -n "$d" ] && [ -f "$d/lint/layout.py" ]; then
-  if command -v python3 >/dev/null 2>&1; then
-    caution_text=$(printf '%s' "$ss_seen" | python3 "$d/lint/layout.py" caution "$toplevel" 1 "repo " 2>/dev/null) || caution_text=""
-  else
-    caution_text=""
-  fi
-  if [ -n "$caution_text" ]; then
-    printf '%s\n' "$caution_text"
-  else
-    printf 'repo caution: unknown, the level could not be read\n'
   fi
 fi
 

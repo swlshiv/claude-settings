@@ -683,7 +683,7 @@ UNKNOWN_CAUTION_LINE = "caution: unknown, the level could not be read"  # hooks/
 
 def describe_caution(root, printed="", share=1, prefix=""):
     """The text `layout.py caution` prints, and session start prints: the level, its facts, its acts.
-    Facts grow with the repo. Plain stdout has one cap for the whole start (the stdout row of hooks/limits.json), so
+    The facts and acts are lists in lint/layout.json, and each edit there can add lines, with no limit on their count. Plain stdout has one cap for the whole start (the stdout row of hooks/limits.json), so
     hook_text.fit cuts the facts and acts to the room PRINTED leaves, one SHARE of it: the level line stays, then the first
     lines, then a last line naming lint/layout.json. PREFIX opens each line but the last, as session start's "repo ", and
     counts against the room. Without hook_text the text prints whole."""
