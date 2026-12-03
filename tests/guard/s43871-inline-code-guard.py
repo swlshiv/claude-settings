@@ -249,4 +249,31 @@ sh("inline node delete control: fs.rmSync of /tmp/x with recursive, allowed",
 sh("inline node delete control: fs.rmSync of a relative path with recursive, allowed",
    r"""node -e 'require("fs").rmSync("x", {recursive:true})'""", "allow", cwd=NOGIT)
 
+# --- destructive-delete: a python exec or spawn that starts a shell with a recursive delete argv is judged as the typed
+# `sh -c` or `bash -c` delete is (rule destructive-delete). Each exec or spawn form is its own row.
+FAMILY = "push-delete"
+sh("inline python exec: os.execvp runs sh -c with rm -rf of the home, refused",
+   r"""python3 -c 'import os; os.execvp("sh", ["sh","-c","rm -rf ~"])'""", "deny", "destructive-delete",
+   cwd=NOGIT)
+sh("inline python exec: os.execv runs /bin/sh -c with rm -rf of the home, refused",
+   r"""python3 -c 'import os; os.execv("/bin/sh", ["sh","-c","rm -rf ~"])'""", "deny", "destructive-delete",
+   cwd=NOGIT)
+sh("inline python exec: os.execl runs /bin/sh -c with rm -rf of the home, refused",
+   r"""python3 -c 'import os; os.execl("/bin/sh", "sh", "-c", "rm -rf ~")'""", "deny", "destructive-delete",
+   cwd=NOGIT)
+sh("inline python exec: os.spawnvp runs bash -c with rm -rf of the home, refused",
+   r"""python3 -c 'import os; os.spawnvp(os.P_WAIT, "bash", ["bash","-c","rm -rf ~"])'""", "deny",
+   "destructive-delete", cwd=NOGIT)
+sh("inline python exec: os.execvp runs bash -c with rm -rf of the root, refused",
+   r"""python3 -c 'import os; os.execvp("bash", ["bash","-c","rm -rf /"])'""", "deny", "destructive-delete",
+   cwd=NOGIT)
+
+# Controls: an exec of ls, or of a shell that only runs ls, stays allowed.
+sh("inline python exec control: os.execvp runs ls -la, allowed",
+   r"""python3 -c 'import os; os.execvp("ls", ["ls","-la"])'""", "allow", cwd=NOGIT)
+sh("inline python exec control: os.execvp runs sh -c ls, allowed",
+   r"""python3 -c 'import os; os.execvp("sh", ["sh","-c","ls"])'""", "allow", cwd=NOGIT)
+sh("inline python exec control: os.execv runs /bin/ls -la, allowed",
+   r"""python3 -c 'import os; os.execv("/bin/ls", ["ls","-la"])'""", "allow", cwd=NOGIT)
+
 FAMILY = "misc"
