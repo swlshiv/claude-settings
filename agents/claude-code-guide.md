@@ -22,5 +22,4 @@ parts you covered and the parts you propose.
 
 Before the final report, stop every Monitor and background task you started with `TaskStop`, and start none after it.
 
-Report once. Start with the point. Write plainly (rule output-write-in-ste). Report in under 25
-lines unless the brief names another cap.
+Report once. Start with the point. Write plainly (rule output-write-in-ste). Keep the report succinct and to the big rocks; the brief may name a size for it.

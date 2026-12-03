@@ -163,11 +163,11 @@ MUTATIONS = [
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd) if tool in WRITE_TOOLS else ""',
      '    pointer_hit = pointer_edit_hit(write_targets(tool_input), cwd)', "guard", 'with a pointer file as file_path is not a write and is allowed'),
     ("pointer-head: lose the exemption for a move to main",
-     '    if target == PROTECTED_BASE:\n        return ""',
-     '    if target == "no-such-branch":\n        return ""', "guard", 'pointer: a move back to main restores the invariant and passes'),
+     '    if not target or target == PROTECTED_BASE:\n        return ""',
+     '    if not target or target == "no-such-branch":\n        return ""', "guard", 'pointer: a move back to main restores the invariant and passes'),
     ("pointer-head: read a double dash as a branch",
-     '    if "--" in args:\n        return ""\n    switching = subcommand == "switch"',
-     '    if False:\n        return ""\n    switching = subcommand == "switch"', "guard", 'pointer: a double dash names a path, and no HEAD moves'),
+     '    if "--" in args:\n        return None\n    switching = subcommand == "switch"',
+     '    if False:\n        return None\n    switching = subcommand == "switch"', "guard", 'pointer: a double dash names a path, and no HEAD moves'),
     ("pointer-head: forget the path-operation flags",
      'CHECKOUT_PATH_FLAGS = {"--ours", "--theirs", "--patch", "-p", "--overlay", "--no-overlay"}',
      'CHECKOUT_PATH_FLAGS = set()', "guard", 'pointer: --theirs with an extensionless path is no branch switch'),
@@ -4145,8 +4145,8 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_impeccable.py": ["impeccable"],
     # hooks/guard_simulator.py holds the simulator family moved out of guard.py. Its mutants meet the simulator section.
     "hooks/guard_simulator.py": ["simulator"],
-    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet three family sections.
-    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner"],
+    # hooks/guard_handoff.py holds the handoff rules moved out of guard.py. Its mutants meet four family sections.
+    "hooks/guard_handoff.py": ["compaction-audit", "handoff-too-big", "scratchpad-owner", "handoff-item-desc"],
     # hooks/guard_readonly.py holds the readonly family moved out of guard.py. Its mutants meet the readonly-shell-write section.
     "hooks/guard_readonly.py": ["readonly-shell-write"],
     # hooks/guard_checkout.py holds the checkout family moved out of guard.py. Its mutants meet the worktree-home, session-home
