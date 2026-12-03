@@ -17,7 +17,7 @@ Pinned here:
   7. each doc step (DOC_STEPS) carries the scope condition of its doc groups, one constant per group set, and the .md names
      its entry names are under a doc flag its `if:` reads (ALLOWED names aside).
   8. a docs-only change runs exactly the doc steps that list its group, or `any`, with no other step's change.
-  9. the five long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
+  9. the six long steps the hang stop wraps (HangStopWrap): each runs its command through bin/verdict, sets its hang seconds and its
      full-log switch to 1, drops its step cap and keeps its job cap; the six short caps, the Windows jobs and the mutation jobs stay as
      they are.
   10. each mutation shard job (MutateVerdictCache) keeps its saved verdicts across a rerun of the same run: a restore step before
@@ -51,7 +51,7 @@ from test_windows_split import (  # noqa: E402  the one home of the `if:` evalua
     SCOPE_DOC_SKILLS_DECISIONS, SCOPE_DOC_SKILLS_OTHER, doc_scope_condition, drop_condition, eval_if, job_if_without_records, keep_running_off,
     run_lines, suite_names, unwrap, LINUX_SUITES, RECORDS_ONLY_CONDITION)
 from test_windows_split import PUSH_RULING, top_level_conjuncts, top_level_disjuncts, yaml_scalar  # noqa: E402  the one home of the splitters, the scalar reader and the ruling
-from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the five steps' commands and env, the verdict prefix, the job readers
+from test_windows_split import INSTALL_CMD, INSTALL_SHARD_VAR, MACOS_GUARD, MACOS_SLICE_ENV, VERDICT_FULL_LOG_VAR, VERDICT_RUN, all_jobs, windows_jobs  # noqa: E402  the six steps' commands and env, the verdict prefix, the job readers
 from test_windows_split import MUTATE_JOBS  # noqa: E402  the three mutation shard jobs, in shard order (shard i/3 runs in job i)
 from test_windows_split import LINT_FAMILY  # noqa: E402  the lint family: merge.lintJobs of .github/stamp.json (checks, checks-2, checks-3)
 
@@ -1570,13 +1570,14 @@ class SuiteStepsTakeTheRecordsOnlySkip(unittest.TestCase):
                                   "%s / %r runs a suite and its if: %r has no records-only skip" % (job, name, cond))
 
 
-# The five long CI steps the hang stop wraps (decision hang-stop; lane hang-stop-five-step-wrap): (job, step name, the command the
+# The six long CI steps the hang stop wraps (decision hang-stop; lane hang-stop-five-step-wrap): (job, step name, the command the
 # step runs today, the env it keeps). The wrap keeps each command and each env value, so no shard or slice is lost.
 HANG_WRAP = (
     ("checks-install-checkout", "install.sh checkout-detection suite (shard 1 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/3"}),
     ("checks-install-checkout-2", "install.sh checkout-detection suite (shard 2 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/3"}),
     ("checks-install-checkout-3", "install.sh checkout-detection suite (shard 3 of 3)", INSTALL_CMD, {INSTALL_SHARD_VAR: "3/3"}),
-    ("shell-macos", "install.sh checkout-detection suite", INSTALL_CMD, {}),
+    ("shell-macos", "install.sh checkout-detection suite (shard 1 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "1/2"}),
+    ("shell-macos-2", "install.sh checkout-detection suite (shard 2 of 2)", INSTALL_CMD, {INSTALL_SHARD_VAR: "2/2"}),
     ("checks-macos", "Guard fixture suite (macOS slice)", MACOS_GUARD, MACOS_SLICE_ENV),
 )
 # The three Linux push steps set the hang stop to 600 s (decision hang-stop, N); the two macOS steps to a floor of 300 s.
@@ -1599,7 +1600,7 @@ def hang_step(text, job, name):
 
 
 class HangStopWrap(unittest.TestCase):
-    """The five long CI steps run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, no step cap, and the
+    """The six long CI steps run through bin/verdict, with VERDICT_HANG_SECONDS and VERDICT_FULL_LOG (1) on the step, no step cap, and the
     job cap kept as the net (decision hang-stop; decision ci-job-caps). The step parser reads the step keys. A job-level key is read by the one-line match
     lint/test_windows_split.py uses for a job's timeout-minutes, since the step parser has no job-level reader."""
 
@@ -1645,7 +1646,7 @@ class HangStopWrap(unittest.TestCase):
                 self.assertEqual(yaml_scalar(got), "1", "%s: step %r VERDICT_FULL_LOG is %r, want 1" % (job, name, got))
 
     def test_no_other_step_sets_the_full_log_switch(self):
-        # Control, green on the old workflow: the steps that set the switch are a subset of the five, and no other line sets it. A job-level
+        # Control, green on the old workflow: the steps that set the switch are a subset of the six, and no other line sets it. A job-level
         # env would reach every step of its job, and it is no step's env, so the line count catches it.
         found = set()
         for job in all_jobs(self.text):
@@ -1653,7 +1654,7 @@ class HangStopWrap(unittest.TestCase):
                 if VERDICT_FULL_LOG_VAR in ws.step_env(st):
                     found.add((job, identity(st)))
         wrapped = {(job, name) for job, name, _, _ in HANG_WRAP}
-        self.assertLessEqual(found, wrapped, "steps outside the five set VERDICT_FULL_LOG: %s" % sorted(found - wrapped))
+        self.assertLessEqual(found, wrapped, "steps outside the six set VERDICT_FULL_LOG: %s" % sorted(found - wrapped))
         set_lines = [line for line in self.text.splitlines() if re.match(r"\s*%s:" % VERDICT_FULL_LOG_VAR, line)]
         self.assertEqual(len(set_lines), len(found), "VERDICT_FULL_LOG is set on %d lines but on %d steps: a job or top-level env sets it"
                          % (len(set_lines), len(found)))
@@ -1671,14 +1672,14 @@ class HangStopWrap(unittest.TestCase):
                 self.assertRegex(ws.job_block(self.text, job) or "", r"(?m)^    timeout-minutes:[ \t]*\d+",
                                  "%s has no job-level timeout-minutes, the net under the hang stop (decision ci-job-caps)" % job)
 
-    def test_exactly_the_five_steps_run_through_verdict(self):
+    def test_exactly_the_six_steps_run_through_verdict(self):
         routed = set()
         for job in all_jobs(self.text):
             for st in ws.step_blocks(ws.job_block(self.text, job) or ""):
                 if ws.drop_comment(ws.run_body(st) or "").strip().startswith(VERDICT_RUN):
                     routed.add((job, identity(st)))
         self.assertEqual(routed, {(job, name) for job, name, _, _ in HANG_WRAP},
-                         "the steps that run through bin/verdict are not the five (decision hang-stop)")
+                         "the steps that run through bin/verdict are not the six (decision hang-stop)")
 
     def test_six_short_step_caps_keep_their_timeouts(self):
         for job, name, want in HANG_SHORT_CAPS:

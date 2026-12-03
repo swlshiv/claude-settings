@@ -29,8 +29,10 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointer clone (testing/tracked_tree.py)
+import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
+import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
 IDENT = ["-c", "user.email=session-start-cases@example.invalid", "-c", "user.name=session-start-cases"]
@@ -143,18 +145,28 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             path = os.path.join(self.primary, ".claude", "worktrees", "agent-s%03d" % self.made)
             vcs(self.primary, "worktree", "add", "-q", "--detach", "--no-checkout", path, "HEAD")
 
-    def point_at(self, layout_json=None):
+    def point_at(self, layout_json=None, folders=()):
         """A pointer dir with lint/layout.py and layout.json, named by the config's CLAUDE.md. A second call rewrites
-        the same files."""
+        the same files. `folders` copies those repo folders whole, as tracked_tree lists them, so a layout that reads
+        hooks/ beside it finds that folder in the pointer too."""
         pointer = os.path.join(self.root, "pointer")
         os.makedirs(os.path.join(pointer, "lint"), exist_ok=True)
-        for name in ("layout.py", "layout.json"):
-            shutil.copy(os.path.join(HERE, "..", "lint", name), os.path.join(pointer, "lint", name))
+        if folders:
+            tracked_tree.copy_tracked(pointer, *folders)
+        else:
+            for name in ("layout.py", "layout.json"):
+                shutil.copy(os.path.join(HERE, "..", "lint", name), os.path.join(pointer, "lint", name))
         if layout_json is not None:
             with open(os.path.join(pointer, "lint", "layout.json"), "w", encoding="utf-8") as handle:
                 handle.write(layout_json)
         with open(os.path.join(self.config, "CLAUDE.md"), "w", encoding="utf-8") as handle:
             handle.write("@%s/CLAUDE.md\n" % pointer.replace("\\", "/"))
+
+    def write_extras(self, keys):
+        """The repo's extras file holds `keys` as JSON, beside the kinds key every extras file has."""
+        os.makedirs(os.path.join(self.primary, ".claude"), exist_ok=True)
+        with open(os.path.join(self.primary, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+            json.dump(dict({"kinds": {}}, **keys), handle)
 
     def hook_launch(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
                     remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, role=None):
@@ -236,12 +248,6 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
 
 class SessionStartCautionTests(SessionStartAgentWorktreeNoticeTests):
     """The repo's caution level prints once at session start (decision repo-kind-and-caution)."""
-
-    def write_extras(self, keys):
-        """The repo's extras file holds `keys` as JSON, beside the kinds key every extras file has."""
-        os.makedirs(os.path.join(self.primary, ".claude"), exist_ok=True)
-        with open(os.path.join(self.primary, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-            json.dump(dict({"kinds": {}}, **keys), handle)
 
     def assert_unknown_caution(self, lines):
         """The unknown line prints once, never a public line. Layout.py's facts and acts come with it, which
@@ -833,6 +839,33 @@ STANDING_ROSTER_ROWS = [roster_row("Coordinator", "claude settings coordinator",
                         roster_row("Consultant", "owner's voice", ROSTER_CONSULTANT_ID),
                         roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID),
                         roster_row("Arbiter", "arbiter", ROSTER_ARBITER_ID)]
+# The roster render's cut (hooks/own_session.py roster_session_lines, through hooks/hook_text.py fit): a fixture stdout cap,
+# so forty rows overrun it and three fit. The rows' ids are numbered, so a case can name the first ones.
+ROSTER_CAP = 1500
+ROSTER_CAP_ID = "session_01RosterCap%04dXy"
+# The worst case: every part that can grow, at its largest. The roster alone is about 11,000 characters, and the caution
+# level adds about 6,000 more, so the parts each fit to the cap alone and the sum still overruns it.
+WORST_ROWS = 120
+WORST_FACTS = 40
+WORST_ROW_ID = "session_01Worst%06d"
+WORST_RULINGS = 7  # open ruled-store entries: more than the five the block shows
+WORST_REFS = 11  # refs per entry, each over the ruled store's ref cut, so each shows cut
+WORST_REF = "lint/test_ruled_store.py::case_" + "x" * 70
+WORST_RULING = "r" * 120  # over the ruling cut, so it shows cut
+WORST_AT = "2026-11-%02dT09:00:00-06:00"
+
+
+def worst_facts():
+    return ["worst fact %03d: %s" % (number, "x" * 120) for number in range(WORST_FACTS)]
+
+
+def worst_layout_json():
+    """The live layout with the worst case's facts first on the private-solo level, the level a private visibility names."""
+    with open(os.path.join(HERE, "..", "lint", "layout.json"), encoding="utf-8") as handle:
+        layout = json.load(handle)
+    level = layout["cautions"]["private-solo"]
+    level["facts"] = worst_facts() + level["facts"]
+    return json.dumps(layout)
 
 
 class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
@@ -1126,6 +1159,126 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.assert_records_standing(ROSTER_COORD_ID,
                                      "a start on a fetched roadmap ref did not record the standing role")
 
+    def test_worst_case_render_stays_under_the_stdout_cap(self):
+        # The largest session start these fixtures build: the cloud tier line, a roster of WORST_ROWS rows, a caution level
+        # with WORST_FACTS more facts, the ruled-store block of WORST_RULINGS entries with WORST_REFS refs each, and each
+        # warning this fixture can fire. Fitting each part to the cap cannot bound their sum, so this case measures the whole
+        # stdout against field_cap("stdout") on the live limits file.
+        cap = limits.field_cap("stdout")
+        self.assertIsNotNone(cap, "scope: no enforced, verified row in hooks/limits.json caps the stdout field")
+        # The roster record and the rulings share the roadmap ref the hook reads, so they are one commit: put_record would
+        # replace the rulings.
+        files = {"CLAUDE.md": roster_record([roster_row("Batch runner", "batch runner %d" % number, WORST_ROW_ID % number)
+                                             for number in range(WORST_ROWS)])}
+        files.update(fixture.ruling_files({
+            "worst-%d" % day: fixture.entry("worst-%d" % day, at=WORST_AT % day, ruling=WORST_RULING,
+                                            supersedes=[{"kind": "test", "ref": WORST_REF} for _ in range(WORST_REFS)])
+            for day in range(1, WORST_RULINGS + 1)}))
+        fixture.point_ref(self.primary, fixture.STORE_REF, files, self.root)
+        self.add_agent_worktrees(51)  # more than 50: the agent worktree notice
+        vcs(self.primary, "config", "--local", "core.worktree", self.primary)  # after the worktrees: the core.worktree warning
+        with open(os.path.join(self.config, "settings.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"hooks": {}}\n')  # no SessionEnd hook: the disarmed notice
+        self.write_extras({"visibility": "private"})
+        self.point_at(layout_json=worst_layout_json(), folders=("lint", "hooks"))
+        lines = self.run_hook(remote="true", source="startup")
+        text = "\n".join(lines) + "\n"
+        printed = {
+            "the cloud tier line": any(line.startswith("session tier:") for line in lines),
+            "the first roster row": WORST_ROW_ID % 0 in text,
+            "the private caution level": "repo caution: private-solo" in lines,
+            "the first caution fact": "repo fact: " + worst_facts()[0] in text,
+            "the core.worktree warning": any("core.worktree is set" in line for line in lines),
+            "the disarmed SessionEnd notice": any("SessionEnd sweep is DISARMED" in line for line in lines),
+            "the agent worktree notice": any("agent worktrees exist" in line for line in lines),
+            "the ruled-store header": any(line.startswith("rulings not on main: ") for line in lines),
+            "a ruled-store entry": any(line.startswith("  worst-") for line in lines),
+        }
+        for part, found in printed.items():
+            with self.subTest(part=part):
+                self.assertTrue(found, "scope: the worst case does not print %s, so its size proves nothing" % part)
+        size = len(text.encode("utf-16-le")) // 2
+        self.assertLessEqual(size, cap, "session start prints %d characters of stdout, over the stdout cap of %d" % (size, cap))
+
+    def roster_stdin_shim(self, stdin_file, stdout_file):
+        """A folder with a python3 stub first on PATH. Each `roster-lines` call (its argument 2) keeps its stdin in stdin_file
+        and its stdout in stdout_file, then prints that stdout. Every other call runs the real interpreter unchanged. The stub
+        is written with LF endings: a CR left on a line would break its exec line."""
+        shims = os.path.join(self.root, "roster-python")
+        os.makedirs(shims)
+        script = ("#!/bin/sh\n"
+                  "if [ \"$2\" = roster-lines ]; then\n"
+                  "  cat > '%(stdin)s'\n"
+                  "  '%(real)s' \"$@\" < '%(stdin)s' > '%(stdout)s'\n"
+                  "  rc=$?\n"
+                  "  cat '%(stdout)s'\n"
+                  "  exit $rc\n"
+                  "fi\n"
+                  "exec '%(real)s' \"$@\"\n") % {"stdin": sh_path(stdin_file), "stdout": sh_path(stdout_file),
+                                                 "real": sh_path(sys.executable)}
+        path = os.path.join(shims, "python3")
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(script)
+        os.chmod(path, 0o755)
+        return shims
+
+    def test_the_roster_call_gets_at_least_the_stdout_printed_before_it(self):
+        """ss_seen, the shadow printf's record of the hook's stdout (hooks/session_start.sh), is the text the roster call gets
+        on stdin. It is never shorter than the stdout printed before that call, so the roster's cut is taken from the true
+        room. The tier line is the print checked: a print that skips the shadow shortens ss_seen by its whole length."""
+        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        stdin_file = os.path.join(self.root, "roster-stdin.txt")
+        stdout_file = os.path.join(self.root, "roster-stdout.txt")
+        shims = self.roster_stdin_shim(stdin_file, stdout_file)
+        lines = self.run_hook(remote="true", source="startup", path_dir=shims)
+        # Scope first: the roster call ran and printed, and the tier line printed before it.
+        self.assertTrue(os.path.isfile(stdin_file), "scope: the roster call did not run, so its stdin is unproven")
+        self.assertTrue(self.block_lines(lines), "scope: the roster block is not printed, so the stdin is unjudged")
+        self.assertTrue(any(line.startswith("session tier:") for line in lines),
+                        "scope: the tier line is not printed, so the print under test is absent")
+        with open(stdin_file, encoding="utf-8") as handle:
+            stdin = handle.read()
+        with open(stdout_file, encoding="utf-8") as handle:
+            roster = [line for line in handle.read().splitlines() if line.strip()]
+        self.assertTrue(roster, "scope: the roster call printed no lines")
+        stdout = "\n".join(lines) + "\n"
+        at = stdout.find(roster[0])
+        self.assertGreaterEqual(at, 0, "scope: the roster's first line is not in the hook's stdout")
+        before = stdout[:at]
+        self.assertTrue(before, "scope: nothing is printed before the roster call")
+        printed = len(before.encode("utf-16-le")) // 2
+        seen = len(stdin.encode("utf-16-le")) // 2
+        self.assertGreaterEqual(seen, printed,
+                                "ss_seen is %d units, but %d units of stdout print before the roster call: "
+                                "a print skips the shadow printf" % (seen, printed))
+
+    def test_the_roster_and_the_caution_print_before_the_first_slow_step_output(self):
+        """The roster block and the caution line print before the output of the first slow step, the waiting-page line
+        (wp) or the rulings lines (rs), whichever prints first. The fixture makes each part: a roster record and open
+        rulings on the roadmap ref, a waiting-page key in the extras with no page stamp, and a private visibility
+        for the caution. The hook runs to its end; no kill harness, so it runs on every platform."""
+        self.point_at()
+        self.write_extras({"visibility": "private", "waiting-page": WAITING_URL})
+        files = {"CLAUDE.md": roster_record(DEFAULT_ROSTER_ROWS)}
+        files.update(fixture.ruling_files({"ruled-apps-keep": fixture.entry("ruled-apps-keep"),
+                                           "ruled-pending": fixture.entry("ruled-pending")}))
+        fixture.point_ref(self.primary, fixture.STORE_REF, files, self.root)
+        lines = self.run_hook()
+        self.assertTrue(any(line.startswith("checkout ") for line in lines),
+                        "control: the hook printed no checkout line: %r" % lines)
+        roster = [i for i, line in enumerate(lines) if line.startswith("standing sessions of ")
+                  or any(sid in line for _role, sid in ROSTER_ROWS_ASSERTED)]
+        caution = [i for i, line in enumerate(lines) if line.startswith("repo caution: ")]
+        slow = [i for i, line in enumerate(lines) if re.search("waiting page", line, re.IGNORECASE)
+                or line.startswith("rulings not on main: ") or line.startswith("  ruled-")]
+        # Scope first: each part printed, so the order below compares real lines.
+        self.assertTrue(roster, "scope: the roster block is not printed: %r" % lines)
+        self.assertEqual(len(caution), 1, "scope: want one caution line, got %r" % lines)
+        self.assertTrue(slow, "scope: no slow step printed, so the order is unproven: %r" % lines)
+        first = min(slow)
+        self.assertLess(max(roster), first, "the roster block prints after the first slow step's output: %r" % lines)
+        self.assertLess(caution[0], first, "the caution line prints after the first slow step's output: %r" % lines)
+
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
 # so no reader depends on one form of session id. The uuids here are made up.
@@ -1188,6 +1341,51 @@ class RosterLocalIdTests(unittest.TestCase):
     def test_a_created_line_with_no_uuid_names_no_session(self):
         self.assertIsNone(own_session._created_session_id("Created session local_foo"),
                           "_created_session_id reads local_foo, which has no uuid, as a created session id")
+
+
+class RosterRenderCapTests(unittest.TestCase):
+    """roster_session_lines fits its rows to the stdout cap at its source (hooks/own_session.py, through hooks/hook_text.py).
+    The fixture tree (testing/capped_tree.py) caps stdout at ROSTER_CAP characters, so the live limits file is never read.
+    The render keeps the first rows and ends with the more-not-shown line; three rows print whole under the same cap."""
+
+    def setUp(self):
+        self.tree = capped_tree.make_tree(RUN_FOLDER, [capped_tree.stdout_row(ROSTER_CAP)], self.addCleanup)
+        capped_tree.install(self.tree, self.addCleanup)
+        self.own = capped_tree.load(self.tree, "hooks/own_session.py", "own_session_capped")
+
+    def render(self, count):
+        """The roster lines for `count` fixture rows. roster_record is the one seam the read goes through, so it is replaced."""
+        rows = [roster_row("Batch runner", "batch runner %d" % number, ROSTER_CAP_ID % number) for number in range(count)]
+        with mock.patch.object(self.own, "roster_record", return_value=roster_record(rows)):
+            return self.own.roster_session_lines(self.tree)
+
+    def test_forty_rows_are_cut_to_the_cap_and_the_render_ends_with_the_more_line(self):
+        count = 40
+        ids = [ROSTER_CAP_ID % number for number in range(count)]
+        bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
+        self.assertGreater(len(bullets), ROSTER_CAP, "scope: the fixture rows alone are under the cap, so no cut is due")
+        lines = self.render(count)
+        text = "\n".join(lines)
+        self.assertLessEqual(len(text), ROSTER_CAP,
+                             "the roster render is %d characters, over the stdout cap of %d" % (len(text), ROSTER_CAP))
+        kept = [sid for sid in ids if any(sid in line for line in lines)]
+        self.assertTrue(kept, "the roster render names no row")
+        self.assertEqual(kept, ids[:len(kept)], "the roster render keeps rows that are not the first rows, in order")
+        self.assertLess(len(kept), count, "the cap left out no roster row")
+        found = re.search(r"\[(\d+) more not shown", lines[-1])
+        self.assertIsNotNone(found, "the roster render does not end with the more-not-shown line: %r" % lines[-1])
+        self.assertEqual(len(kept) + int(found.group(1)), count,
+                         "the more-not-shown line does not count the rows left out")
+
+    def test_three_rows_print_whole_under_the_same_cap(self):
+        ids = [ROSTER_CAP_ID % number for number in range(3)]
+        bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
+        self.assertLess(len(bullets), ROSTER_CAP, "scope: three fixture rows are not under the cap")
+        text = "\n".join(self.render(3))
+        self.assertLessEqual(len(text), ROSTER_CAP, "control: a three-row roster render is over the cap")
+        for sid in ids:
+            self.assertIn(sid, text, "control: a three-row roster does not print row %s whole" % sid)
+        self.assertNotIn("more not shown", text, "control: a three-row roster prints a more-not-shown line")
 
 
 class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):
@@ -1656,7 +1854,7 @@ class GitFixtureMixin:
     def run_to_slow_step(self, path_dir=None):
         """The hook's stdout lines kept when its slow step is cut off, and whether the step was reached.
 
-        The slow step is the caution call, the hook's first python3 start, which runs before the grant block on main.
+        The slow step is the caution call. The hook makes it after the grant block and before the wp and rs steps.
         A shim stands in for python3: at that call it writes one line down a pipe the hook inherits, then sleeps. This
         reads the line, then ends the hook's own process group. The output printed before the step is kept and the
         rest is dropped, as a killed hook loses its later output. No clock decides the cut: it lands at the step. EOF
@@ -2302,7 +2500,7 @@ class SessionStartFetchTests(GitFixtureMixin, SessionStartAgentWorktreeNoticeTes
         self.assert_windows_form_reaches_the_stub(git_first=False)
 
     # The grant line prints before a slow step, even when the refresh fails or is killed. The slow step is the caution
-    # call, which runs before the grant block on main. run_to_slow_step cuts the run there.
+    # call, which runs after the grant block and before the wp and rs steps. run_to_slow_step cuts the run there.
 
     def assert_refresh_lines_before_the_cut(self, path_dir=None):
         """A refresh that failed or was killed: its did-not-run line and the unrefreshed grant line print before

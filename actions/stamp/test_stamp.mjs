@@ -1357,6 +1357,43 @@ test("claim, heading shape: the number is above the base tip's", () =>
     assert.deepEqual(claim(root, headingConfig(), "main").assigned.map((a) => a.id), ["D8"]);
   }));
 
+// main holds one numbered debt, so the claim numbers the pending debt 2. The lane adds the pending debt
+// and decision, a map page that cites both, and a prose cite of both.
+function mapCiteClaim(root) {
+  initRepo(root);
+  headingTree(root);
+  write(root, "docs/debts/ORDER.json", manifestText(["001-old.md"]));
+  write(root, "docs/debts/001-old.md", "## 1 — Old\n\nBody.\n");
+  commit(root, "main");
+  git(root, "checkout", "-q", "-b", "wt/lane");
+  write(root, "docs/debts/ORDER.json", manifestText(["001-old.md", "DEBT-code-layout-hook-shapes.md"]));
+  write(root, "docs/debts/DEBT-code-layout-hook-shapes.md", "## DEBT-code-layout-hook-shapes — Code layout hook shapes\n\nBody.\n");
+  write(root, "docs/decisions/D-two-thing.md", "## D-two-thing — Two thing\n\nBody.\n");
+  write(root, "docs/map/scripts.md", "# Scripts\n\n- `scripts/x.mjs`\n  - Decisions: `D-two-thing`\n  - Debts: `DEBT-code-layout-hook-shapes`\n");
+  write(root, "docs/specs/a.md", "See DEBT-code-layout-hook-shapes and D-two-thing.\n");
+  commit(root, "branch adds a pending debt and decision, and a map page that cites them");
+  return claim(root, headingConfig(), "main");
+}
+
+test("claim, heading shape: a Debts line in docs/map holds the debt's file stem after the claim", () =>
+  withTempDir((root) => {
+    const debt = mapCiteClaim(root).assigned.find((a) => a.prefix === "DEBT");
+    assert.ok(debt, "scope: the claim must number the pending debt, or its map line is not judged");
+    const stem = debt.rel.slice("docs/debts/".length, -".md".length);
+    const line = read(root, "docs/map/scripts.md").split("\n").find((l) => l.includes("Debts:"));
+    assert.equal(line, `  - Debts: \`${stem}\``,
+      "a Debts line in docs/map must name the debt by its file stem after the claim, the form MAP10 reads");
+  }));
+
+test("claim, heading shape: a prose cite and a Decisions line in docs/map still take the numbered id", () =>
+  withTempDir((root) => {
+    const ids = mapCiteClaim(root).assigned.map((a) => a.id).sort();
+    assert.deepEqual(ids, ["D4", "DEBT2"], "scope: both pending records must be claimed, or their cites are not judged");
+    assert.equal(read(root, "docs/specs/a.md"), "See DEBT2 and D4.\n", "a prose cite takes the numbered id");
+    const line = read(root, "docs/map/scripts.md").split("\n").find((l) => l.includes("Decisions:"));
+    assert.equal(line, "  - Decisions: `D4`", "a Decisions line in docs/map takes the numbered id, which MAP10 reads");
+  }));
+
 test("claim: runs the config's regenerate when something was claimed, and not otherwise", () =>
   withTempDir((root) => {
     claimRepo(root);

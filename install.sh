@@ -1286,7 +1286,7 @@ cloud_settings() {
   HOOK_CMD='i=$(cat); curl -fsSL '"${RAW}"'/install.sh | CS_HOOK_INPUT="$i" bash -s -- --cloud'
   SRC_SHA=$(git -C "$SRC" rev-parse --short HEAD 2>/dev/null) || SRC_SHA="no git"
   if command -v jq >/dev/null 2>&1; then
-    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json links to the repo's, which has none).
+    # merge/cloud_allow.json: the `merge --confirm` and `merge --role` allow rules only a cloud session gets (a local settings.json links to the repo's, which holds only read-only merge modes and no --confirm or --role rule).
     # Read from the source checkout, never from main: launch.py's fallback and --dev run the checkout's own merge.py, and
     # the file landed in the same commit as that merge.py's role check. A checkout without the file gets no rules.
     ALLOW_FILE="$SRC/merge/cloud_allow.json"
