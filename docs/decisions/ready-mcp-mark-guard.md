@@ -18,7 +18,6 @@ Question: may a session mark a pull request ready by the GitHub MCP update tool 
 - Pick 63b (one head read after the agent scan), owner to confirm. Question 63: the owner said 63b or 63c, and that it depends on further analysis to decide.
 - Reading of option 34d by the planner and refuter, owner to confirm, beside pick 63b: each selector's head is read once, and no read is handed between the two rules. The owner's words on 34d, 20:56 CST Dec 2, 2026: "approved, even if they are two separate concepts, given they're employed at the same tiem, they should have a shared space / read".
 - Reserve 65a (one measured head read, stored as limits row `ready-mark-head-read`, 2.868 s), owner to confirm.
-- Gap: the no-transcript path still refuses a slow page read as unknown until move 2 of step 58b (the budget derived from the 600 s kill, ruling 59a) lands. Debt `ready-mark-read-timeout-refusal` holds it.
 
 ## Incident, risk and cost
 
