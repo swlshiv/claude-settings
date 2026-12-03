@@ -679,7 +679,7 @@ LOG_CHECKS = LOG_CHECKS + ((RB_NOTED_LABEL, rb_case_noted_row_for_unreadable_tra
 # R3, at the hook. A ready mark on a readable transcript, with a page read that would spend 45 s (over the page read's 40 s cap) and a
 # pass for the head, is allowed by guard.py's judge_shell, and no page is read: the mark reads its own head (60a+, owner, 22:49 CST
 # Dec 2 2026). It retires debt ready-mark-read-timeout-refusal (a slow page read refused a mark). judge_shell runs the guard's own call
-# order, which the in-process cases above cannot reach: on 7360cfac44 judge_shell reads the page before the mark. The control is a call
+# order, which the in-process cases above cannot reach: in the page-first code judge_shell reads the page before the mark. The control is a call
 # with no transcript, which the page rule judges through the same fake, so the fake is shown to be installed at the hook.
 RB_SLOW_PAGE = 45.0  # seconds: a page read slower than the 40 s cap
 RB_R3_LABEL = ("ready-budget: hook: a ready mark on a readable transcript, with a page read slower than 40 s and a pass for the head, "
