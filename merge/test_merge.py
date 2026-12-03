@@ -21769,7 +21769,8 @@ def bash_rule_matches(rule, command):
 
 class CloudAllow(unittest.TestCase):
     """merge/cloud_allow.json holds the `merge --confirm` and `merge --role` allow rules that only a cloud session's settings.json gets
-    (install.sh's cloud_settings function). A local settings.json is a link to the repo's settings.json and gets none."""
+    (install.sh's cloud_settings function). A local settings.json is a link to the repo's settings.json, which holds only the read-only
+    merge rules (class RepoMergeRules), and gets none of these."""
 
     def allow(self):
         with open(CLOUD_ALLOW_FILE, encoding="utf-8") as f:
@@ -21863,16 +21864,97 @@ class CloudAllow(unittest.TestCase):
         self.assertIn('ln -sfn "$SRC/settings.json"', local, "the local branch does not reach the link block")
         assert_local_branch_names_no_rules_file(self, text)
 
-    def test_the_repo_settings_json_has_no_merge_allow_rule(self):
-        # The repo's settings.json is what a local session reads (a link to it). Not matched on a bare "merge": `Bash(gh pr merge:*)` is there.
+
+# Owner ruling on the read-only merge allows (22:43 CST Dec 2, 2026, "agreed"; 09:13 CST Dec 3, "merge it yes" on #4184). The repo's
+# settings.json holds merge-tool allows only for the read-only modes below. It never holds a rule that admits a merging act.
+# A `--reviewed *` or `* --review-record *` rule also matches a command with --confirm in it. merge.py refuses those combinations at
+# parse time (`--reviewed` and `--lane-lint` stand alone; `--review-record` takes no --confirm), so no merge runs. The checks below
+# count the merging acts that run a merge, not those refusals.
+REPO_MERGE_SHIMS = ("~/.claude/bin/merge", "bin/merge")
+READ_ONLY_MERGE_MODES = ("--reviewed", "--lane-lint", "--batch-label", "--review-record")
+MERGING_ACTS = ("--confirm", "--express", "--ready", "--unlock", "--draft-idle")
+
+def rule_command(rule):
+    """-> the command word of a `Bash(...)` rule: `~/.claude/bin/merge` for `Bash(~/.claude/bin/merge --reviewed *)`."""
+    return rule[len("Bash("):-1].split(" ", 1)[0]
+
+def is_merge_tool_rule(rule):
+    """True when a rule runs the merge tool: its command word is a merge shim, a bare `merge`, or the script itself."""
+    return rule_command(rule) in ("merge",) + REPO_MERGE_SHIMS or "merge.py" in rule
+
+def merge_rule_fault(rule):
+    """-> the one cause a merge-tool rule fails the ruling on, or None. The first cause in this order is the one returned."""
+    if "merge.py" in rule:
+        return "names merge.py"
+    if rule_command(rule) not in REPO_MERGE_SHIMS:
+        return "its command word is not the home shim"
+    for act in MERGING_ACTS:
+        if act in rule:
+            return f"admits the merging act {act}"
+    if not any(re.search(rf"\s{re.escape(mode)}(\s|\)|$)", rule) for mode in READ_ONLY_MERGE_MODES):
+        return "names no read-only mode, so it admits every merge-tool command"
+    return None
+
+class RepoMergeRules(unittest.TestCase):
+    """The repo's settings.json, which a local session reads through its link, holds merge-tool allows only for the read-only modes (the
+    ruling above). Each case reads the repo's file or a synthetic list, and each failure names one cause."""
+
+    def repo_allow(self):
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as f:
-            allow = json.load(f).get("permissions", {}).get("allow", [])
+            return json.load(f).get("permissions", {}).get("allow", [])
+
+    def test_the_repo_settings_json_admits_only_read_only_merge_modes(self):
+        allow = self.repo_allow()
         self.assertTrue(allow)
         for rule in allow:
+            if not is_merge_tool_rule(rule):
+                continue
             with self.subTest(rule=rule):
-                for needle in ("merge.py", "bin/merge", "--confirm"):
-                    self.assertNotIn(needle, rule)
-                self.assertFalse(rule.startswith("Bash(merge"), rule)
+                fault = merge_rule_fault(rule)
+                self.assertIsNone(fault, f"{rule}: {fault}")
+
+    def test_no_merging_act_reaches_a_rule(self):
+        """Models the harness matcher (bash_rule_matches). A bare merge with a PR number, and each merging act with the PR number before
+        it or after it, is admitted by no Bash rule. No probe pairs an act with a read-only mode: that combination is refused."""
+        allow = [rule for rule in self.repo_allow() if rule.startswith("Bash(")]
+        for shim in REPO_MERGE_SHIMS:
+            probes = [f"{shim} 185"] + [probe for act in MERGING_ACTS for probe in (f"{shim} 185 {act}", f"{shim} {act} 185")]
+            for command in probes:
+                with self.subTest(command=command):
+                    admitted = [rule for rule in allow if bash_rule_matches(rule, command)]
+                    self.assertEqual(admitted, [], f"a rule admits {command!r}")
+
+    def test_each_merging_act_is_a_real_merge_option(self):
+        """The acts are checked against merge.build_parser(), so a misspelt act cannot pass as a flag no rule would ever need to admit."""
+        options = merge.build_parser()._option_string_actions
+        for act in MERGING_ACTS:
+            with self.subTest(act=act):
+                self.assertIn(act, options, f"{act} is not an option of merge.build_parser()")
+
+    def test_a_read_only_mode_rule_is_clean(self):
+        for rule in ("Bash(bin/merge --reviewed *)", "Bash(~/.claude/bin/merge --lane-lint *)", "Bash(~/.claude/bin/merge --batch-label *)",
+                     "Bash(bin/merge * --review-record)", "Bash(~/.claude/bin/merge * --review-record *)"):
+            with self.subTest(rule=rule):
+                self.assertIsNone(merge_rule_fault(rule))
+
+    def test_a_merging_act_rule_is_flagged_on_the_act(self):
+        for rule, act in (("Bash(bin/merge --confirm *)", "--confirm"), ("Bash(~/.claude/bin/merge * --confirm *)", "--confirm"),
+                          ("Bash(~/.claude/bin/merge --express *)", "--express"), ("Bash(~/.claude/bin/merge --ready *)", "--ready"),
+                          ("Bash(~/.claude/bin/merge --unlock)", "--unlock"), ("Bash(~/.claude/bin/merge --draft-idle *)", "--draft-idle")):
+            with self.subTest(rule=rule):
+                self.assertEqual(merge_rule_fault(rule), f"admits the merging act {act}")
+
+    def test_a_bare_or_script_rule_is_flagged(self):
+        for rule, cause in (("Bash(merge *)", "its command word is not the home shim"),
+                            ("Bash(bin/merge *)", "names no read-only mode, so it admits every merge-tool command"),
+                            ("Bash(~/.claude/bin/merge *)", "names no read-only mode, so it admits every merge-tool command"),
+                            ("Bash(python3 merge/merge.py *)", "names merge.py")):
+            with self.subTest(rule=rule):
+                self.assertEqual(merge_rule_fault(rule), cause)
+
+    def test_gh_pr_merge_is_not_a_merge_tool_rule(self):
+        self.assertFalse(is_merge_tool_rule("Bash(gh pr merge:*)"))
+        self.assertTrue(is_merge_tool_rule("Bash(bin/merge --reviewed *)"))
 
 # ------------------------------------------------------------------ the review record
 # The review record is a comment on the pull request. `merge <pr> --review-record` prints it, a lane posts it, and `merge --reviewed` reads
