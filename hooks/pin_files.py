@@ -1,6 +1,6 @@
 """The one home of the files the ste-lint pin hashes (decision action-pins-follow-sessions).
 
-bin/ste-changed names two tuples: LINT_ENTRIES, where the linter's import walk starts, and LINT_HAND, the files no import reaches
+bin/ste-changed names two tuples: LINT_ENTRIES, where the linter's import walk starts, and LINT_HAND, the files no walk root reaches
 (the step's action files, the data files the linter reads, the modules stale_cites imports, the file it loads by path).
 The pinned files are LINT_HAND plus each lint/ and hooks/ file the walk reaches from LINT_ENTRIES, at any depth, so a module
 the linter starts to import joins the pin with no edit.
@@ -17,12 +17,9 @@ WALK_DIRS = ("lint", "hooks")  # the folders the linter's sys.path reaches: only
 
 def imports(root, rel):
     """The lint/ and hooks/ files that the module at `rel` (under `root`) imports, as repo-relative paths, in any statement at any depth.
-    A file that is absent imports nothing. A SyntaxError is the caller's."""
-    try:
-        with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-    except OSError:
-        return []
+    An OSError (an absent or unreadable file) and a SyntaxError are the caller's."""
+    with open(os.path.join(root, *rel.split("/")), encoding="utf-8") as f:
+        tree = ast.parse(f.read())
     mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
     mods |= {n.module.split(".")[0] for n in ast.walk(tree)
              if isinstance(n, ast.ImportFrom) and n.module and not n.level}
