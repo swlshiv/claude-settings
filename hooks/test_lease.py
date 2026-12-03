@@ -2479,6 +2479,25 @@ class CompileLocalStoreTest(CompileCase):
                          "the live lease ref moved or was dropped by the give back")
         self.assertEqual(git(bare, "cat-file", "-e", live, check=False).returncode, 0, "the live lease's commit was dropped")
 
+    def test_a_give_back_runs_its_gc_in_the_foreground(self):
+        """A give back starts `git gc --auto` with gc.autoDetach=false on the command line, so the gc ends before the run does. The child
+        logs each git command the queue starts, through the no-window runner."""
+        calls = os.path.join(self.base, "git-calls.txt")
+        body = ("real_run = q._nowindow.run\n"
+                "def logged_run(cmd, *args, **kwargs):\n"
+                "    with open(%r, 'a', encoding='utf-8') as handle:\n"
+                "        handle.write(' '.join(map(str, cmd)) + '\\n')\n"
+                "    return real_run(cmd, *args, **kwargs)\n"
+                "q._nowindow.run = logged_run\n") % calls
+        proc = self.run_store(self.ok_cmd(), body)
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertIn("expires: 0", self.cell_message(self.cell_name()), "precondition: the give back did not release the cell")
+        logged = read_log(calls).splitlines()
+        gc_calls = [line for line in logged if line.endswith(" gc --auto")]
+        self.assertTrue(gc_calls, "the give back started no git gc --auto: %s" % logged)
+        self.assertIn("git -c gc.autoDetach=false gc --auto", gc_calls,
+                      "the give back's git gc --auto ran without -c gc.autoDetach=false, so git may fork it: %s" % gc_calls)
+
     def test_a_give_back_writes_no_compile_queue_pruned_marker(self):
         """A give back writes no compile-queue.pruned marker: the queue keeps no daily prune of its own, so no marker holds one off."""
         proc = self.run_store(self.ok_cmd())
