@@ -1,0 +1,1 @@
+- crlf-measured-layout-inferred: [Nit] other: merge/test_merge.py:12227, "the measured Windows shape" is an inference, not a read log. On Windows the head's file is CRLF too (on() at :2643 writes .py through put), so the comment misstates the shape. Seen: 2026-12-03 x1

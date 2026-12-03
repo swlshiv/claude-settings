@@ -3370,9 +3370,10 @@ class ConceptPage(unittest.TestCase):
 LIMITS_PY = os.path.join(ROOT, "hooks", "limits.py")
 LIMITS_ROWS = [
     {"id": "fixture-read-limit", "value": 4321, "unit": "tokens", "imposer": "Claude Code Read tool",
-     "source": "https://example.invalid/read-tool", "date": "2026-11-01"},
+     "source": 'https://example.invalid/read-tool, "one call returns at most 4,321 tokens"', "date": "2026-11-01",
+     "source_kind": "outside-doc"},
     {"id": "fixture-review-rounds", "value": 3, "unit": "rounds", "imposer": "owner", "owner_picked": True,
-     "source": "owner, fixture", "date": "2026-12-02"},
+     "source": "owner, 12:59 CST Dec 2 2026: keep", "date": "2026-12-02", "source_kind": "owner-ruling"},
 ]
 LIMITS_COLUMNS = ["id", "value", "unit", "imposer", "source", "date"]
 SECTION_HEAD = re.compile(r"^(#+) Outsider fixed numbers$", re.M)

@@ -61,7 +61,9 @@ Contract the page cases assume (the builder builds to it):
     `roadmap`, and the clone's `origin` is a bare repo. Each fetches the record branch first, then prints `unknown`
     (exit 2, no batch file) unless the copy's commit is the branch tip or an ancestor of it, with no newer item change
     on the tip. The copy's commit is the last commit that changed the copy folder. A clone that never fetched keeps the
-    old tip, and the run must still refuse the old copy.
+    old tip, and the run must still refuse the old copy. A copy in no checkout (no `.git` in its folder or a parent) is
+    refused the same way: exit 2, one `unknown` line that names waiting-data-in-repo and the worktree fix, no batch,
+    renumbered.json or designData.json written. No git is needed for that refusal.
   Not pinned here: whether a supporting file no longer fetched is deleted.
   Picture checks. Each fetched item that carries a
     picture (a `designs` list or an option `design`) and is an open decision (not closed, not a ruling, not answered)
@@ -132,6 +134,7 @@ DESIGN_BODY = '{"a": "\\u003cp>mockup\\u003c/p>", "b": "<i>raw</i>"}'
 META = {"title": "Queue", "version": 1}
 DEEP = "[" * 5000 + "]" * 5000  # nests past the interpreter's recursion limit: a crash, not a verdict
 RUN_FOLDER = None  # made in setUpModule
+RUNNER = None  # the run_unchecked.py file made in setUpModule
 TOKEN = "ghp_" + TAIL  # a GitHub-token shape, built at run time
 MAIL = "person.name" + "@" + "example.com"  # a personal-email shape, built at run time
 PASSWORD = "hunter2"  # a password value; the URLs below join it at run time, so no credential URL is a literal here
@@ -909,9 +912,21 @@ def receipt(n):
     return {"read": "2026-10-%02dT%02d:05:00Z" % (day, n % 24), "filed": "2026-10-%02dT%02d:20:00Z" % (day, n % 24)}
 
 
+# Runs the script under test (argv[1]) with its record-branch check passed by. The batch cases load a copy outside git, and
+# they test what the batches hold; the check has its own cases. The script is the one CMD names, as run_cmd runs it.
+RUNNER_SOURCE = """import importlib.util, sys
+spec = importlib.util.spec_from_file_location("export_page_under_test", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+module.check_record_branch = lambda copy: None
+sys.exit(module.main(sys.argv[2:]))
+"""
+
+
 def setUpModule():
-    global RUN_FOLDER
+    global RUN_FOLDER, RUNNER
     RUN_FOLDER = _test_temp.run_folder()
+    RUNNER = write_text(os.path.join(RUN_FOLDER, "run_unchecked.py"), RUNNER_SOURCE)
 
 
 def tearDownModule():
@@ -1893,6 +1908,7 @@ COPY_FOLDER = "waiting"  # the copy folder on the record branch: layout.py path 
 DAY_ONE = "2026-11-22T10:00:00+0000"  # fixed commit times for the fixture: no case reads the clock
 DAY_TWO = "2026-11-23T10:00:00+0000"
 FULL_IDS = {"item-%03d" % n for n in range(1, 121)}  # the 120 open items the record fixture's copy holds
+FIVE = ("items", "answers", "groups", "asks", "meta")  # the folders of full_size(), named for --collections
 
 
 def git_env(when):
@@ -1917,12 +1933,19 @@ class Rebuild(Base):
             entries.extend(batch)
         return files, entries, sizes
 
-    def rebuild(self, waiting, batches, collections=()):
+    def run_unchecked(self, *args):
+        """The script run with its record-branch check passed by (RUNNER). Same argv, output and exit code as run_cmd."""
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        return subprocess.run([sys.executable, RUNNER, CMD, *args], capture_output=True, text=True, timeout=60, env=env)
+
+    def rebuild(self, waiting, batches, collections=(), record_check=False):
+        """`--rebuild`. The default passes the record-branch check by, so the case tests the batches a copy outside git
+        holds. `record_check=True` runs the script as it is, for a case that reads the check's own outcome."""
         os.makedirs(batches, exist_ok=True)
         args = ["--rebuild", waiting, "--batches", batches]
         if collections:
             args += ["--collections", *collections]
-        return self.run_cmd(*args)
+        return self.run_cmd(*args) if record_check else self.run_unchecked(*args)
 
     def copy_of(self, folders, name="copy"):
         """A copy of a registry artifact: `folders` maps each folder name to {doc_id: data}, and each doc is written as
@@ -2061,7 +2084,9 @@ class Rebuild(Base):
         # injected: CPython 3.15 parses a 100,000-level doc, and the batch writer then sizes it at O(depth^2) bytes, so no
         # nesting depth makes this crash on every interpreter.
         printed = io.StringIO()
+        # The copy is in no checkout, so the record-branch check is passed by: it would refuse before json.load runs.
         with mock.patch.object(export_page.json, "load", side_effect=RecursionError("maximum recursion depth exceeded")), \
+                mock.patch.object(export_page, "check_record_branch", lambda copy: None), \
                 contextlib.redirect_stdout(printed):
             try:
                 code = export_page.main(["--rebuild", waiting, "--batches", os.path.join(self.tmp.name, "batches")])
@@ -2082,7 +2107,7 @@ class Rebuild(Base):
         self.assertEqual(r.returncode, 2, shown(r))
 
     def test_a_missing_waiting_dir_is_unknown(self):
-        r = self.rebuild(self.out(), os.path.join(self.tmp.name, "batches"))
+        r = self.rebuild(self.out(), os.path.join(self.tmp.name, "batches"), record_check=True)
         self.assertVerdict(r, "unknown")
         self.assertEqual(r.returncode, 2, shown(r))
 
@@ -2172,15 +2197,15 @@ class Rebuild(Base):
 
 
     # --merge: the copy's docs that the live page lacks, as set entries. The contract is in the module docstring.
-    def merge_run(self, copy, live, batches, collections=(), live_page=None):
+    def merge_run(self, copy, live, batches, collections=(), live_page=None, record_check=False):
         """`--merge COPY --live LIVE --batches OUT`, with --collections and --live-page when given. It makes no batch
-        folder itself."""
+        folder itself. The record-branch check is passed by unless `record_check` (see rebuild)."""
         args = ["--merge", copy, "--live", live, "--batches", batches]
         if collections:
             args += ["--collections", *collections]
         if live_page:
             args += ["--live-page", live_page]
-        return self.run_cmd(*args)
+        return self.run_cmd(*args) if record_check else self.run_unchecked(*args)
 
     def copy_with_designs(self, folders, design, name="copy"):
         """A copy of `folders` that also holds the page's designData, as an export writes it at page/designData.json."""
@@ -2277,13 +2302,15 @@ class Rebuild(Base):
         self.assertNoBatches(batches, "a live receipts folder with no marker")
 
     def test_merge_with_a_missing_or_empty_copy_is_unknown_and_writes_nothing(self):
-        empty = self.out("empty-copy")
-        os.makedirs(empty)
+        # The empty copy holds no docs: only page/, which read_copy skips. It reads `holds no docs`, not the checkout refusal.
+        page_only = self.out("page-only-copy")
+        write_text(os.path.join(page_only, "page", "page.html"), "<!doctype html>\n<title>Queue</title>\n")
         live = self.fetch(items={"item-001": item(1)})
-        for label, copy in (("missing copy", self.out("no-copy")), ("empty copy", empty)):
+        cases = (("missing copy", self.out("no-copy"), True), ("page-only copy", page_only, False))
+        for label, copy, record_check in cases:
             batches = os.path.join(self.tmp.name, "batches-" + label.replace(" ", "-"))
             with self.subTest(form=label):
-                r = self.merge_run(copy, live, batches)
+                r = self.merge_run(copy, live, batches, record_check=record_check)
                 self.assertVerdict(r, "unknown")
                 self.assertEqual(r.returncode, 2, shown(r))
                 self.assertNoBatches(batches, label)
@@ -2840,6 +2867,89 @@ class Rebuild(Base):
         batches = os.path.join(self.tmp.name, "no-gitdir-batches")
         r = self.run_record("--rebuild", copy, "--batches", batches)
         self.assertRefused(r, batches, "a rebuild of a copy whose .git file points at a missing gitdir")
+
+    def assertRefusedOutsideGit(self, r, batches, what):
+        """The shared refusal step (assertRefused), then the refusal's own words: one `unknown` line that names
+        waiting-data-in-repo and gives the worktree fix, and no renumbered map or design file written."""
+        self.assertRefused(r, batches, what)
+        unknowns = [line for line in verdict_lines(r) if line.startswith("unknown")]
+        self.assertEqual(len(unknowns), 1, "%s: the refusal must print one unknown line. Output:\n%s" % (what, shown(r)))
+        self.assertIn("waiting-data-in-repo", unknowns[0],
+                      "%s: the unknown line does not name waiting-data-in-repo. Output:\n%s" % (what, shown(r)))
+        self.assertIn("worktree", unknowns[0], "%s: the unknown line gives no worktree fix. Output:\n%s" % (what, shown(r)))
+        for name in ("renumbered.json", "designData.json"):
+            self.assertFalse(os.path.exists(os.path.join(batches, name)), "%s wrote %s" % (what, name))
+
+    def test_a_rebuild_of_the_full_size_copy_outside_git_is_refused(self):
+        """Red on the old code: a rebuild loads a copy in no checkout unchecked and exits 0. The copy is full size, 120
+        items, the size a person's copy reaches, so the refusal is for that copy."""
+        copy = self.copy_of(full_size())
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.run_cmd("--rebuild", copy, "--batches", batches)
+        self.assertRefusedOutsideGit(r, batches, "a rebuild of the full-size copy outside git")
+
+    def test_a_rebuild_with_collections_of_the_copy_outside_git_is_refused(self):
+        """Red on the old code, as the rebuild case, with --collections naming the copy's five folders."""
+        copy = self.copy_of(full_size())
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.run_cmd("--rebuild", copy, "--batches", batches, "--collections", *FIVE)
+        self.assertOptionBuilt(r)
+        self.assertRefusedOutsideGit(r, batches, "a rebuild with --collections of the copy outside git")
+
+    def test_a_merge_of_the_full_size_copy_outside_git_is_refused(self):
+        """Red on the old code: a merge loads a copy in no checkout unchecked and exits 0, writing its batches, renumbered
+        map and merged design file. The copy has designs, so the design file is one a merge would write."""
+        copy = self.copy_with_designs(full_size(), {"a": "copy design"})
+        live = self.live_page_with({"b": "live design"})
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.merge_run(copy, self.fetch(), batches, live_page=live, record_check=True)
+        self.assertRefusedOutsideGit(r, batches, "a merge of the full-size copy outside git")
+
+    def test_a_merge_with_collections_of_the_copy_outside_git_is_refused(self):
+        """Red on the old code, as the merge case, with --collections naming the copy's five folders in the copy and the live
+        fetch."""
+        copy = self.copy_of(full_size())
+        live = self.fetch(folders={name: {} for name in FIVE})
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.merge_run(copy, live, batches, collections=FIVE, record_check=True)
+        self.assertOptionBuilt(r)
+        self.assertRefusedOutsideGit(r, batches, "a merge with --collections of the copy outside git")
+
+    def test_a_copy_outside_git_is_refused_with_no_git_on_the_path(self):
+        """Red on the old code: no git runs for a copy in no checkout, so a rebuild loads it and exits 0. The refusal needs
+        no git: with no git on PATH it still names the decision, and no git error takes its place."""
+        copy = self.copy_of(full_size())
+        no_git = os.path.join(self.tmp.name, "no-bin")  # a PATH with no git in it
+        os.makedirs(no_git)
+        batches = os.path.join(self.tmp.name, "batches")
+        os.makedirs(batches)
+        r = self.run_cmd("--rebuild", copy, "--batches", batches,
+                         env=dict(os.environ, PATH=no_git, PYTHONDONTWRITEBYTECODE="1"))
+        self.assertRefusedOutsideGit(r, batches, "a rebuild of a copy outside git with no git on PATH")
+
+    def test_a_copy_at_the_record_branch_tip_in_a_linked_worktree_still_proceeds(self):
+        """Control, green on the old code and after the refusal: the copy is in a linked worktree at the record branch tip.
+        Its `.git` is a file, as republish.md step 2 has it. Both the rebuild and the merge load the copy."""
+        origin, clone = self.record_branch("linked")
+        self.git(clone, "checkout", "-q", "--detach")  # a linked worktree cannot take a branch the clone still holds
+        worktree = os.path.join(self.tmp.name, "linked-worktree")
+        self.git(clone, "worktree", "add", "-q", worktree, RECORD_BRANCH)
+        copy = os.path.join(worktree, COPY_FOLDER)
+        self.assertTrue(os.path.isfile(os.path.join(worktree, ".git")), "scope: the worktree's .git is not a file")
+        self.assertEqual(self.git(worktree, "rev-parse", "HEAD"), self.git(origin, "rev-parse", RECORD_BRANCH),
+                         "scope: the linked worktree is not at the record branch tip")
+        batches = os.path.join(self.tmp.name, "linked-batches")
+        r = self.run_record("--rebuild", copy, "--batches", batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(batches), FULL_IDS, shown(r))
+        merged = os.path.join(self.tmp.name, "linked-merge-batches")
+        r = self.run_record("--merge", copy, "--live", self.fetch(items={"item-050": item(50)}), "--batches", merged)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(merged), FULL_IDS - {"item-050"}, shown(r))
 
 
 class All(Base):
