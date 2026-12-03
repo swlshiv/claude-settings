@@ -6292,7 +6292,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
     merge_main (only `merge <pr> --ready` passes it): on the default base, a head that lacks the tip but merges cleanly with it first gets a merge commit of origin/<base>: the page is rebuilt on the merged tree, a stale page is one more commit, the ready checks run once (the ci-job steps on that final tree; the debt-close lint and the open-PR clash on the pre-merge head info["head"]), and one plain push sends the merge commit and any page commit. Without it, as on `--confirm`, a head that lacks the tip pushes no merge.
     A conflict, a Record-claim head and a base other than the default push no merge. A failed merge, check or push leaves the pull request a draft.
-    First check: the draft run of lane-touched-tests must have passed on the head (draft_run_verdict), judged before any merge of main; anything else stops with the head still a draft.
+    First check: draft_run_verdict must read pass for the head, before any merge of main moves it; any other state stops, and the pull request stays a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, in one worktree."""
