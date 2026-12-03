@@ -3350,6 +3350,7 @@ class SameRunBranchCutTests(unittest.TestCase):
 
     def test_a_kept_worktree_keeps_its_branch_held(self):
         root, wt = self._repo("kept", dirty=True)
+        write(os.path.join(wt, ".no-archive"), "")  # a full run archives a dirty tree; this keep holds it
         result = self._sweep(root, True)
         self.assertEqual(self._branch(result)["reason"], "checked-out")
         self.assertTrue(os.path.isdir(wt))
@@ -3359,7 +3360,8 @@ class SameRunBranchCutTests(unittest.TestCase):
         root, wt = self._repo("twice")
         other = os.path.join(ROOT, "cut-twice-wt2")
         run_vcs(root, "worktree", "add", "-q", "--force", other, "lane-cut")
-        write(os.path.join(other, "new.txt"), "dirty\n")  # this one is kept
+        write(os.path.join(other, "new.txt"), "dirty\n")
+        write(os.path.join(other, ".no-archive"), "")  # this one is kept: a full run archives a dirty tree
         result = self._sweep(root, False)
         self.assertEqual(self._branch(result)["reason"], "checked-out")
 
@@ -9893,12 +9895,13 @@ def _aimed_at(path, argv, cwd):
 
 
 class AgentWorktreeReapTests(unittest.TestCase):
-    """The end-of-session sweep (`sweep.py --confirm`, no --attended, as session_end_sweep.py
-    runs it) removes a finished agent's worktree, IN ADDITION to what the unattended rulings
+    """The full sweep (`sweep.py --confirm`, no --attended, no --deadline-seconds: the run these
+    cases make) removes a finished agent's worktree, IN ADDITION to what the unattended rulings
     remove (merged and idle 1 hour, or pushed and idle 24 hours, on any path). Those stay: no
     case here forbids one of their removals. The agent rule removes a tree only when ALL hold:
-    its path is `<repo>/.claude/worktrees/agent-*` (a branch or a detached HEAD); it is clean
-    (no uncommitted, no untracked file); no process has a cwd inside it; its last change is 4
+    its path is `<repo>/.claude/worktrees/agent-*` (a branch or a detached HEAD); it is clean, or
+    dirty and archived to `archive/<branch>` first (a full run with no deadline; a `.no-archive`
+    file, a secret or token shape, or another keep holds it); no process has a cwd inside it; its last change is 4
     hours old or more; its HEAD commit is reachable from a remote-tracking ref. The sweep never
     runs code a repository supplies: a `reap:worktrees` script in its package.json is ignored, and
     npm is never run. A read that fails keeps the tree. A tree that should go below is pushed and not merged, which the
@@ -10078,9 +10081,13 @@ class AgentWorktreeReapTests(unittest.TestCase):
         ctl = self.agent("ctl")
         write(os.path.join(dirty, "f.txt"), "edited, not committed\n")
         write(os.path.join(untracked, "scratch.txt"), "new, not added\n")
+        for tree in (dirty, untracked):  # a full run archives a dirty tree; the `.no-archive` keep holds it
+            write(os.path.join(tree, ".no-archive"), "")
         out = self.run_sweep(5)
         self.assertKept(dirty, out)
         self.assertKept(untracked, out)
+        self.assertIn(".no-archive file in the tree root", self.lines_about(out, "agent-d1"))
+        self.assertIn(".no-archive file in the tree root", self.lines_about(out, "agent-d2"))
         self.assertRemoved(ctl, out)
 
     # ---- (e) a process inside
