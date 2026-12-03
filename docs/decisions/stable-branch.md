@@ -49,7 +49,7 @@ Cost per PR run, as measured: 2.8 s, or 7.8 s with the page proof (n=1 each). At
 Owner, 11:46 CST Dec 3, 2026, ruling 70a, in reply to the option "70a (my pick, and both agents' order): first make the full run stay green and get faster: fix the guard shards that stay red, split the three slowest jobs. Stable keeps following push runs until then. Then switch stable to full runs only. Gain: you get both halves you asked for, and stable never freezes. Lose: stable stays partly vetted until the fixes land.": "approved".
 
 - First half: fix the guard shards that stay red, and split the three slowest full-run jobs for wall time. Lane `win-rest-split` takes the Windows part: it splits `checks-windows-rest-2` into `checks-windows-rest-2` and `checks-windows-rest-3`. It touches no macOS job.
-- Until the first half is done, stable keeps following each green push run, as the sections above say. `stable.yml` and `actions/stable-mover` are untouched until the second half.
+- Stable keeps following each green push run, as the sections above say, until the second half lands. The ruling orders that switch once the first half is done. `stable.yml` and `actions/stable-mover` are untouched until the second half.
 - Second half: switch stable to full runs only. Not built yet.
 
 Owner, 13:05 CST Dec 3, 2026, on how the full run starts: "id say for now still just the overnight run" and "i have plans for expanding but ask me them later". The full run stays the daily schedule. No per-merge starter is added, and the schedule triggers in `checks.yml` do not change.
