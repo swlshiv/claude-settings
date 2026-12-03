@@ -1671,6 +1671,12 @@ wait isn't this a big revelation lol
 i thought push run and pull-request run are the same thing and they're both fast -- they're totally different concepts?
 ```
 ### 2026-12-03 11:17 CST (UTC-06:00)
+- fb-1117-1 [note] -> noted (his cloud merge allowance recollection; mailed to the Mac lane word for word, mail a18104b4bb6a; no pick on M2)
+- fb-1117-2 [note] -> noted (the Nov 3 allow-skips-classifier measure is unconfirmed; M2 asks for a fresh cloud measure)
+- fb-1117-3 [question] -> answered (yes: fixed-numbers-plan.md holds the table, about 480 sites; 45a approved Dec 2; only step one landed)
+- fb-1117-4 [ruling] -> docs/decisions/ready-mcp-mark-guard.md (65a "ya": the reserve is one measured head read as a limits row; recorded on PR 4180, head 288b47e7bd)
+- fb-1117-5 [note] -> noted (the byte limit does not choose what is cut; folded into question 42, option 42d)
+- fb-1117-6 [question] -> answered (my view: no standing records branch; the inbox and decision records are the homes; re-read owed before question 42 comes back)
 ```
 <!-- reply 6 -->
 > The cloud install adds merge allow rules
@@ -1701,6 +1707,29 @@ this is a horrid gap
 > A home for your words
 
 does this mean we need to revisit having a branch for my records or
+
+
+
+```
+### 2026-12-03 11:46 CST (UTC-06:00)
+- fb-1146-1 [question] -> answered (exit 77 means "could not run here"; the debt check reads it as unknown, not failed)
+- fb-1146-2 [note] -> once:the Mac lane runs one throwaway cloud session to measure the allow match and the ask match (mailed e610cc0c2320; no pick on the ask rule)
+- fb-1146-3 [ruling] -> docs/decisions/stable-branch.md (70a "approved": full run green and faster first, stable follows push runs until then, then full runs only; fed to the machine lane, recorded in its first PR)
+```
+<!-- reply 3 -->
+> exits 77
+
+whats this do though
+
+<!-- reply -->
+> "measure first in one throwaway cloud session?"
+
+sure go for it or let me know what to say in one
+
+<!-- reply -->
+> 70a (my pick, and both agents' order): first make the full run stay green and get faster: fix the guard shards that stay red, split the three slowest jobs. Stable keeps following push runs until then. Then switch stable to full runs only. Gain: you get both halves you asked for, and stable never freezes. Lose: stable stays partly vetted until the fixes land.
+
+approved
 
 
 
