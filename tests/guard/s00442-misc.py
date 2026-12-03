@@ -59,6 +59,7 @@ GITWT = os.path.join(ROOT, "lane")         # a linked worktree of that checkout
 # outside, and (where the platform allows it) a symlink doing the same. DECOYMAIN is the MAIN
 # checkout, whose own folder happens to be nested under a path spelled like the agent layout.
 AGENTWT = os.path.join(GITMAIN, ".claude", "worktrees", "agent-x")
+TRACKED_SCRATCH_REL = os.path.join("docs", "notes", "pr-body-powershell-session.md")   # tracked in GITMAIN and AGENTWT
 FARWT = os.path.join(ROOT, "worktrees", "stray")
 SYMWT = os.path.join(GITMAIN, ".claude", "worktrees", "linked-agent")
 DECOYMAIN = os.path.join(ROOT, "decoyhost", ".claude", "worktrees", "decoy")
@@ -1506,6 +1507,8 @@ def _build_gitmain():
     # branch, and staged-note, which is staged in the shared checkout only.
     write(os.path.join(GITMAIN, "hotfix"), "base\n")
     write(os.path.join(GITMAIN, "staged-note"), "base\n")
+    # The agent-tree-scratch case edits a tracked pr-body file. It is committed here, so AGENTWT's HEAD tracks it.
+    write(os.path.join(GITMAIN, TRACKED_SCRATCH_REL), "tracked\n")
     run_vcs(GITMAIN, "add", "-A")
     run_vcs(GITMAIN, *IDENT, "commit", "-q", "-m", "files")
     run_vcs(GITMAIN, "branch", "hotfix")
@@ -1516,6 +1519,10 @@ def _build_gitmain():
     # path's PREFIX, not just test for the substring.
     run_vcs(GITMAIN, "worktree", "add", "-q", AGENTWT, "-b", "agent-x-branch")
     run_vcs(GITMAIN, "worktree", "add", "-q", FARWT, "-b", "stray-branch")
+    # A tracked-file case reads AGENTWT's index, so the fixture must track the file there first. Without this check a
+    # broken fixture reads as a refused tracked edit, which is the wrong cause.
+    if run_vcs(AGENTWT, "ls-files", "--error-unmatch", TRACKED_SCRATCH_REL).returncode:
+        raise RuntimeError("AGENTWT does not track %s" % TRACKED_SCRATCH_REL)
     for _tree in (GITMAIN, GITWT, AGENTWT, FARWT):
         write(os.path.join(_tree, "docs", "DEBTS.md"), "uncommitted\n")
         write(os.path.join(_tree, "f.txt"), "uncommitted\n")
