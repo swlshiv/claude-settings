@@ -1,0 +1,1 @@
+- ready-mark-unknown-no-deadline: `_ready_mark_unknown` (hooks/guard_merge.py) runs git reads with no deadline once the budget is spent, as the page rule already does. A bad limits.json row makes agent-only passes refuse with the plain "no pass" text and writes no log. Seen: 2026-12-03 x1
