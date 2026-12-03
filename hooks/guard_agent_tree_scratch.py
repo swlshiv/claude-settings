@@ -26,13 +26,15 @@ AGENT_TREE_SCRATCH_REASON = (
 )
 # A shell verb that removes a file writes nothing: cleaning scratch out of a tree must stay possible.
 SCRATCH_REMOVERS = ("rm", "unlink", "shred", "rmdir")
-SCRATCH_MARKS = ("pr-body", "tmp")   # a path with neither text cannot name a scratch file: no stat is spent on it
+# A path with neither text (in any case) cannot name a scratch file: no stat is spent on it.
+SCRATCH_MARKS = ("pr-body", "tmp")
 
 
 def scratch_name(rel: str) -> bool:
     """True when RELATIVE path `rel` (slash-separated, from a checkout root) is one of the scratch names:
-    `pr-body*.md` at any depth, anything under `.tmp/`, a `.sh` file under `tmp/`, anything under `.claude/tmp/`."""
-    parts = [part for part in rel.split("/") if part]
+    `pr-body*.md` at any depth, anything under `.tmp/`, a `.sh` file under `tmp/`, anything under `.claude/tmp/`.
+    The match is case-blind: a case-insensitive disk reads `PR-BODY.md` and `pr-body.md` as one file."""
+    parts = [part for part in rel.lower().split("/") if part]
     if not parts:
         return False
     name = parts[-1]
@@ -44,9 +46,12 @@ def scratch_name(rel: str) -> bool:
 
 def tracked_in_checkout(root: str, rel: str) -> bool:
     """True when the checkout at `root` tracks the file `rel` (in its index). A tracked file is no scratch: git already
-    holds it, so editing it leaves no stray file. A failed read (git missing, a timeout, a git error) is False, so the
+    holds it, so editing it leaves no stray file. A failed read (git missing, a timeout, a git error, a raise) is False, so the
     path is judged as scratch and refused, never passed."""
-    done = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", rel)
+    try:
+        done = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", rel)
+    except Exception:
+        return False
     if done is None or done.returncode != 0:
         return False
     return rel in done.stdout.split("\0")
@@ -56,7 +61,7 @@ def scratch_in_checkout(path: str, at: str) -> bool:
     """True when `path`, read from folder `at`, sits inside a git checkout (the primary or a linked one) under a
     scratch name and is not a file that checkout tracks. The checkout is the nearest folder above the path that holds
     a `.git` entry, found by stat."""
-    if not any(mark in path for mark in SCRATCH_MARKS):
+    if not any(mark in path.lower() for mark in SCRATCH_MARKS):
         return False
     try:
         full = os.path.realpath(_resolved(path, at))
@@ -80,7 +85,7 @@ def agent_tree_scratch_hit(payload, tool: str, tool_input: dict, cwd: str) -> st
     if tool not in SHELL_TOOLS:
         return ""
     command = tool_input.get("command", "")
-    if not isinstance(command, str) or not any(mark in command for mark in SCRATCH_MARKS):
+    if not isinstance(command, str) or not any(mark in command.lower() for mark in SCRATCH_MARKS):
         return ""
 
     # The sources an `mv` moves to a name that is no scratch name: the move is the cleanup, so it passes.
