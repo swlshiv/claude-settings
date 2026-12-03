@@ -1,13 +1,13 @@
 # section 43880
 FAMILY = "agent-tree-scratch"
 #
-# `agent-tree-scratch`. An agent's write of a scratch file inside a git worktree is refused. The scratch names are the
+# `agent-tree-scratch`. An agent's write of a scratch file inside a git checkout is refused. The scratch names are the
 # ones six agent worktrees under claude-settings/.claude/worktrees held from Nov 23 to 26: `pr-body*.md` at any depth,
 # anything under `.tmp/`, `tmp/*.sh` at the worktree root, and anything under `.claude/tmp/`. Those files kept the trees
 # dirty and held a sweep. The refusal names the session scratchpad, where such files belong.
 #
 # Judged: a Write, an Edit, or a shell write (a redirect, an append, a heredoc) from a call with an `agent_id`, when the
-# target sits inside a git worktree. Not judged: a call with no agent_id (the orchestrator), a target outside a worktree
+# target sits inside a git checkout. Not judged: a call with no agent_id (the orchestrator), a target outside every checkout
 # (the session scratchpad, a folder with no git), a read, a removal, a move out of the tree, and a file the worktree
 # already tracks: an agent's edit of a tracked pr-body file passes, and a new untracked one is refused.
 #
