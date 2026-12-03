@@ -80,6 +80,14 @@ def without(row, field):
     return out
 
 
+def kind_row(row_id, kind, source, **extra):
+    """A row with an outsider imposer, the given source_kind and source. `extra` sets or overrides its fields."""
+    row = {"id": row_id, "value": 120, "unit": "s", "imposer": "Claude Code hooks", "source": source,
+           "date": "2026-12-02", "source_kind": kind}
+    row.update(extra)
+    return row
+
+
 def hook_row(row_id, value, fields, **flags):
     """A valid row that names `fields` (None: no fields list). `flags` sets enforced and verified."""
     row = {"id": row_id, "value": value, "unit": "chars", "imposer": "Claude Code hooks",
@@ -275,6 +283,32 @@ class FieldAloneTest(ReaderCase):
         self.assert_self_pick_refused(row, "fixture-alone-caught-b", "source", clean_field="imposer")
 
 
+# The kind each row of hooks/limits.json carries, pinned so a row cannot pass under a weaker kind than its source earns
+# (decision outsider-fixed-numbers). A row's kind changes only with its source.
+MAIN_KINDS = {
+    "agent-hook-timeout": "outside-doc",
+    "bash-call-seconds": "outside-doc",
+    "command-hook-timeout": "outside-doc",
+    "compaction-blocking-margin": "outside-code",
+    "compaction-default-window": "outside-code",
+    "compaction-output-reserve": "outside-code",
+    "compaction-summary-fraction": "outside-code",
+    "github-job-minutes": "outside-doc",
+    "hook-additional-context-table-chars": "outside-code",
+    "hook-permission-decision-reason-table-chars": "outside-code",
+    "hook-reason-table-chars": "outside-code",
+    "hook-stop-reason-table-chars": "outside-code",
+    "hook-system-message-table-chars": "outside-code",
+    "hook-text-chars": "outside-doc",
+    "prompt-cache-ttl": "outside-doc",
+    "prompt-hook-timeout": "outside-doc",
+    "read-tool-tokens": "outside-doc",
+    "review-rounds": "owner-ruling",
+    "transcript-cleanup-days": "outside-doc",
+    "windows-cmdline-chars": "outside-doc",
+}
+
+
 class SourceTest(ReaderCase):
     """Sources that pass: a decision the owner made, an outside page, a code read or measured bound of an outside
     app, and every row on main. The owner, lane and session words here sit in sources that pass, so a bare word
@@ -331,16 +365,99 @@ class SourceTest(ReaderCase):
     def test_control_the_sessions_choice_of_model_passes(self):
         self.assert_source_passes("fixture-session-model", "Read from code: the session's choice of model.")
 
-    def test_every_row_on_main_passes(self):
+    def test_every_row_of_the_main_limits_file_carries_its_kind_and_passes(self):
         with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
             main_rows = json.load(handle)["rows"]
         self.assertGreater(len(main_rows), 0, "scope: hooks/limits.json has no rows, so this case proves nothing")
+        ids = [row.get("id") for row in main_rows]
+        missing, extra = sorted(set(MAIN_KINDS) - set(ids)), sorted(set(ids) - set(MAIN_KINDS))
+        self.assertEqual([missing, extra], [[], []],
+                         "the ids of hooks/limits.json differ from the kind map: missing %s, extra %s" % (missing, extra))
+        for row in main_rows:
+            self.assertIn("source_kind", row, "row '%s' of hooks/limits.json has no source_kind" % row["id"])
+            self.assertEqual(row["source_kind"], MAIN_KINDS[row["id"]],
+                             "row '%s' of hooks/limits.json carries kind %r, not %r"
+                             % (row["id"], row["source_kind"], MAIN_KINDS[row["id"]]))
         module = self.reader(main_rows)
         try:
             kept = module.rows()
         except Exception as exc:
             self.fail("rows() refuses a row of hooks/limits.json: %s" % (exc,))
         self.assertEqual(len(kept), len(main_rows), "rows() drops a row of hooks/limits.json")
+
+
+class KindEvidenceTest(ReaderCase):
+    """Each source_kind states its evidence, and the reader checks that the source holds it (decision
+    outsider-fixed-numbers). Each refusal case has a control twin that differs in one element and passes."""
+
+    def test_a_row_with_no_source_kind_is_refused_and_names_the_field(self):
+        row = without(kind_row("fixture-no-kind", "outside-doc", DOC_SOURCE), "source_kind")
+        self.assert_refuses([row, OWNER], "fixture-no-kind", "source_kind")
+
+    def test_an_owner_row_with_no_source_kind_is_refused_and_names_the_field(self):
+        self.assert_refuses([OUTSIDER, without(OWNER, "source_kind")], "review-rounds", "source_kind")
+
+    def test_an_unknown_kind_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-unknown-kind", "outside-blog", DOC_SOURCE)
+        self.assert_refuses([row, OWNER], "fixture-unknown-kind", "outside-blog")
+
+    def test_a_lane_word_is_not_a_kind_and_is_refused_and_named(self):
+        row = kind_row("fixture-lane-kind", "lane-pick", DOC_SOURCE)
+        self.assert_refuses([row, OWNER], "fixture-lane-kind", "lane-pick")
+
+    def test_owner_ruling_without_a_time_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-owner-no-time", "owner-ruling", "owner, Dec 2 2026: keep", owner_picked=True)
+        self.assert_refuses([row, OWNER], "fixture-owner-no-time", "owner-ruling")
+
+    def test_owner_ruling_without_owner_picked_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-owner-unpicked", "owner-ruling", "owner, 12:59 CST Dec 2 2026: keep")
+        self.assert_refuses([row, OWNER], "fixture-owner-unpicked", "owner-ruling")
+
+    def test_outside_doc_without_a_url_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-doc-no-url", "outside-doc", 'Fixture doc, "Fixture doc text."')
+        self.assert_refuses([row, OWNER], "fixture-doc-no-url", "outside-doc")
+
+    def test_outside_doc_without_a_quote_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-doc-no-quote", "outside-doc", "https://example.invalid/fixture, Fixture doc text.")
+        self.assert_refuses([row, OWNER], "fixture-doc-no-quote", "outside-doc")
+
+    def test_outside_code_without_a_version_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-code-no-version", "outside-code", "read from code, app")
+        self.assert_refuses([row, OWNER], "fixture-code-no-version", "outside-code")
+
+    def test_outside_measured_without_a_sample_count_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-measured-no-count", "outside-measured", "measured on a GitHub-hosted runner on 2026-12-01")
+        self.assert_refuses([row, OWNER], "fixture-measured-no-count", "outside-measured")
+
+    def test_outside_measured_without_a_date_is_refused_and_names_the_kind(self):
+        row = kind_row("fixture-measured-no-date", "outside-measured", "measured on a GitHub-hosted runner, n = 3 runs")
+        self.assert_refuses([row, OWNER], "fixture-measured-no-date", "outside-measured")
+
+    def test_a_neutral_self_pick_with_outside_doc_and_no_url_is_refused_and_names_the_kind(self):
+        # The NAMES_SELF_PICK wording check misses this text, so only the kind's URL evidence can refuse it.
+        row = kind_row("fixture-neutral-pick", "outside-doc", "chosen to keep runs short")
+        self.assert_refuses([row, OWNER], "fixture-neutral-pick", "outside-doc")
+
+    def test_control_owner_ruling_with_owner_picked_and_a_time_passes(self):
+        row = kind_row("fixture-owner-ok", "owner-ruling", "owner, 12:59 CST Dec 2 2026: keep", owner_picked=True)
+        self.assertIsNone(self.refusal([OUTSIDER, row]),
+                          "an owner-ruling row with owner_picked and a time is refused, so the refusals above prove nothing")
+
+    def test_control_outside_doc_with_a_url_and_a_quote_passes(self):
+        row = kind_row("fixture-doc-ok", "outside-doc", DOC_SOURCE)
+        self.assertIsNone(self.refusal([OUTSIDER, row]),
+                          "an outside-doc row with a URL and a quote is refused, so the refusals above prove nothing")
+
+    def test_control_outside_code_with_a_version_passes(self):
+        row = kind_row("fixture-code-ok", "outside-code", "read from code, app 2.1.334")
+        self.assertIsNone(self.refusal([OUTSIDER, row]),
+                          "an outside-code row with a version is refused, so the refusals above prove nothing")
+
+    def test_control_outside_measured_with_a_count_and_a_date_passes(self):
+        row = kind_row("fixture-measured-ok", "outside-measured",
+                       "measured on a GitHub-hosted runner, n = 3 runs on 2026-12-01")
+        self.assertIsNone(self.refusal([OUTSIDER, row]),
+                          "an outside-measured row with a count and a date is refused, so the refusals above prove nothing")
 
 
 class FieldCapTest(ReaderCase):
