@@ -128,10 +128,10 @@
       "value": 10000,
       "unit": "chars",
       "imposer": "Claude Code hooks",
-      "source": "https://code.claude.com/docs/en/hooks.md: a hook's additionalContext, systemMessage and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters; over the cap the output goes to a file and a preview of up to 2,000 characters replaces it. Verified on Claude Code 2.1.334 (docs/plans/hook-cap-test-1202.md: additionalContext over the cap is replaced by a file and a preview)",
+      "source": "https://code.claude.com/docs/en/hooks.md: a hook's additionalContext, systemMessage and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters; over the cap the output goes to a file and a preview of up to 2,000 characters replaces it. Verified on Claude Code 2.1.334 (docs/plans/hook-cap-test-1202.md: additionalContext over the cap is replaced by a file and a preview; q55 run: a hook's plain stdout over the cap is replaced the same way at SessionStart and UserPromptSubmit)",
       "date": "2026-12-02",
       "note": "Counted per string. No setting raises it. PreCompact stdout is exempt.",
-      "fields": ["additionalContext"],
+      "fields": ["additionalContext", "stdout"],
       "enforced": true,
       "verified": true
     },

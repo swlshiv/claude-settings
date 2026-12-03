@@ -410,8 +410,33 @@ def grant_override(raw, at):
         print("local_time: override: %s" % e, file=sys.stderr)
 
 
-def mail_lines(raw):
-    """Prints the mailbox's open messages after the time line (hooks/mail.py). It starts no process of its own."""
+MAIL_POINTER = "run `mail read` to list them all"
+
+
+class Printed:
+    """Wraps stdout and keeps the text written to it, so the mail list can count what the turn already printed."""
+
+    def __init__(self, out):
+        self.out = out
+        self.written = []
+
+    def write(self, text):
+        count = self.out.write(text)
+        self.written.append(text)  # after the write: text that stdout refused was never printed
+        return count
+
+    def __getattr__(self, name):
+        return getattr(self.out, name)
+
+    def text(self):
+        return "".join(self.written)
+
+
+def mail_lines(raw, printed=""):
+    """Prints the mailbox's open messages after the time line (hooks/mail.py). It starts no process of its own.
+    PRINTED is what the turn has already put on stdout. Plain stdout has one cap for the whole turn (the stdout row of
+    hooks/limits.json), so hook_text.fit cuts the list to what is left: the header stays, then the first messages, then a
+    line naming `mail read`. mail.render is not cut, since bin/mail prints the whole list from it."""
     try:
         hook = json.loads(raw.decode("utf-8"))
     except ValueError:
@@ -421,8 +446,19 @@ def mail_lines(raw):
         lines = mail.turn_start_lines(hook if isinstance(hook, dict) else {}, os.environ)
     except Exception as e:  # an unread mailbox shows as unknown, never as empty
         lines = ["mail unknown: %s" % (" ".join(str(e).split())[:120] or type(e).__name__)]
-    for text in lines:
-        print(text)
+    if not lines:
+        return
+    try:
+        here = os.path.dirname(os.path.realpath(__file__))
+        if sys.path[0] != here:  # the helper and its limits file are the ones beside this hook, whatever an import put first
+            sys.path.insert(0, here)
+        import hook_text
+        # print() adds a newline after the last line, so that newline counts as printed too.
+        text = hook_text.fit(lines[0], lines[1:], "", MAIL_POINTER, "stdout", printed=printed + "\n")
+    except Exception as e:  # the list prints whole: a cut that cannot run must not hide the mail
+        print("local_time: mail cut: %s" % (" ".join(str(e).split())[:120] or type(e).__name__), file=sys.stderr)
+        text = "\n".join(lines)
+    print(text)
 
 
 def cwd_gone_line(raw):
@@ -458,6 +494,7 @@ NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central, never from m
 
 
 def main(argv):
+    out = sys.stdout
     try:
         if "--page-note" in argv:
             page_note(sys.stdin.buffer.read())
@@ -471,6 +508,8 @@ def main(argv):
         if agent:
             text = json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart",
                                                       "additionalContext": text}})
+        if not agent:
+            sys.stdout = seen = Printed(out)  # the mail list is cut to the room the lines above it leave
         print(text)
         if not agent:
             raw = sys.stdin.buffer.read()
@@ -483,9 +522,11 @@ def main(argv):
             except Exception as e:  # a print error here (a path stdout cannot encode) never skips the later lines
                 print("local_time: cwd gone: %s" % e, file=sys.stderr)
             grant_override(raw, now)
-            mail_lines(raw)
+            mail_lines(raw, seen.text())
     except Exception as e:  # advisory hook: fail open; one stderr line shows in --debug
         print("local_time: %s" % e, file=sys.stderr)
+    finally:
+        sys.stdout = out
     return 0
 
 
