@@ -55,6 +55,21 @@ add("browser-keychain: an Edit that adds a second bare spawn to a full-size file
     new_string="// tail\n" + SPAWN_BARE_LINE, carries=BK_REMEDY)
 add("browser-keychain: a Write over an empty file with a bare Chrome spawn is refused", "deny", "browser-keychain",
     tool="Write", file_path=BK_EMPTY, content=SPAWN_HEAD + SPAWN_BARE_LINE + "\n", carries=BK_REMEDY)
+# Held names: the program is a name that the script sets on another line. The reader takes a name's value to the line end
+# and one hop, so each form below holds the Chrome path where that reader does not look.
+add("browser-keychain: a Python argv list that names Chrome on the line after its `[` is refused", "deny",
+    "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-argv-next-line.py"),
+    content="import subprocess\nARGV = [\n  %s,\n  '--remote-debugging-port=9222', 'https://example.com']\nsubprocess.run(ARGV)\n"
+            % PY_CHROME, carries=BK_REMEDY)
+add("browser-keychain: a Python argv list whose first element is a name that holds Chrome on its own line is refused",
+    "deny", "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-argv-name.py"),
+    content="import subprocess\nCHROME = %s\ncmd = [\n  CHROME,\n  '--remote-debugging-port=9222', 'https://example.com']\n"
+            "subprocess.run(cmd)\n" % PY_CHROME, carries=BK_REMEDY)
+add("browser-keychain: a JS binary chosen by a multi-line ternary that names Chrome on the next line is refused", "deny",
+    "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-ternary.mjs"),
+    content=SPAWN_HEAD + "const bin = process.env.CI\n  ? '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'\n"
+            "  : '/usr/bin/true';\nconst p = spawn(bin, ['--remote-debugging-port=9222', 'https://example.com']);\n",
+    carries=BK_REMEDY)
 # Scanner cases (building-scanner-respects-strings): a live bare spawn after each construct that could hide it.
 add("browser-keychain: a comment opener inside a string does not hide a bare Chrome spawn after it", "deny",
     "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-scanner.mjs"),
@@ -83,6 +98,20 @@ add("browser-keychain: a Python Popen of a Chrome binary with all three switches
     tool="Write", file_path=os.path.join(BK_DIR, "spawn-flagged.py"),
     content="import subprocess\np = subprocess.Popen([%s, '--headless=new', '--use-mock-keychain', "
             "'--password-store=basic'])\n" % PY_CHROME)
+# The held-name forms above, each with --headless and both switches in the text: the same program, so each passes.
+add("browser-keychain: a Python argv list that names Chrome on the next line, with --headless and both switches, is allowed",
+    "allow", tool="Write", file_path=os.path.join(BK_DIR, "spawn-argv-next-line-flagged.py"),
+    content="import subprocess\nARGV = [\n  %s,\n  '--headless=new', '--use-mock-keychain', '--password-store=basic',\n"
+            "  '--remote-debugging-port=9222', 'https://example.com']\nsubprocess.run(ARGV)\n" % PY_CHROME)
+add("browser-keychain: a Python argv list held to Chrome on its own line, with --headless and both switches, is allowed",
+    "allow", tool="Write", file_path=os.path.join(BK_DIR, "spawn-argv-name-flagged.py"),
+    content="import subprocess\nCHROME = %s\ncmd = [\n  CHROME,\n  '--headless=new', '--use-mock-keychain', '--password-store=basic',\n"
+            "  '--remote-debugging-port=9222', 'https://example.com']\nsubprocess.run(cmd)\n" % PY_CHROME)
+add("browser-keychain: a JS binary from a multi-line ternary, with --headless and both switches, is allowed", "allow",
+    tool="Write", file_path=os.path.join(BK_DIR, "spawn-ternary-flagged.mjs"),
+    content=SPAWN_HEAD + "const bin = process.env.CI\n  ? '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'\n"
+            "  : '/usr/bin/true';\nconst p = spawn(bin, ['--headless=new', '--use-mock-keychain', '--password-store=basic', "
+            "'--remote-debugging-port=9222']);\n")
 add("browser-keychain: a spawn of a Chrome binary with --version is allowed", "allow", tool="Write",
     file_path=os.path.join(BK_DIR, "spawn-version.mjs"),
     content=SPAWN_HEAD + "const v = spawn(chromeBinary(), ['--version']);\n")
