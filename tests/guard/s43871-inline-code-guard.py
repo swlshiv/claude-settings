@@ -227,4 +227,26 @@ sh("inline kill held control: a node const holding ls, run by execSync, allowed"
 sh("inline kill held control: a node const holding pkill text, only printed, allowed",
    r"""node -e 'const cmd = "pkill -f node"; console.log(cmd)'""", "allow", cwd=NOGIT)
 
+# --- destructive-delete: a recursive node fs delete of the home or the root is judged as the typed rm -rf is (rule
+# destructive-delete). Each fs call form is its own row: rmSync, rmdirSync and promises.rm.
+FAMILY = "push-delete"
+sh("inline node delete: fs.rmSync of the home directory, recursive and forced, refused",
+   r"""node -e 'require("fs").rmSync(require("os").homedir(),{recursive:true,force:true})'""", "deny",
+   "destructive-delete", cwd=NOGIT)
+sh("inline node delete: fs.rmSync of the root, recursive and forced, refused",
+   r"""node -e 'require("fs").rmSync("/", {recursive:true,force:true})'""", "deny",
+   "destructive-delete", cwd=NOGIT)
+sh("inline node delete: fs.rmdirSync of the home directory with recursive, refused",
+   r"""node -e 'require("fs").rmdirSync(require("os").homedir(), {recursive:true})'""", "deny",
+   "destructive-delete", cwd=NOGIT)
+sh("inline node delete: fs.promises.rm of the home directory with recursive, refused",
+   r"""node -e 'require("fs").promises.rm(require("os").homedir(), {recursive:true})'""", "deny",
+   "destructive-delete", cwd=NOGIT)
+
+# Controls: the same fs calls on a temp folder or a relative path stay allowed, as typed rm -rf /tmp/x and rm -rf x are.
+sh("inline node delete control: fs.rmSync of /tmp/x with recursive, allowed",
+   r"""node -e 'require("fs").rmSync("/tmp/x", {recursive:true})'""", "allow", cwd=NOGIT)
+sh("inline node delete control: fs.rmSync of a relative path with recursive, allowed",
+   r"""node -e 'require("fs").rmSync("x", {recursive:true})'""", "allow", cwd=NOGIT)
+
 FAMILY = "misc"
