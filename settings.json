@@ -11,8 +11,8 @@
   "permissions": {
     "allow": [
       "Bash(gh pr merge:*)",
-      "Bash(python3 -c ' *)",
-      "Bash(node -e ' *)",
+      "Bash(python3 -c '*)",
+      "Bash(node -e '*)",
       "mcp__8e242131-516f-4278-a2bc-5b984a015917__read_resource",
       "mcp__8e242131-516f-4278-a2bc-5b984a015917__outlook_calendar_search",
       "mcp__8e242131-516f-4278-a2bc-5b984a015917__outlook_email_search",

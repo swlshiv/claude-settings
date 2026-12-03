@@ -14,7 +14,7 @@ from guard_core import (
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_tokens, split_segments, strip_heredoc_bodies,
 )
-from guard_env import INLINE_UNREAD, _quoted_words, _substitutions, script_spots
+from guard_env import INLINE_UNREAD, _JS_NAME, _quoted_words, _substitutions, script_spots
 
 
 # ------------------------------------------------------------------ the frozen paths
@@ -1834,6 +1834,28 @@ def _py_unread_line(words=None, text=None):
     return text
 
 
+_PY_EXEC_NAME = re.compile(r"os\.(exec|spawn)([lv])p?(e?)")   # execl, execvp, spawnlpe, ...: l = argv as arguments, v = a list
+_PY_SHELLS = ("sh", "bash", "zsh", "dash", "ksh")
+
+
+def _py_exec_words(node, dotted, literals, env):
+    """The argv words of an `os.exec*` or `os.spawn*` call (each as `_py_template` reads it), or None for any other
+    call or an argv that is no list. The path arg comes first (after the mode of a spawn); the `l` forms take the
+    argv as the arguments that follow it, and a name that ends in `e` takes an environment as the last one; the `v`
+    forms take the argv as one list."""
+    import ast
+    found = _PY_EXEC_NAME.fullmatch(dotted)
+    if not found:
+        return None
+    after = 1 if found.group(1) == "exec" else 2
+    if len(node.args) <= after:
+        return None
+    if found.group(2) == "v":
+        return _py_words_template(node.args[after], literals, env)
+    items = node.args[after:len(node.args) - 1 if found.group(3) else None]
+    return [INLINE_UNREAD if isinstance(each, ast.Starred) else _py_template(each, literals, env) for each in items]
+
+
 def _py_signal(node) -> str:
     """The signal an `os.kill` call names, as the word `kill` takes it (`9`, `KILL`), else ''."""
     import ast
@@ -1860,8 +1882,9 @@ def _py_rm_targets(node, literals, env):
 
 def _py_shell_lines(tree):
     """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
-    the argv of a call that takes a list (`shlex.join`), `rm` for a removal of a path it can tell, `kill` for
-    an `os.kill` of a literal pid. A name bound once to a literal list or string resolves. Every call whose
+    the argv of a call that takes a list (`shlex.join`), the argv of an `os.exec*` or `os.spawn*` call
+    (`_py_exec_words`, and the string of a `sh -c` argv as a line of its own), `rm` for a removal of a path it can
+    tell, `kill` for an `os.kill` of a literal pid. A name bound once to a literal list or string resolves. Every call whose
     argument cannot be told keeps its static words and writes `INLINE_UNREAD` for each part it cannot tell (a
     variable, an f-string field, a concatenated name), as a shell reads `pkill -f $NAME`; a line that starts with
     one or has no static word gives no line (`_py_unread_line`). Nothing is added for a script that names the
@@ -1897,6 +1920,10 @@ def _py_shell_lines(tree):
             signal = _py_signal(node.args[1]) if len(node.args) == 2 else ""
             if pid is not None:
                 add("kill " + ("-" + signal + " " if signal else "") + str(-pid if dotted == "os.killpg" else pid))
+        elif (exec_words := _py_exec_words(node, dotted, literals, env)) is not None:
+            add(_py_unread_line(words=exec_words))
+            if len(exec_words) > 2 and os.path.basename(exec_words[0]) in _PY_SHELLS and exec_words[1] == "-c":
+                add(_py_unread_line(text=exec_words[2]))   # the string `sh -c` runs, as a line of its own
         elif dotted in _PY_ARGV_CALLS:
             words = [_py_text(each, literals, env) for each in node.args]
             if words and None not in words:
@@ -1904,7 +1931,7 @@ def _py_shell_lines(tree):
             else:
                 add(_py_unread_line(words=[_py_template(each, literals, env) for each in node.args]))
         elif dotted in ("os.system", "os.popen", "asyncio.create_subprocess_shell") or (
-                dotted.startswith("subprocess.") and _py_spot_name(dotted)):   # os.exec* and os.spawn* take no one string
+                dotted.startswith("subprocess.") and _py_spot_name(dotted)):
             if arg is None:
                 continue
             text = _py_text(arg, literals, env, loose=False)
@@ -2107,9 +2134,10 @@ def _js_string(arg: str):
     return re.sub(r"\\(.)", lambda each: _JS_ESCAPES.get(each.group(1), each.group(1)), text)
 
 
-def _js_unread_text(arg: str) -> str:
+def _js_unread_text(arg: str, literals=None, homedir=None) -> str:
     """The text of a js argument: a string literal, a template, or pieces joined with `+`, with each part it cannot
-    tell (a name, a call, a `${}` field) written as `INLINE_UNREAD`."""
+    tell (a name, a call, a `${}` field) written as `INLINE_UNREAD`. A name in `literals` (`_js_literals`) is its
+    string. A piece that the pattern `homedir` matches (`os.homedir()`) is `~`, as a shell reads the home."""
     from guard_env import _call_args
     text = ""
     for piece in _call_args(arg.strip(), 0, True, sep="+"):
@@ -2119,6 +2147,10 @@ def _js_unread_text(arg: str) -> str:
             text += quoted
         elif len(piece) > 1 and piece[0] == piece[-1] == "`":
             text += _js_template_text(piece[1:-1])
+        elif literals and piece in literals:
+            text += literals[piece]
+        elif homedir and homedir.fullmatch(piece):
+            text += "~"
         else:
             text += INLINE_UNREAD
     return text
@@ -2143,30 +2175,145 @@ def _js_template_text(body: str) -> str:
     return "".join(out)
 
 
+_JS_DECLARED_STRING = re.compile(r"(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?=['\"`])")
+_JS_ENDS_STATEMENT = re.compile(r"[ \t]*(?:[;,}\n]|$)")
+
+
+def _js_literals(text: str, shape: str) -> dict:
+    """{name: string} for each `const|let|var name = "<literal>"` of a node script whose name is assigned nowhere else
+    (no second declaration, no `=`, `+=` or `++`): the name holds that string wherever it is read, as a python name
+    bound once to a literal does. `text` and `shape` are the two views of `js_views`: a declaration counts where
+    `shape` shows code, and the string is cut from `text`."""
+    found = {}
+    for decl in _JS_DECLARED_STRING.finditer(text):
+        quoted = _JS_QUOTED.match(text, decl.end())
+        value = _js_string(quoted.group(0)) if quoted else None
+        if value is None or shape[decl.start()] != text[decl.start()] \
+                or not _JS_ENDS_STATEMENT.match(text, quoted.end()):
+            continue
+        name = re.escape(decl.group(1))
+        assigned = re.findall(
+            r"(?<![\w$.])" + name + r"\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?![=>])"
+            r"|(?<![\w$.])" + name + r"\s*(?:\+\+|--)|(?:\+\+|--)\s*" + name + r"(?![\w$])", shape)
+        if len(assigned) == 1:
+            found[decl.group(1)] = value
+    return found
+
+
+_JS_RM_NAMES = ("rmSync", "rmdirSync", "rm", "rmdir")
+_JS_FS_MODULE = r"(?:node:)?fs(?:/promises)?"
+_JS_OS_MODULE = r"(?:node:)?os"
+
+
+def _js_require(module: str, label: str) -> str:
+    """The pattern of `require("<module>")`; `label` names its quote group, so two of them fit in one pattern."""
+    return r"require\s*\(\s*(?P<" + label + r">['\"`])" + module + r"(?P=" + label + r")\s*\)"
+
+
+def _js_module_use(text: str, shape: str, module: str):
+    """(names, members) that a node script binds to the node module `module` (a pattern of its names, as
+    `_JS_FS_MODULE`). `names` are the names of the whole module (`const fs = require("fs")`, `import fs from "fs"`,
+    `import * as fs from "fs"`). `members` is {member: [bound name]} for the members it destructures
+    (`const {rmSync, rm: del} = require("fs")`, `import {rm as del} from "fs"`). Only a binding in code counts."""
+    from guard_env import _js_members
+    names, members = [], {}
+
+    def code(found):
+        return shape[found.start()] == text[found.start()]
+
+    for found in re.finditer(r"(?<![\w$.])(?:const|let|var)\s+(" + _JS_NAME + r")\s*=\s*" + _js_require(module, "q")
+                             + r"(?:\.promises)?", text):
+        if code(found):
+            names.append(found.group(1))
+    for found in re.finditer(r"(?<![\w$.])import\s+(?:\*\s*as\s+)?(" + _JS_NAME + r")\s+from\s*(?P<q>['\"`])" + module
+                             + r"(?P=q)", text):
+        if code(found):
+            names.append(found.group(1))
+    for found in re.finditer(r"(?<![\w$.])(?:const|let|var)\s*\{([^{}]*)\}\s*=\s*" + _js_require(module, "q")
+                             + r"(?:\.promises)?", text):
+        for member, bound in (_js_members(found.group(1)) or []) if code(found) else []:
+            members.setdefault(member, []).append(bound)
+    for found in re.finditer(r"(?<![\w$.])import\s*\{([^{}]*)\}\s*from\s*(?P<q>['\"`])" + module + r"(?P=q)", text):
+        for member, bound in (_js_members(found.group(1)) or []) if code(found) else []:
+            members.setdefault(member, []).append(bound)
+    return names, members
+
+
+def _js_call_ends(text: str, shape: str, module: str, member_names) -> list:
+    """The offset after the open paren of each call, in code, to one of `member_names` of the node module `module`:
+    `require("<module>").name(`, `bound.name(` and `bound.promises.name(` for a name bound to the module, and
+    `name(` for a name bound to the member."""
+    names, members = _js_module_use(text, shape, module)
+    called = "|".join(member_names)
+    forms = [_js_require(module, "q") + r"(?:\.promises)?\.(?:" + called + r")\s*\("]
+    forms += [r"(?<![\w$.])" + re.escape(name) + r"(?:\.promises)?\.(?:" + called + r")\s*\(" for name in names]
+    forms += [r"(?<![\w$.])" + re.escape(bound) + r"\s*\(" for member in member_names for bound in members.get(member, [])]
+    return [call.end() for form in forms for call in re.finditer(form, text)
+            if shape[call.start()] == text[call.start()]]
+
+
+def _js_homedir_pattern(text: str, shape: str):
+    """The pattern of an expression that reads the home folder in a node script: `require("os").homedir()`,
+    `os.homedir()` for a name bound to the module, and `homedir()` for a name bound to that member."""
+    names, members = _js_module_use(text, shape, _JS_OS_MODULE)
+    forms = [_js_require(_JS_OS_MODULE, "q") + r"\.homedir\s*\(\s*\)"]
+    forms += [re.escape(name) + r"\.homedir\s*\(\s*\)" for name in names]
+    forms += [re.escape(bound) + r"\s*\(\s*\)" for bound in members.get("homedir", [])]
+    return re.compile("|".join(forms))
+
+
+def _js_rm_line(path: str) -> str:
+    """`rm -rf <path>`, the path quoted as one shell word, with each `INLINE_UNREAD` in it left bare."""
+    return "rm -rf " + INLINE_UNREAD.join(shlex.quote(part) if part else "" for part in path.split(INLINE_UNREAD))
+
+
+def _js_delete_lines(text: str, shape: str, literals: dict) -> list:
+    """`rm -rf <path>` for each recursive delete of a node script: `fs.rmSync`, `fs.rmdirSync`, `fs.promises.rm` and
+    `fs.promises.rmdir` (the module read as `_js_call_ends` reads it) whose options name `recursive` and do not say
+    `recursive: false`. The path is the first argument as `_js_unread_text` reads it: a literal, a name bound once
+    to one, `os.homedir()` as `~`, anything else `INLINE_UNREAD`. A delete with no `recursive` option is not read."""
+    from guard_env import _call_args
+    homedir = _js_homedir_pattern(text, shape)
+    out = []
+    for at in _js_call_ends(text, shape, _JS_FS_MODULE, _JS_RM_NAMES):
+        args = [arg.strip() for arg in _call_args(text, at, True, shape) if arg.strip()]
+        options = args[1] if len(args) > 1 else ""
+        if not args or not re.search(r"\brecursive\b", options) or re.search(r"\brecursive\s*:\s*false\b", options):
+            continue
+        line = _js_rm_line(_js_unread_text(args[0], literals, homedir))
+        if line not in out:
+            out.append(line)
+    return out
+
+
 def _js_shell_lines(script: str):
     """The shell lines a node script runs, read from the call texts `script_spots` finds with its pattern reader
     (no child process, no TypeScript parse): the string a call takes, or the command and the list of strings
-    that follows it (`shlex.join`). The whole-script reading that `script_spots` gives a call it cannot tell
-    holds no call text, so it adds no line. A string it cannot tell keeps its static words and writes
-    `INLINE_UNREAD` for each part it cannot tell (`_js_unread_text`)."""
+    that follows it (`shlex.join`), and `rm -rf` for each recursive fs delete (`_js_delete_lines`). The whole-script
+    reading that `script_spots` gives a call it cannot tell holds no call text, so it adds no line. A string it
+    cannot tell keeps its static words and writes `INLINE_UNREAD` for each part it cannot tell (`_js_unread_text`).
+    A name bound once to a string literal is that string (`_js_literals`)."""
     from guard_env import _call_args, script_spots
+    from guard_mask_script import js_views
+    text, shape = js_views(script)
+    literals = _js_literals(text, shape)
     out = []
-    for text in script_spots(script, "js", unread=True):
-        head = _JS_CALL_TEXT.match(text)
-        if text == script or not head or not text.rstrip().endswith(")"):
+    for call in script_spots(script, "js", unread=True):
+        head = _JS_CALL_TEXT.match(call)
+        if call == script or not head or not call.rstrip().endswith(")"):
             continue
-        args = [arg.strip() for arg in _call_args(text, head.end(), True) if arg.strip()]
-        first = _js_unread_text(args[0]) if args else ""
+        args = [arg.strip() for arg in _call_args(call, head.end(), True) if arg.strip()]
+        first = _js_unread_text(args[0], literals) if args else ""
         if not first.replace(INLINE_UNREAD, "").strip() or first.lstrip().startswith(INLINE_UNREAD):
             continue
         words = [first]
         if len(args) > 1 and args[1].startswith("["):
-            words += [_js_unread_text(each) for each in _call_args(args[1], 1, True) if each.strip()]
+            words += [_js_unread_text(each, literals) for each in _call_args(args[1], 1, True) if each.strip()]
         line = " ".join(word if word == INLINE_UNREAD else shlex.quote(word) for word in words) \
             if len(words) > 1 else first
         if line not in out:
             out.append(line)
-    return out
+    return out + [line for line in _js_delete_lines(text, shape, literals) if line not in out]
 
 
 _INLINE_LINES = {}   # (kind, script) -> its shell lines: one reading per script in a call, however many rules ask
