@@ -28,7 +28,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds. They sum to 10: each step may run its full bound.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 3, 4, 2, 1
-TRANSFER_BOUND = 30  # bin/mail's own git calls, which no prompt waits on
+TRANSFER_BOUND = 30  # the sync, push and plumbing calls of bin/mail send, read and take, which no prompt waits on
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
 SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
@@ -178,7 +178,7 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
 
 def sync(env, remote_bound=REMOTE_BOUND):
     """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
-    timeout: a caller no prompt waits on passes TRANSFER_BOUND."""
+    timeout: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them; the turn-start check keeps REMOTE_BOUND."""
     tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
