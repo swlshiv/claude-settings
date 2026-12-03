@@ -42,11 +42,13 @@ def _more(count, pointer):
     return "[%d more not shown%s]" % (count, ": " + pointer if pointer else "")
 
 
-def fit(head, items, tail, pointer, field, printed=""):
+def fit(head, items, tail, pointer, field, printed="", share=1):
     """The text for `field`: HEAD, the ITEMS, then TAIL, one part per line.
 
     PRINTED is the text the same output already holds ahead of this one, newlines included. Plain stdout is capped as
     a whole, so its size in UTF-16 units comes off the cap before the cut. A field with one string needs none.
+    SHARE is how many parts that can grow still have to print, this one included. This part keeps one share of the room
+    PRINTED leaves, so the first of two cannot take it all and the sum of the parts stays under the cap.
 
     Under the field's cap, or with no cap, the text is whole. Over it, the first items that fit stay, a line
     "[N more not shown: POINTER]" stands for the rest, and HEAD and TAIL stay whole. No cut is made, and a
@@ -58,7 +60,7 @@ def fit(head, items, tail, pointer, field, printed=""):
         cap = limits.field_cap(field)
         if cap is None:
             return whole
-        budget = cap - _size(printed)
+        budget = (cap - _size(printed)) // max(1, int(share))
         if _size(whole) <= budget:
             return whole
         for kept in range(len(items) - 1, -1, -1):

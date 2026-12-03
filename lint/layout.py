@@ -681,12 +681,26 @@ def _size(size):
 UNKNOWN_CAUTION_LINE = "caution: unknown, the level could not be read"  # hooks/session_start.sh prints the same line when the read fails
 
 
-def describe_caution(root):
-    """The text `layout.py caution` prints, and session start prints: the level, its facts, its acts."""
+def describe_caution(root, printed="", share=1, prefix=""):
+    """The text `layout.py caution` prints, and session start prints: the level, its facts, its acts.
+    Facts grow with the repo. Plain stdout has one cap for the whole start (the stdout row of hooks/limits.json), so
+    hook_text.fit cuts the facts and acts to the room PRINTED leaves, one SHARE of it: the level line stays, then the first
+    lines, then a last line naming lint/layout.json. PREFIX opens each line but the last, as session start's "repo ", and
+    counts against the room. Without hook_text the text prints whole."""
     found = caution(root)
     first = UNKNOWN_CAUTION_LINE if found["level"] == "unknown" else "caution: " + found["level"]
-    return "\n".join([first] + ["fact: " + f for f in found["facts"]]
-                      + ["act: " + a for a in found["acts"]])
+    items = ["fact: " + f for f in found["facts"]] + ["act: " + a for a in found["acts"]]
+    try:
+        hooks = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks")
+        if hooks not in sys.path:
+            sys.path.append(hooks)
+        import hook_text
+        # print() ends the text with a newline, which counts as printed too.
+        return hook_text.fit(prefix + first, [prefix + item for item in items], "",
+                             "%s, cautions, %s" % (LAYOUT_FILE, found["level"]), "stdout",
+                             printed=printed + "\n", share=share)
+    except Exception:  # a cut that cannot run must not hide the caution
+        return "\n".join([prefix + first] + [prefix + item for item in items])
 
 
 SHARED_RESOURCES = "shared-resources"  # the extras key: [{name, owner, preflight, holds}]
@@ -851,6 +865,14 @@ if __name__ == "__main__":
         except (LayoutError, OSError) as err:
             print("layout: %s" % err, file=sys.stderr)
             sys.exit(2)
+    seen, share, prefix = "", 1, ""
+    if len(sys.argv) == 5 and sys.argv[1] == "caution":
+        # `layout.py caution <root> <share> <prefix>`: stdin holds the text session start printed already (hook_text.fit printed=, share=).
+        try:
+            seen, share, prefix = sys.stdin.buffer.read().decode("utf-8", "replace"), int(sys.argv[3]), sys.argv[4]
+        except ValueError:
+            sys.exit("usage: layout.py caution <root> <share> <prefix>")
+        sys.argv = sys.argv[:3]
     if not (len(sys.argv) == 4 and sys.argv[1] == "path" or len(sys.argv) == 3 and sys.argv[1] in ROOT_VERBS):
         sys.exit("usage: layout.py path <root> <kind> | layout.py waiting-page|devices|caution|shared-resources|artifacts <root> | layout.py set-waiting-page <root> <url> <label>")
     try:
@@ -860,7 +882,7 @@ if __name__ == "__main__":
         elif sys.argv[1] == "devices":
             print(describe_devices(here))
         elif sys.argv[1] == "caution":
-            print(describe_caution(here))
+            print(describe_caution(here, seen, share, prefix))
         elif sys.argv[1] == SHARED_RESOURCES:
             print(json.dumps(shared_resources(here)))
         elif sys.argv[1] == ARTIFACTS:
