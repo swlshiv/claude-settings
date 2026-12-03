@@ -167,6 +167,8 @@ Not-PR work still open, found in the retired event log:
 
 - step:ci-wait-opens-on-draft-push the CI-wait Stop check (stall_watch) opens a wait only on `gh pr ready`, not on a draft push whose runs gate a slot ask; that left PR 4194 idle from 07:27 to 11:47 CST Dec 3; extends stall_watch, no new guard | lane worker | queued | PR none
 
+- Gripe (Sim Manager, Dec 3, unfed, unchecked claim): a PR that closes a debt whose Retire line names no runnable test needs a `Retire-run:` cite of a passing run on its own head, so each new head waits a full touched run (about 48 min, held by its Windows job) before a ready pass can succeed; PR 4180 gave the slot back twice for it (11:41 and 12:14 CST Dec 3).
+
 ## Roles lane queue
 Line form: `- <id> <what> | <lane> | <state> | PR <n or none>`; a gate or source from the old five-field form sits in square brackets. Feed order from the 17:39 Nov 28 lane-order plan: the plan's numbered items first (`order N` in the gate), then its 'rest' items, then items it does not name in their old order.
 

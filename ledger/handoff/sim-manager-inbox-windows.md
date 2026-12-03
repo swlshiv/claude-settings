@@ -1734,3 +1734,39 @@ approved
 
 
 ```
+### 2026-12-03 12:19 CST (UTC-06:00)
+- fb-1219-1 [question] -> answered (why three safe forms are refused: the JavaScript reader matches patterns and does not track comments or printed strings; my reading, the Mac lane confirms)
+- fb-1219-2 [standing] -> handoff (M3 option a "approved": fix the three misreads with a real JavaScript tokenizer pass, then review, then ask his yes; mailed to the Mac lane, mail 4be03b4b4e4e; not a merge yes for PR 4211; its record is the Mac lane's to name)
+- fb-1219-3 [question] -> answered (68: stable follows our vetted branch, a commit id is a frozen copy; table given; his pick still open)
+- fb-1219-4 [note] -> noted (no sixth lane: "agreed")
+- fb-1219-5 [question] -> answered (how the full run starts: asked as question 71 with options a, b, c; his pick open)
+```
+<!-- reply 5 -->
+> refuses three safe forms
+
+why?
+
+<!-- reply -->
+> a (the Mac lane's pick): fix the three misreads first with a real JavaScript tokenizer pass, then review, then ask your yes. Gain: the guard reads JavaScript correctly. Lose: one more build round before it can merge.
+
+approved
+
+<!-- reply -->
+> 68a ＠stable or a full commit id (my pick),
+> (App note, not part of the quote: Each ＠ at the start of a word is a normal at sign, changed so no file is attached automatically.)
+
+i dont understand how this differs please help me out here
+
+<!-- reply -->
+> A sixth lane: my recommendation is no;
+
+agreed
+
+<!-- reply -->
+> The follow-up to 70a: how the full run starts.
+
+what do u need me to say here
+
+
+
+```
