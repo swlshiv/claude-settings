@@ -1128,7 +1128,7 @@ class PinTests(unittest.TestCase):
 PIN_ENTRIES = ("lint/ste_lint.py", "lint/layout.py")  # where the linter's import walk starts, as actions/ste-lint/test_action.py starts it
 PIN_FOLDERS = ("bin", "hooks", "lint", "actions/ste-lint", "actions/zizmor",
                "skills/plain-english-map/scripts/lib")  # what the command and its linter run from, py-facts.py among them
-PIN_STEP_ENV = ("STE_CHANGED_PIN_NOTE", "TREE_CITES", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")  # each changes the verdict or the repo
+PIN_STEP_ENV = ("STE_CHANGED_PIN_NOTE", "TREE_CITES", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GITHUB_STEP_SUMMARY")  # each changes the verdict, the repo, or a file the step writes
 PIN_TIMEOUT = 300  # a hang guard, far above one run
 
 
