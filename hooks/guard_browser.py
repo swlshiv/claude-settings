@@ -70,7 +70,6 @@ _CHROME_NAME = re.compile(r"chrom(?:e|ium)|headless[_-]shell", re.I)
 _SPAWN_FLAGS = ("--headless",) + BROWSER_FLAGS
 _OPENS_NO_BROWSER = re.compile(r"""['"](?:--version|--help|-v|-h)['"]""")
 _ARGV_LIST = re.compile(r"\s*(?:args\s*=\s*)?\[")
-_NAME = re.compile(r"[A-Za-z_$][\w$]*$")
 _DEPTH = 3
 
 
@@ -156,15 +155,66 @@ def _top_parts(masked: str, low: int, high: int) -> list:
     return parts + [(begin, high)]
 
 
-def _names_chrome(masked: str, plain: str, low: int, high: int) -> bool:
-    """True when the program argument at [low, high) names a Chrome or Chromium binary: the text says so, or it is a
-    bare name that the script sets (`const bin = chromeBinary()`, `CHROME = "/.../Google Chrome"`) to text that says so."""
-    arg = plain[low:high].strip()
-    if _CHROME_NAME.search(arg):
+def _statement_end(masked: str, start: int, lang: str) -> int:
+    """The end of the statement that begins at `start`: the first `;` or line end outside any bracket, or the bracket that
+    closes the enclosing block. A JS line end carries on when the line ends in an operator or the next line starts with
+    one (`? a`, `: b`, `.then`), so a multi-line ternary is one statement. A Python line end carries on after `\\`."""
+    depth, at, size = 0, start, len(masked)
+    while at < size:
+        char = masked[at]
+        depth += (char in "([{") - (char in ")]}")
+        if depth < 0 or (depth == 0 and char == ";"):
+            return at
+        if depth == 0 and char == "\n":
+            before = masked[start:at].rstrip()
+            after = masked[at:].lstrip()[:1]
+            if lang == "py":
+                if not before.endswith("\\"):
+                    return at
+            elif not ((before[-1:] and before[-1] in _CONTINUES) or (after and after in _STARTS)):
+                return at
+        at += 1
+    return size
+
+
+_CONTINUES = set("=?:+-*/%|&,<>!")
+_STARTS = set("?:.+-*/%|&,<>")
+_WORD = re.compile(r"(?<![\w$.])[A-Za-z_$][\w$]*")
+_HOPS = 4          # how many names a program argument may pass through before the reader stops
+_LOOKUPS = 24      # how many names one program argument may look up in all
+
+
+def _first_element(masked: str, low: int, high: int):
+    """The (start, end) of the first element when masked[low:high] is a list `[a, b]`, else the span itself."""
+    stripped = masked[low:high].lstrip()
+    if not stripped.startswith("["):
+        return low, high
+    begin = high - len(stripped) + 1
+    inside = _call_inside(masked, begin)
+    first = _top_parts(masked, inside.start, inside.stop)[0]
+    return first
+
+
+def _names_chrome(masked: str, plain: str, low: int, high: int, lang: str = "js", hops: int = _HOPS,
+                  seen=None) -> bool:
+    """True when the program argument at [low, high) names a Chrome or Chromium binary: the text says so, or a name in
+    it is one that the script sets (`const bin = chromeBinary()`, `CHROME = "/.../Google Chrome"`) to a value that does. A
+    value runs to the end of its statement, so a list, a call or a ternary spread over lines is read whole. A value that
+    is a list is read at its first element, the program. Names are followed `_HOPS` deep and `_LOOKUPS` in all."""
+    seen = set() if seen is None else seen
+    low, high = _first_element(masked, low, high)
+    if _CHROME_NAME.search(plain[low:high]):
         return True
-    if _NAME.match(arg):
-        for held in re.finditer(r"(?<![\w$.])" + re.escape(arg) + r"\s*=(?![=>])\s*([^;\n]+)", masked):
-            if _CHROME_NAME.search(plain[held.start(1):held.end(1)]):
+    if hops <= 0:
+        return False
+    for word in _WORD.finditer(masked[low:high]):
+        name = word.group(0)
+        if name in seen or len(seen) >= _LOOKUPS:
+            continue
+        seen.add(name)
+        for held in re.finditer(r"(?<![\w$.])" + re.escape(name) + r"\s*=(?![=>])\s*", masked):
+            end = _statement_end(masked, held.end(), lang)
+            if _names_chrome(masked, plain, held.end(), end, lang, hops - 1, seen):
                 return True
     return False
 
@@ -187,7 +237,7 @@ def _spawn_hits(masked: str, plain: str, lang: str) -> list:
         else:
             program = (first_low, first_high)
             rest = masked[first_high + 1:high]
-        if not _names_chrome(masked, plain, *program):
+        if not _names_chrome(masked, plain, *program, lang):
             continue
         span = plain[inside]
         if all(flag in span for flag in _SPAWN_FLAGS) or _OPENS_NO_BROWSER.search(span):
