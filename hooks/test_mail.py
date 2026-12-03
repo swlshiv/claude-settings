@@ -671,21 +671,27 @@ class TakeRace(MailCase):
 
 
 class ReadAfterTake(MailCase):
-    def test_read_by_id_after_take_prints_the_body_and_the_taken_by_line(self):
+    def sent_and_taken(self, marker):
+        """The shared step of these cases: one message sent to sess-b, then taken by sess-b. Returns (store, sender,
+        receiver, mid). Each case adds its own assertion after it."""
         store = self.store()
         sender = self.machine("a", store, session="sess-a")
         receiver = self.machine("b", store, session="sess-b")
-        sent = self.send(sender, "cloud/sess-b", "request", "read-after-take")
+        sent = self.send(sender, "cloud/sess-b", "request", marker)
         self.assertEqual(sent.returncode, 0, "control: the send exited %d: %s" % (sent.returncode, combined(sent)))
         landed = store.files("mail/cloud/sess-b/")
         self.assertEqual(len(landed), 1, "control: one send should land one message file: %r" % landed)
         mid = message_id(landed[0])
         before = run_cli(receiver, "read", mid)
-        self.assertIn("read-after-take", before.stdout,
+        self.assertIn(marker, before.stdout,
                       "control: mail read of the open message did not show its body: %r" % combined(before))
         taken = run_cli(receiver, "take", mid)
         self.assertEqual(taken.returncode, 0, "control: the take exited %d: %s" % (taken.returncode, combined(taken)))
         self.assertEqual(len(store.files("done/cloud/sess-b/")), 1, "control: the take left no done file")
+        return store, sender, receiver, mid
+
+    def test_read_by_id_after_take_prints_the_body_and_the_taken_by_line(self):
+        _, _, receiver, mid = self.sent_and_taken("read-after-take")
         read = run_cli(receiver, "read", mid)
         self.assertEqual(read.returncode, 0, "mail read <id> of a taken message exited %d: %s"
                          % (read.returncode, combined(read)))
@@ -693,6 +699,28 @@ class ReadAfterTake(MailCase):
                       % read.stdout)
         self.assertIn("Taken-by: cloud/sess-b", read.stdout,
                       "mail read <id> of a taken message did not print its Taken-by line: %r" % read.stdout)
+
+    def test_read_by_id_under_another_address_shows_no_taken_message(self):
+        _, _, receiver, mid = self.sent_and_taken("read-other-address")
+        other = run_cli(receiver, "read", "--addr", "cloud/sess-c", mid)
+        self.assertEqual(other.returncode, 1, "mail read --addr of another address, by the id of a taken message, exited "
+                         "%d, expected 1: %s" % (other.returncode, combined(other)))
+        self.assertNotIn("read-other-address", other.stdout,
+                         "mail read --addr of another address printed a taken message's body: %r" % other.stdout)
+
+    def test_no_id_listing_does_not_list_a_taken_message(self):
+        store, sender, receiver, mid = self.sent_and_taken("listing-after-take")
+        sent = self.send(sender, "cloud/sess-b", "request", "listing-still-open")
+        self.assertEqual(sent.returncode, 0, "control: the second send exited %d: %s" % (sent.returncode, combined(sent)))
+        open_left = store.files("mail/cloud/sess-b/")
+        self.assertEqual(len(open_left), 1, "control: one open message should remain beside the taken one: %r" % open_left)
+        still = message_id(open_left[0])
+        listing = run_cli(receiver, "read")
+        self.assertEqual(listing.returncode, 0, "mail read with no id exited %d: %s" % (listing.returncode, combined(listing)))
+        self.assertIn(still, listing.stdout,
+                      "control: the no-id listing does not list the open message: %r" % listing.stdout)
+        self.assertNotIn(mid, listing.stdout,
+                         "the no-id listing names the taken message %s: %r" % (mid, listing.stdout))
 
 
 class InformClose(MailCase):
