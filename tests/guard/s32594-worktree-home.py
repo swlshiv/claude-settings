@@ -938,7 +938,24 @@ def rnh_cd_empty_record_case():
     problems = _rnh_refused(label, got, reason, "other-checkout")
     if got == "deny" and _rnh_names(reason, fix["lane_a"]):
         problems.append("%s: the refusal names a home from an empty record: %s" % (label, reason[:160]))
+    if got == "deny" and "which is" in reason:
+        problems.append("%s: the refusal prints a home clause from an empty record: %s" % (label, reason[:160]))
     return _rnh_result(problems, "an empty record gives no home path and no crash")
+
+
+def rnh_cd_bare_case():
+    """Control: a bare `cd` into lane-b, from a session whose record names lane-a, keeps the old text. It names
+    no home and keeps the EnterWorktree call. Only a chained cd takes the home clause."""
+    fix = _rnh_fixture()
+    label = "a bare cd into a sibling, from a session with a recorded home"
+    got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_SESSION, env=RNH_ENV,
+                               command="cd %s" % slash(fix["lane_b"]))
+    problems = _rnh_refused(label, got, reason, "other-checkout")
+    if got == "deny" and _rnh_names(reason, fix["lane_a"]):
+        problems.append("%s: the bare cd refusal names the recorded home: %s" % (label, reason[:160]))
+    if got == "deny" and "EnterWorktree" not in reason:
+        problems.append("%s: the old EnterWorktree call is missing: %s" % (label, reason[:160]))
+    return _rnh_result(problems, "a bare cd keeps the old text, with no home path, from a session with a recorded home")
 
 
 def rnh_cd_other_repo_case():
@@ -1003,6 +1020,8 @@ LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal from a session with no rec
                          rnh_cd_no_record_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal from a session with an empty record names no home path",
                          rnh_cd_empty_record_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a bare cd refusal from a session with a recorded home keeps the old text "
+                         "and names no path", rnh_cd_bare_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd into a clone of another repo from a session with a recorded home is allowed",
                          rnh_cd_other_repo_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: an agent's write outside its present home names the home and not the target",
