@@ -18,10 +18,13 @@ The owner's own words, with their times:
 - Owner, 2026-12-02 12:59 CST, on "three review rounds per change. Round 4 needs your grant.": "keep"
 - Owner, 2026-12-02 13:25 CST, on the 10,000-character hook cap: "ah i see -- this is probably still a worthwhile number to keep tucked away somehwere cuz im sure its applicable somewhere of ours?"
 - Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
+- Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
+- Owner, 2026-12-02 15:40 CST, on plan 54d ("build the safe part, test the rest, then flip a row"): "go"
 
-Reading of the 13:25 CST words: the hook-cap number stays in the home, as an owner-picked row. The handoff's
-10,000 tokens do not change in step one. The three-round cap (rule `roles-review-cap-three`) is an
-owner-picked row too, from the 12:59 CST word.
+Reading of the 13:25 CST words: the hook-cap number stays in the home, as an outsider row. Its imposer is
+Claude Code hooks, and its row names the hooks page as source. It is not owner-picked: its row has no
+`owner_picked`. The handoff's 10,000 tokens do not change in step one. The three-round cap (rule
+`roles-review-cap-three`) is an owner-picked row too, from the 12:59 CST word; its row has `owner_picked: true`.
 
 ## Scope test
 
@@ -42,7 +45,8 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 ## What step one builds
 
 - The home, `hooks/limits.json`: `{"rows": [...]}`. Each row has `id`, `value`, `unit`, `imposer`, `source`
-  and `date`, and may have `owner_picked` and `note`.
+  and `date`, and may have `owner_picked`, `note`, and the hook text fields `fields`, `enforced` and `verified`
+  (see the section on hook text rows below).
 - The reader, `hooks/limits.py`, standard library only. `rows()` returns the validated rows. `limit(id)`
   returns the value. An unknown id raises `KeyError`. A row with no imposer, source or date raises
   `LimitsError`, as does an owner row without `owner_picked`, and as does a duplicate id.
@@ -58,6 +62,20 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 - The glossary row for `fixed limit`.
 
 Step one deletes and moves no existing number.
+
+## Hook text rows
+
+A row may cap the text of hook output fields. The owner's 15:40 CST "go" on plan 54d set the order: build the
+safe part, test the rest, then flip a row.
+
+- `fields`: a list of hook output field names that the row caps, such as `additionalContext`. A row with no
+  `fields` caps no field.
+- `enforced`: true or false. A row with `enforced: false` cuts nothing. It stays in the home as a reference
+  for a later flip. Switching a row on needs no code change.
+- `verified`: true only when a test has confirmed the row's value on the Claude Code version the row names.
+  A read of the code is not a test.
+- An unverified row is never enforced.
+- For a field, the cap is the smallest enforced row that names it. The smallest enforced row for a field wins.
 
 ## Not decided here
 

@@ -34,6 +34,7 @@ RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, HERE)
 import guard  # noqa: E402  the one home of the load reading, the cloud check and the model floor (hooks/guard.py)
 import precompact_handoff  # noqa: E402  the one home of the handoff and re-read flag paths
+import start_check  # noqa: E402  the one home of the remedy text the flag emits (hooks/start_check.py)
 
 HOOK_WAIT = 120  # a hang guard for the subprocess; no assert reads it
 SESSION = "start-check-cases"  # the session id every payload here carries, and the one whose handoff a case leaves unread
@@ -360,6 +361,19 @@ class StartupLoadBrake(unittest.TestCase):
         run = run_hook(case, payload_text(case), {"reading": NORMAL, "load_full": ["probe reading text"]})
         context = flag_of(self, run, "startup where guard.load_full returns a probe reading")
         self.assertIn("probe reading text", context, "the flag does not carry the text guard.load_full returned")
+
+    def test_remedy_first(self):
+        # The remedy says what the session does and the readings say why. A reader that stops at the head must see the remedy.
+        case = new_case()
+        run = run_hook(case, payload_text(case), {"reading": FULL})
+        context = flag_of(self, run, "startup on a full memory reading")
+        want = guard.load_full(FULL)
+        self.assertTrue(want, "scope: guard.load_full calls the full memory reading normal, so there is no reading text to order")
+        remedy = start_check.LANE_AND_OWNER
+        self.assertIn(remedy, context, "the flag does not carry the remedy text start_check emits, whole")
+        self.assertIn(want[0], context, "the flag does not carry the reading text guard.load_full returned")
+        self.assertLess(context.index(remedy), context.index(want[0]),
+                        "the remedy comes after the reading in the flag: %r" % context)
 
 
 class BrakeOnlyAtStartup(unittest.TestCase):
