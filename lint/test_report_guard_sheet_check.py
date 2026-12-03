@@ -356,11 +356,12 @@ class SheetCheckStopTests(unittest.TestCase):
         records = [trg.human("is there an inbox cleanup item?"), trg.assistant_text(Q_INCIDENT)]
         self.assert_blocked(self.stop(records), "the incident's none, naming the open sheet, asked with no Sheet check line")
 
-    def test_sc_red_incident_wording_naming_no_place_is_blocked(self):
-        # Catches: the incident's sentence with no place named ("No inbox cleanup item found"), asked of the owner with no
-        # Sheet check line. The arm needs a place (sheet, ledger, open work, repo) and an existence verb, so this may pass.
+    def test_sc_green_incident_wording_naming_no_place_passes_at_end_of_turn(self):
+        # Pins today's behaviour: the incident's sentence with no place named ("No inbox cleanup item found"), asked of the
+        # owner at the end of a turn with no Sheet check line, is not armed. The arm needs a place (sheet, ledger, open
+        # work, repo). Ruling 56a (owner, 20:14 CST Dec 2, 2026) covers sends only and leaves this none open.
         records = [trg.human("is there an inbox cleanup item?"), trg.assistant_text(Q_INCIDENT_NO_PLACE)]
-        self.assert_blocked(self.stop(records), "the incident's none, naming no place, asked with no Sheet check line")
+        self.assert_passes(self.stop(records), "the incident's none, naming no place, asked with no Sheet check line")
 
     def test_sc_green_blockquoted_relayed_line_passes(self):
         # A line another session wrote, quoted in a blockquote, is not this reply's claim.

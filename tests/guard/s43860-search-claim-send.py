@@ -108,12 +108,16 @@ sc_refuse("the same line through mcp__ccd_session_mgmt__send_message is refused"
           tool=SC_CCD)
 sc_refuse("a bold Sheet check label with no search before it is refused", SC_BODY + "\n" + SC_BOLD_LINE)
 # The tool's none is the only backing (owner, 15:03 CST Dec 2, 2026, ruling 53a): a plain grep that exited 1 (the Dec 2
-# incident's search) and three printed hits both refuse a none. A prose none in a send to a lane is judged too, and the owner's apostrophe does not hide it.
+# incident's search) and three printed hits both refuse a none. A prose none in a send is not judged (owner, 20:14 CST Dec 2,
+# 2026, ruling 56a, prose check off for sends): only a none on a Sheet check line is.
 sc_refuse("a plain grep that exited 1 backs no none in a send (the Dec 2 incident)", SC_BODY + "\n" + SC_MERGE_LINE,
           transcript=SC_GREP_NONE)
 sc_refuse("a none with three hits printed by the tool is refused", SC_BODY + "\n" + SC_MERGE_LINE, transcript=SC_HITS)
-sc_refuse("a prose none with no search, sent to a lane, is refused", SC_BODY + "\nNo inbox cleanup item found. Should I add one?")
-sc_refuse("a none after a lone apostrophe is still refused", "Owner's note: the repo has no merge queue.")
+sc_allow("a prose none with no search, sent to a lane, is allowed (ruling 56a, 20:14 CST Dec 2, 2026)",
+         SC_BODY + "\nNo inbox cleanup item found. Should I add one?")
+sc_allow("a prose none after a lone apostrophe is allowed (ruling 56a, 20:14 CST Dec 2, 2026)",
+         "Owner's note: the repo has no merge queue.")
+sc_refuse("a Sheet check none after a lone apostrophe is still refused", "Owner's note: checking the merge queue.\n" + SC_MERGE_LINE)
 
 sc_allow("the same line after the sheet search that ran is allowed", SC_BODY + "\n" + SC_MERGE_LINE,
          transcript=SC_SEARCHED)
