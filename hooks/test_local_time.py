@@ -4180,6 +4180,115 @@ sys.exit(t.main())
     check("a run with no cases: the output says no cases ran", "no cases ran" in proc.stdout, seen)
 
 
+# The prompt hook's plain stdout is capped (the stdout row of hooks/limits.json). A case runs a copy of the hook beside a
+# fixture limits.json with a small cap, and a fake mail module whose open messages are the real mail.render output, so the
+# cut is the hook's and the message lines are real. The fixture folder holds the copy, so the live file is never read.
+MAIL_CUT_NOW = "2026-12-02T22:17:00-06:00"  # the synthetic clock: the time line reads 22:17 CST
+MAIL_CUT_EPOCH = 1796271420.0  # MAIL_CUT_NOW in Unix seconds: message ages never read the real clock
+MAIL_CUT_CAP = 1000  # small enough that 80 open messages must be cut
+MAIL_CUT_SESSION = "mail-cut-session-0001"
+MAIL_CUT_ROW = {"id": "fixture-stdout-cap", "value": MAIL_CUT_CAP, "unit": "chars", "imposer": "Claude Code hooks",
+                "source": "https://example.invalid/stdout", "date": "2026-12-02",
+                "fields": ["stdout"], "enforced": True, "verified": True}
+MAIL_CUT_DRIVER = ("import importlib.util, json, os, runpy, sys, types\n"
+                   "folder, hook, real, spec = sys.argv[1], sys.argv[2], sys.argv[3], json.loads(sys.argv[4])\n"
+                   "sys.path.insert(0, folder)\n"  # the fixture copies of local_time, hook_text and limits come first
+                   "sys.path.append(os.path.dirname(real))\n"  # mail.py imports hooks/_nowindow.py
+                   "mail_spec = importlib.util.spec_from_file_location('mail_real', real)\n"
+                   "mail_real = importlib.util.module_from_spec(mail_spec)\n"
+                   "mail_spec.loader.exec_module(mail_real)\n"
+                   "fake = types.ModuleType('mail')\n"
+                   "fake.turn_start_lines = lambda payload, env: mail_real.render(spec['messages'], spec['now'])\n"
+                   "sys.modules['mail'] = fake\n"
+                   "sys.argv = [hook]\n"
+                   "runpy.run_path(hook, run_name='__main__')\n")
+
+
+def mail_messages(count):
+    """`count` open messages, each with the keys mail.open_messages gives render."""
+    return [{"id": "m-%04d" % (n + 1), "from": "pc/box-one/acme-widgets", "kind": "ask", "re": "-",
+             "addr": "pc/box-one/acme-widgets", "sent": MAIL_CUT_EPOCH - 3600 * (n + 1)} for n in range(count)]
+
+
+def mail_cut_run(count):
+    """The prompt hook run once as Claude Code runs it, in a child of its own, with `count` open messages under the fixture
+    cap. Returns the completed process, or None when the run timed out."""
+    folder = tempfile.mkdtemp(prefix="mail_cut_", dir=ROOT)
+    shutil.copy(MODULE_PATH, os.path.join(folder, "local_time.py"))
+    shutil.copy(os.path.join(HERE, "limits.py"), folder)
+    if os.path.isfile(os.path.join(HERE, "hook_text.py")):
+        shutil.copy(os.path.join(HERE, "hook_text.py"), folder)
+    with open(os.path.join(folder, "limits.json"), "w", encoding="utf-8") as handle:
+        json.dump({"rows": [MAIL_CUT_ROW]}, handle)
+    cfg = tempfile.mkdtemp(prefix="cfg_", dir=ROOT)
+    payload = {"hook_event_name": "UserPromptSubmit", "session_id": MAIL_CUT_SESSION, "cwd": cfg, "prompt": "continue"}
+    spec = json.dumps({"messages": mail_messages(count), "now": MAIL_CUT_EPOCH})
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg, LOCAL_TIME_NOW=MAIL_CUT_NOW)
+    for name in ("MAILBOX_REPO", "MAILBOX_CACHE", REMOTE_ENV):  # the live mailbox and a cloud marker are not this case's
+        env.pop(name, None)
+    command = [sys.executable, "-c", MAIL_CUT_DRIVER, folder, os.path.join(folder, "local_time.py"),
+               os.path.join(HERE, "mail.py"), spec]
+    try:
+        return subprocess.run(command, input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8",
+                              env=env, timeout=30)
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def case_mail_list_is_cut_to_the_stdout_cap():
+    """80 open messages under a 1,000-character stdout cap: the stdout stays under the cap, the time line and the mail header
+    come first, the first message stays, and the last line says how many are not shown and where to list them."""
+    proc = mail_cut_run(80)
+    if proc is None:
+        check("mail cut: the hook finishes within 30 s", False, "timed out after 30 s")
+        return
+    check("mail cut: the hook exits 0", proc.returncode == 0,
+          "rc=%d stderr=%s" % (proc.returncode, proc.stderr.strip()[-300:]))
+    # The stdout is ASCII, so its characters and its UTF-16 units are the same count.
+    check("mail cut: the stdout is ASCII, so the cap counts its characters", proc.stdout.isascii(),
+          "stdout holds a non-ASCII character: %r" % proc.stdout[:120])
+    total = len(proc.stdout)
+    check("mail cut: the whole stdout is under the %d-character cap" % MAIL_CUT_CAP, total <= MAIL_CUT_CAP,
+          "stdout is %d characters" % total)
+    lines = proc.stdout.splitlines()
+    check("mail cut: the time line comes first", bool(lines) and lines[0].startswith("Local time: "),
+          "first line=%r" % (lines[:1],))
+    check("mail cut: the mail header stays", any(line.startswith("mail: 80 open.") for line in lines),
+          "no header line among %r" % (lines[:3],))
+    check("mail cut: the first message stays", any(line.startswith("mail: m-0001 ") for line in lines),
+          "no m-0001 line among %d lines" % len(lines))
+    kept = [line for line in lines if line.startswith("mail: m-")]
+    last = lines[-1] if lines else ""
+    match = re.match(r"^\[(\d+) more not shown: run `mail read` to list them all\]$", last)
+    check("mail cut: the last line says how many are not shown and where to list them", match is not None,
+          "last line=%r" % last)
+    check("mail cut: the count not shown is the messages left out", match is not None and int(match.group(1)) == 80 - len(kept),
+          "last line=%r, %d message lines kept" % (last, len(kept)))
+
+
+def case_mail_list_of_three_and_none_print_whole():
+    """Control: three open messages fit the same cap, so all three print and no line says any are left out. With none, only
+    the time line prints."""
+    proc = mail_cut_run(3)
+    if proc is None:
+        check("mail cut control: the hook finishes within 30 s", False, "timed out after 30 s")
+        return
+    check("mail cut control: three messages fit the cap, so the cut is not due", len(proc.stdout) <= MAIL_CUT_CAP,
+          "stdout is %d characters" % len(proc.stdout))
+    shown = [line.split()[1] for line in proc.stdout.splitlines() if line.startswith("mail: m-")]
+    check("mail cut control: all three messages print", shown == ["m-0001", "m-0002", "m-0003"],
+          "printed %r" % (shown,))
+    check("mail cut control: no line says messages are not shown", "more not shown" not in proc.stdout,
+          "stdout=%r" % proc.stdout[-200:])
+    none = mail_cut_run(0)
+    if none is None:
+        check("mail cut control: the empty run finishes within 30 s", False, "timed out after 30 s")
+        return
+    empty = none.stdout.splitlines()
+    check("mail cut control: with no open messages only the time line prints",
+          len(empty) == 1 and empty[0].startswith("Local time: "), "stdout=%r" % none.stdout[-200:])
+
+
 def suite_cases():
     """The cases main() runs, in order. Built on each call, so a stub in a case's globals is seen."""
     return [
@@ -4363,6 +4472,8 @@ def suite_cases():
         case_guard_reads_the_override_under_the_payload_session_id,
         case_raising_case_does_not_stop_the_run,
         case_system_exit_in_a_case_is_a_failed_case,
+        case_mail_list_is_cut_to_the_stdout_cap,
+        case_mail_list_of_three_and_none_print_whole,
         case_cost_tests,
         case_zero_cases_exit_nonzero,
     ]
