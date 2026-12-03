@@ -2758,7 +2758,7 @@ INLINE_CRASH_REASON = (
 
 
 INLINE_DEPTH = [0]   # how many inline lines deep `judge_shell` stands: 0 is the typed command
-INLINE_MAX_DEPTH = 3   # code that runs code that runs code: a fourth level is unread, so the call is refused
+INLINE_DEEPEST = 3   # code that runs code that runs code: a fourth level is unread, so the call is refused
 
 
 def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
@@ -2768,8 +2768,8 @@ def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, ag
     code with no change here. The call-level state stays the typed command's: the held ask (`PENDING_ASK`, settled
     once at the end of the typed command) and the crashes of the reader (`INLINE_CRASHES`)."""
     for line in inline_texts:
-        if INLINE_DEPTH[0] >= INLINE_MAX_DEPTH:
-            INLINE_CRASHES.append("inline code nested more than %d deep" % INLINE_MAX_DEPTH)
+        if INLINE_DEPTH[0] >= INLINE_DEEPEST:
+            INLINE_CRASHES.append("inline code nested more than %d deep" % INLINE_DEEPEST)
             return
         INLINE_DEPTH[0] += 1
         try:
@@ -3710,7 +3710,7 @@ def all_inline_lines(command: str, depth: int = 0) -> list:
     """Every shell line inside the `python -c` and `node -e` code of `command`, and of each such line in turn (`judge_inline_lines`
     reads the same depth)."""
     out = []
-    for line in inline_command_texts(strip_heredoc_bodies(command)) if depth < INLINE_MAX_DEPTH else []:
+    for line in inline_command_texts(strip_heredoc_bodies(command)) if depth < INLINE_DEEPEST else []:
         out.append(line)
         out += all_inline_lines(line, depth + 1)
     return out
@@ -3718,9 +3718,10 @@ def all_inline_lines(command: str, depth: int = 0) -> list:
 
 def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict, cwd: str) -> None:
     """The rules that `judge` runs on a shell call as a whole, outside `judge_shell`, read for each shell line inside
-    inline code as for the typed command: other-checkout, session-home, the simulator boot, agent-tree-scratch and
-    scratchpad-owner. Each takes the call with its `command` replaced by the line. The rules that judge the call and not
-    its text (worktree-home reads the call's folder, the load brake and the override veto read the call) stay on the typed call."""
+    inline code as for the typed command: other-checkout and session-home, each taking the call with its `command` replaced
+    by the line. Not routed: the simulator boot rules, agent-tree-scratch and scratchpad-owner, whose mutant rows anchor the
+    one block that judges the typed call, so a second block would copy it; and the rules that read no command text
+    (worktree-home reads the call's folder, the override veto and the load brake read the call)."""
     for line in all_inline_lines(command):
         sub = dict(tool_input, command=line)
         other_hit = other_checkout_hit(tool, sub, cwd, session_id_of(payload), payload, bool(payload.get("agent_id")))
@@ -3729,35 +3730,6 @@ def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict,
         session_hit = session_home_hit(payload, tool, sub, cwd)
         if session_hit:
             refuse(tool, "deny", "session-home", SESSION_HOME_REASON, session_hit)
-        judge_shell_after(tool, sub, line, payload, cwd)
-
-
-def judge_shell_after(tool: str, tool_input: dict, command: str, payload: dict, cwd: str) -> None:
-    """The rules `judge` runs on a shell call after `judge_shell`: the simulator boot, agent-tree-scratch and scratchpad-owner."""
-    segments = split_segments(strip_heredoc_bodies(command))
-    matched = next((hit for seg in segments if (hit := sim_bypass_hit(seg))), "")
-    if matched:
-        refuse(tool, "deny", "simulator-boot-bypass", SIM_BYPASS_REASON, matched)
-    names, remedies = [], {}
-    for seg in segments:
-        for n, remedy in _sim_boots(seg):
-            names.append(n)
-            remedies.setdefault(n[0], remedy)
-    if names:
-        sim_boot_refusal(tool, names, remedies)
-    scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)
-    if scratch:
-        refuse(tool, "deny", "agent-tree-scratch", AGENT_TREE_SCRATCH_REASON, scratch)
-    # After the denies above: the shell call runs another agent's scratchpad script. A folder removal in the
-    # same call is a deny too, so it is judged before the run refusal.
-    owned = scratchpad_owner_hit(payload, tool, tool_input, cwd)
-    if owned:
-        folder = scratchpad_folder_hit(payload, tool, tool_input, cwd)
-        if folder:
-            refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_FOLDER_REASON, folder)
-        scratchpad_owner_write(payload, tool, tool_input, cwd, record=False)   # an overwrite, `rm` or `mv` of another agent's file is a refusal too: judged before the run refusal
-        refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
-    scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
 
 
 def judge(payload) -> None:
@@ -4123,7 +4095,30 @@ def judge(payload) -> None:
             judge_inline_calls(tool, tool_input, command, payload, cwd)
             if INLINE_CRASHES:   # no rule above judged the code of a `python -c` or `node -e` it could not read
                 refuse(tool, "deny", "guard-crash", INLINE_CRASH_REASON, INLINE_CRASHES[0])
-            judge_shell_after(tool, tool_input, command, payload, cwd)
+            segments = split_segments(strip_heredoc_bodies(command))
+            matched = next((hit for seg in segments if (hit := sim_bypass_hit(seg))), "")
+            if matched:
+                refuse(tool, "deny", "simulator-boot-bypass", SIM_BYPASS_REASON, matched)
+            names, remedies = [], {}
+            for seg in segments:
+                for n, remedy in _sim_boots(seg):
+                    names.append(n)
+                    remedies.setdefault(n[0], remedy)
+            if names:
+                sim_boot_refusal(tool, names, remedies)
+            scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)
+            if scratch:
+                refuse(tool, "deny", "agent-tree-scratch", AGENT_TREE_SCRATCH_REASON, scratch)
+            # After the denies above: the shell call runs another agent's scratchpad script. A folder removal in the
+            # same call is a deny too, so it is judged before the run refusal.
+            owned = scratchpad_owner_hit(payload, tool, tool_input, cwd)
+            if owned:
+                folder = scratchpad_folder_hit(payload, tool, tool_input, cwd)
+                if folder:
+                    refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_FOLDER_REASON, folder)
+                scratchpad_owner_write(payload, tool, tool_input, cwd, record=False)   # an overwrite, `rm` or `mv` of another agent's file is a refusal too: judged before the run refusal
+                refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
+            scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
         return
     if tool == SIM_MCP:
         # `udid` is an alias of `device`: judge each non-empty name, so one field hides no other.
