@@ -21874,12 +21874,14 @@ READ_ONLY_MERGE_MODES = ("--reviewed", "--lane-lint", "--batch-label", "--review
 MERGING_ACTS = ("--confirm", "--express", "--ready", "--unlock", "--draft-idle")
 
 def rule_command(rule):
-    """-> the command word of a `Bash(...)` rule: `~/.claude/bin/merge` for `Bash(~/.claude/bin/merge --reviewed *)`."""
-    return rule[len("Bash("):-1].split(" ", 1)[0]
+    """-> the command word of a `Bash(...)` rule, up to its first space or colon: `~/.claude/bin/merge` for
+    `Bash(~/.claude/bin/merge --reviewed *)`, and `bin/merge` for `Bash(bin/merge:*)`."""
+    return re.split(r"[ :]", rule[len("Bash("):-1], maxsplit=1)[0]
 
 def is_merge_tool_rule(rule):
-    """True when a rule runs the merge tool: its command word is a merge shim, a bare `merge`, or the script itself."""
-    return rule_command(rule) in ("merge",) + REPO_MERGE_SHIMS or "merge.py" in rule
+    """True when a rule runs the merge tool: its command word's basename is `merge` (a shim, any path to one, or a bare `merge`),
+    or the rule names the script. `gh pr merge:*` has the command word `gh`, so it is no merge-tool rule."""
+    return rule_command(rule).rsplit("/", 1)[-1] == "merge" or "merge.py" in rule
 
 def merge_rule_fault(rule):
     """-> the one cause a merge-tool rule fails the ruling on, or None. The first cause in this order is the one returned."""
@@ -21947,6 +21949,9 @@ class RepoMergeRules(unittest.TestCase):
         for rule, cause in (("Bash(merge *)", "its command word is not the home shim"),
                             ("Bash(bin/merge *)", "names no read-only mode, so it admits every merge-tool command"),
                             ("Bash(~/.claude/bin/merge *)", "names no read-only mode, so it admits every merge-tool command"),
+                            ("Bash(bin/merge:*)", "names no read-only mode, so it admits every merge-tool command"),
+                            ("Bash(/home/example/.claude/bin/merge --confirm *)", "its command word is not the home shim"),
+                            ("Bash(./bin/merge --confirm *)", "its command word is not the home shim"),
                             ("Bash(python3 merge/merge.py *)", "names merge.py")):
             with self.subTest(rule=rule):
                 self.assertEqual(merge_rule_fault(rule), cause)
