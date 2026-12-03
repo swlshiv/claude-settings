@@ -1417,6 +1417,29 @@ class CompileTakeoverTest(CompileCase):
         self.assertTrue(os.path.exists(self.mark("D")), "the run that took the slot over did not run its command")
         self.assertIn("kind=takeover", "\n".join(self.log_lines()), "the takeover is not logged: %s" % self.log_lines())
 
+    def test_an_unreadable_start_read_counts_the_holder_live_and_takes_no_slot_over(self):
+        """The holder is this case's own pid, seeded with a start no live process has, so the start read alone decides it: a read that
+        works says dead, and the slot goes to the run. The patch makes the read for that pid unreadable, and a marker file shows the read
+        was made. The run waits out its one second on the synthetic clock, exits 1, runs no command and logs no takeover."""
+        self.need_queue()
+        self.slots(1)
+        marker = os.path.join(self.base, "unreadable-read.txt")
+        self.held(slot_name(QUEUE_HOST, 1), os.getpid(), DEAD_START)
+        body = CLOCK_BODY + ("import git_reads\n"
+                             "_real_start = git_reads._process_start_ms\n"
+                             "def _unreadable_for_holder(pid):\n"
+                             "    if pid == %d:\n"
+                             "        open(%r, 'w').close()\n"
+                             "        return git_reads.PROCESS_START_UNREADABLE\n"
+                             "    return _real_start(pid)\n"
+                             "git_reads._process_start_ms = _unreadable_for_holder\n") % (os.getpid(), marker)
+        run = self.spawn("U", ["--wait", "1"], self.touch_cmd("U"), env=self.queue_env(), body=body)
+        rc = self.finish(run)
+        self.assertTrue(os.path.exists(marker), "the holder's start was never read (exit %s: %s)" % (rc, self.text("U").strip()))
+        self.assertEqual(rc, 1, "an unreadable start read let the run take the live holder's slot: exit %s: %s" % (rc, self.text("U").strip()))
+        self.assertFalse(os.path.exists(self.mark("U")), "the command ran in a slot whose holder is live")
+        self.assertNotIn("kind=takeover", "\n".join(self.log_lines()), "the live holder's slot was taken over: %s" % self.log_lines())
+
 
 class CompileSessionTest(CompileCase):
     def test_a_run_with_no_session_id_still_takes_a_slot(self):
