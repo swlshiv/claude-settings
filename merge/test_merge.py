@@ -21865,10 +21865,9 @@ class CloudAllow(unittest.TestCase):
         assert_local_branch_names_no_rules_file(self, text)
 
 
-# Owner ruling on the read-only merge allows (22:43 CST Dec 2, 2026, "agreed"; 09:13 CST Dec 3, "merge it yes" on #4184). The repo's
-# settings.json holds merge-tool allows only for the read-only modes below. It never holds a rule that admits a merging act.
-# A `--reviewed *` or `* --review-record *` rule also matches a command with --confirm in it. merge.py refuses those combinations at
-# parse time (`--reviewed` and `--lane-lint` stand alone; `--review-record` takes no --confirm), so no merge runs. The checks below
+# The repo's settings.json holds merge-tool allows only for the read-only modes below, and never a rule that admits a merging act:
+# a session that reads the repo's file through its link must not get a merge from it. A `--reviewed *` or `* --review-record *` rule
+# also matches a command with --confirm in it. merge.py refuses those combinations at parse time, so no merge runs; the checks below
 # count the merging acts that run a merge, not those refusals.
 REPO_MERGE_SHIMS = ("~/.claude/bin/merge", "bin/merge")
 READ_ONLY_MERGE_MODES = ("--reviewed", "--lane-lint", "--batch-label", "--review-record")
@@ -21896,8 +21895,8 @@ def merge_rule_fault(rule):
     return None
 
 class RepoMergeRules(unittest.TestCase):
-    """The repo's settings.json, which a local session reads through its link, holds merge-tool allows only for the read-only modes (the
-    ruling above). Each case reads the repo's file or a synthetic list, and each failure names one cause."""
+    """The repo's settings.json, which a local session reads through its link, holds merge-tool allows only for the read-only modes.
+    Each case reads the repo's file or a synthetic list, and each failure names one cause."""
 
     def repo_allow(self):
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as f:
