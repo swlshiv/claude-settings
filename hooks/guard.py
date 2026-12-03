@@ -2743,8 +2743,8 @@ def opus_without_grant(tool_input) -> bool:
 def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str, unjudged) -> None:
     """Rule records-page-ready, the one refuse() for both forms of the ready mark: a shell call (judge_shell) and the MCP
     update_pull_request (judge). Marking a pull request ready while its head holds a stale records page, or while that page
-    cannot be read, is refused. Only the calls rule ready-mcp-mark-guard could not judge are read (`unjudged`, its second
-    value, run first); a call it judged reads no page. A call that marks nothing ready starts no process."""
+    cannot be read, is refused. Only the calls rule ready-mcp-mark-guard could not judge are read (`unjudged`, the out-list it
+    fills, run first); a call it judged reads no page. A call that marks nothing ready starts no process."""
     hit = ready_page_hit(tool, tool_input, command, where, unjudged)
     if hit:
         refuse(tool, "deny", "records-page-ready", hit[0], hit[1])
@@ -3226,7 +3226,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 6c1. A ready mark by the shell form with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule
     # ready-mcp-mark-guard). Cost: a substring test per call; the parse of the call's ready text; a transcript read, the agent scan and a head read only on a `gh pr ready`.
-    unproved, unjudged = ready_mark_hit(tool, {}, transcript, cite_where, raw)
+    unjudged = []
+    unproved = ready_mark_hit(tool, {}, transcript, cite_where, raw, unjudged=unjudged)
     if unproved:
         refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
 
@@ -3884,7 +3885,8 @@ def judge(payload) -> None:
         if matched:
             refuse(tool, "deny", "merge-role-proof", LANE_READY_REASON, matched)
         # A ready mark with no `merge <pr> --ready` run that stood for the head in this session's transcript (rule ready-mcp-mark-guard), judged first.
-        unproved, unjudged = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd)
+        unjudged = []
+        unproved = ready_mark_hit(tool, tool_input, trust_transcript if isinstance(trust_transcript, str) else "", cwd, unjudged=unjudged)
         if unproved:
             refuse(tool, "deny", "ready-mcp-mark-guard", unproved[0], unproved[1])
         # The page read, only for the calls that rule could not judge.

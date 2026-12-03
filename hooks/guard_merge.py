@@ -477,7 +477,7 @@ def gh_write_of(segment: str) -> str:
 # A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
 # Rule ready-mcp-mark-guard runs first. It judges a call whose transcript it can read, and that call makes no page read (the pass line names the head
 # after the page commit). A call it cannot judge (no transcript, an unreadable one, no merge tool, an MCP selector that is no number) is handed to this
-# rule, which reads its page live (ready_mark_hit's second value, ready_page_hit's `unjudged`).
+# rule, which reads its page live (ready_mark_hit's `unjudged` out-list, ready_page_hit's `unjudged`).
 READY_PAGE_CLEANUP_SECONDS = 10  # merge.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here
 READY_HOOK_BUDGET = 50
 READY_BUDGET_OUT_CAUSE = "the call's read budget of %d s ran out"
@@ -592,7 +592,7 @@ def ready_page_read(selector: str, repo: str, where: str):
 
 def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudged=None):
     """(reason, matched) when a ready mark in this call must be refused, else None. Judged only in a repo that uses the merge
-    tool. The first stale or unread head ends the scan. `unjudged` is ready_mark_hit's second value, the calls that rule could not
+    tool. The first stale or unread head ends the scan. `unjudged` is ready_mark_hit's out-list, the calls that rule could not
     judge, as (selector, repo, cause): only those are read, and each read writes one noted row that names its cause. None reads
     every ready mark of the call, with no row."""
     if not where or not uses_merge_tool(where):
@@ -2655,7 +2655,7 @@ def lane_mcp_ready_hit(tool: str, tool_input, transcript: str) -> str:
 # tool's load, the agent scan, and, once a pass stood, one read of the pull request's head per selector, made after the scan, so a head that moved during it is judged as it is.
 # The scan keeps the budget the head read needs: it stops at ready_head_reserve(), the measured read time (limits row ready-mark-head-read). A head read that raises, or finds
 # under 1 s of the budget left, refuses as unknown (decision guard-hooks-fail-closed).
-# A call with no transcript, or one that cannot be read, is not judged here: it is handed to rule records-page-ready, which reads the page live (ready_mark_hit's second value).
+# A call with no transcript, or one that cannot be read, is not judged here: it is handed to rule records-page-ready, which reads the page live (ready_mark_hit's `unjudged` out-list).
 READY_RUN_FLAGS = ("--ready", "--confirm")
 READY_MARK_UNKNOWN_REASON = (
     "Rule (Git, guard-hooks-fail-closed): the head of this pull request could not be read, so it is unknown whether a `merge %(n)s --ready` run "
@@ -2861,38 +2861,42 @@ def _ready_mark_unknown(number: str, cause: str):
     return READY_MARK_UNKNOWN_REASON % {"n": number, "cause": cap_safe(cause, 200), "remedy": remedy}, "ready mark, head read unknown #" + number
 
 
-def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = ""):
-    """-> (hit, unjudged). hit is (reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one
+def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = "", *, unjudged=None):
+    """-> hit: (reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one
     parser of both), marks a pull request ready and this session's transcript shows no `merge <pr> --ready` or `--confirm` run that stood for the head the pull
     request has now, else None. The head is read here, once per selector, after the agent scan, so a head that moved during the scan is judged as it is. A head
-    read that raises, or finds under 1 s of the call's budget left, refuses as unknown. unjudged is the list of (selector, repo, cause) of the calls this rule
-    could not judge, which the records-page-ready rule reads live: no transcript, an unreadable transcript, no merge tool, or an MCP selector that is no number.
-    Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives (None, []). An MCP selector may carry a
+    read that raises, or finds under 1 s of the call's budget left, refuses as unknown. The caller's `unjudged` list, when passed, gets the (selector, repo, cause)
+    of each call this rule could not judge (an out-list, so the return stays the hit that the refusal-cite audit reads), which the records-page-ready rule reads live: no transcript, an unreadable transcript, no merge tool, or an MCP selector that is no number.
+    Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives None and adds nothing. An MCP selector may carry a
     leading `#`, as ready_page_read reads it; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
+    if unjudged is None:
+        unjudged = []
     mcp = tool == READY_PAGE_MCP_TOOL
     if mcp and (not isinstance(tool_input, dict) or tool_input.get("draft") is not False):
-        return None, []
+        return None
     if not mcp and (not isinstance(command, str) or "ready" not in command.lower()):
-        return None, []
+        return None
     if not where or not uses_merge_tool(where):
-        return None, []
+        return None
     calls = ready_page_calls(tool, tool_input if isinstance(tool_input, dict) else {}, command)  # before the merge tool loads: a text with no ready call starts nothing
     if not calls:
-        return None, []
+        return None
 
     def not_judged(cause):
-        return None, [(selector, repo, cause) for selector, repo in calls]
+        unjudged.extend((selector, repo, cause) for selector, repo in calls)
     if not isinstance(transcript, str) or not transcript:
-        return not_judged("no transcript")
+        not_judged("no transcript")
+        return None
     module = merge_module()
     if module is None:
-        return not_judged("no merge tool")
+        not_judged("no merge tool")
+        return None
     ready_budget_left()  # starts the call's clock before the transcript read, so that read counts against the budget
     unread = {}
     shas = _ready_pass_shas(transcript, module, unread)
     if shas is None:
-        return not_judged("unreadable transcript")
-    unjudged = []
+        not_judged("unreadable transcript")
+        return None
     for selector, repo in calls:
         selector = selector[1:] if selector[:1] == "#" and selector[1:].isdigit() else selector
         if mcp and not selector.isdigit():
@@ -2903,7 +2907,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
         if shas:  # no stood sha at all refuses without a head read
             seconds = ready_budget_left()
             if seconds < 1:
-                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % READY_HOOK_BUDGET), unjudged
+                return _ready_mark_unknown(number, READY_BUDGET_OUT_CAUSE % READY_HOOK_BUDGET)
             try:
                 with module.shared_deadline(seconds):
                     host = module.Host(repo=repo or None, cwd=where)
@@ -2911,12 +2915,12 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
                     number = str(resolved)
                     head = host.pr(int(resolved))["head"]
             except Exception as e:  # a timeout, a Stop, a missing gh, malformed JSON: the head is unread
-                return _ready_mark_unknown(number, ready_read_cause(e, seconds)), unjudged
+                return _ready_mark_unknown(number, ready_read_cause(e, seconds))
             if any(head.startswith(sha) for sha in shas):
                 continue
         named = "its current head " + head[:9] if head else "its current head"
-        return (READY_MARK_REASON % {"n": number, "head": named, "bg": _ready_bg_note(unread, number)}, "ready mark with no ready pass #" + number), unjudged
-    return None, unjudged
+        return (READY_MARK_REASON % {"n": number, "head": named, "bg": _ready_bg_note(unread, number)}, "ready mark with no ready pass #" + number)
+    return None
 
 
 # ---- a pull request opened by MCP with no closing link of this session (rule pr-create-session-link, decision pr-create-session-link)
