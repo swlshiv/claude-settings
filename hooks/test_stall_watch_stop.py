@@ -84,13 +84,17 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
   A bad or unreadable transcript prints nothing.
 - A running-status read of a PR this session opened also opens a wait. A PR is opened by a Bash `gh pr create`
   whose stdout names its /pull/N URL, or by the GitHub MCP create_pull_request whose result holds the URL and the
-  head (ref, sha). A read ties to it by its number (`gh pr checks N`, a pending read, an error result of exit 8),
-  by its head branch or sha (`gh api .../commits/<ref>/check-runs`, in_progress or queued), or, for `gh run view ID
-  --json`, by the head branch or sha its output names. A bare `gh pr checks`, a run view that names neither, and a
-  sha no call or result ties to the PR open no wait. So do a read of another PR or another branch, a read of a PR
-  the session did not open, a read before its create, and a failed create (its URL is no PR this session opened).
-  A later completed read of the same PR, a merge, a return to draft, or a check-in after the read closes the wait.
-  A check-in before the read does not cover it. Quoted text, heredoc bodies and `#` comments are no call.
+  head ref. A read ties to it by its number (`gh pr checks N`, a pending read, an error result of exit 8), by its
+  head branch (`gh api .../commits/<branch>/check-runs`, in_progress or queued; `gh run view ID --json`, whose output
+  names the branch), or by a sha the transcript shows as the PR branch's head: a `gh pr view N --json headRefOid`
+  result, a `git rev-parse origin/<branch>` result, or a git push result `old..new <branch>`. A sha ties by prefix,
+  at least 7 characters, so a 10-character form of a tied sha ties too. A bare `gh pr create` and a bare
+  `gh pr checks` tie to the branch the transcript shows checked out in this folder. A bare `gh pr checks` with no
+  such branch, a run view that names neither, and a sha no call ties open no wait. So do a read of another PR, of
+  another branch, or a sha shown for another branch, a read of a PR the session did not open, a read before its
+  create, and a failed create. A later completed read of the same PR, a merge, a return to draft, or a check-in after
+  the read closes the wait. A check-in before the read does not cover it. Quoted text, heredoc bodies and `#`
+  comments are no call.
 - The check reads the transcript only: no process, no network, no file write (the cost case).
 """
 
@@ -3186,18 +3190,18 @@ PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7
 PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
 
 
-def opened(route, number=CI_PR, head=None, sha=None, ok=True, draft=True, command=None, out=None):
+def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
-    html_url, draft and head (ref, sha). ok False is a failed gh create: its error text holds the URL of a PR that
-    already existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more)."""
+    html_url, draft and head ref. ok False is a failed gh create: its error text holds the URL of a PR that already
+    existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more)."""
     url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, number)
     if route == "mcp":
         inp = {"owner": CI_OWNER, "repo": CI_REPO, "title": "Lane", "base": "main", "draft": draft}
         if head:
             inp["head"] = head
         rec = tool_call(MCP_CREATE, inp)
-        body = json.dumps({"number": int(number), "html_url": url, "draft": draft, "head": {"ref": head, "sha": sha}})
+        body = json.dumps({"number": int(number), "html_url": url, "draft": draft, "head": {"ref": head}})
         return [rec, tool_result(rec["message"]["content"][0]["id"], body)]
     cmd = command or 'gh pr create%s%s --title "Lane" --body "x"' % (" --draft" if draft else "",
                                                                     " --head " + head if head else "")
@@ -3247,6 +3251,35 @@ def quoted(command, text):
     """A Bash call whose command holds text that is no call (quoted, in a heredoc body, or after a comment), and its
     result text."""
     rec = call(cid(), command, desc="note")
+    return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
+
+
+OLD_SHA = "8e2d1c0b9a8f7e6d5c4b3a2f1e0d9c8b7a6f5e4d"  # the branch head before a push in these cases
+
+
+def checked_out(branch):
+    """A `git switch -c <branch>` call and its result: the branch the transcript shows checked out in this folder."""
+    rec = call(cid(), "git switch -c %s" % branch, desc="Switch to the lane branch")
+    return [rec, bash_result(rec["message"]["content"][0]["id"], "Switched to a new branch '%s'\n" % branch)]
+
+
+def head_read(number, sha):
+    """A `gh pr view <number> --json headRefOid` call and its result, which names the PR's head sha."""
+    rec = call(cid(), "gh pr view %s --json headRefOid" % number, desc="Read the PR head")
+    return [rec, bash_result(rec["message"]["content"][0]["id"], json.dumps({"headRefOid": sha}))]
+
+
+def rev_parse(branch, sha):
+    """A `git rev-parse origin/<branch>` call and its result: the sha the remote branch names."""
+    rec = call(cid(), "git rev-parse origin/%s" % branch, desc="Read the branch head")
+    return [rec, bash_result(rec["message"]["content"][0]["id"], sha + "\n")]
+
+
+def pushed(branch, old, new):
+    """A `git push origin <branch>` call and its result in git's form, old..new branch -> branch, with the shortened
+    shas git prints (seven characters)."""
+    rec = call(cid(), "git push origin %s" % branch, desc="Push the lane branch")
+    text = "   %s..%s  %s -> %s\n" % (old[:7], new[:7], branch, branch)
     return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
 
 
@@ -5270,15 +5303,17 @@ def CI146_opened_pr_then_pending_checks_read_blocks_and_names_the_pr():
 
 @case
 def CI147_mcp_opened_pr_then_in_progress_check_runs_on_its_head_sha_blocks():
-    """CI147. a PR opened by the GitHub create_pull_request, then an in_progress check-runs read of the head sha its
-    result names: the read ties to the PR by sha, so Stop blocks and names it"""
-    return expect_block(opened("mcp", head=OWN_HEAD, sha=OWN_SHA) + status_read("check_runs", OWN_SHA, "in_progress"))
+    """CI147. a PR opened by the GitHub create_pull_request; a gh pr view of it names its head sha; then an in_progress
+    check-runs read of that sha. The transcript shows the sha as the PR branch's head, so Stop blocks and names it"""
+    return expect_block(opened("mcp", head=OWN_HEAD) + head_read(CI_PR, OWN_SHA)
+                        + status_read("check_runs", OWN_SHA, "in_progress"))
 
 
 @case
 def CI148_mcp_opened_pr_then_queued_check_runs_on_its_head_sha_blocks():
     """CI148. as CI147 with a queued run: queued is a running status too, so Stop blocks and names the PR"""
-    return expect_block(opened("mcp", head=OWN_HEAD, sha=OWN_SHA) + status_read("check_runs", OWN_SHA, "queued"))
+    return expect_block(opened("mcp", head=OWN_HEAD) + head_read(CI_PR, OWN_SHA)
+                        + status_read("check_runs", OWN_SHA, "queued"))
 
 
 @case
@@ -5292,7 +5327,7 @@ def CI149_gh_opened_pr_then_in_progress_check_runs_on_its_head_branch_blocks():
 def CI150_mcp_opened_pr_then_run_view_naming_its_head_branch_blocks():
     """CI150. a PR opened by the GitHub create_pull_request, then an in_progress gh run view --json whose output names
     the PR's head branch and sha: the output ties the run to the PR, so Stop blocks and names it"""
-    return expect_block(opened("mcp", head=OWN_HEAD, sha=OWN_SHA)
+    return expect_block(opened("mcp", head=OWN_HEAD)
                         + status_read("run_view", RUN_ID, "in_progress", tie=(OWN_HEAD, OWN_SHA)))
 
 
@@ -5482,19 +5517,19 @@ def CI172_checkin_before_the_running_read_does_not_cover_it():
 
 
 @case
-def CI173_bare_gh_pr_checks_opens_no_wait():
-    """CI173. a bare gh pr checks aims at the current branch's PR and names no number, so it is no tie by number: no
-    wait. Control: the same session with a ready call blocks"""
+def CI173_bare_gh_pr_checks_after_a_head_flag_create_opens_no_wait():
+    """CI173. a bare gh pr checks after a create that named its branch with --head. The transcript shows no checkout of
+    this folder, so the bare checks ties to no branch and opens no wait. Control: the same session with a ready call
+    blocks"""
     run = opened("gh", head=OWN_HEAD) + status_read("checks", "", "pending")
     return silent_with_control(run, run + [ready()])
 
 
 @case
-def CI174_bare_create_then_bare_checks_opens_no_wait():
-    """CI174. a bare gh pr create, with no --head, then a bare gh pr checks name neither the number nor the branch, so
-    they open no wait. This is a likely common form. Control: as CI173"""
-    run = opened("gh", head=None) + status_read("checks", "", "pending")
-    return silent_with_control(run, run + [ready()])
+def CI174_bare_create_then_bare_checks_on_the_checked_out_branch_blocks():
+    """CI174. a bare gh pr create, with no --head, on the branch the transcript shows checked out in this folder (git
+    switch -c), then a bare gh pr checks. Both tie to that branch, so Stop blocks and names the PR. A likely common form"""
+    return expect_block(checked_out(OWN_HEAD) + opened("gh", head=None) + status_read("checks", "", "pending"))
 
 
 @case
@@ -5556,6 +5591,72 @@ def CI178_opened_pr_running_read_costs_the_transcript_alone():
     CI48: no process, no network, no write, and no file read but the transcript"""
     return reads_only_the_transcript([prompt("open the PR and read its checks")]
                                      + opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending"))
+
+
+@case
+def CI179_head_sha_from_pr_view_ties_its_check_runs_and_blocks():
+    """CI179. a PR this session opened on feat-own; a gh pr view of it names head sha S (headRefOid); an in_progress
+    check-runs read of S blocks and names the PR. A sha ties only as the transcript shows it as the PR branch's head"""
+    return expect_block(opened("gh", head=OWN_HEAD) + head_read(CI_PR, OWN_SHA)
+                        + status_read("check_runs", OWN_SHA, "in_progress"))
+
+
+@case
+def CI180_rev_parse_of_the_pr_branch_ties_its_check_runs_and_blocks():
+    """CI180. a PR this session opened on feat-own; git rev-parse origin/feat-own names sha S; an in_progress check-runs
+    read of S blocks and names the PR"""
+    return expect_block(opened("gh", head=OWN_HEAD) + rev_parse(OWN_HEAD, OWN_SHA)
+                        + status_read("check_runs", OWN_SHA, "in_progress"))
+
+
+@case
+def CI181_push_result_of_the_pr_branch_ties_its_check_runs_and_blocks():
+    """CI181. a PR this session opened on feat-own; a git push of feat-own prints old..new feat-own with the new sha S,
+    shortened as git prints it; an in_progress check-runs read of the full S blocks and names the PR"""
+    return expect_block(opened("gh", head=OWN_HEAD) + pushed(OWN_HEAD, OLD_SHA, OWN_SHA)
+                        + status_read("check_runs", OWN_SHA, "in_progress"))
+
+
+@case
+def CI182_incident_form_first_10_characters_of_the_pr_head_sha_blocks():
+    """CI182. the incident form. The session opened PR 4217 on feat-own; a later gh pr view 4217 --json headRefOid shows
+    sha S; an in_progress check-runs read of S's first 10 characters returns in_progress. It blocks and names the PR"""
+    return expect_block(opened("gh", head=OWN_HEAD) + head_read(CI_PR, OWN_SHA)
+                        + status_read("check_runs", OWN_SHA[:10], "in_progress"))
+
+
+@case
+def CI183_push_result_of_another_branch_ties_nothing():
+    """CI183. a push of feat-other that names sha S is no sign of the PR branch's head, so a check-runs read of S opens
+    no wait. Control: the same session with a ready call blocks"""
+    run = opened("gh", head=OWN_HEAD) + pushed("feat-other", OLD_SHA, OWN_SHA) \
+        + status_read("check_runs", OWN_SHA, "in_progress")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI184_rev_parse_of_main_ties_nothing():
+    """CI184. git rev-parse origin/main naming sha S is no sign of the PR branch's head, so a check-runs read of S opens
+    no wait. Control: as CI183"""
+    run = opened("gh", head=OWN_HEAD) + rev_parse("main", OWN_SHA) + status_read("check_runs", OWN_SHA, "in_progress")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI185_head_sha_of_another_pr_ties_nothing():
+    """CI185. a gh pr view of PR 1111, which this session did not open, naming sha S does not tie S to PR 4217, so a
+    check-runs read of S opens no wait. Control: as CI183"""
+    run = opened("gh", head=OWN_HEAD) + head_read(CI_OTHER_PR, OWN_SHA) \
+        + status_read("check_runs", OWN_SHA, "in_progress")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI186_bare_checks_with_no_create_opens_no_wait():
+    """CI186. a bare gh pr checks with no create in the session is untied, even on a checked-out branch: no wait.
+    Control: as CI183"""
+    run = checked_out(OWN_HEAD) + status_read("checks", "", "pending")
+    return silent_with_control(run, run + [ready()])
 
 
 def paused_job(job_id, command):
