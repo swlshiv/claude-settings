@@ -44,6 +44,14 @@ RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per t
 EXTRAS = layout.layout()["extras"]
 
 
+def git_bash_path():
+    """Git Bash from hooks/git_bash.py, the one home of that lookup, loaded by path so hooks/ never shadows a lint module."""
+    spec = importlib.util.spec_from_file_location("git_bash_under_test", os.path.join(os.path.dirname(HERE), "hooks", "git_bash.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.find_git_bash() or "bash"
+
+
 def load_probes():
     """The probes module under test, loaded here so a case can patch check_glossary in this process."""
     spec = importlib.util.spec_from_file_location("probes_under_test", PROBES)
@@ -2824,17 +2832,21 @@ class ProbesText(unittest.TestCase):
 
     def test_cite_probe_finds_each_id_form(self):
         # Each pattern is unescaped as a shell does in double quotes, then run through grep.
+        # The patterns travel in env vars, not argv: on Windows, argv reaches grep altered when it holds `\b`, `[` or `?`.
         row = next(line for line in self.text().splitlines() if line.startswith("| Speak plainly |"))
         first = row.split("finds numbered")[0]
         patterns = re.findall(r'-e "([^"]+)"', first)
         self.assertTrue(patterns, row)
-        args = ["grep", "-cE"] + [x for p in patterns for x in ("-e", re.sub(r'\\([`"$\\])', r"\1", p))]
+        names = ["CITE_PROBE_P%d" % i for i in range(len(patterns))]
+        env = dict(os.environ, **{name: re.sub(r'\\([`"$\\])', r"\1", p) for name, p in zip(names, patterns)})
+        script = "grep -cE " + " ".join('-e "$%s"' % name for name in names)
+        args = [git_bash_path(), "-c", script]
         for line in ("See D12.", "See D-570.", "Decision draft-until-reviewed holds.", "See D`one-layout-every-repo`.",
                      "See D `one-layout-every-repo`."):
-            done = subprocess.run(args, input=line + "\n", capture_output=True, text=True)
-            self.assertEqual(done.stdout.strip(), "1", line)
-        done = subprocess.run(args, input="Deploy `one-layout` today.\n", capture_output=True, text=True)
-        self.assertEqual(done.stdout.strip(), "0")
+            done = subprocess.run(args, input=line + "\n", capture_output=True, text=True, env=env)
+            self.assertEqual(done.stdout.strip(), "1", "%s %s" % (line, done.stderr))
+        done = subprocess.run(args, input="Deploy `one-layout` today.\n", capture_output=True, text=True, env=env)
+        self.assertEqual(done.stdout.strip(), "0", done.stderr)
 
 
 class Scorecard(unittest.TestCase):
