@@ -1323,6 +1323,49 @@ class CompileWaitTest(CompileCase):
         self.finish(b)
 
 
+class CompileLostTakeTest(CompileCase):
+    def lost_takes_run(self, label, burst):
+        """One queued run on the one slot whose first `burst` takes lose their race: put returns None, with no wait before the next try,
+        and each loss is logged to a file. The take after the burst lands. -> (the run's return code, the losses served)."""
+        lost = os.path.join(self.base, label + "-lost-takes.txt")
+        body = ("_real_put = lease.put\n"
+                "_lost = [0]\n"
+                "def _lose_then_real_put(*args, **kwargs):\n"
+                "    if _lost[0] < %d:\n"
+                "        _lost[0] += 1\n"
+                "        with open(%r, 'a', encoding='utf-8') as handle:\n"
+                "            handle.write('lost\\n')\n"
+                "        return None\n"
+                "    return _real_put(*args, **kwargs)\n"
+                "lease.put = _lose_then_real_put\n") % (burst, lost)
+        run = self.spawn(label, [], self.touch_cmd(label), env=self.queue_env(), body=body)
+        rc = self.finish(run, SLOT_WAIT_CAP_S)
+        return rc, read_text(lost).splitlines()
+
+    def test_a_burst_of_six_lost_takes_in_a_row_never_refuses_the_run(self):
+        """Six takes lose their race in a row. The served count is read first, so a run that ends before any take cannot pass as a
+        lost-take case. The run then takes the slot, runs its command and exits 0 with a grant that is not refused."""
+        self.need_queue()
+        self.slots(1)
+        rc, served = self.lost_takes_run("L", 6)
+        self.assertTrue(served, "the patch served no lost take: the run ended before its take (exit %s: %s)" % (rc, self.text("L").strip()))
+        self.assertEqual(rc, 0, "a burst of six lost takes refused the run: exit %s: %s" % (rc, self.text("L").strip()))
+        self.assertTrue(os.path.exists(self.mark("L")), "the run's command did not run after six lost takes")
+        self.assertNotEqual(self.last_fields().get("kind"), "refused", "the run's grant is logged as refused after six lost takes")
+        self.assertEqual(len(served), 6, "the patch served %d lost takes, want 6" % len(served))
+
+    def test_a_burst_of_four_lost_takes_in_a_row_takes_the_slot_control(self):
+        """Control: four takes in a row lose their race and the take after them lands. The run takes the slot and exits 0. It shows the
+        lost-take patch reaches the queue's take on this head."""
+        self.need_queue()
+        self.slots(1)
+        rc, served = self.lost_takes_run("C", 4)
+        self.assertTrue(served, "the patch served no lost take: the run ended before its take (exit %s: %s)" % (rc, self.text("C").strip()))
+        self.assertEqual(rc, 0, "four lost takes in a row refused the run: exit %s: %s" % (rc, self.text("C").strip()))
+        self.assertTrue(os.path.exists(self.mark("C")), "the run's command did not run after four lost takes")
+        self.assertEqual(len(served), 4, "the patch served %d lost takes, want 4" % len(served))
+
+
 class CompileTakeoverTest(CompileCase):
     def test_a_dead_holder_on_this_host_is_taken_over_and_logged_as_takeover(self):
         """A holder is killed while its command runs: its pid is gone, its slot record stays. The next run with one slot takes the slot
