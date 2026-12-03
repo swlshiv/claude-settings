@@ -83,12 +83,6 @@
     "docs/plans": "plans"
   },
   "legacy-repos": {
-    "shivinate7/q_max": {
-      "todo": "specs/todo.md"
-    },
-    "shivinate7/home": {
-      "todo": "records"
-    },
     "swlshiv/q_max": {
       "todo": "specs/todo.md"
     },
