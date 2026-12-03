@@ -35,9 +35,10 @@ Contract, from decision guard-hooks-fail-closed:
   unstamped, and the guard would then deny every call.
 - The SessionStart clone refresh runs merge/install_from_main.sh. That helper runs install.sh in the pin on
   Linux and Darwin, and install.ps1 under a MINGW, MSYS or CYGWIN uname, so install.sh never runs there.
-- Wrapper starts: the stall_watch PreToolUse wrapper reads the shell's OSTYPE to see Windows and starts no
-  uname process. A plain Bash call starts no uname, cat or grep process. The ci_wake PostToolUse wrapper runs
-  python on each call shape its triggers() accepts, and on no plain Bash call. The cases run each wrapper with
+- Wrapper starts: the stall_watch PreToolUse wrapper exits on MSYSTEM MINGW*, and reads uname only when MSYSTEM
+  is unset, so a Windows shell that sets MSYSTEM starts no uname process. The ci_wake PostToolUse wrapper runs
+  python on each call shape its triggers() accepts, and on no plain Bash call. The cut is on the bash path:
+  where $BASH_VERSION is empty (dash), its gate keeps cat and grep by design. The cases run each wrapper with
   stand-ins that log their starts.
 
 Each command string runs through `sh -c` (Git Bash on Windows). The no-python case runs with
@@ -110,10 +111,11 @@ def entries_running(settings, script):
     return [h for _ev, h in hook_entries(settings) if needle in command_of(h)]
 
 
-def run_sh(cmd, env, stdin="{}"):
-    if SH is None:
+def run_sh(cmd, env, stdin="{}", shell=None):
+    exe = shell or SH
+    if exe is None:
         raise RuntimeError("no sh on PATH; these tests need Git Bash on Windows")
-    return subprocess.run([SH, "-c", cmd], env=env, capture_output=True, text=True, input=stdin, timeout=60)
+    return subprocess.run([exe, "-c", cmd], env=env, capture_output=True, text=True, input=stdin, timeout=60)
 
 
 def remedy_ok(r, reason):
@@ -599,6 +601,7 @@ def refresh_case(uname_value, runs):
 # logs nothing, so it does not count as a start.
 WINDOWS_UNAME = "MINGW64_NT-10.0-26200"  # what this PC's uname prints
 POSIX_TOOLS = os.path.dirname(SH or "")  # Git's usr/bin: sh, cat, grep and uname sit together
+BASH = shutil.which("bash", path=POSIX_TOOLS) if POSIX_TOOLS else None  # beside sh, never the System32 WSL launcher
 REAL_CAT = shutil.which("cat", path=POSIX_TOOLS) if POSIX_TOOLS else None
 REAL_GREP = shutil.which("grep", path=POSIX_TOOLS) if POSIX_TOOLS else None
 MCP_UPDATE = "mcp__github__update_pull_request"  # the GitHub MCP tool in the ci_wake matcher
@@ -636,9 +639,9 @@ def wrapper_command(event, script):
     return None if entry is None else command_of(entry)
 
 
-def stand_in_run(command, stdin, ostype=None, unset_ostype=False, uname_value="Linux"):
-    """Run `command` in sh with the stand-ins first on PATH and each wrapper's script present.
-    Returns (process result, names of the programs started, in order)."""
+def stand_in_run(command, stdin, ostype=None, unset_ostype=False, uname_value="Linux", msystem=None, shell=None):
+    """Run `command` in the shell (sh by default) with the stand-ins first on PATH and each wrapper's script present.
+    MSYSTEM is unset unless `msystem` names it. Returns (process result, names of the programs started, in order)."""
     if not (REAL_CAT and REAL_GREP):
         raise RuntimeError("no cat or grep beside sh (%s)" % POSIX_TOOLS)
     folder = tempfile.mkdtemp(prefix="stand-in-", dir=run_dir())
@@ -654,9 +657,15 @@ def stand_in_run(command, stdin, ostype=None, unset_ostype=False, uname_value="L
         path = os.pathsep.join([stubs, POSIX_TOOLS])
         env = clean_env(CLAUDE_CONFIG_DIR=cfg, PATH=path, STUB_PATH=path)
         env.pop("OSTYPE", None)
+        env.pop("MSYSTEM", None)
         if ostype is not None:
             env["OSTYPE"] = ostype
-        r = run_sh(PATH_FIRST + ("unset OSTYPE; " if unset_ostype else "") + command, env, stdin)
+        if msystem is not None:
+            env["MSYSTEM"] = msystem
+        # The command sets or clears MSYSTEM itself, so no launcher that sets it at start can leak it into a case.
+        msystem_cmd = "unset MSYSTEM; " if msystem is None else "MSYSTEM=%s; export MSYSTEM; " % msystem
+        r = run_sh(PATH_FIRST + ("unset OSTYPE; " if unset_ostype else "") + msystem_cmd + command, env, stdin,
+                   shell=shell)
         starts = []
         if os.path.exists(log):
             with open(log, encoding="utf-8") as f:
@@ -676,14 +685,15 @@ def bash_call(command, spaced=False):
     return hook_json("Bash", {"command": command}, {"stdout": ""}, spaced)
 
 
-def stall_case(ostype, uname_value, want_run, unset=False):
-    """stall_watch's PreToolUse wrapper: a shell that names Windows exits without the script; any other runs it."""
+def stall_case(ostype, uname_value, want_run, unset=False, msystem=None):
+    """stall_watch's PreToolUse wrapper: MSYSTEM MINGW* exits without the script; with MSYSTEM unset, uname MINGW* does;
+    any other runs it."""
     def check():
         command = wrapper_command("PreToolUse", "hooks/stall_watch.py")
         if command is None:
             return False, "no single PreToolUse entry runs hooks/stall_watch.py"
         r, _starts = stand_in_run(command, bash_call("ls -la"), ostype=ostype, unset_ostype=unset,
-                                  uname_value=uname_value)
+                                  uname_value=uname_value, msystem=msystem)
         ran = "REAL" in r.stdout
         return r.returncode == 0 and ran == want_run, "exit %d, script ran %s, want %s; stderr %s" % (
             r.returncode, ran, want_run, r.stderr.strip()[:120])
@@ -691,18 +701,37 @@ def stall_case(ostype, uname_value, want_run, unset=False):
 
 
 def stall_no_uname_case():
-    """On Windows a plain Bash call must not start uname: the shell's OSTYPE answers, and no process is needed."""
+    """On a Windows shell (MSYSTEM MINGW64) a plain Bash call must not start uname: MSYSTEM answers, and no process is needed."""
     def check():
         command = wrapper_command("PreToolUse", "hooks/stall_watch.py")
         if command is None:
             return False, "no single PreToolUse entry runs hooks/stall_watch.py"
-        r, starts = stand_in_run(command, bash_call("ls -la"), ostype="cygwin", uname_value=WINDOWS_UNAME)
+        r, starts = stand_in_run(command, bash_call("ls -la"), ostype="cygwin", msystem="MINGW64",
+                                 uname_value=WINDOWS_UNAME)
         if "uname" in starts:
             return False, "the wrapper started uname on a plain Bash call"
         if r.returncode != 0 or "REAL" in r.stdout:
             return False, "no uname start, but exit %d and script ran %s: not the Windows exit" % (
                 r.returncode, "REAL" in r.stdout)
         return True, "no uname start; exit 0 and the script does not run"
+    return check
+
+
+def stall_msystem_alone_case():
+    """MSYSTEM is the only sign of Windows here: OSTYPE is set to linux-gnu and uname says Linux. The wrapper still
+    exits, and starts no uname process."""
+    def check():
+        command = wrapper_command("PreToolUse", "hooks/stall_watch.py")
+        if command is None:
+            return False, "no single PreToolUse entry runs hooks/stall_watch.py"
+        r, starts = stand_in_run(command, bash_call("ls -la"), ostype="linux-gnu", msystem="MINGW64",
+                                 uname_value="Linux")
+        if "uname" in starts:
+            return False, "the wrapper started uname although MSYSTEM names Windows"
+        if r.returncode != 0 or "REAL" in r.stdout:
+            return False, "exit %d, script ran %s: MSYSTEM MINGW64 should exit with no run" % (
+                r.returncode, "REAL" in r.stdout)
+        return True, "MSYSTEM MINGW64 alone exits with no uname start"
     return check
 
 
@@ -717,7 +746,7 @@ def stall_uname_control_case():
 
 
 def hook_shell_ostype_case():
-    """The shell that runs the hooks names Windows in OSTYPE. The Windows cases above assume it."""
+    """The shell that runs the hooks names Windows in OSTYPE. This is a premise only: no wrapper case depends on it."""
     def check():
         env = clean_env()
         env.pop("OSTYPE", None)
@@ -740,19 +769,22 @@ def ci_reach_case(stdin, want_reach):
 
 
 def ci_plain_starts_case():
-    """A plain Bash call starts no program on the ci_wake wrapper: no cat, no grep, no uname, no python."""
+    """On the bash path of the ci_wake wrapper, a plain Bash call starts no program: no cat, no grep, no uname, no python.
+    The case runs under bash whatever sh is: dash keeps its cat and grep in the else-branch, by design (see bash_path)."""
     def check():
+        if BASH is None:
+            return False, "no bash beside sh (%s): the bash path cannot run" % POSIX_TOOLS
         command = wrapper_command("PostToolUse", "hooks/ci_wake.py")
         if command is None:
             return False, "no single PostToolUse entry runs hooks/ci_wake.py"
-        r, starts = stand_in_run(command, bash_call("ls -la"))
+        r, starts = stand_in_run(command, bash_call("ls -la"), shell=BASH)
         if starts:
             return False, "a plain Bash call started %s" % " ".join(starts)
         return r.returncode == 0, "a plain Bash call starts no program; exit %d" % r.returncode
     return check
 
 
-# Where $BASH_VERSION is empty (dash), ci_wake's gate keeps today's $(cat) and grep in an else-branch. The bash path
+# Where $BASH_VERSION is empty (dash), ci_wake's gate keeps its $(cat) and grep in an else-branch. The bash path
 # is the text a bash shell runs: each `if [ -n "$BASH_VERSION" ]` keeps its then-branch and drops its else-branch.
 # A command with no such if runs whole under bash.
 def bash_path(command):
@@ -791,14 +823,16 @@ def ci_keeps_async_case():
 
 def wrapper_start_cases():
     stall = [
-        ("stall_watch: a Windows shell (OSTYPE cygwin) exits without running the script",
-         stall_case("cygwin", WINDOWS_UNAME, False)),
-        ("stall_watch: a Windows shell (OSTYPE msys) exits without running the script",
+        ("stall_watch: MSYSTEM MINGW64 exits without running the script",
+         stall_case("cygwin", WINDOWS_UNAME, False, msystem="MINGW64")),
+        ("stall_watch: MSYSTEM unset, uname MINGW64 exits without running the script",
          stall_case("msys", WINDOWS_UNAME, False)),
-        ("stall_watch: a linux-gnu shell runs the script", stall_case("linux-gnu", "Linux", True)),
-        ("stall_watch: a darwin shell runs the script", stall_case("darwin23", "Darwin", True)),
-        ("stall_watch: a shell that sets no OSTYPE runs the script", stall_case(None, "Linux", True, unset=True)),
-        ("stall_watch: a plain Bash call starts no uname process", stall_no_uname_case()),
+        ("stall_watch: MSYSTEM unset, uname Linux runs the script", stall_case("linux-gnu", "Linux", True)),
+        ("stall_watch: MSYSTEM unset, uname Darwin runs the script", stall_case("darwin23", "Darwin", True)),
+        ("stall_watch: MSYSTEM and OSTYPE unset, uname Linux runs the script",
+         stall_case(None, "Linux", True, unset=True)),
+        ("stall_watch: MSYSTEM MINGW64 alone exits with no uname start", stall_msystem_alone_case()),
+        ("stall_watch: MSYSTEM MINGW64 on a plain Bash call starts no uname process", stall_no_uname_case()),
         ("control: a command that runs uname starts the uname stand-in", stall_uname_control_case()),
     ]
     if os.name == "nt":  # the premise of the Windows cases: the hook shell itself names Windows
