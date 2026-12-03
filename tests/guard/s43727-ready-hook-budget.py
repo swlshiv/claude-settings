@@ -19,10 +19,12 @@ FAMILY = "ready-mcp-mark-guard"
 # SCOPE FIRST. Each case asserts that the reads it measures ran before it asserts what they cost, because a budget that no
 # read spent is a budget no read exceeded.
 #
-# OWNER WORDS. 60a+ "approved" (owner, 22:49 CST Dec 2 2026): the mark reads its head after the scan, and a failed read refuses.
-# 34d "approved" (owner, 20:56 CST Dec 2 2026): one head read per call, not a hand-over. 61a "approved" (same time): the scan's stop
-# moves from the budget's end to the reserve. 63b "owner to confirm" (a pick, not a ruling): one head read after the agent scan.
-# 65a "owner to confirm" (a pick, not a ruling): the reserve is one measured head read, stored as a limits row.
+# OWNER WORDS. 60a+ "approved" (owner, 22:49 CST Dec 2 2026) covers four things only: the 40 s page cap is deleted; the page verdict
+# comes from the pass when the transcript reads; the live read stays for a call with no transcript; a log line is added. 61a "approved"
+# (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. 63b "owner to confirm" (a pick, not a ruling): the head read
+# comes once, after the agent scan. 65a "owner to confirm" (a pick, not a ruling): the scan stops at the reserve, which is one measured
+# head read stored as a limits row. A failed read refuses: decision guard-hooks-fail-closed. One head read per call is the planner's and
+# refuter's reading, "owner to confirm"; 34d does not cover it.
 
 import types as _rb_types
 
@@ -176,7 +178,7 @@ def _rb_run(command, stood=None, transcript=None, spend=0.0, page_only=False, he
 
 
 # 1. A page read that spends its whole deadline is the call's only head read: the page rule reads the head once, within the budget.
-# Rests on 34d (owner, 20:56 CST Dec 2 2026): one head read per call.
+# Rests on one head read per call: the planner's and refuter's reading, "owner to confirm". 34d does not cover it.
 def rb_case_page_read_is_the_only_head_read():
     world = _rb_run("gh pr ready 12", page_only=True, page_spend=_rb_whole_deadline)
     if len(world.page_grants) != 1 or not world.head_grants:
@@ -200,7 +202,8 @@ def rb_case_quick_page_read_passes_a_call_with_no_transcript():
 
 
 # 1e. A ready mark judged on a readable transcript reads its head once, after the agent scan, and a pass on that head is allowed.
-# No page read runs in the call. Rests on 60a+ (owner, 22:49 CST Dec 2 2026): the mark reads the head itself.
+# No page read runs in the call: 60a+ (owner, 22:49 CST Dec 2 2026) takes the page verdict from the pass when the transcript reads.
+# The head read is pick 63b (owner to confirm, a pick).
 def rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it():
     world = _rb_run("gh pr ready 12", stood={RB_HEAD})
     if world.page_grants:
@@ -256,7 +259,7 @@ def rb_case_page_read_with_budget_left_runs():
 
 
 # 2b. The transcript read spends the call's whole budget, and the pass is for the head. The head read has no time, so the mark
-# refuses as unknown: a pass is not allowed on a head that was not read. Rests on 60a+ (owner, 22:49 CST Dec 2 2026).
+# refuses as unknown: a pass is not allowed on a head that was not read. A failed read refuses (decision guard-hooks-fail-closed).
 def rb_case_mark_with_budget_spent_refuses_unknown_not_a_pass():
     world = _rb_run("gh pr ready 12", stood={RB_HEAD}, spend=RB_BUDGET)
     if world.clock < RB_BUDGET:
@@ -282,7 +285,7 @@ def rb_case_mark_with_budget_left_allows_the_pass_on_the_head():
 
 
 # 2c. Two pull requests of one repo, each with its own head. A ready mark on PR 13 reads PR 13's head, and PR 12's pass does not
-# stand for it, so the mark is refused for #13. Rests on 60a+ (owner, 22:49 CST Dec 2 2026): the mark reads the head of the pull request it marks.
+# stand for it, so the mark is refused for #13. Rests on 63b (owner to confirm, a pick): the mark reads the head of the pull request it marks.
 def rb_case_mark_on_another_pr_is_refused_on_its_own_head():
     world = _rb_run("gh pr ready 12", stood={RB_PAIR_HEADS[12]}, heads=RB_PAIR_HEADS, mark_command="gh pr ready 13")
     if world.head_numbers != [13]:
@@ -346,7 +349,7 @@ def rb_case_bare_ready_with_no_pass_is_refused():
 
 
 # The mark's head read raises: the call is refused as unknown by ready-mcp-mark-guard, and the pass for the old head does not allow it.
-# Rests on 60a+ (owner, 22:49 CST Dec 2 2026): a failed head read refuses.
+# A failed head read refuses (decision guard-hooks-fail-closed).
 def rb_case_head_read_that_raises_refuses_unknown():
     world = _rb_run("gh pr ready 12", transcript=RB_R1_PARENT, heads={12: RB_OLD}, head_error=RuntimeError("the head read failed"))
     if world.head_numbers != [12]:
@@ -362,7 +365,7 @@ def rb_case_head_read_that_raises_refuses_unknown():
 
 
 # The mark has under 1 s of the call's budget left at its head read: the call is refused as unknown, and the head is not read.
-# Rests on 60a+ (owner, 22:49 CST Dec 2 2026).
+# A read that cannot finish refuses as a failed read does (decision guard-hooks-fail-closed). The 1 s floor is cited to no ruling.
 def rb_case_head_read_with_under_a_second_left_refuses_unknown():
     world = _rb_run("gh pr ready 12", transcript=RB_R1_PARENT, heads={12: RB_OLD}, spend=RB_BUDGET - 0.5)
     if world.clock < RB_BUDGET - 0.5:
@@ -376,8 +379,8 @@ def rb_case_head_read_with_under_a_second_left_refuses_unknown():
 
 
 # 6. The agent scan stops at the reserve: with the budget left at the reserve, the scan opens no agent file. The reserve is read from its
-# row, so a missing row stops the scan at once (the whole budget is the reserve). Rests on 65a (owner to confirm) and 61a (owner,
-# 20:56 CST Dec 2 2026): the scan stops at the reserve, not at the budget's end.
+# row, so a missing row stops the scan at once (the whole budget is the reserve). Rests on 65a (owner to confirm, a pick): the scan
+# stops at the reserve. 61a (owner, 20:56 CST Dec 2 2026) covers only a stop at the budget's end.
 def rb_case_scan_opens_no_agent_at_the_reserve():
     reason = _rb_r1_files()
     if reason:
@@ -393,7 +396,8 @@ def rb_case_scan_opens_no_agent_at_the_reserve():
 
 
 # 8. A slow transcript read counts against the budget: a read that spends the whole budget leaves the scan no agent file. The budget
-# clock starts before the transcript read, so the read's time is in the budget the scan sees. Rests on 61a (owner, 20:56 CST Dec 2 2026).
+# clock starts before the transcript read, so the read's time is in the budget the scan sees. Rests on 61a (owner, 20:56 CST Dec 2 2026),
+# the stop at the budget's end.
 def rb_case_slow_transcript_read_leaves_the_scan_no_agent():
     reason = _rb_r1_files()
     if reason:
@@ -459,7 +463,8 @@ def rb_case_selector_pass_is_judged_per_pull_request():
 
 # A6. The agent scan counts a ready pass of an agent this session spawned while the budget is left at the scan. The transcript read
 # spends RB_A6_SPEND s, which leaves RB_BUDGET - RB_A6_SPEND s at the scan, above the reserve. The agent holds the pass for the head
-# the mark reads after the scan, so the pass counts and the mark is allowed. Rests on 61a (owner, 20:56 CST Dec 2 2026).
+# the mark reads after the scan, so the pass counts and the mark is allowed. Rests on 65a (owner to confirm, a pick): the scan runs above
+# the reserve. Its control rests on 61a (owner, 20:56 CST Dec 2 2026): the stop at the budget's end.
 RB_A6_PARENT = os.path.join(RPM, "budget-stop-parent.jsonl")  # this session spawned RB_A6_AGENT, and its ready run passed on RB_STOOD
 RB_A6_AGENT = "a1f0e9d8c7b6a507"                              # the agent whose file holds the ready pass on RB_HEAD
 RB_A6_SPEND = 35.0                                            # seconds the transcript read of the call spends, before the scan
@@ -677,8 +682,9 @@ LOG_CHECKS = LOG_CHECKS + ((RB_NOTED_LABEL, rb_case_noted_row_for_unreadable_tra
 
 
 # R3, at the hook. A ready mark on a readable transcript, with a page read that would spend 45 s (over the page read's 40 s cap) and a
-# pass for the head, is allowed by guard.py's judge_shell, and no page is read: the mark reads its own head (60a+, owner, 22:49 CST
-# Dec 2 2026). It retires debt ready-mark-read-timeout-refusal (a slow page read refused a mark). judge_shell runs the guard's own call
+# pass for the head, is allowed by guard.py's judge_shell, and no page is read: 60a+ (owner, 22:49 CST Dec 2 2026) takes the page
+# verdict from the pass, and the head read is pick 63b (owner to confirm). It retires debt ready-mark-read-timeout-refusal (a slow page
+# read refused a mark). judge_shell runs the guard's own call
 # order, which the in-process cases above cannot reach: in the page-first code judge_shell reads the page before the mark. The control is a call
 # with no transcript, which the page rule judges through the same fake, so the fake is shown to be installed at the hook.
 RB_SLOW_PAGE = 45.0  # seconds: a page read slower than the 40 s cap
