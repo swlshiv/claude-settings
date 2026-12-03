@@ -1,13 +1,13 @@
 # section 43880
 FAMILY = "check-before-add"
-# The check-before-add gate on the open sheet's `## Open gripes` section (owner, 15:03 CST Dec 2, 2026, ruling 53a; decision
+# The check-before-add guard on the open sheet's `## Open gripes` section (owner, 15:03 CST Dec 2, 2026, ruling 53a; decision
 # search-claim-matches-search). An Edit
 # that adds a top-level bullet (a line that starts `- `) under that heading must state one result in the bullet, `Check:
 # new`, `Check: fits <id>` or `Check: changes <id>`, and an item-search over the sheet must have run earlier in the session:
 # its last line names the sheet file among its stores. The guard proves the search ran and that a result is stated. It never
 # judges whether the gripe is new. Each DENY row is refused on this rule, and each ALLOW row passes with nothing printed.
 # The sheet files are real files in the run folder, so the guard reads the section from disk. A nested bullet, a bullet under
-# another heading, an edit of an existing bullet, a heading inside a fence and a non-sheet file are no gate.
+# another heading, an edit of an existing bullet, a heading inside a fence and a non-sheet file are not checked.
 GRIPE_RULE = "check-before-add"
 GRIPE_DIR = os.path.join(ROOT, "check-before-add")
 GRIPE_SHEET = os.path.join(GRIPE_DIR, "ledger", "claude-settings-open-work.md")  # the open sheet, a real file
@@ -166,16 +166,16 @@ gripe_allow("a gripe that fits an existing item by id is allowed after the searc
             GRIPE_SEARCHED, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + FITS_MARK))
 gripe_allow("a gripe that changes an existing item by id is allowed after the search",
             GRIPE_SEARCHED, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + CHANGES_MARK))
-gripe_allow("a bullet under another heading is no gate",
+gripe_allow("a bullet under another heading is not checked",
             GRIPE_UNSEARCHED, gripe_edit(GRIPE_SHEET, "- an unrelated item\n", "- an unrelated item\n- a second unrelated item\n"))
-gripe_allow("a nested sub-bullet under the gripe is no gate",
+gripe_allow("a nested sub-bullet under the gripe is not checked",
             GRIPE_UNSEARCHED, gripe_edit(GRIPE_SHEET, "  - nested sub-bullet under the existing gripe\n",
                                          "  - nested sub-bullet under the existing gripe\n  - a nested addition\n"))
 gripe_allow("an edit of an existing gripe adds no top-level bullet",
             GRIPE_UNSEARCHED, gripe_edit(GRIPE_SHEET, OLD_BULLET, "- existing gripe: the lanes stop at a resume (fits none, reworded)\n"))
 gripe_allow("a heading inside a fence does not open the section",
             GRIPE_UNSEARCHED, gripe_edit(GRIPE_FENCED, "- an unrelated item\n", "- an unrelated item\n- a second unrelated item\n"))
-gripe_allow("a bullet in a file that is not the sheet is no gate",
+gripe_allow("a bullet in a file that is not the sheet is not checked",
             GRIPE_UNSEARCHED, gripe_edit(GRIPE_OTHER, "- old\n", "- old\n- a new gripe in a readme\n"))
 
 

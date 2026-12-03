@@ -2149,7 +2149,7 @@ def case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap():
         return
     notes = {"flood-note-%04d" % i: "Background note %04d: the review stack and its model pins stay as they are (owner ruling, "
                                     "2026-12-01 09:00 CST)." % i for i in range(1400)}
-    repo = tcj.make_repo("past-flood-decision", decisions={"review-gate-record": FLOOD_DECISION_TEXT}, notes=notes)
+    repo = tcj.make_repo("past-flood-decision", decisions={"review-guard-record": FLOOD_DECISION_TEXT}, notes=notes)
     question = "review which lane leaves"  # shares only the common word review with the decision and with each note
     candidates, unknown = fn(question, repo)
     text = "\n".join(candidates)
