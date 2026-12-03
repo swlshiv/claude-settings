@@ -573,8 +573,8 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
-                   "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_agent_tree_scratch", "guard_pages",
+                   "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake")
 # guard.py and each guard_*.py the installer copies carry `INSTALL_ID = "<id>"`, one value per install
