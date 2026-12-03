@@ -3191,14 +3191,15 @@ PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7
 PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
 
 
-def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None):
+def opened(route, number=CI_PR, head=None, ok=True, draft=True, command=None, out=None, repo=CI_REPO):
     """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
     stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
     html_url, draft and head ref. ok False is a failed gh create: its error text holds the URL of a PR that already
-    existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more)."""
-    url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, number)
+    existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more). repo is
+    the repo the PR is in, CI_REPO when left out."""
+    url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, repo, number)
     if route == "mcp":
-        inp = {"owner": CI_OWNER, "repo": CI_REPO, "title": "Lane", "base": "main", "draft": draft}
+        inp = {"owner": CI_OWNER, "repo": repo, "title": "Lane", "base": "main", "draft": draft}
         if head:
             inp["head"] = head
         rec = tool_call(MCP_CREATE, inp)
@@ -5682,6 +5683,105 @@ def CI188_ready_then_running_read_with_no_checkin_blocks_and_names_the_pr():
     """CI188. control for CI187: the same PR, ready call and pending checks read, with no check-in. The read keeps the
     wait open, so Stop blocks and names the PR"""
     return expect_block(opened("gh", head=OWN_HEAD) + [ready()] + status_read("checks", CI_PR, "pending"))
+
+
+OTHER_CI_REPO = "other-repo"  # a second repo of the same owner, for CI193 and CI194
+FOLDER_PR = "3297"  # the PR CI193 and CI194 open in CI_REPO; no fixture holds this number
+OTHER_REPO_PR = "4482"  # the PR a session opens in OTHER_CI_REPO from FOLDER_B, which shows FOLDER_B is in that repo
+FOLDER_A, FOLDER_B = "/work/repo-a", "/work/repo-b"  # where the two PRs are opened; no case reads these folders
+
+
+def in_folder(records, folder):
+    """The records with folder as the cwd of each call. A track event takes the folder of its call from its record."""
+    for rec in records:
+        rec["cwd"] = folder
+    return records
+
+
+def ci_in_process(records):
+    """The Stop check's output on records, run in this process with pr_state stubbed. A numbered wait that holds an
+    unfired check-in would read GitHub with gh api (pr_state), so a case with a check-in runs here, not as a
+    subprocess."""
+    _, out, _, _ = stop_in_process(transcript(records), patch={"pr_state": state_reader("open", [])})
+    return out
+
+
+@case
+def CI189_completed_read_of_another_pr_keeps_the_ready_wait_on_this_one():
+    """CI189. A ready call opens a wait on PR 4217, with no check-in. Then PR 1111, which this session opened,
+    gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on 4217:
+    Stop blocks and names 4217. Scope first: the ready call alone blocks on 4217. Control: CI190"""
+    run = opened("gh", head=OWN_HEAD) + [ready()]
+    other = opened("gh", number=CI_OTHER_PR, head="feat-other") + status_read("checks", CI_OTHER_PR, "pending") \
+        + status_read("checks", CI_OTHER_PR, "pass")
+    return ["scope: " + p for p in expect_block(run)] \
+        + ["subject: " + p for p in expect_block(run + other, not_named=(CI_OTHER_PR,))]
+
+
+@case
+def CI190_completed_read_of_the_wait_pr_keeps_the_ready_wait():
+    """CI190. Control for CI189: the same two reads, of PR 4217, the wait's own PR. The pending read keeps the wait.
+    The completed read does not close it either, since scan_ci_wait closes only a wait that a read opened, so a ready
+    wait stays until its own closer. Stop blocks and names 4217. Scope first: the ready call alone blocks"""
+    run = opened("gh", head=OWN_HEAD) + [ready()]
+    reads = status_read("checks", CI_PR, "pending") + status_read("checks", CI_PR, "pass")
+    return ["scope: " + p for p in expect_block(run)] + ["control: " + p for p in expect_block(run + reads)]
+
+
+@case
+def CI191_bare_ready_then_bare_pending_read_of_the_same_pr_keeps_its_wait_and_checkin():
+    """CI191. The session opened PR 4217 on feat-own and checked feat-own out here. A bare `gh pr ready` opens a
+    wait that names no number (stored as ''). A one-time check-in covers that wait. Then a bare pending `gh pr checks`
+    in this folder: the branch ties it to PR 4217, the wait's own PR, so the read keeps the wait and the check-in, and
+    Stop is silent. Scope first: the bare read with no check-in blocks on 4217, so the tie holds; and the check-in alone
+    covers the bare ready. Control: CI192"""
+    recs, _ = cron_set(RET_A)
+    bare = opened("gh", head=OWN_HEAD) + checked_out(OWN_HEAD) + [ready(command="gh pr ready")]
+    problems = ["scope: " + p for p in expect_block(bare + status_read("checks", "", "pending"))]
+    problems += expect(ci_in_process(bare + recs).strip() == "", "scope: a check-in does not cover the bare ready wait")
+    out = ci_in_process(bare + recs + status_read("checks", "", "pending"))
+    return problems + expect(out.strip() == "", "subject: a bare pending read of PR %s, the wait's own PR, cleared its "
+                             "check-in: %r" % (CI_PR, out[:200]))
+
+
+@case
+def CI192_numbered_ready_then_bare_pending_read_of_the_same_pr_keeps_its_wait_and_checkin():
+    """CI192. Control for CI191: a numbered `gh pr ready 4217` in place of the bare call, with the same check-in and the
+    same bare pending read. The wait names the PR by number and the branch ties the read to that PR, so the read keeps
+    the wait and its check-in: Stop is silent. Scope first: the check-in covers the numbered ready, and without the
+    check-in the same records block on PR 4217, so the tie holds"""
+    recs, _ = cron_set(RET_A)
+    numbered = opened("gh", head=OWN_HEAD) + checked_out(OWN_HEAD) + [ready()]
+    problems = ["scope: " + p for p in expect_block(numbered + status_read("checks", "", "pending"))]
+    problems += expect(ci_in_process(numbered + recs).strip() == "",
+                       "scope: a check-in does not cover the numbered ready wait")
+    out = ci_in_process(numbered + recs + status_read("checks", "", "pending"))
+    return problems + expect(out.strip() == "", "control: a bare pending read of PR %s, the wait's own PR, cleared its "
+                             "check-in: %r" % (CI_PR, out[:200]))
+
+
+@case
+def CI193_read_without_r_from_another_repos_folder_opens_no_wait():
+    """CI193. The session opened PR 3297 in CI_REPO from FOLDER_A, and PR 4482 in OTHER_CI_REPO from FOLDER_B, so
+    FOLDER_B is in another repo. A pending `gh pr checks 3297` in FOLDER_B with no -R names no PR of FOLDER_B's repo, so
+    it opens no wait and Stop is silent. Scope first: the same read with -R of CI_REPO blocks on 3297. Control: CI194"""
+    base = in_folder(opened("gh", number=FOLDER_PR, head=OWN_HEAD), FOLDER_A) \
+        + in_folder(opened("gh", number=OTHER_REPO_PR, head="feat-b", repo=OTHER_CI_REPO), FOLDER_B)
+    with_r = in_folder(status_read("checks", FOLDER_PR, "pending",
+                                   command="gh pr checks %s -R %s/%s" % (FOLDER_PR, CI_OWNER, CI_REPO)), FOLDER_B)
+    plain = in_folder(status_read("checks", FOLDER_PR, "pending"), FOLDER_B)
+    return ["scope: " + p for p in expect_block(base + with_r, pr=FOLDER_PR)] \
+        + ["subject: " + p for p in expect_silent(base + plain)]
+
+
+@case
+def CI194_read_without_r_from_the_prs_own_folder_opens_the_wait():
+    """CI194. Control for CI193: the same records, and the same plain read with no -R, from FOLDER_A, where PR 3297 was
+    opened, so the folder is in CI_REPO. The read ties to PR 3297, the wait opens, and Stop blocks and names it"""
+    base = in_folder(opened("gh", number=FOLDER_PR, head=OWN_HEAD), FOLDER_A) \
+        + in_folder(opened("gh", number=OTHER_REPO_PR, head="feat-b", repo=OTHER_CI_REPO), FOLDER_B)
+    return expect_block(base + in_folder(status_read("checks", FOLDER_PR, "pending"), FOLDER_A), pr=FOLDER_PR,
+                        not_named=(OTHER_REPO_PR,))
 
 
 def paused_job(job_id, command):
