@@ -119,14 +119,16 @@ def head(d):
     return subprocess.run(["git", "rev-parse", "HEAD"], cwd=d, capture_output=True, text=True).stdout.strip()
 
 
-def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), **env):
+def check(files, base_files=None, base=None, main_files=None, main=None, send_base=True, path_tools=True, unset=(), extra=(), repo=True, **env):
     """Commit base_files (when given) as the base, then files on top (None deletes); run the runner.
     main_files (when given) are a commit on top of the base that the PR does not hold, passed as --main;
     the PR's files then go on the base. `base` and `main` name a ref outright; send_base=False omits --base.
     extra is more argv for the runner, such as a flag. unset names are dropped from the run env; env adds or
-    replaces variables there. Returns (exit, output)."""
+    replaces variables there. repo=False makes the root no repo at all (no init, no head commit),
+    so git ls-files fails there. Pass no base_files or main_files with it: their git add raises there. Returns (exit, output)."""
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-        git(d, "init", "-q", "-b", "main")
+        if repo:
+            git(d, "init", "-q", "-b", "main")
         if base_files is not None:
             put(d, base_files)
             git(d, "add", "-A"); git(d, "commit", "-qm", "base")
@@ -137,7 +139,8 @@ def check(files, base_files=None, base=None, main_files=None, main=None, send_ba
             main = head(d)
             git(d, "checkout", "-q", base)
         put(d, files)
-        git(d, "add", "-A"); git(d, "commit", "-qm", "head", "--allow-empty")
+        if repo:
+            git(d, "add", "-A"); git(d, "commit", "-qm", "head", "--allow-empty")
         args = [sys.executable, RUNNER, "--root", d] + (["--base", base] if base and send_base else []) + (["--main", main] if main else []) + list(extra)
         run_env = dict(os.environ, **env)
         for name in unset:
@@ -597,10 +600,15 @@ def one_line_with(out, *needles):
 
 
 def path_with(*tools):
-    """A PATH folder that links only the named tools from this machine. Returns the folder."""
+    """A PATH folder that holds only the named tools from this machine. Returns the folder. On Windows a link named `git` cannot
+    start (a start by name finds only `<name>.exe`), so each tool there is a stand-in that runs the real program, with its .cmd twin."""
     folder = tempfile.mkdtemp(dir=RUN_FOLDER)
     for tool in tools:
-        os.symlink(shutil.which(tool), os.path.join(folder, tool))
+        real = shutil.which(tool)
+        if os.name == "nt":
+            _test_standin.write_standin(folder, tool, '#!/bin/sh\nexec "%s" "$@"\n' % real.replace("\\", "/"))
+        else:
+            os.symlink(real, os.path.join(folder, tool))
     return folder
 
 
@@ -662,10 +670,8 @@ def stand_in_path(pipx=None, npx=None):
     calls = os.path.join(folder, "calls.txt")
     for shim, tools in (("pipx", pipx or {}), ("npx", npx or {})):
         arms = "".join("*%s==*|*%s@*) %s ;;\n" % (tool, tool, body) for tool, body in tools.items())
-        path = os.path.join(folder, shim)
-        with open(path, "w", newline="\n") as f:
-            f.write('#!/bin/sh\necho "%s $*" >> "%s"\ncase "$*" in\n%s*) exit 0 ;;\nesac\n' % (shim, calls, arms))
-        os.chmod(path, 0o755)
+        _test_standin.write_standin(folder, shim, '#!/bin/sh\necho "%s $*" >> "%s"\ncase "$*" in\n%s*) exit 0 ;;\nesac\n'
+                                    % (shim, calls.replace("\\", "/"), arms))
     return os.pathsep.join([folder, path_with("git")]), calls
 
 
@@ -744,6 +750,26 @@ class CodeCheckCouldNotStart(unittest.TestCase):
         self.assertIn("mypy==", asked(calls), out)
         self.assertEqual(rc, 1, out)
         self.assertIn("mypy found problems", out, out)
+
+
+class CodeCheckFileListing(unittest.TestCase):
+    """A file listing that git cannot read is unknown, never a PASS: with no file list the check would pass having checked nothing.
+    The control is the same files in a repo, whose listing reads, and that one passes."""
+
+    def test_a_root_that_is_not_a_repo_is_not_a_pass(self):
+        # Scope first: the run folder is no repo, so git ls-files fails there, and that failure is all the case probes.
+        probe = subprocess.run(["git", "rev-parse", "--is-inside-work-tree"], cwd=RUN_FOLDER, capture_output=True)
+        self.assertNotEqual(probe.returncode, 0, "the run folder is inside a repo, so no listing fails and the case proves nothing")
+        rc, out = check({".code-check.json": config([]), "a.py": GOOD_PY}, repo=False)
+        self.assertNotEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out, out)
+        self.assertNotIn("code-check: PASS", out, out)
+        self.assertTrue("code-check: FAIL" in out or one_line_with(out, "ls-files"), "the listing failed and the check did not say so: " + out)
+
+    def test_the_same_files_in_a_repo_are_green(self):  # control: the listing reads, so the same files pass
+        rc, out = check({".code-check.json": config([]), "a.py": GOOD_PY})
+        self.assertEqual(rc, 0, out)
+        self.assertIn("code-check: PASS", out, out)
 
 
 class ShimLaunch(unittest.TestCase):
