@@ -124,10 +124,10 @@ a live collection with no marker, a folder that is no collection in either, a do
 --live-page or a live page with no designData block, or nothing left to write.
 `--merge` without `--live` or `--batches` is a usage error, exit 2. `--collections` works as with --rebuild.
 
-Record branch check, --rebuild and --merge. The copy folder must be in a git checkout. Each run fetches the record branch
+Record branch check, --rebuild and --merge. A copy folder in a git checkout: each run fetches the record branch
 from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
 commit that changed the copy folder) is not the branch tip or an ancestor of it, or when the tip changed the copy folder
-after that commit. A copy in no git checkout is unknown too: git is the copy's home (decision waiting-data-in-repo).
+after that commit. A copy in no git checkout is not checked.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
 calls, one of them a fetch from origin. No timer.
@@ -976,14 +976,18 @@ def write_batches(entries, batches):
     return len(pieces)
 
 
-def git_out(top, *args):
-    """(code, stdout) of one git call in `top`. A git that cannot start or runs past GIT_SECONDS is unknown."""
+def git_out(top, *args, with_error=False):
+    """(code, stdout) of one git call in `top`, or (code, stdout, stderr) with `with_error`. A git that cannot start or
+    runs past GIT_SECONDS is unknown."""
     import subprocess
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py); page_check put hooks/ on the path
     try:
-        run = _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True, timeout=GIT_SECONDS)
+        run = _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True, timeout=GIT_SECONDS,
+                            env=dict(os.environ, LC_ALL="C"))  # C locale: the "not a git repository" text is read below
     except (OSError, subprocess.TimeoutExpired) as err:
         raise Stop("unknown - git %s did not run (%s)" % (args[0], type(err).__name__), UNKNOWN)
+    if with_error:
+        return run.returncode, run.stdout.strip(), run.stderr
     return run.returncode, run.stdout.strip()
 
 
@@ -1003,13 +1007,16 @@ def record_branch_of(top):
 
 
 def check_record_branch(copy):
-    """Stop (unknown) unless the copy folder is in a git checkout, the record branch fetches from origin, and the copy's
+    """For a copy folder in a git checkout: Stop (unknown) unless the record branch fetches from origin, and the copy's
     commit (the last one that changed the folder) is the branch tip or an ancestor of it with no newer change to the
-    folder on the tip. Every failed git read stops: a read that could not run is never clear. Decision waiting-data-in-repo."""
-    code, top = git_out(copy, "rev-parse", "--show-toplevel")
+    folder on the tip. Every failed git read stops: a read that could not run is never clear. A copy in no git checkout
+    is not checked and runs as before."""
+    code, top, err = git_out(copy, "rev-parse", "--show-toplevel", with_error=True)
+    if code != 0 and "not a git repository" in err:
+        return
     if code != 0 or not top:
-        raise Stop("unknown - %s is in no git checkout, so the copy has no home. Run it on the copy in the record branch's "
-                   "worktree" % copy, UNKNOWN)
+        raise Stop("unknown - git could not place the copy folder %s in a checkout. Run the same rev-parse by hand and read "
+                   "its error" % copy, UNKNOWN)
     branch = record_branch_of(top)
     ref = "refs/remotes/origin/" + branch
     code, _ = git_out(top, "fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (branch, ref))
