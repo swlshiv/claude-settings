@@ -55,8 +55,9 @@ add("browser-keychain: an Edit that adds a second bare spawn to a full-size file
     new_string="// tail\n" + SPAWN_BARE_LINE, carries=BK_REMEDY)
 add("browser-keychain: a Write over an empty file with a bare Chrome spawn is refused", "deny", "browser-keychain",
     tool="Write", file_path=BK_EMPTY, content=SPAWN_HEAD + SPAWN_BARE_LINE + "\n", carries=BK_REMEDY)
-# Held names: the program is a name that the script sets on another line. The reader takes a name's value to the line end
-# and one hop, so each form below holds the Chrome path where that reader does not look.
+# Held names: the program is a name that the script sets on another line, or a list whose first element is one. The reader
+# follows a value to the end of its statement and through a few names, so each form below holds the Chrome path where a
+# shallower reader would miss it.
 add("browser-keychain: a Python argv list that names Chrome on the line after its `[` is refused", "deny",
     "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-argv-next-line.py"),
     content="import subprocess\nARGV = [\n  %s,\n  '--remote-debugging-port=9222', 'https://example.com']\nsubprocess.run(ARGV)\n"
@@ -76,6 +77,16 @@ add("browser-keychain: a Python argv list whose first element is a name without 
     "deny", "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-argv-hop.py"),
     content="import subprocess\nBROWSER = %s\ncmd = [\n  BROWSER,\n  '--remote-debugging-port=9222', 'https://example.com']\n"
             "subprocess.run(cmd)\n" % PY_CHROME, carries=BK_REMEDY)
+add("browser-keychain: a Python name set to a call spread over lines, with a Chrome path on the next line, is refused", "deny",
+    "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-call-next-line.py"),
+    content="import subprocess\nBROWSER = os.path.join(\n  '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')\n"
+            "subprocess.run([BROWSER, '--remote-debugging-port=9222', 'https://example.com'])\n", carries=BK_REMEDY)
+CHAIN_SPAWN = ("import { spawn } from 'node:child_process';\n"
+               "const launcher = bundleBinary;\nconst bundleBinary = relayBinary;\n"
+               "const relayBinary = '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';\n")
+add("browser-keychain: a spawn of a name held three names deep to a Chrome path, with no switches, is refused", "deny",
+    "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-chain.mjs"),
+    content=CHAIN_SPAWN + "spawn(launcher, ['--remote-debugging-port=9222', 'https://example.com']);\n", carries=BK_REMEDY)
 # Scanner cases (building-scanner-respects-strings): a live bare spawn after each construct that could hide it.
 add("browser-keychain: a comment opener inside a string does not hide a bare Chrome spawn after it", "deny",
     "browser-keychain", tool="Write", file_path=os.path.join(BK_DIR, "spawn-scanner.mjs"),
@@ -122,6 +133,23 @@ add("browser-keychain: a Python argv list held to a name without Chrome in it, w
     "allow", tool="Write", file_path=os.path.join(BK_DIR, "spawn-argv-hop-flagged.py"),
     content="import subprocess\nBROWSER = %s\ncmd = [\n  BROWSER,\n  '--headless=new', '--use-mock-keychain', '--password-store=basic',\n"
             "  '--remote-debugging-port=9222', 'https://example.com']\nsubprocess.run(cmd)\n" % PY_CHROME)
+add("browser-keychain: a spawn of a name held three names deep to a Chrome path, with --headless and both switches, is allowed",
+    "allow", tool="Write", file_path=os.path.join(BK_DIR, "spawn-chain-flagged.mjs"),
+    content=CHAIN_SPAWN + "spawn(launcher, ['--headless=new', '--use-mock-keychain', '--password-store=basic', "
+            "'--remote-debugging-port=9222', 'https://example.com']);\n")
+add("browser-keychain: a Python name set to a call spread over lines, with --headless and both switches, is allowed", "allow",
+    tool="Write", file_path=os.path.join(BK_DIR, "spawn-call-next-line-flagged.py"),
+    content="import subprocess\nBROWSER = os.path.join(\n  '/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing')\n"
+            "subprocess.run([BROWSER, '--headless=new', '--use-mock-keychain', '--password-store=basic', "
+            "'--remote-debugging-port=9222', 'https://example.com'])\n")
+add("browser-keychain: a Python argv list that holds Chrome only in a later element is allowed", "allow", tool="Write",
+    file_path=os.path.join(BK_DIR, "spawn-argv-later-element.py"),
+    content="import subprocess\ncmd = ['git',\n  %s]\nsubprocess.run(cmd)\n" % PY_CHROME)
+# The Chrome name sits after the bin value's `;` on the same line: that value ends at the `;`, so the later name is no part of it.
+add("browser-keychain: a later unrelated Chrome name after a spawn's own statement does not refuse the spawn", "allow",
+    tool="Write", file_path=os.path.join(BK_DIR, "spawn-later-name.mjs"),
+    content="import { spawn } from 'node:child_process';\nconst bin = '/usr/bin/true'; const later = "
+            "'/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';\nspawn(bin, ['a']);\n")
 add("browser-keychain: a spawn of a Chrome binary with --version is allowed", "allow", tool="Write",
     file_path=os.path.join(BK_DIR, "spawn-version.mjs"),
     content=SPAWN_HEAD + "const v = spawn(chromeBinary(), ['--version']);\n")
