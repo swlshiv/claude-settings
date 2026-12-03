@@ -513,16 +513,16 @@ def guard_merge_read_timeout():
 
 def merge_hang_timeout_case():
     """A `gh` that never answers must still end in a deny, and that deny must not depend on the
-    hook's 60s budget being outlived first.
+    hook's timeout being outlived first.
 
     The "denies as unknown" half holds on every OS: THAT is the subject (git-wait-for-required-
     checks), and this is pinned everywhere.
 
-    The wall-time half -- the read must finish well inside the 60s hook budget -- is bounded in two
+    The wall-time half -- the read must finish well inside the guard hook's timeout -- is bounded in two
     parts. The read ends within MERGE_READ_TIMEOUT (read from the guard under test) plus
     HANG_MARGIN_S, so a read that outlives its own budget fails. And that budget plus its margin
     stays under HANG_CEILING_S, on every OS, so a bound that follows the constant cannot bless a
-    budget that nears the hook's 60s. The first part is asserted on POSIX only. On
+    budget that nears the hook's timeout. The first part is asserted on POSIX only. On
     Windows, GHHANG is a `.cmd` fake, and subprocess.run's kill on timeout only reaches the
     cmd.exe it directly spawned, never the
     ping it wraps for the wait -- Windows hands that ping an inherited duplicate of the real
@@ -538,8 +538,8 @@ def merge_hang_timeout_case():
     if budget is None:
         return False, "MERGE_READ_TIMEOUT cannot be read as a number from the guard_merge.py beside the guard under test"
     bound = budget + HANG_MARGIN_S
-    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's 60s, whatever the fake does
-        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's 60s budget"
+    if bound > HANG_CEILING_S:   # no run: a read budget this long is not inside the hook's timeout, whatever the fake does
+        return False, ("MERGE_READ_TIMEOUT %gs plus %gs of margin is over %gs: a hung gh could outlive the hook's timeout"
                        % (budget, HANG_MARGIN_S, HANG_CEILING_S))
     started = time.time()
     got, reason = decide({
