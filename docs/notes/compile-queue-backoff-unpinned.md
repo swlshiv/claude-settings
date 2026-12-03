@@ -1,1 +1,0 @@
-- compile-queue-backoff-unpinned: no test pins the random backoff sleep of at most LOST_BACKOFF_S after a lost take in `acquire` (hooks/compile_queue.py); a change to its bound would pass the tests. Seen: 2026-12-03 x1

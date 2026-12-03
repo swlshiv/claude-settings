@@ -1,1 +1,0 @@
-- compile-queue-prune-marker: no test pins that the prune marker is touched only after `git prune` exits 0 (hooks/compile_queue.py), so a failed prune is retried at the next give back, and the header's "at most once a day" holds only for prunes that pass. Seen: 2026-12-03 x1

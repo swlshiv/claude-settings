@@ -39,16 +39,17 @@ run (the no-op modes) loads no guard_simulator; the refusal still comes before t
 Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
-while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run backs off a random time up to
-LOST_BACKOFF_S and reads again, and after LOST_TAKES_MAX lost in a row it files a ticket and waits its turn as any waiter does (exit 1 at the deadline; a refused ticket push is still exit 2).
+while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run tries the next free or dead
+cell of the same read, and when every such cell is lost it files a ticket and waits its turn as any waiter does, reading again after the store's poll
+(exit 1 at the deadline). A refused push in the wait, the ticket's or a slot's, with no young `.lock` is exit 2.
 
 Store: one interface (read the host's cells, take a cell, give a cell back), one backend (`GitStore`, hooks/lease.py): a cell is the lease ref
 lease/<cell> on a git remote, with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname, user name, path or calling repo. With no
 --repo-dir or --remote the store is `default_store`: a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git, its own --repo-dir
-with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.auto=0 and receive.autogc=false; a run that loses the init race reads
+with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.packRefs=false (so a gc takes no packed-refs lock) and receive.autogc=false, and git's own gc.auto and gc.pruneExpire decide when a gc runs; a run that loses the init race reads
 `unread` for that run. A `.lock` on a cell's ref older than PUSH_TIMEOUT_S is taken as a dead writer's leftover, though the margin past PUSH_TIMEOUT_S is unmeasured: a taker renames it
-away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run prunes a local bare store at most once a day (`git prune --expire=1.day.ago`, marker file
-state/compile-queue.pruned). --repo-dir or --remote names another git store, which is read the same way.
+away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run starts `git gc --auto` in a local bare store, with no timeout; it never raises, and a hang costs only that
+run's exit, after its slot is given back. --repo-dir or --remote names another git store, which is read the same way.
 Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
@@ -67,18 +68,17 @@ Cost per run (one run of `true`, no wait): the git store's 13 git starts for a t
 give back's push), plus 2 (`fetch`, `log`) per record on the store that this process has not read, at most the slots plus 16 waiter cells (R), and a
 take of a cell that holds a released record reads it: 13 + 2R, about 1 s at R=0 and under 3 s at the worst R. A Mac run adds `ioreg` once for the host
 id and one `ps` per live holder it reads; a Windows run starts no such process. A waiting run adds 13 for its ticket and one `ls-remote` per poll (every
-5 s). A lost take adds one `time.sleep` of at most LOST_BACKOFF_S (1 s) and one read; at most 4 such sleeps run in a row (LOST_TAKES_MAX - 1), so at most 4 s
-of added sleep before the run waits as a waiter, and no process start beyond that read. First use of the default store adds 3 starts (`git init`, two `git config`); the daily prune is one `git prune`, outside the take's count.
+5 s). A lost take adds one take push (6 starts) for each further free cell of the same read, and no sleep. First use of the default store adds 3 starts (`git init`, two `git config`);
+each give back of a local bare store adds one `git gc --auto` start, outside the take's count, with no stat and no marker.
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
 one log line about 37 bytes longer. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
 Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
-`.lock`); the daily prune's marker file, touched only after a prune that succeeded (a failed one retries on the next run). The read's fetch writes no FETCH_HEAD. No daemon and no timer.
+`.lock`); whatever `git gc --auto` writes when git's thresholds say so. The read's fetch writes no FETCH_HEAD. No daemon and no timer.
 """
 import argparse
 import contextlib
 import hashlib
 import os
-import random
 import re
 import shlex
 import signal
@@ -97,9 +97,6 @@ SLOT_FLOOR = 3
 WAITER_CELLS = 16
 DEFAULT_WAIT_S = 540  # inside one 600 s foreground call
 GIT_POLL_S = 5.0
-PRUNE_EVERY_S = 24 * 3600
-LOST_TAKES_MAX = 5  # takes lost in a row: past it the run waits its turn as a waiter, and is never refused
-LOST_BACKOFF_S = 1.0  # a lost take sleeps a random time up to this, so runs that lost together do not collide again
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
 STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
@@ -150,15 +147,20 @@ def on_windows():
 def cmd_out(cmd):
     """The stdout of a command, stripped; '' when it fails or is missing."""
     try:
-        done = _nowindow.run(cmd, capture_output=True, text=True, timeout=30)
+        done = _nowindow.run(cmd, capture_output=True, text=True)
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
 def uname_s():
-    """`uname -s`, or '' when it cannot be read."""
-    return cmd_out(["uname", "-s"])
+    """`uname -s`, or '' when it cannot be read. Not bin/sim-lease's `out`: that module imports fcntl, which Windows lacks, and the
+    off-switch must answer before any sim-lease load."""
+    try:
+        done = _nowindow.run(["uname", "-s"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout.strip() if done.returncode == 0 else ""
 
 
 def queue_off():
@@ -339,7 +341,7 @@ def cmd_waits():
 
 def local_bare(repo_dir, remote):
     """The bare repo directory a store lives in when the store is a local path (remote `.` in a bare repo, or a remote that is a path to
-    one), else None: only such a store has a `.lock` this run can read and a prune it can run."""
+    one), else None: only such a store has a `.lock` this run can read and a gc it can run."""
     base = repo_dir if remote == "." else os.path.join(repo_dir, remote)
     if all(os.path.exists(os.path.join(base, name)) for name in ("HEAD", "objects", "refs")) and not os.path.exists(os.path.join(base, ".git")):
         return base
@@ -347,12 +349,13 @@ def local_bare(repo_dir, remote):
 
 
 def init_store(path):
-    """The first use of the default store: a plain `git init --bare` with gc and auto gc off (no run's push may start a gc), so a run is
-    never the one that repacks it. A failure, such as a second first run that lost the init race, is an unread store for this one run."""
+    """The first use of the default store: a plain `git init --bare` with receive.autogc off (no run's push may start a gc) and gc.packRefs
+    off (a gc takes no packed-refs lock). git's own gc.auto and gc.pruneExpire decide when a give back's `gc --auto` does work. A failure,
+    such as a second first run that lost the init race, is an unread store for this one run."""
     import lease
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        steps = [(os.path.dirname(path), ["init", "-q", "--bare", path]), (path, ["config", "gc.auto", "0"]),
+        steps = [(os.path.dirname(path), ["init", "-q", "--bare", path]), (path, ["config", "gc.packRefs", "false"]),
                  (path, ["config", "receive.autogc", "false"])]
         for repo, args in steps:
             code, out, err = lease._git(repo, args, lease.PUSH_TIMEOUT_S)
@@ -422,29 +425,13 @@ class GitStore:
             os.rename(moved, lock)
         return True
 
-    def prune(self):
-        """The daily prune of a local bare store: at most one a day, set by the mtime of a marker file, `git prune --expire=1.day.ago`. It
-        takes no pack-refs (that brings back a packed-refs lock). A second prune at once is harmless. Run outside the take's count of git
-        starts, and never raises."""
+    def gc_after_give(self):
+        """After a give back, a local bare store runs `git gc --auto`: git's own thresholds (gc.auto, gc.pruneExpire) decide whether it does
+        any work. No timeout: a hang costs only this run's exit, after its slot is given back. Never raises."""
         if not self.bare:
             return
-        marker = os.path.join(state_dir(), "compile-queue.pruned")
-        try:
-            if time.time() - os.stat(marker).st_mtime < PRUNE_EVERY_S:
-                return
-        except FileNotFoundError:
-            pass
-        except OSError:
-            return
-        try:
-            done = _nowindow.run(["git", "prune", "--expire=1.day.ago"], cwd=self.bare, capture_output=True, timeout=120)
-            if done.returncode != 0:
-                return  # no marker: the next run tries again
-            os.makedirs(os.path.dirname(marker), exist_ok=True)
-            with open(marker, "a"):
-                os.utime(marker)
-        except (OSError, subprocess.SubprocessError):
-            pass
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            _nowindow.run(["git", "gc", "--auto"], cwd=self.bare, capture_output=True)
 
     def read(self, host):
         lease = self.lease
@@ -465,14 +452,16 @@ class GitStore:
 
     def take(self, name, entry, token):
         lines = ["lease " + name] + ["%s: %s" % (key, entry[key]) for key in ("holder", "pid", "start", "at", "seq") if key in entry]
-        try:
-            sha = self.lease.put(self.repo, self.remote, name, token or "", "\n".join(lines))
-        except self.lease.Refused as err:
-            if self.lock_verdict(name):
-                return False
-            raise Refused(str(err)) from None
-        except self.lease.Unknown as err:
-            raise StoreUnread(str(err)) from None
+        while True:
+            try:
+                sha = self.lease.put(self.repo, self.remote, name, token or "", "\n".join(lines))
+            except self.lease.Refused as err:
+                if self.lock_verdict(name):
+                    continue  # a stale lock was cleared, or its writer finished: no run won the cell, so push again at once
+                raise Refused(str(err)) from None
+            except self.lease.Unknown as err:
+                raise StoreUnread(str(err)) from None
+            break
         if sha:
             self.mine[name] = sha
         return bool(sha)
@@ -511,7 +500,7 @@ def acquire(store, host, nslots, entry, wait_s):
     deadline = time.monotonic() + wait_s
     slot_names = [cell_name(host, str(n)) for n in range(1, nslots + 1)]
     waiter_names = [cell_name(host, "w%d" % k) for k in range(1, WAITER_CELLS + 1)]
-    ticket, my_key, told, lost = None, None, False, 0
+    ticket, my_key, told = None, None, False
     try:
         while True:
             cells = store.read(host)
@@ -534,17 +523,8 @@ def acquire(store, host, nslots, entry, wait_s):
                         continue
                     if store.take(name, {k: v for k, v in entry.items() if k != "seq"}, cell.token):
                         return Grant(name, "takeover" if dead else "taken")
-                    lost += 1
-                    break
-                else:
-                    lost = 0
-                if 0 < lost < LOST_TAKES_MAX:
-                    # A lost take means another run took the cell first. Back off by a random time, then read again.
-                    time.sleep(random.uniform(0.0, max(0.0, min(LOST_BACKOFF_S, deadline - time.monotonic()))))
-                    continue
-                # LOST_TAKES_MAX lost in a row: fall through to the ticket and the wait, as any waiter does.
-            else:
-                lost = 0
+                    # Lost: another run took this cell first. Try the next free or dead cell of the same read; when every one is lost,
+                    # fall through to the ticket and the wait as any waiter does, and read again after the store's poll.
             if time.monotonic() >= deadline:
                 raise Timeout(holders_text(cells, slot_names))
             if ticket is None:
@@ -1020,8 +1000,8 @@ def queued(args, cmd, wait_s):
             with contextlib.suppress(StoreUnread, Refused):
                 store.give(slot, entry["holder"])
         write_log(slot or "", waited, kind or "stopped", code, args.work, cost)
-        if owned and hasattr(store, "prune"):
-            store.prune()
+        if owned and hasattr(store, "gc_after_give"):
+            store.gc_after_give()
     return code
 
 
