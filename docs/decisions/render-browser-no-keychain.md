@@ -6,7 +6,7 @@ How does a lane agent render a mockup or a page without a macOS dialog that asks
 
 ## The ruling
 
-Two parts. Neither is an owner ruling yet: both came from the incident below, and the owner may change either.
+Two parts. Part 1 is not an owner ruling yet: it came from the incident below, and the owner may change it. Part 2 holds the owner-approved spawn rule (62a item 3, 22:49 CST, 2026-12-02); its other lines came from the incident below.
 
 1. The shared tool is `bin/shoot` (decision `shoot-is-one-shared-command`). Its single-target mode, `shoot --file HTML` or `shoot --url URL`, takes one PNG of one page with no config. `shoot` launches Chromium with `--use-mock-keychain` and `--password-store=basic`, and so does `skills/waiting-page/check_designs.mjs`. A mockup is looked at in the built-in browser pane or with `shoot`, never with a bare browser launch (`agents/designer.md`, skill `design-explore`).
 2. Guard rule `browser-keychain` in `hooks/guard_browser.py` refuses a launch that lacks either switch:
@@ -14,7 +14,7 @@ Two parts. Neither is an owner ruling yet: both came from the incident below, an
    - A Bash command that runs the Playwright CLI for Chromium (`playwright screenshot`, `pdf`, `open`, `codegen`, `cr`; `-b firefox` or `-b webkit` passes) or `@puppeteer/browsers launch`. The CLI takes no Chromium switch, so it is always refused.
    - A Bash command that runs a Chromium or Chrome binary (Chrome for Testing, Playwright's cached build, a system Chromium) with no both switches. `--version` and `--help` pass.
    - A Write, Edit or MultiEdit of a script file (`.js .mjs .cjs .jsx .ts .mts .cts .tsx .py .sh`, or a file with no extension that starts with a shebang). The rule judges the launches the write adds: text the file held before, spelled the same, is no addition, so an edit elsewhere in a file passes, and so does an edit that adds the switches.
-   - A Write, Edit or MultiEdit of a script file that spawns a Chrome or Chromium binary itself: JS `spawn`, `spawnSync`, `execFile`, `execFileSync`; Python `subprocess.Popen`, `run`, `call`, `check_call`, `check_output`, `Popen`, `create_subprocess_exec`. A spawn counts when its program argument names Chrome or Chromium (`chromeBinary()`, a path with "Chrome"), or is a name the script sets to such text (`const bin = chromeBinary()`). It passes only with `--headless` and both keychain switches. `--version` and `--help` pass. A spawn that passes a name or a spread instead of a literal list passes when all three appear elsewhere in the same text.
+   - A Write, Edit or MultiEdit of a script file that spawns a Chrome or Chromium binary itself: JS `spawn`, `spawnSync`, `execFile`, `execFileSync`; Python `subprocess.Popen`, `run`, `call`, `check_call`, `check_output`, `Popen`, `create_subprocess_exec`. A spawn counts when its program argument names Chrome or Chromium (`chromeBinary()`, a path with "Chrome"), or is a name the script sets to such text (`const bin = chromeBinary()`). It passes only with `--headless` and both keychain switches. `--version` and `--help` pass. The same reader runs on the inline script text of `node -e` and `python3 -c` and on a heredoc fed to an interpreter. A spawn that passes a name or a spread instead of a literal list passes when all three appear elsewhere in the same text.
    - A launch whose `args` is a name or a spread passes when both switches appear anywhere else in the same text.
    - The scan blanks comments and string contents before it looks for a call, so `grep 'chromium.launch('`, an `echo`, a commit message and a commented-out call pass. The switches are read in the strings.
    - The rule runs on every host. The switches do nothing harmful off macOS.
@@ -29,7 +29,7 @@ Owner gripe "Test browser asked for the owner's keychain password" (2026-11-21, 
 
 Unmeasured: that a bare launch always raises the dialog (a headless build may not), and that the two switches stop it on every Chromium build. The switches are Chromium's own documented ones.
 
-Owner gripe 62a item 3 (2026-12-02 22:49 CST): a lane agent copied a launcher that spawned the Chrome for Testing binary itself (`spawn(chromeBinary(), [...])`) with neither `--headless=new` nor the keychain switches. It opened a headed Chrome window on the owner's screen and raised the "Chromium Safe Storage" prompt. The first rule read only Playwright and Puppeteer launch calls, so a direct spawn passed. The mistake is a spawn that skips the shared switches. The harm is the owner's keychain secrets, and a window opened on the owner's screen.
+Owner gripe 62a item 3, "a script that spawns a Chrome binary with no switches": the owner approved the fix at 22:49 CST on 2026-12-02. The first rule read only Playwright and Puppeteer launch calls, so a script that spawns the Chrome for Testing binary itself (`spawn(chromeBinary(), [...])`) passed. A copied launcher that drops `--headless=new` and the keychain switches opens a headed Chrome window and raises the "Chromium Safe Storage" prompt (the case file `tests/guard/s43733-browser-keychain-spawn.py` states this risk; it is not measured here). The mistake is a spawn that skips the shared switches. The harm is the owner's keychain secrets, and a window on the owner's screen.
 
 ## Named limits
 

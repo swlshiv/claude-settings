@@ -192,7 +192,10 @@ def _spawn_hits(masked: str, plain: str, lang: str) -> list:
         span = plain[inside]
         if all(flag in span for flag in _SPAWN_FLAGS) or _OPENS_NO_BROWSER.search(span):
             continue
-        takes_constant = bool(_SPREAD.search(rest)) if (listed or "[" in rest) else bool(rest.strip())
+        if listed or "[" in rest:
+            takes_constant = bool(_SPREAD.search(rest))
+        else:   # a name or a spread: Python's first argument is the whole argv, JS's is the program, so its argv is `rest`
+            takes_constant = bool(rest.strip()) or lang == "py"
         if takes_constant and all(flag in plain for flag in _SPAWN_FLAGS):
             continue
         hits.append(re.sub(r"\s+", " ", found.group(0) + span.strip()[:60]))
