@@ -15,10 +15,12 @@ that pass on the base commit, and why each stays.
   refs/heads/mail with plumbing only, never a working tree. It exits 0 only when the pushed tip's tree holds
   that file and no path in the tree holds a CR. Otherwise it exits 1 with "not sent: <reason>", and the mail
   ref does not move.
-- bin/mail read [<id>]  prints the open messages, or one message with its body. With no --addr, the open
-  messages of the session's own folder (CLAUDE_CODE_SESSION_ID locally) are listed too.
+- bin/mail read [<id>]  prints the open messages, or one message with its body, found under mail/ or, once taken,
+  under done/ (its Taken-by line prints too). With no --addr, the open messages of the session's own folder
+  (CLAUDE_CODE_SESSION_ID locally) are listed too.
 - bin/mail take <id>    one commit moves mail/<addr>/<id>.md to done/<addr>/<id>.md with a
-  Taken-by: line. A taker that finds the path gone prints "taken by another" and exits non-zero.
+  Taken-by: line. A taker that finds the path gone prints "taken by another" and exits non-zero. Its remote
+  reads use the 30 s transfer bound; the turn start's remote read keeps the 3 s bound.
 - hooks/mail.py turn_start_lines(payload, env) -> list[str]. payload carries session_id and cwd;
   env carries MAILBOX_REPO, MAILBOX_CACHE and CLAUDE_CODE_REMOTE_SESSION_ID. Failure lines start
   "mail unknown: " and never say "no mail".
@@ -383,10 +385,11 @@ class Starts:
     def __init__(self, expire=()):
         self.argv = []
         self.bounds = []
+        self.calls = []  # (git subcommand, timeout) for each git run, in order
         self.expire = tuple(expire)
 
     def __enter__(self):
-        starts, bounds, expire = self.argv, self.bounds, self.expire
+        starts, bounds, calls, expire = self.argv, self.bounds, self.calls, self.expire
         real = subprocess.Popen
         real_run = subprocess.run
 
@@ -398,6 +401,7 @@ class Starts:
         def counting_run(args, *rest, **kwargs):
             if program_name(args) == "git":
                 bounds.append(kwargs.get("timeout"))
+                calls.append((git_subcommand(args), kwargs.get("timeout")))
                 if git_subcommand(args) in expire:
                     raise subprocess.TimeoutExpired(args, kwargs.get("timeout"))
             return real_run(args, *rest, **kwargs)
@@ -418,6 +422,10 @@ class Starts:
 
     def git_bounds(self):
         return list(self.bounds)
+
+    def bounds_of(self, subcommand):
+        """The timeouts given to the git runs of one subcommand, in order."""
+        return [timeout for name, timeout in self.calls if name == subcommand]
 
 
 def program_name(args):
@@ -662,6 +670,59 @@ class TakeRace(MailCase):
         self.assertIn("Taken-by:", store.read(done[0]), "the done file has no Taken-by line")
 
 
+class ReadAfterTake(MailCase):
+    def sent_and_taken(self, marker):
+        """The shared step of these cases: one message sent to sess-b, then taken by sess-b. Returns (store, sender,
+        receiver, mid). Each case adds its own assertion after it."""
+        store = self.store()
+        sender = self.machine("a", store, session="sess-a")
+        receiver = self.machine("b", store, session="sess-b")
+        sent = self.send(sender, "cloud/sess-b", "request", marker)
+        self.assertEqual(sent.returncode, 0, "control: the send exited %d: %s" % (sent.returncode, combined(sent)))
+        landed = store.files("mail/cloud/sess-b/")
+        self.assertEqual(len(landed), 1, "control: one send should land one message file: %r" % landed)
+        mid = message_id(landed[0])
+        before = run_cli(receiver, "read", mid)
+        self.assertIn(marker, before.stdout,
+                      "control: mail read of the open message did not show its body: %r" % combined(before))
+        taken = run_cli(receiver, "take", mid)
+        self.assertEqual(taken.returncode, 0, "control: the take exited %d: %s" % (taken.returncode, combined(taken)))
+        self.assertEqual(len(store.files("done/cloud/sess-b/")), 1, "control: the take left no done file")
+        return store, sender, receiver, mid
+
+    def test_read_by_id_after_take_prints_the_body_and_the_taken_by_line(self):
+        _, _, receiver, mid = self.sent_and_taken("read-after-take")
+        read = run_cli(receiver, "read", mid)
+        self.assertEqual(read.returncode, 0, "mail read <id> of a taken message exited %d: %s"
+                         % (read.returncode, combined(read)))
+        self.assertIn("read-after-take", read.stdout, "mail read <id> of a taken message did not print its body: %r"
+                      % read.stdout)
+        self.assertIn("Taken-by: cloud/sess-b", read.stdout,
+                      "mail read <id> of a taken message did not print its Taken-by line: %r" % read.stdout)
+
+    def test_read_by_id_under_another_address_shows_no_taken_message(self):
+        _, _, receiver, mid = self.sent_and_taken("read-other-address")
+        other = run_cli(receiver, "read", "--addr", "cloud/sess-c", mid)
+        self.assertEqual(other.returncode, 1, "mail read --addr of another address, by the id of a taken message, exited "
+                         "%d, expected 1: %s" % (other.returncode, combined(other)))
+        self.assertNotIn("read-other-address", other.stdout,
+                         "mail read --addr of another address printed a taken message's body: %r" % other.stdout)
+
+    def test_no_id_listing_does_not_list_a_taken_message(self):
+        store, sender, receiver, mid = self.sent_and_taken("listing-after-take")
+        sent = self.send(sender, "cloud/sess-b", "request", "listing-still-open")
+        self.assertEqual(sent.returncode, 0, "control: the second send exited %d: %s" % (sent.returncode, combined(sent)))
+        open_left = store.files("mail/cloud/sess-b/")
+        self.assertEqual(len(open_left), 1, "control: one open message should remain beside the taken one: %r" % open_left)
+        still = message_id(open_left[0])
+        listing = run_cli(receiver, "read")
+        self.assertEqual(listing.returncode, 0, "mail read with no id exited %d: %s" % (listing.returncode, combined(listing)))
+        self.assertIn(still, listing.stdout,
+                      "control: the no-id listing does not list the open message: %r" % listing.stdout)
+        self.assertNotIn(mid, listing.stdout,
+                         "the no-id listing names the taken message %s: %r" % (mid, listing.stdout))
+
+
 class InformClose(MailCase):
     def test_take_alone_closes_an_inform_and_sends_nothing_back(self):
         store = self.store()
@@ -889,9 +950,43 @@ class TurnBound(MailCase):
         receiver = self.seeded_receiver()
         with Starts(expire=("fetch",)):
             lines = turn(receiver)
-        self.assertIn(UNKNOWN + "timeout", lines, "a hung fetch did not print 'mail unknown: timeout': %r" % lines)
+        self.assertIn(UNKNOWN + "timeout in fetch", lines,
+                      "a hung fetch did not print 'mail unknown: timeout in fetch': %r" % lines)
         self.assertFalse(any("no mail" in line.lower() for line in lines),
                          "a hung fetch read as an empty mailbox: %r" % lines)
+
+    def test_hung_push_during_take_prints_mail_unknown_timeout_in_push(self):
+        receiver = self.seeded_receiver()
+        with Starts(expire=("push",)) as taking:
+            code, out, err = cli_in_process(receiver, "take", "0a1b2c3d4e71")
+        self.assertTrue(taking.bounds_of("push"), "control: take made no git push, so the hung push never ran: %r"
+                        % taking.calls)
+        self.assertEqual(code, 1, "a hung push during take exited %d, not 1: %r" % (code, err))
+        self.assertIn(UNKNOWN + "timeout in push", err.splitlines(),
+                      "a hung push during take did not print 'mail unknown: timeout in push': %r" % err)
+
+    def test_take_remote_read_gets_the_thirty_second_transfer_bound(self):
+        receiver = self.seeded_receiver()
+        with Starts() as taking:
+            code, out, err = cli_in_process(receiver, "take", "0a1b2c3d4e71")
+        self.assertEqual(code, 0, "control: take exited %d: %r" % (code, err))
+        self.assertIn("taken 0a1b2c3d4e71", out, "control: take did not print taken: %r" % out)
+        remote = taking.bounds_of("ls-remote")
+        self.assertTrue(remote, "control: take made no ls-remote call, so its remote read is not measured")
+        # Literal 30: hooks/mail.py TRANSFER_BOUND. A take is not a prompt, so it gets the transfer bound, not 3 s.
+        self.assertEqual(remote, [30] * len(remote), "take's ls-remote got timeouts %r, not the 30 s transfer bound"
+                         % remote)
+
+    def test_turn_start_remote_read_keeps_the_three_second_bound(self):
+        receiver = self.seeded_receiver()
+        with Starts() as turning:
+            lines = turn(receiver)
+        self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
+        remote = turning.bounds_of("ls-remote")
+        self.assertTrue(remote, "control: the turn made no ls-remote call, so its remote read is not measured")
+        # Literal 3: hooks/mail.py REMOTE_BOUND. The prompt waits on it, so it stays short.
+        self.assertEqual(remote, [3] * len(remote), "turn start's ls-remote got timeouts %r, not the 3 s turn-start bound"
+                         % remote)
 
 
 class LocalTimeMailLines(MailCase):
