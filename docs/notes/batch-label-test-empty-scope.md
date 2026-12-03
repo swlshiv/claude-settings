@@ -1,0 +1,1 @@
+- batch-label-test-empty-scope: On PR 4221's head (read-only merge modes from one constant), the class MergeBatchLabelEntryIsGone in hooks/test_auto_mode_allow.py passes when autoMode.allow is empty. It needs a non-empty scope assert. Seen: 2026-12-03 x1

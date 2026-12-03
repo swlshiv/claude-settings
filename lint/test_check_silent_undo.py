@@ -69,14 +69,16 @@ class Repo:
         env = dict(os.environ, GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date) if date else None
         if self.signs:
             env = without_opt_out(env or os.environ)
-        r = subprocess.run(["git", *a], cwd=cwd or self.dir, capture_output=True, text=True, env=env)
-        assert r.returncode == 0 or not ok, (a, r.stdout, r.stderr)
-        return r.stdout.strip()
+        r = subprocess.run(["git", *a], cwd=cwd or self.dir, capture_output=True, env=env)
+        out, err = r.stdout.decode("utf-8"), r.stderr.decode("utf-8", "replace")  # UTF-8, as put writes: cp1252 cannot read it
+        assert r.returncode == 0 or not ok, (a, out, err)
+        return out.strip()
 
     def put(self, path, text):
+        """Write `text` as UTF-8 with LF endings. The Windows locale codec (cp1252) cannot write the copied lint/hooks tree."""
         full = os.path.join(self.dir, path)
         os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "w") as f:
+        with open(full, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
 
     def commit(self, msg, date=None, **files):
@@ -2724,12 +2726,9 @@ class RecordsPage(unittest.TestCase):
     PY = dict(ENV, PYTHONDONTWRITEBYTECODE="1")  # no __pycache__ in a fixture: `git add -A` would commit it
 
     def put_lf(self, r, files):
-        """Write files with LF endings, as the generator does. Repo.put writes the platform's endings."""
+        """Write files with LF endings, as the generator does: Repo.put's one write."""
         for path, text in files.items():
-            full = os.path.join(r.dir, *path.split("/"))
-            os.makedirs(os.path.dirname(full), exist_ok=True)
-            with open(full, "w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
+            r.put(path, text)
 
     def commit_all(self, r, msg):
         r.sh("add", "-A")
@@ -2860,7 +2859,11 @@ class ConceptBlock(unittest.TestCase):
         return self.gen.render_concept(bare, root, entries=entries, commit=store, records_commit=records)
 
     def git_in(self, r, *args, text=None):
-        return subprocess.run(["git", "-C", r.dir, *args], input=text, capture_output=True, text=True, check=True).stdout.strip()
+        """The stdout of one git start in `r`, with `text` on stdin. Bytes both ways: text mode on Windows writes "\\r\\n" for
+        each "\\n", and mktree then stores the names with a "\\r" in them."""
+        done = subprocess.run(["git", "-C", r.dir, *args], input=None if text is None else text.encode("utf-8"),
+                              capture_output=True, check=True)
+        return done.stdout.decode("utf-8").strip()
 
     def store_commit(self, r, rulings, parent=None):
         """A commit whose tree holds each ruling as a file in the ruled store's folder. Built with plumbing, so the working

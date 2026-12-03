@@ -42,27 +42,36 @@ def _more(count, pointer):
     return "[%d more not shown%s]" % (count, ": " + pointer if pointer else "")
 
 
-def fit(head, items, tail, pointer, field):
+def fit(head, items, tail, pointer, field, printed="", share=1):
     """The text for `field`: HEAD, the ITEMS, then TAIL, one part per line.
+
+    PRINTED is the text the same output already holds ahead of this one, newlines included. Plain stdout is capped as
+    a whole, so its size in UTF-16 units comes off the cap before the cut. A field with one string needs none.
+    SHARE is how many parts that can grow still have to print, this one included. This part keeps one share of the room
+    PRINTED leaves, so the first of two cannot take it all and the sum of the parts stays under the cap.
 
     Under the field's cap, or with no cap, the text is whole. Over it, the first items that fit stay, a line
     "[N more not shown: POINTER]" stands for the rest, and HEAD and TAIL stay whole. No cut is made, and a
-    note goes to stderr, when the limits reader or the size count fails or when HEAD, TAIL and that line alone pass the cap.
+    note goes to stderr, when the limits reader or the size count fails or when PRINTED, HEAD, TAIL and that line alone pass the cap.
     """
     items = list(items)
     whole = _join([head] + items + [tail])
     try:
         cap = limits.field_cap(field)
-        if cap is None or _size(whole) <= cap:
+        if cap is None:
+            return whole
+        budget = (cap - _size(printed)) // max(1, int(share))
+        if _size(whole) <= budget:
             return whole
         for kept in range(len(items) - 1, -1, -1):
             text = _join([head] + items[:kept] + [_more(len(items) - kept, pointer), tail])
-            if _size(text) <= cap:
+            if _size(text) <= budget:
                 return text
     except Exception as error:  # a limits reader or a size count that fails: a refusal must not fail open into a cut
         _note("cannot fit the text for %s (%s: %s); printing it uncut" % (field, type(error).__name__, error))
         return whole
-    _note("the head and tail of %s pass its cap of %d on their own; printing it uncut" % (field, cap))
+    _note("the head and tail of %s, with the %d units already printed, pass its cap of %d; printing it uncut"
+          % (field, _size(printed), cap))
     return whole
 
 
