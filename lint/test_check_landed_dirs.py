@@ -148,6 +148,22 @@ class CheckLandedDirsTests(unittest.TestCase):
                          "a file in hooks/testdata/, a subfolder of landed hooks/, passed the check: %s" % result.stdout)
         self.assertIn("fixture.txt", result.stderr)
 
+    def test_a_file_directly_in_the_mutant_row_folder_passes(self):
+        # Why: hooks/mutants holds row files that only the CI mutant run reads from the checkout, so a file directly
+        # in that folder need not reach ~/.claude (decision mutants-one-file-per-rule).
+        result = run_in_copy(add_file("hooks/mutants/x.py", "case\n"))
+        self.assertEqual(result.returncode, 0,
+                         "a file directly in hooks/mutants/ was refused by the nested-file check: %s" % result.stderr)
+
+    def test_a_file_in_a_subfolder_of_the_mutant_row_folder_still_fails(self):
+        # Why: the exception covers the mutant folder's direct files only. A deeper subfolder of it is still a
+        # nested file that install.sh's land_dir never lands, so the check must refuse it.
+        result = run_in_copy(add_file("hooks/mutants/sub/y.py", "case\n"))
+        self.assertEqual(result.returncode, 1,
+                         "a file in hooks/mutants/sub/, a subfolder of the mutant folder, passed the check: %s"
+                         % result.stdout)
+        self.assertIn("hooks/mutants/sub/y.py", result.stderr)
+
     def test_file_at_the_top_of_a_landed_folder_still_passes(self):
         # Why: land_dir lands the top-level files of a landed folder, so the nested rule must not refuse them.
         result = run_in_copy(add_file("hooks/landed_probe.txt", "case\n"))
