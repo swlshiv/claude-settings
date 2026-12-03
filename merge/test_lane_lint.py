@@ -5977,7 +5977,7 @@ class DraftRunJobNames(unittest.TestCase):
             tree = ast.parse(f.read())
         oses = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.endswith("-latest")}
         self.assertTrue({"windows-latest", "macos-latest"} <= oses, "the selector names no windows or macos matrix entry: %s" % sorted(oses))
-        # Owner ruling 44b (13:05 CST Dec 3, 2026): the draft run gains a Linux leg, so its ubuntu-latest test job is a row the judge reads too.
+        # The draft run's Linux leg is a test job the judge reads, so its ubuntu-latest row must match DRAFT_TEST_JOB too.
         for os_name in sorted(oses | {"ubuntu-latest"}):
             shown = template.replace("${{ matrix.os }}", os_name)
             with self.subTest(os=os_name):

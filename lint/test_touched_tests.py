@@ -844,8 +844,8 @@ class Selector(SelectorBase):
         self.assertEqual(self.commands_of(outputs, "commands_macos"), {a: "python3"},
                          "commands_macos does not name the macOS job's interpreter")
 
-    # Owner ruling 44b (13:05 CST Dec 3, 2026): the draft run gains a Linux leg that runs the narrow pick. A test the ubuntu-latest job
-    # runs gets a matrix entry for that OS and a commands_linux line with the command its run line names. The Windows entry is the control.
+    # The draft run's Linux leg runs the narrow pick. A test the ubuntu-latest job runs gets a matrix entry for that OS and a
+    # commands_linux line with the command its run line names. The Windows entry is the control.
     def test_a_test_the_ubuntu_job_runs_gets_an_ubuntu_matrix_entry_and_a_linux_command(self):
         a, b = "lint/test_a.py", "lint/test_b.py"  # FIXTURE_CI: the windows job runs a, the linux job runs b
         outputs, _ = self.run_outputs(with_ci({a: "old\n", b: "old\n"}), {a: "new\n", b: "new\n"})
