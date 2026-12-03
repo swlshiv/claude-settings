@@ -2810,6 +2810,37 @@ class Rebuild(Base):
         r = self.run_record("--rebuild", os.path.join(clone, COPY_FOLDER), "--batches", batches)
         self.assertRefused(r, batches, "a rebuild of a copy whose commit is not on the record branch")
 
+    def git_stderr(self, cwd):
+        """What git says about the folder for the read the rebuild makes, in the C locale the script runs under."""
+        probe = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, env=dict(git_env(DAY_ONE), LC_ALL="C"),
+                               capture_output=True, text=True, timeout=60)
+        return probe.stderr
+
+    def test_a_rebuild_refuses_a_copy_in_a_checkout_whose_head_is_gone(self):
+        """The copy sits in a checkout whose `.git/HEAD` is deleted. Git then prints `not a git repository`, which is a
+        failed read, not a copy outside git. The rebuild must refuse it as unknown and write no batch."""
+        _, clone = self.record_branch("no-head")
+        os.remove(os.path.join(clone, ".git", "HEAD"))
+        copy = os.path.join(clone, COPY_FOLDER)
+        self.assertIn("not a git repository", self.git_stderr(copy),
+                      "the fixture does not make git print the text the rebuild reads")
+        batches = os.path.join(self.tmp.name, "no-head-batches")
+        r = self.run_record("--rebuild", copy, "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy in a checkout whose HEAD is gone")
+
+    def test_a_rebuild_refuses_a_copy_whose_git_file_points_at_a_missing_gitdir(self):
+        """Control, green on the old code: git reads this `.git` file as a broken checkout, a failed read the rebuild
+        already refuses. It stays refused."""
+        _, clone = self.record_branch("no-gitdir")
+        shutil.rmtree(os.path.join(clone, ".git"))
+        write_text(os.path.join(clone, ".git"), "gitdir: " + os.path.join(self.tmp.name, "missing-gitdir") + "\n")
+        copy = os.path.join(clone, COPY_FOLDER)
+        self.assertIn("does not point to a valid repository", self.git_stderr(copy),
+                      "the fixture does not make git read its .git file as a broken checkout")
+        batches = os.path.join(self.tmp.name, "no-gitdir-batches")
+        r = self.run_record("--rebuild", copy, "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy whose .git file points at a missing gitdir")
+
 
 class All(Base):
     """--all: each artifact in the repo's registry (the "artifacts" key of its extras file) exports its collections to
