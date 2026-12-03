@@ -64,13 +64,76 @@
       "note": "Self-hosted runners allow 5 days."
     },
     {
+      "id": "hook-additional-context-table-chars",
+      "value": 8000,
+      "unit": "chars",
+      "imposer": "Claude Code hooks",
+      "source": "read from code, app 2.1.334",
+      "date": "2026-12-02",
+      "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
+      "fields": ["additionalContext"],
+      "enforced": false,
+      "verified": false
+    },
+    {
+      "id": "hook-permission-decision-reason-table-chars",
+      "value": 2000,
+      "unit": "chars",
+      "imposer": "Claude Code hooks",
+      "source": "read from code, app 2.1.334",
+      "date": "2026-12-02",
+      "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
+      "fields": ["permissionDecisionReason"],
+      "enforced": false,
+      "verified": false
+    },
+    {
+      "id": "hook-reason-table-chars",
+      "value": 2000,
+      "unit": "chars",
+      "imposer": "Claude Code hooks",
+      "source": "read from code, app 2.1.334",
+      "date": "2026-12-02",
+      "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
+      "fields": ["reason"],
+      "enforced": false,
+      "verified": false
+    },
+    {
+      "id": "hook-stop-reason-table-chars",
+      "value": 2000,
+      "unit": "chars",
+      "imposer": "Claude Code hooks",
+      "source": "read from code, app 2.1.334",
+      "date": "2026-12-02",
+      "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
+      "fields": ["stopReason"],
+      "enforced": false,
+      "verified": false
+    },
+    {
+      "id": "hook-system-message-table-chars",
+      "value": 4000,
+      "unit": "chars",
+      "imposer": "Claude Code hooks",
+      "source": "read from code, app 2.1.334",
+      "date": "2026-12-02",
+      "note": "The app's per-field table, read from the bundle and not tested. The one run on this sign-in delivered a reason of 11,924 characters whole (docs/plans/hook-cap-test-1202.md), so other sign-ins may differ. Not enforced until a test confirms the cut.",
+      "fields": ["systemMessage"],
+      "enforced": false,
+      "verified": false
+    },
+    {
       "id": "hook-text-chars",
       "value": 10000,
       "unit": "chars",
       "imposer": "Claude Code hooks",
-      "source": "https://code.claude.com/docs/en/hooks.md: a hook's additionalContext, systemMessage and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters; over the cap the output goes to a file and a preview of up to 2,000 characters replaces it",
+      "source": "https://code.claude.com/docs/en/hooks.md: a hook's additionalContext, systemMessage and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters; over the cap the output goes to a file and a preview of up to 2,000 characters replaces it. Verified on Claude Code 2.1.334 (docs/plans/hook-cap-test-1202.md: additionalContext over the cap is replaced by a file and a preview)",
       "date": "2026-12-02",
-      "note": "Counted per string. No setting raises it. PreCompact stdout is exempt."
+      "note": "Counted per string. No setting raises it. PreCompact stdout is exempt.",
+      "fields": ["additionalContext"],
+      "enforced": true,
+      "verified": true
     },
     {
       "id": "prompt-cache-ttl",

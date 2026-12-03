@@ -487,6 +487,71 @@ def audit_refused_silent():
     return audit_silent_case("deny", {"deny": "refused"})
 
 
+# A real start finds at most three reasons (reasons() adds one phrase per flag), so the long-list case sets its list in
+# the wrapper. Each reason carries the filler once, so a list of `cap // len(filler) + 50` reasons is past the cap alone.
+REASON_FILLER = ("a start the audit flags for this fixture, with a phrase long enough that a list of them goes past "
+                 "the cap")
+REASON_FORMAT = "fixture reason %03d: " + REASON_FILLER
+
+
+def audit_wrapper_reasons(count):
+    """A `-c` wrapper that runs the audit hook with `reasons` answering `count` fixture reasons, worded as REASON_FORMAT."""
+    return ("import sys; sys.path.insert(0, %r); import start_session_audit as audit; "
+            "audit.reasons = lambda payload: [%r %% i for i in range(%d)]; sys.exit(audit.main())"
+            % (os.path.join(REPO, "hooks"), REASON_FORMAT, count))
+
+
+def audit_reasons_context(count, name):
+    """(context, "") the audit prints for a start whose reasons are `count` fixture reasons, else ("", the reason)."""
+    stdout, reason = audit_text(json.dumps(audit_payload("sonnet")), audit_folder(name),
+                                wrapper=audit_wrapper_reasons(count))
+    if reason:
+        return "", reason
+    return audit_context(stdout)
+
+
+def audit_stop_line_first():
+    """The stop line leads a long reason list. The control: two reasons are both carried. Then the list past the cap: the
+    stop line comes before the first reason, the text fits the cap, and it keeps the first reasons and says how many it
+    left out."""
+    import limits  # the one reader of the per-field caps (hooks/limits.py)
+    cap = limits.field_cap("additionalContext")
+    if cap is None:
+        return False, "the scope: no enforced, verified row caps additionalContext, so there is no cap to hold the list to"
+    context, reason = audit_reasons_context(2, "stop-line-control")
+    if reason or not context:
+        return False, "the control: two reasons printed no context (%s)" % (reason or "silent")
+    missing = [REASON_FORMAT % i for i in (0, 1) if REASON_FORMAT % i not in context]
+    if missing:
+        return False, "the control: the two-reason context lacks %r" % missing[0][:30]
+    total = cap // len(REASON_FILLER) + 50
+    items = [REASON_FORMAT % i for i in range(total)]
+    context, reason = audit_reasons_context(total, "stop-line-long")
+    if reason or not context:
+        return False, "the long list: %s" % (reason or "the audit printed nothing")
+    if items[0] not in context:
+        return False, "the context holds no first reason"
+    stop, first = context.find(AUDIT_STOP_LINE[0]), context.find(items[0])
+    if stop < 0:
+        return False, "the context names no stop line"
+    if stop > first:
+        return False, ("the stop line comes after the first reason (at %d, the reason at %d): the remedy must lead"
+                       % (stop, first))
+    if len(context) > cap:
+        return False, "the context is %d characters, over the cap of %d for additionalContext" % (len(context), cap)
+    kept = 0
+    while kept < total and items[kept] in context:
+        kept += 1
+    later = [item for item in items[kept + 1:] if item in context]
+    if later:
+        return False, "the context keeps a reason after one it left out: %r" % later[0][:30]
+    omitted = total - kept
+    if not re.search(r"\b%d more\b" % omitted, context):
+        return False, "the context does not say it left out %d more" % omitted
+    return True, ("the stop line leads, the text is %d characters within the cap of %d, and it keeps the first %d reasons "
+                  "and says %d more" % (len(context), cap, kept, omitted))
+
+
 for _label, _check in (
         ("the one PostToolUse command is wired, once", audit_wired_once),
         ("a haiku start is silent on a read handoff, and flagged with the stop line on an unread one", audit_haiku_silent),
@@ -529,6 +594,8 @@ for _label, _check in (
         ("a live timed override that take() lifts is not flagged on an Opus lane start",
          audit_opus_lane_timed_override_silent),
         ("control: with no override, the Opus lane start is flagged", audit_opus_lane_no_override_flags),
-        ("a start whose env carries CS_SESSION_ROLE is flagged, with the stop line", audit_env_role_flagged)):
+        ("a start whose env carries CS_SESSION_ROLE is flagged, with the stop line", audit_env_role_flagged),
+        ("stop_line_first: a long reason list leads with the stop line, keeps the first reasons and says how many it left out",
+         audit_stop_line_first)):
     LOG_CHECKS_EXTRA.append(("start-session: " + _label, _check))
     FIXTURELESS_CHECKS.add(_check)
