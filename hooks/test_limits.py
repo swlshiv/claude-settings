@@ -13,7 +13,8 @@ Interface the reader must meet (the outsider fixed numbers decision, step one).
 - field_cap(field): the smallest enforced, verified row's value whose fields list names the field, or None. A row
   with no fields list caps nothing, and so does a row whose enforced or verified is false.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
-  a run folder and loads the copy, so the real file is never read.
+  a run folder and loads the copy, so the real file is never read. LiveFileTest is the one case that reads the
+  real file: it checks the plain stdout cap on it.
 """
 import importlib.util
 import json
@@ -203,6 +204,20 @@ class FieldCapTest(ReaderCase):
         module = self.reader([hook_row("fixture-cap-50", 50, ["additionalContext"], enforced=True, verified=True)])
         self.assertEqual(module.limit("fixture-cap-50"), 50,
                          "limit() does not read the fixture row, so the field_cap cases above prove nothing")
+
+
+class LiveFileTest(unittest.TestCase):
+    """field_cap on the real hooks/limits.json: the plain stdout of a hook has a verified cap of 10,000 characters."""
+
+    def test_plain_stdout_is_capped_at_10000(self):
+        spec = importlib.util.spec_from_file_location("limits_live", LIMITS_PY)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.field_cap("additionalContext"), 10000,
+                         "scope: the live limits.json does not cap additionalContext at 10,000, so the stdout check below proves nothing")
+        stdout_cap = module.field_cap("stdout")
+        self.assertEqual(stdout_cap, 10000,
+                         "field_cap('stdout') on the live limits.json is %r, not 10000: no enforced, verified row names stdout" % (stdout_cap,))
 
 
 if __name__ == "__main__":
