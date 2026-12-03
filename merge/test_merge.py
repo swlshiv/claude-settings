@@ -117,6 +117,10 @@ def tree_listed(cwd, path):
 
 def put(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if isinstance(text, bytes):  # the bytes as given, so a case writes its line ends the same on every platform
+        with open(path, "wb") as f:
+            f.write(text)
+        return
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
@@ -2051,10 +2055,11 @@ class ClaudeMdFlag(Env):
 
     def unreadable(self, fail):
         """Patch merge.sh so the PR-paths read fails: `fail(args)` returns (rc, text) or raises. -> the list of args it saw.
-        Only the `--name-only` diff with a `...` range is the PR-paths read. The head-config read is `--name-status`, so it runs for real."""
+        Only the `--name-only` diff with a `...` range and no pathspec is the PR-paths read (merge.py, the rule-file check's read). The head-config read is
+        `--name-status`, and the section read (section_clash, `-- tests/guard`) is scoped, so both run for real."""
         real_sh, seen = merge.sh, []
         def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: other sh calls of the run pass more keywords (boot_stamp passes timeout on macOS); the real sh takes them
-            if "diff" in args and "--name-only" in args and any("..." in a for a in args):
+            if "diff" in args and "--name-only" in args and "--" not in args and any("..." in a for a in args):
                 seen.append(args)
                 return fail(args)
             return real_sh(args, cwd=cwd, input=input, env=env, stdout_only=stdout_only, **kw)
@@ -9437,6 +9442,134 @@ class ReadyRecordCites(Env):
         self.assertEqual((rc, self.host.readies), (0, [7]), "a ready list without the cites step refused a PR the cites probe would refuse:\n" + out)
 
 
+def example_heading():
+    """The heading format's example config, read at test time: the one home of that shape (actions/stamp/examples/heading.stamp.json)."""
+    with open(os.path.join(HERE, "..", "actions", "stamp", "examples", "heading.stamp.json"), encoding="utf-8") as f:
+        return json.load(f)
+
+class HeadingKindClaim(Env):
+    """claim_only on a stamp config with a file kind (no `folder`, shape 3 of actions/stamp/README.md) beside a frontmatter kind. A file kind
+    matches no folder, so a claim on its file reads as not claim-only. The frontmatter control reads a claim as claim-only, unchanged."""
+
+    def mixed_config(self):
+        """The frontmatter decision kind of CONFIG beside the example's `code` file kind, in one config."""
+        code = [k for k in example_heading()["kinds"] if k["id"] == "code"][0]
+        return json.dumps(dict(CONFIG, kinds=[CONFIG["kinds"][0], code]))
+
+    def base_with(self, cfg_text):
+        """Put the stamp config on origin's main, pushed by origin. -> the new origin/main sha."""
+        sh(self.co, "git", "checkout", "-q", "-B", "main", "origin/main")
+        put(os.path.join(self.co, merge.DEFAULT_CONFIG), cfg_text)
+        sh(self.co, "git", "add", "-A"); sh(self.co, "git", "commit", "-q", "-m", "stamp config: the kind under test")
+        sh(self.co, "git", "push", "-q", "origin", "main")
+        return sh(self.co, "git", "rev-parse", "origin/main")
+
+    def commit_files(self, files, message):
+        for rel, text in files.items():
+            put(os.path.join(self.co, rel), text)
+        sh(self.co, "git", "add", "-A"); sh(self.co, "git", "commit", "-q", "-m", message)
+        return sh(self.co, "git", "rev-parse", "HEAD")
+
+    def claim_range(self, before, after, claim_id):
+        """A branch on origin's main: a pending commit (`before`, path -> text), then a claim commit (`after`) with a Record-claim trailer
+        naming `claim_id`. -> (linted, live)."""
+        sh(self.co, "git", "checkout", "-q", "-B", "claim-under-test", "origin/main")
+        linted = self.commit_files(before, "pending record")
+        live = self.commit_files(after, f"Claim the number\n\nRecord-claim: {claim_id}")
+        return linted, live
+
+    def assert_claim_range(self, linted, live, files):
+        """Scope before subject: the live commit is one commit on `linted`, it carries a Record-claim trailer, and it changes exactly `files`."""
+        self.assertEqual(sh(self.co, "git", "rev-parse", live + "^"), linted, "the claim commit is not one commit on the pending commit")
+        self.assertTrue(merge.head_claim(self.co, live), "the claim commit has no Record-claim trailer")
+        changed = sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", live).split()
+        self.assertEqual(sorted(changed), sorted(files), "the claim commit changes other files than the fixture names")
+
+    def verdict(self, linted, live):
+        """claim_only's answer on the range: True, False, or the Stop it raised. Any other exception fails here by name, so the red is an assert."""
+        try:
+            return merge.claim_only(self.co, merge.DEFAULT_CONFIG, "main", linted, live)
+        except merge.Stop as e:
+            return e
+        except Exception as e:
+            self.fail(f"claim_only raised {type(e).__name__}: {e} on the claim range {linted[:9]}..{live[:9]}")
+
+    def test_file_kind_beside_a_frontmatter_kind_reads_its_claim_as_not_claim_only(self):
+        self.base_with(self.mixed_config())
+        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n"},
+                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n"}, "C1")
+        self.assert_claim_range(linted, live, ["docs/codes.md"])
+        got = self.verdict(linted, live)
+        self.assertIs(got, False, f"a claim on a file kind's file matches no folder kind, so it is not claim-only, got {got!r}")
+
+    def test_claim_that_also_edits_another_file_is_not_claim_only(self):
+        self.base_with(self.mixed_config())
+        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n", "docs/guide.md": "See C-alpha for the code.\n"},
+                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n", "docs/guide.md": "See C1 for the code.\n"}, "C1")
+        self.assert_claim_range(linted, live, ["docs/codes.md", "docs/guide.md"])
+        got = self.verdict(linted, live)
+        self.assertIs(got, False, f"a claim commit that also edits docs/guide.md is not claim-only, got {got!r}")
+
+    def test_frontmatter_claim_stays_claim_only(self):
+        """Control: the frontmatter kind in build_repos's origin/main, with no config change, reads a claim as claim-only."""
+        linted, live = self.claim_range({"docs/decisions/second.md": record("pending", "second")},
+                                        {"docs/decisions/second.md": record("D-002", "second")}, "D-002")
+        self.assert_claim_range(linted, live, ["docs/decisions/second.md"])
+        got = self.verdict(linted, live)
+        self.assertIs(got, True, f"a frontmatter claim must stay claim-only, got {got!r}")
+
+class ResumedClaimConfirm(Env):
+    """`merge N --confirm` on a head that holds a resumed claim. head_under_claims (merge.py :2573) names the commit under the claim when
+    claim_only reads that claim as claim-only, and the head itself when it does not (:2586). The lane head it returns is what the confirm's
+    cited run and undo check read (merge.py :6575). These pins read that path on today's code, through the real confirm."""
+
+    def watch_lane_heads(self):
+        """Each head_under_claims call of the run as (sha given, sha returned). The real function runs."""
+        real = merge.head_under_claims
+        seen = []
+
+        def watched(wt, cfgrel, base, sha):
+            got = real(wt, cfgrel, base, sha)
+            seen.append((sha, got))
+            return got
+        patch = unittest.mock.patch.object(merge, "head_under_claims", watched)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return seen
+
+    def resumed_claim(self, files, claim_id):
+        """A claim commit on origin's feat: a Record-claim trailer over the feat head, with `files` (path -> text) in it. -> (below, head):
+        the commit under the claim and the new head."""
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin")
+        sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        below = sh(o, "git", "rev-parse", "HEAD")
+        for rel, text in files.items():
+            put(os.path.join(o, rel), text)
+        sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-q", "-m", "Claim record numbers", "-m", f"Record-claim: {claim_id}")
+        sh(o, "git", "push", "-q", "origin", "feat")
+        return below, self.head("feat")
+
+    def test_resumed_claim_that_is_not_claim_only_names_its_own_head_as_the_lane_head(self):
+        seen = self.watch_lane_heads()
+        below, head = self.resumed_claim({"docs/decisions/second.md": record("D-002", "second"),
+                                          "docs/guide.md": "See D-002 for the second record.\n"}, "D-002")
+        rc, out = self.run_merge("7", "--confirm")
+        lanes = [got for sha, got in seen if sha == head]
+        self.assertEqual(lanes, [head], f"head_under_claims did not name the head as the lane head: {lanes}; {out[-300:]}")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("#7 merged", out, "the confirm did not merge on the head's own green run")
+        self.assertNotIn("Traceback", out)
+
+    def test_control_resumed_claim_that_is_claim_only_names_the_commit_under_it_as_the_lane_head(self):
+        seen = self.watch_lane_heads()
+        below, head = self.resumed_claim({"docs/decisions/second.md": record("D-002", "second")}, "D-002")
+        rc, out = self.run_merge("7", "--confirm")
+        lanes = [got for sha, got in seen if sha == head]
+        self.assertEqual(lanes, [below], f"head_under_claims did not name the commit under the claim: {lanes}; {out[-300:]}")
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("Traceback", out)
+
 class ClaimSkipped(Env):
     """A base with no stamp kinds: the claim and the numbering check are skipped, and stamp.mjs never runs."""
     def setUp(self):
@@ -11706,6 +11839,10 @@ def page(*names):
 
 def put_lf(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if isinstance(text, bytes):  # the bytes as given, so a case writes its line ends the same on every platform
+        with open(path, "wb") as f:
+            f.write(text)
+        return
     with open(path, "w", newline="\n") as f:
         f.write(text)
 
@@ -11769,12 +11906,15 @@ class RecordsEnv(Env):
         head_takes_base(self)
 
     def on(self, branch, files, msg="records"):
-        """Push one commit to origin/<branch> from the second clone, as a person or another run would."""
+        """Push one commit to origin/<branch> from the second clone, as a person or another run would. A None value removes that path."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", branch, f"origin/{branch}")
         for rel, text in files.items():
-            put_lf(os.path.join(o, rel), text)
+            if text is None:
+                sh(o, "git", "rm", "-q", rel)
+            else:
+                put_lf(os.path.join(o, rel), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", msg); sh(o, "git", "push", "-q", "origin", branch)
 
     def main_debt_conflicts(self):
@@ -12013,6 +12153,163 @@ class ClaimCollision(RecordsEnv):
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "a claim main does not hold did not merge on its second confirm: %s" % out)
         self.assertEqual(self.log1("%(trailers:key=Record-claim,valueonly)", "origin/main^2").strip(), "D-002")
+
+SECTION_ON_MAIN = "tests/guard/s43880-hook-timeout-row.py"  # main holds section 43880; its header and its name carry the number
+SECTION_HEAD_TAKEN = "tests/guard/s43880-agent-tree-scratch.py"  # the head adds a second file with section 43880
+SECTION_HEAD_FREE = "tests/guard/s43881-agent-tree-scratch.py"  # the control: the head adds a number main does not hold
+SECTION_RENAMED_TO = "tests/guard/s43880-hook-timeout-renamed.py"  # the rename of SECTION_ON_MAIN: the same number, another name
+
+def section_text(number):
+    """A guard test section file: its first line names its number, as hooks/test_guard.py reads it."""
+    return "# section %d\n" % number
+
+def section_crlf(number):
+    """section_text with CRLF line ends, as bytes: what a Windows editor saves, and what git keeps when core.autocrlf is false."""
+    return section_text(number).replace("\n", "\r\n").encode("utf-8")
+
+class ClaimSectionNumber(RecordsEnv):
+    """A guard test section file carries its number in its name and in its header. The claim numbers only pending records (the --claim pass of
+    actions/stamp/stamp.mjs), and this repo's stamp config lists no kinds, so no claim touches a section file. The duplicate check reads the
+    head's own tree. A head cut before main took a number passes it, and the merge tool merges a head that merges cleanly with the tip of
+    main (decision merge-needs-current-base). So two heads that each take 43880 can both merge. Each case names its cause in its first assert."""
+
+    def setUp(self):
+        super().setUp()
+        self.kinds_off()  # this repo's stamp config lists no kinds: the claim has nothing to number
+
+    def no_newline_translation(self):
+        """Each clone keeps the line ends a case writes: core.autocrlf false, so the runner's own git config turns no CRLF into LF."""
+        for repo in (self.co, self.other):
+            sh(repo, "git", "config", "core.autocrlf", "false")
+
+    def cut_head_and_land_main(self, head_file, head_number, text=section_text, main_text=section_text):
+        """The head adds head_file, then main lands SECTION_ON_MAIN from the second clone, as another head's merge does after this one was cut.
+        `text` and `main_text` are the file texts of the head's section file and main's, each a function of the number: section_text, or section_crlf.
+        Scope first: main holds its file, the head holds its own and not main's. -> the refs before the run."""
+        self.on("feat", {head_file: text(head_number)}, "guard section for the head")
+        self.main_moves({SECTION_ON_MAIN: main_text(43880)})
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        self.assertIn(head_file, self.tree_names("origin/feat"), "fixture: the head does not add its own section file")
+        self.assertNotIn(SECTION_ON_MAIN, self.tree_names("origin/feat"), "fixture: the head already holds main's section file")
+        return self.refs()
+
+    def test_a_head_adding_a_section_number_main_holds_is_refused_before_the_merge(self):
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "a head that adds section 43880 merged after main took section 43880: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged over main's section 43880: %s" % out)
+        self.assertIn("43880", out, "the refusal does not name section 43880: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name the file main holds: %s" % out)
+        self.assertTrue(audit.cites(out, CITE_HOMES), "the refusal prints no decision or rule cite: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def blob_size(self, ref, path):
+        """The stored size in bytes of path at ref in the fixture clone: 17 for a CRLF section file, 16 for an LF one."""
+        return int(sh(self.co, "git", "cat-file", "-s", "%s:%s" % (ref, path)))
+
+    def assert_crlf_head_refused(self, refs_before):
+        """The refusal a head adding section 43880 gets when main holds 43880, as the CRLF cases read it. Scope: the run refuses, then names."""
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when main's section file holds 43880 as CRLF bytes: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged over main's section 43880 held as CRLF bytes: %s" % out)
+        self.assertIn("43880", out, "the refusal does not name section 43880: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name the file main holds: %s" % out)
+        self.assertTrue(audit.cites(out, CITE_HOMES), "the refusal prints no decision or rule cite: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def test_a_crlf_head_adding_a_section_number_main_holds_is_refused_before_the_merge(self):
+        self.no_newline_translation()
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880, text=section_crlf, main_text=section_crlf)
+        self.assertEqual(self.blob_size("origin/main", SECTION_ON_MAIN), len(section_crlf(43880)), "fixture: main's section file is not the CRLF bytes of 43880")
+        self.assertEqual(self.blob_size("origin/feat", SECTION_HEAD_TAKEN), len(section_crlf(43880)), "fixture: the head's section file is not the CRLF bytes of 43880")
+        self.assert_crlf_head_refused(refs_before)
+
+    def test_a_lf_head_adding_a_section_number_main_holds_as_crlf_is_refused_before_the_merge(self):  # the measured Windows shape: main's file is CRLF
+        self.no_newline_translation()
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880, text=section_text, main_text=section_crlf)
+        self.assertEqual(self.blob_size("origin/main", SECTION_ON_MAIN), len(section_crlf(43880)), "fixture: main's section file is not the CRLF bytes of 43880")
+        self.assertEqual(self.blob_size("origin/feat", SECTION_HEAD_TAKEN), len(section_text(43880)), "fixture: the head's section file is not the LF bytes of 43880")
+        self.assert_crlf_head_refused(refs_before)
+
+    def test_control_a_head_adding_a_free_section_number_merges(self):  # control: green on the old code
+        self.cut_head_and_land_main(SECTION_HEAD_FREE, 43881)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head with a free section number did not merge: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head with a free section number did not merge: %s" % out)
+        self.assertIn(SECTION_HEAD_FREE, self.tree_names("origin/main"), "the merge did not land the head's section file")
+
+    def fail_section_read(self):
+        """The section clash's read of the head's added section files exits 128: a read that cannot run. Only that call fails; the merge's
+        other reads run as git gives them. -> the calls it hit, read by the caller after the run."""
+        real = merge.git  # the claim-push wrapper of setUp, so its hook still runs
+        folder = os.path.dirname(SECTION_ON_MAIN)
+        hits = []
+        def git(cwd, *a, **k):
+            if a[:5] == ("diff", "--name-only", "--no-renames", "-z", "--diff-filter=A") and a[-1] == folder:
+                hits.append(a)
+                return 128, "fatal: simulated read failure"
+            return real(cwd, *a, **k)
+        patch = unittest.mock.patch.object(merge, "git", git)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return hits
+
+    def test_a_head_adding_a_section_number_is_refused_when_its_section_read_fails(self):
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        hits = self.fail_section_read()
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(hits, "fixture: the section read never ran, so no read failed: %s" % out)
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when its section read failed: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged when its section read failed: %s" % out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the failed read as UNKNOWN: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def test_a_head_adding_a_section_number_is_refused_when_the_guard_runner_is_missing(self):  # F7: no section folder, so the clash is unknown, never clear
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        with unittest.mock.patch("rule_audit.section_dir", return_value=None) as section_dir:  # the runner hooks/test_guard.py names no folder
+            rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(section_dir.called, "fixture: the clash check never asked for the section folder, so the runner was never read: %s" % out)
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when the guard runner is missing: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged when the guard runner is missing: %s" % out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the missing runner as UNKNOWN: %s" % out)
+        self.assertIn("hooks/test_guard.py", out, "the refusal does not name the missing guard runner: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def head_changes_main_section(self, files, msg):
+        """main takes SECTION_ON_MAIN, then feat merges main in and commits `files` (a None value removes its path). So the head's merge base holds
+        the file, and the commit changes a file the base holds. -> the name-status lines of the head against main, read as scope before the run."""
+        self.main_moves({SECTION_ON_MAIN: section_text(43880)})
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        sh(o, "git", "merge", "-q", "--no-edit", "origin/main"); sh(o, "git", "push", "-q", "origin", "feat")
+        self.on("feat", files, msg)
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return sorted(sh(self.co, "git", "diff", "--name-status", "--no-renames", "origin/main...origin/feat", "--", os.path.dirname(SECTION_ON_MAIN)).splitlines())
+
+    def test_a_head_that_renames_a_section_file_keeping_its_number_merges(self):  # control: the file the head renamed away is no clash
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: None, SECTION_RENAMED_TO: section_text(43880)}, "rename the section file, keeping its number")
+        self.assertEqual(lines, sorted(["D\t%s" % SECTION_ON_MAIN, "A\t%s" % SECTION_RENAMED_TO]), "fixture: the head is not the rename: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a rename that keeps section 43880 was refused, so the file it renamed away still counts as held: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a rename that keeps section 43880 did not merge: %s" % out)
+        self.assertIn(SECTION_RENAMED_TO, self.tree_names("origin/main"), "the merge did not land the renamed section file")
+
+    def test_a_head_that_deletes_a_section_file_merges(self):  # control
+        # a delete drops lines main holds, so the silent-undo check refuses it unless the commit says so (lint/check_silent_undo.py)
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: None}, "delete the section file\n\nDrops-lines: %s -- the head deletes its section file on purpose" % SECTION_ON_MAIN)
+        self.assertEqual(lines, ["D\t%s" % SECTION_ON_MAIN], "fixture: the head does not delete the section file: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head that deletes a section file was refused: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head that deletes a section file did not merge: %s" % out)
+        self.assertNotIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "the merge kept the deleted section file")
+
+    def test_a_head_that_only_edits_a_section_file_merges(self):  # control: an edit of a file the base holds is no added file
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: section_text(43880) + "# the edit keeps the number\n"}, "edit the section file")
+        self.assertEqual(lines, ["M\t%s" % SECTION_ON_MAIN], "fixture: the head does not edit the section file: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head that only edits a section file was refused: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head that only edits a section file did not merge: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "the merge lost the edited section file")
 
 class ResumedPageStale(RecordsEnv):
     """A resumed claim whose records page is current on its own tree, but stale for the merge with main. Confirm proves the merge result after
@@ -30087,7 +30384,7 @@ class ProseJudge(ProseJudgeFixture):
         real_git, reached = merge.git, []
 
         def added_read_fails(cwd, *a, **kw):
-            if "--diff-filter=A" in a:
+            if "--diff-filter=A" in a and a[-1] != os.path.dirname(SECTION_ON_MAIN):  # the section read (section_clash, `-- tests/guard`) also adds files: it runs for real
                 reached.append(a)
                 return 1, "the added-paths read failed"
             return real_git(cwd, *a, **kw)

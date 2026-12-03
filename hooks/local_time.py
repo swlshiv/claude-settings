@@ -12,7 +12,7 @@ Modes:
 - --agent: At SubagentStart, gives the agent the time in US Central as context.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note on it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
-Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central, never from memory."
+Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
@@ -128,6 +128,18 @@ def central_iso(at, seconds=True):
         return ""
 
 
+# The fill marks and the Central form each one stands for. bin/now-central --fill is the caller.
+FILL_TOKENS = (("@@NOW@@", central_hhmm), ("@@NOW:full@@", central_full), ("@@NOW:iso@@", central_iso))
+
+
+def fill(text, at):
+    """`text` with each fill mark replaced by the Central time of the instant `at`, through the helpers above:
+    `@@NOW@@` is central_hhmm, `@@NOW:full@@` is central_full, `@@NOW:iso@@` is central_iso. Other text is kept as it is."""
+    for token, form in FILL_TOKENS:
+        text = text.replace(token, form(at))
+    return text
+
+
 def override_line(result):
     """The context line for a grant() result: names the override and when it ends, Central time."""
     kind, until = result[:2]
@@ -224,9 +236,24 @@ def save_message(inbox, stamp, text):
     return None
 
 
+NOT_SAVED_REMEDY = "Jot it by hand into the handoff."
+
+
 def not_saved(what, err):
     """The line that tells the session a capture failed. Stderr never reaches the owner or the session."""
-    return "Feedback capture: this %s was not saved (%s). Jot it by hand into the handoff." % (what, err)
+    return "Feedback capture: this %s was not saved (%s). %s" % (what, err, NOT_SAVED_REMEDY)
+
+
+def page_note_failure_text(failures):
+    """The additionalContext of a page note that was not saved: the remedy first, then the reason of each failure.
+    hook_text.fit keeps the remedy whole when the reasons pass the cap. A helper that will not load must not
+    silence the message, so it falls back to the plain join."""
+    reasons = "Feedback capture: this page note was not saved (%s)." % "; ".join(failures)
+    try:
+        import hook_text
+        return hook_text.fit(NOT_SAVED_REMEDY, [reasons], "", "the handoff inbox", "additionalContext")
+    except Exception:
+        return "\n".join([NOT_SAVED_REMEDY, reasons])
 
 
 def _only_blocks(tag, text):
@@ -359,7 +386,7 @@ def page_note(raw):
     if failures:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "additionalContext": not_saved("page note", "; ".join(failures))}}))
+            "additionalContext": page_note_failure_text(failures)}}))
 
 
 def grant_override(raw, at):
@@ -439,7 +466,7 @@ def cwd_gone_line(raw):
 
 OLD_FLAG_ENDS = "2026-11-09"
 # Printed after the time line only, never in the capture stamp. The helper is bin/now-central.
-NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central, never from memory."
+NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 
 
 def main(argv):

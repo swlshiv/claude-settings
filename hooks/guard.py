@@ -126,7 +126,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   playwright-browsers-path, playwright-install
                        deny. (playwright-browsers-path, playwright-install-once)
   browser-keychain    deny. A Chromium launched by Playwright or Puppeteer (a shell command, or a script a Write or Edit
-                       leaves) without both --use-mock-keychain and --password-store=basic. (render-browser-no-keychain)
+                       leaves) without both --use-mock-keychain and --password-store=basic, or a script that spawns a
+                       Chrome binary without those and --headless. (render-browser-no-keychain)
   rm-var-unguarded     deny. A recursive delete under an unguarded variable.
                        (rm-on-a-variable-needs-a-guard)
   rm-after-cd          deny. A recursive delete of a relative target after a cd.
@@ -378,6 +379,7 @@ Other tools, in `judge` order:
                        write deletes the file's record) and a read pass. A refused write leaves the record with the first
                        writer; an override that lifts it moves the record. The reason names no path. A call that names no scratchpad touches no file. An override lifts it.
                        (scratchpad-owner)
+  agent-tree-scratch  deny. Text: hooks/guard_agent_tree_scratch.py
   spawn-searches-existing-builds
                        deny. A builder or test-author Agent or Task spawn, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
@@ -572,7 +574,7 @@ if sys.path[:1] != [_HERE]:
 _FAMILY_MODULES = ("guard_branch_worktree", "guard_shared_tree", "guard_pointer",
                    "guard_push_delete", "guard_merge", "guard_review_log", "guard_frozen", "guard_env",
                    "guard_kill", "guard_browser", "guard_argv", "guard_stream", "guard_rm_var",
-                   "guard_search_claim", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
+                   "guard_search_claim", "guard_agent_tree_scratch", "guard_write", "guard_readonly", "guard_model_cap", "guard_cite", "guard_checkout",
                    "guard_handoff", "guard_paths", "guard_scratchpad_owner", "guard_pages",
                    "guard_impeccable", "guard_simulator", "guard_workflow_args", "guard_ci_wait",
                    "guard_mask_script", "guard_wsl", "guard_rule9", "guard_load_brake")
@@ -874,10 +876,12 @@ while True:
             read_agent_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             write_agent_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             agent_worktree_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            WORKTREE_HOME_REASON,
+            WORKTREE_HOME_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            worktree_home_reason,
             OTHER_CHECKOUT_REASON,
             OTHER_CHECKOUT_CD_DETAIL,
-            OTHER_CHECKOUT_CD_REASON,
+            OTHER_CHECKOUT_CD_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            other_checkout_cd_reason,
             OTHER_CLONE_DETAIL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             OTHER_CLONE_CD_DETAIL,
             OTHER_CLONE_GIT_DETAIL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1117,6 +1121,12 @@ while True:
             scratchpad_piped_files,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             scratchpad_run_files,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             scratchpad_owner_hit,
+        )
+        _loading = "guard_agent_tree_scratch"
+        import guard_agent_tree_scratch  # noqa: F401  its names come in by the from-import below
+        from guard_agent_tree_scratch import (
+            AGENT_TREE_SCRATCH_REASON,
+            agent_tree_scratch_hit,
         )
         _loading = "guard_pages"
         import guard_pages  # noqa: F401  empty until its family moves
@@ -3694,7 +3704,7 @@ def judge(payload) -> None:
     # 0. Each agent stays inside its own worktree.
     home_hit = worktree_home_hit(payload, tool, tool_input, cwd)
     if home_hit:
-        refuse(tool, "deny", "worktree-home", WORKTREE_HOME_REASON, home_hit)
+        refuse(tool, "deny", "worktree-home", worktree_home_reason(payload, cwd), home_hit)
     # 0, other-checkout. Every session writes only inside its own checkout of the clone. An override lifts it:
     # a rule id of its own, because the owner ruled that no override lifts worktree-home.
     other_hit = other_checkout_hit(tool, tool_input, cwd, session_id_of(payload),
@@ -3704,7 +3714,7 @@ def judge(payload) -> None:
         refuse(tool, "deny", "other-checkout",
                OTHER_CLONE_CD_REASON if other_hit.startswith(OTHER_CLONE_CD_DETAIL)
                else OTHER_CLONE_REASON if "into another clone: " in other_hit[:40]
-               else OTHER_CHECKOUT_CD_REASON if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
+               else other_checkout_cd_reason(tool_input, cwd) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
                else OTHER_CHECKOUT_REASON, other_hit)
     # 0, session-home. A session whose own worktree is gone writes nowhere in the primary checkout. An
     # override lifts it, and it is not in never_lifted: the owner may mean the write.
@@ -4022,6 +4032,9 @@ def judge(payload) -> None:
                     remedies.setdefault(n[0], remedy)
             if names:
                 sim_boot_refusal(tool, names, remedies)
+            scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)
+            if scratch:
+                refuse(tool, "deny", "agent-tree-scratch", AGENT_TREE_SCRATCH_REASON, scratch)
             # After the denies above: the shell call runs another agent's scratchpad script. A folder removal in the
             # same call is a deny too, so it is judged before the run refusal.
             owned = scratchpad_owner_hit(payload, tool, tool_input, cwd)
@@ -4085,6 +4098,11 @@ def judge(payload) -> None:
         launch = browser_launch_write_hit(tool, tool_input, target, cwd)
         if launch:
             refuse(tool, "deny", "browser-keychain", BROWSER_KEYCHAIN_REASON, launch)
+    # 7f. An agent's scratch file written inside a git checkout (decision agent-tree-scratch). Cost: stat calls up the
+    # target's folders, only for a path whose text carries a scratch mark.
+    scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)
+    if scratch:
+        refuse(tool, "deny", "agent-tree-scratch", AGENT_TREE_SCRATCH_REASON, scratch)
     for target in targets:
         # 7b. A project config edit: allowed (Decision 7), and noted in the log only.
         if is_project_config(target, cwd):

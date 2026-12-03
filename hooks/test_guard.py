@@ -196,6 +196,7 @@ FAMILIES = {
     "red-run": "a git push judged on the test commits it sends: a test commit with no valid Red-run trailer (missing, malformed, or a none trailer with no colon) is refused; a valid red-run or none trailer, a push of docs only, a merge or rebase onto main, an empty push and an unreadable range pass; the refusal names only commit and push, and the check runs one git log and no diff per push",
     "cite": "cite by id",
     "scratchpad-message": "a git commit whose -F message file sits in a session scratchpad: an agent's call is refused in every flag form, through a link into the scratchpad, and an orchestrator's call, a heredoc, -m and a gh body file pass",
+    "agent-tree-scratch": "an agent's write of a scratch file inside a git checkout: pr-body*.md at any depth, anything under .tmp/, tmp/*.sh at the worktree root, and anything under .claude/tmp/, by Write, Edit, a shell redirect, an append or a heredoc, is refused and names the session scratchpad; the same writes in the scratchpad, a top-level session's writes, a file whose name only holds tmp, a pr-body file that is not .md, a read, and a write outside every checkout pass",
     "frozen": "frozen paths",
     "model-cap": "the agent model cap",
     "ask-alone": "an ask command chained with other commands denies, except a leading cd, export or an output tail; a lone ask command still asks",
@@ -248,6 +249,7 @@ FAMILIES = {
     "pipe-hides-git-failure": "a git write (switch, checkout, merge, rebase, cherry-pick, revert, tag, branch, stash and the other write verbs) whose output is piped, with a later command after that pipeline in the same call (;, &&, a newline, || ): refused, since the pipeline's status is the filter's, unless covered; covered is pipefail set earlier with every join to the end of the call &&, or -e and pipefail both set earlier with no || right after the pipeline (set -euo pipefail, set -e -o pipefail, set -o errexit -o pipefail); pipefail or -e alone joined by ; is refused; a bare stash is a write, while stash list and show are reads; a piped git read, a piped write that is last in the call, a write that is not piped, and the form only mentioned in quoted, heredoc or multi-line text pass",
     "search-claim-matches-search": "a Sheet check line in an outgoing message (SendMessage, mcp__ccd_session_mgmt__send_message, mcp__claude-code-remote__send_message) is refused at send time unless a search of the open sheet ran earlier in the session; a quoted, blockquoted or template line is no claim; a send with no Sheet check line opens no transcript",
     "check-before-add": "an Edit that adds a top-level gripe under the open sheet's Open gripes heading states Check: new, Check: fits <id> or Check: changes <id>, after an item-search whose stores line names the sheet; the guard never judges whether the gripe is new",
+    "hook-timeout": "the PreToolUse guard.py hook's timeout in settings.json equals the command-hook-timeout row in hooks/limits.json (ruling 58b); the SubagentStop entry is not judged",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")
