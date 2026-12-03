@@ -1803,7 +1803,7 @@ def inbox_stop(hook):
                        + ("Send each page ruling to the page writer, each repo item's message to that repo's triage"
                           " session, and put open standing ids in the handoff. Reasons: " if found else "")
                        + "; ".join(r.rstrip(".") for r in reasons)
-                       + (". The check reads the inbox file at each Stop, so items added in any later turn count,"
+                       + (". The check reads the feedback log at each Stop, so items added in any later turn count,"
                           " and no new heading is needed." if found else "."))
         return out
     except Exception as e:  # advisory: a crash passes, and says so on stderr
