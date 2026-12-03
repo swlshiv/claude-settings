@@ -1685,12 +1685,18 @@ class CostTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.folder, ignore_errors=True)
 
-    def hook_in_process(self, command):
-        """The hook on one background call, in process, with its temp folder of its own.
+    def hook_in_process(self, command, agent_id=None, cwd=None, folder=None):
+        """The hook on one background call, in process, with its temp folder of its own (folder, when given, is that
+        folder). agent_id and cwd, when not None, go in the payload as the harness sends them.
         -> (rc, stdout text, child log, files the hook left in its folder)."""
-        folder = tempfile.mkdtemp(dir=self.folder)
-        payload = json.dumps({"session_id": "cost-stall", "hook_event_name": "PreToolUse", "tool_name": "Bash",
-                              "tool_input": {"command": command, "description": "cost", "run_in_background": True}})
+        folder = folder or tempfile.mkdtemp(dir=self.folder)
+        call = {"session_id": "cost-stall", "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                "tool_input": {"command": command, "description": "cost", "run_in_background": True}}
+        if agent_id is not None:
+            call["agent_id"] = agent_id
+        if cwd is not None:
+            call["cwd"] = cwd
+        payload = json.dumps(call)
         out = io.StringIO()
         with cost_probe.children() as log, mock.patch.object(sys, "stdin", io.StringIO(payload)), \
                 mock.patch.object(tempfile, "tempdir", folder), contextlib.redirect_stdout(out):
@@ -1710,6 +1716,32 @@ class CostTests(unittest.TestCase):
         self.assertEqual(cost_probe.names(log.argvs), ["sh"],
                          "the one child is the shell probe for a trailing backslash; got %r" % log.argvs)
         self.assertEqual(left, [])
+
+    def test_a_worktree_agent_background_call_starts_no_child_and_writes_no_file(self):
+        # 15h. the marker-only rewrite starts no watcher and writes no log or beat file. The hook writes nothing
+        # for the full wrapper either, since the job makes those files when it runs. So the command text names
+        # no watcher and no log path, and the job itself finds its state dir empty (a wrapper's files are there).
+        folder = tempfile.mkdtemp(dir=self.folder)
+        listing = os.path.join(self.folder, "listing.txt")
+        worktree = os.path.join(self.folder, "primary", ".claude", "worktrees", "agent-" + AGENT_ID)
+        _rc, scope_text, _log, _left = self.hook_in_process("true")
+        self.assertIn("updatedInput", scope_text, "scope: a top-level background call is rewritten")
+        rc, text, log, left = self.hook_in_process('ls -A "$TMPDIR" > "$LISTING"', agent_id=AGENT_ID, cwd=worktree,
+                                                   folder=folder)
+        self.assertEqual(rc, 0)
+        self.assertTrue(text.strip(), "the worktree agent's background call is rewritten; the hook printed nothing")
+        cmd = json.loads(text)["hookSpecificOutput"]["updatedInput"]["command"]
+        self.assertNotIn("--watch-pid", cmd, "the marker-only rewrite names no watcher")
+        self.assertNotIn("stall-watch", cmd, "the marker-only rewrite names no log or beat path")
+        self.assertEqual(log.argvs, [], "the hook starts no child; got %r" % log.argvs)
+        self.assertEqual(left, [], "the hook writes no file in its folder; got %r" % left)
+        run = subprocess.run(["/bin/sh", "-c", cmd], env=dict(os.environ, TMPDIR=folder, LISTING=listing),
+                             stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+        self.assertEqual(run.returncode, 0, "the rewritten command exits %d, want 0" % run.returncode)
+        self.assertTrue(os.path.exists(listing), "the job wrote no listing of its state dir")
+        with open(listing) as f:
+            found = f.read()
+        self.assertEqual(found, "", "the job found files in its state dir before it ran: %r" % found)
 
     def test_the_rewritten_command_carries_one_watch_pid_flag_per_background_call(self):
         rc, text, log, left = self.hook_in_process("sleep 1")
@@ -1974,37 +2006,90 @@ def agent_fixture(agent_id):
     return primary, worktree
 
 
-def skip_problems(orig, primary, cwd):
+def marker_form(agent_id, command):
+    """The whole rewrite of a worktree agent's background call: the marker export, `; `, then the original."""
+    return "export %s=%s; %s" % (AGENT_TAG, agent_id, command)
+
+
+def marker_problems(orig, primary, cwd):
     """Problems with a background call from a worktree agent (agent_id AGENT_ID, payload cwd `cwd`). Scope first: a
     top-level call from the primary checkout is still rewritten, so the hook is live and a silent answer below is a
-    skip. Then the agent call must give no rewrite: no updatedInput, or the original command back unchanged."""
+    miss. Then the agent call must be rewritten to the marker form only, with no wrapper."""
     if updated_command(hook(orig, cwd=primary)[1]) is None:
         return ["scope: a top-level background call from the primary checkout is not rewritten"]
     rc, out, err = hook(orig, agent_id=AGENT_ID, cwd=cwd)
     problems = expect(rc == 0, f"hook exit {rc}, want 0: {err.strip()[:200]}")
     cmd = updated_command(out)
-    if cmd is not None and cmd != orig:
-        problems += [f"worktree agent's background call was rewritten: command starts {cmd[:60]!r}, want no rewrite"]
-    return problems
+    if cmd is None:
+        return problems + ["worktree agent's background call: no rewrite, want the marker form"]
+    return problems + expect(cmd == marker_form(AGENT_ID, orig),
+                             f"worktree agent's background call: rewritten to {cmd[:80]!r}, want the marker form only")
 
 
 @posix_case
-def worktree_agent_background_call_is_not_rewritten():
-    """15a. a background call from a worktree agent (agent_id A, payload cwd its own `.claude/worktrees/agent-A`)
-    gets no rewrite: the hook gives no updatedInput, so the harness runs the command as typed"""
+def worktree_agent_background_call_gets_marker_only():
+    """15a. a background call from a worktree agent (agent_id A, payload cwd its own `.claude/worktrees/agent-A`) is
+    rewritten to `export CLAUDE_AGENT_ID=A; <command>`, with no wrapper"""
     orig = "echo worktree-bg"
     primary, worktree = agent_fixture(AGENT_ID)
-    return skip_problems(orig, primary, worktree)
+    return marker_problems(orig, primary, worktree)
 
 
 @posix_case
-def worktree_agent_nested_cwd_is_not_rewritten():
-    """15b. the same agent call from a folder inside its worktree (`<worktree>/hooks`) gets no rewrite either"""
+def worktree_agent_nested_cwd_gets_marker_only():
+    """15b. the same agent call from a folder inside its worktree (`<worktree>/hooks`) is rewritten to the marker form too"""
     orig = "echo worktree-nested"
     primary, worktree = agent_fixture(AGENT_ID)
     nested = os.path.join(worktree, "hooks")
     os.makedirs(nested)
-    return skip_problems(orig, primary, nested)
+    return marker_problems(orig, primary, nested)
+
+
+# 15i. the command's text after the marker prefix is the original, byte for byte: quotes, `&&`, a heredoc, and a
+# trailing newline, the shapes a wrapper or a re-quote could break.
+ORIG_TEXT_KEPT = ORIG_QUOTING + "\n" + ORIG_HEREDOC + "\n"
+
+
+@posix_case
+def worktree_agent_command_text_is_kept_byte_for_byte():
+    """15i. a worktree agent's background command with quotes, `&&`, a heredoc and a trailing newline: after the
+    marker prefix the rewrite is the command's own text, byte for byte"""
+    primary, worktree = agent_fixture(AGENT_ID)
+    if updated_command(hook(ORIG_TEXT_KEPT, cwd=primary)[1]) is None:
+        return ["scope: a top-level background call from the primary checkout is not rewritten"]
+    cmd = updated_command(hook(ORIG_TEXT_KEPT, agent_id=AGENT_ID, cwd=worktree)[1])
+    if cmd is None:
+        return ["worktree agent's background call: no rewrite, want the marker form"]
+    prefix = "export %s=%s; " % (AGENT_TAG, AGENT_ID)
+    problems = expect(cmd.startswith(prefix), f"worktree agent's background call: no `{prefix}` prefix, got {cmd[:80]!r}")
+    return problems + expect(cmd[len(prefix):] == ORIG_TEXT_KEPT,
+                             "worktree agent's background call: the text after the prefix is not the command's text")
+
+
+# 15j. an agent_id that is not the hex form the harness sends never reaches the shell text. A worktree-shaped cwd
+# with such an id gets no rewrite. Left out: an empty id, a number and a list. Those are not worktree calls (the
+# hook reads only a string id as one), and 12d already pins what they get.
+INJECTION_IDS = [bad for bad in MALFORMED_AGENT_IDS if isinstance(bad, str) and bad]
+
+
+@posix_case
+def malformed_agent_id_in_a_worktree_folder_is_not_rewritten():
+    """15j. a worktree-shaped cwd with an agent_id that is not the hex form the harness sends: the id stays out of the
+    shell text, so the call gets no rewrite"""
+    orig = "echo injected-bg"
+    primary, _worktree = agent_fixture(AGENT_ID)
+    if updated_command(hook(orig, cwd=primary)[1]) is None:
+        return ["scope: a top-level background call from the primary checkout is not rewritten"]
+    problems = []
+    for bad in INJECTION_IDS:
+        folder = os.path.join(primary, ".claude", "worktrees", "agent-" + bad)
+        os.makedirs(folder, exist_ok=True)
+        rc, out, err = hook(orig, agent_id=bad, cwd=folder)
+        problems += expect(rc == 0, f"agent_id {bad!r}: hook exit {rc}, want 0: {err.strip()[:200]}")
+        cmd = updated_command(out)
+        if cmd is not None and cmd != orig:
+            problems += [f"agent_id {bad!r} in a worktree folder: rewritten to {cmd[:80]!r}, want no rewrite"]
+    return problems
 
 
 @posix_case
