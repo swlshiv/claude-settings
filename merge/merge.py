@@ -1879,13 +1879,13 @@ class Host:
         rows = [self.run_row(r, r.get("details_url")) for r in self.pages(f"commits/{sha}/check-runs", "check_runs", fields={"filter": "all"})]
         return [f"{d['name']}: {d['bucket']} {d['link'] or ''}".strip() for d in rows if d["bucket"] == "fail"]
 
-    DRAFT_TOUCHED = "touched"  # the job of lane-touched-tests.yml that runs the touched tests on Linux
-    DRAFT_TEST_JOB = re.compile(r"run \((windows|macos)")  # its Windows and macOS jobs, which the Linux-only lane lint never runs
+    DRAFT_TOUCHED = "touched"  # the job of lane-touched-tests.yml that selects the touched tests; it runs none
+    DRAFT_TEST_JOB = re.compile(r"run \((windows|macos|ubuntu)")  # its test jobs, one per system: Windows, macOS and Linux
     DRAFT_OK = ("success", "skipped", "neutral")
 
     def draft_run_state(self, sha):
         """-> (state, lines): the verdict of the draft's lane-touched-tests run on the head `sha`, from ONE read of its check runs (no statuses).
-        "fail": the `touched` job or a Windows or macOS test job finished with a conclusion other than success, skipped or neutral; `lines` name each job and its link.
+        "fail": the `touched` job or a test job (Windows, macOS or Linux) finished with a conclusion other than success, skipped or neutral; `lines` name each job and its link.
         "wait": one of those jobs has not finished. "unknown": no `touched` job is on `sha`, so no run was judged for this head (a run of an older head is never read),
         or `touched` was skipped, as a never-drafted or ready lane's is: no touched test ran, so there is no proof.
         "pass": `touched` succeeded and every test job that ran succeeded or was skipped. Of rows that share a name (a re-run), the newest id counts: a re-run that passed clears the old failure."""
@@ -4688,15 +4688,7 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
             refused = head_config_refusal(root, head, base)
             if refused:
                 fails.append(refused)
-            # one check-runs read: the draft's Windows and macOS runs, which this Linux lint never runs. A batch integration PR has no draft run of its own
-            # (a lane's run is the proof), so it reads none. A base with merge.requiredChecks "none" or "first-proof", or a setup head whose own stamp says "none", reads no draft run,
-            # and the local lint steps below are the whole proof (decision private-repos-no-ci).
-            if is_integration_pr(info):
-                no_draft_run = True
-            else:
-                with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only requiredChecks is read here
-                    no_draft_run = waits_on_no_check(load_config(root, base, DEFAULT_CONFIG, " " + LANE_LINT_CITE, head=head)["merge"].get("requiredChecks"))
-            draft, draft_lines = ("pass", []) if no_draft_run else host.draft_run_state(head)
+            draft, draft_lines = draft_run_verdict(root, host, info, base, head)
             if draft == "fail":
                 fails.append(f"its draft run of lane-touched-tests failed on {head[:9]}: " + "; ".join(draft_lines))
             elif draft != "pass" and not (fails or stop):
@@ -6285,11 +6277,22 @@ def sync_type_labels(host, n, info):
     except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
         say(f"merge: #{n} UNKNOWN: the type labels were not synced: {' '.join(str(e).split())[:300]}. The run goes on.")
 
+def draft_run_verdict(root, host, info, base, head):
+    """-> (state, lines) of the draft run of lane-touched-tests on `head`, from one check-runs read (Host.draft_run_state). A batch integration PR has no draft run of its own
+    (a lane's run is the proof), so it reads none. A base with merge.requiredChecks "none" or "first-proof", or a setup head whose own stamp says "none", reads none either,
+    and the local lint steps are the whole proof (decision private-repos-no-ci). Both are a pass with no lines."""
+    if is_integration_pr(info):
+        return "pass", []
+    with contextlib.redirect_stdout(io.StringIO()):  # load_config says its defaults; only requiredChecks is read here
+        no_draft_run = waits_on_no_check(load_config(root, base, DEFAULT_CONFIG, " " + LANE_LINT_CITE, head=head)["merge"].get("requiredChecks"))
+    return ("pass", []) if no_draft_run else host.draft_run_state(head)
+
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the records page on the head, push it, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
     merge_main (only `merge <pr> --ready` passes it): on the default base, a head that lacks the tip but merges cleanly with it first gets a merge commit of origin/<base>: the page is rebuilt on the merged tree, a stale page is one more commit, the ready checks run once (the ci-job steps on that final tree; the debt-close lint and the open-PR clash on the pre-merge head info["head"]), and one plain push sends the merge commit and any page commit. Without it, as on `--confirm`, a head that lacks the tip pushes no merge.
     A conflict, a Record-claim head and a base other than the default push no merge. A failed merge, check or push leaves the pull request a draft.
+    First check: the draft run of lane-touched-tests must have passed on the head (draft_run_verdict), judged before any merge of main; anything else stops with the head still a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, in one worktree."""
@@ -6300,6 +6303,12 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     refused = head_config_refusal(root, info["head"], base)
     if refused:
         raise Stop(f"{refused} #{n} stays a draft and nothing was pushed. {HEAD_CONFIG_CITE}")
+    # The draft run's test legs (Windows, macOS, Linux) must have passed on this head, judged before any merge of main moves it.
+    draft, draft_lines = draft_run_verdict(root, host, info, base, info["head"])
+    if draft != "pass":
+        state = {"fail": "failed", "wait": "not finished"}.get(draft, "unknown")
+        raise Stop("\n".join([f"the draft run of lane-touched-tests on {info['head'][:9]} is {state}, not a pass, so #{n} stays a draft and nothing was pushed:", *draft_lines,
+                              "Wait for the run to finish, or fix the failed job and push, then run again."]))
     checks = cfg.get("merge", {}).get("readyChecks")
     if not checks:
         say(READY_NO_CHECKS_LINE)

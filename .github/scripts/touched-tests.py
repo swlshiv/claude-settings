@@ -6,8 +6,8 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test either OS runs (the union), and whether it is non-empty
   files_windows, any_windows    the tests the Windows job runs
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry per OS that has tests; files is a JSON list as text
-  commands_windows, commands_macos   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
+  matrix                        {"include": [{"os", "files"}]}, one entry per OS that has tests (windows-latest, macos-latest, ubuntu-latest); files is a JSON list as text
+  commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
                                 test run as `python` on Windows and `python3` on macOS has both.
@@ -63,10 +63,8 @@ TEST_PATTERNS = ("*.test.mjs", "*.test.js", "test_*.mjs", "test_*.py", "test_*.s
 # The workflow whose jobs decide each OS's list. It is read from the HEAD commit, so a lane that moves a test between
 # jobs is judged by its own checks.yml.
 CI_PATH = ".github/workflows/checks.yml"
-# runs-on prefix -> the OS word the lists and log lines use. A Linux runner runs nothing here. Any other runner is
-# unknown, and exits 1.
-OS_RUNNERS = {"windows-": "windows", "macos-": "macos"}
-LINUX_RUNNERS = ("ubuntu-",)
+# runs-on prefix -> the OS word the lists and log lines use. Any other runner is unknown, and exits 1.
+OS_RUNNERS = {"windows-": "windows", "macos-": "macos", "ubuntu-": "linux"}
 # The runner scripts a run text may name in place of a test path, with the tests each phase runs and the command that
 # script runs each with (script -> {argument: ((glob, cmd), ...)}; "" is no argument). Read from
 # .github/scripts/mod-tests.sh: phase_mods runs `node <f>` on every *.test.mjs, *.test.js and check.mjs under mods/, and
@@ -624,8 +622,6 @@ def os_of(job, runner):
     for prefix, word in OS_RUNNERS.items():
         if runner.startswith(prefix):
             return word
-    if runner.startswith(LINUX_RUNNERS):
-        return None
     fail(f"{CI_PATH} job {job} runs on {runner!r}, a runner this cannot place on an OS")
 
 
@@ -701,12 +697,10 @@ def script_globs(text):
 
 
 def os_runs():
-    """{OS word: [(line, run text, line join)]} for the Windows and macOS jobs of checks.yml at HEAD."""
+    """{OS word: [(line, run text, line join)]} for the Windows, macOS and Linux jobs of checks.yml at HEAD."""
     texts = {word: [] for word in OS_RUNNERS.values()}
     for job, (runner, runs) in ci_jobs(git("show", f"HEAD:{CI_PATH}")).items():
-        word = os_of(job, runner)
-        if word:
-            texts[word].extend(runs)
+        texts[os_of(job, runner)].extend(runs)
     return texts
 
 
@@ -727,16 +721,17 @@ def flag(listed):
     return "true" if listed else "false"
 
 
-def write_outputs(windows, macos, cmds):
+def write_outputs(windows, macos, linux, cmds):
     """`cmds` is {OS word: {test: command}}."""
     files = sorted(set(windows) | set(macos))
     matrix = [{"os": name, "files": json.dumps(sorted(listed))}
-              for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
+              for name, listed in (("windows-latest", windows), ("macos-latest", macos), ("ubuntu-latest", linux)) if listed]
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
-             f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n")
+             f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n"
+             f"commands_linux={json.dumps(cmds['linux'])}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:
         with open(target, "a", encoding="utf-8", newline="\n") as f:
@@ -767,7 +762,7 @@ def main():
     texts = os_runs()
     lists = {word: [] for word in texts}
     cmds = {word: {} for word in texts}
-    labels = {"windows": "Windows", "macos": "macOS"}
+    labels = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
     offences = []
     for test in sorted(selected):
         why = reason(test, HEAVY) or reason(test, NEEDS_SETUP)
@@ -782,7 +777,7 @@ def main():
                 cmds[word][test] = cmd
         on = [word for word in texts if word in cmds and test in cmds[word]]
         if not on:
-            print(f"skip {test} on {' and '.join(texts)}: no CI job runs it on Windows or macOS ({CI_PATH})")
+            print(f"skip {test} on {' and '.join(texts)}: no CI job runs it on Windows, macOS or Linux ({CI_PATH})")
             continue
         shared = shared_on_macos(test)
         listed = [word for word in on if word != "macos" or not shared]
@@ -800,7 +795,7 @@ def main():
         for line in offences:
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
-    write_outputs(lists["windows"], lists["macos"], cmds)
+    write_outputs(lists["windows"], lists["macos"], lists["linux"], cmds)
 
 
 if __name__ == "__main__":
