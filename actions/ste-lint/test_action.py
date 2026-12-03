@@ -848,7 +848,10 @@ check("ASCII untracked control: clean-note.md is listed, exits 0 and PASSes",
 # the step passed. The name must round-trip: the in-hunk STE013 fails the step, and the ::error line keeps the name's bytes.
 # On POSIX a str with a lone surrogate (U+DCE9) encodes to the raw byte. Windows cannot run this case: NTFS names are UTF-16,
 # Python refuses the raw byte in a bytes path, and bash hands the linter U+00E9 in place of the byte, so the file is never found.
+# APFS refuses the raw byte outright (errno 92, Illegal byte sequence). latin1_name_refusal probes each file system, so the case
+# skips with the reason where the name cannot be held, and runs wherever it can.
 LATIN1_NAME = "caf\udce9.md"
+LATIN1_BYTES = b"caf\xe9.md"
 
 
 def latin1_change(work):
@@ -856,9 +859,28 @@ def latin1_change(work):
     git(work, "add", "."); git(work, "commit", "-qm", "latin-1 name")
 
 
-if os.name == "nt":
-    print("skip - latin-1 name: Windows cannot hold a 0xE9 byte in a file name or pass one to the linter's argv; "
-          "the Linux CI run is the proof")
+def latin1_name_refusal():
+    """Why this file system does not keep the 0xE9 name, or None when it does. The probe makes the raw bytes in a scratch folder
+    under the run folder, lists them back, and asks bash to find the name, since the step's argv comes through bash."""
+    with scratch("latin1-probe") as d:
+        try:
+            open(os.path.join(os.fsencode(d), LATIN1_BYTES), "w").close()
+            names = os.listdir(os.fsencode(d))
+        except (OSError, ValueError) as e:
+            return "%s: %s" % (type(e).__name__, getattr(e, "strerror", None) or "the name is refused")
+        if names != [LATIN1_BYTES]:
+            return "it lists back as %r" % (names,)
+        try:
+            found = subprocess.run([BASH, "-c", 'test -f "$1"', "probe", os.path.join(d, LATIN1_NAME)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+        except ValueError:
+            return "bash cannot take the name as an argument"
+        return None if found else "bash does not find the name"
+
+
+refusal = latin1_name_refusal()
+if refusal:
+    print("skip - latin-1 name: this file system does not keep the 0xE9 name (%s); the Linux CI run is the proof" % refusal)
 else:
     rc, out = run("changed", base=BASE_FILES, change=latin1_change)
     check("latin-1 name: exit 1 on the in-hunk STE013 in the 0xE9-named file", rc == 1, out)
