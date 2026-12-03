@@ -29,8 +29,10 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 RUN_FOLDER = _test_temp.run_folder()
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies the repo's lint folder into the pointer clone (testing/tracked_tree.py)
+import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 import test_ruled_store as fixture  # noqa: E402  the one home of a ruled-store fixture (lint/test_ruled_store.py)
 import own_session  # noqa: E402  the one reader of the roster rows and the created session ids (hooks/own_session.py)
+import limits  # noqa: E402  the one reader of the fixed limits, the live hooks/limits.json (hooks/limits.py)
 SESSION = "session-start-cases"  # the session id every run_hook payload names
 VCS = "g" + "it"  # assembled so this file cannot itself look like the command it tests
 IDENT = ["-c", "user.email=session-start-cases@example.invalid", "-c", "user.name=session-start-cases"]
@@ -143,18 +145,28 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
             path = os.path.join(self.primary, ".claude", "worktrees", "agent-s%03d" % self.made)
             vcs(self.primary, "worktree", "add", "-q", "--detach", "--no-checkout", path, "HEAD")
 
-    def point_at(self, layout_json=None):
+    def point_at(self, layout_json=None, folders=()):
         """A pointer dir with lint/layout.py and layout.json, named by the config's CLAUDE.md. A second call rewrites
-        the same files."""
+        the same files. `folders` copies those repo folders whole, as tracked_tree lists them, so a layout that reads
+        hooks/ beside it finds that folder in the pointer too."""
         pointer = os.path.join(self.root, "pointer")
         os.makedirs(os.path.join(pointer, "lint"), exist_ok=True)
-        for name in ("layout.py", "layout.json"):
-            shutil.copy(os.path.join(HERE, "..", "lint", name), os.path.join(pointer, "lint", name))
+        if folders:
+            tracked_tree.copy_tracked(pointer, *folders)
+        else:
+            for name in ("layout.py", "layout.json"):
+                shutil.copy(os.path.join(HERE, "..", "lint", name), os.path.join(pointer, "lint", name))
         if layout_json is not None:
             with open(os.path.join(pointer, "lint", "layout.json"), "w", encoding="utf-8") as handle:
                 handle.write(layout_json)
         with open(os.path.join(self.config, "CLAUDE.md"), "w", encoding="utf-8") as handle:
             handle.write("@%s/CLAUDE.md\n" % pointer.replace("\\", "/"))
+
+    def write_extras(self, keys):
+        """The repo's extras file holds `keys` as JSON, beside the kinds key every extras file has."""
+        os.makedirs(os.path.join(self.primary, ".claude"), exist_ok=True)
+        with open(os.path.join(self.primary, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+            json.dump(dict({"kinds": {}}, **keys), handle)
 
     def hook_launch(self, remote=None, fetch_timeout="30", session_cwd=None, source=None, compact=False,
                     remote_session_id=None, path_dir=None, trace_file=None, ref=None, session_id=SESSION, role=None):
@@ -236,12 +248,6 @@ class SessionStartAgentWorktreeNoticeTests(unittest.TestCase):
 
 class SessionStartCautionTests(SessionStartAgentWorktreeNoticeTests):
     """The repo's caution level prints once at session start (decision repo-kind-and-caution)."""
-
-    def write_extras(self, keys):
-        """The repo's extras file holds `keys` as JSON, beside the kinds key every extras file has."""
-        os.makedirs(os.path.join(self.primary, ".claude"), exist_ok=True)
-        with open(os.path.join(self.primary, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
-            json.dump(dict({"kinds": {}}, **keys), handle)
 
     def assert_unknown_caution(self, lines):
         """The unknown line prints once, never a public line. Layout.py's facts and acts come with it, which
@@ -833,6 +839,28 @@ STANDING_ROSTER_ROWS = [roster_row("Coordinator", "claude settings coordinator",
                         roster_row("Consultant", "owner's voice", ROSTER_CONSULTANT_ID),
                         roster_row("Batch runner", "batch runner 10", ROSTER_RUNNER_ID),
                         roster_row("Arbiter", "arbiter", ROSTER_ARBITER_ID)]
+# The roster render's cut (hooks/own_session.py roster_session_lines, through hooks/hook_text.py fit): a fixture stdout cap,
+# so forty rows overrun it and three fit. The rows' ids are numbered, so a case can name the first ones.
+ROSTER_CAP = 1500
+ROSTER_CAP_ID = "session_01RosterCap%04dXy"
+# The worst case: every part that can grow, at its largest. The roster alone is about 11,000 characters, and the caution
+# level adds about 6,000 more, so the parts each fit to the cap alone and the sum still overruns it.
+WORST_ROWS = 120
+WORST_FACTS = 40
+WORST_ROW_ID = "session_01Worst%06d"
+
+
+def worst_facts():
+    return ["worst fact %03d: %s" % (number, "x" * 120) for number in range(WORST_FACTS)]
+
+
+def worst_layout_json():
+    """The live layout with the worst case's facts first on the private-solo level, the level a private visibility names."""
+    with open(os.path.join(HERE, "..", "lint", "layout.json"), encoding="utf-8") as handle:
+        layout = json.load(handle)
+    level = layout["cautions"]["private-solo"]
+    level["facts"] = worst_facts() + level["facts"]
+    return json.dumps(layout)
 
 
 class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
@@ -1126,6 +1154,37 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         self.assert_records_standing(ROSTER_COORD_ID,
                                      "a start on a fetched roadmap ref did not record the standing role")
 
+    def test_worst_case_render_stays_under_the_stdout_cap(self):
+        # The largest session start these fixtures build: the cloud tier line, a roster of WORST_ROWS rows, a caution level
+        # with WORST_FACTS more facts, and each warning this fixture can fire. Fitting each part to the cap cannot bound
+        # their sum, so this case measures the whole stdout against field_cap("stdout") on the live limits file.
+        cap = limits.field_cap("stdout")
+        self.assertIsNotNone(cap, "scope: no enforced, verified row in hooks/limits.json caps the stdout field")
+        self.put_record(roster_record([roster_row("Batch runner", "batch runner %d" % number, WORST_ROW_ID % number)
+                                       for number in range(WORST_ROWS)]))
+        self.add_agent_worktrees(51)  # more than 50: the agent worktree notice
+        vcs(self.primary, "config", "--local", "core.worktree", self.primary)  # after the worktrees: the core.worktree warning
+        with open(os.path.join(self.config, "settings.json"), "w", encoding="utf-8") as handle:
+            handle.write('{"hooks": {}}\n')  # no SessionEnd hook: the disarmed notice
+        self.write_extras({"visibility": "private"})
+        self.point_at(layout_json=worst_layout_json(), folders=("lint", "hooks"))
+        lines = self.run_hook(remote="true", source="startup")
+        text = "\n".join(lines) + "\n"
+        printed = {
+            "the cloud tier line": any(line.startswith("session tier:") for line in lines),
+            "the first roster row": WORST_ROW_ID % 0 in text,
+            "the private caution level": "repo caution: private-solo" in lines,
+            "the first caution fact": "repo fact: " + worst_facts()[0] in text,
+            "the core.worktree warning": any("core.worktree is set" in line for line in lines),
+            "the disarmed SessionEnd notice": any("SessionEnd sweep is DISARMED" in line for line in lines),
+            "the agent worktree notice": any("agent worktrees exist" in line for line in lines),
+        }
+        for part, found in printed.items():
+            with self.subTest(part=part):
+                self.assertTrue(found, "scope: the worst case does not print %s, so its size proves nothing" % part)
+        size = len(text.encode("utf-16-le")) // 2
+        self.assertLessEqual(size, cap, "session start prints %d characters of stdout, over the stdout cap of %d" % (size, cap))
+
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
 # so no reader depends on one form of session id. The uuids here are made up.
@@ -1188,6 +1247,51 @@ class RosterLocalIdTests(unittest.TestCase):
     def test_a_created_line_with_no_uuid_names_no_session(self):
         self.assertIsNone(own_session._created_session_id("Created session local_foo"),
                           "_created_session_id reads local_foo, which has no uuid, as a created session id")
+
+
+class RosterRenderCapTests(unittest.TestCase):
+    """roster_session_lines fits its rows to the stdout cap at its source (hooks/own_session.py, through hooks/hook_text.py).
+    The fixture tree (testing/capped_tree.py) caps stdout at ROSTER_CAP characters, so the live limits file is never read.
+    The render keeps the first rows and ends with the more-not-shown line; three rows print whole under the same cap."""
+
+    def setUp(self):
+        self.tree = capped_tree.make_tree(RUN_FOLDER, [capped_tree.stdout_row(ROSTER_CAP)], self.addCleanup)
+        capped_tree.install(self.tree, self.addCleanup)
+        self.own = capped_tree.load(self.tree, "hooks/own_session.py", "own_session_capped")
+
+    def render(self, count):
+        """The roster lines for `count` fixture rows. roster_record is the one seam the read goes through, so it is replaced."""
+        rows = [roster_row("Batch runner", "batch runner %d" % number, ROSTER_CAP_ID % number) for number in range(count)]
+        with mock.patch.object(self.own, "roster_record", return_value=roster_record(rows)):
+            return self.own.roster_session_lines(self.tree)
+
+    def test_forty_rows_are_cut_to_the_cap_and_the_render_ends_with_the_more_line(self):
+        count = 40
+        ids = [ROSTER_CAP_ID % number for number in range(count)]
+        bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
+        self.assertGreater(len(bullets), ROSTER_CAP, "scope: the fixture rows alone are under the cap, so no cut is due")
+        lines = self.render(count)
+        text = "\n".join(lines)
+        self.assertLessEqual(len(text), ROSTER_CAP,
+                             "the roster render is %d characters, over the stdout cap of %d" % (len(text), ROSTER_CAP))
+        kept = [sid for sid in ids if any(sid in line for line in lines)]
+        self.assertTrue(kept, "the roster render names no row")
+        self.assertEqual(kept, ids[:len(kept)], "the roster render keeps rows that are not the first rows, in order")
+        self.assertLess(len(kept), count, "the cap left out no roster row")
+        found = re.search(r"\[(\d+) more not shown", lines[-1])
+        self.assertIsNotNone(found, "the roster render does not end with the more-not-shown line: %r" % lines[-1])
+        self.assertEqual(len(kept) + int(found.group(1)), count,
+                         "the more-not-shown line does not count the rows left out")
+
+    def test_three_rows_print_whole_under_the_same_cap(self):
+        ids = [ROSTER_CAP_ID % number for number in range(3)]
+        bullets = "\n".join(roster_row("Batch runner", "batch runner %d" % number, sid) for number, sid in enumerate(ids))
+        self.assertLess(len(bullets), ROSTER_CAP, "scope: three fixture rows are not under the cap")
+        text = "\n".join(self.render(3))
+        self.assertLessEqual(len(text), ROSTER_CAP, "control: a three-row roster render is over the cap")
+        for sid in ids:
+            self.assertIn(sid, text, "control: a three-row roster does not print row %s whole" % sid)
+        self.assertNotIn("more not shown", text, "control: a three-row roster prints a more-not-shown line")
 
 
 class SessionStartLivePinNoticeTests(SessionStartAgentWorktreeNoticeTests):
