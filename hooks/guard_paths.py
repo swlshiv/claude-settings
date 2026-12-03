@@ -17,8 +17,8 @@ import guard_core
 from guard_checkout import drive_form_cwd
 from guard_cite import RECORD_LAYOUT_FILE
 from guard_core import (
-    AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, POWERSHELL_CALL, REPLAY_MARKS, WRITER_ROLE, _expanded, agent_role,
-    basename, is_worktree, norm, record, refuse,
+    AUTHOR_ROLE, BUILDER_ROLE, DESIGNER_ROLE, MARK_START, MARK_STOP, POWERSHELL_CALL, REPLAY_MARKS, ROLE_MARK,
+    WRITER_ROLE, _expanded, agent_role, basename, is_worktree, mark_role, norm, record, refuse,
 )
 from guard_frozen import _shell_write_hit, interpreter_write_hit
 from guard_merge import settings_roots
@@ -921,6 +921,38 @@ def upstream_kept(root: str, orig: str, onto: str):
     return [p for p in replayed if p not in set(moved)]
 
 
+def role_mark_skips(gitdir: str, entries) -> set:
+    """The indexes in `entries` (the HEAD reflog, oldest first) of the commits a test-author made: those after its
+    start mark and at or before its stop mark, a pair that names one agent id. A mark line is `<sha> <kind> <id>`.
+    Each failure skips nothing, so the builder's window only widens: a missing or unreadable file, a start with no
+    stop, a stop with no start, ids that differ, a sha the reflog lacks, or a stop that comes at or before its start.
+    A start's own commit is not skipped, so a builder's commit made before the author started stays counted. The start
+    takes the last reflog entry at its sha, the narrowest window; the stop takes the first entry after it."""
+    try:
+        with open(os.path.join(gitdir, ROLE_MARK), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return set()
+    shas = [sha for sha, _subject in entries]
+    skipped, started = set(), {}
+    for line in lines:
+        mark = line.split()
+        if len(mark) != 3:
+            continue
+        sha, kind, agent = mark
+        if kind == MARK_START:
+            started[agent] = sha
+        elif kind == MARK_STOP and agent in started:
+            first = started.pop(agent)
+            if first not in shas:
+                continue
+            begin = len(shas) - 1 - shas[::-1].index(first)
+            end = next((i for i in range(begin + 1, len(shas)) if shas[i] == sha), None)
+            if end is not None:
+                skipped.update(range(begin + 1, end + 1))
+    return skipped
+
+
 def own_changes(root: str, top: str = ""):
     """The agent's own change, as a list of `(old, new, paths, kind, conflicts)`; None when git could not
     answer: unknown, never clear. `new` None is the working tree, and `old` '' is no commit. `conflicts`
@@ -949,7 +981,10 @@ def own_changes(root: str, top: str = ""):
         return None
     entries = [line.partition(" ")[::2] for line in log.stdout.splitlines() if line.strip()][::-1]
     kinds = {}
-    for sha, subject in entries:
+    author = role_mark_skips(gitdir.stdout.strip(), entries)
+    for index, (sha, subject) in enumerate(entries):
+        if index in author:
+            continue
         kind = entry_kind(subject)
         if kind in (OWN, NOTED):
             kinds.setdefault(sha, kind)
@@ -1710,3 +1745,5 @@ def judge_stop(payload) -> None:
         sys.exit(0)
     elif found or noted:
         record("SubagentStop", "noted", diff_rule(role), found or noted[0])
+    if role == AUTHOR_ROLE:
+        mark_role(where, MARK_STOP, payload.get("agent_id"))   # after the judge: the author's own stop reads an open window
