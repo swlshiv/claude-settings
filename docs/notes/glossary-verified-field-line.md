@@ -1,0 +1,1 @@
+- glossary-verified-field-line: GLOSSARY.md lacks a line that the limits row field `verified` is not the Verified line. Limit rows are the subject of decision outsider-fixed-numbers (the fixed-limit home). Seen: 2026-12-02 x1

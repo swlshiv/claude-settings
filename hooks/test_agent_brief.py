@@ -6,6 +6,10 @@ Run it from the repository root:
 
     python hooks/test_agent_brief.py
 
+A name prefix after the file runs only the cases whose name starts with it:
+
+    python hooks/test_agent_brief.py cut
+
 Contract (the hook's own docstring). On each agent start
 the hook prints one JSON object on stdout and exits 0:
     {"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": "<text>"}}
@@ -35,6 +39,9 @@ the hook prints one JSON object on stdout and exits 0:
   with the note folder and the old notes file from lint/layout.py. The note form sits on one line, and the
   old notes file line says it takes deletes only. A changed or added rule in that list reaches the brief
   with no edit to the hook.
+- A notes list past the enforced cap of additionalContext (hooks/limits.json, cut by hooks/hook_text.py fit) keeps the
+  standing rules whole and first and the first notes in order, and ends with an "N more" line and a pointer. A brief
+  under the cap is not cut.
 - Junk or empty stdin, or an internal error: no output on stdout, exit 0, and at most one stderr
   line that starts `agent_brief:`. The hook fails open.
 
@@ -59,6 +66,8 @@ import guard  # noqa: E402  the one reader of agent frontmatter keys (guard.fron
 import guard_core  # noqa: E402  the one home of the refuter role's name (REFUTER_ROLE), read below and never typed here
 import guard_shared_tree  # noqa: E402  the one home of the discard flags (RESET_DISCARD_FLAGS), read below and never typed here
 from tool_lists_test import tokens, unread_list  # noqa: E402  the one reader of tool lists (hooks/tool_lists_test.py)
+import hook_text  # noqa: E402  the one cutter of hook text (hooks/hook_text.py): the brief's size and more line are checked against it
+import limits  # noqa: E402  the one reader of the caps (hooks/limits.py field_cap), so the cap is never a literal here
 sys.path.append(os.path.join(os.path.dirname(HERE), "lint"))  # appended: a module already in sys.modules wins
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
@@ -1384,28 +1393,101 @@ add("note rules unread: a check_record_slugs that will not import leaves the bri
     "custom", fn=note_rules_unread_check)
 
 
+# HOOK TEXT CAP: additionalContext goes through hook_text.fit, so a notes list past the enforced cap is cut. The standing
+# rules stay whole and first, the first notes stay in order, and the brief ends with an "N more" line and a pointer.
+CUT_RULES = ["SENTINEL cut rule %04d, a note line that the cut may drop" % i for i in range(220)]  # past the cap
+SHORT_RULES = ["SENTINEL short rule %d, kept whole" % i for i in range(3)]  # under the cap
+MORE_LINE = re.compile(r"(\d+) more\b.*?: (.*?)\]?$")  # the count and the pointer, when a line is a more line
+
+
+def cut_check():
+    """A notes list past the cap: the brief is no larger than the cap, its first line is the standing rules, its
+    standing lines are whole, its last line is hook_text's more line with a pointer, and the notes it keeps are the first."""
+    text, problem = stand_in_context(CUT_RULES)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = text.split("\n")
+    if lines[0] != WRITER_RULES[0]:
+        return "the first line is %r, want %r" % (lines[0][:90], WRITER_RULES[0])
+    cap = limits.field_cap("additionalContext")
+    if cap is None:
+        return "limits.field_cap('additionalContext') is None: no enforced row caps the brief"
+    size = hook_text._size(text)
+    if size > cap:
+        return "the brief is %d characters, over the cap of %d, and is not cut" % (size, cap)
+    have = set(lines)
+    for rule in WRITER_RULES:
+        if rule not in have:
+            return "the cut drops a standing line: %r" % rule[:90]
+    found = MORE_LINE.search(lines[-1])
+    if not found:
+        return "the last line is not an 'N more' line: %r" % lines[-1][:90]
+    count, pointer = int(found.group(1)), found.group(2)
+    if not pointer.strip():
+        return "the 'N more' line names no pointer: %r" % lines[-1][:90]
+    if lines[-1] != hook_text._more(count, pointer):
+        return "the 'N more' line is not hook_text's form: %r" % lines[-1][:90]
+    kept = [rule for rule in CUT_RULES if "- " + rule in have]
+    if not kept:
+        return "the cut keeps no note"
+    if kept != CUT_RULES[:len(kept)]:
+        return "the notes kept are not the first ones, in order"
+    if len(kept) + count != len(CUT_RULES):
+        return "the brief keeps %d notes and says %d more, want %d in all" % (len(kept), count, len(CUT_RULES))
+    return None
+
+
+def short_check():
+    """Control, green on the old code: a short notes list stays whole, every rule in order, the last line the last rule,
+    and no more line."""
+    text, problem = stand_in_context(SHORT_RULES)
+    if problem:
+        return problem
+    scope = scope_check("builder")(text)  # scope before the subject
+    if scope:
+        return scope
+    lines = text.split("\n")
+    if any(MORE_LINE.search(line) for line in lines):
+        return "a short notes list holds an 'N more' line"
+    for rule in SHORT_RULES:
+        if "- " + rule not in lines:
+            return "a short notes list lacks its rule %r" % rule[:90]
+    if lines[-1] != "- " + SHORT_RULES[-1]:
+        return "a short brief does not end with its last rule: %r" % lines[-1][:90]
+    return None
+
+
+add("cut: a notes list past the enforced cap keeps the standing rules first, the first notes, and an N more line with a pointer",
+    "custom", fn=cut_check)
+add("cut control: a short notes list stays whole, with every rule and no more line", "custom", fn=short_check)
+
+
 def main():
     try:
-        return run_cases()
+        return run_cases(sys.argv[1] if len(sys.argv) > 1 else "")  # a name prefix runs its cases; none runs all
     finally:
         if RUN_FOLDER is not None:
             shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder
 
 
-def run_cases():
-    if case_runner_test.no_cases_exit(CASES, "test_agent_brief"):
+def run_cases(prefix=""):
+    cases = [case for case in CASES if case["name"].startswith(prefix)]
+    if case_runner_test.no_cases_exit(cases, "test_agent_brief"):
         return 1
     failed = 0
-    for case in CASES:
+    for case in cases:
         note = dispatch(case)
         failed += 0 if note is None else 1
         print("%s  %s  %s" % ("PASS" if note is None else "FAIL", case["name"],
                               "" if note is None else "(%s)" % note))
     print()
     if failed:
-        print("test_agent_brief FAIL: %d of %d cases wrong" % (failed, len(CASES)))
+        print("test_agent_brief FAIL: %d of %d cases wrong" % (failed, len(cases)))
         return 1
-    print("test_agent_brief PASS: %d of %d cases right" % (len(CASES), len(CASES)))
+    print("test_agent_brief PASS: %d of %d cases right" % (len(cases), len(cases)))
     return 0
 
 

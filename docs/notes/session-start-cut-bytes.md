@@ -1,0 +1,1 @@
+- session-start-cut-bytes: hooks/session_start.sh `cut -c1-400` cuts a line at a byte count, not at the helper. Plain stdout is out of scope by Sim Manager pick 1. Decision outsider-fixed-numbers (a fixed number that cuts a run needs an outsider's or the owner's pick). Seen: 2026-12-02 x1

@@ -158,6 +158,10 @@ def case_pointer_constant():
     check("local_time has NOW_CENTRAL_POINTER: a leading space, then a sentence that names now-central",
           isinstance(POINTER, str) and POINTER.startswith(" ") and "now-central" in POINTER,
           "NOW_CENTRAL_POINTER is %r (module %s)" % (POINTER, LOAD_ERROR or "loaded"))
+    # The pointer also names the fill mark. The whole sentence is pinned in lint/test_now_central.py.
+    check("local_time NOW_CENTRAL_POINTER names the fill: or write `@@NOW@@` through `now-central --fill`",
+          isinstance(POINTER, str) and "or write `@@NOW@@` through `now-central --fill`" in POINTER,
+          "NOW_CENTRAL_POINTER is %r (module %s)" % (POINTER, LOAD_ERROR or "loaded"))
 
 
 def case_real_clock():
@@ -306,6 +310,51 @@ CLI_BLOCKED = (
     "sys.argv = [path]\n"
     "runpy.run_path(path, run_name='__main__')\n"
 )
+
+
+PAGE_NOTE_REMEDY = "Jot it by hand"  # the remedy's words; the case checks where they sit, not how the line is laid out
+
+
+def case_page_note_failure_remedy_first():
+    """--page-note, a note the inbox cannot save: additionalContext opens with the remedy, and the reason follows it."""
+    root = tempfile.mkdtemp(prefix="page_note_", dir=ROOT)
+    cfg = os.path.join(root, "cfg")
+    os.makedirs(cfg)
+    with open(os.path.join(cfg, "handoffs"), "w", encoding="utf-8") as f:  # a file where the handoffs folder goes: the save fails
+        f.write("not a folder\n")
+    note = json.dumps({"id": "n1", "data": {"note": "check the cut", "n": 1, "item": "item one",
+                                            "at": "2026-12-02T17:00:00Z"}})
+    body = {"hook_event_name": "PostToolUse", "session_id": "page-note-remedy", "tool_name": "ArtifactData",
+            "tool_input": {"action": "get", "collection": "answers",
+                           "url": "https://claude.ai/artifact/page-note-fixture"},
+            "tool_response": note}
+    env = dict(os.environ, CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg)
+    for name in ("MAILBOX_REPO", "MAILBOX_CACHE", REMOTE_ENV):
+        env.pop(name, None)
+    try:
+        proc = subprocess.run([sys.executable, MODULE_PATH, "--page-note"], input=json.dumps(body),
+                              capture_output=True, text=True, env=env, timeout=30)
+    except subprocess.TimeoutExpired:
+        check("page note save fails: the hook finishes within 30 s", False, "timed out")
+        shutil.rmtree(root, ignore_errors=True)
+        return
+    shutil.rmtree(root, ignore_errors=True)
+    try:
+        hso = json.loads(proc.stdout.strip().splitlines()[-1])["hookSpecificOutput"]
+        event, ctx = hso["hookEventName"], hso["additionalContext"]
+    except (IndexError, ValueError, KeyError, TypeError) as e:
+        check("page note save fails: the hook prints a PostToolUse additionalContext", False,
+              "stdout=%r stderr=%r (%s)" % (proc.stdout[-200:], proc.stderr.strip()[-300:], e))
+        return
+    # The scope first: the save really failed, so the failure line is the one under test.
+    check("page note save fails: a PostToolUse additionalContext says the note was not saved",
+          event == "PostToolUse" and isinstance(ctx, str) and "not saved" in ctx, "got %r" % (ctx,))
+    first = re.split(r"\n|(?<=[.!?])\s", ctx, maxsplit=1)[0]  # the first sentence or line
+    check("page note save failure: the remedy is in the first sentence of additionalContext",
+          PAGE_NOTE_REMEDY.lower() in first.lower(),
+          "the first sentence is %r; the remedy is not first in %r" % (first, ctx))
+    check("page note save failure: the reason stays in additionalContext",
+          "handoffs" in ctx, "the reason is missing from %r" % (ctx,))
 
 
 def case_cli_no_tz_database():
@@ -4146,6 +4195,7 @@ def suite_cases():
         case_cli_hook_shape,
         case_cli_agent,
         case_cli_agent_old_flag,
+        case_page_note_failure_remedy_first,
         case_cli_no_tz_database,
         case_cwd_gone_prints_one_remedy_line,
         case_cwd_present_prints_no_remedy_line,

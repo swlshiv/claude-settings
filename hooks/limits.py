@@ -51,6 +51,12 @@ def _check_row(row, index):
         raise LimitsError("%s: field 'owner_picked' is not true or false" % where)
     if NAMES_OWNER.search(row["imposer"]) and picked is not True:
         raise LimitsError("%s: imposer is the owner, so field 'owner_picked' must be true" % where)
+    for flag in ("enforced", "verified"):
+        if flag in row and not isinstance(row[flag], bool):
+            raise LimitsError("%s: field '%s' is not true or false" % (where, flag))
+    names = row.get("fields")
+    if names is not None and (not isinstance(names, list) or not all(isinstance(n, str) and n for n in names)):
+        raise LimitsError("%s: field 'fields' is not a list of field names" % where)
 
 
 def rows(path=None):
@@ -83,3 +89,14 @@ def limit(limit_id, path=None):
         if row["id"] == limit_id:
             return row["value"]
     raise KeyError(limit_id)
+
+
+def field_cap(field, path=None):
+    """The cap in characters for a hook output field, or None when no row caps it.
+
+    A row caps a field only when its `fields` list names it and both `enforced` and `verified` are true.
+    The smallest such row wins. A row with no `fields` caps nothing, so an unverified or unenforced row stays a reference.
+    """
+    caps = [row["value"] for row in rows(path)
+            if row.get("enforced") is True and row.get("verified") is True and field in row.get("fields", ())]
+    return min(caps) if caps else None

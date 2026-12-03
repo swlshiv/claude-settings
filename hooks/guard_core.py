@@ -2518,6 +2518,31 @@ def agent_role(payload) -> str:
     return role if role in (BUILDER_ROLE, AUTHOR_ROLE, WRITER_ROLE, DESIGNER_ROLE) else ""
 
 
+# The file in a worktree's own git folder where a test-author's start and stop each append one line,
+# `<HEAD sha> test-author-start|test-author-stop <agent id>`. The reflog names no role, so the marks tell a builder's
+# commits from the author's (`role_mark_skips` in guard_paths.py reads them).
+ROLE_MARK = "role-mark"
+MARK_START, MARK_STOP = AUTHOR_ROLE + "-start", AUTHOR_ROLE + "-stop"
+
+
+def mark_role(where: str, kind: str, agent_id) -> None:
+    """Append `<HEAD sha> <kind> <agent id>` to the worktree's `ROLE_MARK`. One read of git and one small append,
+    called once at a test-author's start and once at its stop, never on an ordinary tool call. A failed read or write,
+    or an id with whitespace, leaves no mark, and a missing mark skips nothing: the worst case is a false refusal."""
+    if not where or not isinstance(agent_id, str) or not agent_id or agent_id.split() != [agent_id]:
+        return
+    found = _git(where, "rev-parse", "--absolute-git-dir", "HEAD")
+    # One path per line: a git folder path may hold a space, so the lines are never split on whitespace.
+    names = found.stdout.splitlines() if found is not None and found.returncode == 0 else []
+    if len(names) != 2:
+        return
+    try:
+        with open(os.path.join(names[0], ROLE_MARK), "a", encoding="utf-8", newline="\n") as handle:
+            handle.write("%s %s %s\n" % (names[1].strip(), kind, agent_id))
+    except OSError:
+        pass
+
+
 class FamilyCall:
     """The one argument of a family module's `hit(call)` and `shell_hit(call)`. Always set: payload (the hook's
     input), tool, tool_input, cwd, session_id, role (agent_role of the payload) and transcript. A shell call also

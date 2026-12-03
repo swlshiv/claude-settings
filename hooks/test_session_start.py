@@ -3398,8 +3398,9 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         return path
 
     def assert_one_missing_copy_line(self, where, control):
-        """The missing-copy assertions: one main-ref line that names the remedy --check gives and the hook, the rest unchanged.
-        `where` is a repo that carries an installer --check finds unarmed, and `control` is the output with nothing to report."""
+        """The missing-copy assertions: one main-ref line that opens with the remedy --check gives and names the hook, the rest
+        unchanged. `where` is a repo that carries an installer --check finds unarmed, and `control` is the output with nothing
+        to report."""
         code, _, err = self.check(where)
         self.assertEqual(code, 1, "--check should report the missing copy, exit %d: %r" % (code, err))
         err_lines = err.splitlines()
@@ -3414,7 +3415,8 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         self.assertEqual(len(extra), 1, "expected one main-ref line for the missing copy, got %r" % extra)
         self.assertEqual([line for line in lines if line != extra[0]], control.splitlines(),
                          "the other lines changed: %r" % lines)
-        self.assertIn(remedy[0], extra[0], "the line does not name the remedy --check gives: %r" % extra[0])
+        self.assertTrue(extra[0].startswith("Remedy: " + remedy[0]),
+                        "the main-ref line does not open with the remedy --check gives: %r" % extra[0])
         self.assertIn(hook, extra[0], "the line does not name the missing hook %r: %r" % (hook, extra[0]))
         self.assertEqual(self.last_stderr, "", "the hook wrote to stderr: %r" % self.last_stderr)
 
@@ -3548,7 +3550,7 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
 
     def test_a_list_line_over_400_characters_is_cut_to_400_and_the_remedy_prints_whole(self):
         """The installer's stderr: one list line over 400 characters, then a Remedy line. The 400-character cap is on the list
-        part only, so the printed line is the list's first 400 characters, one space, and the whole Remedy line."""
+        part only, so the printed line is the whole Remedy line, one space, then the list's first 400 characters."""
         list_text = "main-ref copy is behind main: " + " ".join("item-%03d" % number for number in range(120))
         remedy = "Remedy: sh githooks/main-ref/install.sh"
         self.assertGreater(len(list_text), 400, "scope: the list line is not over 400 characters")
@@ -3566,9 +3568,29 @@ class SessionStartMainRefTests(SessionStartAgentWorktreeNoticeTests):
         found = [line for line in self.normal(text, where).splitlines() if "main-ref" in line]
         self.assertEqual(len(found), 1, "expected one main-ref line for the long list, got %r" % found)
         line = found[0]
-        self.assertTrue(line.endswith(" " + remedy), "the Remedy line is not printed whole after the list: %r" % line)
-        listed = line[:-len(" " + remedy)]
+        self.assertTrue(line.startswith(remedy + " "), "the Remedy line is not printed whole before the list: %r" % line)
+        listed = line[len(remedy + " "):]
         self.assertEqual(listed, list_text[:400], "the list part is %d characters, want its first 400: %r" % (len(listed), listed))
+
+    def test_main_ref_remedy_first(self):
+        """The installer's stderr: a short list line, then a Remedy line. The printed line opens with the Remedy line, one space,
+        then the list, so the line the reader acts on comes first. Under the cap, so the list prints whole."""
+        list_text = "main-ref copy is behind main: item-001 item-002"
+        remedy = "Remedy: sh githooks/main-ref/install.sh"
+        installer = os.path.join(self.root, "remedy-first-install.sh")
+        self.put(installer, "#!/bin/sh\n# main-ref-check: 1\necho '%s' >&2\necho '%s' >&2\nexit 1\n" % (list_text, remedy),
+                 newline="\n")
+        where = self.make_repo("remedy-first")
+        self.ship(where, installer=installer)
+        code, _, err = self.check(where)
+        self.assertEqual(code, 1, "scope: the fixture should exit 1, exit %d: %r" % (code, err))
+        self.assertEqual(err.splitlines(), [list_text, remedy], "scope: the fixture did not print its list and Remedy lines: %r" % err)
+        code, text = self.session(where)
+        self.assertEqual(code, 0, "the hook exited %d" % code)
+        self.assertEqual(self.last_stderr, "", "the hook wrote to stderr: %r" % self.last_stderr)
+        found = [line for line in self.normal(text, where).splitlines() if "main-ref" in line]
+        self.assertEqual(len(found), 1, "expected one main-ref line, got %r" % found)
+        self.assertEqual(found[0], remedy + " " + list_text, "the main-ref line does not open with the Remedy line: %r" % found[0])
 
     @unittest.skipIf(DASH is None, DASH_SKIP)
     @unittest.skipIf(os.name == "nt", SH_SHIM_SKIP)
