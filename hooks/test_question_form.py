@@ -2104,6 +2104,7 @@ MARKED_QUESTION = "quartzcontrol zephyrnote zephyrtodo: which reader is named?"
 
 
 def case_past_rulings_finds_a_note_and_a_todo_item():
+    # past_rulings also searches the notes and the todo list (owner, 15:03 CST Dec 2, 2026, ruling 53a).
     import question_form  # the one form check (hooks/question_form.py)
     fn = getattr(question_form, "past_rulings", None)
     check("past rulings stores: question_form.past_rulings exists", callable(fn), "missing function")
@@ -2133,6 +2134,32 @@ def case_past_rulings_empty_or_absent_stores_never_refuse():
           CONTROL_MARK in text, text[:300])
     check("past rulings empty: an empty or absent store is never an unreadable source",
           not question_form.unreadable_sources(unknown), str(unknown)[:300])
+
+
+FLOOD_DECISION_TEXT = "The review gate keeps one reader per record."  # shares only the common word review with the question
+
+
+def case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap():
+    # Catches: a decision record whose one shared word is common, pushed out of the candidates by 1400 newer notes that
+    # share the same word. The notes are dated after the undated decision, so the cut takes the decision first.
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "past_rulings", None)
+    check("past rulings flood: question_form.past_rulings exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    notes = {"flood-note-%04d" % i: "Background note %04d: the review stack and its model pins stay as they are (owner ruling, "
+                                    "2026-12-01 09:00 CST)." % i for i in range(1400)}
+    repo = tcj.make_repo("past-flood-decision", decisions={"review-gate-record": FLOOD_DECISION_TEXT}, notes=notes)
+    question = "review which lane leaves"  # shares only the common word review with the decision and with each note
+    candidates, unknown = fn(question, repo)
+    text = "\n".join(candidates)
+    check("past rulings flood: the flood is over the candidate cap, so the cut is real",
+          len(text) > question_form.CANDIDATES_CAP, "%d characters, cap %d" % (len(text), question_form.CANDIDATES_CAP))
+    check("past rulings flood: the one-word decision record is found before the cut (control)",
+          FLOOD_DECISION_TEXT in text, text[:200])
+    block = question_form.candidates_block(candidates, unknown, [question])
+    check("past rulings flood: the one-word decision record survives the candidate cap",
+          FLOOD_DECISION_TEXT in block, block[:200])
 
 
 def case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap():
@@ -4879,7 +4906,8 @@ def main():
                  case_key_overlap_resend_and_fact_lists, case_key_overlap_similar_questions_clash,
                  case_past_rulings_skips_the_debt_notes_file,
                  case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_empty_or_absent_stores_never_refuse,
-                 case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap, case_past_rulings_finds_a_ledger_gripe,
+                 case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap,
+                 case_past_rulings_one_common_word_record_survives_a_flood_under_the_cap, case_past_rulings_finds_a_ledger_gripe,
                  case_refusal_naming_an_unshown_note_is_bogus, case_refusal_naming_an_unshown_todo_item_is_bogus,
                  case_refusal_naming_an_unshown_gripe_is_bogus, case_refusal_citing_an_unshown_decision_is_bogus,
                  case_refusal_citing_a_shown_note_is_cited, case_refusal_citing_a_shown_note_by_docs_path_is_cited,
