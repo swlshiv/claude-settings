@@ -172,7 +172,7 @@
 # and no others, once per process: no count cap, so the store grows with the saves of 7 days. That prune lists the folder once and stats each file in it
 # (0.03 s for a store of 5000 saved passes on one Mac, one sample, not pinned); later saves of the process write their own file only. No timer, no lasting
 # process. CI_JOB_NO_CACHE=1 turns the cache off.
-import ast, concurrent.futures, hashlib, importlib.util, json, os, posixpath, re, shlex, shutil, subprocess, sys, tempfile, threading, time
+import concurrent.futures, hashlib, importlib.util, json, os, posixpath, re, shlex, shutil, subprocess, sys, tempfile, threading, time
 BIN = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "hooks"))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "lint"))
