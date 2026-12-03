@@ -4,7 +4,7 @@
 #   per suite: code (any non-docs file changed), mods (a path under mods/, or a .md path under skills/plain-english-map/: the mod tests and the
 #   map skill tests, one CI step in each of the `checks`, `checks-windows` and `checks-macos` jobs), guard (guard mutation test), sweep (janitor mutation test), shoot (the checks-shoot and checks-waiting-page jobs: the bin/shoot suite and the page suites, which install a browser).
 #   The `checks` lint job and the checks-merge-install, checks-install-checkout and checks-merge-git jobs have no flag of their own (their suites carry `code`). A records-only run skips their suites with the rest (records_only_skip, below); the `checks` job still starts on a comment-only delta, for its lints.
-#   checks_macos gates both checks-macos and checks-macos-b.
+#   checks_macos gates checks-macos, checks-macos-b and checks-macos-sweep.
 #   per lint step (the four pull-request steps of the `checks` job; each runs only when a file its lint reads changed):
 #     lint_red_run (Red-run trailer: any non-.md path, and a .md path under a test folder, since lint/check_red_run.py asks hooks/guard.py is_test_rel),
 #     lint_plan_refuter (Plan refuter line: a path under docs/plans/, and the files lint/check_plan_refuter.py imports),
@@ -103,14 +103,14 @@ if [ -n "$files" ]; then
       # The test-run signing opt-out helper: suites in every job import it.
       lint/_test_git.py|lint/_test_git.sh|lint/_test_git.mjs) on="$on $ALL " ;;
       bin/ci-job) on="$on code " ;;
-      # bin/ios-ship: macOS only. Its suite runs in the shell-macos job, under /bin/bash 3.2.
+      # bin/ios-ship: macOS only. Its suite runs in the shell-macos job under /bin/bash 3.2 and in shell-macos-2 under bash on PATH.
       bin/ios-ship|lint/test_ios_ship.sh) on="$on $S code " ;;
-      # bin/sim-test: macOS only, like bin/ios-ship. Its suite runs in the shell-macos job, and runs the real bin/sim-lease
-      # beside the script, so an edit to bin/sim-lease turns the same job on. bin/sim-lease is also a guard-suite read file
+      # bin/sim-test: macOS only, like bin/ios-ship. Its suite runs in the shell-macos and shell-macos-2 jobs, and runs the real bin/sim-lease
+      # beside the script, so an edit to bin/sim-lease turns the same jobs on. bin/sim-lease is also a guard-suite read file
       # (GUARD_READ_FILES in hooks/mutate_guard.py), so it sets `guard` too.
       bin/sim-test|lint/test_sim_test.sh) on="$on $S code " ;;
       bin/sim-lease) on="$on $S code guard " ;;
-      # bin/duo-fold: macOS only (bash 3.2 script for the iPhone Duo). Its suite runs in the shell-macos job.
+      # bin/duo-fold: macOS only (bash 3.2 script for the iPhone Duo). Its suite runs in the shell-macos and shell-macos-2 jobs.
       bin/duo-fold|lint/test_duo_fold.sh) on="$on $S code " ;;
       # bin/compile-queue: the compile queue's launcher; macOS only, and sim-test and ios-ship call it, so their job runs too.
       bin/compile-queue) on="$on $S code " ;;
