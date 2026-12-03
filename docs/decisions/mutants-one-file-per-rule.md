@@ -25,7 +25,7 @@ Cost: unmeasured, not pinned. The folder is listed, and each row file is compile
 
 ## Not built
 
-- No row file exists in `hooks/mutants/` yet. The live guard on `stable` refuses a test-author's write there until the guard change is installed. The first two row files, for the guard change itself, follow in their own pull request.
+- `hooks/mutants/` holds one row file so far, `worktree-home.py`. The live guard on `stable` refuses a test-author's write there until the guard change is installed.
 - The literal table is not moved into row files. Its rows stay where they are.
 
 ## Limits
