@@ -1096,19 +1096,29 @@ class ResolveTests(StaleCase):
                 self.assertEqual(self.stale.resolves(rev), expected, "%s does not resolve as pinned" % rev)
 
 
+def pinned_set():
+    """The files bin/ste-changed pins: hooks/pin_files.py reads LINT_ENTRIES and LINT_HAND from that source and walks the imports,
+    the one home of the walk. Imported here, not at the top, so an old commit without the module fails on an assert."""
+    hooks = os.path.join(ROOT, "hooks")
+    if hooks not in sys.path:
+        sys.path.insert(0, hooks)
+    import pin_files  # noqa: E402  the one home of the pinned set (hooks/pin_files.py)
+    return set(pin_files.from_source(os.path.join(ROOT, "bin", "ste-changed"), ROOT))
+
+
 class PinTests(unittest.TestCase):
-    """bin/ste-changed LINT_FILES is the pin check's list of files the step runs. It must name each one."""
+    """The files bin/ste-changed pins for the step must name each one the pin check imports."""
 
     def test_lint_files_holds_every_repo_file_the_check_imports(self):
-        listed = tuple_named(os.path.join(ROOT, "bin", "ste-changed"), "LINT_FILES")
+        listed = pinned_set()
         needed = repo_modules_imported(MODULE) + paths_loaded_by_path(MODULE) + ["lint/stale_cites.py"]
-        self.assertEqual([f for f in needed if f not in listed], [], "bin/ste-changed LINT_FILES lacks these")
+        self.assertEqual([f for f in needed if f not in listed], [], "bin/ste-changed's pinned set lacks these")
 
     def test_the_py_facts_file_stale_cites_loads_by_path_is_in_lint_files(self):
         self.assertIn("skills/plain-english-map/scripts/lib/py-facts.py", paths_loaded_by_path(MODULE))  # scope
-        listed = tuple_named(os.path.join(ROOT, "bin", "ste-changed"), "LINT_FILES")
+        listed = pinned_set()
         self.assertIn("skills/plain-english-map/scripts/lib/py-facts.py", listed,
-                      "bin/ste-changed LINT_FILES lacks the py-facts file stale_cites loads by path")
+                      "bin/ste-changed's pinned set lacks the py-facts file stale_cites loads by path")
 
 
 # The pin check in bin/ste-changed hashes the files in LINT_FILES. A module the linter imports that the list leaves out
@@ -1181,7 +1191,7 @@ def pin_drifted(rc, out, pinned):
 
 class PinnedSetTests(unittest.TestCase):
     """The files the pin check hashes include each module the linter imports, with no hand edit, and each data file the
-    step reads. A red case names the cause it fails on; a control passes on origin/main and holds the harness honest."""
+    step reads. A red case names the cause it fails on; a control passes on the product as it stands and holds the harness honest."""
 
     def test_a_module_the_linter_imports_drifts_the_pin_with_no_hand_edit(self):
         def add_sibling(root):
@@ -1217,20 +1227,22 @@ class PinnedSetTests(unittest.TestCase):
                         "lint/ste_lint.py, a listed file, drifts no CI pin of ste-lint (exit %d):\n%s" % (rc, out))
 
     def test_an_import_dropped_from_the_source_list_still_drifts_the_pin(self):
-        listed = ' "hooks/shared_names.py",'
-
         def drop_entry(root):
             with open(os.path.join(root, "bin", "ste-changed"), encoding="utf-8", newline="") as f:
                 text = f.read()
-            self.assertIn(listed, text, "scope: bin/ste-changed's source list does not name hooks/shared_names.py")
-            write(root, "bin/ste-changed", text.replace(listed, "", 1))
+            # The entry is the last item of LINT_ENTRIES, or the first of a pair in a hand list (the form an older commit's
+            # bin/ste-changed holds; bin/red-run runs this case against it). Either way the regex leaves a tuple:
+            # ("lint/ste_lint.py", ) has one item and stays a tuple.
+            text, n = re.subn(r'"lint/layout\.py",?\s*', "", text)
+            self.assertEqual(n, 1, "scope: bin/ste-changed's source list does not name lint/layout.py exactly once")
+            write(root, "bin/ste-changed", text)
         repo, pinned = pin_repo("dropped", drop_entry)
-        self.assertIn("hooks/shared_names.py", linter_closure(repo),
-                      "scope: the linter does not import hooks/shared_names.py")
-        change_commit(repo, "hooks/shared_names.py")
+        self.assertIn("lint/layout.py", linter_closure(repo, ("lint/ste_lint.py",)),
+                      "scope: lint/ste_lint.py does not reach lint/layout.py through its imports")
+        change_commit(repo, "lint/layout.py")
         rc, out = run_pin(repo)
         self.assertTrue(pin_drifted(rc, out, pinned),
-                        "hooks/shared_names.py, which the linter imports, drifts no CI pin once the source list drops it "
+                        "lint/layout.py, which lint/ste_lint.py imports, drifts no CI pin once the source list drops it "
                         "(bin/ste-changed exit %d):\n%s" % (rc, out))
 
     def test_every_module_the_linter_imports_drifts_the_pin(self):
