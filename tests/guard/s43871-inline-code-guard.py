@@ -111,6 +111,47 @@ sh("inline kill nested: sh -c runs a node -e that runs execSync pkill, refused",
    "sh -c \"node -e 'require(\\\"child_process\\\").execSync(\\\"pkill -f node\\\")'\"", "deny",
    "machine-wide-kill", cwd=NOGIT)
 
+# --- kill: a pkill whose pattern is not a literal is the same kill as the typed `pkill -f $NAME`.
+sh("inline kill non-literal: subprocess.run takes a pkill argv with a sys.argv pattern, refused",
+   r"""python3 -c 'import subprocess,sys; subprocess.run(["pkill","-f",sys.argv[1]])'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("inline kill non-literal: os.system runs a pkill f-string with a variable, refused",
+   r"""python3 -c 'import os; os.system(f"pkill -f {p}")'""", "deny", "machine-wide-kill", cwd=NOGIT)
+sh("inline kill non-literal: os.system runs a pkill built by concatenation, refused",
+   r"""python3 -c 'import os; name="node"; os.system("pkill -f " + name)'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("inline kill non-literal: node execSync runs a pkill template with a variable, refused",
+   r"""node -e 'const cp=require("child_process"); cp.execSync(`pkill -f ${p}`)'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+
+# --- kill: a child_process binding made by a destructured require or an ES import is read as the call it is.
+sh("inline kill binding: a destructured require of execSync runs pkill, refused",
+   r"""node -e 'const {execSync}=require("child_process"); execSync("pkill -f node")'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("inline kill binding: an ES named import of execSync runs pkill, refused",
+   r"""node --input-type=module -e 'import { execSync } from "child_process"; execSync("pkill -f node")'""",
+   "deny", "machine-wide-kill", cwd=NOGIT)
+sh("inline kill binding: an ES namespace import runs cp.execSync pkill, refused",
+   r"""node --input-type=module -e 'import * as cp from "child_process"; cp.execSync("pkill -f node")'""",
+   "deny", "machine-wide-kill", cwd=NOGIT)
+
+# Controls: the same shapes with no kill run stay allowed.
+sh("inline kill control: an f-string that prints a pkill text, nothing runs, allowed",
+   r"""python3 -c 'p="node"; print(f"pkill -f {p}")'""", "allow", cwd=NOGIT)
+sh("inline control: a destructured require of fs reads a file, allowed",
+   r"""node -e 'const {readFileSync}=require("fs"); console.log(readFileSync("package.json","utf8").length)'""",
+   "allow", cwd=NOGIT)
+
+# Deny rows beside the red ones: forms the guard already refuses, so each red row's cause stands alone.
+sh("inline kill alias: a cp alias of child_process runs a literal pkill, refused",
+   r"""node -e 'const cp=require("child_process"); cp.execSync("pkill -f node")'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("inline kill ES flag: require under --input-type=module runs a literal pkill, refused",
+   r"""node --input-type=module -e 'require("child_process").execSync("pkill -f node")'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("inline kill plain: pkill -f with a variable name, refused",
+   "pkill -f $NAME", "deny", "machine-wide-kill", cwd=NOGIT)
+
 # --- fail-closed: a reader that raises on `python -c` code refuses the call under guard-crash (the reason is
 # the rule's; the copy injects the raise, and the copy's other modules are the guard's own).
 FAMILY = "fail-closed"
