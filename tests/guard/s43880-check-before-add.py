@@ -19,7 +19,13 @@ GRIPE_SEARCHED = os.path.join(GRIPE_DIR, "searched.jsonl")  # the tool's 0 hits 
 GRIPE_HITS = os.path.join(GRIPE_DIR, "hits.jsonl")  # the tool printed three hits over the sheet
 GRIPE_OTHER_STORE = os.path.join(GRIPE_DIR, "other-store.jsonl")  # the tool's 0 hits line over docs/notes only
 GRIPE_GREP = os.path.join(GRIPE_DIR, "grep.jsonl")  # a plain grep of the sheet that exited 1
+GRIPE_IN_SHEET = os.path.join(GRIPE_DIR, "in-sheet.jsonl")  # the tool ran with --in on the sheet, and its stores line names it
+GRIPE_IN_ABSENT = os.path.join(GRIPE_DIR, "in-absent.jsonl")  # the only call names an --in path with the sheet's file name, absent
 GRIPE_ITEM = 'bin/item-search "resume"'
+GRIPE_IN_ITEM = "bin/item-search --in ledger/claude-settings-open-work.md resume"
+GRIPE_IN_ZERO = "0 hits in docs/notes, ledger/claude-settings-open-work.md for resume"
+GRIPE_IN_ABSENT_ITEM = "bin/item-search --in ledger/old/claude-settings-open-work.md resume"
+GRIPE_IN_ABSENT_OUT = "absent: ledger/old/claude-settings-open-work.md\n0 hits in docs/notes for resume"
 GRIPE_ZERO = "0 hits in ledger/claude-settings-open-work.md for resume"
 GRIPE_THREE = ("ledger/claude-settings-open-work.md:12: the lanes stop at a resume\n"
                "ledger/claude-settings-open-work.md:40: resume the lane\n"
@@ -59,15 +65,19 @@ def write_gripe_transcripts():
     searched = [role_use("s1", "Bash", {"command": GRIPE_ITEM}), role_result("s1", GRIPE_ZERO)]
     hits = [role_use("s2", "Bash", {"command": GRIPE_ITEM}), role_result("s2", GRIPE_THREE)]
     other = [role_use("s3", "Bash", {"command": GRIPE_ITEM}), role_result("s3", GRIPE_OTHER_ZERO)]
+    in_sheet = [role_use("i1", "Bash", {"command": GRIPE_IN_ITEM}), role_result("i1", GRIPE_IN_ZERO)]
+    in_absent = [role_use("i2", "Bash", {"command": GRIPE_IN_ABSENT_ITEM}), role_result("i2", GRIPE_IN_ABSENT_OUT)]
     for path, lines in ((GRIPE_UNSEARCHED, unsearched), (GRIPE_SEARCHED, unsearched + searched),
                         (GRIPE_HITS, unsearched + hits), (GRIPE_OTHER_STORE, unsearched + other),
-                        (GRIPE_GREP, unsearched + grep_none)):
+                        (GRIPE_GREP, unsearched + grep_none), (GRIPE_IN_SHEET, unsearched + in_sheet),
+                        (GRIPE_IN_ABSENT, unsearched + in_absent)):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
 lazy_fixture([GRIPE_SHEET, GRIPE_EMPTY, GRIPE_FULL, GRIPE_FENCED, GRIPE_OTHER], write_gripe_files)
-lazy_fixture([GRIPE_UNSEARCHED, GRIPE_SEARCHED, GRIPE_HITS, GRIPE_OTHER_STORE, GRIPE_GREP], write_gripe_transcripts)
+lazy_fixture([GRIPE_UNSEARCHED, GRIPE_SEARCHED, GRIPE_HITS, GRIPE_OTHER_STORE, GRIPE_GREP, GRIPE_IN_SHEET, GRIPE_IN_ABSENT],
+             write_gripe_transcripts)
 
 
 def gripe_edit(path, old, new):
@@ -105,9 +115,18 @@ gripe_refuse("a gripe under an empty Open gripes section with no search is refus
              GRIPE_UNSEARCHED, gripe_edit(GRIPE_EMPTY, "## Open gripes\n", "## Open gripes\n\n" + GRIPE_BODY + " " + NEW_MARK + "\n"))
 gripe_refuse("a gripe in a sheet of about 2000 lines with no search is refused",
              GRIPE_UNSEARCHED, gripe_edit(GRIPE_FULL, OLD_BULLET, OLD_BULLET + GRIPE_BODY + " " + NEW_MARK + "\n"))
+gripe_refuse("a gripe stating new after an item-search whose --in path is absent is refused",
+             GRIPE_IN_ABSENT, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
+# The refusal's remedy names the --in form, which searches the sheet when no stores file names it. The old remedy names
+# the plain form only, so this case fails there on the printed reason.
+add("check-before-add: the refusal's remedy names the bin/item-search --in form", "deny", rule=GRIPE_RULE,
+    carries="bin/item-search --in", tool="Edit", cwd=NOGIT, transcript=GRIPE_UNSEARCHED,
+    **gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
 
 gripe_allow("a truly new gripe stating new after an item-search with no hits is allowed",
             GRIPE_SEARCHED, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
+gripe_allow("a gripe stating new after an item-search --in the sheet, with no hits, is allowed",
+            GRIPE_IN_SHEET, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
 gripe_allow("a gripe stating new is not judged as new: the search printed three hits and the gripe passes",
             GRIPE_HITS, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
 gripe_allow("a gripe that fits an existing item by id is allowed after the search",
