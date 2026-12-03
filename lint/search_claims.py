@@ -29,6 +29,8 @@ import re
 import sys
 from collections import namedtuple
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
+import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 from _transcript import result_text, tool_results, tool_uses
 
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
@@ -584,9 +586,14 @@ def every_state_pr_search(claims, found):
 
 # ---- the item-search tool (bin/item-search): plain words over the stores that hold a repo's items
 
-NOTES_STORE = "docs/notes"  # the folder of one-line notes; the past-rulings check (hooks/question_form.py) reads it by this name
-TODO_STORE = "docs/todo.md"
-DEFAULT_STORES = ("docs/decisions", "docs/debts", NOTES_STORE, TODO_STORE)
+def _kind_path(name):
+    """The layout's path of kind `name` (lint/layout.json), the one home of where a record lives."""
+    return layout.kinds()[name]["path"].strip("/")
+
+
+NOTES_STORE = _kind_path("notes")  # the folder of one-line notes; the past-rulings check (hooks/question_form.py) reads it by this name
+TODO_STORE = _kind_path("todo")
+DEFAULT_STORES = (_kind_path("decisions"), _kind_path("debts"), NOTES_STORE, TODO_STORE)
 REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
 USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
 STORE_SUFFIXES = (".md", ".txt")
