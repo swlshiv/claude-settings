@@ -244,6 +244,49 @@ class PrintedTest(FixtureCase):
         self.assertTrue(err.getvalue().strip(), "fit with printed= writes no stderr note when head, tail and printed pass the cap")
 
 
+class ShareTest(FixtureCase):
+    """fit(..., share=N): this part keeps one share of the room that printed leaves. The room is the cap less printed, in
+    UTF-16 units, and a part with share N gets that room divided by N. The head and tail stay whole."""
+
+    def fit_share(self, module, head, items, tail, field, printed, share):
+        """fit with share=. A module with no share keyword fails the case by name, before the call."""
+        if "share" not in inspect.signature(module.fit).parameters:
+            self.fail("fit takes no share= keyword, so the part keeps the whole room, not its share")
+        return module.fit(head, items, tail, POINTER, field, printed=printed, share=share)
+
+    def test_share_is_never_over_its_room(self):
+        module = self.hook_text(rows=[STDOUT_ROW])
+        printed = "p" * 2000  # the room left is 8,000 units
+        for share in (2, 3):
+            with self.subTest(share=share):
+                room = (10000 - units(printed)) // share
+                self.assertGreater(units("\n".join([HEAD] + ITEMS + [TAIL])), room,
+                                   "scope: the whole text is under the room, so no cut is due")
+                text = self.fit_share(module, HEAD, ITEMS, TAIL, "stdout", printed, share)
+                self.assertLessEqual(units(text), room,
+                                     "fit(share=%d) returns %d units, over its room of %d" % (share, units(text), room))
+                self.assertIn(HEAD, text, "fit(share=%d) cuts the head" % share)
+                self.assertIn(TAIL, text, "fit(share=%d) drops the tail" % share)
+                kept = [n for n, item in enumerate(ITEMS) if item in text]
+                self.assertTrue(0 < len(kept) < len(ITEMS), "fit(share=%d) keeps no items, or every item" % share)
+                self.assertEqual(kept, list(range(len(kept))), "fit(share=%d) does not keep the first items in order" % share)
+
+    def test_share_uses_its_whole_room(self):
+        module = self.hook_text(rows=[STDOUT_ROW])
+        printed = "p" * 2000
+        for share in (2, 3):
+            with self.subTest(share=share):
+                room = (10000 - units(printed)) // share
+                text = self.fit_share(module, HEAD, ITEMS, TAIL, "stdout", printed, share)
+                self.assertIn("more not shown", text,
+                              "scope: fit(share=%d) keeps every item, so the room proves nothing" % share)
+                # A part given the whole room alone is the same cut: printed = cap - room makes its room exactly `room`.
+                whole_room = module.fit(HEAD, ITEMS, TAIL, POINTER, "stdout", printed="p" * (10000 - room))
+                self.assertEqual(text, whole_room,
+                                 "fit(share=%d) keeps less than its room of %d units: a part given that room alone cuts "
+                                 "to another text" % (share, room))
+
+
 class FixtureControlTest(FixtureCase):
     def test_control_fixture_limits_reads_its_row(self):
         folder = self.fixture(rows=[CHARS_ROW])
