@@ -4151,6 +4151,11 @@ def main() -> None:
     if not isinstance(payload, dict):
         sys.exit(0)  # fail open on a payload that is not an object
     try:
+        import git_reads
+        git_reads.memo_common_dir()  # one common-directory read per start path in this call; the janitor never turns it on
+    except Exception:
+        pass  # a git_reads without the memo still judges: it reads git again each time
+    try:
         guard_core.set_log_session(payload.get("session_id"))  # the last column of every log line
     except Exception:
         pass  # a guard_core without the setter still judges: its line has no session cell (unknown session)
