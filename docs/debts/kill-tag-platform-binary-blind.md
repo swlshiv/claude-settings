@@ -1,0 +1,6 @@
+# On macOS the kill guard cannot read the tag of an Apple binary
+
+- **What.** On the owner Mac, with System Integrity Protection (SIP) on, the environment of an Apple platform binary and of a re-parented `/bin/sleep` is hidden from other processes. `holds_session_tag` (`hooks/proc_env.py`) then reads None, so the kill guard refuses a kill by pid of such a job, fail closed. On the GitHub macOS runner the same read works, so the guard allows that kill. Harm: a real `yes` or `sleep` job that this session started cannot be killed by pid on a SIP-on Mac.
+- **Where.** `hooks/proc_env.py`, `holds_session_tag` (line 98), returns None when the environment cannot be read. The refusal text is `KILL_PID_UNKNOWN_REASON` in `hooks/guard_kill.py`. Related: debt `wait-pid-unknown-no-next-step` (the same hidden read makes `bin/wait-pid` print no next step).
+- **Decision.** `a-kill-by-pid-needs-an-owned-pid` (a kill by pid needs a pid this session started). Its lines 10 and 12 let the guard own a pid by its tag, so the read decides the verdict.
+- **Retire.** Closes when `holds_session_tag` reads a re-parented `/bin/sleep` on the owner Mac, and the rows in `tests/guard/s05163-kill.py` gated on that read pass there. PR 4202 (the macOS full-run branch) re-gated those rows: a hidden read expects a refusal, and a readable read expects an allow.
