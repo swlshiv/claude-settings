@@ -2528,7 +2528,6 @@ def _ruled_candidates(roots, unknown, words):
     return []
 
 
-GRIPES_HEADING = re.compile(r"^##[ \t]+Open gripes\b", re.I)
 SLUG_LEAD = re.compile(r"^([A-Za-z0-9][\w.-]{0,39}):[ \t]+(\S.*)$")
 
 
@@ -2538,10 +2537,15 @@ def _store_text(line) -> str:
 
 
 def _note_lines(root, unknown):
-    """Candidate lines `notes/<slug>: <text>` for the files of root/docs/notes (one note per file, `- <slug>: <text>`).
+    """Candidate lines `notes/<slug>: <text>` for the files of root's notes store (search_claims.NOTES_STORE; one note per
+    file, `- <slug>: <text>`).
     An absent folder adds "notes (absent)"; a folder or file that cannot be read adds an unreadable source. An empty
     folder is no source failure."""
-    path = os.path.join(root, "docs", "notes")
+    search_claims = _claims()
+    if search_claims is None:
+        unknown.append("notes (%s: search_claims)" % UNREADABLE)
+        return []
+    path = os.path.join(root, *search_claims.NOTES_STORE.split("/"))
     if not os.path.isdir(path):
         unknown.append("notes (absent)")
         return []
@@ -2569,9 +2573,13 @@ def _note_lines(root, unknown):
 
 
 def _todo_lines(root, unknown):
-    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root/docs/todo.md. No file adds
+    """Candidate lines `todo/<line number>: <text>` for each `- ` item of root's todo store (search_claims.TODO_STORE). No file adds
     "todo list (absent)"; one that cannot be read adds an unreadable source. An empty file is no source failure."""
-    path = os.path.join(root, "docs", "todo.md")
+    search_claims = _claims()
+    if search_claims is None:
+        unknown.append("todo list (%s: search_claims)" % UNREADABLE)
+        return []
+    path = os.path.join(root, *search_claims.TODO_STORE.split("/"))
     if not os.path.isfile(path):
         unknown.append("todo list (absent)")
         return []
@@ -2585,16 +2593,25 @@ def _todo_lines(root, unknown):
             if line.startswith("- ") and line[2:].strip()]
 
 
-def _store_paths(unknown):
-    """The paths of the user-level stores list (lint/search_claims.py user_store_paths, the one reader of the file, which
-    bin/item-search reads too). No file adds "ledger gripes (absent)"; an unreadable file adds an unreadable source. A
-    listed path that is missing is judged by the caller."""
+def _claims():
+    """lint/search_claims.py (the one home of the item stores: their paths, the stores file reader and the gripe reader), or
+    None when it cannot be imported."""
     lint = install_path("lint")
     if lint not in sys.path:
         sys.path.append(lint)
     try:
         import search_claims
     except ImportError:
+        return None
+    return search_claims
+
+
+def _store_paths(unknown):
+    """The paths of the user-level stores list (lint/search_claims.py user_store_paths, the one reader of the file, which
+    bin/item-search reads too). No file adds "ledger gripes (absent)"; an unreadable file adds an unreadable source. A
+    listed path that is missing is judged by the caller."""
+    search_claims = _claims()
+    if search_claims is None:
         unknown.append("ledger gripes (%s: search_claims)" % UNREADABLE)
         return []
     try:
@@ -2610,7 +2627,7 @@ def _store_paths(unknown):
 
 def _gripe_lines(unknown):
     """Candidate lines `gripes/<id>: <text>` for each top-level bullet under the `## Open gripes` heading of each sheet
-    that `item-stores.txt` lists (to the next `## ` heading; a `###` heading stays inside). A bullet that starts
+    that `item-stores.txt` lists (search_claims.gripe_bullets, the one reader of that section). A bullet that starts
     `<id>: ` gives that id, any other `gripes/line-<number>`. A listed sheet that is missing is absent; one that cannot
     be read adds an unreadable source; one with no such heading holds no gripe."""
     lines = []
@@ -2624,15 +2641,14 @@ def _gripe_lines(unknown):
         except (OSError, UnicodeDecodeError):
             unknown.append("ledger gripes (%s: %s)" % (UNREADABLE, os.path.basename(sheet)))
             continue
-        inside = False
-        for number, line in enumerate(body.splitlines(), 1):
-            if line.startswith("## "):
-                inside = bool(GRIPES_HEADING.match(line))
-            elif inside and line.startswith("- ") and line[2:].strip():
-                text = line[2:].strip()
-                lead = SLUG_LEAD.match(text)
-                lines.append("gripes/%s: %s" % (lead.group(1), _store_text(lead.group(2))) if lead
-                             else "gripes/line-%d: %s" % (number, _store_text(text)))
+        rows, at = body.splitlines(), 0
+        for first, _ in _claims().gripe_bullets(body):
+            at = rows.index(first, at) + 1  # the bullet's own line number in the sheet, as the id of an id-less gripe
+            number = at
+            text = first[2:].strip()
+            lead = SLUG_LEAD.match(text)
+            lines.append("gripes/%s: %s" % (lead.group(1), _store_text(lead.group(2))) if lead
+                         else "gripes/line-%d: %s" % (number, _store_text(text)))
     return lines
 
 
