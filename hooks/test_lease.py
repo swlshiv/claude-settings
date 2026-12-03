@@ -12,6 +12,7 @@ import argparse
 import getpass
 import hashlib
 import importlib.util
+import json
 import math
 import os
 import shutil
@@ -128,8 +129,10 @@ def tearDownModule():
 
 
 def git(cwd, *args, stdin=None, check=True):
-    """A git call for a fixture. It runs the real git by its absolute path, so a shim on PATH never sees fixture work."""
-    return subprocess.run([REAL_GIT, *GIT_OPTS, *args], cwd=cwd, input=stdin, capture_output=True, text=True, check=check)
+    """A git call for a fixture. It runs the real git by its absolute path, so a shim on PATH never sees fixture work. The hang guard
+    bounds it: a stdin that cannot be written ends the call at the cap, rather than blocking the run."""
+    return subprocess.run([REAL_GIT, *GIT_OPTS, *args], cwd=cwd, input=stdin, capture_output=True, text=True, check=check,
+                          timeout=HANG_S)
 
 
 def write_shim(folder, text, name="git"):
@@ -158,6 +161,27 @@ def count_starts(log):
 def count_fetches(log):
     """How many fetch starts the FLAKY_FETCH_SHIM logged so far."""
     return read_log(log).count("start fetch")
+
+
+def store_config(bare, key):
+    """The value `key` has in the store's own config file, or None when that file does not set it. Only that file is read: no -c
+    setting and no global config, so the case sees what the store was made with."""
+    done = subprocess.run([REAL_GIT, "config", "--file", os.path.join(bare, "config"), "--get", key], capture_output=True, text=True,
+                          timeout=HANG_S)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def blobs_in_17(count):
+    """`count` blob texts whose sha starts with 17, found by hashing them in Python. git gc --auto estimates the loose count from
+    objects/17 alone, so the case's unreachable objects are chosen to land there, and gc.auto=1 then needs two of them."""
+    found, number = [], 0
+    while len(found) < count:
+        text = "unreachable fixture %d" % number  # no newline: a text-mode stdin on Windows would turn one into CRLF and change the sha
+        data = text.encode("utf-8")
+        if hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest().startswith("17"):
+            found.append(text)
+        number += 1
+    return found
 
 
 class LeaseBase(unittest.TestCase):
@@ -850,6 +874,8 @@ POLL_S = 0.05
 NO_OP_ENVS = (("ci", {"CI": "true"}), ("actions", {"GITHUB_ACTIONS": "true"}), ("cloud", {"CLAUDE_CODE_REMOTE": "true"}))  # each one a no-op on a Mac
 QUEUE_HOST = "host-fixture"  # COMPILE_QUEUE_HOST for a case that seeds a slot ref by name
 OLD_MTIME = 946684800  # a fixed mtime far past any window the queue judges age by: no clock is read to set it
+GC_EXPIRY = "2001-01-01"  # gc.pruneExpire for the gc case: a fixed date, so git's expiry is read with no clock of ours
+MID_MTIME = 1009843200  # a fixed mtime after GC_EXPIRY, so git's gc keeps it; a day older than any run, so the one-day prune drops it
 DEAD_START = "Thu Jan  1 00:00:00 1970"  # a start time no live process has: a dead pid's record, or a reused pid's
 RUN_STARTS_BASE = 13  # git starts of one take and its give back, with no record read (hooks/compile_queue.py module docstring)
 RUN_WAIT_S = 540  # the default --wait (hooks/compile_queue.py DEFAULT_WAIT_S), for a queued run given none
@@ -921,6 +947,57 @@ CLOCK_BODY = ("import time as _time\n"
               "_clock = [0.0]\n"
               "_time.monotonic = lambda: _clock[0]\n"
               "_time.sleep = lambda seconds: _clock.__setitem__(0, _clock[0] + seconds)\n")
+# SCRIPTED_STORE_BODY runs one acquire() on a store whose takes are scripted: a take of a slot named by LOSE_N loses, and a live rival
+# (this child's own pid) holds that cell after it, as a take another run won does. Each read, take, sleep and give back is logged in
+# order. The call prints the events, then the grant or the timeout, as one JSON line. The prelude sets SLOTS, LOSE_N and WAIT_S first.
+SCRIPTED_STORE_BODY = r'''import json
+import os
+_events = []
+_inner_sleep = _time.sleep
+def _logged_sleep(seconds):
+    _events.append(["sleep", seconds])
+    _inner_sleep(seconds)
+_time.sleep = _logged_sleep
+HOST = "host-fixture"
+LOSE = set(q.cell_name(HOST, str(n)) for n in LOSE_N)
+_start = q.process_start(os.getpid())
+_start = _start if isinstance(_start, str) else "fixture"
+_rival = {"holder": "run-rival", "pid": os.getpid(), "start": _start, "at": "fixture", "seq": 1}
+_me = {"holder": "run-me", "pid": os.getpid(), "start": _start, "at": "fixture"}
+
+
+class _Store:
+    poll_s = q.GitStore.poll_s
+
+    def __init__(self, names):
+        self.cells = dict.fromkeys(names)
+
+    def read(self, host):
+        _events.append(["read"])
+        return {name: q.Cell(entry, name) for name, entry in self.cells.items()}
+
+    def take(self, name, entry, token):
+        won = name not in LOSE
+        _events.append(["take", name, won])
+        self.cells[name] = dict(entry) if won else dict(_rival)
+        return won
+
+    def give(self, name, holder):
+        _events.append(["give", name])
+        self.cells[name] = None
+
+
+names = [q.cell_name(HOST, str(n)) for n in range(1, SLOTS + 1)]
+names += [q.cell_name(HOST, "w%d" % k) for k in range(1, q.WAITER_CELLS + 1)]
+out = {}
+try:
+    grant = q.acquire(_Store(names), HOST, SLOTS, _me, WAIT_S)
+    out["grant"] = [grant.slot, grant.kind]
+except q.Timeout as err:
+    out["timeout"] = err.text
+out["events"] = _events
+print(json.dumps(out))
+'''
 
 
 def slot_name(host, n):
@@ -1325,8 +1402,9 @@ class CompileWaitTest(CompileCase):
 
 class CompileLostTakeTest(CompileCase):
     def lost_takes_run(self, label, burst):
-        """One queued run on the one slot whose first `burst` takes lose their race: put returns None, with no wait before the next try,
-        and each loss is logged to a file. The take after the burst lands. -> (the run's return code, the losses served)."""
+        """One queued run on the one slot whose first `burst` puts lose their race (slot takes and ticket takes alike): put returns None,
+        and each loss is logged to a file. Each round of losses ends in one poll of the store. The put after the burst lands.
+        -> (the run's return code, the losses served)."""
         lost = os.path.join(self.base, label + "-lost-takes.txt")
         body = ("_real_put = lease.put\n"
                 "_lost = [0]\n"
@@ -1364,6 +1442,42 @@ class CompileLostTakeTest(CompileCase):
         self.assertEqual(rc, 0, "four lost takes in a row refused the run: exit %s: %s" % (rc, self.text("C").strip()))
         self.assertTrue(os.path.exists(self.mark("C")), "the run's command did not run after four lost takes")
         self.assertEqual(len(served), 4, "the patch served %d lost takes, want 4" % len(served))
+
+    def scripted_acquire(self, slots, lose, wait_s):
+        """One acquire() on a scripted store, in a child on the synthetic clock: `slots` slot cells, and the slots numbered in `lose`
+        lose their take. -> the child's result: `events` in order, then `grant` [slot, kind] or `timeout`."""
+        self.need_queue()
+        body = CLOCK_BODY + ("SLOTS = %d\nLOSE_N = %r\nWAIT_S = %r\n" % (slots, sorted(lose), float(wait_s))) + SCRIPTED_STORE_BODY
+        proc = self.child(body, "")
+        self.assertTrue(proc.stdout.strip(), "the scripted acquire printed no result: %s" % proc.stderr.strip()[-300:])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_a_lost_take_on_the_first_free_cell_takes_the_second_from_the_same_read(self):
+        """Two free slot cells, read once. The take of the first loses its race, so the run takes the second free cell from that same
+        read: one read in all. A run that reads again after a lost take reads twice."""
+        module = self.queue_module()
+        result = self.scripted_acquire(slots=2, lose=[1], wait_s=60)
+        self.assertIn("grant", result, "the run took no slot: %s" % result.get("timeout"))
+        reads = [event for event in result["events"] if event[0] == "read"]
+        self.assertEqual(len(reads), 1, "a lost take on the first free cell read the store again (%d reads in all), so the run did not "
+                         "take the second free cell from the same read: %s" % (len(reads), result["events"]))
+        self.assertEqual(result["grant"], [module.cell_name("host-fixture", "2"), "taken"],
+                         "the run did not take the second free cell: %s" % result["grant"])
+
+    def test_when_every_free_cell_of_a_read_is_lost_the_run_files_a_ticket_and_reads_again_after_one_poll(self):
+        """One free slot cell, and its take loses. The run files its ticket in a waiter cell, then waits one poll of the store before its
+        next read, as any waiter does. A run that backs off a random time and reads again at once fails here."""
+        module = self.queue_module()
+        slot = module.cell_name("host-fixture", "1")
+        ticket = module.cell_name("host-fixture", "w1")
+        result = self.scripted_acquire(slots=1, lose=[1], wait_s=12)
+        events = result["events"]
+        self.assertIn(["take", slot, False], events, "precondition: the slot's take never lost: %s" % events)
+        after = events[events.index(["take", slot, False]) + 1:]
+        self.assertEqual(after[:1], [["take", ticket, True]],
+                         "after its lost take the run did not file its ticket first: next events %s" % after[:2])
+        self.assertEqual(after[1:2], [["sleep", module.GitStore.poll_s]],
+                         "after its ticket the run did not wait one poll before reading again: next events %s" % after[1:3])
 
 
 class CompileTakeoverTest(CompileCase):
@@ -1614,7 +1728,7 @@ class CompileUnreadTest(CompileCase):
         self.assertFalse(os.path.exists(self.mark("P")), "the command ran after a refused push")
 
     def test_a_ref_that_keeps_changing_ends_in_the_wait_timeout_and_the_command_does_not_run(self):
-        """The slot's ref is a released record; every fetch and push moves it. A lost take backs off and the run waits as a waiter does,
+        """The slot's ref is a released record; every fetch and push moves it. A lost take moves on to the ticket and the wait, as a waiter does,
         so with no slot within the wait it exits 1 with the wait-timeout message, and the command does not run. The run names
         QUEUE_HOST, so the slot the queue reads is the one seeded here."""
         self.need_queue()
@@ -2182,7 +2296,8 @@ class CompileCostTest(CompileCase):
 class CompileLocalStoreTest(CompileCase):
     """Step G of the CPU queue. The default store is a local bare repo at CLAUDE_CONFIG_DIR/state/compile-queue.git, used as its own
     --repo-dir with remote `.`. A run on the default store loads no sim-lease. Windows queues only with COMPILE_SLOTS. A stale .lock is
-    removed and the run takes; a young .lock reads unread and stays. The daily prune drops old unreachable objects. Each run is a child
+    removed and the run takes; a young .lock reads unread and stays. A give back runs git gc --auto, and git's own thresholds decide what
+    it drops. Each run is a child
     Python process with no shell shim, so these cases run on Windows as well.
     """
 
@@ -2295,54 +2410,73 @@ class CompileLocalStoreTest(CompileCase):
         self.assertTrue(os.path.exists(lock), "a run renamed away a young .lock that a writer left after its stale check (exit %s)"
                         % proc.returncode)
 
-    def plant_unreachable(self, text):
-        """An unreachable blob in the fixture bare repo, its object file dated OLD_MTIME: far past the one-day window the prune uses.
-        -> the blob's sha."""
+    def loose_path(self, sha):
+        return os.path.join(self.remote, "objects", sha[:2], sha[2:])
+
+    def plant_loose(self, text, mtime):
+        """An unreachable blob in the fixture bare repo, written as a loose object dated `mtime`. -> the blob's sha."""
         sha = git(self.remote, "hash-object", "-w", "--stdin", stdin=text).stdout.strip()
-        os.utime(os.path.join(self.remote, "objects", sha[:2], sha[2:]), (OLD_MTIME, OLD_MTIME))
+        os.utime(self.loose_path(sha), (mtime, mtime))
         return sha
 
-    def test_daily_prune_drops_old_unreachable_keeps_live(self):
-        """The daily prune of the store drops an unreachable object three days old and keeps a reachable one of the same age. The fixture
-        repo turns off gc and autogc, so only the queue can prune it."""
-        bare = self.remote
-        git(bare, "config", "gc.auto", "0")
-        git(bare, "config", "receive.autogc", "false")
-        old = self.plant_unreachable("unreachable fixture\n")
-        live = git(bare, "hash-object", "-w", "--stdin", stdin="reachable fixture\n").stdout.strip()
-        tree = git(bare, "mktree", stdin="100644 blob %s\tkeep.txt\n" % live).stdout.strip()
-        commit = git(bare, "commit-tree", tree, "-m", "keep").stdout.strip()
-        git(bare, "update-ref", "refs/heads/keep-live", commit)
-        for sha in (live, tree, commit):
-            os.utime(os.path.join(bare, "objects", sha[:2], sha[2:]), (OLD_MTIME, OLD_MTIME))
-        self.assertEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0, "precondition: the unreachable object is missing")
-        proc = self.run_store(self.ok_cmd())
-        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
-        self.assertNotEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0,
-                            "an unreachable object three days old survived the run: the daily prune did not run")
-        self.assertEqual(git(bare, "cat-file", "-e", live, check=False).returncode, 0,
-                         "a reachable object three days old was pruned")
+    def cell_message(self, name):
+        """The message of the record that the cell's ref names in the fixture bare repo."""
+        return git(self.remote, "log", "-1", "--format=%B", "refs/heads/lease/" + name).stdout
 
-    def test_a_second_run_within_a_day_does_not_prune(self):
-        """The prune runs at most once a day. The first run prunes an unreachable object and sets the marker. The second run, a synthetic
-        hour after the marker, leaves a second unreachable object in place: only a run more than a day after the marker prunes it."""
+    def test_a_new_default_store_turns_off_receive_autogc_and_ref_packing(self):
+        """A new default store turns receive.autogc off, so no push starts a gc in it, and gc.packRefs off, so a gc does not pack the
+        lease refs. Read from the store's own config file."""
+        self.need_queue()
+        self.assertFalse(os.path.exists(self.bare_store()), "precondition: the default store exists before its first use")
+        self.queue_module().default_store()
+        bare = self.bare_store()
+        autogc = store_config(bare, "receive.autogc")
+        self.assertEqual(autogc, "false", "a new default store does not turn receive.autogc off: %r" % autogc)
+        pack_refs = store_config(bare, "gc.packRefs")
+        self.assertEqual(pack_refs, "false", "a new default store does not turn gc.packRefs off, so a gc packs the lease refs: %r" % pack_refs)
+
+    def test_a_new_default_store_does_not_set_gc_auto_to_zero(self):
+        """A new default store leaves gc.auto to git, so git's own threshold decides when a give back's gc --auto runs."""
+        self.need_queue()
+        self.assertFalse(os.path.exists(self.bare_store()), "precondition: the default store exists before its first use")
+        self.queue_module().default_store()
+        self.assertNotEqual(store_config(self.bare_store(), "gc.auto"), "0",
+                            "a new default store sets gc.auto=0, so git gc --auto never runs on it")
+
+    def test_a_give_back_runs_git_gc_which_drops_what_is_past_the_expiry_and_keeps_the_rest(self):
+        """A give back runs git gc --auto on the store, and git's own thresholds decide what it drops. The fixture sets a low gc.auto, so
+        gc runs, and a fixed gc.pruneExpire, so no clock of ours is read. Two unreachable loose objects, both in objects/17: one older
+        than the expiry, which gc drops; one newer than it and older than a day, which gc keeps and the old one-day prune drops. The live
+        lease ref and its commit stay."""
         bare = self.remote
-        git(bare, "config", "gc.auto", "0")
-        git(bare, "config", "receive.autogc", "false")
-        first = self.plant_unreachable("first unreachable fixture\n")
+        for key, value in (("gc.auto", "1"), ("gc.autoDetach", "false"), ("gc.packRefs", "false"),
+                           ("gc.pruneExpire", GC_EXPIRY), ("receive.autogc", "false")):
+            git(bare, "config", key, value)
+        old_text, mid_text = blobs_in_17(2)
+        old = self.plant_loose(old_text, OLD_MTIME)
+        mid = self.plant_loose(mid_text, MID_MTIME)
+        self.assertTrue(old.startswith("17") and mid.startswith("17"),
+                        "precondition: the planted objects did not land in objects/17 (%s, %s), so gc --auto has no reason to run" % (old, mid))
+        live = self.seed_record(NAME, "lease %s\nholder: session_alpha\npid: 1\nstart: 1\nat: fixture\nseq: 1" % NAME)
+        os.utime(self.loose_path(live), (OLD_MTIME, OLD_MTIME))
         proc = self.run_store(self.ok_cmd())
         self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
-        marker = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.pruned")
-        self.assertTrue(os.path.exists(marker), "the first run set no prune marker")
-        self.assertNotEqual(git(bare, "cat-file", "-e", first, check=False).returncode, 0,
-                            "the first run did not prune: the second run's case has nothing to show")
-        second = self.plant_unreachable("second unreachable fixture\n")
-        self.assertEqual(git(bare, "cat-file", "-e", second, check=False).returncode, 0, "precondition: the second object is missing")
-        body = "import time\ntime.time = lambda: %r\n" % (os.path.getmtime(marker) + 3600.0)
-        proc = self.run_store(self.ok_cmd(), body=body)
+        self.assertIn("expires: 0", self.cell_message(self.cell_name()), "precondition: the give back did not release the cell")
+        self.assertNotEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0,
+                            "an unreachable object older than the expiry survived the give back's gc")
+        self.assertEqual(git(bare, "cat-file", "-e", mid, check=False).returncode, 0,
+                         "an unreachable object newer than gc.pruneExpire was dropped: the give back used a one-day expiry, not git's")
+        self.assertEqual(git(bare, "rev-parse", "-q", "--verify", "refs/heads/lease/" + NAME, check=False).stdout.strip(), live,
+                         "the live lease ref moved or was dropped by the give back")
+        self.assertEqual(git(bare, "cat-file", "-e", live, check=False).returncode, 0, "the live lease's commit was dropped")
+
+    def test_a_give_back_writes_no_compile_queue_pruned_marker(self):
+        """A give back writes no compile-queue.pruned marker: the queue keeps no daily prune of its own, so no marker holds one off."""
+        proc = self.run_store(self.ok_cmd())
         self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
-        self.assertEqual(git(bare, "cat-file", "-e", second, check=False).returncode, 0,
-                         "a second run within a day pruned the store: the prune marker does not hold it off")
+        self.assertIn("expires: 0", self.cell_message(self.cell_name()), "precondition: the give back did not release the cell")
+        marker = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.pruned")
+        self.assertFalse(os.path.exists(marker), "a give back wrote %s: the queue still runs a daily prune" % marker)
 
     def test_cannot_lock_ref_unmoved_is_unread_not_refused(self):
         """A push that reports `cannot lock ref` while the ref is unmoved means another writer holds the ref's lock. The run reads the store
