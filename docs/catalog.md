@@ -90,7 +90,6 @@ These numbers are imposed on our runs by an outsider, or picked by the owner. `h
 | Id | Value | Unit | Imposer | Source | Date |
 |---|---|---|---|---|---|
 | `agent-hook-timeout` | 60 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
-| `archive-git-seconds` | 120 | s | janitor sweep, this lane's own pick | Own pick of the dirty-tree archive change (PR 4057), not measured. No outsider imposes it and the owner did not pick it. It is a hang guard on the archive's git add -A and git push in janitor/sweep.py. | 2026-12-02 |
 | `bash-call-seconds` | 600 | s | Claude Code Bash tool | https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: the most the model can set for a foreground Bash or PowerShell command (default 600000 ms, 10 minutes) | 2026-12-02 |
 | `command-hook-timeout` | 600 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
 | `compaction-blocking-margin` | 13000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.blocking_margin (Claude Code 2.1.316) and decision precompact-handoff item 1: the hard trigger is the effective window minus 13,000 | 2026-11-01 |
