@@ -922,9 +922,20 @@ class TurnBound(MailCase):
         receiver = self.seeded_receiver()
         with Starts(expire=("fetch",)):
             lines = turn(receiver)
-        self.assertIn(UNKNOWN + "timeout", lines, "a hung fetch did not print 'mail unknown: timeout': %r" % lines)
+        self.assertIn(UNKNOWN + "timeout in fetch", lines,
+                      "a hung fetch did not print 'mail unknown: timeout in fetch': %r" % lines)
         self.assertFalse(any("no mail" in line.lower() for line in lines),
                          "a hung fetch read as an empty mailbox: %r" % lines)
+
+    def test_hung_push_during_take_prints_mail_unknown_timeout_in_push(self):
+        receiver = self.seeded_receiver()
+        with Starts(expire=("push",)) as taking:
+            code, out, err = cli_in_process(receiver, "take", "0a1b2c3d4e71")
+        self.assertTrue(taking.bounds_of("push"), "control: take made no git push, so the hung push never ran: %r"
+                        % taking.calls)
+        self.assertEqual(code, 1, "a hung push during take exited %d, not 1: %r" % (code, err))
+        self.assertIn(UNKNOWN + "timeout in push", err.splitlines(),
+                      "a hung push during take did not print 'mail unknown: timeout in push': %r" % err)
 
     def test_take_remote_read_gets_the_thirty_second_transfer_bound(self):
         receiver = self.seeded_receiver()
