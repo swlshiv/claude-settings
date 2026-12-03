@@ -15,6 +15,8 @@ bin/cheap-lints runs the repo's merge.readyChecks (.github/stamp.json) through m
 - A check that FAILs on the checkout names its base read in its row: `passes on <sha9>: this change broke it`,
   `also fails on <sha9>`, or `base not read: <reason>`. The row stays `fail` and the run exits 1. A passing check reads no base.
   Class BaseRun holds these cases; its base is the merge base of HEAD and origin/main in the case's own repo, the commit the change started from.
+- `--diff <base>` runs only the rows of merge.readyDiffChecks, through the same path as the plain form. With no such key it is
+  unknown; with no base it is a usage error. Class DiffFlag holds these cases.
 
 Each case builds a fixture repo in its own folder of the run folder. The repo has a two-job workflow of one-line
 Python steps and a stamp.json that names the case's checks. The CheapLints cases never read the real checks.yml;
@@ -94,9 +96,16 @@ def verdicts(lines):
     return [(m.group(1), m.group(2)) for m in (VERDICT.match(line) for line in lines) if m]
 
 
-def config_text(checks):
-    """The text of a .github/stamp.json whose merge.readyChecks is `checks`."""
-    return json.dumps({"merge": {"readyChecks": checks}}) + "\n"
+NO_KEY = object()  # config_text's `diff` default: the stamp has no merge.readyDiffChecks key
+
+
+def config_text(checks, diff=NO_KEY):
+    """The text of a .github/stamp.json whose merge.readyChecks is `checks`. `diff`, when given, is merge.readyDiffChecks as it
+    is: a list, or a raw value a case makes malformed. Left out, the key is absent."""
+    merge = {"readyChecks": checks}
+    if diff is not NO_KEY:
+        merge["readyDiffChecks"] = diff
+    return json.dumps({"merge": merge}) + "\n"
 
 
 def git_env(case):
@@ -247,6 +256,59 @@ class CheapLints(unittest.TestCase):
         self.assertTrue(any(line.startswith("unknown cheap-lints: no claude-settings checkout found") for line in lines),
                         "no `unknown cheap-lints: no claude-settings checkout found` line: %r" % lines)
         self.assertFalse(any("Traceback" in line for line in lines), "a run with no checkout prints a traceback: %r" % lines)
+
+
+DIFF_READY = ["Pass one", "Pass two", "Fail one", "other:Other pass"]  # merge.readyChecks of the diff cases; Fail one is the row --diff must skip
+DIFF_ROWS = ["Pass two", "other:Other pass"]  # merge.readyDiffChecks of the same cases: passing rows, a subset of DIFF_READY
+
+
+class DiffFlag(unittest.TestCase):
+    """`bin/cheap-lints --diff <base>` runs only merge.readyDiffChecks, through the same pre_ready_rows path as the plain form.
+    The cases that pass --diff fail on origin/main, where --diff is not a flag. The plain-form control passes on both."""
+
+    @staticmethod
+    def rows_ran(lines):
+        """-> the verdicts of named checks. The run's own `unknown cheap-lints:` line is no check, so it is left out."""
+        return [v for v in verdicts(lines) if v[1] != "cheap-lints"]
+
+    def test_diff_runs_exactly_the_named_rows(self):
+        case = new_case()
+        repo = make_fixture(case, config_text(DIFF_READY, diff=DIFF_ROWS))
+        _, plain_lines = run_repo(repo, case, CHEAP)
+        self.assertIn(("fail", "Fail one"), verdicts(plain_lines),
+                      "premise: the plain form does not run Fail one, so a pass under --diff proves nothing: %r" % plain_lines)
+        rc, lines = run_repo(repo, case, CHEAP, args=["--diff", "main"])
+        self.assertEqual(sorted(verdicts(lines)), sorted(("pass", name) for name in DIFF_ROWS),
+                         "--diff main did not run exactly the readyDiffChecks rows: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d for --diff main with only passing rows, want 0: a row outside readyDiffChecks ran" % rc)
+        self.assertIn("cheap-lints --diff: 2 of 2 checks pass against origin/main", lines, "no --diff summary line: %r" % lines)
+
+    def test_diff_with_no_readyDiffChecks_is_unknown_and_exits_two(self):
+        with self.subTest(case="no readyDiffChecks key"):
+            rc, lines = run_cheap(config_text(DIFF_READY), args=["--diff", "main"])
+            self.assertEqual(rc, 2, "exit %d for --diff with no readyDiffChecks key, want 2: a run with no list proves nothing" % rc)
+            self.assertTrue(any(line.startswith("unknown cheap-lints: no merge.readyDiffChecks declared") for line in lines),
+                            "no `unknown cheap-lints: no merge.readyDiffChecks declared` line: %r" % lines)
+            self.assertEqual(self.rows_ran(lines), [], "--diff with no key ran rows: %r" % lines)
+        with self.subTest(case="an empty readyDiffChecks"):
+            rc, lines = run_cheap(config_text(DIFF_READY, diff=[]), args=["--diff", "main"])
+            self.assertEqual(rc, 2, "exit %d for --diff with an empty readyDiffChecks, want 2: a run with no list proves nothing" % rc)
+            self.assertTrue(any(line.startswith("unknown cheap-lints:") and "readyDiffChecks" in line for line in lines),
+                            "no `unknown cheap-lints:` line naming readyDiffChecks: %r" % lines)
+            self.assertEqual(self.rows_ran(lines), [], "--diff with an empty list ran rows: %r" % lines)
+
+    def test_diff_without_a_base_is_a_usage_error(self):
+        rc, lines = run_cheap(config_text(["Pass one", "Pass two"], diff=["Pass two"]), args=["--diff"])
+        self.assertEqual(rc, 2, "exit %d for --diff with no base, want 2: a bad call is unknown, never 0 or 1" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints: usage:") and "--diff <base>" in line for line in lines),
+                        "no usage line naming `--diff <base>`: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "--diff with no base ran rows: %r" % lines)
+
+    def test_plain_form_still_runs_every_readyChecks_row(self):  # control: the plain form ignores readyDiffChecks
+        rc, lines = run_cheap(config_text(DIFF_READY, diff=DIFF_ROWS))
+        self.assertEqual(sorted(verdicts(lines)), sorted([("pass", "Pass one"), ("pass", "Pass two"), ("fail", "Fail one"), ("pass", "other:Other pass")]),
+                         "the plain form did not run every readyChecks row: %r" % lines)
+        self.assertEqual(rc, 1, "exit %d for the plain form with Fail one, want 1" % rc)
 
 
 def fixture_git(repo, case, *args):
