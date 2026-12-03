@@ -23,6 +23,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
+import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 import limits  # noqa: E402  hooks/limits.py, the one reader of the fixed limits
 
 CAP_ROW = "hook-text-chars"  # the enforced row that sets the high end of every size
@@ -294,7 +295,7 @@ def run(plan, cap):
            "--max-turns", TURNS, "--max-budget-usd", BUDGET_USD, "--tools", "Bash", "--output-format", "json"]
     print_plan(plan, cap)
     print("run folder: %s" % work)
-    done = subprocess.run(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
+    done = _nowindow.run(cmd, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     with open(os.path.join(work, "result.json"), "w", encoding="utf-8") as handle:
         handle.write(done.stdout)
     if done.returncode != 0:
@@ -305,7 +306,7 @@ def run(plan, cap):
     except ValueError:
         print("hook-cap-test: claude printed no JSON result (see %s)" % os.path.join(work, "result.json"), file=sys.stderr)
         return 1
-    version = subprocess.run([claude, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True).stdout.strip()
+    version = _nowindow.run([claude, "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True).stdout.strip()
     print("claude: %s; platform: %s; cost: $%s" % (version or "unknown", sys.platform, result.get("total_cost_usd", "unknown")))
     path = transcript_for(result.get("session_id", ""))
     if not path:
