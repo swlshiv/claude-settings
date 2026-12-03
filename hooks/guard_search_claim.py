@@ -13,10 +13,21 @@ Rule index:
       (lint/report_guard.py search_claim_problem). A quoted, blockquoted or fenced line and a template line with
       <placeholders> are no claim. An unreadable transcript allows, with one stderr line. An override lifts it.
       (search-claim-matches-search)
+  check-before-add
+      deny. An Edit, MultiEdit or Write of a sheet file (`ledger/<repo>-open-work.md`) that adds a top-level bullet
+      under its `## Open gripes` heading, unless the bullet states `Check: new`, `Check: fits <id>` or `Check: changes
+      <id>` and an item-search ran earlier in this session whose printed stores line names that sheet. The guard proves
+      the search ran and a result is stated. It never judges whether the gripe is new. A nested bullet, a bullet under
+      another heading or inside a fence, an edit of an old bullet and a file that is not a sheet pass. A transcript that
+      cannot be read allows, with one stderr line, when every added bullet states a result. An override lifts it.
+      (check-before-add)
 
 Cost: a send with no `Sheet check:` text stops at one regex and reads nothing. A send with the line reads the session
 transcript once; the transcripts of agents the session spawned are listed and read only for a line that the session's own
 searches leave unbacked. No process, file, log or timer.
+An Edit, MultiEdit or Write whose path does not hold `open-work` stops at one test: no import, no read. A sheet edit whose
+new text holds no line that starts `- ` stops before any read. Otherwise the guard reads the sheet once, and the session
+transcript once when the edit adds a top-level gripe. No process, log or timer (decision check-before-add).
 """
 import os
 import re
@@ -50,14 +61,20 @@ BOX_REASON = ("This question box says none of the open sheet, the ledger, open w
               "none stands against any hit the tool printed. Lines that rest on no search:")
 
 
-def _lint_modules():
-    """lint/search_claims.py, and lint/report_guard.py (the row reader of the Sheet check line, one home with the Stop
-    check). The guard runs with hooks/ alone on the path."""
+def _search_claims():
+    """lint/search_claims.py alone. The guard runs with hooks/ alone on the path."""
     lint = os.path.join(shared_names.install_root(HERE), "lint")
     if lint not in sys.path:
         sys.path.append(lint)
-    import report_guard
     import search_claims
+    return search_claims
+
+
+def _lint_modules():
+    """lint/search_claims.py, and lint/report_guard.py (the row reader of the Sheet check line, one home with the Stop
+    check)."""
+    search_claims = _search_claims()
+    import report_guard
     return report_guard, search_claims
 
 
@@ -103,7 +120,84 @@ def box_refusal(text, transcript):
     return BOX_REASON + "".join("\n- " + line for line in lines[:LISTED_MAX]) + "\n" + SEARCH_CLAIM_CITE
 
 
+GRIPE_RULE = "check-before-add"
+GRIPE_TOOLS = ("Edit", "MultiEdit", "Write")
+GRIPE_CUE = "open-work"  # the cheap first test of a path: the sheet's file name holds it, so a file without it reads nothing
+GRIPE_CITE = ("(decision check-before-add, a new gripe states its check and rests on an item-search of the sheet that "
+              "ran this session)")
+GRIPE_REASON = ("This edit adds a top-level gripe to the open sheet without the check that comes before it. Run "
+                "`bin/item-search <words of the gripe>` with the stores that name this sheet, read the hits, and add "
+                "one of `Check: new`, `Check: fits <id>` or `Check: changes <id>` to the gripe's line. The search must "
+                "run by this session or an agent it spawned: a grep does not count. The guard never judges whether the "
+                "gripe is new. Then make the edit again. Missing:")
+
+
+def _gripe_texts(call, full):
+    """(before, after): the sheet as it is on disk and as the call leaves it, or None when the call cannot be read: an
+    Edit or MultiEdit whose old string is not found is none, and a Write of a file that does not exist yet adds to an empty
+    sheet. A call whose new text holds no line that starts `- ` adds no bullet, so it reads nothing."""
+    data = call.tool_input
+    if call.tool == "Write":
+        text = data.get("content")
+        if not isinstance(text, str):
+            return None
+        try:
+            with open(full, encoding="utf-8") as handle:
+                return handle.read(), text
+        except FileNotFoundError:
+            return "", text
+        except (OSError, ValueError):
+            return None
+    edits = data.get("edits") if isinstance(data.get("edits"), list) else [data]
+    news = [e.get("new_string") for e in edits if isinstance(e, dict)]
+    if not any(isinstance(n, str) and re.search(r"(?m)^- ", n) for n in news):
+        return None
+    import guard_paths  # a later family, read at call time: the one home of an edit's before and after text
+    return guard_paths.write_result_texts(data, full)
+
+
+def gripe_hit(call):
+    """Refuse a sheet edit that adds a top-level gripe with no stated check, or with no item-search of that sheet run this
+    session. See the rule index."""
+    data = call.tool_input
+    path = data.get("file_path") if isinstance(data, dict) else None
+    if call.tool not in GRIPE_TOOLS or not isinstance(path, str) or GRIPE_CUE not in path.lower():
+        return
+    search_claims = _search_claims()
+    full = os.path.expanduser(path)
+    full = full if os.path.isabs(full) else os.path.join(call.cwd or "", full)
+    if not search_claims.SHEET_FILE_RE.search(full.replace("\\", "/")):
+        return
+    texts = _gripe_texts(call, full)
+    added = search_claims.added_gripes(*texts) if texts else []
+    if not added:
+        return
+    missing = []
+    if any(not search_claims.CHECK_MARK_RE.search(bullet) for bullet in added):
+        missing.append("a gripe that states no `Check: new`, `Check: fits <id>` or `Check: changes <id>`")
+    searched = None
+    try:
+        if call.transcript and os.path.isfile(call.transcript):
+            from _transcript import read_transcript
+            found = search_claims.searches(read_transcript(call.transcript))
+            searched = search_claims.covers_sheet_file(found, full)
+            if not searched:  # as the send side does: the agents the session spawned count, read only when it has none
+                searched = search_claims.covers_sheet_file(search_claims.agent_searches(call.transcript), full)
+    except Exception as error:
+        print("check-before-add check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)
+    if searched is False:
+        missing.append("no item-search this session whose stores line names %s" % os.path.basename(full))
+    elif searched is None and not missing:
+        print("check-before-add check failed open: the call has no session transcript to read", file=sys.stderr)
+    if missing:
+        refuse(call.tool, "deny", GRIPE_RULE,
+               GRIPE_REASON + "".join("\n- " + line for line in missing) + "\n" + GRIPE_CITE,
+               added[0].splitlines()[0][:120])
+
+
 def hit(call):
+    gripe_hit(call)
     field = SEND_FIELDS.get(call.tool)
     text = call.tool_input.get(field) if field and isinstance(call.tool_input, dict) else None
     if not isinstance(text, str) or not SHEET_CUE.search(text):

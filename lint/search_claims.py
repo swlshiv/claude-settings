@@ -34,8 +34,9 @@ from _transcript import result_text, tool_results, tool_uses
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
 # says its path covers the open sheet, `pr_all` says it lists pull requests in every state, `lenient` says an exit code 1
 # is a valid result (a grep). Only an item-search call sets the last two: `roots` is the set of word roots it searched,
-# and `zero` says its printed last line was `0 hits`. Only a Search with `zero` backs a none.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero", defaults=(None, False))
+# and `zero` says its printed last line was `0 hits`; `stores` is the tuple of store labels that line printed. Only a Search
+# with `zero` backs a none.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores", defaults=(None, False, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -398,9 +399,9 @@ def _item_searches(command, text):
     for words, (count, stores, _) in zip(calls, printed):
         if not words:
             continue
-        sheet = _names_sheet([w.strip() for w in stores.split(", ")])
-        found.append(Search(words_of(" ".join(words)), sheet, False, False, roots_of(words_of(" ".join(words))),
-                            int(count) == 0))
+        labels = tuple(w.strip() for w in stores.split(", "))
+        found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
+                            roots_of(words_of(" ".join(words))), int(count) == 0, labels))
     return found
 
 
@@ -461,6 +462,61 @@ def backed(claim, found):
                for term in claim.terms)
 
 
+def covers_sheet_file(found, path):
+    """True when a Search in `found` is an item-search whose printed stores line names the sheet file at `path`: a store
+    with that file's name (any case), or the ledger folder when the sheet sits in a folder named ledger. A grep or a Read
+    of the sheet is no item-search and covers nothing here: the gate wants the tool's search."""
+    path = path.replace("\\", "/")
+    name = path.rsplit("/", 1)[-1].lower()
+    in_ledger = path.rsplit("/", 2)[-2:-1] == ["ledger"]
+    for search in found:
+        for label in search.stores or ():
+            label = label.replace("\\", "/")
+            if label.rsplit("/", 1)[-1].lower() == name or (in_ledger and SHEET_DIR_RE.search(label)):
+                return True
+    return False
+
+
+GRIPES_HEADING_RE = re.compile(r"^##[ \t]+Open gripes", re.I)  # a prefix: the sheet's heading goes on, `, not yet planned`
+FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
+CHECK_MARK_RE = re.compile(r"\bCheck:[ \t]*(?:new\b|(?:fits|changes)[ \t]+[A-Za-z0-9][\w./-]*)", re.I)
+
+
+def gripe_bullets(text):
+    """The top-level bullets (a line that starts `- `) under the `## Open gripes` heading of a sheet's `text`, to the next
+    `## ` heading, as (first line, whole bullet) pairs: the whole bullet adds the indented lines after its first. A
+    heading or a bullet inside a fence counts for nothing, and a `###` heading stays inside the section."""
+    bullets, inside, fenced = [], False, None
+    for line in text.splitlines():
+        fence = FENCE_RE.match(line)
+        if fenced:
+            fenced = None if fence and fence.group(1) == fenced else fenced
+            continue
+        if fence:
+            fenced = fence.group(1)
+        elif line.startswith("## "):
+            inside = bool(GRIPES_HEADING_RE.match(line))
+        elif inside and line.startswith("- ") and line[2:].strip():
+            bullets.append([line, line])
+        elif inside and bullets and line[:1] in (" ", "\t") and line.strip():
+            bullets[-1][1] += "\n" + line
+    return [(first, whole) for first, whole in bullets]
+
+
+def added_gripes(before, after):
+    """The bullets that `after` adds to the Open gripes section of `before`, in order, as whole bullets. A bullet counts
+    by its first line, so a nested line added under an old bullet adds none. A reworded bullet is one gone and one added:
+    as many added bullets as bullets gone, the earliest first, are taken for rewords."""
+    left = [first for first, _ in gripe_bullets(before)]
+    fresh = []
+    for first, whole in gripe_bullets(after):
+        if first in left:
+            left.remove(first)
+        else:
+            fresh.append(whole)
+    return fresh[len(left):]
+
+
 def every_state_pr_search(claims, found):
     """True when a Search in `found` lists pull requests in every state and holds each word of a term of one of `claims`."""
     return any(s.pr_all and term <= s.words for s in found if s.words for claim in claims for term in claim.terms)
@@ -502,19 +558,33 @@ def _listed(path):
         return []
 
 
+def user_store_paths():
+    """The lines of USER_STORES_FILE in the config folder (blank and `#` lines skipped), existing paths or not, or None
+    when that file does not exist. A file that cannot be read or decoded raises OSError or ValueError, so a caller can tell
+    it from an absent one. The one reader of this file: item_stores and the past-ruling check (hooks/question_form.py)
+    both call it."""
+    path = os.path.join(_config_dir(), USER_STORES_FILE)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
+
+
 def item_stores(repo):
     """The Stores of `repo` that exist, in search order: the repo's own (the lines of REPO_STORES_FILE, else
-    DEFAULT_STORES), then the user's (the absolute paths of USER_STORES_FILE in the config folder, which is how a store
-    outside the repo, such as the ledger sheet, joins). A store that is missing is left out, so a stores line never names
-    a place that was not read. The one reader of the stores list: the past-ruling check reads it here too."""
+    DEFAULT_STORES), then the user's (user_store_paths, which is how a store outside the repo, such as the ledger sheet,
+    joins). A store that is missing is left out, so a stores line never names a place that was not read. The one reader of
+    the stores list."""
     repo = os.path.abspath(repo)
     own = os.path.join(repo, *REPO_STORES_FILE.split("/"))
     listed = _listed(own) if os.path.isfile(own) else list(DEFAULT_STORES)
     stores = [Store(rel.replace("\\", "/").rstrip("/"), os.path.join(repo, *rel.replace("\\", "/").split("/")))
               for rel in listed]
-    for line in _listed(os.path.join(_config_dir(), USER_STORES_FILE)):
-        if os.path.isabs(line):
-            stores.append(Store(line.replace("\\", "/"), line))
+    try:
+        user = user_store_paths() or []
+    except (OSError, ValueError):
+        user = []
+    stores += [Store(line.replace("\\", "/"), line) for line in user if os.path.isabs(line)]
     return [s for s in stores if os.path.exists(s.path)]
 
 

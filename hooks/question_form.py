@@ -2528,7 +2528,6 @@ def _ruled_candidates(roots, unknown, words):
     return []
 
 
-STORES_FILE = "item-stores.txt"  # the user-level list of stores outside the repo, one absolute path per line
 GRIPES_HEADING = re.compile(r"^##[ \t]+Open gripes\b", re.I)
 SLUG_LEAD = re.compile(r"^([A-Za-z0-9][\w.-]{0,39}):[ \t]+(\S.*)$")
 
@@ -2587,21 +2586,26 @@ def _todo_lines(root, unknown):
 
 
 def _store_paths(unknown):
-    """The paths listed in `item-stores.txt` under CLAUDE_CONFIG_DIR (else ~/.claude): one absolute path per line, blank
-    lines and `#` lines skipped. No file adds "ledger gripes (absent)"; an unreadable file adds an unreadable source.
-    This is a local reader; lint/search_claims.py is to own the one reader of this file."""
-    base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
-    path = os.path.join(base, STORES_FILE)
-    if not os.path.isfile(path):
-        unknown.append("ledger gripes (absent)")
+    """The paths of the user-level stores list (lint/search_claims.py user_store_paths, the one reader of the file, which
+    bin/item-search reads too). No file adds "ledger gripes (absent)"; an unreadable file adds an unreadable source. A
+    listed path that is missing is judged by the caller."""
+    lint = install_path("lint")
+    if lint not in sys.path:
+        sys.path.append(lint)
+    try:
+        import search_claims
+    except ImportError:
+        unknown.append("ledger gripes (%s: search_claims)" % UNREADABLE)
         return []
     try:
-        with open(path, encoding="utf-8") as handle:
-            lines = [line.strip() for line in handle.read().splitlines()]
-    except (OSError, UnicodeDecodeError):
-        unknown.append("ledger gripes (%s: %s)" % (UNREADABLE, STORES_FILE))
+        paths = search_claims.user_store_paths()
+    except (OSError, ValueError):
+        unknown.append("ledger gripes (%s: %s)" % (UNREADABLE, search_claims.USER_STORES_FILE))
         return []
-    return [line for line in lines if line and not line.startswith("#")]
+    if paths is None:
+        unknown.append("ledger gripes (absent)")
+        return []
+    return paths
 
 
 def _gripe_lines(unknown):
