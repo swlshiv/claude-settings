@@ -86,7 +86,7 @@ HEAVY = {
     "tests/guard/*": "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-windows-sweep job",
-    "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos job under its own step cap",
+    "hooks/test_install_src.sh": "heavy: runs in the batch's shell-macos and shell-macos-2 jobs as two shards, under the hang stop",
 }
 
 # The POSIX-only names a HEAVY suite may use only inside a guard that excludes Windows (module -> attribute names).
@@ -100,8 +100,8 @@ NEEDS_SETUP = {
     "*/tests/page.test.mjs": "needs Playwright and Chromium; runs in checks-shoot (roadmap) or checks-waiting-page (waiting page) on Linux only",
     "skills/waiting-page/tests/test_check_designs.mjs": "needs Playwright and Chromium; runs in checks-waiting-page on Linux only",
     "lint/test_shoot.mjs": "needs Playwright and Chromium; runs in checks-shoot on Linux only",
-    "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos only",
-    "lint/test_sim_test.sh": "needs macOS tooling (bin/sim-test); runs in shell-macos only",
+    "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",
+    "lint/test_sim_test.sh": "needs macOS tooling (bin/sim-test); runs in shell-macos and shell-macos-2 only",
 }
 
 # R61 part 4: the macOS leg of a lane runs a test only when its subject is macOS. A shared suite (one that runs the same on every

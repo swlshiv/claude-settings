@@ -14,7 +14,7 @@ Each hook printed one JSON object whose text field is 11,924 characters: `HEAD-<
 
 Verdict, on 2.1.334 and this sign-in only: a deny or block reason over 10,000 characters is NOT cut before parse; it is honoured and reaches the model whole. additionalContext over the cap is replaced by a persisted file plus a ~2 KB preview, so its tail is lost to the model.
 For the plan's step 4 (the `guard_core.refuse` change): `guard_core.refuse` is not harmed by length on this version, so step 4's refuse change is not owed by this evidence. Plan steps 2-3 (additionalContext, plain stdout, systemMessage) stand.
-Not covered: plain stdout and systemMessage were not in this test; only CLI 2.1.334 was tested. Note: the run still loaded the user CLAUDE.md as memory; user hooks were not observed firing.
+Not covered: systemMessage was not in this test; only CLI 2.1.334 was tested. Plain stdout is in the section below. Note: the run still loaded the user CLAUDE.md as memory; user hooks were not observed firing.
 
 ## Bundle read (Explore, role default model), and the clash with the test
 Read: ~/.local/share/claude/versions/2.1.319 (parser path) and 2.1.334 (table, persist step, parse). 2.1.330 is not on this machine.
@@ -24,3 +24,26 @@ Consequence for plan 52a: one helper that keeps each field under its table size 
 
 ## The additionalContext "unknown", read again (15:41 CST)
 It was not saved below the 8,000 cut: the value was 11,924 characters (11.6 KB), above the 10,000 persist threshold (`ICe=1e4`). With the per-field table skipped on this sign-in (same as the reasons), nothing cut it to 8,000 first, so the persist step fired. Still UNKNOWN: why the persist step treats additionalContext but not the deny or block reason (the reasons reached the model whole at 11,9xx), and the preview length in code (docs say 2,000; observed ~2 KB).
+
+## Plain stdout (question 55)
+
+Ruling: QUESTION 55, owner 20:07 CST Dec 2, 2026, "55 a is approved" (option 55a: "one more one-cent test of plain output, then cut it at prompt and session start if the test shows the cap").
+
+Windows run, read from the transcript, not the model's answer. Session cca34d70-4e8e-49ea-a6e7-8e9198d09f23. One call, 1 turn, $0.0043, haiku, `claude -p` with the throwaway settings in `~/.cache/hook-cap-test-q55`. Hook: plain stdout, no JSON: `HEAD-<kind> ` + 11,900 characters + ` TAILMARK-<kind>`, fired at SessionStart (START) and UserPromptSubmit (PROMPT).
+
+- SessionStart: the attachment holds `<persisted-output>` ("Output too large (11.8KB)", saved to a file). The api-request blob holds HEAD-START, not TAILMARK-START.
+- UserPromptSubmit: the same. The blob holds HEAD-PROMPT, not TAILMARK-PROMPT.
+- The model's answer agrees: only a 2 KB preview reached it.
+
+Verdict: over the cap, plain stdout is persisted at both events, as additionalContext is, and its tail is lost to the model. The exact boundary (10,000 against 10,001 characters) is untested.
+
+## Mac run (relayed)
+
+Relayed by Sim Manager from the Mac lane's mail. The transcript is on the Mac only, so these figures are relayed, not read here.
+
+- Run: 22:38 CST Dec 2, 2026. Main 2c7e156a53, Claude Code 2.1.335, darwin, haiku, $0.0184. Script: `bin/hook-cap-test`.
+- additionalContext 9,000: whole. additionalContext 11,000: persisted.
+- permissionDecisionReason 6,000: whole. reason 6,000: whole.
+- stopReason 6,000 and systemMessage 7,000: not seen by the model (unknown).
+- Plain stdout: not in the relayed figures.
+- Mac lane's read: keep the per-field table rows off, as on Windows.
