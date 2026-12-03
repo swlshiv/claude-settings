@@ -197,6 +197,17 @@ Owner, page item 301 a, 2026-11-06 15:24 CST: "yeah allow it, maybe we fix the j
 - Undo: remove the line from `settings.json`.
 - Never covers: any other remote tool, or the server-level form.
 
+### Shared read-only allows
+
+Two owner rulings, relayed by Sim Manager - Gmail (relays, not the owner's typed words): allow-list question 1, "approved", 2026-12-02 22:29 CST; the merge tool form, "agreed", 22:43 CST. Owner grant to build, typed in the Mac lane chat at 22:49 CST: "yup granted", answering "A reply such as 'granted: build the allow-list PR as listed' is enough."
+
+- Rule set (question 1, "approved"): `Bash(git show *)`, `Bash(git diff *)`, `Bash(git grep *)`, `Bash(git ls-tree *)`, `Bash(git fetch *)`, `Bash(git check-ignore *)`, `Bash(gh pr view *)`, `Bash(gh pr checks *)`, `Bash(gh pr list *)`.
+- Merge tool form ("agreed"): `Bash(bin/merge *)` and `Bash(~/.claude/bin/merge *)`. `~/.claude/bin/merge` is the form skills and agents call (for example `skills/ci-hygiene/SKILL.md`, `agents/builder.md`). `bin/merge` is the repo-relative form that decision records call. Bare `merge` has no rule form here.
+- Home: `permissions.allow` in `settings.json`, beside `Bash(gh pr merge:*)`. They are permission allow rules, so the classifier does not judge them (see Remote tool allow rules).
+- The merge rules cover every `merge` flag, `--confirm` included. The merge tool keeps its own checks (lint, review record, head binding, one proof of the head), and the guards still run. `merge/cloud_allow.json` adds narrow `--confirm` rules to a cloud session. These rules are wider and overlap them.
+- Check: no test pins the list's contents. `lint/test_settings_matcher.py` reads three page-tool names and one absent name from it. `hooks/test_auto_mode_allow.py` reads `merge/cloud_allow.json`, not these rules.
+- Undo: remove the lines from `settings.json`.
+
 ### Incidents for the owner PR and owner message entries
 
 Marking ready a lone lane's pull request was refused twice, as "Unrequested Commit in a Connected App" (coordinator-reported, unmeasured here): q_max #997 at 16:28 CST and banchi #1004 at 17:36 CST, 2026-11-01. Marking a batch's integration pull request ready has no measured refusal: unmeasured. The 2026-10-30 ruling names it, so it stays.
