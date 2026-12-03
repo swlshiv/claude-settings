@@ -27,6 +27,8 @@ Home: bin/now-central
 
 `bin/now-central --fill` reads stdin, replaces each mark with a Central time, and writes the text to stdout. One call reads the clock once, so every mark in that call gets the same time. Bytes go in and out unchanged: Windows adds no carriage return, and a byte that is not UTF-8 comes back as it went in.
 
+Question 40's ruling and its not-built list are in the mark-only decision, `clock-fill-mark-only`.
+
 Marks (`FILL_TOKENS` in `hooks/local_time.py`):
 
 - `@@NOW@@` becomes `HH:MM CST` or `HH:MM CDT` (`central_hhmm`).
