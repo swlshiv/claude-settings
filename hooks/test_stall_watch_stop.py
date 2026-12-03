@@ -3122,7 +3122,8 @@ def A19o_real_waiting_notice_whose_result_quotes_a_closing_summary_tag_then_a_re
 # A wait opens at the newest ready call and closes at a green or cancelled verdict, or a merge or close of its own
 # PR. A wait that a bare ready call opens (no PR number) closes at a merge or close of any PR. A red verdict keeps
 # it open. A check-in after the anchor (the newest ready call or red verdict) passes it, unless its result is an
-# error. An unknown verdict closes nothing. The check reads the records in file order, so no fixture carries a time.
+# error. An unknown verdict closes nothing. A running read of the PR an open wait names keeps that wait, its anchor
+# and its check-ins. The check reads the records in file order, so no fixture carries a time.
 
 CI_PR = "4217"  # no sha, path or fixture id holds this number as a whole token, so \b4217\b names the PR alone
 CI_OTHER_PR = "1111"
@@ -5657,6 +5658,30 @@ def CI186_bare_checks_with_no_create_opens_no_wait():
     Control: as CI183"""
     run = checked_out(OWN_HEAD) + status_read("checks", "", "pending")
     return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI187_ready_checkin_then_running_read_of_the_same_pr_is_silent():
+    """CI187. a PR this session opened, a ready call on it (the wait), a one-time CronCreate check-in that covers
+    that wait, then a pending checks read of the same PR. The read keeps the open wait and its check-in, so Stop is
+    silent. Scope first: the same records without the read are silent. Control: CI188, no check-in, blocks"""
+    recs, _ = cron_set(RET_A)
+    before = opened("gh", head=OWN_HEAD) + [ready()] + recs
+    _, out, _, _ = stop_in_process(transcript(before), patch={"pr_state": state_reader("open", [])})
+    problems = expect(out.strip() == "",
+                      f"scope: the check-in does not cover the ready wait, Stop printed: {out[:200]!r}")
+    _, out, _, _ = stop_in_process(transcript(before + status_read("checks", CI_PR, "pending")),
+                                   patch={"pr_state": state_reader("open", [])})
+    return problems + expect(out.strip() == "",
+                             f"a pending read of PR {CI_PR}, which the open wait names, cleared its check-in: "
+                             f"{out[:200]!r}")
+
+
+@case
+def CI188_ready_then_running_read_with_no_checkin_blocks_and_names_the_pr():
+    """CI188. control for CI187: the same PR, ready call and pending checks read, with no check-in. The read keeps the
+    wait open, so Stop blocks and names the PR"""
+    return expect_block(opened("gh", head=OWN_HEAD) + [ready()] + status_read("checks", CI_PR, "pending"))
 
 
 def paused_job(job_id, command):
