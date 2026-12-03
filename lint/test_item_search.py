@@ -8,6 +8,8 @@ finds "prune" and "pruning"). It prints each hit as `path:line: text`, and its l
 The contract these cases assume (the builder matches it):
 - `bin/item-search <words...>`, run in a repo; the repo is the one that holds the working directory.
 - The stores of a repo with no stores file are docs/decisions, docs/debts, docs/notes and docs/todo.md.
+- `--in <path>` (repeatable) searches a file or a folder after the stores and names it in the stores line. A path that does
+  not exist prints `absent: <path>` and stays out of the stores line.
 - Exit 0 on hits and on none. The guard reads the last line; a non-zero exit would read as a failed call.
 
 Each case runs the tool in a fixture repo built in a folder of this run's run folder (lint/_test_temp.py). The user's
@@ -30,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  the commit-signing opt-out, imported before any fixture that commits (one home)
 import _test_temp  # noqa: E402  the run folder of this run, swept of old siblings (lint/_test_temp.py)
+import search_claims  # noqa: E402  the guard's reader of an item-search call's words (`_item_words`)
 
 TOOL = os.path.join(HERE, "..", "bin", "item-search")
 RUN = _test_temp.run_folder()
@@ -48,6 +51,12 @@ FILES = {
     "docs/todo.md": "- [ ] Prune the stale feed pages.\n",
     "docs/debts/stale-lanes.md": "# stale lanes\n\nWhat: the lanes were pruned by hand.\n",
 }
+# The --in cases add one file outside every default store, in a folder of its own. Neither the folder's name nor the
+# file's name occurs in the file's text, so a path word that leaked into the search could not match the line.
+IN_FILE = "scratch/widget-review.md"
+IN_FOLDER = "scratch"
+IN_FILES = dict(FILES, **{IN_FILE: "- the pruning was checked by hand.\n"})
+MISSING_IN = "scratch/missing-review.md"  # not on disk
 
 
 def git(repo, *args):
@@ -166,6 +175,83 @@ class ItemSearchTests(unittest.TestCase):
         self.assert_tool()
         code, lines, _ = run_tool(self.repo, "prune")
         self.assertEqual(code, 0, "a search with hits exited %d" % code)
+
+    # ---- --in <path>: a file or a folder searched after the stores and named in the stores line
+
+    def in_repo(self):
+        """A fixture repo that holds IN_FILE, outside every default store, removed when the case ends."""
+        repo = fixture_repo(IN_FILES)
+        self.addCleanup(shutil.rmtree, repo, True)
+        return repo
+
+    def test_in_missing_path_prints_absent_and_is_left_out_of_the_stores_line(self):
+        # Catches: a missing --in path that is searched as nothing yet still named in the stores line, so a none reads as
+        # covering a file that was never read. The old tool has no --in: it fails here only as "option missing".
+        self.assert_tool()
+        repo = self.in_repo()
+        code, lines, _ = run_tool(repo, "--in", MISSING_IN, "prune")
+        self.assertIn("absent: %s" % MISSING_IN, lines, "a missing --in path printed no `absent: <path>` line: %s" % lines)
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertNotIn(MISSING_IN, last.group("stores"),
+                         "the stores line names the missing path, which was never read: %r" % last.group("stores"))
+
+    def test_in_value_is_not_searched_as_a_word(self):
+        # Catches: the --in path's parts (scratch, widget, review, md) searched as words, which AND into the search and
+        # drop every hit. The old tool keeps them as words: it fails here only as "option missing" and the words group.
+        self.assert_tool()
+        repo = self.in_repo()
+        code, plain, _ = run_tool(repo, "prune")
+        self.assertEqual(int(LAST.match(plain[-1]).group("count")), 3, "scope: a plain prune finds three default hits: %s" % plain)
+        code, lines, _ = run_tool(repo, "--in", IN_FILE, "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertEqual(last.group("words").strip(), "prune",
+                         "the --in path was searched as words: the last line names %r" % last.group("words"))
+        self.assertTrue(any(line.startswith(IN_FILE + ":1: ") for line in lines),
+                        "the --in file was not searched for prune: %s" % lines)
+        self.assertEqual(int(last.group("count")), 4, "the count is not the three default hits and the --in file's hit: %s" % lines)
+
+    def test_in_folder_is_searched_and_named_in_the_stores_line(self):
+        # Catches: an --in folder that is not walked, so its files never count, or a stores line that drops the folder.
+        # The old tool has no --in: it fails here only as "option missing".
+        self.assert_tool()
+        repo = self.in_repo()
+        code, lines, _ = run_tool(repo, "--in", IN_FOLDER, "prune")
+        self.assertTrue(any(line.startswith(IN_FILE + ":1: ") for line in lines),
+                        "the --in folder's file was not searched for prune: %s" % lines)
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertIn(IN_FOLDER, last.group("stores").split(", "),
+                      "the stores line does not name the --in folder: %r" % last.group("stores"))
+
+    def test_in_path_already_a_store_is_not_counted_twice(self):
+        # Catches: an --in path that is already a store searched a second time, so each hit prints twice and the count and
+        # the stores line name docs/notes twice. The old tool has no --in: it fails here only as "option missing".
+        self.assert_tool()
+        repo = self.in_repo()
+        code, plain, _ = run_tool(repo, "prune")
+        plain_last = LAST.match(plain[-1]) if plain else None
+        self.assertIsNotNone(plain_last, "scope: a plain prune printed no last line: %s" % plain)
+        self.assertIn("docs/notes", plain_last.group("stores").split(", "),
+                      "scope: docs/notes is not a default store in a plain run: %r" % plain_last.group("stores"))
+        code, lines, _ = run_tool(repo, "--in", "docs/notes", "prune")
+        last = LAST.match(lines[-1]) if lines else None
+        self.assertIsNotNone(last, "the last line is not `N hits in <stores> for <words>`: %r" % (lines[-1:] or [None]))
+        self.assertEqual(last.group("stores").split(", ").count("docs/notes"), 1,
+                         "docs/notes is named more than once in the stores line: %r" % last.group("stores"))
+        self.assertEqual(int(last.group("count")), int(plain_last.group("count")),
+                         "an --in path already a store changed the count: %s" % lines)
+        hits = hit_lines(lines)
+        self.assertEqual(len(hits), len(set(hits)), "a hit line is printed twice: %s" % hits)
+
+
+class InWordsTests(unittest.TestCase):
+    def test_the_guard_reads_an_in_call_as_its_words_without_the_path(self):
+        # Catches: the guard's reader of an item-search call (`_item_words`) that keeps the --in path as a word, so the
+        # Search it makes carries the path's parts. The old reader keeps them, so this fails there on the words.
+        words = search_claims._item_words(["bin/item-search", "--in", "ledger/x-open-work.md", "resume"])
+        self.assertEqual(words, ["resume"], "the guard reads the --in path as a search word: %r" % (words,))
 
 
 if __name__ == "__main__":
