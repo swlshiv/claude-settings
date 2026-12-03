@@ -126,7 +126,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   playwright-browsers-path, playwright-install
                        deny. (playwright-browsers-path, playwright-install-once)
   browser-keychain    deny. A Chromium launched by Playwright or Puppeteer (a shell command, or a script a Write or Edit
-                       leaves) without both --use-mock-keychain and --password-store=basic. (render-browser-no-keychain)
+                       leaves) without both --use-mock-keychain and --password-store=basic, or a script that spawns a
+                       Chrome binary without those and --headless. (render-browser-no-keychain)
   rm-var-unguarded     deny. A recursive delete under an unguarded variable.
                        (rm-on-a-variable-needs-a-guard)
   rm-after-cd          deny. A recursive delete of a relative target after a cd.

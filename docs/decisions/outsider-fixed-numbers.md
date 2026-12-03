@@ -60,6 +60,7 @@ number set in code outside the home. The lint flags a fixed number. The glossary
 - The reader, `hooks/limits.py`, standard library only. `rows()` returns the validated rows. `limit(id)`
   returns the value. An unknown id raises `KeyError`. A row with no imposer, source or date raises
   `LimitsError`, as does an owner row without `owner_picked`, and as does a duplicate id.
+  It also refuses a row whose source or imposer names a self-pick (`hooks/limits.py` `NAMES_SELF_PICK`).
 - The table: `docs/catalog.md` gets an "Outsider fixed numbers" section, rendered by `lint/hook_catalog.py`
   from the rows.
 - The lint: `lint/find_time_pinned.py` gets the category `fixed-number`. Under `--check --base REF` it reads
