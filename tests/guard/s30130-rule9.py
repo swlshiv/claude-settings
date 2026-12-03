@@ -862,10 +862,12 @@ def process_start_ms_repeated_hour_cst_case():
 
 
 def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=True,
-                    creation_high=0, creation_low=0):
+                    creation_high=0, creation_low=0, exit_code=259, exit_code_ok=True):
     """A stand-in for `ctypes.windll.kernel32`, built the same way `make_blind_git` stands in
     for a real `git`: the real target (Windows) is unavailable on this machine, so the CALL
-    SURFACE is stubbed instead, which still drives the Windows arm's own branching logic."""
+    SURFACE is stubbed instead, which still drives the Windows arm's own branching logic.
+    `exit_code` is what GetExitCodeProcess reports: 259 (STILL_ACTIVE) for a live process.
+    `exit_code_ok=False` makes that call fail."""
     closed = []
 
     class Kernel32:
@@ -882,6 +884,14 @@ def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=T
             ptr.contents.dwLowDateTime = creation_low
             return 1
 
+        def GetExitCodeProcess(self, handle, code_ref):
+            if not exit_code_ok:
+                return 0
+            import ctypes
+            ptr = ctypes.cast(code_ref, ctypes.POINTER(ctypes.c_ulong))
+            ptr.contents.value = exit_code
+            return 1
+
         def CloseHandle(self, handle):
             closed.append(handle)
             return 1
@@ -892,62 +902,94 @@ def _fake_kernel32(open_process_result, get_last_error=0, get_process_times_ok=T
     return Windll(), closed, (lambda: get_last_error)
 
 
+def _filetime_of_epoch_ms_1():
+    """(high, low) dwords of the FILETIME for epoch millisecond 1: 10,000 100ns ticks past the 1601-01-01 UTC epoch a
+    FILETIME counts from."""
+    ticks = 11644473600000 * 10000 + 10000
+    return (ticks >> 32) & 0xFFFFFFFF, ticks & 0xFFFFFFFF
+
+
+def _windows_start_answer(guard, open_result, error, times_ok=True, high=0, low=0, exit_code=259, exit_code_ok=True):
+    """`guard._process_start_ms_windows(4321)` on a stubbed `ctypes.windll` and GetLastError -> (its answer, the handles
+    CloseHandle got). `guard` is the caller's module, so a sentinel the caller compares is the same object."""
+    import ctypes
+
+    fake_windll, closed, get_last_error = _fake_kernel32(
+        open_result, error, times_ok, high, low, exit_code, exit_code_ok)
+    real_windll = getattr(ctypes, "windll", None)
+    real_get_last_error = getattr(ctypes, "GetLastError", None)
+    ctypes.windll = fake_windll
+    ctypes.GetLastError = get_last_error
+    try:
+        return guard._process_start_ms_windows(4321), closed
+    finally:
+        if real_windll is None:
+            del ctypes.windll
+        else:
+            ctypes.windll = real_windll
+        if real_get_last_error is None:
+            del ctypes.GetLastError
+        else:
+            ctypes.GetLastError = real_get_last_error
+
+
 def process_start_ms_windows_case():
     """Drive `_process_start_ms_windows`'s own branches with a stubbed `ctypes.windll`, since
     this machine has no real kernel32. A NULL handle with error 87 (no such process) reads as
     CONFIRMED dead. A NULL handle with error 5 (access denied) reads as unreadable, never as
-    dead. A valid handle's FILETIME converts to the same epoch millisecond the formula in the
-    code names.
+    dead. A valid handle whose exit code is STILL_ACTIVE (259) converts its FILETIME to the
+    same epoch millisecond the formula in the code names.
     """
-    import ctypes
-
     guard = _load_guard_module()
     problems = []
-    real_windll = getattr(ctypes, "windll", None)
-    real_get_last_error = getattr(ctypes, "GetLastError", None)
-
-    def run(open_result, error, times_ok=True, high=0, low=0):
-        fake_windll, closed, get_last_error = _fake_kernel32(
-            open_result, error, times_ok, high, low)
-        ctypes.windll = fake_windll
-        ctypes.GetLastError = get_last_error
-        try:
-            return guard._process_start_ms_windows(4321), closed
-        finally:
-            if real_windll is None:
-                del ctypes.windll
-            else:
-                ctypes.windll = real_windll
-            if real_get_last_error is None:
-                del ctypes.GetLastError
-            else:
-                ctypes.GetLastError = real_get_last_error
 
     # error 87, ERROR_INVALID_PARAMETER: no such process at all -> CONFIRMED dead.
-    got, closed = run(open_result=0, error=87)
+    got, closed = _windows_start_answer(guard, open_result=0, error=87)
     if got is not None:
         problems.append("windows dead (error 87): got %r want None" % (got,))
     if closed:
         problems.append("windows dead (error 87): CloseHandle called on a NULL handle")
 
     # error 5, ERROR_ACCESS_DENIED: the process exists, but this read cannot see into it.
-    got, closed = run(open_result=0, error=5)
+    got, closed = _windows_start_answer(guard, open_result=0, error=5)
     if got is not guard.PROCESS_START_UNREADABLE:
         problems.append(
             "windows access-denied (error 5): got %r want PROCESS_START_UNREADABLE" % (got,))
 
-    # A valid handle: 10,000 100ns ticks past the epoch-zero FILETIME (1601-01-01 UTC) is one
-    # millisecond past that same instant, so this converts to epoch millisecond 1.
-    ticks = 11644473600000 * 10000 + 10000
-    high = (ticks >> 32) & 0xFFFFFFFF
-    low = ticks & 0xFFFFFFFF
-    got, closed = run(open_result=99, error=0, times_ok=True, high=high, low=low)
+    # A valid handle, live (exit code 259): the FILETIME converts to epoch millisecond 1.
+    high, low = _filetime_of_epoch_ms_1()
+    got, closed = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code=259)
     if got != 1:
         problems.append("windows alive: FILETIME converted to %r want %r" % (got, 1))
     if not closed:
         problems.append("windows alive: CloseHandle was never called on the valid handle")
 
     return (not problems), "; ".join(problems) if problems else "windows arm splits dead/unreadable/alive"
+
+
+def process_start_ms_windows_exited_case():
+    """A valid handle whose exit code is not STILL_ACTIVE (259) is a CONFIRMED dead process. The handle stays openable and
+    GetProcessTimes still answers with a start time, so only the exit code tells it is dead: exit code 1 stands for any other
+    code, and the answer is None, not the start time.
+    """
+    guard = _load_guard_module()
+    high, low = _filetime_of_epoch_ms_1()
+    got, _ = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code=1)
+    if got is not None:
+        return False, "windows exited (exit code 1, valid handle): got %r want None" % (got,)
+    return True, "windows exit code other than 259 reads as CONFIRMED dead (None)"
+
+
+def process_start_ms_windows_exit_code_unreadable_case():
+    """A valid handle whose GetExitCodeProcess call fails is unreadable, never dead: `_process_start_ms_windows` returns the
+    `PROCESS_START_UNREADABLE` sentinel, the answer `_process_start_ms` gives for "cannot tell".
+    """
+    guard = _load_guard_module()
+    high, low = _filetime_of_epoch_ms_1()
+    got, _ = _windows_start_answer(guard, open_result=99, error=0, high=high, low=low, exit_code_ok=False)
+    if got is not guard.PROCESS_START_UNREADABLE:
+        return False, "windows exit code read failed: got %r want PROCESS_START_UNREADABLE" % (got,)
+    return True, "a failed GetExitCodeProcess reads as PROCESS_START_UNREADABLE, never as dead"
 
 
 def session_is_live_case():
