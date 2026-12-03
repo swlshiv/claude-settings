@@ -777,6 +777,7 @@ RNH_NONE = "rnh-session-0003"           # a session with no record file
 RNH_AGENT = "rnhagent01"                # an isolated agent whose home is present
 RNH_GONE = "rnhagent02"                 # an isolated agent whose home was removed
 RNH_FREE = "rnhagent03"                 # an agent with no record at all
+RNH_SWITCH = "rnh-session-0004"         # a session whose record names lane-a, then calls from lane-b
 RNH_ENV = {"CLAUDE_PROJECT_DIR": None}  # unset, so a lane cwd never reads as stranded
 _RNH = {}
 
@@ -894,21 +895,77 @@ def rnh_cd_read_only_case():
     return _rnh_result(problems, "read-only cd refusals name the recorded home, say git -C or Read or Grep, and name no EnterWorktree")
 
 
-def rnh_cd_write_case():
-    """Rule other-checkout, a cd into lane-b chained to a redirect write, from a session whose record names
-    lane-a: refused, names the recorded home, and keeps the EnterWorktree call for a write."""
-    fix = _rnh_fixture()
-    label = "cd into a sibling, then a redirect write, from a session with a recorded home"
-    got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_SESSION, env=RNH_ENV,
-                               command="cd %s && echo x > note.txt" % slash(fix["lane_b"]))
+def _rnh_write_cd_problems(label, fix, command):
+    """The problems with a refusal of a cd into lane-b chained to COMMAND, from a session whose record names
+    lane-a. A write refusal names the recorded home, keeps the EnterWorktree call, and takes no read-only
+    clause: that clause says `git -C` and Read already pass, which a write does not get."""
+    got, reason = _decide_full("Bash", fix["lane_a"], session=RNH_SESSION, env=RNH_ENV, command=command)
     problems = _rnh_refused(label, got, reason, "other-checkout")
     if got == "deny":
         if not _rnh_names(reason, fix["lane_a"]):
-            problems.append("%s: the refusal does not name the recorded home: %s" % (label, reason[:160]))
-        if "EnterWorktree" not in reason:
-            problems.append("%s: a write refusal drops the EnterWorktree call" % label)
+            problems.append("%s: the refusal does not name the recorded home: %s" % (label, reason))
+        if "EnterWorktree" not in reason or "needs no change of directory" in reason:
+            problems.append("%s: a write refusal gets the read-only text, not the EnterWorktree advice: %s"
+                            % (label, reason))
         problems += _rnh_leaks(label, reason)
+    return problems
+
+
+def rnh_cd_write_case():
+    """Rule other-checkout, a cd into lane-b chained to a redirect write, from a session whose record names
+    lane-a: refused, names the recorded home, and keeps the EnterWorktree call for a write. A green control:
+    the redirect is a write to shell_may_write, so it already takes the write text."""
+    fix = _rnh_fixture()
+    label = "cd into a sibling, then a redirect write, from a session with a recorded home"
+    problems = _rnh_write_cd_problems(label, fix, "cd %s && echo x > note.txt" % slash(fix["lane_b"]))
     return _rnh_result(problems, "the write refusal names the recorded home and keeps EnterWorktree")
+
+
+# Writes that shell_may_write does not see: no mutating word and no redirect. Each reads as a read to it.
+RNH_CHAINED_WRITES = (
+    ("git commit", "git commit -m x"),
+    ("git push", "git push origin HEAD"),
+    ("git reset --hard", "git reset --hard HEAD"),
+    ("make test", "make test"),
+)
+
+
+def rnh_cd_chained_write_case():
+    """Rule other-checkout, a cd into lane-b chained to a git commit, a git push, a git reset --hard or make
+    test, from a session whose record names lane-a: each is refused with the write text, which keeps
+    EnterWorktree and takes no read-only clause."""
+    fix = _rnh_fixture()
+    problems = []
+    for name, words in RNH_CHAINED_WRITES:
+        label = "cd into a sibling, then %s, from a session with a recorded home" % name
+        problems += _rnh_write_cd_problems(label, fix, "cd %s && %s" % (slash(fix["lane_b"]), words))
+    return _rnh_result(problems, "a cd chained to a commit, push, hard reset or make test takes the write text")
+
+
+def rnh_cd_switched_lane_case():
+    """Rule other-checkout, after a lane switch: a session whose record names lane-a calls from lane-b, and a
+    chained cd into the primary is refused. The refusal names lane-b, the tree the call runs in, and never
+    lane-a, the record read before the call. The record is seeded here and read back before the probe."""
+    fix = _rnh_fixture()
+    label = "a cd from lane-b, by a session whose record names lane-a"
+    _rnh_setup_allow("Bash", fix["lane_a"], session=RNH_SWITCH, command="echo hi")
+    record = _rnh_checkout().session_home_record({"session_id": RNH_SWITCH}, fix["primary"])
+    try:
+        with open(record, encoding="utf-8") as handle:
+            held = handle.read().strip()
+    except OSError:
+        held = ""
+    if held not in _rnh_forms(fix["lane_a"]):
+        return False, "fixture setup failed: the record holds %r, not lane-a, before the lane-b call" % held
+    got, reason = _decide_full("Bash", fix["lane_b"], session=RNH_SWITCH, env=RNH_ENV,
+                               command="cd %s && ls" % slash(fix["primary"]))
+    problems = _rnh_refused(label, got, reason, "other-checkout")
+    if got == "deny":
+        if _rnh_names(reason, fix["lane_a"]) or not _rnh_names(reason, fix["lane_b"]):
+            problems.append("%s: the refusal names the record read before the call, not the tree the call runs in: %s"
+                            % (label, reason))
+        problems += _rnh_leaks(label, reason)
+    return _rnh_result(problems, "a refusal after a lane switch names the lane the call runs in, never the stale record")
 
 
 def rnh_cd_no_record_case():
@@ -1016,6 +1073,11 @@ LOG_CHECKS_EXTRA.append(("worktree-home: a read-only cd refusal from a session w
                          "says git -C or Read or Grep, and names no EnterWorktree", rnh_cd_read_only_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of a redirect write from a session with a recorded home names "
                          "the home and keeps EnterWorktree", rnh_cd_write_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of a git commit, git push, git reset --hard or make test from a "
+                         "session with a recorded home keeps EnterWorktree and takes no read-only clause",
+                         rnh_cd_chained_write_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal after a lane switch names the lane the call runs in, never the "
+                         "record the session held before it", rnh_cd_switched_lane_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal from a session with no record keeps the old text and names no path",
                          rnh_cd_no_record_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal from a session with an empty record names no home path",
