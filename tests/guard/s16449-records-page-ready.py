@@ -123,7 +123,7 @@ def _build_ready_page():
     stale = dict(head_sha=head("feat-stale"), head_ref="feat-stale", draft=True)
     make_fake_gh(GHREADY_STALE, "main", **stale)
     make_fake_gh(GHREADY_NAMED, "main", need=["y/x"], **stale)
-    make_fake_gh(GHREADY_HANG, "main", delay_s=75, **stale)  # past any read deadline under the 60 s hook timeout, under decide's 120 s
+    make_fake_gh(GHREADY_HANG, "main", delay_s=75, **stale)  # outlasts the read the short-budget copy allows (about 20 s, RPR_SHORT_GUARD)
     make_fake_gh(GHREADY_COUNT, "main", count_file=RPR_COUNT, **stale)
     make_fake_gh(GHREADY_PLAIN, "main", **stale)
     make_fake_gh(GHREADY_CURRENT, "main", head_sha=head("feat-current"), head_ref="feat-current", draft=True)
@@ -210,8 +210,90 @@ rpr_bash("records-page-ready: a PowerShell gh pr ready 12 on a stale page is ref
 # (RPR_UNKNOWN_LACKS): a ready mark that is already set would be merged by the --confirm it names.
 rpr_bash("records-page-ready: a page the generator refuses is refused unknown", "gh pr ready 12", "deny", GHREADY_BAD,
          carries=("unknown",), lacks=RPR_UNKNOWN_LACKS)
-rpr_bash("records-page-ready: a read that never answers is refused unknown", "gh pr ready 12", "deny", GHREADY_HANG,
-         carries=("unknown",), lacks=RPR_UNKNOWN_LACKS)
+# THE SHORT BUDGET. The ready budget is limits row command-hook-timeout less limits row ready-hook-cleanup, read from the
+# limits file beside the guard (hooks/limits.py). The copy below carries the real rows with those two set, so the budget is
+# 30 s and the read gets about 20 s. The 75 s fake outlasts that read; the real budget would wait the fake out instead. A copy
+# with no limits file refuses unread before any read starts.
+import guard_merge  # noqa: E402  the one home of the budget's cause text (hooks/guard_merge.py)
+RPR_SHORT_ROWS = {"command-hook-timeout": 35, "ready-hook-cleanup": 5}  # a 30 s budget
+RPR_SHORT_BUDGET = os.path.join(RPR, "guard-short-budget")         # a copy of the guard family, with a limits file for RPR_SHORT_ROWS
+RPR_SHORT_GUARD = os.path.join(RPR_SHORT_BUDGET, "hooks", "guard.py")
+RPR_NOFILE_BUDGET = os.path.join(RPR, "guard-no-limits-file")      # the same copy with no limits file: the budget cannot be read
+RPR_NOFILE_GUARD = os.path.join(RPR_NOFILE_BUDGET, "hooks", "guard.py")
+RPR_TIMED_OUT = "a read timed out after"                           # ready_read_cause's text for a read that the budget cut
+RPR_HANG_MAX_SECONDS = 120                                         # a hang guard above the run (see the note above the cases)
+
+
+def _rpr_limits_text(rows):
+    """hooks/limits.json as the real file gives it, with the value of each row in `rows` (row id -> value) set. Read at build
+    time, so the copy carries the real rows and nothing else changes."""
+    with open(os.path.join(REPO, "hooks", "limits.json"), encoding="utf-8") as handle:
+        data = json.load(handle)
+    listed = {row.get("id") for row in data.get("rows", []) if isinstance(row, dict)}
+    _rpr_need(set(rows) <= listed, "the real limits file lacks a row the short budget sets: %r" % sorted(set(rows) - listed))
+    for row in data["rows"]:
+        if row["id"] in rows:
+            row["value"] = rows[row["id"]]
+    return json.dumps(data, indent=2) + "\n"
+
+
+def _rpr_probe_copy(folder):
+    """Scope before subject: the copy's merge tool loads from the copy, and `limits` then resolves to the copy's own file. The
+    tool puts hooks/ first on sys.path as it loads, so without its own copy beside the guard, the repo's limits file would win."""
+    hooks = os.path.join(folder, "hooks")
+    probe = ("import sys; sys.path.insert(0, %r); import guard_merge; tool = guard_merge.merge_module(); import limits; "
+             "print(tool.__file__); print(limits.limits_path())") % hooks
+    done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, cwd=folder, timeout=120)
+    lines = done.stdout.splitlines()
+    _rpr_need(done.returncode == 0 and len(lines) == 2,
+              "the guard copy in %r did not load its merge tool: %s" % (folder, done.stderr.strip()[-200:]))
+    _rpr_need(os.path.realpath(lines[0]) == os.path.realpath(os.path.join(folder, "merge", "merge.py")),
+              "the guard copy in %r loads %r, not its own merge tool" % (folder, lines[0]))
+    _rpr_need(os.path.realpath(lines[1]) == os.path.realpath(os.path.join(hooks, "limits.json")),
+              "the merge tool's import put the repo's limits in front of the copy's: %r" % lines[1])
+
+
+def _build_guard_copy(folder, limits_text):
+    """A copy of the guard family in folder/hooks, with the limits file beside it when limits_text is given. The copy also holds
+    this repo's merge tool and lint/ folder, unchanged, so the tool loads from the copy (see _rpr_probe_copy)."""
+    hooks = os.path.join(folder, "hooks")
+    os.makedirs(hooks, exist_ok=True)
+    copy_guard_family(hooks)
+    os.makedirs(os.path.join(folder, "merge"), exist_ok=True)
+    shutil.copy(os.path.join(REPO, "merge", "merge.py"), os.path.join(folder, "merge", "merge.py"))
+    # merge.py reads actions/ci-alarm/events.json when it loads, and loads clear_rule.py beside it: both come along.
+    shutil.copytree(os.path.join(REPO, "actions", "ci-alarm"), os.path.join(folder, "actions", "ci-alarm"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+    shutil.copytree(os.path.join(REPO, "lint"), os.path.join(folder, "lint"),
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "test_*"))
+    if limits_text is not None:
+        write(os.path.join(hooks, "limits.json"), limits_text)
+    _rpr_probe_copy(folder)
+
+
+def _build_short_budget():
+    _build_guard_copy(RPR_SHORT_BUDGET, _rpr_limits_text(RPR_SHORT_ROWS))
+
+
+def _build_no_limits_file():
+    _build_guard_copy(RPR_NOFILE_BUDGET, None)
+
+
+lazy_fixture([RPR_SHORT_GUARD], _build_short_budget)
+lazy_fixture([RPR_NOFILE_GUARD], _build_no_limits_file)
+# A read that never answers is refused unknown, with the cut read named. On the short budget the fake outlasts the read, so the
+# read is cut. The refusal must carry the cut (RPR_TIMED_OUT) and not the unread budget, so a copy that ran without its limits
+# file fails here as well; the control below shows that refusal. The clock does not show the cut: on Windows the fake's Python
+# child outlives the kill of its gh.cmd and holds the read's pipe, so the cut read returns when the fake's 75 s sleep ends.
+add("records-page-ready: a read that never answers is refused unknown", "deny", rule=RPR_RULE, tool="Bash", cwd=RPR_REPO,
+    env_path=_rpr_env(GHREADY_HANG), config=MERGECFG, carries=("unknown", RPR_TIMED_OUT),
+    lacks=RPR_UNKNOWN_LACKS + (guard_merge.READY_BUDGET_UNREAD_CAUSE,), guard=RPR_SHORT_GUARD,
+    max_seconds=RPR_HANG_MAX_SECONDS, command="gh pr ready 12")
+# The control: the same copy with no limits file. The budget cannot be read, so the refusal names that and no read starts.
+add("records-page-ready: a guard copy with no limits file is refused unknown for the unread budget", "deny", rule=RPR_RULE,
+    tool="Bash", cwd=RPR_REPO, env_path=_rpr_env(GHREADY_HANG), config=MERGECFG,
+    carries=("unknown", guard_merge.READY_BUDGET_UNREAD_CAUSE), lacks=RPR_UNKNOWN_LACKS + (RPR_TIMED_OUT,),
+    guard=RPR_NOFILE_GUARD, command="gh pr ready 12")
 # An unknown ancestry (merge-base reads None in a shallow clone) is unknown, not off main: the ready mark is refused, on both forms.
 rpr_bash("records-page-ready: gh pr ready 12 with an unknown ancestry in a shallow clone is refused unknown", "gh pr ready 12",
          "deny", GHREADY_SHALLOW, cwd=RPR_SHALLOW, carries=("unknown",), lacks=RPR_UNKNOWN_LACKS)
