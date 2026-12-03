@@ -1441,3 +1441,19 @@ also, i have my mac on me and it can if u want run some mac side tests / work, i
 ```
 56a, 43b, 34 i feel like had more nuance either within ur transcript of this session here discussed w me, or in the existing record itself bc the choices seem too simple — send a plan/refute on this. 40a, but i think can easily build more than the simpler part but while im gone just 40a is fine.42 i need more time to review wait till im back on that one, same for 44
 ```
+### 2026-12-02 20:23 CST (UTC-06:00)
+```
+ideally u use the lanes already spawned
+```
+### 2026-12-02 20:24 CST (UTC-06:00)
+```
+no need to make more lanes ure just supposed to funnel the aueue through the made sessions remember?
+```
+### 2026-12-02 20:24 CST (UTC-06:00)
+```
+why would the guard split be scsred of compsction??? the way we operate literally is to make us compaction proof? wtf
+```
+### 2026-12-02 20:24 CST (UTC-06:00)
+```
+From me: Owner, 20:20 CST Dec 2: for talk with the Mac lane only, as a test, use the mail doorbell (decision session-messages, section 'The doorbell: mail wait'; tool bin/mail). (1) Run bin/mail read to learn your address. (2) Put it as the top line of ledger/handoff/to-mac.md. (3) Read the Mac lane's address from from-mac.md on ledger/mac-lane and send with bin/mail send --to <addr> --kind inform --body-file <file>. (4) When idle, bin/mail read, then bin/mail wait in the background. Keep the files too until one round trip works. Not a switch for any other session
+```
