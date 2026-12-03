@@ -743,6 +743,51 @@ def __getattr__(name):
     raise AttributeError(name)
 
 
+# AN AGENT'S FULL LOCAL CHECK (rule agent-full-lint, decision lanes-run-no-full-ci-job). Three spellings run every ready check, or a whole CI job, in
+# one call: `cheap-lints` with no `--diff`, `merge <N> --fast-checks`, and `ci-job ... --lint`. The call's agent-ness is the caller's
+# (guard.py's `agent`); this reader only names the spelling, one segment at a time through the same stage readers the check rule uses, so
+# quoted text, a heredoc body and a comment name a command and run none.
+CHEAP_LINTS_WORDS = ("cheap-lints", "cheap-lints.cmd")
+
+
+def _full_lint_stage(segment: str) -> str:
+    """The command word when one segment runs a full local check, else ''. `cheap-lints --diff <base>` and a `ci-job --step ... --scoped` run are the narrow forms and are no hit."""
+    tokens = segment_tokens(segment)
+    index = resolve_command(tokens) if tokens else None
+    if index is None:
+        return ""
+    index = _skip_uv_run(tokens, index)
+    if index >= len(tokens):
+        return ""
+    rest = tokens[index + 1:]
+    word, script = basename(tokens[index]), _script_run(tokens, index)
+    if word in CHEAP_LINTS_WORDS or basename(script) in CHEAP_LINTS_WORDS:
+        return "" if any(t == "--diff" or t.startswith("--diff=") for t in rest) else "cheap-lints"
+    if word in CHECK_COMMANDS or script.replace("\\", "/").endswith(CHECK_SCRIPT_TAIL):
+        return "ci-job" if "--lint" in rest else ""
+    if _roster_word(tokens, index, interpreter_only=True, launcher_script=True) and _merge_flag(rest, "--fast-checks"):
+        return "merge"
+    return ""
+
+
+def agent_full_lint_hit(stripped: str) -> str:
+    """The command word when any segment of `stripped` runs a full local check (`_full_lint_stage`), else ''. The caller judges an agent's call only."""
+    for segment in split_segments(stripped):
+        hit = _full_lint_stage(segment)
+        if hit:
+            return hit
+    return ""
+
+
+AGENT_FULL_LINT_REASON = (
+    "a full local check runs every ready check, or a whole CI job, and takes minutes while the lanes wait on it. "
+    "A lane runs only what its change touches, and the batch's CI run is the one full run "
+    "(decision lanes-run-no-full-ci-job). "
+    "Remedy: run `bin/cheap-lints --diff <the PR's base>`, with the base the PR targets (a stacked PR's base is not main). "
+    "It runs the checks that go red from your own lines. Run the test files your change touches, each on its own."
+)
+
+
 # A PIPE OUT OF `verdict`. A pipeline's exit is its last stage's, so `verdict CMD | tail` returns
 # tail's exit and a red run reads 0. verdict prints its `FAIL ... rc=` line first, and a filter
 # that keeps the end of the stream (or anything that selects lines) can cut it. Every command after

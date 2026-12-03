@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-# cheap-lints [base]: run the repo's ready checks (merge.readyChecks in .github/stamp.json) on this checkout, the same steps
-# `merge <pr> --ready` runs before a draft goes ready, so a builder or test-author finds a dated comment, a bad STE line, a long record
-# slug or a glossary name in seconds, not after a lane lint of 8 to 40 minutes. It is no hand-off proof: `merge --lane-lint` stays that.
+# cheap-lints [base] | cheap-lints --diff <base>: run the repo's ready checks on this checkout, the same steps `merge <pr> --ready` runs before a
+# draft goes ready, so a dated comment, a bad STE line, a long record slug or a glossary name shows before the lane lint, not after it.
+# The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds, and is the session's own call: an agent is refused it
+# (guard rule agent-full-lint, decision lanes-run-no-full-ci-job). `--diff <base>` runs only merge.readyDiffChecks, the rows that go red
+# from the change's own lines, through the same pre_ready_rows path. Pass the base the PR targets: a stacked PR's base is not main.
+# It is no hand-off proof: `merge --lane-lint` stays that.
 # base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
 # merge base of origin/<base>, so an untracked file is not read; STE lint also reads untracked files.
 # Run it from the repo being changed, not from claude-settings.
-# The list is the repo's own: this file names no check. It calls merge.pre_ready_rows, the one home of the per-job grouping, the
-# bin/ci-job run (--pinned, one run per job) and the verdict per check, as merge/combine_train.py does. It prints no line that the
+# The list is the repo's own: this file names no check, and no number in this file decides which rows `--diff` runs.
+# It calls merge.pre_ready_rows, the one home of the per-job grouping, the bin/ci-job run (--pinned, one run per job) and the verdict per check, as merge/combine_train.py does. It prints no line that the
 # merge guard reads as a ready run (merge.READY_PASS_FMT).
 # PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts. Not set, that step is not run:
 # one `not run NAME: ...` line, no pass, no fail, no unknown, no weight on the exit code.
@@ -21,6 +24,7 @@
 import json, os, re, sys
 
 MERGE = os.path.join("merge", "merge.py")
+DIFF_KEY = "readyDiffChecks"  # the stamp.json merge key `--diff` reads: the rows that go red from the change's own lines
 
 
 def find_root():
@@ -37,8 +41,16 @@ def find_root():
 
 
 def main(argv):
+    diff = False
+    flag, glued, value = (argv[0] if argv else "").partition("=")
+    if flag == "--diff":  # the narrow set: the base is the flag's value, never a default
+        rest = [value] if glued else argv[1:]
+        if len(rest) != 1 or not rest[0] or rest[0].startswith("-") or len(argv) > (1 if glued else 2):
+            print("unknown cheap-lints: usage: cheap-lints --diff <base>, the base the PR targets")
+            return 2
+        diff, argv = True, rest
     if len(argv) > 1:
-        print("unknown cheap-lints: usage: cheap-lints [base]")
+        print("unknown cheap-lints: usage: cheap-lints [base] | cheap-lints --diff <base>")
         return 2
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
     try:
@@ -53,12 +65,12 @@ def main(argv):
         return 2
     try:
         with open(os.path.join(top, ".github", "stamp.json"), encoding="utf-8") as f:
-            checks = json.load(f).get("merge", {}).get("readyChecks")
+            checks = json.load(f).get("merge", {}).get(DIFF_KEY if diff else "readyChecks")
     except (OSError, ValueError, AttributeError) as e:
         print("unknown cheap-lints: .github/stamp.json cannot be read: %s" % e)
         return 2
     if not checks:
-        print("unknown cheap-lints: no merge.readyChecks declared, so nothing ran")
+        print("unknown cheap-lints: no merge.%s declared, so nothing ran" % (DIFF_KEY if diff else "readyChecks"))
         return 2
     root = find_root()
     if not root:
@@ -81,7 +93,7 @@ def main(argv):
     bad = [r for r in rows if r[0] != "pass"]
     if bad:
         print("\n".join(log))  # each row above names its failing check; the log holds the detail
-    print("cheap-lints: %d of %d checks pass against origin/%s%s" % (len(rows) - len(bad), len(rows), base,
+    print("cheap-lints%s: %d of %d checks pass against origin/%s%s" % (" --diff" if diff else "", len(rows) - len(bad), len(rows), base,
           "" if not bad else "; " + ", ".join("%s %s" % (v, n) for v, n, _ in bad)))
     return 1 if state == "fail" or any(v == "fail" for v, _, _ in bad) else 2 if bad or state != "pass" else 0
 
