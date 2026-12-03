@@ -16,9 +16,10 @@ Rule index:
   check-before-add
       deny. An Edit, MultiEdit or Write of a sheet file (`ledger/<repo>-open-work.md`) that adds a top-level bullet
       under its `## Open gripes` heading, unless the bullet states `Check: new`, `Check: fits <id>` or `Check: changes
-      <id>` and an item-search ran earlier in this session whose printed stores line names that sheet. The guard proves
-      the search ran and a result is stated. It never judges whether the gripe is new. A nested bullet, a bullet under
-      another heading or inside a fence, an edit of an old bullet and a file that is not a sheet pass. A transcript that
+      <id>` and an item-search ran earlier in this session whose printed stores line names that sheet and whose words
+      share a root with the gripe's first line. The guard proves the search ran and a result is stated. It never judges
+      whether the gripe is new. A nested bullet, a bullet under another heading or inside a fence, an edit of an old
+      bullet and a file that is not a sheet pass. A transcript that
       cannot be read allows, with one stderr line, when every added bullet states a result. An override lifts it.
       (check-before-add)
 
@@ -82,13 +83,14 @@ def unbacked_lines(text, transcript, box=False):
     """The Sheet check lines of `text` that no search in `transcript` backs, as (lines, why): `why` is a reason the
     transcript could not be judged ('' when it was). Reads the transcript once, and agent transcripts only for a line the
     session's own searches leave unbacked. `box`: `text` is a question box, so a none of the open sheet, the ledger, open
-    work or the repo (report_guard.armed_none_sentences) with no Sheet check line that says none is a line too."""
+    work or the repo (report_guard.armed_none_sentences) that no Sheet check line saying none of the same words covers
+    (search_claims.covers_sentence) is a line too: a Sheet check none clears the prose none of its own terms only."""
     report_guard, search_claims = _lint_modules()
     from _transcript import read_transcript
     rows = report_guard.search_claim_rows(text)
     claims = [c for c in (search_claims.sheet_check_claim(row) for row in rows) if c]
     armed = report_guard.armed_none_sentences(rows, labelled=True) if box else []
-    bare = armed[:1] if armed and not any(c.none for c in claims) else []
+    bare = [s for s in armed if not any(search_claims.covers_sentence(c, s) for c in claims)]
     if not claims:
         return bare, ""
     if not transcript or not os.path.isfile(transcript):
@@ -145,7 +147,9 @@ def _gripe_texts(call, full):
                 return handle.read(), text
         except FileNotFoundError:
             return "", text
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
+            print("check-before-add check failed open: the sheet could not be read: %s" % type(error).__name__,
+                  file=sys.stderr)  # unknown is not clear
             return None
     edits = data.get("edits") if isinstance(data.get("edits"), list) else [data]
     news = [e.get("new_string") for e in edits if isinstance(e, dict)]
@@ -174,19 +178,22 @@ def gripe_hit(call):
     missing = []
     if any(not search_claims.CHECK_MARK_RE.search(bullet) for bullet in added):
         missing.append("a gripe that states no `Check: new`, `Check: fits <id>` or `Check: changes <id>`")
+    firsts = [bullet.splitlines()[0] for bullet in added]
     searched = None
     try:
         if call.transcript and os.path.isfile(call.transcript):
             from _transcript import read_transcript
             found = search_claims.searches(read_transcript(call.transcript))
-            searched = search_claims.covers_sheet_file(found, full)
+            searched = all(search_claims.covers_sheet_file(found, full, first) for first in firsts)
             if not searched:  # as the send side does: the agents the session spawned count, read only when it has none
-                searched = search_claims.covers_sheet_file(search_claims.agent_searches(call.transcript), full)
+                found += search_claims.agent_searches(call.transcript)
+                searched = all(search_claims.covers_sheet_file(found, full, first) for first in firsts)
     except Exception as error:
         print("check-before-add check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
               file=sys.stderr)
     if searched is False:
-        missing.append("no item-search this session whose stores line names %s" % os.path.basename(full))
+        missing.append("no item-search this session over %s whose words share a root with the gripe's first line"
+                       % os.path.basename(full))
     elif searched is None and not missing:
         print("check-before-add check failed open: the call has no session transcript to read", file=sys.stderr)
     if missing:

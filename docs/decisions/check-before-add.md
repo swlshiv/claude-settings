@@ -12,16 +12,17 @@ The owner's earlier words, 14:14 CST, Dec 2, 2026: "yeah shared savings gap good
 - Pick (lane's): the mark. The bullet states one result: `Check: new`, `Check: fits <id>` or `Check: changes <id>`.
 - Pick (lane's): the window. The search is an `item-search` call that ran earlier in this session, or in an agent this session spawned. Its printed last line names that sheet among its stores (`search_claims.covers_sheet_file`). A plain grep or a Read of the sheet is no item-search here: the tool matches word forms, a grep does not.
 - Pick (lane's): `--in <path>` (repeatable) names the sheet in the stores line, so a session with no stores file can run the search in one call.
-- Pick (lane's, not yet built): the check requires that the search shares a word root with the gripe's first line.
+- Pick (lane's): built. The check requires that the search shares a word root with the gripe's first line, less its `Check:` mark (`search_claims.covers_sheet_file`, which reads the roots of the search the tool printed). Each added gripe needs its own such search.
+- Pick (lane's): the gripe id is the words before the first colon of the bullet's first line, lower case, with bold marks cut (`search_claims.gripe_id`). A line with no colon has no id. A new first line is a reword, not an add, only when its id is the id of a bullet that the edit removes; every other new first line is an add, whether the edit is an Edit, a MultiEdit or a whole-sheet Write.
 - Pick (lane's): the guard proves the search ran and a result is stated. It never judges whether the gripe is new, so a truly new gripe passes with its search, and a search that printed hits does not stop `Check: new`. The reader of the sheet's section and of the stated result is `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`).
 
 ## What it reads, in order
 
 - The path. A path that does not hold `open-work` stops the check: no import, no read. A path that holds it must also match the sheet file name (`SHEET_FILE_RE`); `docs/open-work.md` outside a `ledger` folder is not a sheet.
 - The section. The heading is a prefix match: `## Open gripes` and the real `## Open gripes, not yet planned` both open it, and it runs to the next `## ` line. A `###` heading stays inside. A heading or a bullet inside a code fence counts for nothing.
-- The edit. The sheet is read from disk, and the text the call leaves is built from the call (`guard_paths.write_result_texts`, the one home of an edit's before and after text; a Write to a sheet that does not exist yet adds to an empty one). A bullet counts by its first line. A nested bullet, an edit of an old bullet, a reworded bullet (one gone, one added) and a bullet under another heading add no gripe. An edit whose new text holds no line that starts `- ` reads nothing.
+- The edit. The sheet is read from disk, and the text the call leaves is built from the call (`guard_paths.write_result_texts`, the one home of an edit's before and after text; a Write to a sheet that does not exist yet adds to an empty one). A bullet counts by its first line. A nested bullet, an edit of an old bullet, a reworded bullet (one gone, one added, with the same gripe id) and a bullet under another heading add no gripe. A bullet with a new or no id is an add even when another bullet goes in the same edit. An edit whose new text holds no line that starts `- ` reads nothing.
 - The search. The session transcript is read once, when the edit adds a gripe, through `search_claims.searches`. The sheet's name must appear in the printed stores line (or the `ledger` folder that holds it), so a search of another repo's sheet or of `docs/notes` alone does not count. A search by an agent the session spawned counts, read only when the session's own searches do not cover the sheet, as the send side of decision `search-claim-matches-search` does (`search_claims.agent_searches`). A search a lane ran and relayed in a message does not.
-- An unreadable or missing transcript allows with one stderr line when every added gripe states its result, as the send side does. A gripe with no stated result is refused whether or not the transcript can be read. An override lifts the refusal.
+- An unreadable or missing transcript allows with one stderr line when every added gripe states its result, as the send side does. A gripe with no stated result is refused whether or not the transcript can be read. An override lifts the refusal. A sheet that cannot be read allows with one stderr line, `the sheet could not be read`: unknown is not clear.
 
 The refusal says what to run and what to add (`bin/item-search --in <the sheet being edited> <words of the gripe>`, then one of the three marks; `--in` names the sheet in the stores line, so a session with no stores file complies in one call), and names no refused path. It lists what is missing. It lives with decision `search-claim-matches-search`, which holds the tool, the matcher and the send side, and which the owner's 15:03 ruling above also rewrote.
 
@@ -44,15 +45,15 @@ False alarms the check can raise, and how each is handled:
 
 - A truly new gripe: allowed, with its search. The guard never judges "new".
 - A gripe that fits: states `Check: fits <id>`, allowed. A search that printed hits and a `Check: new` also passes: judging that is the reader's job, not the guard's.
-- A reword of an old bullet, a nested note under it, an edit elsewhere in the sheet: no new top-level gripe, allowed.
+- A reword of an old bullet that keeps its id, a nested note under it, an edit elsewhere in the sheet: no new top-level gripe, allowed.
 - A search that ran before a compaction: still in the transcript, so it counts.
 - A gripe added by a lane that did not search, and whose session spawned no agent that searched the sheet: refused, and the search is run first.
 
 Known gaps, named so they are not read as covered:
 
-- A reword and a new bullet in one edit: the earliest added bullet is taken for the reword, so the check may land on the wrong one of the two. It still counts one new bullet.
+- A reword that changes the id counts as one gone and one added, so it owes the mark and the search. A bullet with no colon has no id, so a reword of it counts the same.
 - A sheet edit made through a shell command (`sed`, a script, a redirect) is not read. Only the Edit, MultiEdit and Write tools are.
-- The search may be unrelated to the gripe: the guard checks that the sheet was searched, not for which words.
+- The search may be a poor one: the guard checks that the sheet was searched and that the search shares one word root with the gripe's first line, not that it searched well.
 - Notes, debts, decisions and roadmap steps are not guarded (owner, 15:03 CST above).
 
 Build: `hooks/guard_search_claim.py` (`gripe_hit`, called first in `hit(call)`), `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`, `covers_sheet_file`, `user_store_paths`). Red cases: `tests/guard/s43880-check-before-add.py`, family `check-before-add` in `hooks/test_guard.py`.
