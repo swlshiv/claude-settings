@@ -208,7 +208,7 @@ Built from records commit 201d12d9e0d6c8bd190d6ef03a2cd1d441a4d330
 - record, no date: A PR may merge onto a red main; UNKNOWN still refuses, ruling text: `Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026):…` — no-merge-onto-red-main, no step
 - record, 2026-11-07: Every open PR has one next act, ruling text: `Owner, 2026-11-07 12:22 CST, in chat to the coordinator.` — pr-ledger, no step
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
-- record, 2026-11-16: A private repo runs no GitHub-hosted job, except the degen pilot, so the merge tool merges with no required check, ruling text: `` Owner ruling, 11:20 CST, Nov 16, 2026, word for word: `… `` — private-repos-no-ci, no step
+- record, 2026-12-03: How CI works in a private (paid) repo, ruling text: `` Owner, 14:46 CST, Dec 3, 2026, word for word: `… `` — private-repos-no-ci, no step
 - record, 2026-11-21: A ready mark by MCP needs a ready pass on the head, ruling text: `` Question: may a session mark a pull request ready by the GitHub MCP update tool (draft false) when `merge <pr> --ready` has not passed its ready checks on that … `` — ready-mcp-mark-guard, no step
 - record, 2026-11-14: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step

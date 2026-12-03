@@ -3,11 +3,11 @@ id: pending
 slug: private-repos-no-ci
 ---
 
-# A private repo runs no GitHub-hosted job, except the degen pilot, so the merge tool merges with no required check
+# How CI works in a private (paid) repo
 
 ## The ruling
 
-This record says how CI works in a private (paid) repo. Owner ruling, Dec 3 2026, word for word:
+This record says how CI works in a private (paid) repo. The title takes its wording from the 14:46 CST words below. Owner ruling, Dec 3 2026, word for word:
 
 - 14:34 CST, typed in the OFCI session and relayed by it: "oh tell sim manager this is so stale now why does it still exist"
 - 14:39 CST, in Sim Manager's chat: "id say maybe we just delete the ruling?"
@@ -36,6 +36,13 @@ Nothing. Under `"none"` the tool reads no CI run at all: no check row, no workfl
 - Under `"none"`, a run left on the head holds nothing.
 - Under `"none"`, a pending required check on the base's branch protection is still GitHub's to refuse. The tool names that cause when GitHub reads the pull request BLOCKED.
 - Under `"none"`, the tool assumes no check runs on a commit it pushes, so a claim merges in the same run, as a page heal does.
+
+## Open with the owner
+
+Two questions are open with the owner. This record gives no answer to either.
+
+- Who decides that a private repo goes onto hosted CI?
+- What stops hosted CI spend?
 
 Kind: build
 Plan: docs/decisions/private-repos-no-ci.md#the-value (all)
