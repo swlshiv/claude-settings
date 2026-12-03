@@ -752,21 +752,30 @@ def ci_plain_starts_case():
     return check
 
 
+# Where $BASH_VERSION is empty (dash), ci_wake's gate keeps today's $(cat) and grep in an else-branch. The bash path
+# is the text a bash shell runs: each `if [ -n "$BASH_VERSION" ]` keeps its then-branch and drops its else-branch.
+# A command with no such if runs whole under bash.
+def bash_path(command):
+    return re.sub(r'if \[ -n "\$BASH_VERSION" \]; then (.*?); else (.*?); fi', r"\1", command)
+
+
 def ci_no_cat_case():
+    """The bash path of ci_wake's gate holds no $(cat): under bash, stdin is read with the read builtin."""
     def check():
         command = wrapper_command("PostToolUse", "hooks/ci_wake.py")
         if command is None:
             return False, "no single PostToolUse entry runs hooks/ci_wake.py"
-        return "$(cat)" not in command, "the command reads stdin with $(cat), one process start per Bash call"
+        return "$(cat)" not in bash_path(command), "the bash path reads stdin with $(cat), one process start per Bash call"
     return check
 
 
 def ci_no_grep_pipe_case():
+    """The bash path of ci_wake's gate pipes to no grep: under bash, the match is [[ =~ ]]."""
     def check():
         command = wrapper_command("PostToolUse", "hooks/ci_wake.py")
         if command is None:
             return False, "no single PostToolUse entry runs hooks/ci_wake.py"
-        return re.search(r"\|\s*grep\b", command) is None, "the command pipes text to grep, one process start per Bash call"
+        return re.search(r"\|\s*grep\b", bash_path(command)) is None, "the bash path pipes text to grep, one process start per Bash call"
     return check
 
 
@@ -828,8 +837,8 @@ def wrapper_start_cases():
           for name, stdin, want in ci_rows]
     ci += [
         ("ci_wake: a plain Bash call starts no cat, grep, uname or python process", ci_plain_starts_case()),
-        ("ci_wake: the command holds no $(cat)", ci_no_cat_case()),
-        ("ci_wake: the command pipes to no grep", ci_no_grep_pipe_case()),
+        ("ci_wake: the bash path holds no $(cat)", ci_no_cat_case()),
+        ("ci_wake: the bash path pipes to no grep", ci_no_grep_pipe_case()),
         ("ci_wake: the entry keeps timeout 3600 and asyncRewake true", ci_keeps_async_case()),
     ]
     return stall + ci
