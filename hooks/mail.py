@@ -165,9 +165,9 @@ def ensure_cache(cache):
         handle.write("ref: %s\n" % REF)
 
 
-def remote_tip(env, run=None):
+def remote_tip(env, run=None, bound=REMOTE_BOUND):
     """The remote mail ref's sha, or None when the store has no mail ref yet."""
-    out = must(["ls-remote", env["MAILBOX_REPO"], REF], env, timeout=REMOTE_BOUND, run=run)
+    out = must(["ls-remote", env["MAILBOX_REPO"], REF], env, timeout=bound, run=run)
     return out.split()[0] if out.strip() else None
 
 
@@ -176,9 +176,10 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
     must(["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)], env, cache_path(env), timeout, run=run)
 
 
-def sync(env):
-    """Bring the cache to the remote tip. Returns the tip, or None for an empty store."""
-    tip = remote_tip(env)
+def sync(env, remote_bound=REMOTE_BOUND):
+    """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
+    timeout: a caller no prompt waits on passes TRANSFER_BOUND."""
+    tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
     return tip
