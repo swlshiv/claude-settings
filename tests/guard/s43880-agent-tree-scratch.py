@@ -8,7 +8,8 @@ FAMILY = "agent-tree-scratch"
 #
 # Judged: a Write, an Edit, or a shell write (a redirect, an append, a heredoc) from a call with an `agent_id`, when the
 # target sits inside a git worktree. Not judged: a call with no agent_id (the orchestrator), a target outside a worktree
-# (the session scratchpad, a folder with no git), a read, and a tracked file whose name only holds `tmp` or is not `.md`.
+# (the session scratchpad, a folder with no git), a read, a removal, a move out of the tree, and a file the worktree
+# already tracks: an agent's edit of a tracked pr-body file passes, and a new untracked one is refused.
 #
 # Fixture: AGENTWT (section 00442), a real linked worktree under the primary's .claude/worktrees, the same shape as the
 # incident. Every agent case runs there, so a refusal is judged inside a worktree and the passes are judged on their target.
@@ -102,5 +103,12 @@ ats_write("agent-tree-scratch: an agent's Write of scripts/tmp-cut.sh, a .sh fil
           os.path.join(ATS_TREE, "scripts", "tmp-cut.sh"), content="echo 1\n")
 ats_write("agent-tree-scratch: an agent's Write of tmp/x.txt, a file under tmp/ that is not a .sh, passes", "allow",
           os.path.join(ATS_TREE, "tmp", "x.txt"), content="note\n")
+
+# ---- F. A scratch-named file the worktree tracks: an edit of it passes, and a new untracked one is still refused.
+# The tracked file is committed by section 00442 (TRACKED_SCRATCH_REL), and that fixture checks AGENTWT tracks it.
+ats_write("agent-tree-scratch: an agent's Edit of a tracked pr-body file in its worktree passes", "allow",
+          os.path.join(ATS_TREE, TRACKED_SCRATCH_REL), tool="Edit", old_string="tracked", new_string="edited")
+ats_write("agent-tree-scratch: an agent's Write of a new untracked pr-body file in its worktree is refused", "deny",
+          os.path.join(ATS_TREE, "docs", "notes", "pr-body-x.md"), ATS_RULE, content="body\n")
 
 TEMP_DIR = ATS_SAVED_TEMP
