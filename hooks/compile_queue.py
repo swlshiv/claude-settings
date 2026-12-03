@@ -40,7 +40,7 @@ Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py read_
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
 while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run backs off a random time up to
-LOST_BACKOFF_S and reads again, and after LOST_TAKES_MAX lost in a row it files a ticket and waits its turn as any waiter does (it can end with exit 1, never 2).
+LOST_BACKOFF_S and reads again, and after LOST_TAKES_MAX lost in a row it files a ticket and waits its turn as any waiter does (exit 1 at the deadline; a refused ticket push is still exit 2).
 
 Store: one interface (read the host's cells, take a cell, give a cell back), one backend (`GitStore`, hooks/lease.py): a cell is the lease ref
 lease/<cell> on a git remote, with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname, user name, path or calling repo. With no
