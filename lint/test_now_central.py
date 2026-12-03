@@ -66,7 +66,7 @@ POINTER_FORMS = (
 FILL_SENTENCE = "or write `@@NOW@@` through `now-central --fill`, never from memory."
 POINTER_TEXT = " Later times: run ~/.claude/bin/now-central %s" % FILL_SENTENCE
 STYLE_LINE = "Read a time from `~/.claude/bin/now-central` %s<!-- rule:style-time-central-24h -->" % FILL_SENTENCE
-# The pinned clock for the fill cases: 15:33 UTC on 2026-12-02 is 09:33 CST.
+# The pinned clock for the fill cases: 15:33 UTC is 09:33 CST, in winter time.
 FILL_INSTANT = "2026-12-02T15:33:00+00:00"
 # (case, stdin bytes, the bytes --fill must write). The token forms, two tokens on a line, and text around a token
 # with comment openers, a dash and an accented letter, over two lines.
