@@ -85,7 +85,7 @@ Decision `shared-resource-owner` (a shared machine names one owning repo) govern
 - A shared machine has one owning repo. Its `.claude/layout-extras.json` lists the machine under
   `shared-resources` with the owner, the preflight path and the hold record path.
 - Each user repo owns its own deploy and restart scripts. The owner repo owns only the preflight
-  and the hold record.
+  and the hold record (decision `resource-manager`, shared-machine ownership).
 - Before a deploy, a restart or a bulk import, run the owner's preflight and read its holds.
   A hold stops the act.
 - A user repo that needs a change to the preflight or the holds writes a handoff to the owner
