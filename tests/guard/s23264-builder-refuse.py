@@ -1939,6 +1939,33 @@ def _rolemark_ids_differ_case():
     return True, "a start and a stop with different agent ids skip nothing; the builder's stop is refused"
 
 
+def _rolemark_window_end_case():
+    """A builder's test commit made after a test-author's stop is counted at the builder's stop. The skip window ends at
+    the author's stop mark, so the builder's commit past that mark stays in the window the guard judges. A window that
+    ran on past its stop would skip this commit too, and the builder's stop would wrongly allow."""
+    w = _rolemark_fixture("rolemark-window-end")
+    problem = _rolemark_start(w, "test-author", "auth1")
+    if problem:
+        return False, problem
+    _rolemark_commit(w, {"tests/test_a.py": ROLEMARK_AUTHOR_TEST}, "test-author case")
+    if _rolemark_commits(w) != 1:
+        return False, "scope: the author's commit is not the one commit past main"
+    decision, reason = _rolemark_stop(w, "test-author", "auth1")
+    if _rolemark_allowed(decision, reason):
+        return False, "the author's stop: " + _rolemark_allowed(decision, reason)
+    problem = _rolemark_start(w, "builder", "bld1")
+    if problem:
+        return False, problem
+    _rolemark_commit(w, {"tests/test_b.py": ROLEMARK_BUILDER_TEST}, "builder test")
+    if _rolemark_commits(w) != 2:
+        return False, "scope: the builder's commit is not the second commit past main"
+    decision, reason = _rolemark_stop(w, "builder", "bld1")
+    problem = _rolemark_refused(decision, reason)
+    if problem:
+        return False, "the builder's stop: " + problem
+    return True, "a builder's test commit after a test-author's stop is refused at the builder's stop"
+
+
 def _rolemark_tree(folder):
     """{path: (size, mtime_ns)} for every file under `folder`, so a write anywhere in it changes the map."""
     marks = {}
@@ -2022,6 +2049,8 @@ LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a test-author's stop with no start sk
                          "refused", _rolemark_stop_without_start_case))
 LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a test-author's start and stop with different agent ids skip nothing, and the "
                          "builder's stop is refused", _rolemark_ids_differ_case))
+LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "a builder's test commit after a test-author's stop is refused at the builder's "
+                         "stop, so the skip window ends at the stop", _rolemark_window_end_case))
 LOG_CHECKS_EXTRA.append((ROLEMARK_LABEL + "an ordinary tool call starts no git read beyond main's and writes no file in a "
                          "git folder", _rolemark_ordinary_case))
 
