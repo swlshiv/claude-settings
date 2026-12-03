@@ -36,7 +36,7 @@ passing lint exits 0 with the drift on stderr, a failing lint still exits 1, and
 with `pin note` on its line, and that line holds the drift line's marker and its whole text. Without --lint (`--step`, as merge's ready checks run it), a drifted pin still FAILs.
 Also asserts that every temp file and folder the step makes (its mktemp calls, logged by a shim) is gone when it exits, on
 each way it ends: lint pass and fail, the no-file returns, the unknown read, scope all's audit, and a set -e failure."""
-import ast, atexit, contextlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
+import ast, atexit, contextlib, errno, json, os, re, shlex, shutil, subprocess, sys, tempfile, time, uuid
 
 # A diagnostic print of a non-ASCII name crashed on a cp1252 console (Windows). Print UTF-8, escape what it cannot show.
 sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
@@ -859,28 +859,68 @@ def latin1_change(work):
     git(work, "add", "."); git(work, "commit", "-qm", "latin-1 name")
 
 
-def latin1_name_refusal():
+def make_file(path):
+    open(path, "w").close()
+
+
+def latin1_name_refusal(make=make_file):
     """Why this file system does not keep the 0xE9 name, or None when it does. The probe makes the raw bytes in a scratch folder
-    under the run folder, lists them back, and asks bash to find the name, since the step's argv comes through bash."""
+    under the run folder, lists them back, and asks bash to find the name, since the step's argv comes through bash. `make` writes
+    the file; a test passes its own to inject an error. Only a name refusal is a reason: an OSError with another errno, or a
+    ValueError that is not a codec error, raises."""
     with scratch("latin1-probe") as d:
         try:
-            open(os.path.join(os.fsencode(d), LATIN1_BYTES), "w").close()
+            make(os.path.join(os.fsencode(d), LATIN1_BYTES))
             names = os.listdir(os.fsencode(d))
-        except (OSError, ValueError) as e:
-            return "%s: %s" % (type(e).__name__, getattr(e, "strerror", None) or "the name is refused")
+        except OSError as e:
+            if e.errno != errno.EILSEQ:
+                raise
+            return "the file system refuses the 0xE9 name (errno %s, %s)" % (e.errno, e.strerror)
+        except UnicodeError as e:
+            return "the path codec refuses the 0xE9 name (%s)" % type(e).__name__
         if names != [LATIN1_BYTES]:
-            return "it lists back as %r" % (names,)
+            return "the file system lists the name back as %r" % (names,)
         try:
             found = subprocess.run([BASH, "-c", 'test -f "$1"', "probe", os.path.join(d, LATIN1_NAME)],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
-        except ValueError:
-            return "bash cannot take the name as an argument"
+        except UnicodeError as e:
+            return "the path codec refuses the name as a bash argument (%s)" % type(e).__name__
         return None if found else "bash does not find the name"
 
 
+def raising(err):
+    def make(path):
+        raise err
+    return make
+
+
+# The probe's filter, injected: another OSError and a non-codec ValueError raise, an EILSEQ and a codec error are reasons.
+try:
+    latin1_name_refusal(raising(OSError(errno.EACCES, "Permission denied")))
+    got = "no error"
+except OSError as e:
+    got = e.errno
+check("latin-1 probe: a permission error (EACCES) raises, never a skip", got == errno.EACCES, str(got))
+reason = latin1_name_refusal(raising(OSError(errno.EILSEQ, "Illegal byte sequence")))
+check("latin-1 probe: EILSEQ is a reason that names the file system",
+      reason is not None and reason.startswith("the file system refuses"), str(reason))
+reason = latin1_name_refusal(raising(UnicodeEncodeError("utf-8", "x", 0, 1, "surrogates not allowed")))
+check("latin-1 probe: a path codec error is a reason that names the path codec",
+      reason is not None and reason.startswith("the path codec refuses"), str(reason))
+try:
+    latin1_name_refusal(raising(ValueError("embedded null byte")))
+    got = "no error"
+except ValueError as e:
+    got = str(e)
+check("latin-1 probe: a ValueError that is not a codec error raises, never a skip", got == "embedded null byte", got)
+
+
 refusal = latin1_name_refusal()
-if refusal:
-    print("skip - latin-1 name: this file system does not keep the 0xE9 name (%s); the Linux CI run is the proof" % refusal)
+if refusal and sys.platform.startswith("linux"):
+    # Linux CI is the proof of this case: a refusal there fails the check, since a skip would hide the one run that proves it.
+    check("latin-1 name: Linux holds the 0xE9 name, so the case must run here", False, refusal)
+elif refusal:
+    print("skip - latin-1 name: %s; the Linux CI run is the proof" % refusal)
 else:
     rc, out = run("changed", base=BASE_FILES, change=latin1_change)
     check("latin-1 name: exit 1 on the in-hunk STE013 in the 0xE9-named file", rc == 1, out)
