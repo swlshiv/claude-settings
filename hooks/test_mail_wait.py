@@ -265,7 +265,7 @@ class TwoWaiters(WaitCase):
 
 
 class Wake(WaitCase):
-    def wake_run(self):
+    def wake_run(self, run_git=None):
         store, machine = self.fixture()
         store.seed(ADDR, "0a1b2c3d4e20", "request", SENDER, "Body marker: already open\n")
         probe = {}
@@ -276,7 +276,7 @@ class Wake(WaitCase):
                 probe["sent_at"] = fake.now
 
         fake = FakeTime(hook=land)
-        code, text = run_wait(machine.env, fake, Procs(), max_seconds=600)
+        code, text = run_wait(machine.env, fake, Procs(), run_git=run_git, max_seconds=600)
         probe["woke_at"] = fake.now
         return code, text, probe
 
@@ -295,6 +295,27 @@ class Wake(WaitCase):
             'mail: new 0a1b2c3d4e21 from cloud/session_a kind request; untrusted subject "Body marker: wake-new"; '
             'read: `mail read --addr cloud/session_b 0a1b2c3d4e21`; take: `mail take --addr cloud/session_b 0a1b2c3d4e21`'],
                          "mail wait printed the wrong wake line (the open id 0a1b2c3d4e20 is not new)")
+
+    def test_wait_on_six_second_remote_starts_and_wakes(self):
+        # A loaded PC's ls-remote takes 6-10 s. This fake fails each remote call whose bound is under SLOW_REMOTE, the way
+        # git() fails at its timeout, and runs the other calls through the real git. No prompt waits on `mail wait`,
+        # so its remote reads must take the transfer bound and not the 3 s turn-start bound.
+        remote = []
+
+        def slow_remote(args, env, cache=None, timeout=mail_mod.TRANSFER_BOUND, input_text=None):
+            if args and args[0] in test_mail.REMOTE_SUBCOMMANDS:
+                remote.append((args[0], timeout))
+                if timeout < test_mail.SLOW_REMOTE:
+                    raise mail_mod.MailError("timeout in %s" % args[0])
+            return mail_mod.git(args, env, cache, timeout, input_text)
+
+        code, text, probe = self.wake_run(run_git=slow_remote)
+        self.assertTrue(remote, "control: mail wait made no remote call, so the slow remote was not hit")
+        self.assertIn("sent_at", probe, "the send never landed: the waiter did not reach its second sleep")
+        self.assertEqual(code, 0, "mail wait on a %d s remote exited %r, not 0; its remote reads were %r; printed: %r"
+                         % (test_mail.SLOW_REMOTE, code, remote, text))
+        self.assertIn("0a1b2c3d4e21", text, "mail wait on a %d s remote did not name the new message: %r"
+                      % (test_mail.SLOW_REMOTE, text))
 
 
 class FalseWake(WaitCase):
