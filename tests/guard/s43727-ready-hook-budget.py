@@ -696,11 +696,11 @@ RB_HOOK_DROPS = ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOT
                  "CLAUDE_SCRATCHPAD_BASE", "CLAUDE_CODE_REMOTE")
 
 
-def _rb_hook_judge(command, transcript):
-    """One Bash call judged by guard.py's judge_shell, in process, on this file's fakes. The fake merge tool and the slow page fake are
-    patched on the guard_merge instance that guard.py bound by name, and the clock is the synthetic one. The environment is the one
-    decide gives a case: the config folder, the guard's root pid, and a PATH with only the fake gh and git. -> (the world, the printed
-    refusal or None)."""
+def _rb_hook_judge(command, transcript, mcp_input=None):
+    """One call judged in process, on this file's fakes: a Bash call by guard.py's judge_shell, or with mcp_input the MCP update tool's
+    call by its judge(). The fake merge tool and the slow page fake are patched on the guard_merge instance that guard.py bound by name,
+    and the clock is the synthetic one. The environment is the one decide gives a case: the config folder, the guard's root pid, and a
+    PATH with only the fake gh and git. -> (the world, the printed refusal or None)."""
     import contextlib as _rb_contextlib
     import io as _rb_io
     materialize(RPR)  # the clone the call runs in, built on first use
@@ -721,7 +721,11 @@ def _rb_hook_judge(command, transcript):
         out = _rb_io.StringIO()
         try:
             with _rb_contextlib.redirect_stdout(out):
-                guard.judge_shell("Bash", command, RPR_REPO, transcript=transcript)
+                if mcp_input is None:
+                    guard.judge_shell("Bash", command, RPR_REPO, transcript=transcript)
+                else:
+                    guard.judge({"tool_name": RB_MCP_TOOL, "tool_input": dict(mcp_input), "cwd": RPR_REPO,
+                                 "transcript_path": transcript})
         except SystemExit:  # refuse() prints the deny and exits; an allowed call returns
             refused = out.getvalue()
     return world, refused
@@ -756,3 +760,47 @@ LOG_FAMILY[RB_R3_LABEL] = FAMILY
 LOG_FAMILY[RB_R3_CONTROL_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((RB_R3_LABEL, rb_case_hook_slow_page_is_not_read_on_a_pass),
                            (RB_R3_CONTROL_LABEL, rb_case_hook_page_fake_is_read_with_no_transcript))
+
+
+# R3, the MCP form, at the hook. The MCP update tool's ready mark (draft false) on a readable transcript, with the same slow page fake and
+# a pass for the head, is allowed by guard.py's judge(), and no page is read. judge() runs the mark rule before any page read, so a page
+# read ahead of the mark would read the page of a call the mark judges; this case fails on that order. The shell form above reaches
+# judge_shell, not judge(), so it does not reach this order. The control is a call with no transcript, which the page rule judges
+# through the same fake, so the fake is shown to be installed at judge().
+RB_MCP_TOOL = "mcp__github__update_pull_request"
+RB_MCP_MARK = {"owner": "y", "repo": "x", "pullNumber": 12, "draft": False}  # a ready mark of #12 by the MCP update tool
+RB_MCP_LABEL = ("ready-budget: hook: an MCP ready mark (draft false) on a readable transcript, with a page read slower than 40 s and a "
+                "pass for the head, is allowed and reads no page")
+RB_MCP_CONTROL_LABEL = "ready-budget: hook: an MCP ready mark with no transcript reads the page through the same fake (control)"
+
+
+def rb_case_hook_mcp_slow_page_is_not_read_on_a_pass():
+    reason = _rb_a6_files()
+    if reason:
+        return False, reason
+    world, refused = _rb_hook_judge("", RB_A6_PARENT, mcp_input=RB_MCP_MARK)
+    if 12 not in world.head_numbers:  # the fake Host is the one the mark reads: the fake is installed at judge()
+        return False, "scope: the mark read no head through the fake merge tool, head reads %r" % (world.head_numbers,)
+    if "page" in world.events:
+        return False, "the page was read for an MCP ready mark on a readable transcript, with a page read of %s s: events %r" % (
+            RB_SLOW_PAGE, world.events)
+    if world.opened != [RB_A6_AGENT]:
+        return False, "scope: ready-mcp-mark-guard opened %r, want the agent whose file holds the pass for the head" % (world.opened,)
+    if refused is not None:
+        return False, "a pass for the head was refused at judge(): %r" % (refused[:160],)
+    return True, ("the pass for the head was allowed at judge(), and no page was read (the page would spend %s s)" % RB_SLOW_PAGE)
+
+
+def rb_case_hook_mcp_page_fake_is_read_with_no_transcript():
+    world, refused = _rb_hook_judge("", "", mcp_input=RB_MCP_MARK)
+    if "page" not in world.events:
+        return False, "scope: no page read reached the fake at judge() for an MCP ready mark with no transcript: events %r" % (world.events,)
+    if refused is not None:
+        return False, "a page that reads current refused the MCP call at judge(): %r" % (refused[:160],)
+    return True, "the page fake was read for the MCP call with no transcript, and the current page passed it"
+
+
+LOG_FAMILY[RB_MCP_LABEL] = FAMILY
+LOG_FAMILY[RB_MCP_CONTROL_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((RB_MCP_LABEL, rb_case_hook_mcp_slow_page_is_not_read_on_a_pass),
+                           (RB_MCP_CONTROL_LABEL, rb_case_hook_mcp_page_fake_is_read_with_no_transcript))
