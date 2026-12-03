@@ -111,4 +111,54 @@ ats_write("agent-tree-scratch: an agent's Edit of a tracked pr-body file in its 
 ats_write("agent-tree-scratch: an agent's Write of a new untracked pr-body file in its worktree is refused", "deny",
           os.path.join(ATS_TREE, "docs", "notes", "pr-body-x.md"), ATS_RULE, content="body\n")
 
+# ---- G. A failed tracked-file read refuses. Each guard copy here replaces the tracked read (`_git` in
+# guard_agent_tree_scratch) with a stub: one returns None, one raises. The input is section F's tracked pr-body file,
+# which the real read passes, so each deny comes from the failed read alone. A stub that did not apply would pass that
+# file and fail its case. The None case is green on the old code (a None read refuses there). The raise case is red on
+# the old code: a raise falls through to the catch-all, which passes the call.
+ATS_NONE_DIR = os.path.join(ROOT, "ats-read-none")
+ATS_NONE_GUARD = os.path.join(ATS_NONE_DIR, "hooks", "guard.py")
+ATS_RAISE_DIR = os.path.join(ROOT, "ats-read-raise")
+ATS_RAISE_GUARD = os.path.join(ATS_RAISE_DIR, "hooks", "guard.py")
+
+
+def ats_read_copy(folder, stub):
+    """A guard copy under `folder`, its tracked read replaced by `stub`: one module-level `_git` appended to the copied
+    guard_agent_tree_scratch.py, which the tracked check calls by that name."""
+    hooks = os.path.join(folder, "hooks")
+    os.makedirs(hooks, exist_ok=True)
+    copy_guard_family(hooks)
+    with open(os.path.join(hooks, "guard_agent_tree_scratch.py"), "a", encoding="utf-8") as handle:
+        handle.write("\n# Test stub: the tracked-file read, replaced for this copy only.\n" + stub)
+
+
+def build_ats_read_none():
+    ats_read_copy(ATS_NONE_DIR, "def _git(*args, **kwargs):\n    return None\n")
+
+
+def build_ats_read_raise():
+    ats_read_copy(ATS_RAISE_DIR, 'def _git(*args, **kwargs):\n    raise OSError("the tracked read failed")\n')
+
+
+lazy_fixture([ATS_NONE_GUARD], build_ats_read_none)
+lazy_fixture([ATS_RAISE_GUARD], build_ats_read_raise)
+
+ats_write("agent-tree-scratch: a None tracked read refuses an agent's Edit of a tracked pr-body file", "deny",
+          os.path.join(ATS_TREE, TRACKED_SCRATCH_REL), ATS_RULE, tool="Edit", old_string="tracked",
+          new_string="edited", guard=ATS_NONE_GUARD)
+ats_write("agent-tree-scratch: a raising tracked read refuses an agent's Edit of a tracked pr-body file", "deny",
+          os.path.join(ATS_TREE, TRACKED_SCRATCH_REL), ATS_RULE, tool="Edit", old_string="tracked",
+          new_string="edited", guard=ATS_RAISE_GUARD)
+
+# ---- H. The match is case-blind. A name in any case is the same scratch name: the verdict reads the name's text, so a
+# case-insensitive Mac disk and a case-sensitive Linux CI read these the same. Each deny passes on the old code.
+ats_write("agent-tree-scratch: an agent's Write of PR-BODY.md at the worktree root is refused", "deny",
+          os.path.join(ATS_TREE, "PR-BODY.md"), ATS_RULE, content="body\n")
+ats_write("agent-tree-scratch: an agent's Write of a file under .TMP/ in its worktree is refused", "deny",
+          os.path.join(ATS_TREE, ".TMP", "x"), ATS_RULE, content="note\n")
+ats_shell("agent-tree-scratch: an agent's > redirect to PR-BODY.md in its worktree is refused", "deny",
+          "echo body > PR-BODY.md", ATS_RULE)
+ats_shell("agent-tree-scratch: an agent's cat > redirect to .TMP/x in its worktree is refused", "deny",
+          "cat > .TMP/x", ATS_RULE)
+
 TEMP_DIR = ATS_SAVED_TEMP
