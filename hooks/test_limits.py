@@ -22,7 +22,8 @@ Interface the reader must meet (the outsider fixed numbers decision, step one).
 Shared fixtures carry a source_kind, which every row needs (decision outsider-fixed-numbers). Each kind states its
 evidence, and the reader checks that the source holds it:
 - owner-ruling: owner_picked is true, and the source holds a clock time, H:MM or HH:MM.
-- outside-doc: the source holds an http or https URL, and a quoted passage in straight or curly double quotes.
+- outside-doc: the source holds an http or https URL, and a quoted passage of at least 3 words in straight or curly
+  double quotes. A field label such as "timeout", a one-letter quote, or a stray quote is not a passage.
 - outside-code: the source holds a dotted version, N.N.N, of the outside app the number was read from.
 - outside-measured: the source holds a sample count written as n = N, and a date written YYYY-MM-DD.
 """
@@ -420,6 +421,45 @@ class KindEvidenceTest(ReaderCase):
     def test_outside_doc_without_a_quote_is_refused_and_names_the_kind(self):
         row = kind_row("fixture-doc-no-quote", "outside-doc", "https://example.invalid/fixture, Fixture doc text.")
         self.assert_refuses([row, OWNER], "fixture-doc-no-quote", "outside-doc")
+
+    # A quoted passage must hold at least 3 words (F1, F3). The refusal names its cause: the quote, and the 3-word
+    # floor. The message words are "quoted" and "3 words"; the builder's message must hold both.
+    def test_outside_doc_whose_only_quote_is_a_one_word_label_is_refused_and_names_the_cause(self):
+        row = kind_row("fixture-doc-label", "outside-doc", 'https://example.invalid/fixture, "timeout"')
+        self.assert_refuses([row, OWNER], "fixture-doc-label", "source_kind", "outside-doc", "quoted", "3 words")
+
+    def test_outside_doc_whose_only_quote_is_one_letter_is_refused_and_names_the_cause(self):
+        row = kind_row("fixture-doc-letter", "outside-doc", 'https://example.invalid/fixture, "x"')
+        self.assert_refuses([row, OWNER], "fixture-doc-letter", "source_kind", "outside-doc", "quoted", "3 words")
+
+    def test_outside_doc_whose_only_quote_is_two_words_is_refused_and_names_the_cause(self):
+        row = kind_row("fixture-doc-two-words", "outside-doc", 'https://example.invalid/fixture, "two words"')
+        self.assert_refuses([row, OWNER], "fixture-doc-two-words", "source_kind", "outside-doc", "quoted", "3 words")
+
+    def test_outside_doc_with_a_lone_quote_before_a_passage_is_refused_and_names_the_cause(self):
+        # The 5" is an inch mark. It must not pair with a later quote to make a passage.
+        row = kind_row("fixture-doc-lone-quote", "outside-doc", 'https://example.invalid/fixture, 5"x then a "passage"')
+        self.assert_refuses([row, OWNER], "fixture-doc-lone-quote", "source_kind", "outside-doc", "quoted", "3 words")
+
+    def test_outside_doc_whose_only_quote_is_a_curly_one_word_label_is_refused_and_names_the_cause(self):
+        row = kind_row("fixture-doc-curly-label", "outside-doc", "https://example.invalid/fixture, “timeout”")
+        self.assert_refuses([row, OWNER], "fixture-doc-curly-label", "source_kind", "outside-doc", "quoted", "3 words")
+
+    def test_control_outside_doc_with_a_straight_three_word_quote_passes(self):
+        row = kind_row("fixture-doc-three", "outside-doc", 'https://example.invalid/fixture, "three real words"')
+        self.assertIsNone(self.refusal([OUTSIDER, row]),
+                          "an outside-doc row with a URL and a 3-word quote is refused, so the refusals above prove nothing")
+
+    def test_control_outside_doc_with_a_curly_three_word_quote_passes(self):
+        row = kind_row("fixture-doc-curly-three", "outside-doc", "https://example.invalid/fixture, “three real words”")
+        self.assertIsNone(self.refusal([OUTSIDER, row]),
+                          "an outside-doc row with a URL and a curly 3-word quote is refused, so the refusals above prove nothing")
+
+    def test_control_outside_doc_with_a_one_word_label_and_a_three_word_quote_passes(self):
+        row = kind_row("fixture-doc-label-and-passage", "outside-doc",
+                       'https://example.invalid/fixture, "timeout" and "three real words"')
+        self.assertIsNone(self.refusal([OUTSIDER, row]),
+                          "an outside-doc row with a 3-word quote beside a label is refused: the rule reads the passage, not each quote")
 
     def test_outside_code_without_a_version_is_refused_and_names_the_kind(self):
         row = kind_row("fixture-code-no-version", "outside-code", "read from code, app")
