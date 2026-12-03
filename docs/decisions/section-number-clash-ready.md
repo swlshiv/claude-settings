@@ -4,7 +4,7 @@
 
 Question: how does a branch learn that another branch took the same guard test section number? Ruling: the step `Record slug length` joins `merge.readyChecks` in `.github/stamp.json`, and the fault names every file on the number and the next free one. The step already refuses two section files on one `# section <n>` number over the whole tree (`lint/check_record_slugs.py` `section_faults`, header read by `lint/_guard_sections.py`). It ran in the CI run only, so a draft that went ready on a tree older than main met no clash.
 
-Limit: the ready step reads no other open PR, so two open PRs that are both marked ready before either lands both pass it. The merge tool closes that window: `merge/merge.py` `section_clash` runs at confirm, before the claim, any wait and any push. It reads the base tip's section files and refuses a head that adds a section file whose number the tip holds. A file the head renames away or deletes holds no number, and a head that only edits a section file adds none. A read that cannot run, or a missing guard runner, refuses as UNKNOWN with nothing claimed or pushed (rules `verification-report-unknown-reads` and `git-red-main-reverts`).
+Limit: the ready step reads no other open PR, so two open PRs that are both marked ready before either lands both pass it. The merge tool closes that window: `section_clash` in `merge/merge.py` reads the header through `lint/_guard_sections.py` and runs at confirm, before the claim, any wait and any push. It reads the base tip's section files and refuses a head that adds a section file whose number the tip holds. A file the head renames away or deletes holds no number, and a head that only edits a section file adds none. A read that cannot run, or a missing guard runner, refuses as UNKNOWN with nothing claimed or pushed (rules `verification-report-unknown-reads` and `git-red-main-reverts`).
 
 - The ready run takes the tree the draft step would push, after it has merged main. A branch whose sibling already landed is red there, and the second branch renumbers before it is marked ready.
 - An unreadable read is red in the ready run, never a pass. The step sets `CI` on its own `env:` in `.github/workflows/checks.yml`, so `lint/check_record_slugs.py` exits 1 on UNKNOWN there, as decision `ci-unknown-is-red` has it in CI. A local run of the script with no `CI` stays exit 0 on UNKNOWN, as that decision rules.
@@ -22,4 +22,4 @@ Cost: the ready run and the lane lint run the whole step, not the section read a
 Reader: the draft step's `fail Record slug length` line, and the CI step of the same name.
 
 Kind: process
-Home: lint/_guard_sections.py, merge/merge.py `section_clash`
+Home: merge/merge.py
