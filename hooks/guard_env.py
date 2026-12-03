@@ -539,12 +539,15 @@ _JS_BIND = re.compile(r"(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*
 _JS_DIRECT = re.compile(_JS_MODULE + r"\." + _JS_CALLS + r"\s*\(")
 
 
-def _call_args(script: str, at: int, parens: bool):
+def _call_args(script: str, at: int, parens: bool, shape: str = ""):
     """The arguments of the call that starts at `at`, split at the commas outside quotes and brackets. A call
-    with parens ends at its own close paren, one without at the end of its statement."""
+    with parens ends at its own close paren, one without at the end of its statement. With `shape`, a copy of
+    `script` as long as it (`js_views`), the splits and the end are read in `shape` and the arguments cut from
+    `script`: a comment or the text inside a string cannot move them."""
     args, depth, quote, start, i = [], 0, "", at, at
-    while i < len(script):
-        char = script[i]
+    read = shape or script
+    while i < len(read):
+        char = read[i]
         if quote:
             if char == "\\":
                 i += 2
@@ -601,7 +604,8 @@ def _literal_arg(arg: str, lang: str) -> bool:
 def _js_module_names(script: str):
     """The names a node script binds to child_process (`const cp = require('child_process')`), or None when it
     names the module any other way: a destructured or imported name, a call held in a variable or handed on,
-    or a name used other than as `name.call(`. Those calls cannot be told."""
+    or a name used other than as `name.call(`. Those calls cannot be told. `script` is the code view of the
+    script (`js_views`): a comment or a string that only names the module is no mention."""
     names, told = [], [found.span() for found in _JS_DIRECT.finditer(script)]
     for bind in _JS_BIND.finditer(script):
         names.append(bind.group(1))
@@ -625,7 +629,9 @@ def script_spots(script: str, lang: str = ""):
     call, and the command of each perl or ruby backtick span, `qx` and `%x`. `lang` is "py", "js", "perl" or
     "ruby", or '' for a script of unknown language (every language is tried). Python is read with `ast`
     (`guard_frozen.py_spots`): an alias resolves, a comment and a plain string are text, and a script it cannot
-    tell reads whole. In the other languages, a call whose arguments hold no quote, a variable handed to a
+    tell reads whole. A node script is read in two views (`guard_mask_script.js_views`): a call is found in the
+    code outside every comment, string and template text, and its string arguments are cut from the text
+    without comments. In the other languages, a call whose arguments hold no quote, a variable handed to a
     shell, reads the whole script: the string it holds cannot be told. So does a node script that names
     child_process other than as `name.call(` (`_js_module_names`)."""
     langs = [lang] if lang else list(_SPOT_CALLS)
@@ -643,34 +649,38 @@ def script_spots(script: str, lang: str = ""):
             langs = [each for each in langs if each != "py"]
     for each in langs:
         calls = _SPOT_CALLS[each]
+        text, shape = script, ""   # the text the arguments are cut from, and the text the calls are found in
         if each == "js":
-            names = _js_module_names(script)
+            from guard_mask_script import js_views   # a leaf module that imports only re, loaded by guard.py
+            text, shape = js_views(script)
+            names = _js_module_names(shape)
             if names is None:
-                return _whole_script(script, each)
+                return _whole_script(script, each, text)
             calls += "".join(r"|(?<=(?<![\w$.])" + re.escape(name) + r"\.)exec" for name in names)
         tail = _SPOT_PAREN + (_SPOT_BARE if each in ("perl", "ruby") else "")
-        for call in re.finditer("(?:" + calls + ")(?:" + tail + ")", script):
+        for call in re.finditer("(?:" + calls + ")(?:" + tail + ")", shape or script):
             parens = call.group(0).rstrip().endswith("(")
-            args = [arg.strip() for arg in _call_args(script, call.end(), parens)
+            args = [arg.strip() for arg in _call_args(text, call.end(), parens, shape)
                     if arg.strip() and not _KEYWORD_ARG.match(arg) and not arg.lstrip().startswith("{")]
             if not any(mark in arg for arg in args for mark in "'\"`") or (
                     each != "py" and not all(_literal_arg(arg, each) for arg in args)):
-                return _whole_script(script, each)
+                return _whole_script(script, each, text)
             out.append(re.sub(r"\s*\($", "", call.group(0).rstrip()) + "(" + ", ".join(args) + ")")
     if lang in ("", "perl", "ruby"):
         out += _command_spans(script)
     return out
 
 
-def _whole_script(script: str, lang: str):
+def _whole_script(script: str, lang: str, stripped: str = ""):
     """The shell texts that stand for a script whose shell spots cannot be told: the script, and for js each
     of its string literals as the target of a write (`tee`). A node script joins a path into a command with
     `+`, so the path sits in a literal beside the call, and the script as shell text names it nowhere a write
-    reads. This refuses more, never less."""
+    reads. This refuses more, never less. `stripped` is the js script without its comments: a literal in a
+    comment is no target."""
     if lang != "js":
         return [script]
     return [script] + ["tee " + shlex.quote(text) for text in (
-        found.group(0)[1:-1] for found in re.finditer(_STRING, script)) if text.strip()]
+        found.group(0)[1:-1] for found in re.finditer(_STRING, stripped or script)) if text.strip()]
 
 
 def _elide_substitutions(text: str) -> str:
