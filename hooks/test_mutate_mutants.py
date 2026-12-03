@@ -53,16 +53,15 @@ def labels_of(rows):
 
 
 class EmptyFolderIsTheTable(unittest.TestCase):
-    """Control: with no folder rows, the list every reader gets is today's table, in the same order, byte for byte."""
+    """Control: with no folder rows, the list every reader gets is today's table, in the same order, byte for byte.
+    The check runs on a copy with no mutants folder, so rows that the real hooks/mutants folder holds do not reach it."""
 
     def test_no_folder_rows_gives_the_table_byte_for_byte(self):
-        sys.path.insert(0, HERE)
-        import mutate_guard  # the real module, with the real hooks/mutants folder as it stands
-
+        hooks = make_tree("control")
+        proc = import_mutate_guard_repr(hooks)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
         table = literal_table()
-        got = mutate_guard.MUTATIONS
-        self.assertEqual(labels_of(got), labels_of(table), "the label order differs from the literal table")
-        self.assertEqual(repr(got), repr(table), "the rows differ from the literal table")
+        self.assertEqual(proc.stdout.strip().splitlines()[-1], repr(table), "the rows differ from the literal table")
 
 
 def make_tree(name):
@@ -97,6 +96,12 @@ def write_rules(hooks, files):
 def import_mutate_guard(hooks):
     """Import the copy's mutate_guard in a fresh interpreter whose folder is the copy's hooks, then print its labels as JSON."""
     driver = "import json\nimport mutate_guard\nprint(json.dumps([row[0] for row in mutate_guard.MUTATIONS]))\n"
+    return subprocess.run([sys.executable, "-c", driver], cwd=hooks, capture_output=True, text=True, timeout=300)
+
+
+def import_mutate_guard_repr(hooks):
+    """Import the copy's mutate_guard in a fresh interpreter, then print its whole MUTATIONS list as repr, one line."""
+    driver = "import mutate_guard\nprint(repr(mutate_guard.MUTATIONS))\n"
     return subprocess.run([sys.executable, "-c", driver], cwd=hooks, capture_output=True, text=True, timeout=300)
 
 
@@ -197,7 +202,7 @@ class MutateOnlySelectsAFolderRow(unittest.TestCase):
         label, old, new, target, required = literal_table()[0]
         probe = "probe: MUTATE_ONLY selects a folder row"
         folder = os.path.join(root, "hooks", "mutants")
-        os.makedirs(folder)
+        os.makedirs(folder, exist_ok=True)  # the copy holds the checkout's own row files; the probe joins them
         with open(os.path.join(folder, "aa-probe.py"), "w", encoding="utf-8") as handle:
             handle.write(rows_text_of([(probe, old, new, target, required)]))
         env = dict(os.environ, MUTATE_ONLY=probe)
