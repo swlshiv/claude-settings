@@ -1185,6 +1185,58 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
         size = len(text.encode("utf-16-le")) // 2
         self.assertLessEqual(size, cap, "session start prints %d characters of stdout, over the stdout cap of %d" % (size, cap))
 
+    def roster_stdin_shim(self, stdin_file, stdout_file):
+        """A folder with a python3 stub first on PATH. Each `roster-lines` call (its argument 2) keeps its stdin in stdin_file
+        and its stdout in stdout_file, then prints that stdout. Every other call runs the real interpreter unchanged. The stub
+        is written with LF endings: a CR left on a line would break its exec line."""
+        shims = os.path.join(self.root, "roster-python")
+        os.makedirs(shims)
+        script = ("#!/bin/sh\n"
+                  "if [ \"$2\" = roster-lines ]; then\n"
+                  "  cat > '%(stdin)s'\n"
+                  "  '%(real)s' \"$@\" < '%(stdin)s' > '%(stdout)s'\n"
+                  "  rc=$?\n"
+                  "  cat '%(stdout)s'\n"
+                  "  exit $rc\n"
+                  "fi\n"
+                  "exec '%(real)s' \"$@\"\n") % {"stdin": sh_path(stdin_file), "stdout": sh_path(stdout_file),
+                                                 "real": sh_path(sys.executable)}
+        path = os.path.join(shims, "python3")
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(script)
+        os.chmod(path, 0o755)
+        return shims
+
+    def test_the_roster_call_gets_at_least_the_stdout_printed_before_it(self):
+        """ss_seen, the shadow printf's record of the hook's stdout (hooks/session_start.sh), is the text the roster call gets
+        on stdin. It is never shorter than the stdout printed before that call, so the roster's cut is taken from the true
+        room. The tier line is the print checked: a print that skips the shadow shortens ss_seen by its whole length."""
+        self.put_record(roster_record(DEFAULT_ROSTER_ROWS))
+        stdin_file = os.path.join(self.root, "roster-stdin.txt")
+        stdout_file = os.path.join(self.root, "roster-stdout.txt")
+        shims = self.roster_stdin_shim(stdin_file, stdout_file)
+        lines = self.run_hook(remote="true", source="startup", path_dir=shims)
+        # Scope first: the roster call ran and printed, and the tier line printed before it.
+        self.assertTrue(os.path.isfile(stdin_file), "scope: the roster call did not run, so its stdin is unproven")
+        self.assertTrue(self.block_lines(lines), "scope: the roster block is not printed, so the stdin is unjudged")
+        self.assertTrue(any(line.startswith("session tier:") for line in lines),
+                        "scope: the tier line is not printed, so the print under test is absent")
+        with open(stdin_file, encoding="utf-8") as handle:
+            stdin = handle.read()
+        with open(stdout_file, encoding="utf-8") as handle:
+            roster = [line for line in handle.read().splitlines() if line.strip()]
+        self.assertTrue(roster, "scope: the roster call printed no lines")
+        stdout = "\n".join(lines) + "\n"
+        at = stdout.find(roster[0])
+        self.assertGreaterEqual(at, 0, "scope: the roster's first line is not in the hook's stdout")
+        before = stdout[:at]
+        self.assertTrue(before, "scope: nothing is printed before the roster call")
+        printed = len(before.encode("utf-16-le")) // 2
+        seen = len(stdin.encode("utf-16-le")) // 2
+        self.assertGreaterEqual(seen, printed,
+                                "ss_seen is %d units, but %d units of stdout print before the roster call: "
+                                "a print skips the shadow printf" % (seen, printed))
+
 
 # ---- Local ids. A Mac desktop session's id is `local_<uuid>`, and the roster reads it as a cloud `session_<id>` is read,
 # so no reader depends on one form of session id. The uuids here are made up.
