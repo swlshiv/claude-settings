@@ -6,8 +6,8 @@
 The literal table MUTATIONS in hooks/mutate_guard.py takes deletes only. The list every reader gets is that table,
 followed by the folder's rows in sorted slug order. With no file in the folder, that list is the table byte for byte.
 
-The first case is the control. It reads the literal from the source text, so it pins no count and no hash, and
-compares it with the module's MUTATIONS. It is green on the table as it stands on main.
+The first case is the control. It runs the copy's mutate_guard, with no mutants folder, and compares the MUTATIONS list
+it prints with the literal table read from the source text. So it pins no count and no hash.
 """
 import ast
 import json
