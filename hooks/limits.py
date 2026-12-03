@@ -10,6 +10,13 @@ import re
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # matches the word "owner" alone, so every wording of the owner needs owner_picked
+# Phrases that name a lane, a session or a self-pick as the one who picked the number. They match picker wording only,
+# never the bare words, because an outside source may say "session transcripts" and a note may say "this lane".
+NAMES_SELF_PICK = re.compile(
+    r"\bself[- ]?picks?\b|\bour own (pick|choice)\b|\bown pick\b|\b(lane|session)(?:'s|s')? (?:own )?(pick|choice)\b"
+    r"|\b(?:picked|chosen|chose|selected|set|decided) by (?:this |the |a |our )?(?:lane|session)\b"
+    r"|\b(?:this|the|our) (?:lane|session) (?:picked|chose|selected|set|decided)\b",
+    re.IGNORECASE)
 REQUIRED = ("id", "value", "unit", "imposer", "source", "date")
 ID_FORM = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 DATE_FORM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -54,6 +61,10 @@ def _check_row(row, index):
     for flag in ("enforced", "verified"):
         if flag in row and not isinstance(row[flag], bool):
             raise LimitsError("%s: field '%s' is not true or false" % (where, flag))
+    for field in ("source", "imposer"):
+        if NAMES_SELF_PICK.search(row[field]):
+            raise LimitsError("%s: field '%s' names a lane, a session or a self-pick as the picker, so no outsider or "
+                              "owner stands behind the number" % (where, field))
     names = row.get("fields")
     if names is not None and (not isinstance(names, list) or not all(isinstance(n, str) and n for n in names)):
         raise LimitsError("%s: field 'fields' is not a list of field names" % where)
