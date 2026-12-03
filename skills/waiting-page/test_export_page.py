@@ -57,6 +57,11 @@ Contract the page cases assume (the builder builds to it):
     left to write. The COPY needs no marker. --collections works as with --rebuild. A usage error, exit 2: --merge without
     --live or --batches.
   Verdict words: `changed N`, `same`, `refused` (exit 1), `unknown` (exit 2), and a crash (exit 3, one line).
+  --rebuild and --merge read the copy from the record branch's worktree: the copy folder `waiting` is committed on
+    `roadmap`, and the clone's `origin` is a bare repo. Each fetches the record branch first, then prints `unknown`
+    (exit 2, no batch file) unless the copy's commit is the branch tip or an ancestor of it, with no newer item change
+    on the tip. The copy's commit is the last commit that changed the copy folder. A clone that never fetched keeps the
+    old tip, and the run must still refuse the old copy.
   Not pinned here: whether a supporting file no longer fetched is deleted.
   Picture checks. Each fetched item that carries a
     picture (a `designs` list or an option `design`) and is an open decision (not closed, not a ruling, not answered)
@@ -1883,6 +1888,23 @@ def answer_for(item_id, n):
     return {"item": item_id, "n": n, "pick": "a", "note": "Synthetic answer for %s" % item_id}
 
 
+RECORD_BRANCH = "roadmap"  # the record branch: layout.py record_branch()'s default
+COPY_FOLDER = "waiting"  # the copy folder on the record branch: layout.py path <repo> waiting-data
+DAY_ONE = "2026-11-22T10:00:00+0000"  # fixed commit times for the fixture: no case reads the clock
+DAY_TWO = "2026-11-23T10:00:00+0000"
+FULL_IDS = {"item-%03d" % n for n in range(1, 121)}  # the 120 open items the record fixture's copy holds
+
+
+def git_env(when):
+    """The environment for the fixture's git and for the script under test: the caller's GIT_* settings stripped, no
+    system config, and fixed author and committer times."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_NAME="Fixture", GIT_AUTHOR_EMAIL="fixture@example.invalid",
+               GIT_COMMITTER_NAME="Fixture", GIT_COMMITTER_EMAIL="fixture@example.invalid",
+               GIT_AUTHOR_DATE=when, GIT_COMMITTER_DATE=when, PYTHONDONTWRITEBYTECODE="1")
+    return env
+
+
 class Rebuild(Base):
     def batch_entries(self, batches):
         files = sorted(glob.glob(os.path.join(batches, "batch-*.json")))
@@ -2679,6 +2701,114 @@ class Rebuild(Base):
         r = self.rebuild(copy, batches, collections=("steps",))
         self.assertBatches(r, 1, 1)
 
+
+
+    def git(self, cwd, *args, when=DAY_ONE):
+        """One fixture git call. A failure raises, so a broken fixture is an error, never a red."""
+        return subprocess.run(["git", *args], cwd=cwd, env=git_env(when), capture_output=True, text=True,
+                              timeout=60, check=True).stdout.strip()
+
+    def run_record(self, *args):
+        """The script run in the fixture's git setup. Its --batches folder is made first, as the procedure says."""
+        os.makedirs(args[args.index("--batches") + 1], exist_ok=True)
+        return self.run_cmd(*args, env=git_env(DAY_ONE))
+
+    def write_copy(self, clone, ns):
+        for n in ns:
+            write_text(os.path.join(clone, COPY_FOLDER, "items", "item-%03d.json" % n), canonical(item(n)))
+
+    def commit_copy(self, clone, message, when):
+        self.git(clone, "add", "-A", COPY_FOLDER)
+        self.git(clone, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message, when=when)
+
+    def record_branch(self, name):
+        """The record branch as copies-and-accounts.md step 1 names it: a bare `origin`, and a writer's clone on `roadmap`
+        whose copy folder holds 120 open items, committed and pushed. Returns (origin, clone)."""
+        origin = os.path.join(self.tmp.name, name + "-origin.git")
+        clone = os.path.join(self.tmp.name, name + "-clone")
+        self.git(self.tmp.name, "init", "-q", "--bare", origin)
+        self.git(self.tmp.name, "init", "-q", clone)
+        self.git(clone, "symbolic-ref", "HEAD", "refs/heads/" + RECORD_BRANCH)
+        self.git(clone, "remote", "add", "origin", origin)
+        self.write_copy(clone, range(1, 121))
+        self.commit_copy(clone, "copy of the waiting page", DAY_ONE)
+        self.git(clone, "push", "-q", "origin", RECORD_BRANCH)
+        return origin, clone
+
+    def another_writer_moves_the_tip(self, origin, name, ns):
+        """Another writer's clone adds items `ns` to the copy and pushes the record branch. The first clone never fetches it."""
+        other = os.path.join(self.tmp.name, name + "-other")
+        self.git(self.tmp.name, "clone", "-q", "-b", RECORD_BRANCH, origin, other)
+        self.write_copy(other, ns)
+        self.commit_copy(other, "items from another writer", DAY_TWO)
+        self.git(other, "push", "-q", "origin", RECORD_BRANCH)
+
+    def assertStaleClone(self, origin, clone):
+        """Scope before subject: the clone's record branch and its origin ref name the copy's commit, and origin has moved on."""
+        head = self.git(clone, "rev-parse", "HEAD")
+        self.assertEqual(self.git(clone, "rev-parse", "origin/" + RECORD_BRANCH), head,
+                         "the fixture's clone fetched, so the case does not test a stale copy")
+        self.assertNotEqual(self.git(origin, "rev-parse", RECORD_BRANCH), head,
+                            "the fixture's record branch did not move on past the copy")
+
+    def assertRefused(self, r, batches, what):
+        """Exit 2, an `unknown` line, and no batch file: the copy was not loaded."""
+        self.assertEqual(r.returncode, 2, "%s was loaded, not refused (exit %d). Output:\n%s" % (what, r.returncode, shown(r)))
+        self.assertTrue(says(r, "unknown"), "no `unknown` line for %s. Output:\n%s" % (what, shown(r)))
+        self.assertNoBatches(batches, what)
+
+    def loaded_items(self, batches):
+        _, entries, _ = self.batch_entries(batches)
+        return {e["doc_id"] for e in entries if e["collection"] == "items"}
+
+    def test_a_rebuild_fetches_the_record_branch_and_refuses_a_copy_it_has_moved_past(self):
+        """The writer's clone never fetched, so its record branch still names the copy's commit while origin holds item 137
+        more. The rebuild must fetch first, see the newer item change and refuse. A rebuild that reads only the local ref
+        loads the old copy: the incident's stale page."""
+        origin, clone = self.record_branch("stale")
+        self.another_writer_moves_the_tip(origin, "stale", [137])
+        self.assertStaleClone(origin, clone)
+        batches = os.path.join(self.tmp.name, "stale-batches")
+        r = self.run_record("--rebuild", os.path.join(clone, COPY_FOLDER), "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy the record branch has moved past")
+
+    def test_a_merge_fetches_the_record_branch_and_refuses_a_copy_it_has_moved_past(self):
+        """As the rebuild case, through --merge: the live page is fetched and holds item 50, and the copy is stale."""
+        origin, clone = self.record_branch("stale-merge")
+        self.another_writer_moves_the_tip(origin, "stale-merge", [137])
+        self.assertStaleClone(origin, clone)
+        live = self.fetch(items={"item-050": item(50)})
+        batches = os.path.join(self.tmp.name, "stale-merge-batches")
+        r = self.run_record("--merge", os.path.join(clone, COPY_FOLDER), "--live", live, "--batches", batches)
+        self.assertRefused(r, batches, "a merge of a copy the record branch has moved past")
+
+    def test_a_rebuild_of_the_copy_at_the_record_branch_tip_proceeds(self):
+        """Control, green on the old code: the copy is the tip, so nothing is newer and the rebuild loads all 120 items."""
+        _, clone = self.record_branch("tip")
+        batches = os.path.join(self.tmp.name, "tip-batches")
+        r = self.run_record("--rebuild", os.path.join(clone, COPY_FOLDER), "--batches", batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(batches), FULL_IDS, shown(r))
+
+    def test_a_merge_of_the_copy_at_the_record_branch_tip_proceeds(self):
+        """Control, green on the old code: the copy is the tip, so the merge writes each copied item the live page lacks."""
+        _, clone = self.record_branch("merge-tip")
+        live = self.fetch(items={"item-050": item(50)})
+        batches = os.path.join(self.tmp.name, "merge-tip-batches")
+        r = self.run_record("--merge", os.path.join(clone, COPY_FOLDER), "--live", live, "--batches", batches)
+        self.assertEqual(r.returncode, 0, shown(r))
+        self.assertEqual(self.loaded_items(batches), FULL_IDS - {"item-050"}, shown(r))
+
+    def test_a_rebuild_refuses_a_copy_whose_commit_is_not_on_the_record_branch(self):
+        """The copy's commit was never pushed, so it is neither the tip nor an ancestor of the tip."""
+        _, clone = self.record_branch("diverged")
+        self.write_copy(clone, [121])
+        self.commit_copy(clone, "an item that is not pushed", DAY_TWO)
+        self.assertEqual(self.git(clone, "rev-list", "--count", "origin/" + RECORD_BRANCH + "..HEAD"), "1",
+                         "the fixture's copy commit is not exactly one local commit past origin")
+        batches = os.path.join(self.tmp.name, "diverged-batches")
+        r = self.run_record("--rebuild", os.path.join(clone, COPY_FOLDER), "--batches", batches)
+        self.assertRefused(r, batches, "a rebuild of a copy whose commit is not on the record branch")
 
 
 class All(Base):
