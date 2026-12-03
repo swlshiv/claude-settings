@@ -1697,6 +1697,21 @@ def _py_literal(node) -> bool:
     return isinstance(node, (ast.List, ast.Tuple)) and all(_py_literal(each) for each in node.elts)
 
 
+def _py_bindable(node) -> bool:
+    """True for a value a name can be bound to and still be read: a literal, a string or a list built from parts
+    (an f-string, a `+` join, a `%` or `.format` fill, a list with a name in it), and the home folder
+    (`expanduser(...)`, `Path.home()`). The parts it cannot tell read as `INLINE_UNREAD` where the name is used."""
+    import ast
+    if _py_literal(node) or isinstance(node, (ast.JoinedStr, ast.List, ast.Tuple)) or _py_is_path_home(node):
+        return True
+    if isinstance(node, ast.BinOp):
+        return isinstance(node.op, (ast.Add, ast.Mod))
+    if isinstance(node, ast.Call):
+        return (_py_call_name(node) == "expanduser" and len(node.args) == 1) or (
+            isinstance(node.func, ast.Attribute) and node.func.attr == "format")
+    return False
+
+
 def _py_import_bindings(tree):
     """{name: dotted name} for each name an import binds to an acting module or a name of one: `import os.path`
     binds `os` to os, `import os.path as p` binds `p` to os.path, `from shutil import copy as c` binds `c` to
@@ -1752,8 +1767,21 @@ def _py_text(node, literals, env, loose: bool = True, depth: int = 0):
     if isinstance(node, ast.Call) and _py_call_name(node) == "expanduser" and len(node.args) == 1 \
             and not node.keywords:
         return _py_text(node.args[0], literals, env, loose, depth + 1)
+    if _py_is_path_home(node):
+        return "~"
     paths = _py_paths(node, env) if loose else []
     return paths[0] if len(paths) == 1 and paths[0] != _PY_TEMP else None
+
+
+def _py_is_path_home(node) -> bool:
+    """True for `Path.home()` and `pathlib.Path.home()`, the home folder as `expanduser("~")` is: the guard reads each as
+    a typed `~`. Matched by name, as `expanduser` is."""
+    import ast
+    func = node.func if isinstance(node, ast.Call) else None
+    if not isinstance(func, ast.Attribute) or func.attr != "home" or node.args or node.keywords:
+        return False
+    owner = func.value
+    return (isinstance(owner, ast.Name) and owner.id == "Path") or (isinstance(owner, ast.Attribute) and owner.attr == "Path")
 
 
 def _py_argv(node, literals, env, depth: int = 0):
@@ -1783,6 +1811,8 @@ def _py_template(node, literals, env, depth: int = 0) -> str:
         return text
     if depth > 4:
         return INLINE_UNREAD
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_template(literals[node.id], literals, env, depth + 1)
     if isinstance(node, ast.JoinedStr):
         return "".join(
             each.value if isinstance(each, ast.Constant) else
@@ -1913,6 +1943,27 @@ def _py_home_env(tree, bound):
     return tree
 
 
+_PY_PATH_READS = ("read_text", "read_bytes")   # Path(...).read_text(), Path(...).read_bytes()
+
+
+def _py_read_targets(node, dotted, literals, env):
+    """The files a call reads, as the paths a typed `cat` would name: `open(path)` with no write,
+    append, create or update in the mode, and `Path(path).read_text()` or `.read_bytes()`. A path with a part it cannot
+    tell is no target (the line would be `cat $unread`, which no rule judges). An `open` whose mode it cannot tell is read
+    as a write."""
+    import ast
+    if isinstance(node.func, ast.Attribute) and node.func.attr in _PY_PATH_READS and not dotted:
+        return _py_rm_targets(node.func.value, literals, env)
+    if not (isinstance(node.func, ast.Name) and node.func.id == "open"):
+        return []
+    mode = node.args[1] if len(node.args) > 1 else next((kw.value for kw in node.keywords if kw.arg == "mode"), None)
+    if mode is not None and not (isinstance(mode, ast.Constant) and isinstance(mode.value, str)
+                                 and not set(mode.value) & set("wax+")):
+        return []
+    path = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "file"), None)
+    return [] if path is None else _py_rm_targets(path, literals, env)
+
+
 def _py_shell_lines(tree):
     """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
     the argv of a call that takes a list (`shlex.join`), the argv of an `os.exec*` or `os.spawn*` call
@@ -1930,8 +1981,11 @@ def _py_shell_lines(tree):
     counts, literals = {}, {}
     for _end, name, value, statement in _py_bindings(tree):
         counts[name] = counts.get(name, 0) + 1
-        if isinstance(statement, ast.Assign) and _py_literal(value):
+        if isinstance(statement, ast.Assign) and _py_bindable(value):
             literals[name] = value
+    for node in ast.walk(tree):   # `cmd += "; rm -rf x"` changes the text a name holds, so the name holds no one text
+        if isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name):
+            counts[node.target.id] = counts.get(node.target.id, 0) + 2
     literals = {name: value for name, value in literals.items() if counts[name] == 1}
     env_at = _py_env_at(tree)
     out = []
@@ -1982,6 +2036,8 @@ def _py_shell_lines(tree):
                 and not dotted:
             for path in _py_rm_targets(node.func.value, literals, env):
                 add(_PY_PATH_RM_LINES[node.func.attr] + " " + _shell_word(path))
+        for path in _py_read_targets(node, dotted, literals, env):
+            add("cat " + _shell_word(path))
     return out
 
 
@@ -2217,20 +2273,23 @@ def _js_template_text(body: str) -> str:
 
 _JS_DECLARED_STRING = re.compile(r"(?<![\w$.])(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?=['\"`])")
 _JS_ENDS_STATEMENT = re.compile(r"[ \t]*(?:[;,}\n]|$)")
+# A string built from parts: quoted strings and templates (`${}` fields allowed), and names, joined with `+`.
+_JS_PART = r"""(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`|[A-Za-z_$][\w$]*(?:\.[\w$]+|\[[^\[\]]*\])*)"""
+_JS_BUILT_STRING = re.compile(_JS_PART + r"(?:[ \t]*\+[ \t]*" + _JS_PART + r")*")
 
 
 def _js_literals(text: str, shape: str) -> dict:
-    """{name: string} for each `const|let|var name = "<literal>"` of a node script whose name is assigned nowhere else
+    """{name: string} for each `const|let|var name = "<literal>"`, or a string built from literals, templates and names
+    joined with `+` (each part it cannot tell is `INLINE_UNREAD`, as `_js_unread_text` reads it), of a node script whose name is assigned nowhere else
     (no second declaration, no `=`, `+=` or `++`): the name holds that string wherever it is read, as a python name
     bound once to a literal does. `text` and `shape` are the two views of `js_views`: a declaration counts where
     `shape` shows code, and the string is cut from `text`."""
     found = {}
     for decl in _JS_DECLARED_STRING.finditer(text):
-        quoted = _JS_QUOTED.match(text, decl.end())
-        value = _js_string(quoted.group(0)) if quoted else None
-        if value is None or shape[decl.start()] != text[decl.start()] \
-                or not _JS_ENDS_STATEMENT.match(text, quoted.end()):
+        quoted = _JS_BUILT_STRING.match(text, decl.end())
+        if not quoted or shape[decl.start()] != text[decl.start()] or not _JS_ENDS_STATEMENT.match(text, quoted.end()):
             continue
+        value = _js_unread_text(quoted.group(0), found)
         name = re.escape(decl.group(1))
         assigned = re.findall(
             r"(?<![\w$.])" + name + r"\s*(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?![=>])"
@@ -2330,6 +2389,27 @@ def _js_delete_lines(text: str, shape: str, literals: dict) -> list:
     return out
 
 
+_JS_READ_NAMES = ("readFileSync", "readFile", "createReadStream")
+
+
+def _js_read_lines(text: str, shape: str, literals: dict) -> list:
+    """`cat <path>` for each read of a file in a node script: `fs.readFileSync`, `fs.readFile` and `fs.createReadStream`
+    (the module read as `_js_call_ends` reads it, `fs.promises.readFile` too). The path is the first
+    argument as `_js_unread_text` reads it. A path with a part it cannot tell gives no line (`cat $unread` is no line a
+    rule judges)."""
+    from guard_env import _call_args
+    out = []
+    for at in _js_call_ends(text, shape, _JS_FS_MODULE, _JS_READ_NAMES):
+        args = [arg.strip() for arg in _call_args(text, at, True, shape) if arg.strip()]
+        if not args:
+            continue
+        path = _js_unread_text(args[0], literals)
+        line = "cat " + shlex.quote(path) if path and INLINE_UNREAD not in path else ""
+        if line and line not in out:
+            out.append(line)
+    return out
+
+
 def _js_shell_lines(script: str):
     """The shell lines a node script runs, read from the call texts `script_spots` finds with its pattern reader
     (no child process, no TypeScript parse): the string a call takes, or the command and the list of strings
@@ -2356,7 +2436,8 @@ def _js_shell_lines(script: str):
         line = _shell_join(words) if len(words) > 1 else first
         if line not in out:
             out.append(line)
-    return out + [line for line in _js_delete_lines(text, shape, literals) if line not in out]
+    return out + [line for line in _js_delete_lines(text, shape, literals) + _js_read_lines(text, shape, literals)
+                  if line not in out]
 
 
 _INLINE_LINES = {}   # (kind, script) -> its shell lines: one reading per script in a call, however many rules ask

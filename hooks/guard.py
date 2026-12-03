@@ -2757,13 +2757,37 @@ INLINE_CRASH_REASON = (
     "commands of their own. (decision guard-hooks-fail-closed, a guard that cannot run its read refuses)")
 
 
+INLINE_DEPTH = [0]   # how many inline lines deep `judge_shell` stands: 0 is the typed command
+INLINE_MAX_DEPTH = 3   # code that runs code that runs code: a fourth level is unread, so the call is refused
+
+
+def judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
+                       payload, timeout_ms) -> None:
+    """The one place the shell lines inside `python -c` and `node -e` code meet the rules. Each line is judged as a
+    command of its own, by every rule that judges a typed command (`judge_shell`), so a rule added later reads inline
+    code with no change here. The call-level state stays the typed command's: the held ask (`PENDING_ASK`, settled
+    once at the end of the typed command) and the crashes of the reader (`INLINE_CRASHES`)."""
+    for line in inline_texts:
+        if INLINE_DEPTH[0] >= INLINE_MAX_DEPTH:
+            INLINE_CRASHES.append("inline code nested more than %d deep" % INLINE_MAX_DEPTH)
+            return
+        INLINE_DEPTH[0] += 1
+        try:
+            judge_shell(tool, line, cwd, session_id, role, transcript, agent, background, description, payload,
+                        timeout_ms)
+        finally:
+            INLINE_DEPTH[0] -= 1
+
+
 def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str = "",
                 transcript: str = "", agent: bool = False,
                 background: bool = False, description: str = "", payload=None,
                 timeout_ms=None) -> None:
     POWERSHELL_CALL[0] = tool == "PowerShell"
-    PENDING_ASK.clear()
-    INLINE_CRASHES.clear()
+    typed = INLINE_DEPTH[0] == 0   # an inline line is judged inside the typed call: it holds no state of its own
+    if typed:
+        PENDING_ASK.clear()
+        INLINE_CRASHES.clear()
     stripped = strip_heredoc_bodies(raw)
     cmd = norm(stripped)
 
@@ -2785,7 +2809,6 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # Not a recursive judge_shell: that clears PENDING_ASK and would lose a deny.
     texts = [stripped, *substitution_commands(raw, stripped)]
     inline_texts = inline_command_texts(stripped)   # the shell lines inside `python -c` and `node -e` code
-    texts += inline_texts
     whole_root = []   # command_root reads the whole command: once per command, never per segment
     judged = []       # (segment, folder the shell is in when it runs, or None) for every text
     whole_reading = (GIT_WORK_TREE_RE.search(stripped) or "<<" in stripped
@@ -3181,7 +3204,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 6. A merge outside the merge tool, while the head has a check pending or red, or the read
     # could not run. Judged per segment from the command word, so quoted text never fires it.
-    for segment in (*split_segments(stripped), *(part for text in inline_texts for part in split_segments(text))):
+    for segment in split_segments(stripped):
         merging = merge_call_of(segment) if segment.strip() else None
         if merging is None:
             continue
@@ -3345,7 +3368,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
                      log_path_and_text(matched, change), "settings write")
     guard_core.run_family_hits(_FAMILY_MODULES, "shell_hit", payload, tool, (payload or {}).get("tool_input") or {},
                                cwd, session_id, role, transcript, raw, stripped, cmd)
-    settle_ask(tool, raw)
+    judge_inline_lines(tool, inline_texts, cwd, session_id, role, transcript, agent, background, description,
+                       payload, timeout_ms)
+    if typed:
+        settle_ask(tool, raw)
 
 # ------------------------------------------------------------------ a waiting-page item states the question form
 #
@@ -3671,6 +3697,69 @@ def never_lifted(payload, tool: str, tool_input: dict, cwd: str) -> bool:
 ANSWERED_CLAIM_CITE = "(decision answered-claims-match-page, a claim of an answer matches the page)"
 
 
+def refuse_other_checkout(tool: str, tool_input: dict, cwd: str, other_hit: str) -> None:
+    """Rule other-checkout's one refusal, for the typed call and for each shell line inside inline code."""
+    refuse(tool, "deny", "other-checkout",
+           OTHER_CLONE_CD_REASON if other_hit.startswith(OTHER_CLONE_CD_DETAIL)
+           else OTHER_CLONE_REASON if "into another clone: " in other_hit[:40]
+           else other_checkout_cd_reason(tool_input, cwd) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
+           else OTHER_CHECKOUT_REASON, other_hit)
+
+
+def all_inline_lines(command: str, depth: int = 0) -> list:
+    """Every shell line inside the `python -c` and `node -e` code of `command`, and of each such line in turn (`judge_inline_lines`
+    reads the same depth)."""
+    out = []
+    for line in inline_command_texts(strip_heredoc_bodies(command)) if depth < INLINE_MAX_DEPTH else []:
+        out.append(line)
+        out += all_inline_lines(line, depth + 1)
+    return out
+
+
+def judge_inline_calls(tool: str, tool_input: dict, command: str, payload: dict, cwd: str) -> None:
+    """The rules that `judge` runs on a shell call as a whole, outside `judge_shell`, read for each shell line inside
+    inline code as for the typed command: other-checkout, session-home, the simulator boot, agent-tree-scratch and
+    scratchpad-owner. Each takes the call with its `command` replaced by the line. The rules that judge the call and not
+    its text (worktree-home reads the call's folder, the load brake and the override veto read the call) stay on the typed call."""
+    for line in all_inline_lines(command):
+        sub = dict(tool_input, command=line)
+        other_hit = other_checkout_hit(tool, sub, cwd, session_id_of(payload), payload, bool(payload.get("agent_id")))
+        if other_hit:
+            refuse_other_checkout(tool, sub, cwd, other_hit)
+        session_hit = session_home_hit(payload, tool, sub, cwd)
+        if session_hit:
+            refuse(tool, "deny", "session-home", SESSION_HOME_REASON, session_hit)
+        judge_shell_after(tool, sub, line, payload, cwd)
+
+
+def judge_shell_after(tool: str, tool_input: dict, command: str, payload: dict, cwd: str) -> None:
+    """The rules `judge` runs on a shell call after `judge_shell`: the simulator boot, agent-tree-scratch and scratchpad-owner."""
+    segments = split_segments(strip_heredoc_bodies(command))
+    matched = next((hit for seg in segments if (hit := sim_bypass_hit(seg))), "")
+    if matched:
+        refuse(tool, "deny", "simulator-boot-bypass", SIM_BYPASS_REASON, matched)
+    names, remedies = [], {}
+    for seg in segments:
+        for n, remedy in _sim_boots(seg):
+            names.append(n)
+            remedies.setdefault(n[0], remedy)
+    if names:
+        sim_boot_refusal(tool, names, remedies)
+    scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)
+    if scratch:
+        refuse(tool, "deny", "agent-tree-scratch", AGENT_TREE_SCRATCH_REASON, scratch)
+    # After the denies above: the shell call runs another agent's scratchpad script. A folder removal in the
+    # same call is a deny too, so it is judged before the run refusal.
+    owned = scratchpad_owner_hit(payload, tool, tool_input, cwd)
+    if owned:
+        folder = scratchpad_folder_hit(payload, tool, tool_input, cwd)
+        if folder:
+            refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_FOLDER_REASON, folder)
+        scratchpad_owner_write(payload, tool, tool_input, cwd, record=False)   # an overwrite, `rm` or `mv` of another agent's file is a refusal too: judged before the run refusal
+        refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
+    scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
+
+
 def judge(payload) -> None:
     if payload.get("hook_event_name") == "SubagentStop":
         judge_stop(payload)
@@ -3725,11 +3814,7 @@ def judge(payload) -> None:
                                    payload,
                                    bool(payload.get("agent_id")))
     if other_hit:
-        refuse(tool, "deny", "other-checkout",
-               OTHER_CLONE_CD_REASON if other_hit.startswith(OTHER_CLONE_CD_DETAIL)
-               else OTHER_CLONE_REASON if "into another clone: " in other_hit[:40]
-               else other_checkout_cd_reason(tool_input, cwd) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
-               else OTHER_CHECKOUT_REASON, other_hit)
+        refuse_other_checkout(tool, tool_input, cwd, other_hit)
     # 0, session-home. A session whose own worktree is gone writes nowhere in the primary checkout. An
     # override lifts it, and it is not in never_lifted: the owner may mean the write.
     session_hit = session_home_hit(payload, tool, tool_input, cwd)
@@ -4035,32 +4120,10 @@ def judge(payload) -> None:
                         bool(payload.get("agent_id") or payload.get("agent_type")),
                         tool_input.get("run_in_background") is True,
                         tool_input.get("description") or "", payload, tool_input.get("timeout"))
+            judge_inline_calls(tool, tool_input, command, payload, cwd)
             if INLINE_CRASHES:   # no rule above judged the code of a `python -c` or `node -e` it could not read
                 refuse(tool, "deny", "guard-crash", INLINE_CRASH_REASON, INLINE_CRASHES[0])
-            segments = split_segments(strip_heredoc_bodies(command))
-            matched = next((hit for seg in segments if (hit := sim_bypass_hit(seg))), "")
-            if matched:
-                refuse(tool, "deny", "simulator-boot-bypass", SIM_BYPASS_REASON, matched)
-            names, remedies = [], {}
-            for seg in segments:
-                for n, remedy in _sim_boots(seg):
-                    names.append(n)
-                    remedies.setdefault(n[0], remedy)
-            if names:
-                sim_boot_refusal(tool, names, remedies)
-            scratch = agent_tree_scratch_hit(payload, tool, tool_input, cwd)
-            if scratch:
-                refuse(tool, "deny", "agent-tree-scratch", AGENT_TREE_SCRATCH_REASON, scratch)
-            # After the denies above: the shell call runs another agent's scratchpad script. A folder removal in the
-            # same call is a deny too, so it is judged before the run refusal.
-            owned = scratchpad_owner_hit(payload, tool, tool_input, cwd)
-            if owned:
-                folder = scratchpad_folder_hit(payload, tool, tool_input, cwd)
-                if folder:
-                    refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_FOLDER_REASON, folder)
-                scratchpad_owner_write(payload, tool, tool_input, cwd, record=False)   # an overwrite, `rm` or `mv` of another agent's file is a refusal too: judged before the run refusal
-                refuse(tool, "deny", "scratchpad-owner", SCRATCHPAD_OWNER_REASON, owned)
-            scratchpad_owner_write(payload, tool, tool_input, cwd)   # the call passed: refuse an overwrite, else record the writer
+            judge_shell_after(tool, tool_input, command, payload, cwd)
         return
     if tool == SIM_MCP:
         # `udid` is an alias of `device`: judge each non-empty name, so one field hides no other.
