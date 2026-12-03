@@ -118,6 +118,24 @@ landed_dirs() {
   manifest_lines "$REPO_ROOT/landed-dirs.txt"
 }
 
+# The folders whose direct files need not land: NESTED_NEEDS_NO_LANDING in lint/check_landed_dirs.py, the one home of
+# that list, read here so no folder name is copied into this file. CR is stripped, so a Windows python's line ends do
+# not break the match. A failed read returns non-zero, and the caller refuses its case; it never reads as "exempt nothing".
+nested_no_landing() {
+  _nnl=$(python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); from check_landed_dirs import NESTED_NEEDS_NO_LANDING as n; print("\n".join(sorted(n)))' "$REPO_ROOT/lint") || return 1
+  printf '%s\n' "$_nnl" | tr -d '\r'
+}
+# True when $1 is one whole line of the list $2 (one entry per line). The match is newline-wrapped, so an entry never matches inside another.
+in_list() {
+  [ -n "$1" ] || return 1
+  _il_nl='
+'
+  case "$_il_nl$2$_il_nl" in *"$_il_nl$1$_il_nl"*) return 0 ;; esac
+  return 1
+}
+# True when repo path $1 is a file directly in a folder that the list $2 names. A deeper file is not, so it still lands.
+nested_exempt_file() { in_list "${1%/*}" "$2"; }
+
 # The entries of manifest file $1, one per line, read as the installers read one: CR, `#` comments, outer blanks and
 # empty lines dropped. landed-dirs.txt and hooks/guard-set.txt are the two manifests.
 manifest_lines() {
@@ -417,7 +435,8 @@ case7() {
 # itself comes from landed-dirs.txt (see landed_dirs() above), not a hand-kept "hooks lint"
 # pair here, so this case cannot go blind to a directory the manifest adds.
 case8() {
-  name="case8: fallback mirror lands every tracked file under every landed directory"
+  name="case8: fallback mirror lands every tracked file under every landed directory, but not a direct file of a NESTED_NEEDS_NO_LANDING folder"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; scratch="$work/case8-scratch"
   mkdir -p "$scratch"
 
@@ -434,7 +453,7 @@ case8() {
   # shellcheck disable=SC2046
   for path in $(git -C "$REPO_ROOT" ls-files $(landed_dirs)); do
     [ -f "$h/claude-settings/$path" ] || missing="$missing mirror:$path"
-    [ -f "$cfg/$path" ] || missing="$missing landed:$path"
+    nested_exempt_file "$path" "$exempt" || [ -f "$cfg/$path" ] || missing="$missing landed:$path"
   done
 
   if [ $rc -ne 0 ]; then
@@ -445,6 +464,23 @@ case8() {
     ok "$name"
   fi
   rm -rf "$h"
+}
+
+# ---- nested_exempt1: the exemption covers only the direct files of a NESTED_NEEDS_NO_LANDING folder ----
+# case8 and putfile_nogap1 both read the exemption through nested_exempt_file, so this probe checks its shape on the
+# first listed folder: its direct file is exempt; a deeper file, a sibling whose name starts the same, and a file in the
+# folder's parent each still need landing. A copy of the repo (red-run) lists no git files, so case8 cannot run there.
+nested_exempt1() {
+  name="nested_exempt1: only a direct file of a NESTED_NEEDS_NO_LANDING folder is exempt from landing"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
+  folder=$(printf '%s\n' "$exempt" | sed -n 1p)
+  if [ -z "$folder" ]; then bad "$name" "NESTED_NEEDS_NO_LANDING is empty, so there is no folder to probe"; return; fi
+  wrong=""
+  nested_exempt_file "$folder/row.py" "$exempt" || wrong="$wrong direct-file-not-exempt:$folder/row.py;"
+  nested_exempt_file "$folder/sub/row.py" "$exempt" && wrong="$wrong deeper-file-exempt:$folder/sub/row.py;"
+  nested_exempt_file "$folder-x/row.py" "$exempt" && wrong="$wrong sibling-exempt:$folder-x/row.py;"
+  nested_exempt_file "${folder%/*}/row.py" "$exempt" && wrong="$wrong parent-exempt:${folder%/*}/row.py;"
+  if [ -n "$wrong" ]; then bad "$name" "the exemption is not exact:$wrong"; else ok "$name"; fi
 }
 
 # ---- Pointer-as-candidate cases: an existing ~/.claude/CLAUDE.md pointer is tried first --
@@ -4107,6 +4143,7 @@ lock1sh() {
 # per-file layout logged one per hook.
 putfile_nogap1() {
   name="putfile_nogap1: a refresh keeps every landed hook name present through a stall, and renames no hook over its old file: the switch of .cs-current is the one rename"
+  exempt=$(nested_no_landing) || { bad "$name" "lint/check_landed_dirs.py: NESTED_NEEDS_NO_LANDING could not be read"; return; }
   h=$(new_home); cfg="$h/.claude-cfg"; swap_bin="$work/putfile_nogap1-bin"
   make_swap_bin "$swap_bin"
   one="$work/putfile_nogap1-one"; two="$work/putfile_nogap1-two"
@@ -4116,7 +4153,9 @@ putfile_nogap1() {
   printf '# plain hook two, longer\n' > "$two/hooks/notify.sh"
   ev1="$work/putfile_nogap1-ev1"; ev2="$work/putfile_nogap1-ev2"; : > "$ev1"; : > "$ev2"
   run_cloud "$one" "$cfg" "$ev1" > "$work/putfile_nogap1-run1" 2>&1; rc1=$?
-  names=$(ls "$two/hooks")
+  # A folder in NESTED_NEEDS_NO_LANDING is not a landed hook name, so it is left out of the names every check reads.
+  all_names=$(ls "$two/hooks"); names=""
+  for f in $all_names; do in_list "hooks/$f" "$exempt" || names="$names $f"; done
   missing1=""; for f in $names; do [ -e "$cfg/hooks/$f" ] || missing1="$missing1 $f"; done
   run_cloud "$two" "$cfg" "$ev2" 4 > "$work/putfile_nogap1-run2" 2>&1 &
   p2=$!
@@ -6300,12 +6339,17 @@ move_install_shimmed() {
   move_install
   PATH=$shim_path_was; export PATH
 }
-merge_rule_count() { jq '[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length' "$h/.claude-cfg/settings.json" 2>/dev/null; }
-# The count main's merge/cloud_allow.json holds, read from the fixture's main (move_fixture set fx): install must write that many.
-want_merge_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+# The merge-tool allow rules, counted by their home shim. One filter, so the installed file and main's settings.json count alike.
+MERGE_RULE_COUNT_JQ='[.permissions.allow[]? | select(startswith("Bash(~/.claude/bin/merge"))] | length'
+merge_rule_count() { jq "$MERGE_RULE_COUNT_JQ" "$h/.claude-cfg/settings.json" 2>/dev/null; }
+# The count install must write, read from the fixture's main (move_fixture set fx): main's settings.json carries its read-only merge
+# rules, and install adds merge/cloud_allow.json's rules after them. The repo's rules are the ones test_merge.py's RepoMergeRules pins.
+want_repo_merge_count() { git -C "$fx/src" show HEAD:settings.json | jq "$MERGE_RULE_COUNT_JQ"; }
+want_cloud_count() { git -C "$fx/src" show HEAD:merge/cloud_allow.json | jq '.permissions.allow | length'; }
+want_merge_count() { wmc_r=$(want_repo_merge_count); wmc_c=$(want_cloud_count); echo $(( ${wmc_r:-0} + ${wmc_c:-0} )); }
 
-# The count comes from the rules file, which holds the role rules as well as the confirm rules, so a tier added to the file needs no edit here.
-# A file with no rules fails: an empty file would otherwise pass as 0 = 0.
+# The count is main's merge rules plus the rules file's, so a tier added to the rules file needs no edit here. The rules file itself
+# must hold rules: an empty file would otherwise pass as 0 = 0.
 caseM1() {
   name="caseM1: a clean, detached checkout on an old main commit moves to main and gets the merge allow rules"
   if ! command -v jq >/dev/null 2>&1; then skip "$name" "jq not found"; return; fi
@@ -6315,10 +6359,10 @@ caseM1() {
     bad "$name" "install.sh exited $rc: $(install_problems)"
   elif [ "$(git -C "$co" rev-parse HEAD)" != "$want" ] || git -C "$co" symbolic-ref -q HEAD >/dev/null; then
     bad "$name" "the checkout is not detached at main [$want]: $(git -C "$co" rev-parse HEAD) $(install_problems)"
-  elif ! [ "$(want_merge_count)" -gt 0 ]; then
+  elif ! [ "$(want_cloud_count)" -gt 0 ]; then
     bad "$name" "main's merge/cloud_allow.json in the fixture has no allow rules, so the count proves nothing"
   elif [ "$(merge_rule_count)" != "$(want_merge_count)" ]; then
-    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count) from main's merge/cloud_allow.json"
+    bad "$name" "settings.json has $(merge_rule_count) merge allow rules, not $(want_merge_count): main's $(want_repo_merge_count) read-only merge rules plus its $(want_cloud_count) from merge/cloud_allow.json"
   elif [ "$(git -C "$co" rev-parse --is-shallow-repository)" != false ]; then
     bad "$name" "the fetch made the checkout shallow"
   else
@@ -7641,6 +7685,7 @@ run xcdd_readfail
 run xcdd_nodomain
 run xcdd_exit1_other
 run xcdd_exit2_missing
+run nested_exempt1
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [ "$FAIL" -eq 0 ]

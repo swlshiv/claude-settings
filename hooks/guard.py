@@ -126,7 +126,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   playwright-browsers-path, playwright-install
                        deny. (playwright-browsers-path, playwright-install-once)
   browser-keychain    deny. A Chromium launched by Playwright or Puppeteer (a shell command, or a script a Write or Edit
-                       leaves) without both --use-mock-keychain and --password-store=basic. (render-browser-no-keychain)
+                       leaves) without both --use-mock-keychain and --password-store=basic, or a script that spawns a
+                       Chrome binary without those and --headless. (render-browser-no-keychain)
   rm-var-unguarded     deny. A recursive delete under an unguarded variable.
                        (rm-on-a-variable-needs-a-guard)
   rm-after-cd          deny. A recursive delete of a relative target after a cd.
@@ -878,10 +879,12 @@ while True:
             read_agent_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             write_agent_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             agent_worktree_home,  # noqa: F401  re-export: guard.<name> and its cites keep binding
-            WORKTREE_HOME_REASON,
+            WORKTREE_HOME_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            worktree_home_reason,
             OTHER_CHECKOUT_REASON,
             OTHER_CHECKOUT_CD_DETAIL,
-            OTHER_CHECKOUT_CD_REASON,
+            OTHER_CHECKOUT_CD_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
+            other_checkout_cd_reason,
             OTHER_CLONE_DETAIL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
             OTHER_CLONE_CD_DETAIL,
             OTHER_CLONE_GIT_DETAIL,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -3706,7 +3709,7 @@ def judge(payload) -> None:
     # 0. Each agent stays inside its own worktree.
     home_hit = worktree_home_hit(payload, tool, tool_input, cwd)
     if home_hit:
-        refuse(tool, "deny", "worktree-home", WORKTREE_HOME_REASON, home_hit)
+        refuse(tool, "deny", "worktree-home", worktree_home_reason(payload, cwd), home_hit)
     # 0, other-checkout. Every session writes only inside its own checkout of the clone. An override lifts it:
     # a rule id of its own, because the owner ruled that no override lifts worktree-home.
     other_hit = other_checkout_hit(tool, tool_input, cwd, session_id_of(payload),
@@ -3716,7 +3719,7 @@ def judge(payload) -> None:
         refuse(tool, "deny", "other-checkout",
                OTHER_CLONE_CD_REASON if other_hit.startswith(OTHER_CLONE_CD_DETAIL)
                else OTHER_CLONE_REASON if "into another clone: " in other_hit[:40]
-               else OTHER_CHECKOUT_CD_REASON if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
+               else other_checkout_cd_reason(tool_input, cwd) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
                else OTHER_CHECKOUT_REASON, other_hit)
     # 0, session-home. A session whose own worktree is gone writes nowhere in the primary checkout. An
     # override lifts it, and it is not in never_lifted: the owner may mean the write.

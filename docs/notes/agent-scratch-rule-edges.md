@@ -1,0 +1,1 @@
+- agent-scratch-rule-edges: PR 4189's rule (decision agent-tree-scratch) refuses a new docs/notes/pr-body-*.md; mv of scratch to any non-scratch name passes; a NUL-bearing path reaches a catch-all that allows; the _FAMILY_MODULES comment "imports only earlier families" is untrue for guard_agent_tree_scratch. Seen: 2026-12-02 x1

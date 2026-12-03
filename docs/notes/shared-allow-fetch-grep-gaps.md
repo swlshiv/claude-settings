@@ -1,0 +1,1 @@
+- shared-allow-fetch-grep-gaps: The shared allow rules `Bash(git fetch *)` and `Bash(git grep *)` have two gaps no rule change closes. A fetch with a visible `+src:refs/heads/x` refspec moves a local branch with no ask. `git grep -O` runs a pager command. Not a debt until Claude hits either in normal work. Seen: 2026-12-02 x1
