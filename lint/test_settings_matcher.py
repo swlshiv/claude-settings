@@ -865,6 +865,28 @@ class PermissionsAllow(unittest.TestCase):
                 if entry == "ArtifactComments" or entry.startswith("ArtifactComments(")]
         self.assertFalse(held, "ArtifactComments is on permissions.allow, but it posts visible text and must stay asking")
 
+    # The inline-code entries: one `python3 -c` and one `node -e` allow entry, and no other entry that starts with
+    # Bash(python or Bash(node. The entries' tail is the owner's open choice (`' *` or `'*`), so only the prefix is pinned.
+    def inline_code_entries(self, prefix):
+        return [entry for entry in self.allow_list() if entry.startswith(prefix)]
+
+    def test_one_python_c_allow_entry(self):
+        held = self.inline_code_entries("Bash(python3 -c ")
+        self.assertEqual(len(held), 1, "permissions.allow holds %d entries that start with Bash(python3 -c , not one: %r"
+                         % (len(held), held))
+
+    def test_one_node_e_allow_entry(self):
+        held = self.inline_code_entries("Bash(node -e ")
+        self.assertEqual(len(held), 1, "permissions.allow holds %d entries that start with Bash(node -e , not one: %r"
+                         % (len(held), held))
+
+    def test_no_other_python_or_node_allow_entry(self):
+        inline = ("Bash(python3 -c ", "Bash(node -e ")
+        other = [entry for entry in self.allow_list()
+                 if entry.startswith(("Bash(python", "Bash(node")) and not entry.startswith(inline)]
+        self.assertFalse(other, "permissions.allow holds an entry that starts with Bash(python or Bash(node beyond the "
+                         "two inline-code entries: %r" % (other,))
+
 
 # The guard judges an agent's call to any MCP tool (rule agent-no-mcp-tools), so the guard entry's matcher must see every
 # MCP tool. start_session is the one exception: StartSessionNotPreToolUse keeps it off every PreToolUse matcher.
