@@ -9240,6 +9240,18 @@ def main(argv, host=None, lock=None, hosts=None):
         p.error("--out, --verdicts and --subsumed go with --ledger")
     if a.ledger and not (a.reviewed and a.live is not None and a.verdicts is not None and not a.root):
         p.error("--ledger goes with --reviewed, --live FILE and --verdicts FILE, and no --root")
+    if a.ledger and a.out is not None:  # the reviewed rule admits --ledger with no prompt, so the write stays under the temp root
+        temp_roots = [os.path.realpath(tempfile.gettempdir())]
+        if os.path.isdir("/tmp") and os.path.realpath("/tmp") not in temp_roots:  # a session scratchpad lives under /tmp where gettempdir() is elsewhere
+            temp_roots.append(os.path.realpath("/tmp"))
+        out_real = os.path.realpath(a.out)
+        def under_root(root):
+            try:
+                return os.path.commonpath([out_real, root]) == root
+            except ValueError:  # on Windows, a path on another drive lies under no root
+                return False
+        if not any(under_root(root) for root in temp_roots):
+            p.error("--out with --ledger must name a file under a temp folder: " + " or ".join(temp_roots))
     if a.json and not (a.reviewed and not a.root and a.live is None and not a.ledger):
         p.error("--json goes with --reviewed alone: no --root, --live or --ledger")
     if a.root and not a.reviewed:

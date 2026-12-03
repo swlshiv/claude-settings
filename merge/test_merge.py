@@ -22036,6 +22036,18 @@ class RepoMergeRules(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIsNone(merge_rule_fault(rule, read_only))
 
+    def test_control_a_plain_reviewed_read_still_parses_and_matches_a_merge_tool_rule(self):
+        """The control for the --out cases in merge/test_ledger_out.py: `bin/merge --reviewed 4221` parses, and a merge-tool rule still admits it."""
+        merge_rules = [rule for rule in self.repo_allow() if is_merge_tool_rule(rule)]
+        self.assertTrue(merge_rules, "settings.json holds no merge-tool rule: the scan reached nothing")  # scope before subject
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                merge.build_parser().parse_args(["--reviewed", "4221"])
+        except SystemExit:
+            self.fail("merge's parser refuses `bin/merge --reviewed 4221`")
+        self.assertTrue(any(bash_rule_matches(rule, "bin/merge --reviewed 4221") for rule in merge_rules),
+                        "no merge-tool rule admits bin/merge --reviewed 4221: the plain read is refused")
+
     def test_a_merging_act_rule_is_flagged_on_the_act(self):
         for rule, act in (("Bash(bin/merge --confirm *)", "--confirm"), ("Bash(~/.claude/bin/merge * --confirm *)", "--confirm"),
                           ("Bash(~/.claude/bin/merge --express *)", "--express"), ("Bash(~/.claude/bin/merge --ready *)", "--ready"),
