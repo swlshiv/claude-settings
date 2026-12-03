@@ -116,6 +116,20 @@ def stop_line():
     return "call %s__interrupt_session or %s__archive_session on it now" % (REMOTE_SERVER, REMOTE_SERVER)
 
 
+def context_text(session, found):
+    """The stop line first, then one reason per line. A long list keeps its first reasons through hook_text and says
+    how many it left out. A broken helper must not silence the message, so it falls back to a plain join."""
+    head = ("The session you just started (%s) is a bad start. Stop it: %s. Then start it again with a good start. "
+            "The reasons:" % (session, stop_line()))
+    items = ["- " + reason for reason in found]
+    tail = "(decision start-session-not-pretooluse, start_session is checked after the call)"
+    try:
+        import hook_text
+        return hook_text.fit(head, items, tail, "hooks/start_session_audit.py reasons()", "additionalContext")
+    except Exception:
+        return "\n".join([head] + items + [tail])
+
+
 def main():
     try:
         payload = json.loads(sys.stdin.read() or "{}")
@@ -127,10 +141,7 @@ def main():
         if found:
             print(json.dumps({"hookSpecificOutput": {
                 "hookEventName": "PostToolUse",
-                "additionalContext": ("The session you just started (%s) is a bad start: %s. Stop it: %s. Then start "
-                                      "it again with a good start. (decision start-session-not-pretooluse, "
-                                      "start_session is checked after the call)"
-                                      % (new_session(payload.get("tool_response")), "; ".join(found), stop_line())),
+                "additionalContext": context_text(new_session(payload.get("tool_response")), found),
             }}))
     except Exception as err:   # fail open: a hook that cannot read says nothing
         sys.stderr.write("start_session_audit: %s\n" % err)

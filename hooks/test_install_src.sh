@@ -4883,7 +4883,7 @@ guardset8() {
 # cap). The pairs are hand-kept: a new sidecar read needs its pair here. A read through `..` is not beside the
 # module and is not listed. A pair counts only when its module is in the manifest, so a module the
 # set does not ship is not asked of.
-GUARDSET_SIDECARS="ci_wait_cap.py:ci_wait_cap.json route_match.py:route_rows.json precompact_handoff.py:precompact_handoff_prompt.md"
+GUARDSET_SIDECARS="ci_wait_cap.py:ci_wait_cap.json route_match.py:route_rows.json precompact_handoff.py:precompact_handoff_prompt.md limits.py:limits.json"
 
 in_manifest() {  # $1 a file name: true when it is a whole entry of the manifest
   [ -r "$GUARD_SET_MANIFEST" ] && manifest_lines "$GUARD_SET_MANIFEST" | grep -Fx -- "$1" >/dev/null

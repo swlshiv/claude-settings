@@ -224,9 +224,24 @@ def save_message(inbox, stamp, text):
     return None
 
 
+NOT_SAVED_REMEDY = "Jot it by hand into the handoff."
+
+
 def not_saved(what, err):
     """The line that tells the session a capture failed. Stderr never reaches the owner or the session."""
-    return "Feedback capture: this %s was not saved (%s). Jot it by hand into the handoff." % (what, err)
+    return "Feedback capture: this %s was not saved (%s). %s" % (what, err, NOT_SAVED_REMEDY)
+
+
+def page_note_failure_text(failures):
+    """The additionalContext of a page note that was not saved: the remedy first, then the reason of each failure.
+    hook_text.fit keeps the remedy whole when the reasons pass the cap. A helper that will not load must not
+    silence the message, so it falls back to the plain join."""
+    reasons = "Feedback capture: this page note was not saved (%s)." % "; ".join(failures)
+    try:
+        import hook_text
+        return hook_text.fit(NOT_SAVED_REMEDY, [reasons], "", "the handoff inbox", "additionalContext")
+    except Exception:
+        return "\n".join([NOT_SAVED_REMEDY, reasons])
 
 
 def _only_blocks(tag, text):
@@ -359,7 +374,7 @@ def page_note(raw):
     if failures:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PostToolUse",
-            "additionalContext": not_saved("page note", "; ".join(failures))}}))
+            "additionalContext": page_note_failure_text(failures)}}))
 
 
 def grant_override(raw, at):

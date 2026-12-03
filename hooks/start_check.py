@@ -41,8 +41,18 @@ def flag_text(payload) -> str:
         return ""
     full = guard.load_full(guard.read_load())
     if full:
-        return "The machine is full: %s (decision machine-load-brake). %s" % (", ".join(full), LANE_AND_OWNER)
+        reading = "The machine is full: %s (decision machine-load-brake)." % ", ".join(full)
+        return fit_text(LANE_AND_OWNER, [reading])
     return ""
+
+
+def fit_text(remedy, readings) -> str:
+    """The remedy first, then the readings. A broken helper must not silence the message, so it falls back to a plain join."""
+    try:
+        import hook_text
+        return hook_text.fit(remedy, readings, "", "decision machine-load-brake", "additionalContext")
+    except Exception:
+        return "\n".join([remedy] + list(readings))
 
 
 def main() -> int:
