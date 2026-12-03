@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # cheap-lints [base] | cheap-lints --diff <base>: run the repo's ready checks on this checkout, the same steps `merge <pr> --ready` runs before a
 # draft goes ready, so a dated comment, a bad STE line, a long record slug or a glossary name shows before the lane lint, not after it.
-# The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds, and is the session's own call: an agent is refused it
-# (guard rule agent-full-lint, decision lanes-run-no-full-ci-job). `--diff <base>` runs only merge.readyDiffChecks, the rows that go red
-# from the change's own lines, through the same pre_ready_rows path. Pass the base the PR targets: a stacked PR's base is not main.
+# The full run (`cheap-lints [base]`, every merge.readyChecks row) takes minutes, not seconds. `--diff <base>` runs only merge.readyDiffChecks,
+# the rows that go red from the change's own lines, through the same pre_ready_rows path (decision lanes-run-no-full-ci-job). Pass the base the PR
+# targets: a stacked PR's base is not main.
 # It is no hand-off proof: `merge --lane-lint` stays that.
 # base: main (default) or origin/main. Add new files to git first: the comment narration check reads the tracked working-tree diff from the
 # merge base of origin/<base>, so an untracked file is not read; STE lint also reads untracked files.
