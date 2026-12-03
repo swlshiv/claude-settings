@@ -2761,10 +2761,9 @@ class GuardSearchClaimRowTests(unittest.TestCase):
     the gripe check, so its mutants meet both families. No git call here: the case runs in a copy that has no .git."""
 
     def test_guard_search_claim_mutants_meet_the_gripe_family(self):
-        import guard_search_claim  # hooks/guard_search_claim.py, the module the row names
         row = guard_table().get("hooks/guard_search_claim.py")
         self.assertIsNotNone(row, "the fixture: hooks/guard_search_claim.py has no GUARD_MODULE_FAMILIES row")
-        self.assertIn(guard_search_claim.GRIPE_RULE, row,
+        self.assertIn("check-before-add", row,
                       "the row %s names no gripe family, so a mutant of the gripe check meets no family line" % (row,))
 
     def test_guard_search_claim_mutants_meet_the_send_family(self):
