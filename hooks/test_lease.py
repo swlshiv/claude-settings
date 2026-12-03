@@ -901,7 +901,7 @@ PY_LATCH = ("import os, sys, time\n"
             "while not os.path.exists(sys.argv[2]) and time.monotonic() < end:\n"
             "    time.sleep(0.05)\n")
 PY_TOUCH = "import sys\nopen(sys.argv[1], 'w').close()\n"
-OLD_STAMP = 946684800  # 2000-01-01 UTC as an mtime: far past any window the queue judges age by, and no clock is read to set it
+OLD_MTIME = 946684800  # a fixed mtime far past any window the queue judges age by: no clock is read to set it
 SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits one store poll (5 s) behind a holder: well above that
 
 
@@ -2028,13 +2028,13 @@ class CompileLocalStoreTest(CompileCase):
         return slot_name(QUEUE_HOST, 1)
 
     def plant_lock(self, old):
-        """The .lock a writer leaves on the cell's ref in the fixture bare repo. Old: its mtime is OLD_STAMP; young: its mtime is the write."""
+        """The .lock a writer leaves on the cell's ref in the fixture bare repo. Old: its mtime is OLD_MTIME; young: its mtime is the write."""
         path = os.path.join(self.cell_dir(), self.cell_name() + ".lock")
         os.makedirs(self.cell_dir(), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("held by another writer\n")
         if old:
-            os.utime(path, (OLD_STAMP, OLD_STAMP))
+            os.utime(path, (OLD_MTIME, OLD_MTIME))
         return path
 
     def extra_files(self):
@@ -2114,7 +2114,7 @@ class CompileLocalStoreTest(CompileCase):
         commit = git(bare, "commit-tree", tree, "-m", "keep").stdout.strip()
         git(bare, "update-ref", "refs/heads/keep-live", commit)
         for sha in (old, live, tree, commit):
-            os.utime(os.path.join(bare, "objects", sha[:2], sha[2:]), (OLD_STAMP, OLD_STAMP))
+            os.utime(os.path.join(bare, "objects", sha[:2], sha[2:]), (OLD_MTIME, OLD_MTIME))
         self.assertEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0, "precondition: the unreachable object is missing")
         proc = self.run_store(self.ok_cmd())
         self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
