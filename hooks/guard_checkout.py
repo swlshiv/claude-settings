@@ -337,12 +337,12 @@ def shell_reads_only(raw: str) -> bool:
     """True when every command part of the shell command RAW is a known read form. A `cd` part is skipped;
     a part that cannot be parsed, or any other command, is not a read."""
     for segment in split_segments(strip_heredoc_bodies(raw), []):
-        tokens = segment_tokens(segment)
-        if tokens is None:
+        words = segment_tokens(segment)
+        if words is None:
             return False
-        if not tokens or _segment_cd_target(tokens, ("cd", "set-location", "pushd")) is not None:
+        if not words or _segment_cd_target(words, ("cd", "set-location", "pushd")) is not None:
             continue
-        if not _segment_reads_only(tokens):
+        if not _segment_reads_only(words):
             return False
     return True
 
