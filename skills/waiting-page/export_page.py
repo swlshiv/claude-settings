@@ -124,7 +124,13 @@ a live collection with no marker, a folder that is no collection in either, a do
 --live-page or a live page with no designData block, or nothing left to write.
 `--merge` without `--live` or `--batches` is a usage error, exit 2. `--collections` works as with --rebuild.
 
-Cost: one python process, one read of each file, writes only for a changed doc. No git, no network, no timer.
+Record branch check, --rebuild and --merge. The copy folder must be in a git checkout. Each run fetches the record branch
+from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
+commit that changed the copy folder) is not the branch tip or an ancestor of it, or when the tip changed the copy folder
+after that commit. A copy in no git checkout is unknown too: git is the copy's home (decision waiting-data-in-repo).
+
+Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
+calls, one of them a fetch from origin. No timer.
 """
 import argparse
 import json
@@ -152,6 +158,8 @@ MARKER = ".complete"  # the session touches it in a collection folder after the 
 BATCH_SIZE = 50
 BATCH_BYTES = 900000  # one ArtifactData batch call stays under about 1 MB
 REFUSED, UNKNOWN, CRASH, HELD = 1, 2, 3, 4
+DEFAULT_RECORD_BRANCH = "roadmap"  # the same as lint/layout.py DEFAULT_RECORD_BRANCH; a rebuild runs with no lint/ beside it
+GIT_SECONDS = 60  # one git call, the fetch included
 CHECK_COLLECTIONS = ("items", "answers")  # what the picture check reads
 
 STREET_WORDS = ("Street", "St", "Avenue", "Ave", "Road", "Rd", "Drive", "Dr", "Lane", "Ln", "Boulevard", "Blvd", "Way",
@@ -968,6 +976,74 @@ def write_batches(entries, batches):
     return len(pieces)
 
 
+def git_out(top, *args):
+    """(code, stdout) of one git call in `top`. A git that cannot start or runs past GIT_SECONDS is unknown."""
+    import subprocess
+    import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py); page_check put hooks/ on the path
+    try:
+        run = _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True, timeout=GIT_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as err:
+        raise Stop("unknown - git %s did not run (%s)" % (args[0], type(err).__name__), UNKNOWN)
+    return run.returncode, run.stdout.strip()
+
+
+def record_branch_of(top):
+    """The record branch name: the repo's extras key through lint/layout.py when lint/ is beside this script or in
+    ~/.claude, else the default."""
+    sys.path.append(os.path.join(HERE, "..", "..", "lint"))
+    sys.path.append(os.path.join(os.path.expanduser("~"), ".claude", "lint"))
+    try:
+        import layout
+    except ImportError:
+        return DEFAULT_RECORD_BRANCH
+    try:
+        return layout.record_branch(top)
+    except layout.LayoutError as err:
+        raise Stop("unknown - the record branch name cannot be read: %s" % err, UNKNOWN)
+
+
+def check_record_branch(copy):
+    """Stop (unknown) unless the copy folder is in a git checkout, the record branch fetches from origin, and the copy's
+    commit (the last one that changed the folder) is the branch tip or an ancestor of it with no newer change to the
+    folder on the tip. Every failed git read stops: a read that could not run is never clear. Decision waiting-data-in-repo."""
+    code, top = git_out(copy, "rev-parse", "--show-toplevel")
+    if code != 0 or not top:
+        raise Stop("unknown - %s is in no git checkout, so the copy has no home. Run it on the copy in the record branch's "
+                   "worktree" % copy, UNKNOWN)
+    branch = record_branch_of(top)
+    ref = "refs/remotes/origin/" + branch
+    code, _ = git_out(top, "fetch", "--quiet", "origin", "+refs/heads/%s:%s" % (branch, ref))
+    if code != 0:
+        raise Stop("unknown - git could not fetch the record branch %s from origin. Run the same fetch by hand and read "
+                   "its error" % branch, UNKNOWN)
+    code, tip = git_out(top, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
+    if code != 0 or not tip:
+        raise Stop("unknown - origin has no record branch %s" % branch, UNKNOWN)
+    code, here = git_out(copy, "rev-parse", "--show-prefix")
+    if code != 0:
+        raise Stop("unknown - git could not place the copy folder in its checkout", UNKNOWN)
+    where = here.rstrip("/") or "."
+    code, mine = git_out(top, "log", "-1", "--format=%H", "HEAD", "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read the copy's commit", UNKNOWN)
+    if not mine:
+        raise Stop("unknown - the copy folder %s holds no commit. Commit and push it to the record branch %s, then run again"
+                   % (copy, branch), UNKNOWN)
+    code, _ = git_out(top, "merge-base", "--is-ancestor", mine, tip)
+    if code == 1:
+        raise Stop("unknown - the copy's commit %s is not on the record branch %s. Push the commit to %s, or run on a "
+                   "worktree of that branch" % (mine[:10], branch, branch), UNKNOWN)
+    if code != 0:
+        raise Stop("unknown - git could not tell whether the copy's commit is on the record branch %s" % branch, UNKNOWN)
+    code, newer = git_out(top, "diff", "--name-only", mine, tip, "--", where)
+    if code != 0:
+        raise Stop("unknown - git could not read what the record branch changed after the copy's commit", UNKNOWN)
+    if newer:
+        raise Stop("unknown - the record branch %s changed the copy after commit %s (%d file(s), first %s). Move the "
+                   "worktree to the branch tip, then run again" % (branch, mine[:10], len(newer.splitlines()),
+                                                                   newer.splitlines()[0]), UNKNOWN)
+
+
 def rebuild(waiting, batches, collections=COLLECTIONS, page_rules=True):
     entries = read_copy(waiting, collections, page_rules)
     return "batches %d docs %d" % (write_batches(entries, batches), len(entries))
@@ -1127,9 +1203,13 @@ def main(argv):
         if export_mode:
             verdict, unknown, held = export(args.fetched, args.out, args.page, args.allow_empty, account=args.account)
         elif merge_mode:
+            if os.path.isdir(args.merge):
+                check_record_branch(args.merge)
             verdict = merge(args.merge, args.live, args.batches, tuple(args.collections or COLLECTIONS), args.live_page,
                             args.collections is None)
         else:
+            if os.path.isdir(args.rebuild):
+                check_record_branch(args.rebuild)
             verdict = rebuild(args.rebuild, args.batches, tuple(args.collections or COLLECTIONS), args.collections is None)
     except Stop as stop:
         print(str(stop))
