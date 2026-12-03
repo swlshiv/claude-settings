@@ -19,7 +19,7 @@ The write forms are a Write or Edit, and a shell redirect, an append, a heredoc,
 
 Scope pick, made by the orchestrator and open to the owner: the rule covers any git folder, the primary checkout included. Scratch belongs in the scratchpad everywhere, so the rule does not ask where the agent's own worktree is.
 
-Passes: a call with no `agent_id` (the top-level session), a read, a write outside every git folder (the scratchpad), `rm` of a scratch name (cleanup), an `mv` of a scratch name to a non-scratch name (the move into the scratchpad), and any name outside the list (`tools/tmp.sh`, `lint/tmp_sweep.py`, `docs/pr-body.txt`).
+Passes: a call with no `agent_id` (the top-level session), a read, a write outside every git folder (the scratchpad), `rm` of a scratch name (cleanup), an `mv` of a scratch name to a non-scratch name (the move into the scratchpad), a file the checkout already tracks, and any name outside the list (`tools/tmp.sh`, `lint/tmp_sweep.py`, `docs/pr-body.txt`).
 
 ## The mistake and the harm
 
@@ -29,7 +29,7 @@ Harm: six worktrees under `.claude/worktrees/` held such files from Nov 23 to 26
 
 ## Named limits
 
-- Tracked files that already carry a scratch name are refused too: `docs/notes/pr-body-powershell-session.md` and `docs/notes/pr-body-ps-vars-unmeasured.md` are tracked, so an agent's edit of either is refused, and so is a new note named `pr-body-*.md`. Measured: two such tracked files on main at this change. A note with another name passes.
+- A file the checkout already tracks passes, for a Write, an Edit and a shell write alike (the orchestrator's pick, open to the owner): a tracked file is not scratch, and editing it leaves no stray file. `docs/notes/pr-body-powershell-session.md` and `docs/notes/pr-body-ps-vars-unmeasured.md` are tracked, so an edit of either passes. A new untracked file with a scratch name, `pr-body-*.md` included, is still refused. The check reads the checkout's index with one `git ls-files`, and only for a path that already has a scratch name. A failed read (git error, timeout) refuses; it never passes.
 - A write the guard does not read as a write passes: a script that writes the file itself, a `touch`, an `mkdir`.
 - A path that reaches a git folder by a symlink is judged by its real location.
 - An owner override lifts the refusal.

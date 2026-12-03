@@ -12,7 +12,7 @@ import os
 
 from guard_checkout import AGENT_ID, write_targets
 from guard_core import (
-    SHELL_TOOLS, WRITE_TOOLS, _checkout_root_by_stat, _resolved, shell_abs, strip_heredoc_bodies,
+    SHELL_TOOLS, WRITE_TOOLS, _checkout_root_by_stat, _git, _resolved, shell_abs, strip_heredoc_bodies,
 )
 from guard_frozen import _resolve_vars, _shell_write_hit
 from guard_handoff import scratchpad_copies
@@ -42,9 +42,20 @@ def scratch_name(rel: str) -> bool:
             or (parts[:2] == [".claude", "tmp"] and len(parts) > 2))
 
 
+def tracked_in_checkout(root: str, rel: str) -> bool:
+    """True when the checkout at `root` tracks the file `rel` (in its index). A tracked file is no scratch: git already
+    holds it, so editing it leaves no stray file. A failed read (git missing, a timeout, a git error) is False, so the
+    path is judged as scratch and refused, never passed."""
+    done = _git(root, "--literal-pathspecs", "ls-files", "-z", "--", rel)
+    if done is None or done.returncode != 0:
+        return False
+    return rel in done.stdout.split("\0")
+
+
 def scratch_in_checkout(path: str, at: str) -> bool:
     """True when `path`, read from folder `at`, sits inside a git checkout (the primary or a linked one) under a
-    scratch name. The checkout is the nearest folder above the path that holds a `.git` entry, found by stat."""
+    scratch name and is not a file that checkout tracks. The checkout is the nearest folder above the path that holds
+    a `.git` entry, found by stat."""
     if not any(mark in path for mark in SCRATCH_MARKS):
         return False
     try:
@@ -52,7 +63,8 @@ def scratch_in_checkout(path: str, at: str) -> bool:
         root = _checkout_root_by_stat(os.path.dirname(full))
         if not root:
             return False
-        return scratch_name(os.path.relpath(full, root).replace(os.sep, "/"))
+        rel = os.path.relpath(full, root).replace(os.sep, "/")
+        return scratch_name(rel) and not tracked_in_checkout(root, rel)
     except Exception:
         return False   # a path that cannot be read is not judged, never a failed call
 
