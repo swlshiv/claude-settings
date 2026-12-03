@@ -29,13 +29,13 @@ Ruling `own-all-jobs-passed-removed` (owner, 2026-11-15 19:08 CST) removed the o
 
 ## What still reads red
 
-Nothing. Under `"none"` the tool reads no CI run at all: no check row, no workflow run, finished, red or pending, on the head or on main. A repo at `"none"` whose workflows still run gets no hold from them.
+Under `"none"`, nothing: the tool reads no CI run at all, no check row and no workflow run, finished, red or pending, on the head or on main. A repo at `"none"` whose workflows still run gets no hold from them. Under `"first-proof"`, a red `ROLLUP_JOB` rollup on the head holds the head (`head_read`).
 
-- Under `"none"`, `head_state` and `head_read` read no check and no run, and return green. Under `"first-proof"`, `head_state` reads none either, unless `confirm` asks for the proof (`needs_proof`, merge/merge.py:2184). `confirm` skips the head read under `"none"` only.
+- Under `"none"`, `head_state` and `head_read` read no check and no run, and return green. Under `"first-proof"`, `head_state` reads none either, unless `confirm` asks for the proof (`needs_proof`, in `head_state`). `confirm` skips the head read under `"none"` only.
 - Under `"none"` or `"first-proof"`, `base_state` reads no run of the base, so a red or pending run on main holds no merge.
 - Under `"none"`, a run left on the head holds nothing.
 - Under `"none"`, a pending required check on the base's branch protection is still GitHub's to refuse. The tool names that cause when GitHub reads the pull request BLOCKED.
-- Under `"none"` or `"first-proof"` (`no_ci`, merge/merge.py:6604), the tool assumes no check runs on a commit it pushes, so a heal pushes and merges in one run.
+- Under `"none"` or `"first-proof"` (`no_ci`, in `confirm`), the tool assumes no check runs on a commit it pushes, so a heal pushes and merges in one run.
 
 ## Open with the owner
 
