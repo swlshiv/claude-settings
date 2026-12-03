@@ -78,6 +78,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402  (the preview cache patches the reads where they live; no guard module loads)
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json) and its reader
 try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
 except ImportError:  # a hook never dies for a missing helper; with no read, no pid is marked and nothing is stopped
@@ -3293,7 +3294,7 @@ def remove_worktree(root: str, path: str, decision: dict):
 NO_ARCHIVE_MARKER = ".no-archive"
 ARCHIVE_REF_PREFIX = "refs/heads/archive/"
 ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix hooks/guard_push_delete.py ARCHIVE_COPY_SUFFIX reads
-ARCHIVE_GIT_SECONDS = 120  # an add of a big tree and a push outlast git_reads._git's 10 s
+ARCHIVE_GIT_SECONDS = limits.limit("archive-git-seconds")  # a hang guard on the archive's add and push
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
 ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
