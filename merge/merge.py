@@ -1344,6 +1344,7 @@ class Host:
     batch_brake = None  # the guard sets it to merge.ignoreChecks ({} for none): head_read then also reads the other ready pull requests on the base (batch_running). The merge tool never sets it
     commit_message = None  # set by confirm just before the merge: one line per reason flag that lifted a check. None leaves GitHub's default message
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
+    head = None  # the head sha of the last pr() read: the guard's page rule hands it to its mark rule, so the two read the head once
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
 
     def gh(self, args, cwd=None, idempotent=False, landed=None):
@@ -1560,6 +1561,7 @@ class Host:
         info = self.read_pr(n)
         self.base = info["base"]  # the PR's own base drives required_names
         self.branch = info["branch"]
+        self.head = info["head"]
         return info
 
     @classmethod

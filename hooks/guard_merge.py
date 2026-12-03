@@ -471,14 +471,16 @@ def gh_write_of(segment: str) -> str:
 # draft:false, or the gh ready command) skips that step, so the ready run is not the merge run. The read is merge.ready_page_state.
 # Cost: only a call that marks a pull request ready starts anything. Per such call: the pull request's REST reads, one git fetch of the
 # base and one of the head, a temporary worktree, one run of the generator and the worktree's removal. No file stays and no
-# process outlives the call. One call's ready reads (the page read, the worktree's removal and the head read of rule
+# process outlives the call. One call's ready reads (the page read, the worktree's removal and the agent scan of rule
 # ready-mcp-mark-guard) share READY_HOOK_BUDGET, counted from the first read, so a passing call ends well under the hook's 60 s
 # timeout, which a guard that runs past lets the call through. A page read gets at most READY_PAGE_TIMEOUT of it and keeps
 # READY_PAGE_CLEANUP_SECONDS back for the removal. A read that cannot run, or runs out of time, refuses as unknown (decision guard-hooks-fail-closed).
+# The page read reads the pull request's head once, and rule ready-mcp-mark-guard judges that head: it reads no head of its own.
 READY_PAGE_TIMEOUT = 40
 READY_PAGE_CLEANUP_SECONDS = 10  # merge.py's own removal budget (READY_PAGE_CLEANUP_SECONDS there), kept back here
 READY_HOOK_BUDGET = 50
 _READY_START = []  # the monotonic time of the first ready read in this hook process: one call per process
+_READY_PAGE_HEADS = {}  # (selector, repo) -> (pull request number, head sha) of each page read that ran, for rule ready-mcp-mark-guard: one call per process
 
 
 def ready_budget_left() -> float:
@@ -562,6 +564,8 @@ def ready_page_read(selector: str, repo: str, where: str):
         return "unknown", "a read timed out after %d s" % seconds
     except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
         return "unknown", " ".join(str(e).split()) or type(e).__name__
+    if getattr(host, "head", None):  # ready_page_state reads the head first, so every return of it, "skip" too, leaves one
+        _READY_PAGE_HEADS[(selector, repo)] = (str(number), host.head)
     return state, str(number)
 
 
@@ -2621,10 +2625,9 @@ def lane_mcp_ready_hit(tool: str, tool_input, transcript: str) -> str:
 # and they reach the guard only as the result of the Bash call in this session's transcript (read by lint/_transcript.py, the one home).
 # The patterns are built from those templates (ready_line_pattern), never copied here. A run stands for a head when its pass line names it, when a dry-merge line maps the
 # pass's sha to it, or, in a repo with no ready checks, when a line of the step names it. `--fast-checks` prints the pass line but builds no records page: it stands for nothing.
-# Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read, then the merge
-# tool's load and one pull request read when a stood head is found; that read takes what is left of READY_HOOK_BUDGET after the records-page read.
+# Cost: a call that marks nothing ready reads nothing: a shell text holding `ready` is only parsed (ready_page_calls). A ready mark costs one transcript read and the merge
+# tool's load. It reads no pull request: it judges the head the records-page-ready rule read first (_READY_PAGE_HEADS), and is refused when that rule handed none over.
 # A call with no transcript, or one that cannot be read, is allowed, as the other transcript rules allow it.
-READY_MARK_READ_TIMEOUT = 20
 READY_RUN_FLAGS = ("--ready", "--confirm")
 READY_MARK_REASON = (
     "Rule (Git, ready-mcp-mark-guard): no `merge %(n)s --ready` run in this session passed its ready checks on %(head)s. A ready mark made without that pass "
@@ -2764,8 +2767,8 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     A failed notice, a path no ready start named and a file with no pass line count nothing.
     A ready run of an agent this session spawned counts as the parent's run does. The agent ids are those the toolUseResult of this transcript's own
     Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path), from its last
-    READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while ready_budget_left() exceeds READY_MARK_READ_TIMEOUT, so the head
-    read that follows keeps its time: the scan stops and counts nothing more from agents, and the refusal stands.
+    READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while ready_budget_left() is above zero, so the scan ends with the call's budget:
+    it stops and counts nothing more from agents, and the refusal stands. The stop keeps the scan inside the hook's kill, which lets a call through.
     A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
     file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
     from guard_core import lint_dir  # lazy: the one home of where lint/ is
@@ -2788,7 +2791,7 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
     for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
-        if ready_budget_left() <= READY_MARK_READ_TIMEOUT:  # keep back the head read's share: a call that runs past the hook's timeout is let through
+        if ready_budget_left() <= 0:  # the call's budget is spent: a scan that runs past the hook's timeout lets the call through
             break
         path = own_session.agent_transcript_path(transcript, agent) if AGENT_ID.match(agent) else ""
         try:
@@ -2814,8 +2817,9 @@ def _ready_bg_note(unread: dict, number: str) -> str:
 def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: str = ""):
     """(reason, matched) when a ready mark, by MCP update with draft false or by the shell `gh pr ready` (ready_page_calls, the one parser of both),
     marks a pull request ready and this session's transcript shows no `merge <pr> --ready` or `--confirm` run that stood for the head the pull request
-    has now, else None. Judged only in a repo that uses the merge tool. A call that marks nothing ready, a missing or unreadable transcript, an unloadable
-    merge tool and an unreadable head pass (the records-page-ready rule reads the same head and refuses an unreadable one first). An MCP selector may carry a
+    has now, else None. The head is the one the records-page-ready rule read (_READY_PAGE_HEADS, set by ready_page_read for each return of ready_page_state, a
+    skip too): this rule reads no head. A call with no such head is refused, even on a pass for it. Judged only in a repo that uses the merge tool. A call that
+    marks nothing ready, a missing or unreadable transcript and an unloadable merge tool pass (the records-page-ready rule refuses an unreadable head first). An MCP selector may carry a
     leading `#`, as ready_page_read reads it; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
     mcp = tool == READY_PAGE_MCP_TOOL
     if mcp and (not isinstance(tool_input, dict) or tool_input.get("draft") is not False):
@@ -2840,18 +2844,9 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
             continue
         number = selector if selector.isdigit() else "<pr>"
         head = ""
-        if shas:  # no stood sha at all refuses without a head read
-            seconds = min(READY_MARK_READ_TIMEOUT, ready_budget_left())
-            if seconds < 1:  # the page read spent the call's budget: an unreadable head passes
-                continue
-            try:
-                with module.shared_deadline(seconds):
-                    host = module.Host(repo=repo or None, cwd=where)
-                    resolved = host.pr_number(selector)
-                    number = str(resolved)
-                    head = host.pr(int(resolved))["head"]
-            except Exception:
-                continue
+        handed = _READY_PAGE_HEADS.get((selector, repo)) if shas else None  # no stood sha at all refuses with no head to name
+        if handed:  # a pass counts only against the head the page read handed over
+            number, head = handed
             if any(head.startswith(sha) for sha in shas):
                 continue
         named = "its current head " + head[:9] if head else "its current head"
