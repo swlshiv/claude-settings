@@ -24,6 +24,9 @@ that pass on the base commit, and why each stays.
 - hooks/mail.py turn_start_lines(payload, env) -> list[str]. payload carries session_id and cwd;
   env carries MAILBOX_REPO, MAILBOX_CACHE and CLAUDE_CODE_REMOTE_SESSION_ID. Failure lines start
   "mail unknown: " and never say "no mail".
+- hooks/mail.py open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound) -> list[dict]. The caller
+  names both bounds, with no default: turn_start_lines passes GREP_BOUND and LOG_BOUND; bin/mail read and mail wait
+  pass TRANSFER_BOUND. The grep and the log each run through run (default git) with the bound named.
 - A message file has line 1 `Msg <id> from <addr> to <addr> kind <kind> re <id|-> try <n>`, line 2
   `Reply-to: <addr>`, then the body. The fixtures write this format with plumbing.
 
@@ -58,7 +61,8 @@ Pinned choices (each one a departure or an open point, not settled by the spec):
    the no-None check. The case reads no clock (P5).
 9. A hang is simulated. Starts raises subprocess.TimeoutExpired for a named git subcommand, the exception
    a real bound raises, so no case waits out a bound. Starts(slow_remote=SLOW_REMOTE) does the same for each
-   ls-remote, fetch or push whose bound is under 6 s.
+   ls-remote, fetch or push whose bound is under 6 s. Starts(slow_git=SLOW_REMOTE) does it for every git
+   subcommand, grep and log included, which is what a read with no id runs.
 10. Cloud ids: CLAUDE_CODE_REMOTE_SESSION_ID cse_<x> is the address cloud/session_<x>. The older cases keep
    plain ids such as sess-b, which the cse_ mapping must not change.
 11. Cases that pass on the base commit. Each is a regression guard for its named claim, and each has a
@@ -387,17 +391,20 @@ class Starts:
     subprocess.run and the no-window wrapper. `expire` names git subcommands whose run raises TimeoutExpired
     at once, the exception a hang past its bound raises, so no case waits out a bound. `slow_remote` is the seconds
     one remote read takes on the slow PC: an ls-remote, fetch or push whose bound is under it raises TimeoutExpired at
-    once, and a bound at or above it runs the real git."""
+    once, and a bound at or above it runs the real git. `slow_git` is the same rule for every git subcommand, so a
+    grep or log whose bound is under it raises too; slow_remote covers the remote calls only."""
 
-    def __init__(self, expire=(), slow_remote=None):
+    def __init__(self, expire=(), slow_remote=None, slow_git=None):
         self.argv = []
         self.bounds = []
         self.calls = []  # (git subcommand, timeout) for each git run, in order
         self.expire = tuple(expire)
         self.slow_remote = slow_remote
+        self.slow_git = slow_git
 
     def __enter__(self):
-        starts, bounds, calls, expire, slow_remote = self.argv, self.bounds, self.calls, self.expire, self.slow_remote
+        starts, bounds, calls, expire = self.argv, self.bounds, self.calls, self.expire
+        slow_remote, slow_git = self.slow_remote, self.slow_git
         real = subprocess.Popen
         real_run = subprocess.run
 
@@ -413,7 +420,8 @@ class Starts:
                 calls.append((git_subcommand(args), timeout))
                 slow = (slow_remote is not None and git_subcommand(args) in REMOTE_SUBCOMMANDS
                         and timeout is not None and timeout < slow_remote)
-                if git_subcommand(args) in expire or slow:
+                slow_any = slow_git is not None and timeout is not None and timeout < slow_git
+                if git_subcommand(args) in expire or slow or slow_any:
                     raise subprocess.TimeoutExpired(args, timeout)
             return real_run(args, *rest, **kwargs)
 
@@ -1034,6 +1042,75 @@ class TurnBound(MailCase):
         # Literal 3: hooks/mail.py REMOTE_BOUND. The prompt waits on it, so it stays short.
         self.assertEqual(remote, [3] * len(remote), "turn start's ls-remote got timeouts %r, not the 3 s turn-start bound"
                          % remote)
+
+    def test_mail_read_with_no_id_lists_open_mail_on_a_six_second_git(self):
+        # A read with no id runs the grep and the log of the open messages. Each git run takes 6-10 s on the slow PC.
+        # The grep's bound is 2 s, so the listing fails with "mail unknown". The log's bound is 1 s, so the message
+        # would list with "age unknown", which is the second failure this case refuses.
+        receiver = self.seeded_receiver()
+        with Starts() as control:
+            control_code, control_out, control_err = cli_in_process(receiver, "read")
+        self.assertEqual(control_code, 0, "control: read with no id exited %d on a plain git: %r"
+                         % (control_code, control_err))
+        self.assertTrue(listed_with(control_out.splitlines(), "0a1b2c3d4e71"),
+                        "control: a plain read with no id does not list the message: %r" % control_out)
+        self.assertNotIn("age unknown", control_out, "control: a plain read with no id shows no age: %r" % control_out)
+        with Starts(slow_git=SLOW_REMOTE) as reading:
+            code, out, err = cli_in_process(receiver, "read")
+        grep, log = reading.bounds_of("grep"), reading.bounds_of("log")
+        self.assertTrue(grep, "control: read with no id made no git grep, so its grep bound is not measured: %r"
+                        % reading.calls)
+        self.assertEqual(code, 0, "read with no id on a %d s git exited %d, not 0; grep bounds %r, log bounds %r: %r"
+                         % (SLOW_REMOTE, code, grep, log, err))
+        self.assertTrue(listed_with(out.splitlines(), "0a1b2c3d4e71"),
+                        "read with no id on a %d s git did not list the message: %r" % (SLOW_REMOTE, out))
+        self.assertNotIn("age unknown", out, "read with no id on a %d s git listed the message with 'age unknown': "
+                         "its log bounds were %r" % (SLOW_REMOTE, log))
+
+    def test_open_messages_with_no_bound_raises_type_error(self):
+        # open_messages takes its grep and log bounds from the caller (the contract at the top). A call that names neither
+        # raises TypeError before any git runs. Head defaults both, so the call runs git with 2 s and 1 s instead.
+        env = self.machine("a", self.store()).env
+        addr, mid, tip = "cloud/sess-b", "0a1b2c3d4e71", "1" * 40
+        calls = []
+
+        def recording(args, env, cache=None, timeout=MAIL_MODULE.TRANSFER_BOUND, input_text=None):
+            calls.append((args[0], timeout))
+            if args[0] == "grep":
+                return 0, "%s:mail/%s/%s.md:Msg %s from cloud/sess-a to %s kind request re - try 1\n" % (
+                    tip, addr, mid, mid, addr), ""
+            return 0, "@1800000000\nmail/%s/%s.md\n" % (addr, mid), ""
+
+        try:
+            found = MAIL_MODULE.open_messages(env, tip, [addr], run=recording)
+        except TypeError as error:
+            self.assertIn("bound", str(error), "open_messages with no bound raised a TypeError that does not name the bound: %s"
+                          % error)
+            self.assertEqual(calls, [], "open_messages with no bound ran git with timeouts %r before its TypeError" % calls)
+        else:
+            self.fail("open_messages with no bound returned %r after git ran with timeouts %r, not TypeError"
+                      % (found, calls))
+        # Control: a call that names both bounds lists the message, and each bound reaches its git run. The two bounds
+        # are different existing constants, so a call that ignores its caller shows as the wrong pair.
+        calls.clear()
+        named = MAIL_MODULE.open_messages(env, tip, [addr], run=recording, grep_bound=MAIL_MODULE.TRANSFER_BOUND,
+                                          log_bound=MAIL_MODULE.REMOTE_BOUND)
+        self.assertEqual([m["id"] for m in named], [mid], "control: a call that names both bounds did not list the message: %r"
+                         % named)
+        self.assertEqual(calls, [("grep", MAIL_MODULE.TRANSFER_BOUND), ("log", MAIL_MODULE.REMOTE_BOUND)],
+                         "control: the named bounds did not reach git as grep then log: %r" % calls)
+
+    def test_turn_start_grep_and_log_keep_the_two_and_one_second_bounds(self):
+        receiver = self.seeded_receiver()
+        with Starts() as turning:
+            lines = turn(receiver)
+        self.assertTrue(listed_with(lines, "0a1b2c3d4e71"), "control: the turn does not list the message: %r" % lines)
+        grep, log = turning.bounds_of("grep"), turning.bounds_of("log")
+        self.assertTrue(grep, "control: the turn made no git grep, so its grep bound is not measured: %r" % turning.calls)
+        self.assertTrue(log, "control: the turn made no git log, so its log bound is not measured: %r" % turning.calls)
+        # Literal 2: hooks/mail.py GREP_BOUND. Literal 1: LOG_BOUND. The prompt waits on both, so they stay short.
+        self.assertEqual(grep, [2] * len(grep), "turn start's git grep got timeouts %r, not the 2 s GREP_BOUND" % grep)
+        self.assertEqual(log, [1] * len(log), "turn start's git log got timeouts %r, not the 1 s LOG_BOUND" % log)
 
     def silent_git(self, bounds):
         """A stand-in for mail.git: it records each timeout and answers an empty store, so the case runs no real git."""
