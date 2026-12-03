@@ -25,20 +25,24 @@ RB_BUDGET = 50        # seconds: the total the reads of one call may take
 RB_CLEANUP = 10       # seconds: the worktree's removal after a page read, which merge.py runs under its own 10 s
 RB_WHERE = "/work/repo"
 RB_STOOD = "aaaaaaa"  # a sha that a ready pass stood for
-RB_HEAD = "b" * 40    # the head of every fake pull request: no stood sha is a prefix of it, so a head that is judged refuses
+RB_HEAD = "b" * 40    # the head of a fake pull request that `heads` does not name: no stood sha is a prefix of it, so a head that is judged refuses
+RB_PAIR_HEADS = {12: "c" * 40, 13: "d" * 40}  # two pull requests of one repo, each with its own head, for _RbWorld(heads=...)
 
 
 class _RbWorld:
     """The ready reads of one hook process against a synthetic clock. A fake page read reads its pull request's head first, as
     merge.ready_page_state does, then spends page_spend(granted) seconds: the head read is inside that spend. `granted` is the
     deadline the guard asked for. page_state is the state the fake page read returns: "current", or "skip" for a pull request the
-    page rule does not judge (a base that is not the default branch, a Record-claim head, a head behind the base tip)."""
+    page rule does not judge (a base that is not the default branch, a Record-claim head, a head behind the base tip). `heads`
+    gives a pull request its own head, by number; a number it does not name has RB_HEAD."""
 
-    def __init__(self, page_spend, page_state="current"):
+    def __init__(self, page_spend, page_state="current", heads=None):
         self.clock = 0.0
         self.loads = 0                # merge_module() calls
         self.page_grants = []         # the deadline of each page read, in order
         self.head_grants = []         # the deadline of each head read, in order: the page reads' and the mark's
+        self.head_numbers = []        # the pull request number of each head read, in order
+        self.heads = dict(heads or {})  # pull request number -> its head
         self.page = None              # ready_page_hit's answer
         self.mark = None              # ready_mark_hit's answer
         self._granted = None
@@ -58,8 +62,9 @@ class _RbWorld:
 
             def pr(self, number):
                 world.head_grants.append(world._granted)
-                self.head = RB_HEAD
-                return {"head": RB_HEAD}
+                world.head_numbers.append(number)
+                self.head = world.heads.get(number, RB_HEAD)
+                return {"head": self.head}
 
         def ready_page_state(where, number, host):
             world.page_grants.append(world._granted)
@@ -75,7 +80,7 @@ class _RbWorld:
         self.loads += 1
         return self._active
 
-    def judge(self, command, stood, page=True, transcript=None):
+    def judge(self, command, stood, page=True, transcript=None, mark_command=None):
         """ready_page_hit and then ready_mark_hit, as judge_shell calls them, on one fresh guard_merge. A refused page read ends
         the call, as it does there, so the mark is judged only when the page read passed. page=False judges the mark alone.
         transcript=None patches the pass shas to `stood`. A transcript path runs the real scan of that file, and of the agent
@@ -92,7 +97,7 @@ class _RbWorld:
             if page:
                 self.page = gm.ready_page_hit("Bash", {}, command, RB_WHERE)
             if self.page is None:
-                self.mark = gm.ready_mark_hit("Bash", {}, transcript or "a transcript", RB_WHERE, command)
+                self.mark = gm.ready_mark_hit("Bash", {}, transcript or "a transcript", RB_WHERE, mark_command or command)
         return self
 
 
@@ -279,6 +284,36 @@ def rb_case_bare_ready_with_no_pass_is_refused():
     return True, "refused as %r" % (matched,)
 
 
+# 2c. Two pull requests of one repo, each with its own head. The page read of PR 12 hands its head over for PR 12 only. A ready
+# mark on PR 13 has no head handed over for it, so PR 12's pass does not stand for PR 13: the mark is refused.
+# Rests on ruling 34d, one head read shared by both rules (owner, 20:56 CST Dec 2 2026): the mark judges the head its own page read handed over.
+def rb_case_mark_on_another_pr_is_refused_on_the_page_pr_pass():
+    world = _RbWorld(_rb_fast, heads=RB_PAIR_HEADS).judge("gh pr ready 12", {RB_PAIR_HEADS[12]}, mark_command="gh pr ready 13")
+    if world.page is not None or world.head_numbers != [12]:
+        return False, "scope: want the page read of PR 12 to pass and be the only head read, got page %r and head reads of %r" % (
+            world.page, world.head_numbers)
+    if world.mark is None:
+        return False, "a ready mark on PR 13 was allowed on the pass for PR 12's head, which only PR 12's page read handed over"
+    reason, matched = world.mark
+    if "ready-mcp-mark-guard" not in reason:
+        return False, "the mark was refused, but the refusal does not name rule ready-mcp-mark-guard: %r" % (reason[:120],)
+    if matched != "ready mark with no ready pass #13":
+        return False, "the mark on PR 13 was refused as %r, want no head handed over for #13" % (matched,)
+    return True, "the mark on PR 13 refused as %r: PR 12's page read handed over PR 12's head only" % (matched,)
+
+
+# The control of 2c: a ready mark on PR 12, judged after PR 12's own page read, is allowed on a pass for PR 12's head. The refusal
+# of 2c comes from PR 13 having no head handed over, not from the fake giving every pull request one head.
+def rb_case_mark_on_the_page_pr_uses_its_own_head():
+    world = _RbWorld(_rb_fast, heads=RB_PAIR_HEADS).judge("gh pr ready 12", {RB_PAIR_HEADS[12]})
+    if world.page is not None or world.head_numbers != [12]:
+        return False, "scope: want the page read of PR 12 to pass and be the only head read, got page %r and head reads of %r" % (
+            world.page, world.head_numbers)
+    if world.mark is not None:
+        return False, "a ready mark on PR 12 was refused on the pass for its own head: %r" % (world.mark,)
+    return True, "the mark on PR 12 was allowed on the pass for PR 12's own head"
+
+
 RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
     ("page read that spends its whole deadline is the only head read, within the budget",
      rb_case_page_read_is_the_only_head_read),
@@ -300,7 +335,11 @@ RB_CHECKS = tuple((RB_PREFIX + label, check) for label, check in (
     ("a shell text holding already, and no gh pr ready, loads no merge tool",
      rb_case_text_with_already_loads_no_merge_tool),
     ("a gh pr ready loads the merge tool (control)", rb_case_ready_mark_loads_the_merge_tool),
-    ("a bare gh pr ready with no ready pass is refused", rb_case_bare_ready_with_no_pass_is_refused)))
+    ("a bare gh pr ready with no ready pass is refused", rb_case_bare_ready_with_no_pass_is_refused),
+    ("a ready mark on PR 13 after PR 12's page read is refused, though PR 12's head has a pass",
+     rb_case_mark_on_another_pr_is_refused_on_the_page_pr_pass),
+    ("a ready mark on PR 12 after its own page read is allowed on a pass for its head (control)",
+     rb_case_mark_on_the_page_pr_uses_its_own_head)))
 # Late sections join LOG_CHECKS directly: LOG_CHECKS_EXTRA joined in section 40805, and a later append is in no run.
 for _label, _check in RB_CHECKS:
     LOG_FAMILY[_label] = FAMILY
