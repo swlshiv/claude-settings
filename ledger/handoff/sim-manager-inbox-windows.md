@@ -1434,26 +1434,36 @@ ask me the other questions now so u can continue uninterrupted while i afk for t
 also, i have my mac on me and it can if u want run some mac side tests / work, is it dangerous for both of u to work or with the right prompt for u the mac can do the necessary tests + mac side work while not getting in ur way?
 ```
 ### 2026-12-02 20:11 CST (UTC-06:00)
+- fb-2011-1 [note] -> noted (the git route to the Mac lane is set up and works; open sheet NIGHT RUN block)
 ```
 (if u wanna try messaging mac  via git btw im open to trying that too)
 ```
 ### 2026-12-02 20:14 CST (UTC-06:00)
+- fb-2014-1 [standing] -> handoff (56a: prose none check off for sends; relayed to roles for PR 4175; home when merged: decision search-claim-matches-search)
+- fb-2014-2 [standing] -> handoff (43b: the new resource-manager record replaces the two sentences; relayed to lane worker for PR 4158)
+- fb-2014-3 [standing] -> handoff (40a only while he is gone: the clock fill; fed to the win-lint lane; home when merged: decision local-time-central)
+- fb-2014-4 [note] -> noted (34 sent to a plan and a refuter: ledger group-plans/ready-head-read-plan.md)
+- fb-2014-5 [note] -> noted (42 and 44 wait until he is back; open sheet NIGHT RUN block)
 ```
 56a, 43b, 34 i feel like had more nuance either within ur transcript of this session here discussed w me, or in the existing record itself bc the choices seem too simple — send a plan/refute on this. 40a, but i think can easily build more than the simpler part but while im gone just 40a is fine.42 i need more time to review wait till im back on that one, same for 44
 ```
 ### 2026-12-02 20:23 CST (UTC-06:00)
+- fb-2023-1 [standing] -> handoff (use the lanes already spawned; no new lanes) repeats inbox:fcd74fd0@2026-12-02 20:24#77
 ```
 ideally u use the lanes already spawned
 ```
 ### 2026-12-02 20:24 CST (UTC-06:00)
+- fb-2024-1 [standing] -> handoff (funnel the queue through the made sessions; a new lane only on his word) repeats inbox:fcd74fd0@2026-12-02 20:23
 ```
 no need to make more lanes ure just supposed to funnel the aueue through the made sessions remember?
 ```
 ### 2026-12-02 20:24 CST (UTC-06:00)
+- fb-2024-2 [standing] -> handoff (a compaction is no reason for a lane to refuse a feed; relayed to guard split; gripe queued)
 ```
 why would the guard split be scsred of compsction??? the way we operate literally is to make us compaction proof? wtf
 ```
 ### 2026-12-02 20:24 CST (UTC-06:00)
+- fb-2024-3 [standing] -> handoff (the mail doorbell test with the Mac lane only; steps 1, 2 and 4 done, step 3 waits on the Mac's address)
 ```
 From me: Owner, 20:20 CST Dec 2: for talk with the Mac lane only, as a test, use the mail doorbell (decision session-messages, section 'The doorbell: mail wait'; tool bin/mail). (1) Run bin/mail read to learn your address. (2) Put it as the top line of ledger/handoff/to-mac.md. (3) Read the Mac lane's address from from-mac.md on ledger/mac-lane and send with bin/mail send --to <addr> --kind inform --body-file <file>. (4) When idle, bin/mail read, then bin/mail wait in the background. Keep the files too until one round trip works. Not a switch for any other session
 ```
