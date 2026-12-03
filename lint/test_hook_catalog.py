@@ -132,6 +132,7 @@ they use. Interface the generator must meet. One home: the same generator, no se
   quote or backtick in text must not open a string.
 """
 import ast
+import builtins
 import collections
 import hashlib
 import json
@@ -161,6 +162,8 @@ from check_skill_model_rows import skill_names  # noqa: E402  one home for "a sk
 from hook_catalog import pull_request_run  # noqa: E402  one home for the records waiver: the generator's own rule for a waived run
 import hook_catalog  # noqa: E402  the generator; render_concept is looked up by name (ConceptPage.render)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
+
+RUN_DIR = _test_temp.run_folder()  # the fixture trees of Tree below live in this run folder, never in the system temp dir
 
 
 def read(path, encoding="utf-8-sig"):
@@ -669,7 +672,7 @@ class Tree(unittest.TestCase):
     """Cases that build a temp tree and run the generator on it. Holds no test of its own."""
 
     def tree(self, tree_files):
-        root = tempfile.mkdtemp(prefix="hook_catalog_")
+        root = tempfile.mkdtemp(prefix="hook_catalog_", dir=RUN_DIR)
         self.addCleanup(shutil.rmtree, root, True)
         for rel, text in tree_files.items():
             put(root, rel, text)
@@ -1935,9 +1938,14 @@ PLAIN_SENTENCE = "Build notes say the table layout is final."
 SUMMARY_FIRST = "Owner ruling, 2026-11-20: don't gate the pilot on a # label."
 SUMMARY_LATER = "Second sentence must not show."
 LONG_SENTENCE = "Owner ruling, 2026-11-20: " + "pilot " * 40 + "end."  # 270 characters, so the 160 cut falls inside it
+# A newer ruling is dated after AT, an older one before it. UNREAD is the supersedes_none reason of an unchecked entry.
+NEWER_AT = "2026-11-21T09:00:00-06:00"
+OLDER_AT = "2026-11-10T09:00:00-06:00"
+UNREAD = "unread: triage has not read what this entry supersedes"
 
 
-def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None):
+def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, lands_in=None, status=None, supersedes=None,
+                  supersedes_none=None):
     entry = {"id": entry_id, "at": at, "ruling": ruling, "source": source}
     if quote is not None:
         entry["quote"] = quote
@@ -1945,6 +1953,12 @@ def concept_entry(entry_id, at, ruling, source="owner", quote=None, step=None, l
         entry["step"] = step
     if lands_in is not None:
         entry["lands_in"] = lands_in
+    if status is not None:
+        entry["status"] = status
+    if supersedes is not None:
+        entry["supersedes"] = supersedes
+    if supersedes_none is not None:
+        entry["supersedes_none"] = supersedes_none
     return entry
 
 
@@ -1953,20 +1967,29 @@ def concept_page(members, purpose="Purpose: keep the merge pilot small.\n", bloc
     return "# Concept: merge pilot\n\n" + purpose + "\n## Members\n\n" + listed + "\n" + CONCEPT_BEGIN + "\n" + block + CONCEPT_END + "\n" + tail
 
 
-def concept_line(who, when, quote, home, step=None, more=0):
+def concept_line(who, when, quote, home, step=None, more=0, newer=None):
     """The generated line for a ruling whose quote holds no backtick: the quote is one code span, `"quote"`, so the
     STE lint masks it. A quote with a backtick takes the longer fence, which no case here builds through this helper.
     The line ends at its home, and takes `, step <id>` after it only when the ruling names a step. `more` is the number
-    of quote lines after the first: ` (+N lines)` follows the span, and no line is cut silently."""
+    of quote lines after the first: ` (+N lines)` follows the span, and no line is cut silently. `newer` is the id of a
+    newer ruling that supersedes this one: the line then ends with the pointer ` — newer ruling: <id>`."""
     count = " (+%d lines)" % more if more else ""
     tail = ", step %s" % step if step else ""
-    return '- %s, %s: `"%s"`%s %s %s%s' % (who, when, quote, count, DASH, home, tail)
+    return '- %s, %s: `"%s"`%s %s %s%s%s' % (who, when, quote, count, DASH, home, tail, newer_pointer(newer))
 
 
-def concept_store_line(who, when, text, home, step=None):
+def concept_store_line(who, when, text, home, step=None, more=0, newer=None):
     """The generated line for a ruling with no `quote` key: its first ruling line, plain and unquoted, marked as the
-    store's text. It ends at its home, with `, step <id>` after it when the ruling names a step."""
-    return "- %s, %s, store text: %s %s %s%s" % (who, when, text, DASH, home, ", step %s" % step if step else "")
+    store's text. It ends at its home, with `, step <id>` after it when the ruling names a step. `more` is the number
+    of source lines after the first: ` (+N lines)` follows the source label, before `, <at>`. `newer` ends the line
+    with the pointer, as in concept_line."""
+    label = who + (" (+%d lines)" % more if more else "")
+    return "- %s, %s, store text: %s %s %s%s%s" % (label, when, text, DASH, home, ", step %s" % step if step else "", newer_pointer(newer))
+
+
+def newer_pointer(newer):
+    """The pointer that ends a ruling line whose newer ruling is `newer` (an id), or "" when there is none."""
+    return " %s newer ruling: %s" % (DASH, newer) if newer else ""
 
 
 def concept_decision(bullets=(), heading="## The ruling", sentence=PLAIN_SENTENCE):
@@ -2105,12 +2128,20 @@ class ConceptPage(unittest.TestCase):
         triage = self.line_with(lines, "Gate it.")
         self.assertLess(lines.index(relay), lines.index(triage), "the older quoted ruling should lead the newer unquoted one: %r" % lines)
 
-    def test_concept_no_quote_source_prints_as_written_cut_at_40_with_no_owner_label(self):
+    def test_concept_no_quote_source_prints_whole_with_no_cut_marker_and_no_owner_label(self):
         source = "Owner, 14:12 CST, relayed by the consultant for the merge pilot"
+        self.assertGreater(len(source), 40, "scope: the fixture source must be longer than the old 40-character cut")
         entry = concept_entry("r-long", AT, "Keep docs short.", source=source)
         lines = self.generated(self.render(concept_page(["ruling: r-long"]), [entry]))
-        self.assertEqual(lines, [concept_store_line(source[:40] + "…", AT, "Keep docs short.", "store r-long")],
-                         "a source with no quote should print as written, cut at 40 with the cut marker, with no owner label: %r" % lines)
+        self.assertEqual(lines, [concept_store_line(source, AT, "Keep docs short.", "store r-long")],
+                         "a source with no quote should print whole, with no cut marker and no owner label: %r" % lines)
+
+    def test_concept_no_quote_multi_line_source_keeps_its_first_line_and_counts_the_rest(self):
+        source = "Sim Manager pick a\nSecond source line, must not show.\nThird source line."
+        entry = concept_entry("r-multi", AT, "Keep docs short.", source=source)
+        lines = self.generated(self.render(concept_page(["ruling: r-multi"]), [entry]))
+        self.assertEqual(lines, [concept_store_line("Sim Manager pick a", AT, "Keep docs short.", "store r-multi", more=2)],
+                         "a multi-line source should print its first line plus ' (+2 lines)' for the two after it: %r" % lines)
 
     def test_concept_quote_gives_the_owner_label_whatever_the_source(self):
         entry = concept_entry("r-consult", AT, "Gate it.", source="Consultant's pick", quote="Gate the merge.")
@@ -2160,6 +2191,140 @@ class ConceptPage(unittest.TestCase):
         entries = [concept_entry("r-in", AT, "In.", quote="Member ruling."), concept_entry("r-out", AT, "Out.", quote="Stranger ruling.")]
         lines = self.generated(self.render(concept_page(["ruling: r-in"]), entries))
         self.assertEqual(lines, [concept_line("owner", AT, "Member ruling.", "store r-in")])
+
+    # A newer ruling that supersedes a member ends the member's line with a neutral pointer, " — newer ruling: <id>".
+    # Only an open, checked ruling newer than the member gives one. "Closed" can mean landed on main or a duplicate, so
+    # a closed member gets no mark, and a closed ruling gives no pointer.
+    def test_concept_open_checked_newer_superseder_adds_a_newer_ruling_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertGreater(hook_catalog.ruled_store.entry_instant(new), hook_catalog.ruled_store.entry_instant(old),
+                           "scope: the superseding entry must be the newer one")
+        self.assertFalse(hook_catalog.ruled_store.is_unchecked(new), "scope: the superseding entry must be checked")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old", newer="r-new")],
+                         "an open, checked, newer superseder should end the member's line with its pointer: %r" % lines)
+
+    def test_concept_closed_superseder_adds_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="closed",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertEqual(new["status"], "closed", "scope: the superseding entry must be closed")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a closed superseder should add no pointer to the member's line: %r" % lines)
+
+    def test_concept_unchecked_superseder_adds_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}], supersedes_none=UNREAD)
+        self.assertTrue(hook_catalog.ruled_store.is_unchecked(new), "scope: the superseding entry must be unchecked")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "an unchecked superseder should add no pointer to the member's line: %r" % lines)
+
+    def test_concept_older_superseder_adds_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        older = concept_entry("r-older", OLDER_AT, "Older ruling.", quote="Older ruling.", status="open",
+                              supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertLess(hook_catalog.ruled_store.entry_instant(older), hook_catalog.ruled_store.entry_instant(old),
+                        "scope: the superseding entry must be the older one")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, older]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "an older superseder should add no pointer to the member's line: %r" % lines)
+
+    def test_concept_closed_member_gets_no_mark(self):
+        shut = concept_entry("r-shut", AT, "Shut ruling.", status="closed")
+        lines = self.generated(self.render(concept_page(["ruling: r-shut"]), [shut]))
+        self.assertEqual(lines, [concept_store_line("owner", AT, "Shut ruling.", "store r-shut")],
+                         "a closed member should print as it does today, with no mark: %r" % lines)
+
+    def test_concept_open_member_nothing_supersedes_prints_with_no_mark(self):
+        open_entry = concept_entry("r-open", AT, "Open ruling.", quote="Open ruling.", status="open")
+        newer = concept_entry("r-other", NEWER_AT, "Other ruling.", quote="Other ruling.", status="open",
+                              supersedes=[{"kind": "ruling", "ref": "r-elsewhere"}])
+        self.assertNotIn("r-open", [item["ref"] for item in newer["supersedes"]], "scope: the newer entry must not supersede the member")
+        self.assertTrue(hook_catalog.ruled_store.entry_instant(newer) > hook_catalog.ruled_store.entry_instant(open_entry)
+                        and not hook_catalog.ruled_store.is_unchecked(newer),
+                        "scope: the other entry must be open, checked and newer, so only the id it names keeps the pointer away")
+        lines = self.generated(self.render(concept_page(["ruling: r-open"]), [open_entry, newer]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Open ruling.", "store r-open")],
+                         "an open member nothing supersedes should print as it does today: %r" % lines)
+
+    def test_concept_superseder_naming_a_longer_id_gives_no_pointer(self):
+        # "r-older" begins with the member's id, so a prefix match would point the member at a ruling about another id.
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        longer = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                               supersedes=[{"kind": "ruling", "ref": "r-older"}])
+        self.assertTrue(hook_catalog.ruled_store.entry_instant(longer) > hook_catalog.ruled_store.entry_instant(old),
+                        "scope: the superseding entry must be newer, so only the id decides")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, longer]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a superseder that names a longer id should add no pointer to the member: %r" % lines)
+
+    def test_concept_superseder_at_the_members_own_instant_gives_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        same = concept_entry("r-new", AT, "New ruling.", quote="New ruling.", status="open",
+                             supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertEqual(hook_catalog.ruled_store.entry_instant(same), hook_catalog.ruled_store.entry_instant(old),
+                         "scope: the superseding entry must share the member's instant")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, same]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a superseder at the member's own instant is not newer, so it adds no pointer: %r" % lines)
+
+    def test_concept_guard_rule_ref_to_the_id_gives_no_pointer(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        guard = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                              supersedes=[{"kind": "guard-rule", "ref": "r-old"}])
+        self.assertEqual(hook_catalog.ruled_store.guard_rule_id("r-old"), "r-old",
+                         "scope: the ref must read as the member's id, so only its kind decides")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, guard]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old")],
+                         "a guard-rule ref names no ruling, so it adds no pointer: %r" % lines)
+
+    def test_concept_newest_of_two_open_superseders_is_the_one_pointed_at(self):
+        old = concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.", status="open")
+        first = concept_entry("r-new", NEWER_AT, "First newer.", quote="First newer.", status="open",
+                              supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        second = concept_entry("r-newest", "2026-11-22T09:00:00-06:00", "Second newer.", quote="Second newer.", status="open",
+                               supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertLess(hook_catalog.ruled_store.entry_instant(first), hook_catalog.ruled_store.entry_instant(second),
+                        "scope: the second superseder must be the newest")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, first, second]))
+        self.assertEqual(lines, [concept_line("owner", AT, "Old ruling.", "store r-old", newer="r-newest")],
+                         "with two open, checked, newer superseders the pointer should name the newest: %r" % lines)
+
+    def test_concept_store_text_line_ends_with_the_pointer_too(self):
+        old = concept_entry("r-old", AT, "Old ruling.", status="open")  # no quote, so the store-text form
+        new = concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                            supersedes=[{"kind": "ruling", "ref": "r-old"}])
+        self.assertNotIn("quote", old, "scope: the member must be the store-text form")
+        lines = self.generated(self.render(concept_page(["ruling: r-old"]), [old, new]))
+        self.assertEqual(lines, [concept_store_line("owner", AT, "Old ruling.", "store r-old", newer="r-new")],
+                         "a store-text line should end with the pointer as a quoted line does: %r" % lines)
+
+    def test_concept_superseder_absent_at_the_recorded_commit_changes_nothing_until_the_tip_has_it(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-old"])},
+                               [concept_entry("r-old", AT, "Old ruling.", quote="Old ruling.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        recorded = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        before = read(path)
+        self.assertIn("\n" + self.built_from(recorded) + "\n", before, "the written page does not record its store commit")
+        tip = self.add_store_commit(root, [concept_entry("r-new", NEWER_AT, "New ruling.", quote="New ruling.", status="open",
+                                                         supersedes=[{"kind": "ruling", "ref": "r-old"}])])
+        self.assertIn("r-new", [e.get("id") for e in hook_catalog.ruled_store.read_store(root, tip)[0]],
+                      "scope: the superseding entry must be in the tip store")
+        self.assertNotIn("r-new", [e.get("id") for e in hook_catalog.ruled_store.read_store(root, recorded)[0]],
+                         "scope: the superseding entry must be absent at the recorded commit")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a superseder absent at the page's recorded commit should change nothing, so --check should exit 0, got %d (output %r)" % (code, out))
+        self.assertEqual(read(path), before, "--check should leave the page's bytes alone")
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should rewrite the page from the tip")
+        marked = self.generated(read(path))
+        self.assertEqual(marked, [concept_line("owner", AT, "Old ruling.", "store r-old", newer="r-new")],
+                         "rewritten from the tip, where the open, checked, newer superseder is stored, the member should end with its pointer: %r" % marked)
 
     def test_concept_unknown_ruling_id_prints_an_unknown_line(self):
         lines = self.generated(self.render(concept_page(["ruling: r-missing"])))
@@ -2407,13 +2572,17 @@ class ConceptPage(unittest.TestCase):
         """The one generated line that records the store commit a page was built from."""
         return "Built from store commit %s" % sha
 
-    def add_store_commit(self, root, rulings):
-        """One more commit on the fixture's origin/roadmap ref, holding `rulings`; returns its sha."""
+    def add_store_commit(self, root, rulings, files=None, move_store=True):
+        """One more commit on the fixture's HEAD, holding `rulings` and `files` (path -> text). origin/roadmap moves to it
+        unless move_store is False. Returns the new HEAD's sha."""
         for entry in rulings:
             put(root, "roadmap/rulings/%s.json" % entry["id"], json.dumps(entry))
+        for rel, text in (files or {}).items():
+            put(root, rel, text)
         self.git(root, "add", "-A")
         self.git(root, "commit", "-q", "--no-verify", "-m", "store")
-        self.git(root, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
+        if move_store:
+            self.git(root, "update-ref", "refs/remotes/origin/roadmap", "HEAD")
         return self.head(root)
 
     def test_concept_check_exits_1_and_names_a_stale_page(self):
@@ -2599,6 +2768,671 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 1, "scope: --records-only --check should fail on the missing records page, got %d (output %r)" % (code, out + err))
         code, out, err = generator(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "plain --check should exit unknown, not the catalog's 1, got %d (output %r)" % (code, out + err))
+
+    # The records commit: a page's second built line, beside the store line. It names the commit the member records were
+    # read from, so an edit to a record after the build does not turn the page red. The line's text is pinned here, not
+    # read from hook_catalog, so a generator without the line fails an assert, never an AttributeError.
+    RECORD = "docs/decisions/concept-decision.md"
+    RECORD_TEXT = concept_decision(bullets=(MERGE_BULLET,))
+    RECORD_LINE = '- record, 2026-11-20: "%s" %s concept-decision, no step' % (MERGE_HEAD, DASH)
+
+    def built_records(self, sha):
+        return "Built from records commit %s" % sha
+
+    def header(self, store_sha, records_sha):
+        """The built lines of a block as a generated block holds them: the store line, a blank line, the records line, a blank line."""
+        return self.built_from(store_sha) + "\n\n" + self.built_records(records_sha) + "\n\n"
+
+    def hand_page(self, store_sha, records_sha, line=RECORD_LINE):
+        """A page whose block holds both built lines and one record line, written by the case rather than by --concepts."""
+        return concept_page(["record: concept-decision"], block=self.header(store_sha, records_sha) + line + "\n")
+
+    def records_repo(self, page=None, record=RECORD_TEXT):
+        """(root, sha): a fixture repo whose HEAD holds the page and the record, with origin/roadmap at that HEAD."""
+        files = {self.FIXTURE_PAGE: concept_page(["record: concept-decision"]) if page is None else page, self.RECORD: record}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        return root, self.head(root)
+
+    def test_concepts_writes_the_records_commit_beside_the_store_commit(self):
+        root, store = self.records_repo()
+        records = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        self.assertNotEqual(records, store, "scope: the record files must sit in a later commit than the store commit")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), store, "scope: the store ref must stay at its first commit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should write the page, got %d (stdout %r)" % (code, out))
+        page = read(os.path.join(root, *self.FIXTURE_PAGE.split("/")))
+        self.assertIn("\n" + self.built_from(store) + "\n", page, "the page does not record the store commit: %r" % page)
+        self.assertIn("\n" + self.built_records(records) + "\n", page,
+                      "the page does not record the commit its record files were read from (%s): %r" % (records, page))
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d (output %r)" % (code, out))
+
+    def test_concept_check_keeps_a_page_green_when_a_member_record_is_edited_after_the_build(self):
+        root, sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        put(root, self.FIXTURE_PAGE, self.hand_page(sha, sha))
+        before = read(path)
+        self.assertIn("\n" + self.built_records(sha) + "\n", before, "scope: the page must carry its records commit line")
+        edited = self.RECORD_TEXT.replace(MERGE_HEAD, "Merge alone, edited on the working tree after the build")
+        self.assertNotEqual(edited, self.RECORD_TEXT, "scope: the record edit changed nothing")
+        put(root, self.RECORD, edited)
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), sha, "scope: the store tip did not move, so any note is the records note")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "an uncommitted edit to a member record should only note the move, not turn the page red: got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "the note should name the page: %r" % out)
+        self.assertIn("records", out, "the note should say the records moved: %r" % out)
+        self.assertIn("python3 lint/hook_catalog.py --concepts", out, "the note should name the regenerate command: %r" % out)
+        self.assertEqual(read(path), before, "--check should leave the page's bytes alone")
+
+    def test_concept_check_fails_a_hand_edit_of_a_record_line_under_a_held_records_commit(self):
+        root, sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        page = self.hand_page(sha, sha)
+        put(root, self.FIXTURE_PAGE, page)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page built from its records commit should check clean before any edit, got %d (output %r)" % (code, out))
+        edited = page.replace(MERGE_HEAD, "Hand-edited head")
+        self.assertNotEqual(edited, page, "scope: the hand edit changed nothing")
+        put(root, self.FIXTURE_PAGE, edited)
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "a hand edit of a record line should fail --check under a held records commit, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--check should name the edited page, got %r" % out)
+        self.assertEqual(read(path), edited, "--check should leave the page's bytes alone")
+
+    def test_concept_check_exits_unknown_when_the_recorded_records_commit_is_missing(self):
+        root, sha = self.records_repo()
+        missing = "1" * 40
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root, sha), sha, "scope: the store commit must read, so the records commit is what fails")
+        self.assertIsNone(hook_catalog.ruled_store.store_commit(root, missing), "scope: the records commit must be missing from the fixture repo")
+        put(root, self.FIXTURE_PAGE, self.hand_page(sha, missing))
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a records commit git cannot read should exit unknown (%d), got %d (output %r)" % (self.EXIT_UNKNOWN, code, out))
+        self.assertIn("unknown", out, "--check should print unknown for the records commit: %r" % out)
+        self.assertIn(missing, out, "the unknown line should name the records commit %s: %r" % (missing, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "the unknown line should name the page: %r" % out)
+
+    def test_concept_check_of_an_old_form_page_with_no_records_line_reads_the_live_records(self):
+        """The control: a page with no records line checks against the live files, as it did before the line existed."""
+        root, sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        old = read(path).replace(self.built_records(sha) + "\n\n", "")
+        self.assertNotIn(self.built_records(sha), old, "scope: the old form must carry no records line")
+        put(root, self.FIXTURE_PAGE, old)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "an old-form page with no records line should check clean against the live records, got %d (output %r)" % (code, out))
+        put(root, self.RECORD, self.RECORD_TEXT.replace(MERGE_HEAD, "Live edit to the record"))
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 1, "an old-form page should go stale on a live record edit, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--check should name the stale page: %r" % out)
+
+    def test_concepts_refuses_to_write_while_a_listed_record_has_uncommitted_edits(self):
+        """A member record with uncommitted edits stops the write: no page is written, since HEAD would not hold what it reads."""
+        root, _sha = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        before = read(path)
+        put(root, self.RECORD, self.RECORD_TEXT.replace(MERGE_HEAD, "Uncommitted edit to a listed record"))
+        self.assertEqual(hook_catalog.ruled_store.uncommitted_paths(root, ["docs/decisions"]), [self.RECORD],
+                         "scope: the listed record must be the only uncommitted file")
+        code, out = self.cli(root)
+        self.assertEqual(code, 1, "--concepts should refuse with exit 1 while a listed record has uncommitted edits, got %d (stdout %r)" % (code, out))
+        self.assertEqual(read(path), before, "--concepts should write no page while a listed record has uncommitted edits")
+
+    def test_concepts_writes_when_the_only_uncommitted_record_is_one_no_page_lists(self):
+        """Only a record that no page lists has uncommitted edits: no page reads it, so the write goes ahead."""
+        unlisted = "docs/decisions/unlisted-decision.md"
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["record: concept-decision"]), self.RECORD: self.RECORD_TEXT,
+                                unlisted: concept_decision(bullets=(GREEN_BULLET,))},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        put(root, unlisted, concept_decision(bullets=(GREEN_BULLET,)).replace(GREEN_HEAD, "Uncommitted edit to an unlisted record"))
+        self.assertEqual(hook_catalog.ruled_store.uncommitted_paths(root, ["docs/decisions"]), [unlisted],
+                         "scope: the unlisted record must be the only uncommitted file")
+        code, out = self.cli_text(root)
+        self.assertEqual(code, 0, "--concepts should write when no page lists the record with uncommitted edits, got %d (output %r)" % (code, out))
+        self.assertNotIn("STALE JUNK", read(path), "--concepts should rewrite the page's block")
+
+    def git_rc(self, root, *args):
+        """The exit code of one git start in the fixture repo `root`, run the way self.git runs it, without a check."""
+        env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
+        return subprocess.run(["git", "-C", root, *args], env=env, capture_output=True, timeout=60).returncode
+
+    def drop_tree(self, root, commit):
+        """Remove the loose root tree of `commit`: git still reads the commit, but cannot read the files it holds."""
+        tree = self.git_out(root, "rev-parse", commit + "^{tree}")
+        loose = os.path.join(root, ".git", "objects", tree[:2], tree[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the root tree must be a loose object this case can remove")
+        os.remove(loose)
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", tree), 0, "scope: the root tree must be unreadable after the removal")
+
+    def test_concept_check_stays_green_when_a_member_record_is_committed_after_the_build(self):
+        """A record committed after the build, with a clean tree: the page reads the records commit it recorded, so --check
+        passes with the records note. A read at HEAD would turn the page red."""
+        root, built = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should build the page at the first commit")
+        later = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        self.assertNotEqual(later, built, "scope: the record must be committed after the build")
+        self.assertEqual(self.git_out(root, "status", "--porcelain"), "", "scope: the tree must be clean")
+        self.assertIn("\n" + self.built_records(built) + "\n", read(path), "scope: the page must record the commit it was built at")
+        before = read(path)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a record committed after the build should leave the page green, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "the records note should name the page: %r" % out)
+        self.assertIn("records", out, "the records note should say the records moved: %r" % out)
+        self.assertEqual(read(path), before, "--check should leave the page's bytes alone")
+
+    def test_concept_check_exits_unknown_when_git_cannot_read_the_recorded_records_commit(self):
+        """The records commit is there, but git cannot read its files: not an absent file. The check says unknown (exit 3),
+        never stale (exit 1)."""
+        root, _first = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        records = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should build the page at the records commit")
+        self.assertIn("\n" + self.built_records(records) + "\n", read(path), "scope: the page must record the records commit")
+        self.drop_tree(root, records)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a records commit git cannot read should exit unknown (%d), not stale, got %d (output %r)"
+                         % (self.EXIT_UNKNOWN, code, out))
+        self.assertIn("unknown", out, "--check should print unknown for the records commit: %r" % out)
+        self.assertIn(self.FIXTURE_PAGE, out, "the unknown line should name the page: %r" % out)
+
+    def test_concepts_writes_when_a_glob_slug_matches_only_an_unrelated_dirty_record(self):
+        """A member slug is one literal name, never a glob: `*` names no file, so a dirty record that the glob would match
+        does not stop the write."""
+        unlisted = "docs/decisions/unlisted-decision.md"
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["record: *"]), self.RECORD: self.RECORD_TEXT,
+                                unlisted: concept_decision(bullets=(GREEN_BULLET,))},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        put(root, unlisted, concept_decision(bullets=(GREEN_BULLET,)).replace(GREEN_HEAD, "Uncommitted edit to an unlisted record"))
+        self.assertEqual(hook_catalog.ruled_store.uncommitted_paths(root, ["docs/decisions"]), [unlisted],
+                         "scope: the unrelated record must be the only uncommitted file")
+        code, out = self.cli_text(root)
+        self.assertEqual(code, 0, "a glob slug should not match an unrelated dirty record, so --concepts should write, got %d (output %r)" % (code, out))
+        self.assertNotIn("STALE JUNK", read(path), "--concepts should rewrite the page's block")
+
+    # The records commit is per page: the newest commit that touched one of that page's own member records. A commit that
+    # touches no member leaves the page's bytes alone. A page with no record member writes no records line: no record
+    # bytes depend on it, and a line naming HEAD or a docs/decisions commit would move with every unrelated commit.
+    OTHER_FILE = "docs/unrelated.md"
+    SECOND_RECORD = "docs/decisions/second-decision.md"
+
+    def member_commit(self, root, *paths):
+        """The newest commit that touched one of `paths`: the records commit a page built from those member records names."""
+        return self.git_out(root, "log", "-1", "--format=%H", "--", *paths)
+
+    def unrelated_commit(self, root):
+        """One commit on HEAD that touches no record and no store file, so the store tip stays where it was."""
+        return self.add_store_commit(root, [], files={self.OTHER_FILE: "Unrelated note.\n"}, move_store=False)
+
+    def test_concepts_records_commit_stays_put_when_a_commit_touches_no_member_record(self):
+        root, built = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        before = read(path)
+        self.assertIn("\n" + self.built_records(built) + "\n", before, "scope: the page must record the first commit: %r" % before)
+        later = self.unrelated_commit(root)
+        self.assertEqual(self.head(root), later, "scope: HEAD must move to the unrelated commit")
+        self.assertEqual(self.member_commit(root, self.RECORD), built, "scope: no commit after the first touched the member record")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), built, "scope: the store tip must not move")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should regenerate the page, got %d (stdout %r)" % (code, out))
+        self.assertEqual(read(path), before, "a commit that touches no member record should leave the page byte-identical: "
+                         "the records line moved to HEAD %s, not stayed at %s" % (later, built))
+
+    def test_concepts_records_commit_moves_to_the_commit_that_edits_a_member_record(self):
+        root, built = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        edited = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        later = self.unrelated_commit(root)
+        self.assertNotEqual(edited, built, "scope: the record edit must sit in a later commit than the first")
+        self.assertEqual(self.member_commit(root, self.RECORD), edited, "scope: the record edit must be the newest commit that touched it")
+        self.assertEqual(self.head(root), later, "scope: HEAD must sit past the record edit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should regenerate the page, got %d (stdout %r)" % (code, out))
+        page = read(path)
+        self.assertIn("\n" + self.built_records(edited) + "\n", page,
+                      "the page must name the commit that edited its member record (%s), not HEAD (%s): %r" % (edited, later, page))
+
+    def test_concepts_records_commit_follows_the_newest_touch_of_any_member_of_the_page(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["record: concept-decision", "record: second-decision"]),
+                                self.RECORD: self.RECORD_TEXT, self.SECOND_RECORD: concept_decision(bullets=(GREEN_BULLET,))},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        edited = self.add_store_commit(root, [], files={self.SECOND_RECORD: concept_decision(bullets=(GREEN_BULLET, MERGE_BULLET))}, move_store=False)
+        later = self.unrelated_commit(root)
+        self.assertEqual(self.member_commit(root, self.RECORD, self.SECOND_RECORD), edited,
+                         "scope: the second member's edit must be the newest touch of the page's members")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should regenerate the page, got %d (stdout %r)" % (code, out))
+        self.assertIn("\n" + self.built_records(edited) + "\n", read(path),
+                      "the page must name the newest touch of any of its members (%s), not HEAD (%s)" % (edited, later))
+
+    def test_concepts_writes_no_records_line_on_a_page_with_no_record_members(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        store = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        page = read(path)
+        self.assertIn("\n" + self.built_from(store) + "\n", page, "scope: the page must record the store commit: %r" % page)
+        self.assertNotIn("Built from records commit", page, "a page with no record members should write no records line: %r" % page)
+        later = self.unrelated_commit(root)
+        self.assertEqual(self.head(root), later, "scope: HEAD must move to the unrelated commit")
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should regenerate the page")
+        self.assertEqual(read(path), page, "a commit that touches no member record should leave a ruling-only page byte-identical")
+
+    def test_concept_check_passes_a_regenerated_page_that_names_its_member_commit_not_head(self):
+        root, built = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        later = self.unrelated_commit(root)
+        self.assertNotEqual(later, built, "scope: HEAD must move past the member commit")
+        self.assertEqual(self.member_commit(root, self.RECORD), built, "scope: the member commit must trail HEAD")
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should regenerate the page")
+        self.assertIn("\n" + self.built_records(built) + "\n", read(path),
+                      "the page must name its member commit (%s), not HEAD (%s)" % (built, later))
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page built at its member commit should check clean, got %d (output %r)" % (code, out))
+
+    def test_concept_check_fails_a_hand_edit_of_a_page_whose_member_commit_trails_head(self):
+        """The control: a page built at its member commit, with HEAD past it, checks clean and then fails a hand edit."""
+        root, built = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        later = self.unrelated_commit(root)
+        self.assertEqual(self.member_commit(root, self.RECORD), built, "scope: the member commit must trail HEAD (%s)" % later)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page built at its member commit should check clean, got %d (output %r)" % (code, out))
+        page = read(path)
+        edited = page.replace(MERGE_HEAD, "Hand-edited head")
+        self.assertNotEqual(edited, page, "scope: the hand edit changed nothing")
+        put(root, self.FIXTURE_PAGE, edited)
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "a hand edit of a record line should fail --check, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--check should name the edited page: %r" % out)
+
+    def test_each_page_records_its_own_members_commit_so_an_edit_to_one_page_moves_only_its_line(self):
+        page_a, page_b = "docs/concepts/a-page.md", "docs/concepts/b-page.md"
+        root = self.store_repo({page_a: concept_page(["record: concept-decision"]), page_b: concept_page(["record: second-decision"]),
+                                self.RECORD: self.RECORD_TEXT, self.SECOND_RECORD: concept_decision(bullets=(GREEN_BULLET,))},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        built = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write both pages")
+        before_b = read(os.path.join(root, *page_b.split("/")))
+        edited = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        later = self.unrelated_commit(root)
+        self.assertEqual(self.member_commit(root, self.RECORD), edited, "scope: page a's member must sit at the edit")
+        self.assertEqual(self.member_commit(root, self.SECOND_RECORD), built, "scope: page b's member must sit at the first commit")
+        self.assertEqual(self.head(root), later, "scope: HEAD must sit past both")
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should regenerate both pages")
+        self.assertIn("\n" + self.built_records(edited) + "\n", read(os.path.join(root, *page_a.split("/"))),
+                      "page a must name the edit of its member (%s), not HEAD (%s)" % (edited, later))
+        self.assertEqual(read(os.path.join(root, *page_b.split("/"))), before_b,
+                         "a commit that edits only page a's member should leave page b byte-identical")
+
+    def moved_member_check(self, moved):
+        """A page built at the first commit, then its member record gone at HEAD: `git rm` when `moved` is None, else
+        `git mv` to `moved`. --check must fail, and name the page and the slug, never pass on the old path at the old commit."""
+        root, built = self.records_repo()
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        if moved is None:
+            self.git(root, "rm", "-q", self.RECORD)
+        else:
+            self.git(root, "mv", self.RECORD, moved)
+        self.add_store_commit(root, [], move_store=False)
+        self.assertEqual(self.git_rc(root, "cat-file", "-e", built + ":" + self.RECORD), 0, "scope: the record must exist at the recorded commit")
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", "HEAD:" + self.RECORD), 0, "scope: the record must be gone at HEAD")
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "a member record gone after the recorded commit should fail --check, got %d (output %r)" % (code, out))
+        self.assertIn(self.FIXTURE_PAGE, out, "--check should name the page whose member is gone: %r" % out)
+        self.assertIn("concept-decision", out, "--check should name the missing member slug: %r" % out)
+
+    def test_concept_check_fails_when_a_member_record_is_deleted_after_the_recorded_commit(self):
+        self.moved_member_check(None)
+
+    def test_concept_check_fails_when_a_member_record_is_renamed_after_the_recorded_commit(self):
+        self.moved_member_check("docs/decisions/renamed-decision.md")
+
+    def shallow_clone_of(self, root):
+        """A `--depth 1` clone of the fixture `root`, with origin/roadmap fetched at its tip, so the store reads and the
+        clone's own history is the only shallow part."""
+        clone = os.path.join(self.tree({}), "shallow")
+        self.git(self.run_dir, "clone", "-q", "--depth", "1", "file://" + root, clone)
+        self.git(clone, "fetch", "-q", "--depth", "1", "file://" + root, "refs/remotes/origin/roadmap:refs/remotes/origin/roadmap")
+        return clone
+
+    def test_concepts_in_a_shallow_clone_exits_unknown_and_writes_no_page(self):
+        """A record's last touch can lie past a shallow clone's boundary, so the write cannot name the records commit: it
+        exits unknown with a plain reason and leaves the page alone."""
+        root, built = self.records_repo()
+        self.unrelated_commit(root)
+        clone = self.shallow_clone_of(root)
+        path = os.path.join(clone, *self.FIXTURE_PAGE.split("/"))
+        before = read(path)
+        self.assertEqual(self.git_out(clone, "rev-parse", "--is-shallow-repository"), "true", "scope: the clone must be shallow")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(clone), built, "scope: the clone must read the store tip, so the shallow case is what decides")
+        boundary = self.git_out(clone, "rev-parse", "HEAD")
+        self.assertNotEqual(boundary, built, "scope: the clone's HEAD must sit past the record's last touch")
+        self.assertEqual(self.git_out(clone, "log", "-1", "--format=%H", "--", self.RECORD), boundary,
+                         "scope: the clone reads its boundary commit as the record's last touch, which is not the true one (%s)" % built)
+        code, out, err = generator(clone, "--concepts")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "--concepts in a shallow clone should exit unknown (%d), got %d (output %r)"
+                         % (self.EXIT_UNKNOWN, code, out + err))
+        self.assertIn("shallow", out + err, "the reason should say the clone is shallow: %r" % (out + err))
+        self.assertEqual(read(path), before, "--concepts in a shallow clone should write no page")
+
+    def test_concepts_in_a_shallow_clone_writes_a_ruling_only_page(self):
+        """A page set that lists no record member reads no record's last touch, so the shallow boundary does not matter:
+        --concepts exits 0 and writes the page."""
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        store = self.head(root)
+        clone = self.shallow_clone_of(root)
+        path = os.path.join(clone, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.git_out(clone, "rev-parse", "--is-shallow-repository"), "true", "scope: the clone must be shallow")
+        self.assertEqual(hook_catalog.ruled_store.store_commit(clone), store, "scope: the clone must read the store tip, so the shallow case is what decides")
+        code, out = self.cli(clone)
+        self.assertEqual(code, 0, "--concepts in a shallow clone should exit 0 for a ruling-only page, got %d (stdout %r)" % (code, out))
+        self.assertIn("\n" + self.built_from(store) + "\n", read(path), "--concepts should write the ruling-only page in a shallow clone: %r" % read(path))
+
+    def test_concepts_moves_a_records_line_to_the_edit_a_merge_of_main_brings_in(self):
+        """The control: a merge of main that brings a member edit names that edit's commit, not the merge."""
+        root, _built = self.records_repo()
+        main = self.git_out(root, "symbolic-ref", "--short", "HEAD")
+        self.git(root, "switch", "-q", "-c", "feature")
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page on the feature branch")
+        self.unrelated_commit(root)  # feature diverges from main, so the merge below is a real merge
+        self.git(root, "switch", "-q", main)
+        edited = self.add_store_commit(root, [], files={self.RECORD: concept_decision(bullets=(MERGE_BULLET, GREEN_BULLET))}, move_store=False)
+        self.git(root, "switch", "-q", "feature")
+        self.git(root, "merge", "-q", "--no-ff", "-m", "Merge main into feature", main)
+        merged = self.head(root)
+        self.assertNotEqual(merged, edited, "scope: HEAD must be the merge, past the edit")
+        self.assertEqual(self.member_commit(root, self.RECORD), edited, "scope: the merge must bring the record edit, so its newest touch is the edit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should regenerate the page after the merge, got %d (stdout %r)" % (code, out))
+        self.assertIn("\n" + self.built_records(edited) + "\n", read(path),
+                      "the page must name the edit the merge brought in (%s), not the merge (%s)" % (edited, merged))
+
+    def test_concepts_exits_nonzero_after_a_committed_member_delete_instead_of_an_unknown_line(self):
+        root, built = self.records_repo()
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        self.git(root, "rm", "-q", self.RECORD)
+        self.add_store_commit(root, [], move_store=False)
+        self.assertEqual(self.git_rc(root, "cat-file", "-e", built + ":" + self.RECORD), 0, "scope: the record must exist at the first commit")
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", "HEAD:" + self.RECORD), 0, "scope: the record must be gone at HEAD")
+        code, out = self.cli_text(root)
+        self.assertNotEqual(code, 0, "--concepts after a committed member delete should exit nonzero, got %d (output %r)" % (code, out))
+        self.assertIn("%s: member record concept-decision has no file" % self.FIXTURE_PAGE, out,
+                      "the message should name the page, then the deleted member's slug: %r" % out)
+        self.assertNotIn("- unknown:", read(path), "--concepts should not write an unknown line for a deleted member: %r" % read(path))
+
+    # Read cost (cases B to E). run_check runs run_concepts in this process, so the opens of layout.json and the git
+    # starts can be counted. Each fixture is built by --concepts, then checked in this process.
+    def run_check(self, root):
+        """(exit code, output pieces) of run_concepts(True) on the fixture `root`, in this process."""
+        pieces = []
+        with mock.patch.object(hook_catalog, "ROOT", root), mock.patch.object(hook_catalog, "emit", side_effect=pieces.append):
+            code = hook_catalog.run_concepts(True)
+        return code, pieces
+
+    def layout_opens(self, root):
+        """(exit code, output pieces, opens): opens counts the opens of the real layout.json made through the layout
+        module's `open` during the check. An earlier run's memo is cleared first, when the module has one."""
+        getattr(hook_catalog.layout, "_reset", lambda: None)()
+        want = os.path.normcase(os.path.realpath(hook_catalog.layout.LAYOUT_PATH))
+        real, seen = builtins.open, []
+
+        def opener(file, *args, **kwargs):
+            if isinstance(file, (str, os.PathLike)) and os.path.normcase(os.path.realpath(os.fsdecode(file))) == want:
+                seen.append(file)
+            return real(file, *args, **kwargs)
+
+        with mock.patch.object(hook_catalog.layout, "open", opener, create=True):
+            code, pieces = self.run_check(root)
+        return code, pieces, len(seen)
+
+    def git_starts(self, root):
+        """(exit code, output pieces, starts): starts counts the git starts that ruled_store._git makes during the check."""
+        real, starts = hook_catalog.ruled_store._git, []
+
+        def counting(repo_dir, args, text=None):
+            starts.append(list(args))
+            return real(repo_dir, args, text)
+
+        with mock.patch.object(hook_catalog.ruled_store, "_git", counting):
+            code, pieces = self.run_check(root)
+        return code, pieces, len(starts)
+
+    def record_bullet(self, slug):
+        return "- **%s rule** Owner ruling, 2026-11-20: the text of %s." % (slug, slug)
+
+    def cost_repo(self, pages, members):
+        """(root, page paths): a fixture with `pages` concept pages that each list the same `members` records, built by
+        --concepts. Each record holds its own ruling, so no two records share a blob."""
+        slugs = ["cost-record-%d" % n for n in range(members)]
+        files = {"docs/decisions/%s.md" % slug: concept_decision(bullets=(self.record_bullet(slug),)) for slug in slugs}
+        rels = ["docs/concepts/cost-page-%d.md" % n for n in range(pages)]
+        for rel in rels:
+            files[rel] = concept_page(["record: %s" % slug for slug in slugs])
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build %d pages of %d members" % (pages, members))
+        return root, rels
+
+    def recorded_commits(self, root, rels):
+        """The distinct commits the pages at `rels` record: each page's store commit and its records commit."""
+        commits = set()
+        for rel in rels:
+            text = read(os.path.join(root, *rel.split("/")))
+            commits.update(found for found in (hook_catalog.recorded_commit(text), hook_catalog.recorded_records_commit(text)) if found)
+        return commits
+
+    def drop_blob(self, root, commit, rel):
+        """Remove the loose object of `rel` at `commit`: git still reads the commit, but cannot read that file."""
+        blob = self.git_out(root, "rev-parse", "%s:%s" % (commit, rel))
+        loose = os.path.join(root, ".git", "objects", blob[:2], blob[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: the blob of %s is not a loose object, so this case cannot remove it" % rel)
+        os.chmod(loose, 0o666)  # git writes loose objects read-only, which Windows will not let os.remove take
+        os.remove(loose)
+        self.assertNotEqual(self.git_rc(root, "cat-file", "-e", blob), 0, "scope: the blob of %s is still readable" % rel)
+
+    def test_doubling_the_record_members_leaves_the_layout_opens_of_the_check_unchanged(self):
+        """Two pages, each listing 2 records, then 4: the check opens layout.json as often in both. A layout read for
+        each record lookup would double the opens."""
+        small_root, _rels = self.cost_repo(2, 2)
+        code, pieces, small = self.layout_opens(small_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 2-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(small, 1, "scope: the counter saw no read of layout.json, so the count proves nothing")
+        big_root, _rels = self.cost_repo(2, 4)
+        code, pieces, big = self.layout_opens(big_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 4-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertEqual(big, small, "doubling the record members changed the layout.json opens of the check: %d with 2 members, %d with 4"
+                         % (small, big))
+
+    def test_check_git_starts_stay_within_three_per_page_plus_distinct_commits(self):
+        """Three pages of two records: the check starts git at most three times for each page, plus once for each
+        distinct commit the pages record."""
+        root, rels = self.cost_repo(3, 2)
+        code, pieces, starts = self.git_starts(root)
+        self.assertEqual((code, pieces), (0, []), "scope: the fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(starts, 1, "scope: the counter saw no git start, so the count proves nothing")
+        commits = self.recorded_commits(root, rels)
+        bound = 3 * len(rels) + len(commits)
+        self.assertLessEqual(starts, bound, "the check started git %d times for %d pages and %d distinct commits, want at most %d"
+                             % (starts, len(rels), len(commits), bound))
+
+    def test_doubling_the_record_members_does_not_grow_the_check_git_starts(self):
+        small_root, _rels = self.cost_repo(3, 2)
+        code, pieces, small = self.git_starts(small_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 2-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        big_root, _rels = self.cost_repo(3, 4)
+        code, pieces, big = self.git_starts(big_root)
+        self.assertEqual((code, pieces), (0, []), "scope: the 4-member fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertLessEqual(big, small, "doubling the record members grew the check's git starts: %d with 2 members, %d with 4" % (small, big))
+
+    def test_pages_with_no_records_stay_within_the_same_bound(self):
+        """Three pages with no record member, the empty state: the same bound, with the store commit the one distinct commit."""
+        root, rels = self.cost_repo(3, 0)
+        code, pieces, starts = self.git_starts(root)
+        self.assertEqual((code, pieces), (0, []), "scope: the empty fixture should check clean (exit %d, output %r)" % (code, pieces))
+        self.assertGreaterEqual(starts, 1, "scope: the counter saw no git start, so the count proves nothing")
+        bound = 3 * len(rels) + len(self.recorded_commits(root, rels))
+        self.assertLessEqual(starts, bound, "the check started git %d times for %d empty pages, want at most %d" % (starts, len(rels), bound))
+
+    def test_a_lost_blob_for_one_record_gives_its_page_an_unknown_line_and_exit_3(self):
+        """Page one lists records A and B, page two lists A alone. B's blob is lost at the records commit: page one gets
+        the unknown line, page two checks clean, and the exit is 3."""
+        slugs = ("lost-a", "lost-b")
+        files = {"docs/decisions/%s.md" % slug: concept_decision(bullets=(self.record_bullet(slug),)) for slug in slugs}
+        files["docs/concepts/lost-one.md"] = concept_page(["record: lost-a", "record: lost-b"])
+        files["docs/concepts/lost-two.md"] = concept_page(["record: lost-a"])
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        records = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build both pages")
+        self.drop_blob(root, records, "docs/decisions/lost-b.md")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, self.EXIT_UNKNOWN, "a lost blob should exit unknown (%d), got %d (output %r)" % (self.EXIT_UNKNOWN, code, out))
+        self.assertEqual(out.splitlines(), ["unknown: docs/concepts/lost-one.md records records commit %s, whose files git cannot read here" % records],
+                         "only page one should say unknown, once: %r" % out)
+
+    def test_a_record_the_records_commit_does_not_hold_is_not_unreadable(self):
+        """A page names a record that no listed folder holds. git reads the records commit fine, so the check does not say
+        unknown: it reads the page as the build left it, exit 0."""
+        files = {"docs/decisions/absent-a.md": concept_decision(bullets=(self.record_bullet("absent-a"),)),
+                 "docs/concepts/absent-page.md": concept_page(["record: absent-a", "record: absent-missing"])}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build the page with the missing record")
+        self.assertIn("has no file in a listed record folder", read(os.path.join(root, "docs", "concepts", "absent-page.md")),
+                      "scope: the build should write the missing record's unknown line")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual((code, out), (0, ""), "a record the commit does not hold should check clean, got exit %d (output %r)" % (code, out))
+
+    def test_a_broken_page_between_two_stale_pages_keeps_the_output_order_and_exit_1(self):
+        """Pages a, b and c: a and c are stale, b has no markers. The output holds a's line, then b's error, then c's line,
+        and the exit is 1, as today."""
+        rels = ["docs/concepts/order-a.md", "docs/concepts/order-b.md", "docs/concepts/order-c.md"]
+        files = {rel: concept_page(["ruling: r-one"]) for rel in rels}
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build the three pages")
+        for rel in (rels[0], rels[2]):
+            edited = read(os.path.join(root, *rel.split("/"))).replace('"Ruling one."', '"Ruling one, edited by hand."')
+            self.assertIn("edited by hand", edited, "scope: the hand edit of %s changed nothing" % rel)
+            put(root, rel, edited)
+        put(root, rels[1], "# Broken page\n\nNo markers here.\n")
+        code, out = self.cli_text(root, "--check")
+        want = ["%s is stale: run %s --concepts" % (rels[0], hook_catalog.REGEN),
+                "%s: the page needs one %s, then one %s" % (rels[1], CONCEPT_BEGIN, CONCEPT_END),
+                "%s is stale: run %s --concepts" % (rels[2], hook_catalog.REGEN)]
+        self.assertEqual(out.splitlines(), want, "the output lines or their order changed (exit %d)" % code)
+        self.assertEqual(code, 1, "a stale page and a broken page should exit 1, got %d" % code)
+
+    def test_a_git_read_that_failed_once_does_not_mark_the_next_page_unknown(self):
+        """Two pages cite one record at one commit. The first record read git makes fails once, so page one prints an
+        unknown line for the record. Page two reads the same record at the same commit and git answers, so page two
+        prints no unknown line for it: a failed read is not held for the rest of the run."""
+        first, second = "docs/concepts/a-first.md", "docs/concepts/b-second.md"
+        files = {rel: concept_page(["record: concept-decision"]) for rel in (first, second)}
+        files[self.RECORD] = self.RECORD_TEXT
+        root = self.store_repo(files, [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        self.assertEqual(self.cli(root)[0], 0, "scope: --concepts should build both pages")
+        records = {hook_catalog.recorded_records_commit(read(os.path.join(root, *rel.split("/")))) for rel in (first, second)}
+        self.assertEqual(len(records), 1, "scope: the two pages should record one records commit, got %r" % records)
+        real, failed = hook_catalog.ruled_store._git, []
+
+        def first_record_read_fails(repo_dir, args, text=None):
+            # The first cat-file of the run reads the store, so the failure is keyed to the first one that names the record.
+            if not failed and list(args) == ["cat-file", "--batch"] and text and self.RECORD.encode() in text:
+                failed.append(list(args))
+                return 128, b""
+            return real(repo_dir, args, text)
+
+        with mock.patch.object(hook_catalog.ruled_store, "_git", first_record_read_fails):
+            code, pieces = self.run_check(root)
+        self.assertEqual(len(failed), 1, "scope: the injected failure never reached a record read (exit %d, output %r)" % (code, pieces))
+        self.assertTrue(any(first in piece and "unknown" in piece for piece in pieces),
+                        "scope: page one should read the failed record as unknown (exit %d, output %r)" % (code, pieces))
+        held = [piece for piece in pieces if second in piece and "unknown" in piece]
+        self.assertEqual(held, [], "page two printed an unknown line for a record git reads at its commit, carried over from "
+                         "page one's failed read: %r" % pieces)
+
+
+# ---- the outsider fixed numbers section: one page section rendered from hooks/limits.json --------------
+
+LIMITS_PY = os.path.join(ROOT, "hooks", "limits.py")
+LIMITS_ROWS = [
+    {"id": "fixture-read-limit", "value": 4321, "unit": "tokens", "imposer": "Claude Code Read tool",
+     "source": "https://example.invalid/read-tool", "date": "2026-11-01"},
+    {"id": "fixture-review-rounds", "value": 3, "unit": "rounds", "imposer": "owner", "owner_picked": True,
+     "source": "owner, fixture", "date": "2026-12-02"},
+]
+LIMITS_COLUMNS = ["id", "value", "unit", "imposer", "source", "date"]
+SECTION_HEAD = re.compile(r"^(#+) Outsider fixed numbers$", re.M)
+
+
+def table_cells(line):
+    return [cell.strip().strip("`").strip() for cell in line.strip().strip("|").split("|")]
+
+
+class OutsiderNumbersSection(Tree):
+    """docs/catalog.md's "Outsider fixed numbers" section renders from hooks/limits.json: one row per limit, and a
+    change to that file makes the page stale until it is regenerated (decision outsider-fixed-numbers)."""
+
+    def limits_root(self, rows):
+        tree = clean()
+        tree["hooks/limits.json"] = json.dumps({"rows": rows}, indent=1)
+        root = self.tree(tree)
+        if os.path.isfile(LIMITS_PY):  # the reader, for a generator that imports it from the fixture's hooks folder
+            put(root, "hooks/limits.py", read(LIMITS_PY))
+        return root
+
+    def section(self, page):
+        """The text under the section's heading, up to the next heading of the same or a higher level, or None."""
+        found = SECTION_HEAD.search(page)
+        if not found:
+            return None
+        rest = page[found.end():]
+        nxt = re.search(r"^#{1,%d} " % len(found.group(1)), rest, re.M)
+        return rest[:nxt.start()] if nxt else rest
+
+    def test_section_has_one_row_per_limit_read_from_the_fixture_file(self):
+        root = self.limits_root(LIMITS_ROWS)
+        self.publish(root)
+        section = self.section(read(os.path.join(root, "docs", "catalog.md")))
+        self.assertIsNotNone(section, "docs/catalog.md has no Outsider fixed numbers section")
+        self.assertIn("hooks/limits.json", section,
+                      "the Outsider fixed numbers section does not name hooks/limits.json as the one home")
+        lines = [table_cells(line) for line in section.splitlines() if line.strip().startswith("|")]
+        self.assertTrue([cells for cells in lines if [c.lower() for c in cells] == LIMITS_COLUMNS],
+                        "the section has no table with the columns id, value, unit, imposer, source, date")
+        for row in LIMITS_ROWS:
+            found = [cells for cells in lines if cells[:1] == [row["id"]]]
+            self.assertTrue(found, "the section has no row for limit %s" % row["id"])
+            cells = dict(zip(LIMITS_COLUMNS, found[0]))
+            for column in ("value", "unit", "date"):
+                self.assertEqual(cells[column], str(row[column]),
+                                 "limit %s: its %s cell is %r, not %r" % (row["id"], column, cells[column], str(row[column])))
+            for column in ("imposer", "source"):  # an owner-picked row may carry a marker after its imposer
+                self.assertTrue(cells[column].startswith(row[column]),
+                                "limit %s: its %s cell is %r, which does not start with %r"
+                                % (row["id"], column, cells[column], row[column]))
+
+    def test_a_changed_limits_file_makes_the_page_stale_until_regenerated(self):
+        root = self.limits_root(LIMITS_ROWS)
+        self.publish(root)
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 0, "scope: a page just published does not pass --check: " + out + err)
+        changed = [dict(LIMITS_ROWS[0], value=9999), LIMITS_ROWS[1]]
+        put(root, "hooks/limits.json", json.dumps({"rows": changed}, indent=1))
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, 1, "--check exits %d after hooks/limits.json changed, not 1: the page is not rendered from that file"
+                         % code)
+        self.assertIn("catalog", out + err, "--check does not name the stale page: %r" % (out + err))
 
 
 if __name__ == "__main__":

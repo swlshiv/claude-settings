@@ -409,6 +409,30 @@ def audit_plain_text_real_id_control():
                         response="session_abc started")
 
 
+# A desktop start on this PC returns a local id (own_session._LOCAL_ID's shape), not a session_ id. The audit reads it too.
+AUDIT_LOCAL_ID = "local_3f2c9a1e-7b4d-4e8a-9c21-5d6e0f1a2b3c"
+
+
+def audit_names_local_id_text():
+    return audit_expect("sonnet", audit_folder("local-id-text"), unread_handoff_setup, True,
+                        ("(" + AUDIT_LOCAL_ID + ")",), response=AUDIT_LOCAL_ID + " started")
+
+
+def audit_session_id_still_read_control():
+    # Control: a session_ id start names its id and is not reported as unread. It is the same fixture as the local-id case
+    # above, so that case's red comes from the id shape alone. The flag is judged first (audit_judged), then the new check.
+    folder = audit_folder("session-id-control")
+    unread_handoff_setup(folder)
+    stdout, reason = audit_start("sonnet", folder, AUDIT_SESSION_ID + " started")
+    ok, note = audit_judged(stdout, reason, True, ("(" + AUDIT_SESSION_ID + ")",))
+    if not ok:
+        return False, note
+    context, _ = audit_context(stdout)
+    if "id is unread" in context:
+        return False, "the audit reports the session_ id as unread: %r" % context[:80]
+    return True, "a session_ id start names its id, and is not reported as unread"
+
+
 def audit_bad_json_silent_exit0():
     return audit_text_silent("{not json", audit_folder("bad-json"))
 
@@ -493,6 +517,9 @@ for _label, _check in (
          audit_word_session_start_no_id_unread),
         ("the flag names the real id after a field name, not the field", audit_field_text_names_real_id),
         ("control: a real id in plain text is still named", audit_plain_text_real_id_control),
+        ("a start whose result holds a local_<uuid> id names that id in the flag", audit_names_local_id_text),
+        ("control: a start whose result holds a session_ id names it, and is not reported as unread",
+         audit_session_id_still_read_control),
         ("a lane start with no tags, read from its prompt, with no model is flagged, with the stop line",
          audit_lane_no_model_flagged),
         ("control: a lane start with no tags, read from its prompt, naming sonnet passes", audit_lane_sonnet_silent),

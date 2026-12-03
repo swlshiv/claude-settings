@@ -260,8 +260,9 @@ def git_config(start):
         here = parent
 
 
-def repo_slug(start):
-    """<owner>-<repo> from the origin url in .git/config, or None."""
+def repo_parts(start):
+    """(owner, repo) from the origin url in .git/config, or None. The one reader of that url: repo_slug and the handoff
+    checks (precompact_handoff.own_repo) call it."""
     config = git_config(start) if start else None
     if not config or not os.path.exists(config):
         return None
@@ -274,8 +275,14 @@ def repo_slug(start):
             elif inside and line.startswith("url"):
                 parts = [p for p in re.split(r"[/:]", re.sub(r"\.git$", "", line.partition("=")[2].strip())) if p]
                 if len(parts) >= 2 and all(re.match(r"^[A-Za-z0-9._-]+$", p) for p in parts[-2:]):
-                    return "%s-%s" % (parts[-2], parts[-1])
+                    return parts[-2], parts[-1]
     return None
+
+
+def repo_slug(start):
+    """<owner>-<repo> from the origin url in .git/config, or None."""
+    parts = repo_parts(start)
+    return "%s-%s" % parts if parts else None
 
 
 def own_addrs(session_id, cwd, env):

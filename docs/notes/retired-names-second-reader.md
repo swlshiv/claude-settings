@@ -1,0 +1,1 @@
+- retired-names-second-reader: PR 4064 (concept glossary skip), finding F3 (pre-existing): lint/test_retired_names.py has a second reader for its data section. Seen: 2026-11-29 x1

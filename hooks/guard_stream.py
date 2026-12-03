@@ -10,9 +10,10 @@ import re
 import shlex
 
 from guard_core import (
-    DURATION, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute, _pwsh_script, _skip_assignments_and_keywords,
+    ASSIGNMENT, DURATION, PATH_PREFIX, PLAYWRIGHT_PS_SHELLS, PosixScript, PowerShellScript, _absolute,
+    _checkout_root_by_stat, _pwsh_script, _run_dir, _segment_cd_target, _skip_assignments_and_keywords,
     _wrapper_flags, backgrounding_amp, basename, bare_words, command_indexes, inline_script, inner_commands,
-    is_powershell, redirect_width, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
+    is_powershell, redirect_width, refuse, resolve_command, git_calls, segment_dirs, segment_tokens, split_segments, walk_quotes,
 )
 from guard_env import _substitutions
 from merge_options import MERGE_OPTIONS
@@ -806,6 +807,155 @@ VERDICT_PIPE_REASON = (
 )
 
 
+# A PIPE OUT OF A GIT WRITE. A pipeline's exit is its last stage's, so `git switch x 2>&1 | tail -3; git merge y`
+# reads the filter's exit 0 when the switch failed, and the merge runs on the wrong checkout (decision pipe-hides-git-failure).
+# It counts only when a later command runs after the pipeline. The pipeline is covered when `pipefail` is set
+# earlier and every join from it to the end of the call is `&&` (a failed git stops the list), or when `-e` and
+# `pipefail` are both set earlier and the join right after it is not `&&` or `||` (those two disarm errexit for the
+# pipeline, so a failed git would not end the shell). `-e` alone or `pipefail` alone, joined by `;`, is no cover.
+# A command substitution that pipes a git write feeds its status to an assignment (`X=$(git merge | tail)`); that
+# assignment is judged as the pipeline is. Each command text is read by itself, as verdict_pipe_hit reads it, and a
+# shell's script (`bash -c`) starts with no option set.
+GIT_WRITE_VERBS = ("switch", "checkout", "merge", "commit", "push", "pull", "rebase", "reset", "cherry-pick",
+                   "revert", "tag", "branch", "stash", "worktree")
+# Forms of `branch` and `tag` that only list: a piped listing is no incident.
+_GIT_LIST_FLAGS = {
+    "branch": ("-l", "--list", "-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "--show-current",
+               "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"),
+    "tag": ("-l", "--list", "-n", "--contains", "--no-contains", "--merged", "--no-merged", "--points-at"),
+}
+
+
+def _git_write_verb(segment: str) -> str:
+    """The write verb of the git call this segment runs as its command, else ''."""
+    tokens = segment_tokens(segment)
+    if not tokens:
+        return ""
+    at = resolve_command(tokens)
+    if at is None or basename(tokens[at].lstrip("(")) not in ("git", "git.exe"):
+        return ""
+    calls = git_calls(segment)
+    if not calls or calls[0][0] not in GIT_WRITE_VERBS:
+        return ""
+    verb, args = calls[0]
+    if verb == "stash":
+        return verb if not args or args[0] not in ("list", "show") else ""
+    if verb == "worktree":
+        return verb if args and args[0] in ("add", "remove") else ""
+    if verb in _GIT_LIST_FLAGS and (not args or any(arg in _GIT_LIST_FLAGS[verb] for arg in args)):
+        return ""
+    return verb
+
+
+def _set_options(segment: str, state: dict) -> None:
+    """Fold a `set` segment into `state`: its `-e`, `-o errexit` and `-o pipefail`, and their `+` forms."""
+    tokens = segment_tokens(segment)
+    at = resolve_command(tokens) if tokens else None
+    if at is None or tokens[at] != "set":
+        return
+    args = tokens[at + 1:]
+    for number, arg in enumerate(args):
+        if len(arg) < 2 or arg[0] not in "-+" or arg.startswith("--"):
+            continue
+        on = arg[0] == "-"
+        if "e" in arg[1:]:
+            state["errexit"] = on
+        if arg.endswith("o") and number + 1 < len(args) and args[number + 1] in ("errexit", "pipefail"):
+            state[args[number + 1]] = on
+
+
+def _pipe_covered(state: dict, joins: list, pipefail: bool = False) -> bool:
+    """True when a failed git write in a pipeline, or in a substitution feeding an assignment, ends or gates
+    what follows. `joins` are the operators from that command to the end of the call. `pipefail` is a cover the
+    command set for itself."""
+    if not (pipefail or state["pipefail"]):
+        return False
+    between = [join for join in joins if join != "|"]   # a pipe inside a later command is no join between commands
+    if all(join == "&&" for join in between):
+        return True
+    return state["errexit"] and joins[0] not in ("&&", "||")
+
+
+def _piped_write_pipefail(text: str):
+    """(verb, whether `text` sets pipefail before it) for the first piped git write in this one command text,
+    last command included, else None. A substitution's own text is read this way."""
+    ends = []
+    segments = split_segments(text, ends)
+    state = {"errexit": False, "pipefail": False}
+    index = 0
+    while index < len(segments):
+        close = index
+        while close < len(segments) - 1 and ends[close] == "|":
+            close += 1
+        verb = next((v for v in map(_git_write_verb, segments[index:close]) if v), "")
+        if verb and close > index:
+            return verb, state["pipefail"]
+        for segment in segments[index:close + 1]:
+            _set_options(segment, state)
+        index = close + 1
+    return None
+
+
+# The placeholder `x` for a substitution, as guard_env leaves it: not inside a longer word such as `next` or `index.html`.
+_SUBSTITUTION_PLACEHOLDER = re.compile(r"(?<![\w.\-/])x(?![\w.\-/])")
+
+
+def _feeds_status(segment: str) -> bool:
+    """True when this segment is only variable assignments, one of them holding a substitution placeholder."""
+    tokens = segment_tokens(segment)
+    return bool(tokens) and all(ASSIGNMENT.match(token) for token in tokens) and any(
+        _SUBSTITUTION_PLACEHOLDER.search(token.split("=", 1)[1]) for token in tokens)
+
+
+def _pipe_hides_git_failure_in(text: str, subs=()) -> str:
+    """One command text, no substitution left in it: the `git <verb> |` match, else ''. `subs` are the
+    (verb, pipefail) pairs of piped git writes in the substitutions of the whole call."""
+    ends = []
+    segments = split_segments(text, ends)
+    state = {"errexit": False, "pipefail": False}
+    last = max((n for n, segment in enumerate(segments) if segment_tokens(segment)), default=-1)
+    index = 0
+    while index < len(segments):
+        close = index
+        while close < len(segments) - 1 and ends[close] == "|":
+            close += 1
+        verb = next((v for v in map(_git_write_verb, segments[index:close]) if v), "")
+        if verb and last > close:
+            if not _pipe_covered(state, ends[close:last]):
+                return "git " + verb + " |"
+        if subs and close == index and last > index and _feeds_status(segments[index]):
+            for sub_verb, sub_pipefail in subs:
+                if not _pipe_covered(state, ends[index:last], sub_pipefail):
+                    return "git " + sub_verb + " |"
+        for segment in segments[index:close + 1]:
+            _set_options(segment, state)
+        index = close + 1
+    scripts = [inner for segment in segments for inner in inner_commands(segment_tokens(segment) or [])]
+    return next((hit for inner in scripts if (hit := pipe_hides_git_failure_hit(inner))), "")
+
+
+def pipe_hides_git_failure_hit(stripped: str) -> str:
+    """The matched text when a git write is piped into another command and a later command runs after that
+    pipeline, with no pipefail cover, else ''. Each command substitution is its own text (guard_env); one
+    that pipes a git write also counts when an assignment it feeds has a later command after it."""
+    texts, too_deep = _substitutions(stripped, powershell=is_powershell(stripped))
+    if too_deep:   # the env layer refuses a nest this deep; read the command as it stands
+        texts = [(stripped, False)]
+    found = next((hit for text, _in_message in texts if (hit := _pipe_hides_git_failure_in(text))), "")
+    subs = [hit for text, _in_message in texts[:-1] if (hit := _piped_write_pipefail(text))]
+    if found or not subs:
+        return found
+    return next((hit for text, _in_message in texts if (hit := _pipe_hides_git_failure_in(text, subs))), "")
+
+
+PIPE_HIDES_GIT_FAILURE_REASON = (
+    "a git write's output is piped, so the pipe's exit status is the filter's: the next command runs even when git "
+    "failed, on the wrong branch or tree (decision pipe-hides-git-failure, rule git-never-discard-output). "
+    "Remedy: run the git write alone, then the next command. To keep the pipe, set -o pipefail first "
+    "and join every later command with &&."
+)
+
+
 # ------------------------------------------------------------------ a waiter loop
 #
 # Rule 9, approved by the owner: a shell segment whose command word is a sleep-and-poll turns
@@ -1494,10 +1644,11 @@ def _fg_merge_inner_hit(segment: str, depth: int) -> str:
                  if (hit := fg_long_segment(part, depth + 1))), "")
 
 
-def fg_long_segment(segment: str, depth: int = 0) -> str:
+def fg_long_segment(segment: str, depth: int = 0, merge_exempt: bool = True) -> str:
     """The matched text when one segment can run long, else ''. A short merge tool call is exempt, but a long
-    command inside it is not; the other segments of the same call are still judged."""
-    if _fg_merge_exempt(segment):
+    command inside it is not; the other segments of the same call are still judged. merge_exempt=False judges a
+    command that already runs in the background, where a merge run is as long as its checks take."""
+    if merge_exempt and _fg_merge_exempt(segment):
         return _fg_merge_inner_hit(segment, depth)
     tokens = segment_tokens(segment)
     return _fg_tokens_hit(tokens, depth) if tokens else ""
@@ -1531,6 +1682,162 @@ FG_BACKGROUND_REASON = (
     "Remedy: rerun it with run_in_background and it is allowed. Read its result when its notice arrives. "
     "A quick read stays in the foreground."
 )
+
+
+# ------------------------------------------------------------------ a tree switch while a background command runs
+#
+# The second reason of rule fg-bash-while-bg (decision fg-bash-while-bg, section "A tree switch while a background
+# command runs"). A background command reads or writes its checkout (a test run, a merge confirm). A checkout, switch
+# or reset in that checkout changes the files and the HEAD it reads mid-run, so its verdict or its push is about a
+# tree nobody asked about. The call is refused when this session's own background command, a long one (the long forms
+# of fg_long_segment, a merge run included), still runs in the checkout the call changes. run_in_background on the
+# switch does not exempt it. A call from an agent is not judged, and no transcript allows.
+# A checkout or switch passes when it moves nothing: every start point is absent or HEAD/@ (`checkout -b new`,
+# `switch -c new`, `checkout --orphan new`, a bare `--detach`), or the call is a path operation (rule shared-tree
+# judges those). `switch --orphan` empties the tree, so it is refused. A reset is refused when it names a revision with no path, or
+# is --hard, --merge or --keep (rule shared-tree refuses --hard and --keep first); a reset that names a path moves only the
+# index. The run's folder is read from its command (guard_core._run_dir), so a `cd T && ...` run counts as running in T.
+# The running job is read by stall_watch.job_running: one reader, shared with no other rule yet.
+# Cost: no process start. A call that is no checkout, switch or reset reads nothing. One of those reads the transcript
+# once (as the foreground reason does), then one stat and one 64-byte read per open long job in the same checkout.
+TREE_HEAD_NAMES = frozenset(("HEAD", "@"))
+TREE_RESET_FLAGS = frozenset(("--hard", "--merge", "--keep"))
+TREE_WORDS = ("checkout", "switch", "reset")
+
+TREE_SWITCH_REASON = (
+    "this session's background command still runs in this checkout, and a checkout, switch or reset here changes "
+    "its files or its HEAD mid-run, so its verdict or its push would be about a tree nobody asked about "
+    "(decision fg-bash-while-bg, incident 2026-12-01 09:43 CST). "
+    "Remedy: wait for its completion notice or TaskStop it; to read another revision use "
+    "`git show <rev>:<path>`, or use your own worktree."
+)
+
+
+REVISION_SHAPE = re.compile(r"^(?:HEAD|@|FETCH_HEAD|ORIG_HEAD|MERGE_HEAD)(?![\w.-])|[~^:]|@\{|^[0-9a-fA-F]{4,40}$")
+REF_FOLDERS = ("refs/heads/", "refs/tags/", "refs/remotes/")
+
+
+def _names_ref(root: str, word: str) -> bool:
+    """True when `word` is a branch, a tag or a remote-tracking branch of the checkout at root, read by stat and one
+    read of packed-refs, no process start. A linked worktree's refs sit in the common folder its `.git` file names.
+    A checkout that cannot be read answers True: the word then stays a revision, as it was before this read."""
+    try:
+        gitdir = os.path.join(root, ".git")
+        if os.path.isfile(gitdir):
+            with open(gitdir, encoding="utf-8", errors="replace") as handle:
+                gitdir = _absolute(handle.read().split("gitdir:", 1)[1].strip(), root)
+        common = gitdir
+        if os.path.isfile(os.path.join(gitdir, "commondir")):
+            with open(os.path.join(gitdir, "commondir"), encoding="utf-8", errors="replace") as handle:
+                common = _absolute(handle.read().strip(), gitdir)
+        if any(os.path.isfile(os.path.join(common, *(folder + word).split("/"))) for folder in REF_FOLDERS):
+            return True
+        packed = os.path.join(common, "packed-refs")
+        if os.path.isfile(packed):
+            with open(packed, encoding="utf-8", errors="replace") as handle:
+                return any(line.rstrip().endswith(folder + word) for line in handle for folder in REF_FOLDERS)
+        return False
+    except Exception:
+        return True
+
+
+def _tree_reset_moves(args, root: str = "") -> bool:
+    """True when a `git reset` names a revision with no path, or is --hard, --merge or --keep. A reset that names a path
+    (`--`, `-p`, `--pathspec-from-file`, a revision then paths, a lone word that is no revision) and a reset to HEAD
+    change only the index. A lone word is a revision when it is shaped like one (REVISION_SHAPE) or names a ref of the
+    checkout at root, else a path: git's own order."""
+    if any(arg in TREE_RESET_FLAGS for arg in args):
+        return True
+    if "--" in args or "-p" in args or "--patch" in args or any(arg.startswith("--pathspec-from-file") for arg in args):
+        return False
+    plain = [arg for arg in args if not arg.startswith("-")]
+    if len(plain) != 1 or plain[0] in TREE_HEAD_NAMES:
+        return False
+    word = plain[0]
+    if PATH_PREFIX.match(word) or "\\" in word or word.endswith("/"):
+        return False
+    return bool(REVISION_SHAPE.search(word)) or _names_ref(root, word)
+
+
+def tree_move_target(subcommand: str, args, root: str = "") -> str:
+    """The arguments of a `git checkout`, `git switch` or `git reset` call that changes the files or the HEAD of the
+    checkout, else ''. The checkout and switch parse is guard_pointer.parse_head_move, the one parse that
+    head_move_target reads too. The difference: a new branch passes when every start point is absent or HEAD/@, and
+    `main` is a target like any other. root is the checkout, which a lone `reset` word is read against."""
+    if subcommand == "reset":
+        return " ".join(args).strip() if _tree_reset_moves(args, root) else ""
+    import guard_pointer  # Lazy: only a call that names checkout, switch or reset pays for it.
+    parsed = guard_pointer.parse_head_move(subcommand, args)
+    if parsed is None:
+        return ""
+    new_branch, detached, orphan, plain = parsed
+    matched = " ".join(args).strip()
+    if new_branch or detached:
+        if orphan and subcommand == "switch":  # `switch --orphan` empties the tree; `checkout --orphan` keeps its files
+            return matched
+        return matched if any(word not in TREE_HEAD_NAMES for word in plain) else ""
+    target = guard_pointer.lone_branch_target(plain, switching=subcommand == "switch")
+    return matched if target and target not in TREE_HEAD_NAMES else ""
+
+
+def _tree_moves(stripped: str, cwd: str):
+    """The checkouts a call changes, as {root folder: 'git <subcommand>'}: each checkout, switch or reset segment, read
+    in the folder it runs in (a `git -C`, a `--git-dir`, or the cwd as earlier `cd` segments left it)."""
+    import guard_pointer
+    moves, here = {}, cwd
+    for segment in split_segments(stripped):
+        if not segment.strip():
+            continue
+        words = segment_tokens(segment)
+        moved = _segment_cd_target(words) if words else None
+        if moved is not None:
+            here = _absolute(moved, here)
+            continue
+        for subcommand, args in git_calls(segment):
+            root = _checkout_root_by_stat(guard_pointer.head_root(segment, here))
+            if root and tree_move_target(subcommand, args, root):
+                moves.setdefault(os.path.normcase(os.path.realpath(root)), "git " + subcommand)
+    return moves
+
+
+def _tree_job_hit(transcript, moves) -> str:
+    """The matched text when this session has a long background shell command that still runs in one of the moved
+    checkouts, else ''. A background agent, a job with no starting folder and a short command (`sleep`, `mail wait`) do
+    not count. Any failure allows."""
+    try:
+        stall_watch = importlib.import_module("stall_watch")
+        extra = {}
+        jobs, _stop = stall_watch.scan_jobs(transcript, extra=extra)
+        for job_id, (path, _note, logs, started, is_agent, _pause) in jobs.items():
+            command, launched = extra["commands"].get(job_id), logs[1]
+            if is_agent or not command or not isinstance(launched, str) or not launched:
+                continue
+            root = _checkout_root_by_stat(_run_dir(command, launched))
+            subcommand = moves.get(os.path.normcase(os.path.realpath(root))) if root else None
+            if not subcommand:
+                continue
+            long_hit = next((hit for seg in split_segments(command) if (hit := fg_long_segment(seg, merge_exempt=False))), "")
+            if long_hit and stall_watch.job_running(path, started, extra["newest"]):
+                return subcommand + " while " + long_hit + " runs"
+    except Exception:
+        return ""
+    return ""
+
+
+def shell_hit(call) -> None:
+    """Refuse (rule fg-bash-while-bg, second reason) a checkout, switch or reset that changes a checkout where this
+    session's own long background command still runs. A call from an agent, a call with no transcript and a failed
+    read allow."""
+    stripped = getattr(call, "stripped", None)
+    transcript = call.transcript
+    payload = call.payload or {}  # an agent is read as guard.py reads it for the foreground reason: agent_id or agent_type
+    if (not stripped or payload.get("agent_id") or payload.get("agent_type") or not isinstance(transcript, str) or not transcript
+            or "git" not in stripped.lower() or not any(word in stripped.lower() for word in TREE_WORDS)):
+        return
+    moves = _tree_moves(stripped, call.cwd)
+    matched = _tree_job_hit(transcript, moves) if moves else ""
+    if matched:
+        refuse(call.tool, "deny", "fg-bash-while-bg", TREE_SWITCH_REASON, matched)
 
 
 # ------------------------------------------------------------------ a waiter loop over a pattern

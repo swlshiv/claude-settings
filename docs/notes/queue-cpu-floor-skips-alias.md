@@ -1,0 +1,1 @@
+- queue-cpu-floor-skips-alias: The floor tests in hooks/test_compile_queue_cpu.py skip without the WindowsApps python3 alias (lines 232 to 268). The granted-path CPU case is Darwin-only (skipUnless, line 155), and no macOS job runs it. Seen: 2026-12-01 x1

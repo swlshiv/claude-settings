@@ -23,7 +23,8 @@ first failed job's log (merge.py `failing_log_lines`, each cut to DETAIL_WIDTH c
 removed), or one `log unread: <reason>` line when that log could not be read or holds no failing line.
 Then it exits 2 once, which wakes the session. A repo with no active workflow, whose PR adds no
 .github/workflows file, has no CI to wait for, so it wakes with `CI none on <sha7>: no active workflow`. The
-Stop check closes its CI wait on that line and reads only the transcript (stall_watch `open_ci_wait`). A workflow
+Stop check closes its CI wait on that line from the transcript (stall_watch `open_ci_wait`), and makes one `gh` read of
+the PR's state only when a numbered wait is left open with a check-in not yet fired (stall_watch `stop`). A workflow
 list with stderr output reads unknown, and the watch runs. It prints nothing and exits 0 when no watch starts, for a
 draft or when another watcher already holds every PR it would watch. Any error exits 2 with an unknown
 line, never 1. It lists runs, and reads a run's status and jobs (one `gh` child per poll; API requests per poll unmeasured), 30 s apart for the first 4 minutes, then at
@@ -554,12 +555,17 @@ def adds_workflow(pr, repo, cwd):
         str(f.get("filename", "")).startswith(".github/workflows/") for f in files if isinstance(f, dict))
 
 
+def pr_state(p):
+    """A REST pull request's state: OPEN, CLOSED or MERGED. The list endpoint has `merged_at` only, so either marks a
+    merge. The one home of that reading: pr_fields and precompact_handoff's goal read call it."""
+    return "MERGED" if p.get("merged") or p.get("merged_at") else p["state"].upper()
+
+
 def pr_fields(p):
     """A REST pull request as the dict the watch reads: number, isDraft, headRefName, headRefOid, state
-    (OPEN, CLOSED, MERGED) and url. The list endpoint has `merged_at` only, so either marks a merge."""
+    (OPEN, CLOSED, MERGED) and url."""
     return {"number": p["number"], "isDraft": bool(p.get("draft")), "headRefName": p["head"]["ref"],
-            "headRefOid": p["head"]["sha"], "url": p["html_url"],
-            "state": "MERGED" if p.get("merged") or p.get("merged_at") else p["state"].upper()}
+            "headRefOid": p["head"]["sha"], "url": p["html_url"], "state": pr_state(p)}
 
 
 def current_branch(cwd):

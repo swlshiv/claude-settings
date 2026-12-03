@@ -224,10 +224,11 @@ try:
                     raise OSError("fake read failure")
                 return dict(spec["reading"])
             put("read_load", read_load)
+        # floor_call reads floor_hit from guard_rule9, so put() patches that module's name as well as guard's own.
         if spec.get("patch_floor") == "deny":
-            g.floor_hit = lambda tool, tool_input: "haiku"
+            put("floor_hit", lambda tool, tool_input: "haiku")
         elif spec.get("patch_floor") == "read":
-            g.floor_hit = lambda tool, tool_input: g.read_load() and ""
+            put("floor_hit", lambda tool, tool_input: g.read_load() and "")
         try:
             if spec["mode"] == "hit":
                 # The brake's two functions, called direct on the call's own payload (the probe's stdin), so a
@@ -1094,7 +1095,7 @@ lb_add("cloud: an agent's Agent call, memory 97.2%: refused, names the memory (o
        "22:25 CST)",
        lb_decision_check("Agent", lb_reading(memory_pct=97.2), "deny", LB_MEM_FULL, agent=LB_AGENT, reads=None,
                          remote=LB_CLOUD))
-# A cloud reader takes the /proc/meminfo path on any reported platform (guard.py's _read_memory tests is_cloud() before
+# A cloud reader takes the /proc/meminfo path on any reported platform (guard_load_brake.py's _read_memory tests is_cloud() before
 # the darwin arm), so this host reads meminfo, not the darwin counter. The fake serves both sources the same 97.2%, so
 # this case does not show which source was read. It pins that a cloud start at memory over 95% is refused.
 lb_add("cloud: Agent, a host that reports darwin reads /proc/meminfo, memory 97.2%, run_in_background false: refused, "
@@ -1173,21 +1174,22 @@ def cloud_name_check():
 
 
 def cloud_one_home_check():
-    """guard.py's brake guard holds guard_core's is_cloud: the cloud check has one home."""
+    """guard_load_brake.py holds guard_core's is_cloud: the brake reads the one cloud check."""
     import importlib
-    guard = _load_guard_module()
+    _load_guard_module()  # a fresh load: guard's import chain binds guard_load_brake, the module read below
     core = importlib.import_module("guard_core")
     helper = getattr(core, "is_cloud", None)
     if not callable(helper):
         return False, "guard_core has no is_cloud: the cloud check has no one home yet"
-    got = getattr(guard, "is_cloud", None)
+    brake = importlib.import_module("guard_load_brake")
+    got = getattr(brake, "is_cloud", None)
     if got is not helper:
-        return False, "guard.py's brake guard does not hold guard_core.is_cloud (it holds %r)" % (got,)
-    return True, "guard.py holds guard_core.is_cloud"
+        return False, "guard_load_brake does not hold guard_core.is_cloud (it holds %r)" % (got,)
+    return True, "guard_load_brake holds guard_core.is_cloud"
 
 
 lb_add('cloud check: guard_core.is_cloud exists and is True only for exactly "true"', cloud_name_check)
-lb_add("cloud check: guard.py's brake guard holds guard_core.is_cloud, one home", cloud_one_home_check)
+lb_add("cloud check: guard_load_brake holds guard_core.is_cloud, one home", cloud_one_home_check)
 
 
 # A CLOUD SESSION. With CLAUDE_CODE_REMOTE "true", a start call is refused at a full disk or at memory over 95%, and

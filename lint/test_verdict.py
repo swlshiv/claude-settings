@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fixture test for bin/verdict. Run: python lint/test_verdict.py -v"""
-import ast, os, re, shlex, shutil, signal, subprocess, sys, tempfile, time, types, unittest
+import ast, ctypes, os, re, shlex, shutil, signal, subprocess, sys, tempfile, threading, time, types, unittest
 from unittest import mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -2330,6 +2330,546 @@ class FailedSummary(unittest.TestCase):
         r, full = self.case(NODE_TAP_OK)
         self.assertIn("# fail 0", full, "the node summary never reached the log, so this run proves nothing")
         self.assert_pass(r)
+
+# The Windows tree kill of hooks/_nowindow.py: kill_tree on Windows, and run(..., tree=True) when its timeout fires. Each case starts a
+# real tree shaped like a cut run (python root, bash, python child, python grandchild). Every level is judged by a process handle:
+# WaitForSingleObject reads a process's end. Not by taskkill's exit code, and not by os.kill(pid, 0), where signal 0 is CTRL_C_EVENT.
+import git_bash  # noqa: E402  the one home of finding Git Bash (hooks/git_bash.py): never the System32 WSL launcher
+WIN_TREE_SKIP = "the Windows tree kill is judged through Windows process handles: it runs on Windows only (checks-windows-rest-2)"
+TREE_TIMEOUT = 8  # seconds the timed run gets: the four levels were ready in 0.8 to 1.8 s on this box, so 2 s could cut mid-start
+TREE_CAP = 20  # seconds a case waits for the tree to be ready, or for a level to end: a poll cap, well above a run
+TREE_ORDER = ("grand", "child", "bash", "root")  # deepest first, so a surviving grandchild is the failure a case names
+TREE_SCRIPT = r'''
+import os, subprocess, sys, threading
+kind, rec = sys.argv[1], sys.argv[2]
+
+
+def fwd(path):
+    return path.replace("\\", "/")
+
+
+def note(name, pid):
+    with open(rec, "a", encoding="utf-8") as f:
+        f.write("%s %d\n" % (name, pid))
+
+
+if kind == "root":
+    note("root", os.getpid())
+    env = dict(os.environ, TREE_PY=fwd(sys.executable), TREE_SELF=fwd(os.path.abspath(__file__)), TREE_REC=fwd(rec))
+    # The `; true` keeps bash alive as the parent: a lone command would be exec'd in place of bash.
+    subprocess.Popen([sys.argv[3], "-c", '"$TREE_PY" "$TREE_SELF" child "$TREE_REC"; true'], env=env)
+elif kind == "child":
+    note("bash", os.getppid())
+    note("child", os.getpid())
+    subprocess.Popen([sys.executable, os.path.abspath(__file__), "grand", rec])
+else:
+    note("grand", os.getpid())
+    with open(rec + ".ready", "w", encoding="utf-8") as f:  # written last: every level above has written its pid by now
+        f.write("ready")
+threading.Event().wait()
+'''
+EXITED_ROOT_SCRIPT = r'''
+import os, subprocess, sys
+# The child takes this process's stdout and stderr pipes: the pipes stay open after the root exits, so a wait on them reaches its cap.
+child = subprocess.Popen([sys.executable, "-c", "import threading; threading.Event().wait()"], stdin=subprocess.DEVNULL, stdout=1, stderr=2)
+with open(sys.argv[1], "w", encoding="utf-8") as f:
+    f.write("%d %d" % (os.getpid(), child.pid))
+'''
+PROCESS_TERMINATE, SYNCHRONIZE, WAIT_OBJECT_0 = 0x0001, 0x00100000, 0
+_KERNEL = {}
+
+
+def win_kernel32():
+    """kernel32 with the handle calls typed, so a handle is not cut to an int."""
+    if "k" not in _KERNEL:
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.restype, k.OpenProcess.argtypes = wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.WaitForSingleObject.restype, k.WaitForSingleObject.argtypes = wintypes.DWORD, [wintypes.HANDLE, wintypes.DWORD]
+        k.TerminateProcess.restype, k.TerminateProcess.argtypes = wintypes.BOOL, [wintypes.HANDLE, wintypes.UINT]
+        k.CloseHandle.restype, k.CloseHandle.argtypes = wintypes.BOOL, [wintypes.HANDLE]
+        _KERNEL["k"] = k
+    return _KERNEL["k"]
+
+
+def hold_process(pid):
+    """A handle to pid. While it is open the pid cannot be reused. Raises when pid has already ended."""
+    h = win_kernel32().OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, False, pid)
+    if not h:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return h
+
+
+def has_ended(h, cap):
+    """True once the process behind handle h has ended, within `cap` seconds. A wait on the handle, never a fixed sleep."""
+    return win_kernel32().WaitForSingleObject(h, int(cap * 1000)) == WAIT_OBJECT_0
+
+
+def end_held(handles):
+    """Ends each process a case still holds, by its handle, and closes the handle. Cleanup only: never a pid found by name."""
+    k = win_kernel32()
+    for h in handles:
+        k.TerminateProcess(h, 1)
+        k.CloseHandle(h)
+
+
+class ThreadPoll:
+    """What wait_for reads as `proc` for a run on a thread: the run has ended once the thread is no longer alive."""
+    def __init__(self, thread):
+        self.thread = thread
+
+    def poll(self):
+        return None if self.thread.is_alive() else 0
+
+
+@unittest.skipUnless(os.name == "nt", WIN_TREE_SKIP)
+class WindowsTreeKill(unittest.TestCase):
+    def setUp(self):
+        self.holds = {}
+
+    def start_tree(self):
+        """Writes the tree script into a fresh run folder. -> (record path, root command). The folder's cleanup is queued first, so
+        the processes a case holds end before it (cleanups run last-in first-out)."""
+        bash = git_bash.find_git_bash()
+        self.assertIsNotNone(bash, "Git Bash was not found: the tree's bash level cannot start")
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        script = os.path.join(d.name, "tree.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(TREE_SCRIPT)
+        rec = os.path.join(d.name, "levels.txt")
+        return rec, [sys.executable, script, "root", rec, bash]
+
+    def await_tree(self, rec, proc, out=None):
+        """Waits until the tree is ready. A run that ended first raises what it raised, so a crash stays a crash, not a red."""
+        wait_for(rec + ".ready", TREE_CAP, proc)
+        if os.path.exists(rec + ".ready"):
+            return
+        if out and "exc" in out:
+            raise out["exc"]
+        self.fail("the tree did not become ready within %s s of its start" % TREE_CAP)
+
+    def read_levels(self, rec):
+        levels = {}
+        with open(rec, encoding="utf-8") as f:
+            for line in f:
+                name, pid = line.split()
+                levels[name] = int(pid)
+        self.assertEqual(sorted(levels), sorted(TREE_ORDER), "the tree wrote %s, not all four levels" % sorted(levels))
+        return levels
+
+    def watch(self, levels):
+        """Holds every level while the tree is ready, so each one's end is read from its handle. Cleanup ends what is still held."""
+        self.addCleanup(lambda: end_held(list(self.holds.values())))
+        for name in TREE_ORDER:
+            self.holds[name] = hold_process(levels[name])
+
+    def assert_ended(self, levels, when):
+        for name in TREE_ORDER:
+            self.assertTrue(has_ended(self.holds[name], TREE_CAP), "%s pid %d still running %s" % (name, levels[name], when))
+
+    def test_run_tree_timeout_on_windows_ends_the_whole_tree(self):
+        rec, cmd = self.start_tree()
+        out = {}
+
+        def go():
+            try:
+                _nowindow.run(cmd, timeout=TREE_TIMEOUT, tree=True, capture_output=True)
+            except BaseException as exc:  # a crash is re-raised below, so it stays a crash
+                out["exc"] = exc
+        thread = threading.Thread(target=go, daemon=True)
+        thread.start()
+        self.await_tree(rec, ThreadPoll(thread), out)
+        levels = self.read_levels(rec)
+        self.watch(levels)
+        thread.join(TREE_TIMEOUT + TREE_CAP)
+        self.assertFalse(thread.is_alive(), "run(tree=True) did not return within its timeout plus %s s: the wait after the kill hangs" % TREE_CAP)
+        if "exc" in out and not isinstance(out["exc"], subprocess.TimeoutExpired):
+            raise out["exc"]
+        self.assertIn("exc", out, "run(tree=True) returned without reaching its timeout")
+        self.assert_ended(levels, "after the timed-out run")
+
+    def test_kill_tree_on_windows_ends_the_grandchild(self):
+        rec, cmd = self.start_tree()
+        root = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(root.kill)
+        self.await_tree(rec, root)
+        levels = self.read_levels(rec)
+        self.watch(levels)
+        _nowindow.kill_tree(root, signal.SIGTERM)
+        self.assert_ended(levels, "after kill_tree on Windows")
+
+    def test_control_taskkill_tree_ends_the_recorded_tree(self):
+        """Control on origin/main: the judge reads a death, and the tree is one that taskkill /T reaches from the root."""
+        rec, cmd = self.start_tree()
+        root = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(root.kill)
+        self.await_tree(rec, root)
+        levels = self.read_levels(rec)
+        self.watch(levels)
+        _nowindow.taskkill_tree(root.pid)
+        self.assert_ended(levels, "after taskkill_tree on the root")
+
+    def test_kill_tree_on_windows_skips_a_reaped_root(self):
+        root = subprocess.Popen([sys.executable, "-c", "pass"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        root.wait(timeout=TREE_CAP)
+        self.assertIsNotNone(root.poll(), "the root was not reaped, so this case proves nothing")
+        with mock.patch.object(_nowindow, "taskkill_tree") as taskkill:
+            _nowindow.kill_tree(root, signal.SIGTERM)
+        self.assertEqual(taskkill.call_count, 0, "kill_tree ran taskkill on a reaped root, whose pid may now belong to another process")
+
+    def test_run_tree_keeps_check_input_capture(self):
+        """tree=True keeps check, input and capture_output: for an empty and a full-size stdin, on success and on a nonzero exit,
+        the same result or CalledProcessError as subprocess.run. The timeout is set and does not fire, so run takes the tree path."""
+        echo = [sys.executable, "-c",
+                "import sys; data = sys.stdin.buffer.read(); sys.stdout.buffer.write(data.upper()); "
+                "sys.stderr.buffer.write(b'warn'); sys.exit(int(sys.argv[1]))"]
+        for data in (b"", b"ab" * 150000):
+            for code in ("0", "3"):
+                with self.subTest(stdin_bytes=len(data), exit=code):
+                    want = self.checked(subprocess.run, echo + [code], data, timeout=TREE_CAP)
+                    got = self.checked(_nowindow.run, echo + [code], data, tree=True, timeout=TREE_CAP)
+                    expect = "raised" if code == "3" else "returned"
+                    self.assertEqual(got[0], expect, "run(tree=True, timeout=, check=True) on exit %s gave %s, want %s" % (code, got[0], expect))
+                    self.assertEqual(got, want, "run(tree=True, check=True, input=, capture_output=True) differs from subprocess.run")
+
+    def test_run_tree_skips_taskkill_for_an_exited_root(self):
+        """The root exits before the timeout, and its child holds the stdout pipe, so the wait reaches the cap. _run_tree must not run
+        taskkill on the root's pid, which a later process may hold by then. The call still ends within its bound."""
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        script = os.path.join(d.name, "exited_root.py")
+        rec = os.path.join(d.name, "pids.txt")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(EXITED_ROOT_SCRIPT)
+        out = {}
+
+        def go():
+            try:
+                _nowindow.run([sys.executable, script, rec], timeout=TREE_TIMEOUT, tree=True, capture_output=True)
+            except BaseException as exc:  # a crash is re-raised below, so it stays a crash
+                out["exc"] = exc
+        with mock.patch.object(_nowindow, "taskkill_tree") as taskkill:
+            thread = threading.Thread(target=go, daemon=True)
+            thread.start()
+            thread.join(TREE_TIMEOUT + TREE_CAP)
+        self.assertFalse(thread.is_alive(), "run(tree=True) did not return within its timeout plus %s s: the wait after the cut hangs" % TREE_CAP)
+        self.assertIsInstance(out.get("exc"), subprocess.TimeoutExpired, "run(tree=True) did not raise TimeoutExpired at its timeout: %r" % (out.get("exc"),))
+        with open(rec, encoding="utf-8") as f:
+            root, child = (int(p) for p in f.read().split())
+        held = hold_process(child)
+        self.addCleanup(end_held, [held])  # the child outlives the run: this case ends it
+        ran = [c.args[0] for c in taskkill.call_args_list]
+        self.assertNotIn(root, ran, "run(tree=True) ran taskkill on pid %d after that root had exited, so the pid may name another process" % root)
+
+    @staticmethod
+    def checked(runner, cmd, data, **kw):
+        try:
+            done = runner(cmd, input=data, capture_output=True, check=True, **kw)
+        except subprocess.CalledProcessError as exc:
+            return ("raised", exc.cmd, exc.returncode, exc.stdout, exc.stderr)
+        return ("returned", done.args, done.returncode, done.stdout, done.stderr)
+
+
+# The Windows hang stop of bin/verdict (decision hang-stop): a step with no output and no CPU in its tree for N s is stopped. Each case runs
+# verdict over a real child tree with VERDICT_HANG_SECONDS=4. Liveness is read through process handles (hold_process, has_ended), never by
+# alive() or os.kill(pid, 0), where signal 0 is CTRL_C_EVENT. Output goes to a file, never a pipe, so a grandchild that outlives its step
+# cannot hold a read open. Each fixture process writes its own pid file, so the cleanup can end it.
+WIN_HANG_SKIP = "the Windows hang stop reads the process table and CPU through ctypes: it runs on Windows only"
+HANG_WIN_N = 4  # VERDICT_HANG_SECONDS for every case here
+HANG_WIN_STOP_CAP = 40  # s a stop must land in: a silent tree is stopped about N + 2 s after silence, and this sits under case 1's 60 s child
+HANG_WIN_RUN_CAP = 120  # s a run that must not be stopped may take: its busy part is 10 s
+CNW = _nowindow.CREATE_NO_WINDOW  # a fixture child opens no console window
+HANG_WIN_NOTE = ("import os\n"
+                 "def note(path, pid=None):  # the pid, written under a tmp name and renamed, so a reader sees it whole\n"
+                 "    tmp = path + '.tmp'\n"
+                 "    with open(tmp, 'w') as f: f.write(str(os.getpid() if pid is None else pid))\n"
+                 "    os.replace(tmp, path)\n")
+BUSY_BODY = "end = time.time() + 10\nwhile time.time() < end: pass\n"  # a silent child that burns CPU for 10 s
+BUSY_SHORT = "end = time.time() + 1.5\nwhile time.time() < end: pass\n"  # a silent child that burns CPU for 1.5 s, then ends
+
+
+def read_text(path):
+    with open(path, encoding="utf-8", errors="replace") as h:
+        return h.read()
+
+
+class FakeSnapshot:
+    """kernel32 for _nowindow.win_process_table, with fixed rows: a Toolhelp walk over rows (pid, ppid, created), and GetProcessTimes
+    that reads each row's creation time back. A handle is 1000 + pid, so GetProcessTimes finds the row it belongs to."""
+    def __init__(self, rows):
+        self.rows, self.born, self.at = rows, {pid: made for pid, _, made in rows}, 0
+
+    def CreateToolhelp32Snapshot(self, flags, pid):
+        return 1
+
+    def fill(self, ref):  # ref is ctypes.byref of the walk's entry; _obj is that structure
+        if self.at == len(self.rows): return False
+        pid, ppid, _ = self.rows[self.at]
+        self.at += 1
+        ref._obj.th32ProcessID, ref._obj.th32ParentProcessID = pid, ppid
+        return True
+
+    def Process32FirstW(self, snap, ref):
+        self.at = 0
+        return self.fill(ref)
+
+    def Process32NextW(self, snap, ref):
+        return self.fill(ref)
+
+    def OpenProcess(self, access, inherit, pid):
+        return 1000 + pid
+
+    def GetProcessTimes(self, handle, made, gone, kernel, user):
+        made.dwLowDateTime = self.born[handle - 1000]
+        kernel.dwLowDateTime = 1  # a sliver of CPU, so the row reads as a time and not as unreadable
+        return True
+
+    def CloseHandle(self, handle):
+        return True
+
+
+@unittest.skipUnless(os.name == "nt", WIN_HANG_SKIP)
+class WindowsHangStop(unittest.TestCase):
+    def setUp(self):
+        self.held = []
+
+    def run_folder(self):
+        """One folder per case, under RUN_FOLDER. Cleanups run last-in first-out: the processes the case holds end first, then the folder goes."""
+        d = tempfile.TemporaryDirectory(dir=RUN_FOLDER)
+        self.addCleanup(d.cleanup)
+        self.addCleanup(self.end_held_processes)
+        return d.name
+
+    def hold(self, pid):
+        """A handle to pid, held until the case ends. The handle reads the pid's end, and keeps the pid from being reused."""
+        self.held.append(hold_process(pid))
+        return self.held[-1]
+
+    def end_held_processes(self):
+        """Cleanup: ends each process the case holds and waits for its end, so no file it holds keeps the run folder."""
+        k = win_kernel32()
+        for h in self.held:
+            k.TerminateProcess(h, 1)
+            has_ended(h, TREE_CAP)
+            k.CloseHandle(h)
+        self.held = []
+
+    def script(self, d, name, body):
+        """Writes one fixture script into d. The pid-file helper comes first; body is Python source."""
+        path = os.path.join(d, name)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(HANG_WIN_NOTE + "import subprocess, sys, time\n" + body)
+        return path
+
+    def start(self, d, script, launcher=None):
+        """Starts verdict over script with VERDICT_HANG_SECONDS=4 and its log in d. Its handle is held. launcher, when given, is a script
+        that runs verdict in its own process (see job_refused_launcher). -> (the Popen, the output file, the log)."""
+        env = dict(os.environ)
+        for name in ("VERDICT_HEARTBEAT", "STALL_WATCH_BEAT", "VERDICT_FULL_LOG", "VERDICT_LOG"):
+            env.pop(name, None)  # the caller's values must not reach these runs (rule: set or strip each variable the code reads)
+        env["VERDICT_HANG_SECONDS"] = str(HANG_WIN_N)
+        env["VERDICT_LOG"] = os.path.join(d, "v.log")
+        out = os.path.join(d, "out.txt")
+        argv = [sys.executable, V, sys.executable, script] if launcher is None else [sys.executable, launcher, V, sys.executable, script]
+        with open(out, "wb") as fh:
+            proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=fh, stderr=subprocess.STDOUT, env=env, creationflags=CNW)
+        self.hold(proc.pid)
+        return proc, out, env["VERDICT_LOG"]
+
+    def job_refused_launcher(self, d):
+        """A launcher script for start(launcher=...). It runs verdict in its own process, with _nowindow.put_in_job replaced by a stand-in
+        that makes no job: proc.job is None and False comes back, as the real put_in_job does when the job cannot be made. verdict ignores
+        that return, so the no-job path (job_cpu reads None) is the real one. The stand-in writes a marker first, so the case can show the
+        refusal ran in verdict's own process. -> (the launcher's path, the marker's path)."""
+        marker = os.path.join(d, "job-refused.txt")
+        hooks = os.path.abspath(os.path.join(HERE, "..", "hooks"))
+        body = ("import runpy\n"
+                "sys.path.insert(0, %r)\n"
+                "import _nowindow\n"
+                "def refused(proc):\n"
+                "    note(%r)\n"
+                "    proc.job = None\n"
+                "    return False\n"
+                "_nowindow.put_in_job = refused\n"
+                "sys.argv = sys.argv[1:]\n"
+                "runpy.run_path(sys.argv[0], run_name='__main__')\n") % (hooks, marker)
+        return self.script(d, "refuse_job.py", body), marker
+
+    def await_pid(self, proc, path, what):
+        """The pid that a fixture process wrote to path. Fails when the file does not appear before verdict ends."""
+        if not wait_for(path, HANG_WIN_STOP_CAP, proc):
+            self.fail("fixture: %s never wrote its pid file, so the case cannot reach its subject" % what)
+        return int(read_text(path))
+
+    def finish(self, proc, cap, what):
+        """verdict's rc once it returns within cap seconds. A verdict still running at cap fails the case."""
+        try:
+            proc.wait(timeout=cap)
+        except subprocess.TimeoutExpired:
+            self.fail("verdict did not %s within %d s with VERDICT_HANG_SECONDS=%d" % (what, cap, HANG_WIN_N))
+        return proc.returncode
+
+    @staticmethod
+    def hang_lines(text):
+        """The output lines that match bin/verdict's HANG line, read from the one home (hooks/_nowindow.py)."""
+        return [l for l in text.splitlines() if _nowindow.HANG_LINE.search(l)]
+
+    def test_idle_silent_child_is_stopped(self):
+        """An idle child that prints nothing and sleeps 60 s is stopped at N = 4 s. verdict prints one HANG line and exits HANG_EXIT
+        well before the child's 60 s (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        script = self.script(d, "fx.py", "note(%r)\ntime.sleep(60)\n" % child)
+        proc, out, _ = self.start(d, script)
+        self.hold(self.await_pid(proc, child, "the child"))
+        rc = self.finish(proc, HANG_WIN_STOP_CAP, "stop a silent idle child")
+        text = read_text(out)
+        self.assertEqual(len(self.hang_lines(text)), 1, "verdict printed no HANG line for a silent idle child: " + text)
+        self.assertEqual(rc, _nowindow.HANG_EXIT, "verdict exited %s for a silent idle child, not HANG_EXIT: %s" % (rc, text))
+
+    def test_job_unavailable_silent_idle_child_is_not_stopped(self):
+        """The child's job cannot be made, so job_cpu reads None and no sample is taken. A silent child that sleeps 10 s is not stopped at
+        N = 4 s: no sample is no stop. verdict reads PASS, rc 0, and the child reaches its end (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        script = self.script(d, "fx.py", "note(%r)\ntime.sleep(10)\nprint('END-MARK', flush=True)\n" % child)
+        launcher, marker = self.job_refused_launcher(d)
+        proc, out, log = self.start(d, script, launcher=launcher)
+        self.hold(self.await_pid(proc, child, "the child"))
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent idle child with no job")
+        text = read_text(out)
+        self.assertTrue(os.path.exists(marker), "scope: put_in_job was not refused, so the case never reaches the no-job path: " + text)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a silent idle child with no job as a hang: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a silent idle child with no job, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the silent idle child was stopped before its end")
+
+    def test_busy_grandchild_of_an_ended_parent_keeps_the_silent_child_running(self):
+        """F2. The child starts a middle process, which starts a busy grandchild and ends at once. The child then waits, silent, for the
+        grandchild to end. The grandchild's parent has ended, so only the job's CPU shows the grandchild's work: at N = 4 s verdict reads
+        PASS, rc 0, and the child reaches its end (decision hang-stop). The middle's end is the child's marker, written only after
+        subprocess.run returns, so the case holds no handle on the middle's pid and cannot race its exit."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        middle_ended = os.path.join(d, "middle.ended")
+        grand = os.path.join(d, "grand.pid")
+        done = os.path.join(d, "grand.done")
+        busy = self.script(d, "busy.py", BUSY_BODY + "note(%r)\n" % done)
+        middle = self.script(d, "middle.py", "g = subprocess.Popen([sys.executable, %r], creationflags=%d)\nnote(%r, g.pid)\n"
+                             % (busy, CNW, grand))
+        body = ("note(%r)\n"
+                "subprocess.run([sys.executable, %r], creationflags=%d)\n"
+                "note(%r)\n"
+                "while not os.path.exists(%r): time.sleep(0.2)\n"
+                "print('END-MARK', flush=True)\n") % (child, middle, CNW, middle_ended, done)
+        proc, out, log = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, child, "the child"))
+        g = self.hold(self.await_pid(proc, grand, "the grandchild"))
+        self.assertTrue(wait_for(middle_ended, TREE_CAP, proc), "scope: the middle process did not end before verdict did, so the grandchild's parent has not ended")
+        self.assertFalse(has_ended(g, 0), "scope: the busy grandchild ended before the run, so the case proves nothing")
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent child whose busy grandchild outlived its parent")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a silent child whose busy grandchild outlived its parent: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a silent child whose busy grandchild outlived its parent, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the silent child was stopped before the grandchild ended")
+
+    def test_silent_busy_child_is_not_stopped(self):
+        """Control, green on today's code. A child that prints nothing and burns CPU for 10 s advances its CPU, so at N = 4 s it is not
+        stopped: verdict reads PASS, rc 0, and the child reaches its end marker (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        script = self.script(d, "fx.py", "note(%r)\n" % child + BUSY_BODY + "print('END-MARK', flush=True)\n")
+        proc, out, log = self.start(d, script)
+        self.hold(self.await_pid(proc, child, "the child"))
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent busy child")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a silent busy child as a hang: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a silent busy child, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the silent busy child was stopped before its end")
+
+    def test_silent_busy_grandchild_keeps_an_idle_child_running(self):
+        """Control, green on today's code. The child waits on a grandchild that burns CPU for 10 s and prints nothing. The child is idle,
+        so only the CPU of the tree keeps the run from a stop: verdict reads PASS, rc 0, and the child reaches its end (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        grand = os.path.join(d, "grand.pid")
+        busy = self.script(d, "busy.py", BUSY_BODY)
+        body = ("note(%r)\n"
+                "g = subprocess.Popen([sys.executable, %r], creationflags=%d)\n"
+                "note(%r, g.pid)\n"
+                "g.wait()\n"
+                "print('END-MARK', flush=True)\n") % (child, busy, CNW, grand)
+        proc, out, log = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, child, "the child"))
+        g = self.hold(self.await_pid(proc, grand, "the grandchild"))
+        self.assertFalse(has_ended(g, 0), "scope: the busy grandchild ended before the run, so the case proves nothing")
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end an idle child with a busy grandchild")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped an idle child whose grandchild was busy: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for an idle child with a busy grandchild, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the idle child was stopped before its busy grandchild ended")
+
+    def test_after_a_hang_stop_the_silent_grandchild_is_gone(self):
+        """An idle child with a silent idle grandchild is stopped at N = 4 s. After the HANG line and HANG_EXIT, the grandchild's own
+        pid file names a process that has ended, read through its handle (decision hang-stop)."""
+        d = self.run_folder()
+        child = os.path.join(d, "child.pid")
+        grand = os.path.join(d, "grand.pid")
+        sleepy = self.script(d, "sleepy.py", "note(%r)\ntime.sleep(300)\n" % grand)
+        body = ("note(%r)\n"
+                "subprocess.Popen([sys.executable, %r], creationflags=%d)\n"
+                "time.sleep(300)\n") % (child, sleepy, CNW)
+        proc, out, _ = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, child, "the child"))
+        g = self.hold(self.await_pid(proc, grand, "the grandchild"))
+        self.assertFalse(has_ended(g, 0), "scope: the silent grandchild ended before the stop, so the case proves nothing")
+        rc = self.finish(proc, HANG_WIN_STOP_CAP, "stop a silent idle tree")
+        text = read_text(out)
+        self.assertEqual(len(self.hang_lines(text)), 1, "verdict printed no HANG line for a silent idle tree: " + text)
+        self.assertEqual(rc, _nowindow.HANG_EXIT, "verdict exited %s for a silent idle tree, not HANG_EXIT: %s" % (rc, text))
+        self.assertTrue(has_ended(g, HANG_WIN_STOP_CAP), "the HANG stop left the silent grandchild %d running" % int(read_text(grand)))
+
+    def test_short_busy_children_between_samples_are_not_stopped(self):
+        """F1, end to end. A silent root sleeps 3 s, then runs a child that burns CPU for 1.5 s, six times, and prints nothing. Each
+        child starts and ends between two samples, so only the CPU of the job shows the work. At N = 4 s every 4 s window holds part of
+        a child's run: verdict reads PASS, rc 0, and the root reaches its end (decision hang-stop)."""
+        d = self.run_folder()
+        root = os.path.join(d, "root.pid")
+        count = os.path.join(d, "children.txt")
+        busy = self.script(d, "busy.py", BUSY_SHORT)
+        body = ("note(%r)\n"
+                "for _ in range(6):\n"
+                "    time.sleep(3)\n"
+                "    subprocess.run([sys.executable, %r], creationflags=%d)\n"
+                "    with open(%r, 'a') as f: f.write('x')\n"
+                "print('END-MARK', flush=True)\n") % (root, busy, CNW, count)
+        proc, out, log = self.start(d, self.script(d, "fx.py", body))
+        self.hold(self.await_pid(proc, root, "the root"))
+        rc = self.finish(proc, HANG_WIN_RUN_CAP, "end a silent step whose short busy children ran between samples")
+        text = read_text(out)
+        self.assertEqual(self.hang_lines(text), [], "verdict stopped a step whose short busy children ran between samples: " + text)
+        self.assertEqual(rc, 0, "verdict exited %s for a step that ran to its end, not 0: %s" % (rc, text))
+        self.assertTrue(text.startswith("PASS "), text)
+        self.assertIn("END-MARK", read_text(log), "the step was stopped before its end")
+        self.assertEqual(len(read_text(count)), 6, "fixture: the six busy children did not all run, so the case proves nothing")
+
+    def test_win_process_table_leaves_out_a_pid_reused_after_its_parent(self):
+        """F5. A process created before its recorded parent is not that parent's child: the parent's pid was reused. The snapshot is
+        fixed: parent 10 created at 200, a real child 11 created at 300, and a row 12 with parent 10 created at 100. Row 12 stays in
+        the table and is left out of kids (decision hang-stop)."""
+        fake = FakeSnapshot([(10, 1, 200), (11, 10, 300), (12, 10, 100)])
+        entry = _nowindow._win_api()[1]  # the real PROCESSENTRY32W, so the fake fills the layout the code reads
+        with mock.patch.object(_nowindow, "_win_api", lambda: (fake, entry, None)):
+            rows, kids, note = _nowindow.win_process_table()
+        self.assertEqual(note, "", "scope: the fake snapshot did not answer, so the table was not read: " + note)
+        self.assertEqual(sorted(rows), ["10", "11", "12"], "scope: the fake snapshot's rows are not all in the table")
+        self.assertIn("11", kids.get("10", []), "a child created after its parent is not listed as the parent's kid")
+        self.assertNotIn("12", kids.get("10", []), "a process created before its parent is listed as the parent's kid")
+
 
 def tearDownModule():
     shutil.rmtree(RUN_FOLDER, ignore_errors=True)  # test-temp-standard: teardown removes the run folder

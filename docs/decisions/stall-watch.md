@@ -15,10 +15,10 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
 - The hook (`--hook`, a PreToolUse hook on Bash) returns `updatedInput` only for a call with
   `run_in_background` true. It sets no permission decision, so no permission changes. A foreground call
   gets no output, with or without `agent_id`: Claude Code checks permission rules on a hook's rewritten
-  input.
+  input. A background call from a worktree agent also gets no output (section "Worktree agents are skipped").
 - For a background call whose payload has a valid `agent_id` (17 lowercase hex), the one addition is the
-  agent marker: `export CLAUDE_AGENT_ID=<id>` and a newline ahead of the wrapper, so each process the job
-  execs holds the id (decision `when-a-worktree-may-be-removed`, the marker rule).
+  agent marker: `export CLAUDE_AGENT_ID=<id>` and a newline ahead of the wrapper (not for a worktree agent's
+  call, which is skipped), so each process the job execs holds the id (decision `when-a-worktree-may-be-removed`, the marker rule).
 - The original command stays as unquoted top-level shell code inside `{ ... }`, so a settings deny rule
   still sees it. Allow rules still match a rewritten command.
 - The STALL line lists the job's shell and every process under it, parent first, so stopping them in line
@@ -275,6 +275,16 @@ The one-week count is not built, so the guard's false alarms after the fix are u
 Its form when built: an on-demand reader over transcripts already written, with no new log, timer or process (rule `outcomes-mechanize-rules`).
 Its named reader is the consultant, who runs it once, on Dec 2, 2026.
 Its todo line is `stall-watch-week-count` in docs/todo.md.
+
+## Worktree agents are skipped: owner ruling, Nov 29, 2026
+
+The harness refuses every wrapped background Bash call from an isolated worktree agent (629 of 635 calls refused since Nov 27). At 02:33 CST on Nov 29 the owner said "approved for now" to the skip, for this named change only.
+
+- The hook returns nothing for a background call whose payload has an `agent_id` and whose `cwd` is `.claude/worktrees/agent-<agent_id>` or a folder below it (`in_agent_worktree`). The command runs as typed.
+- The check is a path read of the payload. It reads and writes no file, because the hook runs on every Bash call. An `agent-<id>0` folder is not a match, and a `cwd` with no `agent_id` is not a match.
+- Lost for those calls: the 300 s stall report, and the `CLAUDE_AGENT_ID` marker, so `agent_end_reap` (decision `agent-end-reap-stops-what-a-finished-agent-left`) and the sweep miss the leftovers of such a call.
+- The owner leans toward measuring first. Debt `worktree-bg-unwatched` holds the probe; until it reports, how often a skipped call stalls or leaves a process is unmeasured.
+- Debt: `worktree-bg-unwatched`.
 
 Kind: process
 Home: hooks/stall_watch.py

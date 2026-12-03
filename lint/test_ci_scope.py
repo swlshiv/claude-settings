@@ -764,6 +764,18 @@ class Scope(FlagAsserts, unittest.TestCase):
             with self.subTest(path=p):
                 self.assertEqual(self.true_set(run([p], existing=[p])), {"shell_macos", "code"})
 
+    # bin/compile-queue is the Mac-wide queue's launcher. hooks/test_lease.py runs it under `code` (checks-hooks), and the queue is
+    # macOS only, so the shell-macos job runs too. Named failure: without the arm the path falls to the catch-all and turns every flag on.
+    def test_compile_queue_launcher_edit_turns_on_only_the_macos_shell_job_and_code(self):
+        self.assertEqual(self.true_set(run(["bin/compile-queue"], existing=["bin/compile-queue"])), {"shell_macos", "code"})
+
+    # hooks/compile_queue.py keeps the hooks arm's flags (rest, macOS, code, guard; sweep is a derived flag, outside ALL) and adds the
+    # shell-macos job: the queue's no-op gate reads uname, so its Mac job runs too. Named failure: without the shell-macos add, that job
+    # skips a queue change.
+    def test_compile_queue_module_edit_also_turns_on_the_macos_shell_job(self):
+        self.assertEqual(self.true_set(run(["hooks/compile_queue.py"], existing=["hooks/compile_queue.py"])),
+                         {"checks_windows_rest", "checks_macos", "code", "guard", "shell_macos"})
+
     # bin/shoot's suite installs a browser, so its own paths and the browser installers turn `shoot` on. An edit sets
     # `code` and `shoot` and no other flag in true_set (checks_guard is outside ALL; the cases below pin it).
     # An unrelated code change leaves `shoot` off.
@@ -2290,15 +2302,16 @@ class LintStepWorkflow(unittest.TestCase):
         self.scope = job_block(self.text, "scope")
 
     def step_if(self, name):
-        """The `if:` of the `checks` job's step named `name`, without its keep-running guard (split.keep_running_off). A missing step,
-        or a step with no if:, fails by name."""
+        """The `if:` of the lint family's step named `name` (merge.lintJobs: checks and the jobs it names), without its keep-running
+        guard (split.keep_running_off). A missing step, or a step with no if:, fails by name."""
         self.assertIsNotNone(self.checks, "checks.yml has no checks job")
-        for s in step_blocks(self.checks):
-            if step_key(s, "name") == name:
-                raw = step_key(s, "if")
-                self.assertIsNotNone(raw, f"the step {name!r} has no if:")
-                return split.keep_running_off(raw)
-        self.fail(f"the checks job has no step named {name!r}")
+        for job in split.LINT_FAMILY:
+            for s in step_blocks(job_block(self.text, job) or ""):
+                if step_key(s, "name") == name:
+                    raw = step_key(s, "if")
+                    self.assertIsNotNone(raw, f"the step {name!r} has no if:")
+                    return split.keep_running_off(raw)
+        self.fail(f"no job of the lint family {list(split.LINT_FAMILY)} has a step named {name!r}")
 
     def test_each_lint_step_names_its_flag_and_the_pull_request_condition(self):
         for flag, names in LINT_STEPS.items():

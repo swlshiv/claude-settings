@@ -21,7 +21,7 @@ A SessionStart hook is not a PreToolUse hook, and it does not list the start too
 The hook acts on source `startup` only. A resume, compact, clear or fork prints nothing.
 
 1. No model check (owner, 2026-11-18 19:03 CST, "if i say haiku it should work, there shouldnt be any guards on a FLOOR"; consultant pick, same time). `start_check.py` `flag_text` reads no model. A started session cannot read the owner's model name (`guard.py` `owner_names_model`), so a Haiku start is not flagged.
-2. The full-machine load brake. Local sessions only. `guard.py` `read_load` reads the load once. `guard.py` `load_full` names each reading over the full line: memory over 95% (`hooks/guard.py: LOAD_FULL_MEMORY = 95.0`), or disk free under the smaller of 5% and 5 GB. A cloud session skips this check.
+2. The full-machine load brake. Local sessions only. `guard_load_brake.py` `read_load` reads the load once. `guard_load_brake.py` `load_full` names each reading over the full line: memory over 95% (`hooks/guard_load_brake.py: LOAD_FULL_MEMORY = 95.0`), or disk free under the smaller of 5% and 5 GB. A cloud session skips this check.
 3. A run prints one flag at most.
 4. It fails open. A failed import of `guard`, a bad payload, a payload that is not an object, or any error prints nothing and exits 0. A broken check lets a start through with no flag. That is the choice: a session must still start.
 

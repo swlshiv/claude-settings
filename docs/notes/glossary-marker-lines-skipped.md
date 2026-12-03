@@ -1,0 +1,1 @@
+- glossary-marker-lines-skipped: PR 4064 (concept glossary skip), finding F1 (nit): lint/check_glossary.py (line 536) skips the two marker lines whole. Seen: 2026-11-29 x1

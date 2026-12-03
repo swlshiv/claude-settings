@@ -1,0 +1,215 @@
+# Concept: owner-grants
+
+Owner grants covers the permissions the owner gives, the owner's typed overrides, and auto mode. A ruling or record belongs here when its subject is a permission the owner gives (standing, one-act or relayed; its scope, holder, head binding or expiry), a typed override (word, length, reach), or an auto-mode allow entry or prompt. Role powers go to roles, guard refusals to guards, and merge flow to merging. Each member below is a ruling by its id in the ruled store or a record by its slug, and the list under "Rulings" is generated from those members, never edited by hand: change the member list, then run `python3 lint/hook_catalog.py --concepts`.
+
+## Members
+
+- record: owner-override
+- record: standing-merge-grant
+- record: auto-mode-owner-acts
+- record: relayed-grant-read-from-page
+- record: grant-reaches-lanes
+- record: opus-grant-expires
+- record: main-branch-protection
+- record: session-tiers
+- record: owner-feedback-inbox
+- record: browser-prompts-are-the-apps
+- ruling: explore-veto-override
+- ruling: lane-draft-pr-grant-owner
+- ruling: merge-3097-as-is
+- ruling: override-lastline-gates-pick
+- ruling: override-status-block-320
+- ruling: ow-22-q-max-past-rates-a
+- ruling: ow-24-q-max-past-rates-a
+- ruling: ow-27-q-max-past-rates-a
+- ruling: own-3474-any-standing-merge-c
+- ruling: own-748-b-rule-4
+- ruling: own-753-a-relayed-grant-entry
+- ruling: own-759-b-label-allow-entry
+- ruling: own-761-d-task-scoped-opus
+- ruling: own-774-b-record-form-grant
+- ruling: own-777-a-lanes-stay-auto
+- ruling: own-778-a-reword-offer-for-lane
+- ruling: own-779-b-agent-end-later
+- ruling: own-780-c-round-4-3288
+- ruling: own-783-b-interim-narrow-end
+- ruling: own-786-c-base-red-ok-settings
+- ruling: own-789-a-round-5-one-fix
+- ruling: own-790-a-any-head-3264
+- ruling: own-817-a-priority-rows
+- ruling: own-818-c-owner-edit
+- ruling: own-825-rush-grant-line-fix
+- ruling: own-839-a-review-record-allow-entry
+- ruling: own-844-a-page-grant-as-lane-flag
+- ruling: own-846-a-clean-merge-main-no-verifier
+- ruling: own-847-a-line-19-same-exception
+- ruling: own-879-a-record-print-override
+- ruling: own-905-a-banchi-1106-pin
+- ruling: own-907-a-fix-on-red-main
+- ruling: own-913-a-merge-any-repo-grant-line
+- ruling: own-918-a-grant-lint-unknown-2860
+- ruling: own-consultant-relay-allow-a
+- ruling: own-consultant-speaks-for-owner
+- ruling: own-goal-dont-wait-on-me
+- ruling: own-lane-lint-allow-b
+- ruling: own-lane-merge-allow-entry-a
+- ruling: own-lanes-merge-claude-settings-prs
+- ruling: own-local-autonomy-like-cloud
+- ruling: own-merge-3545-now
+- ruling: own-merge-tool-audit-opus
+- ruling: own-overlaps-standing-grant
+- ruling: own-r12-standing-merge-authority
+- ruling: own-reinstall-allow-a
+- ruling: own-runner-merges-plan-order
+- ruling: owner-haiku-word-no-floor
+- ruling: r12
+- ruling: r13
+- ruling: runner-merge-main-grant
+- ruling: widening-guideline-278
+- ruling: r18
+- ruling: r21
+- ruling: own-everyone-merges
+- ruling: own-triage-merges-page-prs
+- ruling: own-906-b-page-prs-class
+- ruling: own-tiny-fixes-b
+- ruling: own-draft-rebase-lanes
+- ruling: own-3381-replacing-pr-same-act
+- ruling: own-820-c-five-repos
+- ruling: own-reinstall-no-review
+- ruling: own-856-b-overrule-791-2
+- ruling: ow-15-q-max-past-rates-a
+- ruling: ow-32-q-max-past-rates-a
+
+## Rulings
+
+<!-- concept-rulings:begin -->
+Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
+
+Built from records commit 901345d5aa1f32153a57f9c7046c5e5ce0cfc2cb
+
+- owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
+- owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
+- owner, 2026-11-16T14:12:00-06:00: `"a (recommended): you type here 'yes, add the Lane Own Merge allow entry'."` — store own-lane-merge-allow-entry-a, step merge-on-lint-pass
+- owner, 2026-11-16T13:34:21-06:00: `"A: Yes: the consultant adds the line as worded under Standing grants"` — store own-913-a-merge-any-repo-grant-line, step rewrite-merge-decisions-for-lane-merge
+- owner, 2026-11-16T13:33:52-06:00: `"A: Grant the lint-unknown flag once for PR 2860"` — store own-918-a-grant-lint-unknown-2860, step lane-lint-unknown-on-ready-pr
+- owner, 2026-11-16T12:58:00-06:00: `"No now everyone merges message consultant, ensure it gives you the shpeal, and then spread the message to your lanes"` — store own-everyone-merges, step rewrite-merge-decisions-for-lane-merge
+- owner, 2026-11-15T23:22:00-06:00: `"runner 12’s repos it has standing merge authority in just like any session anything can merge rn isnt that not a surprise"` — store own-r12-standing-merge-authority
+- owner, 2026-11-15T21:02:00-06:00: `"Yes, the named page PRs, each at its live head, when its lane lint passes and its review record is at that head."` — store own-906-b-page-prs-class
+- owner, 2026-11-15T21:01:00-06:00: `"yes merge of course"` — store own-907-a-fix-on-red-main, step ci-pin-required-checks-tests
+- owner, 2026-11-15T19:40:00-06:00: `"yes on 905"` — store own-905-a-banchi-1106-pin, step banchi-1106-pin-checks
+- owner, 2026-11-15T18:10:00-06:00: `"yes merge 3545 now. in general things shouldnt have had to wait for other stuff behind to merge imagine sand shifting through multiple strainers in a sense man cmon we’ve talked abt this"` — store own-merge-3545-now, step ready-no-queue-wait
+- owner, 2026-11-15T11:52:54-06:00: `"a"` — store own-879-a-record-print-override, step merge-role-raw-paths
+- owner, 2026-11-15T11:39:47-06:00: `"b"` — store own-856-b-overrule-791-2, step allow-merge-base-red-ok
+- owner, 2026-11-15T11:37:01-06:00: `"Add the size bound and let any standing session merge, consultant and arbiter included"` — store own-3474-any-standing-merge-c, step merge-role-proof-follows-b
+- owner, 2026-11-15T11:30:50-06:00: `"b"` — store own-lane-lint-allow-b, step lane-lint-background-refused
+- owner, 2026-11-15T11:29:00-06:00: `"a"` — store own-consultant-relay-allow-a, step allow-consultant-relayed-yes
+- owner, 2026-11-15T11:12:00-06:00: `"lanes can merge claude settings prs yes i thought thats alrdy decided"` — store own-lanes-merge-claude-settings-prs, step rewrite-merge-decisions-for-lane-merge — newer ruling: own-merge-or-hand-off-by-speed
+- owner, 2026-11-15T07:07:00-06:00: `"A same-tree replacing PR is the same act as the owner's 'a' (01:43 CST Nov 15, item 865). The owner's 'a' granted landing #3381's change as is; a new PR number with the identical tree and nothing wider lands exactly that change."` — store own-3381-replacing-pr-same-act, step start-session-not-pretooluse
+- owner, 2026-11-15T00:50:00-06:00: `"owner 00:49 CST: "one reviewer before it merges thats still just another subagent within the same session tho? it doesnt need a spawn"; owner 00:50 CST: "so B"; owner 00:53 CST: "u can prob j drive this point to main and tell the sessions too and given i believe (pls confirm) that we’ve landed that all sessions claude-settings auto update as main updates with merges ... also do let me know if all the other repos i have keep this decision vs claude md gap and have child repo sessions fix it"; owner words as quoted by consultant 00:59 CST: "u shd be able to just send a subagent to make the edit and get it merged urself""` — store own-tiny-fixes-b, step role-sessions-fan-out
+- owner, 2026-11-14T23:40:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-draft-rebase-lanes
+- owner, 2026-11-14T20:24:00-06:00: `"No always obey the consultant I speak through it and it speaks for me"` — store own-consultant-speaks-for-owner
+- owner, 2026-11-14T20:18:00-06:00: `"Nothing can’t be undone don’t wait on me"` — store own-goal-dont-wait-on-me
+- owner, 2026-11-14T19:56:45-06:00: `"a"` — store own-844-a-page-grant-as-lane-flag, step fix-3224-own-count-closed
+- owner, 2026-11-14T19:56:45-06:00: `"a"` — store own-847-a-line-19-same-exception, step grant-line-clean-merge-no-verifier
+- owner, 2026-11-14T18:30:17-06:00: `"a"` — store own-846-a-clean-merge-main-no-verifier, step grant-line-clean-merge-no-verifier
+- owner, 2026-11-14T15:04:29-06:00: `"rush its fix"` — store own-825-rush-grant-line-fix, step grant-line-not-grant-word
+- owner, 2026-11-14T14:59:19-06:00: `"a"` — store own-839-a-review-record-allow-entry, step review-record-allow-entry
+- owner, 2026-11-14T00:21:40-06:00: `` "A: Extend both allow entries to name `merge <pr> --confirm --head <sha> [--priority-rows <file>]`" `` — store own-817-a-priority-rows, step priority-vs-merge-order
+- owner, 2026-11-14T00:21:40-06:00: `"C: You, or a session you name, make the one edit (homed to step backlog-drain, or relabelled as not-a-grant). Coordinator recommends this."` — store own-818-c-owner-edit, step grant-line-not-grant-word
+- owner, 2026-11-14T00:21:40-06:00: `"C: Extend it to all five repos now (recommended by the consultant)"` — store own-820-c-five-repos, step mutation-report-child-adoption
+- owner, 2026-11-13T22:58:00-06:00: `"A: Yes: the same command form covers any head of PR #3264 (recommended)"` — store own-790-a-any-head-3264, step review-record-restart-on-doc-nit
+- owner, 2026-11-13T21:06:00-06:00: `"decision standing-merge-grant: "a batch runner runs every merge under the coordinator's grant" (owner, 2026-11-01 21:34 CST)"` — store own-runner-merges-plan-order, step runner-merges-plan-order-grant
+- owner, 2026-11-13T20:50:00-06:00: `"yes send a opus agent to audit the merge tool"` — store own-merge-tool-audit-opus, step merge-tool-audit
+- owner, 2026-11-13T20:28:00-06:00: `"im never there on the computer either, local should have always been as autonomous as the cloud .. no wonder on local i get asked to create sessions and not in the cloud"` — store own-local-autonomy-like-cloud, step local-autonomy-equals-cloud
+- owner, 2026-11-13T20:16:00-06:00: `"My sessions shudda known better the rignt answer is obviously a: add an allow rule for exactly the reinstall command."` — store own-reinstall-allow-a, step reinstall-from-stable-allow
+- owner, 2026-11-13T20:15:00-06:00: `"all sessions, now, insta merged to main no review needed"` — store own-reinstall-no-review, step reinstall-from-stable-allow
+- owner, 2026-11-13T19:21:41-06:00: `"b"` — store own-774-b-record-form-grant, step review-record-restart-on-doc-nit
+- owner, 2026-11-13T19:21:41-06:00: `"a"` — store own-777-a-lanes-stay-auto, step r13-lane-never-stalls-on-popup
+- owner, 2026-11-13T19:21:41-06:00: `"b"` — store own-783-b-interim-narrow-end, step opus-ask-grants-one-spawn
+- owner, 2026-11-13T19:21:41-06:00: `"c"` — store own-786-c-base-red-ok-settings, step allow-merge-base-red-ok
+- owner, 2026-11-13T19:21:41-06:00: `"a"` — store own-789-a-round-5-one-fix, step gh-quota-budget
+- owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-753-a-relayed-grant-entry, step page-grant-closed-item-leftovers
+- owner, 2026-11-13T18:24:00-06:00: `"b"` — store own-759-b-label-allow-entry, step batch-label-setter
+- owner, 2026-11-13T18:24:00-06:00: `"a"` — store own-778-a-reword-offer-for-lane, step override-plain-ask
+- owner, 2026-11-13T18:24:00-06:00: `"build B but lets only implement it after we get it working well"` — store own-779-b-agent-end-later, step opus-ask-grants-one-spawn
+- owner, 2026-11-13T18:24:00-06:00: `"c"` — store own-780-c-round-4-3288, step gh-quota-budget
+- owner, 2026-11-13T14:21:00-06:00: `"agreed (on option d, 14:21 CST) | too generous ... too tight ... optimal middle ground (14:18 CST)"` — store own-761-d-task-scoped-opus, step opus-ask-grants-one-spawn
+- owner, 2026-11-13T14:17:00-06:00: `"you have a standing grant to act on overlaps by me, owner"` — store own-overlaps-standing-grant, step runner-merge-main-grant
+- owner, 2026-11-13T13:20:00-06:00: `"748 b"` — store own-748-b-rule-4, step answered-leaves-page
+- owner, 2026-11-13T13:12:00-06:00: `"a"` — store runner-merge-main-grant, step runner-merge-main-grant
+- owner, 2026-11-12T23:42:00-06:00: `"merge #3097 as is"` — store merge-3097-as-is, step red-main-merge-allow
+- owner, 2026-11-12T21:59:00-06:00: `"q3 A"` — store explore-veto-override, step role-model-explore-veto-offer
+- owner, 2026-11-12T17:19:00-06:00: `"A for sure"` — store lane-draft-pr-grant-owner, step lane-draft-pr-grant
+- owner, 2026-11-12T14:13:00-06:00: `"for now at least"` — store ow-27-q-max-past-rates-a, step fix-check-records-carry
+- owner, 2026-11-12T13:49:00-06:00: `"Merge Tool Read Checks"` — store ow-24-q-max-past-rates-a, step batch-label-setter
+- owner, 2026-11-12T13:40:00-06:00: `"b: also allow --blame --run, --on and --base. This widens past your pick."` — store ow-22-q-max-past-rates-a, step batch-freeze-lane-set-enforce
+- owner, 2026-11-12T12:54:00-06:00: `"isn't all four parts overkill; you're taking my ruling no hard fixed numbers too broadly and seriously..."` — store ow-15-q-max-past-rates-a, steps time-limits-end-hangs-only, owner-override-one-route, ruling-challenge-passes
+- owner, 2026-11-12T08:21:00-06:00: `` "Of the notice starts, only the status block (`STATUS_BLOCK_TAG`) may lead the prompt; any other notice start grants nothing, as on main (coordinator pick a, 2026-11-12 08:21 CST)." `` — store override-lastline-gates-pick, step override-strips-status-block
+- owner, 2026-11-10T19:01:00-06:00: `"ive found repos in cloud sessions of triage of repos requesting for me to permit this when it should just always be allowed this needs to be fixed too; Allow Claude to use db write (claude-artifacts)?; even this artifact write needed my permission; only allow once for these; always allow; so the triage session pulled it off [agents] which sskrf for permission on every repopulate and instead did it in batches of like hundred each but each batch still need my approvsl; thats still not optimal; claude also added new artifact commands that start with db (surf the web) that im guessing we need to a"` — store r21, step page-write-no-card
+- owner, 2026-11-10T16:46:00-06:00: `"I do think the process of what's being woken, and how to pass words along / relays needs to be vastly improved as the current process is broken/flawed; too many sessions seem too tapped in to the artifact like they'll be woken for any change to the artifact not just an update to their specific question; relayed grants need to come in more easily and more intuitively ... we never protect against maliciousness only carelessness/negligence; agreed yes -- but it should also be known by sessions how to carry my grant so that way it's not like problematic or a cause of pain; on the page, item N; <ex"` — store r18, step page-wakes-and-relays
+- owner, 2026-11-10T16:16:00-06:00: `"I need it to be that lanes that coordinator spawns are either A) banned from ever having any sort of popup / request that interrupts them, or B) in the artifact i get hyperlinks to those sessions that then show me their erequest and clear them -- I strongly lean towards A though; trying to make sure u dont misunderstand this into opening a large hole;  to the form. Outcome: a popup inside a lane is a stall the owner cannot see, which costs speed and buys no accuracy. Every popup becomes a refusal plus a routed question, never a silent allow, so safety stays the same or stricter. 1. A lane neve"` — store r13, step lane-no-popup
+- owner, 2026-11-10T16:10:00-06:00: `"yes this statement of opus 4h etc also feels super arbitrary; i dont want to do such rigid word grants moreso like if i say send a swarm of opus agents that just works too yanno? A is good though but it should be override <anytime> or override not just override and override 4h; override 15m please; may an override travel by relay?; q1 -- yes; An override covers only the session where the owner typed it"` — store r12, step owner-override-one-route
+- owner, 2026-11-06T17:44:00-06:00: `"why do you need the text to fix this? the problem occurs in a uniform way and u dont need to see it for the fix do u"` — store override-status-block-320, step override-strips-status-block
+- owner, 2026-11-06T12:41:00-06:00: `"the word "never" does too much firm heavy lifting, it should be moreso guindeliney-- a repo should change to fit the shared tool than the other way around etc"` — store widening-guideline-278, step widening-rule-guideline
+- plans/owner-rulings-2026-11-12.md@roadmap, bullet 32, 2026-11-12T14:20:00-06:00, store text: 14:20 CST: typed yes in the coordinator for the 632/633 records lane (item 638). — store ow-32-q-max-past-rates-a
+- record, 2026-10-18: An owner override lets a refused or asked act through, ruling text: `` The owner starts a prompt with the word `override`, or puts it alone on a line of a prose prompt. `` — owner-override, no step
+- record, 2026-10-10: Standing merge grant, ruling text: `Owner rulings, 2026-10-10, 2026-10-29 16:47 CDT, 2026-10-29 20:33 CDT, 2026-10-30 15:06 CDT, 2026-11-01 17:37 CST, 2026-11-01 19:23 CST, 2026-11-02 14:02 CST, 2…` — standing-merge-grant, no step
+- record, 2026-10-30: Which acts auto mode allows with no ask, ruling text: `Owner, 2026-10-30 16:24 CDT, relayed by the coordinator session: the auto-mode classifier keeps refusing the coordinator's routine acts, which the owner always …` — auto-mode-owner-acts, no step
+- record, 2026-11-05: A relayed grant counts only when the receiver reads it from the page, ruling text: `Owner ask ask-mw3lqb8bwx, 2026-11-05 07:49 CST, verbatim:…` — relayed-grant-read-from-page, no step
+- record, 2026-11-03: An owner grant typed in one session reaches the session it names, ruling text: `` Owner, Cockpit item 152 (grant-plan-signoff), saved 2026-11-03 18:21 CST: pick a, sign off the plan `docs/plans/grant-reaches-lanes.md` as written. `` — grant-reaches-lanes, no step
+- record, no date: An Opus grant expires within 24 hours, ruling text: `` An Opus agent is enabled for one repository, on the owner's grant in chat (`roles-opus-override-guarded`). `` — opus-grant-expires, no step
+- record, 2026-11-15: main branch protection, ruling text: `` `main` of swlshiv/claude-settings requires no status check. `` — main-branch-protection, no step
+- record, 2026-11-02: "Child repos." — session-tiers, no step
+- record, 2026-11-10: "Session roles" — session-tiers, no step
+- record, 2026-11-10: "Plain names" — session-tiers, no step
+- record, 2026-11-10: "Rounds are numbered by the review they answer" — session-tiers, no step
+- record, 2026-11-10: "Roles are hats" — session-tiers, no step
+- record, 2026-10-30: "A coordinator in another repo" — session-tiers, no step
+- record, 2026-11-02: "Where a ruling lands." — session-tiers, no step
+- record, no date: "Who starts which session" — session-tiers, no step
+- record, 2026-10-29: "Compaction of standing sessions" — session-tiers, no step
+- record, no date: "No coordinator succession" — session-tiers, no step
+- record, no date: "Coordinator." — session-tiers, no step
+- record, 2026-11-24: "Triage." — session-tiers, no step
+- record, 2026-10-31: "A fork's own page and record branch" — session-tiers, no step
+- record, 2026-10-31: "First triage makes the page" — session-tiers, no step
+- record, 2026-11-03: "Lane." — session-tiers, no step
+- record, 2026-11-08: "Lane model" — session-tiers, no step
+- record, 2026-11-10: "Lane start and effort" — session-tiers, no step
+- record, 2026-11-25: "Overlapping files." — session-tiers, no step
+- record, 2026-11-07: "Batch runner." — session-tiers, no step
+- record, 2026-11-13: "Rolling combine train" — session-tiers, no step
+- record, 2026-11-20: "Merge alone or combine, by the situation" — session-tiers, no step
+- record, 2026-10-29: "Arbiter" — session-tiers, no step
+- record, 2026-10-29: "Merge grant" — session-tiers, no step
+- record, 2026-11-02: "Lane the owner starts." — session-tiers, no step
+- record, 2026-11-02: "Who started a session decides its merge path" — session-tiers, no step
+- record, 2026-11-02: "A coordinator starts lanes" — session-tiers, no step
+- record, 2026-11-12: "A lane's handoff" — session-tiers, no step
+- record, no date: "Wrong session." — session-tiers, no step
+- record, 2026-11-15: "Delegation duties" — session-tiers, no step
+- record, 2026-11-10: "Work follows size" — session-tiers, no step
+- record, 2026-11-10: "The owner talks in two places" — session-tiers, no step
+- record, 2026-10-29: "Triage feeds the lanes" — session-tiers, no step
+- record, 2026-10-29: "No owner step for work he signed off" — session-tiers, no step
+- record, 2026-10-29: "Opus grants live on the roadmap step" — session-tiers, no step
+- record, 2026-10-29: "Coordinator or batch runner" — session-tiers, no step
+- record, 2026-10-30: "Trust card" — session-tiers, no step
+- record, 2026-11-02: "Lane closes after records" — session-tiers, no step
+- record, 2026-11-03: "Lane one topic" — session-tiers, no step
+- record, 2026-11-08: "Lane step dup" — session-tiers, no step
+- record, no date: "Capture." — owner-feedback-inbox, no step
+- record, 2026-11-01: "Notices." — owner-feedback-inbox, no step
+- record, no date: "Burst." — owner-feedback-inbox, no step
+- record, no date: "Jot, not solve." — owner-feedback-inbox, no step
+- record, 2026-10-26: "Kinds and homes." — owner-feedback-inbox, no step
+- record, no date: "The guard." — owner-feedback-inbox, no step
+- record, 2026-10-30: "Pages." — owner-feedback-inbox, no step
+- record, 2026-11-01: "Repos." — owner-feedback-inbox, no step
+- record, 2026-11-02: "Page filing." — owner-feedback-inbox, no step
+- record, 2026-11-11: "Repeats." — owner-feedback-inbox, no step
+- record, 2026-11-02: "Closing an item." — owner-feedback-inbox, no step
+- record, no date: "No silent loss." — owner-feedback-inbox, no step
+- record, no date: "Compaction." — owner-feedback-inbox, no step
+- record, 2026-10-11: Browser action prompts come from the app, ruling text: `Owner, 2026-10-11: claude-settings cannot disable the built-in browser pane's approval prompts on outside sites.` — browser-prompts-are-the-apps, no step
+<!-- concept-rulings:end -->

@@ -1,0 +1,1 @@
+- lane-and-dropped-count-untested: After PR 4047 (batch verdict) lands, the `integration_counts` function (merge/combine_train.py:173) counts a lane listed as both Lane and Dropped once, in the members behind the clash rate. No test in merge/test_combine_train.py covers that rule, so a mutant that sums both would pass every combine_train case. Seen: 2026-11-29 x1

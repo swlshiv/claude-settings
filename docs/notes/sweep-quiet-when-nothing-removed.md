@@ -1,0 +1,1 @@
+- sweep-quiet-when-nothing-removed: No test covers the no-line case when nothing was removed. sweep_dead_folders (merge/merge.py line 3369) checks os.path.exists. sweep_dead_trees (merge/merge.py line 3392) gets True from drop_worktree. Seen: 2026-12-01 x1

@@ -1,0 +1,1 @@
+- stall-watch-labels-as-merge: hooks/stall_watch.py merge_can_merge reads `merge N --labels --confirm` as merge-capable once PR 4071 (K18 type labels) puts `--labels` in hooks/merge_options.py. The merge tool refuses that call before any act. So the harm is only that a CI wait treats a refused call as a merge attempt. Seen: 2026-11-29 x1
