@@ -674,3 +674,79 @@ LOG_FAMILY[RB_NOTED_LABEL] = RPR_RULE
 LOG_FAMILY[RB_NOTED_CONTROL_LABEL] = RPR_RULE
 LOG_CHECKS = LOG_CHECKS + ((RB_NOTED_LABEL, rb_case_noted_row_for_unreadable_transcript),
                            (RB_NOTED_CONTROL_LABEL, rb_case_noted_row_for_no_transcript))
+
+
+# R3, at the hook. A ready mark on a readable transcript, with a page read that would spend 45 s (over the page read's 40 s cap) and a
+# pass for the head, is allowed by guard.py's judge_shell, and no page is read: the mark reads its own head (60a+, owner, 22:49 CST
+# Dec 2 2026). It retires debt ready-mark-read-timeout-refusal (a slow page read refused a mark). judge_shell runs the guard's own call
+# order, which the in-process cases above cannot reach: on 7360cfac44 judge_shell reads the page before the mark. The control is a call
+# with no transcript, which the page rule judges through the same fake, so the fake is shown to be installed at the hook.
+RB_SLOW_PAGE = 45.0  # seconds: a page read slower than the 40 s cap
+RB_R3_LABEL = ("ready-budget: hook: a ready mark on a readable transcript, with a page read slower than 40 s and a pass for the head, "
+               "is allowed and reads no page")
+RB_R3_CONTROL_LABEL = "ready-budget: hook: a ready mark with no transcript reads the page through the same fake (control)"
+# The variables decide drops from a case's environment (s27664 decide), so the in-process call sees what a hook run sees.
+RB_HOOK_DROPS = ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_PROJECT_DIR",
+                 "CLAUDE_SCRATCHPAD_BASE", "CLAUDE_CODE_REMOTE")
+
+
+def _rb_hook_judge(command, transcript):
+    """One Bash call judged by guard.py's judge_shell, in process, on this file's fakes. The fake merge tool and the slow page fake are
+    patched on the guard_merge instance that guard.py bound by name, and the clock is the synthetic one. The environment is the one
+    decide gives a case: the config folder, the guard's root pid, and a PATH with only the fake gh and git. -> (the world, the printed
+    refusal or None)."""
+    import contextlib as _rb_contextlib
+    import io as _rb_io
+    materialize(RPR)  # the clone the call runs in, built on first use
+    guard = _load_guard_module()
+    gm = sys.modules["guard_merge"]  # the instance guard.py bound by name: a patch on another load would reach none of its rules
+    real_merge = gm.merge_module()  # loaded before the patch below, for the pass-line patterns
+    world = _RbWorld(lambda granted: RB_SLOW_PAGE)
+    merge = _RbRealPatterns(world.tool, real_merge)
+    env = {k: v for k, v in os.environ.items() if k not in RB_HOOK_DROPS}
+    env.update({"CLAUDE_CONFIG_DIR": MERGECFG, "CLAUDE_GUARD_ROOT_PID": str(os.getpid()), "PATH": _rpr_env(GHREADY_DEV_BEHIND)})
+    refused = None
+    with _rb_contextlib.ExitStack() as stack:
+        stack.enter_context(mock.patch.dict(os.environ, env, clear=True))
+        stack.enter_context(mock.patch.object(gm, "merge_module", lambda: merge))
+        stack.enter_context(mock.patch.object(gm, "uses_merge_tool", return_value=True))
+        stack.enter_context(mock.patch.object(gm, "time", _RbRealPatterns(world.time, gm.time)))
+        stack.enter_context(mock.patch.object(own_session, "agent_transcript_path", _rb_scan_path(world, None)))
+        out = _rb_io.StringIO()
+        try:
+            with _rb_contextlib.redirect_stdout(out):
+                guard.judge_shell("Bash", command, RPR_REPO, transcript=transcript)
+        except SystemExit:  # refuse() prints the deny and exits; an allowed call returns
+            refused = out.getvalue()
+    return world, refused
+
+
+def rb_case_hook_slow_page_is_not_read_on_a_pass():
+    reason = _rb_a6_files()
+    if reason:
+        return False, reason
+    world, refused = _rb_hook_judge("gh pr ready 12", RB_A6_PARENT)
+    if 12 not in world.head_numbers:  # the fake Host is the one the mark reads: the fake is installed at the hook
+        return False, "scope: the mark read no head through the fake merge tool, head reads %r" % (world.head_numbers,)
+    if "page" in world.events:
+        return False, "the page was read for a ready mark on a readable transcript, with a page read of %s s" % RB_SLOW_PAGE
+    if world.opened != [RB_A6_AGENT]:
+        return False, "scope: the scan opened %r, want the agent whose file holds the pass for the head" % (world.opened,)
+    if refused is not None:
+        return False, "a pass for the head was refused at the hook: %r" % refused[:160]
+    return True, "a pass for the head was allowed at the hook, and no page was read (the page would spend %s s)" % RB_SLOW_PAGE
+
+
+def rb_case_hook_page_fake_is_read_with_no_transcript():
+    world, refused = _rb_hook_judge("gh pr ready 12", "")
+    if "page" not in world.events:
+        return False, "scope: no page read reached the fake at the hook for a ready mark with no transcript: events %r" % (world.events,)
+    if refused is not None:
+        return False, "a page that reads current refused the call at the hook: %r" % refused[:160]
+    return True, "the page fake was read for the call with no transcript, and the current page passed it"
+
+
+LOG_FAMILY[RB_R3_LABEL] = FAMILY
+LOG_FAMILY[RB_R3_CONTROL_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((RB_R3_LABEL, rb_case_hook_slow_page_is_not_read_on_a_pass),
+                           (RB_R3_CONTROL_LABEL, rb_case_hook_page_fake_is_read_with_no_transcript))
