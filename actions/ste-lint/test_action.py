@@ -1226,10 +1226,12 @@ for scope in ("all", "changed"):
 # The pin check. A scratch claude-settings clone holds the command, its imports and LINT_FILES, so the
 # command's ROOT is that clone. History: A, then C changes the lint, then D changes only README.md (HEAD).
 # E, off D on a side branch, changes the lint again: a pin this copy does not hold.
-src = open(CMD, encoding="utf-8").read()
-m = re.search(r"^LINT_FILES = (\([^)]*\))", src, re.M)
-check("the command names the files the step runs (LINT_FILES)", bool(m), "")
-LINT_FILES = ast.literal_eval(m.group(1)) if m else ()
+import pin_files  # noqa: E402  the one home of the pinned set: LINT_ENTRIES and LINT_HAND read from the command's source (hooks/pin_files.py)
+try:
+    LINT_FILES, read_err = tuple(pin_files.from_source(CMD, ROOT)), ""
+except (OSError, SyntaxError, ValueError) as e:
+    LINT_FILES, read_err = (), repr(e)
+check("the command names the files the step runs (LINT_FILES)", bool(LINT_FILES), read_err)
 # The linter's imports, followed at any depth through lint/ and hooks/ (the folders its sys.path reaches).
 # The pin check hashes only LINT_FILES, so every file these imports reach must be listed there.
 IMPORT_DIRS = ("lint", "hooks")
