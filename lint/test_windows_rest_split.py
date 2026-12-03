@@ -29,6 +29,12 @@ PROVISIONAL_CAP = 60
 # The held-shard case fails if one is dropped, which would leave its untagged cases unrun.
 HELD_SHARDS = WINDOWS_GUARD_JOBS[1:] + WINDOWS_MERGE_JOBS[1:]
 SKIP_EVENTS = ("push", "pull_request", "schedule", "workflow_dispatch")
+# The compile queue's suites that must run on Windows, where the Job Object CPU path is. Each runs in exactly one checks-windows-rest job.
+# A later suite is one more line here. Exact run strings, so a python3 run in the ubuntu checks-hooks job does not count.
+COMPILE_QUEUE_WINDOWS_SUITES = (
+    "python hooks/test_compile_queue_cpu.py",
+    "python hooks/test_lease.py",
+)
 
 
 def if_with_condition(raw, value, event, flag, draft=False):
@@ -75,6 +81,20 @@ class WindowsRestSplit(unittest.TestCase):
         runs = [st["run"] for name in self.rest for st in self.jobs[name]["steps"] if "run" in st]
         repeated = sorted({run for run in runs if runs.count(run) > 1})
         self.assertEqual(repeated, [], f"these Windows rest commands run in more than one job: {repeated}")
+
+    # The compile queue serves Windows as well as the Linux runners, so its suites must run in a Windows rest job. Named failure: a queue
+    # suite runs in no checks-windows-rest job, or in more than one. The scope is asserted first: only Windows rest jobs are read, so a
+    # match in checks-hooks cannot pass this test.
+    def test_each_compile_queue_suite_runs_in_one_windows_rest_job(self):
+        self.assertTrue(self.rest, "there are no checks-windows-rest jobs to hold the compile queue suites")
+        for name in self.rest:
+            self.assertEqual(self.jobs[name]["os"], "windows-latest", f"{name} is not a Windows job, so its suites do not run on Windows")
+        for cmd in COMPILE_QUEUE_WINDOWS_SUITES:
+            with self.subTest(command=cmd):
+                homes = [name for name in self.rest if any(st.get("run") == cmd for st in self.jobs[name]["steps"])]
+                if not homes:
+                    self.fail(f"{cmd} runs in no checks-windows-rest job, so it does not run on Windows")
+                self.assertEqual(len(homes), 1, f"{cmd} runs in {homes}, want exactly one checks-windows-rest job")
 
     def test_all_jobs_passed_and_ci_done_need_every_windows_rest_job(self):
         for fan_in in (ALL_JOBS_PASSED, CI_DONE):

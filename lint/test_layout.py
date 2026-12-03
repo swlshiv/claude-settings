@@ -180,8 +180,8 @@ class LayoutFile(Tree):
         self.assertIn("notes/map", msg)  # the extras path that differs from it
 
     def test_extras_repeat_that_legacy_repos_keeps_is_still_accepted(self):
-        for url, path, want in (("https://github.com/shivinate7/home", "records", "docs/todo.md"),
-                                ("https://github.com/shivinate7/q_max", "specs/todo.md", "docs/todo.md")):
+        for url, path, want in (("https://github.com/swlshiv/home", "records", "docs/todo.md"),
+                                ("https://github.com/swlshiv/q_max", "specs/todo.md", "docs/todo.md")):
             with self.subTest(url=url):
                 self.setUp()
                 self.origin(url)
@@ -211,18 +211,18 @@ class LayoutFile(Tree):
         self.assertEqual(self.layout.path(self.tree, "todo"), "docs/todo.md")
 
     def test_a_repo_entry_keeps_its_todo_where_it_is(self):
-        for url in ("https://github.com/shivinate7/q_max", "git@github.com:shivinate7/q_max.git"):
+        for url in ("https://github.com/swlshiv/q_max", "git@github.com:swlshiv/q_max.git"):
             with self.subTest(url=url):
                 self.origin(url)
                 self.assertEqual(self.layout.path(self.tree, "todo"), "specs/todo.md")
                 self.assertEqual(self.layout.candidates(self.tree, "todo"), ("specs/todo.md", "docs/todo.md"))
 
     def test_a_repo_entry_holds_in_a_linked_worktree(self):
-        self.origin("https://github.com/shivinate7/q_max", worktree=True)
+        self.origin("https://github.com/swlshiv/q_max", worktree=True)
         self.assertEqual(self.layout.path(self.tree, "todo"), "specs/todo.md")
 
     def test_a_repo_entry_holds_after_roll_out_and_its_extras_may_repeat_it(self):
-        self.origin("https://github.com/shivinate7/home")
+        self.origin("https://github.com/swlshiv/home")
         self.roll_out({"todo": {"path": "records"}})  # the extras file of home repeats its task home
         self.assertEqual(self.layout.path(self.tree, "todo"), "records")
         self.assertEqual(self.layout.path(self.tree, "decisions"), "docs/decisions")
@@ -272,7 +272,7 @@ class LayoutFile(Tree):
         self.assertEqual(self.layout.path(self.tree, "todo"), "docs/todo.md")
 
     def test_an_extras_todo_that_differs_from_the_repo_entry_is_an_error(self):
-        for url in ("https://github.com/shivinate7/home", "https://github.com/shivinate7/degen"):
+        for url in ("https://github.com/swlshiv/home", "https://github.com/shivinate7/degen"):
             with self.subTest(url=url):
                 self.origin(url)
                 self.roll_out({"todo": {"path": "elsewhere"}})
