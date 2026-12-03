@@ -12142,6 +12142,51 @@ class ClaimCollision(RecordsEnv):
         self.assertTrue(getattr(self.host, "merged", False), "a claim main does not hold did not merge on its second confirm: %s" % out)
         self.assertEqual(self.log1("%(trailers:key=Record-claim,valueonly)", "origin/main^2").strip(), "D-002")
 
+SECTION_ON_MAIN = "tests/guard/s43880-hook-timeout-row.py"  # main holds section 43880; its header and its name carry the number
+SECTION_HEAD_TAKEN = "tests/guard/s43880-agent-tree-scratch.py"  # the head adds a second file with section 43880
+SECTION_HEAD_FREE = "tests/guard/s43881-agent-tree-scratch.py"  # the control: the head adds a number main does not hold
+
+def section_text(number):
+    """A guard test section file: its first line names its number, as hooks/test_guard.py reads it."""
+    return "# section %d\n" % number
+
+class ClaimSectionNumber(RecordsEnv):
+    """A guard test section file carries its number in its name and in its header. The claim numbers only pending records (the --claim pass of
+    actions/stamp/stamp.mjs), and this repo's stamp config lists no kinds, so no claim touches a section file. The duplicate check reads the
+    head's own tree. A head cut before main took a number passes it, and the merge tool merges a head that merges cleanly with the tip of
+    main (decision merge-needs-current-base). So two heads that each take 43880 can both merge. Each case names its cause in its first assert."""
+
+    def setUp(self):
+        super().setUp()
+        self.kinds_off()  # this repo's stamp config lists no kinds: the claim has nothing to number
+
+    def cut_head_and_land_main(self, head_file, head_number):
+        """The head adds head_file, then main lands SECTION_ON_MAIN from the second clone, as another head's merge does after this one was cut.
+        Scope first: main holds its file, the head holds its own and not main's. -> the refs before the run."""
+        self.on("feat", {head_file: section_text(head_number)}, "guard section for the head")
+        self.main_moves({SECTION_ON_MAIN: section_text(43880)})
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        self.assertIn(head_file, self.tree_names("origin/feat"), "fixture: the head does not add its own section file")
+        self.assertNotIn(SECTION_ON_MAIN, self.tree_names("origin/feat"), "fixture: the head already holds main's section file")
+        return self.refs()
+
+    def test_a_head_adding_a_section_number_main_holds_is_refused_before_the_merge(self):
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "a head that adds section 43880 merged after main took section 43880: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged over main's section 43880: %s" % out)
+        self.assertIn("43880", out, "the refusal does not name section 43880: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name the file main holds: %s" % out)
+        self.assertTrue(audit.cites(out, CITE_HOMES), "the refusal prints no decision or rule cite: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def test_control_a_head_adding_a_free_section_number_merges(self):  # control: green on the old code
+        self.cut_head_and_land_main(SECTION_HEAD_FREE, 43881)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head with a free section number did not merge: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head with a free section number did not merge: %s" % out)
+        self.assertIn(SECTION_HEAD_FREE, self.tree_names("origin/main"), "the merge did not land the head's section file")
+
 class ResumedPageStale(RecordsEnv):
     """A resumed claim whose records page is current on its own tree, but stale for the merge with main. Confirm proves the merge result after
     its claim is on origin, and a stale proof stops the run. This run pushed nothing (the claim is the lane's, already on origin), so the
