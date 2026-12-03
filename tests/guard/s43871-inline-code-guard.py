@@ -208,4 +208,23 @@ add("inline crash: nested bash -c python -c with a reader that raises is refused
 add("inline crash control: ls with a reader that raises is allowed", "allow", tool="Bash", cwd=NOGIT,
     command="ls -la", guard=INLINE_CRASH_GUARD)
 
+# --- kill: a node command held in a variable is judged where the variable is run (rule machine-wide-kill). The typed
+# form is `pkill -f node`; each declaration keyword of the held name is its own row.
+FAMILY = "kill"
+sh("inline kill held: a node const holding pkill, run by execSync, refused",
+   r"""node -e 'const cmd = "pkill -f node"; require("child_process").execSync(cmd)'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("inline kill held: a node let holding pkill, run by execSync, refused",
+   r"""node -e 'let cmd = "pkill -f node"; require("child_process").execSync(cmd)'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+sh("inline kill held: a node var holding pkill, run by execSync, refused",
+   r"""node -e 'var cmd = "pkill -f node"; require("child_process").execSync(cmd)'""", "deny",
+   "machine-wide-kill", cwd=NOGIT)
+
+# Controls: the same held-name shape stays allowed when it runs no kill, or only prints the kill text.
+sh("inline kill held control: a node const holding ls, run by execSync, allowed",
+   r"""node -e 'const cmd = "ls -la"; require("child_process").execSync(cmd)'""", "allow", cwd=NOGIT)
+sh("inline kill held control: a node const holding pkill text, only printed, allowed",
+   r"""node -e 'const cmd = "pkill -f node"; console.log(cmd)'""", "allow", cwd=NOGIT)
+
 FAMILY = "misc"
