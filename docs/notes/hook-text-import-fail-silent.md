@@ -1,0 +1,1 @@
+- hook-text-import-fail-silent: four callers (start_check, start_session_audit, the local_time page note, feedback_guard) swallow a hook_text import failure with no stderr line. agent_brief notes it. start_check's silence is the ruled fail-open (decision `start-checks-after-call`). Whether the other three are ruled to stay silent is not recorded. Seen: 2026-12-03 x1

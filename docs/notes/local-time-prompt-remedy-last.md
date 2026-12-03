@@ -1,0 +1,1 @@
+- local-time-prompt-remedy-last: hooks/local_time.py prompt-mode not_saved (about line 277) still puts the remedy last. The earlier review wants the remedy first. Decision `owner-feedback-inbox` covers the owner's message that this path fails to save. Seen: 2026-12-03 x1
