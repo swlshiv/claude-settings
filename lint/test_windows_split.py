@@ -279,6 +279,7 @@ LINUX_SUITES = {
     "python3 merge/test_lane_lint.py": (LINUX_CODE, None),
     "python3 merge/test_idle_lanes.py": (LINUX_CODE, None),
     "python3 merge/test_lost_work.py": (LINUX_CODE, None),
+    "python3 merge/test_ledger_out.py": (LINUX_CODE, None),
     "python3 merge/test_holds_head.py": (LINUX_CODE, None),
     "sh merge/test_install_from_main.sh": (LINUX_CODE, None),
     "sh hooks/test_cloud_setup.sh": (LINUX_CODE, None),

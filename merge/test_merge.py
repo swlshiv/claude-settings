@@ -22037,7 +22037,7 @@ class RepoMergeRules(unittest.TestCase):
                 self.assertIsNone(merge_rule_fault(rule, read_only))
 
     def test_control_a_plain_reviewed_read_still_parses_and_matches_a_merge_tool_rule(self):
-        """The control for LedgerOutRoot: `bin/merge --reviewed 4221` parses, and a merge-tool rule still admits it."""
+        """The control for the --out cases in merge/test_ledger_out.py: `bin/merge --reviewed 4221` parses, and a merge-tool rule still admits it."""
         merge_rules = [rule for rule in self.repo_allow() if is_merge_tool_rule(rule)]
         self.assertTrue(merge_rules, "settings.json holds no merge-tool rule: the scan reached nothing")  # scope before subject
         try:
@@ -22074,83 +22074,6 @@ class RepoMergeRules(unittest.TestCase):
     def test_a_dot_slash_shim_rule_is_a_merge_tool_rule(self):
         """`./bin/merge` names the merge tool, so a rule for it is checked like the others."""
         self.assertTrue(is_merge_tool_rule("Bash(./bin/merge --confirm *)"))
-
-class HostRead(BaseException):
-    """Raised by ReadHost on its first read. A BaseException, so no `except Exception` in merge.py swallows the stop."""
-
-class ReadHost:
-    """A host whose every attribute read is recorded and stops the run at once."""
-
-    def __init__(self):
-        self.reads = []
-
-    def __getattr__(self, name):
-        if name.startswith("__"):
-            raise AttributeError(name)
-        self.reads.append(name)
-        raise HostRead(name)
-
-class LedgerOutRoot(unittest.TestCase):
-    """`merge --reviewed --ledger --out FILE` writes FILE, and no prompt comes before that write, so the tool refuses an --out outside the
-    temp root before any read or write. The temp root is the one the tool already uses: tempfile.gettempdir(), which its scratch files and
-    sweeps read. A refusal is the usage exit 2 from main's argument checks, which run before any read of the host."""
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(dir=run_folder())
-        self.addCleanup(self.tmp.cleanup)
-        self.repo = os.path.join(self.tmp.name, "checkout")
-        os.mkdir(self.repo)
-        sh(self.repo, "git", "init", "-q")  # main reads the checkout at the process directory, so each run starts in one
-
-    def temp_root(self):
-        return os.path.realpath(tempfile.gettempdir())
-
-    def under(self, path, root):
-        try:
-            return os.path.commonpath([os.path.realpath(path), root]) == root
-        except ValueError:  # on Windows, a path on another drive lies under no root
-            return False
-
-    def refusal_run(self, argv):
-        """-> (exit code, stderr, host reads). main runs in the fixture checkout with a ReadHost, so a read of the host stops the run before any write."""
-        host = ReadHost()
-        err = io.StringIO()
-        prior = os.getcwd()
-        os.chdir(self.repo)
-        try:
-            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-                try:
-                    merge.main(list(argv), host=host)
-                    code = "returned"
-                except SystemExit as e:
-                    code = e.code
-                except HostRead:
-                    code = "read the host"
-                except Exception as e:  # not a usage exit: the run failed some other way
-                    code = f"raised {type(e).__name__}"
-        finally:
-            os.chdir(prior)
-        return code, err.getvalue(), host.reads
-
-    def test_a_ledger_out_outside_the_temp_root_is_refused_before_any_read_or_write(self):
-        out = os.path.join(os.path.sep, f"no-such-dir-merge-probe-{os.getpid()}", "lost-prs.json")  # its folder does not exist, so no write can land
-        self.assertFalse(self.under(out, self.temp_root()), "the probe path lies under the temp root, so the case would test nothing")  # scope before subject
-        orders = (("without a pull request", ["--reviewed", "--live", "f", "--ledger", "--out", out, "--verdicts", "v"]),
-                  ("with pull request 4221", ["--reviewed", "4221", "--live", "f", "--ledger", "--out", out, "--verdicts", "v"]))
-        for order, argv in orders:
-            with self.subTest(order=order):
-                code, err, reads = self.refusal_run(argv)
-                self.assertEqual(reads, [], f"--out outside the temp root: the tool reads the host ({reads}) before it refuses")
-                self.assertEqual(code, 2, f"--out outside the temp root is not refused (exit {code!r}): {err}")
-                self.assertFalse(os.path.exists(out), f"--out outside the temp root was written: {out}")
-
-    def test_control_an_ledger_out_under_the_temp_root_is_not_refused(self):
-        """The control for the case above: a --out under the temp root passes the check, so the run goes on to its first read."""
-        out = os.path.join(run_folder(), "lost-prs.json")
-        self.assertTrue(self.under(out, self.temp_root()), "the control's --out lies outside the temp root")  # scope before subject
-        code, err, reads = self.refusal_run(["--reviewed", "--live", "f", "--ledger", "--out", out, "--verdicts", "v"])
-        self.assertNotEqual(reads, [], f"--out under the temp root is refused before any read (exit {code!r}): {err}")
-        self.assertFalse(os.path.exists(out), f"--out under the temp root was written before any read: {out}")
 
 # ------------------------------------------------------------------ the review record
 # The review record is a comment on the pull request. `merge <pr> --review-record` prints it, a lane posts it, and `merge --reviewed` reads
