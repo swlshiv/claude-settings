@@ -25,7 +25,7 @@ Contract the builder codes against. The names are pinned in this block, and each
   SIGTERM handler, so an in-process call gets the same handler the CLI gets.
 - hooks/mail.py git(args, env, cache=None, timeout=TRANSFER_BOUND, input_text=None) keeps main's route on every
   platform: its child starts through _nowindow.run. git_bounded takes the same arguments and raises
-  MailError("timeout") on a timeout. Its Windows branch runs when mail.WINDOWS is True, read at call time, and that
+  MailError("timeout in <git subcommand>") on a timeout. Its Windows branch runs when mail.WINDOWS is True, read at call time, and that
   branch never calls communicate() after kill. wait() takes git_bounded as its default run_git. Windows is unmeasured:
   on this Linux runner the cases drive that branch through subprocess._mswindows and a fake child.
 - Wake subject. The subject is the first non-blank line after the header block, whether the message's lines end in LF
@@ -441,7 +441,8 @@ class Windows(MailCase):
         self.assertNotIn("communicate", after_kill,
                          "after kill the helper called communicate() again: on Windows that call blocks while a "
                          "grandchild holds the pipes")
-        self.assertEqual(str(error), "timeout", "the timed-out git call raised %r, expected MailError('timeout')" % (error,))
+        self.assertEqual(str(error), "timeout in ls-remote",
+                         "the timed-out git call raised %r, expected MailError('timeout in ls-remote')" % (error,))
 
     def test_control_timed_out_git_on_posix_returns_timeout_without_communicate_after_kill(self):
         error, made, _ = self.timed_out_git(windows=False)
@@ -450,8 +451,8 @@ class Windows(MailCase):
         self.assertIn(("kill", None), events, "control: the timed-out child was never killed")
         after_kill = [name for name, _ in events[events.index(("kill", None)) + 1:]]
         self.assertNotIn("communicate", after_kill, "control: the POSIX path called communicate() after kill")
-        self.assertEqual(str(error), "timeout", "control: the POSIX timeout raised %r, expected MailError('timeout')"
-                         % (error,))
+        self.assertEqual(str(error), "timeout in ls-remote",
+                         "control: the POSIX timeout raised %r, expected MailError('timeout in ls-remote')" % (error,))
 
     def test_timed_out_git_on_windows_kills_the_child_tree_before_a_bounded_wait(self):
         error, made, taskkills = self.timed_out_git(windows=True, name="git_bounded")
