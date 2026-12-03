@@ -27,7 +27,7 @@ An unreadable state logs `role-diff-unread` and is allowed. A second stop with a
 
 **Known limits.** The merge base is the first of `git merge-base` of the parents: a criss-cross merge may pick another.
 
-**Known gap.** A builder after a test author in one worktree is still refused: the reflog names no role (fix-2 lane queued).
+**Known gap (fix-2 lane).** Closed: a builder after a test author in one worktree is no longer refused for the author's commits; the author's start and stop marks in the git folder bound them (`own_changes`). Left: a builder that commits in the same worktree while a test author runs. A failed mark skips nothing, so the worst case is a false refusal.
 
 **Known gap (closed).** A builder may run `lint/test_rule_audit.py`: `_py_temp_head` reads a path under `_test_temp.run_folder()` (no argument) as temp.
 

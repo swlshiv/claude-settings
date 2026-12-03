@@ -13,7 +13,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # a runner other than `python agent_brief.py` still finds guard_core
 try:
-    from guard_core import REFUTER_ROLE  # noqa: E402  the one home of the refuter role's name
+    from guard_core import AUTHOR_ROLE, MARK_START, REFUTER_ROLE, mark_role  # noqa: E402  the one home of the role names and the role mark
 except Exception as e:  # fail open, as the docstring says: READ_ONLY and SCOPE need the name, so stop here with exit 0
     print(f"agent_brief: {e}", file=sys.stderr)
     sys.exit(0)
@@ -114,6 +114,11 @@ def main():
         else:
             agent_type = agent_type.rsplit(":", 1)[-1]  # plugin prefix: my-plugin:builder
         cwd = data.get("cwd") if isinstance(data, dict) else None
+        if isinstance(cwd, str) and agent_type and agent_type.strip().lower() == AUTHOR_ROLE:
+            try:  # once per test-author spawn: the guard skips its commits for a later builder; the brief still goes out when this fails
+                mark_role(cwd, MARK_START, data.get("agent_id"))
+            except Exception as e:
+                print(f"agent_brief: role mark not written: {e}", file=sys.stderr)
         form = cite_form(cwd) if isinstance(cwd, str) and cwd else None
         try:
             notes = note_rules(cwd) if isinstance(cwd, str) and cwd else ()
