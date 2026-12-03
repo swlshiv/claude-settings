@@ -8,7 +8,7 @@ Usage:
 run    takes a slot, runs CMD with COMPILE_SLOT_HELD=<slot>, gives the slot back on every exit the process can catch, and exits with
        CMD's code (128+N when CMD dies of signal N; the run ends 128+N too when it takes INT, TERM or HUP: CMD gets TERM, then KILL
        after a grace, and the slot goes back). Exit 1: no slot within the wait; stderr names each holder's pid and slot. Exit 2: refused
-       (a push the store refused, a slot that kept changing, a full disk, a bad argument). A run that waits prints one stderr line
+       (a push the store refused, a full disk, a bad argument). A run that waits prints one stderr line
        starting `waiting:`.
 waits  reads the log and prints the runs, the runs that waited, the median wait and the longest wait, then one line per work type:
        its runs, its total CPU seconds, and the median and the largest cores one run used (CPU seconds over wall seconds). A run logged
@@ -39,7 +39,8 @@ run (the no-op modes) loads no guard_simulator; the refusal still comes before t
 Disk: before a take, the brake's own disk floor (hooks/guard_load_brake.py read_load and load_full). A full disk refuses (exit 2), unread grants too.
 Unread: when the store cannot be read, the run takes no slot, prints one stderr line, runs CMD and logs kind=unread, at the first failed
 read (decision lease, unknown reads; compile kind only). A store that cannot be made on first use reads so for that run, and so does a push the store refused
-while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock and a slot that kept changing still refuse.
+while a young `.lock` (younger than PUSH_TIMEOUT_S) sits on the cell's ref in a local bare repo. A refused push with no such lock still refuses. A lost take (another run took the cell first) never refuses: the run backs off a random time up to
+LOST_BACKOFF_S and reads again, and after LOST_TAKES_MAX lost in a row it files a ticket and waits its turn as any waiter does (it can end with exit 1, never 2).
 
 Store: one interface (read the host's cells, take a cell, give a cell back), one backend (`GitStore`, hooks/lease.py): a cell is the lease ref
 lease/<cell> on a git remote, with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname, user name, path or calling repo. With no
@@ -66,16 +67,18 @@ Cost per run (one run of `true`, no wait): the git store's 13 git starts for a t
 give back's push), plus 2 (`fetch`, `log`) per record on the store that this process has not read, at most the slots plus 16 waiter cells (R), and a
 take of a cell that holds a released record reads it: 13 + 2R, about 1 s at R=0 and under 3 s at the worst R. A Mac run adds `ioreg` once for the host
 id and one `ps` per live holder it reads; a Windows run starts no such process. A waiting run adds 13 for its ticket and one `ls-remote` per poll (every
-5 s). First use of the default store adds 3 starts (`git init`, two `git config`); the daily prune is one `git prune`, outside the take's count.
+5 s). A lost take adds one `time.sleep` of at most LOST_BACKOFF_S (1 s) and one read; at most 4 such sleeps run in a row (LOST_TAKES_MAX - 1), so at most 4 s
+of added sleep before the run waits as a waiter, and no process start beyond that read. First use of the default store adds 3 starts (`git init`, two `git config`); the daily prune is one `git prune`, outside the take's count.
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
 one log line about 37 bytes longer. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
 Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
-`.lock`); the daily prune's marker file. The read's fetch writes no FETCH_HEAD. No daemon and no timer.
+`.lock`); the daily prune's marker file, touched only after a prune that succeeded (a failed one retries on the next run). The read's fetch writes no FETCH_HEAD. No daemon and no timer.
 """
 import argparse
 import contextlib
 import hashlib
 import os
+import random
 import re
 import shlex
 import signal
@@ -95,7 +98,8 @@ WAITER_CELLS = 16
 DEFAULT_WAIT_S = 540  # inside one 600 s foreground call
 GIT_POLL_S = 5.0
 PRUNE_EVERY_S = 24 * 3600
-LOST_TAKES_MAX = 5  # takes lost in a row with no wait between: the cell keeps changing
+LOST_TAKES_MAX = 5  # takes lost in a row: past it the run waits its turn as a waiter, and is never refused
+LOST_BACKOFF_S = 1.0  # a lost take sleeps a random time up to this, so runs that lost together do not collide again
 KILL_GRACE_S = 8  # CMD gets TERM, then KILL this long after; bin/sim-test's stop_child gives the queue 10 s
 LOG_MAX = 2000
 STOP_SIGNALS = tuple(getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, n))
@@ -433,10 +437,12 @@ class GitStore:
         except OSError:
             return
         try:
+            done = _nowindow.run(["git", "prune", "--expire=1.day.ago"], cwd=self.bare, capture_output=True, timeout=120)
+            if done.returncode != 0:
+                return  # no marker: the next run tries again
             os.makedirs(os.path.dirname(marker), exist_ok=True)
             with open(marker, "a"):
                 os.utime(marker)
-            _nowindow.run(["git", "prune", "--expire=1.day.ago"], cwd=self.bare, capture_output=True, timeout=120)
         except (OSError, subprocess.SubprocessError):
             pass
 
@@ -532,10 +538,11 @@ def acquire(store, host, nslots, entry, wait_s):
                     break
                 else:
                     lost = 0
-                if lost:
-                    if lost >= LOST_TAKES_MAX:
-                        raise Refused("slot %s kept changing while it was taken" % name)
+                if 0 < lost < LOST_TAKES_MAX:
+                    # A lost take means another run took the cell first. Back off by a random time, then read again.
+                    time.sleep(random.uniform(0.0, max(0.0, min(LOST_BACKOFF_S, deadline - time.monotonic()))))
                     continue
+                # LOST_TAKES_MAX lost in a row: fall through to the ticket and the wait, as any waiter does.
             else:
                 lost = 0
             if time.monotonic() >= deadline:
