@@ -2829,7 +2829,7 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
     if unread is not None:
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
     from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
-    scan_ends = READY_HOOK_BUDGET - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: compared on elapsed time, so rounding cannot slip a read in at the edge
+    scan_ends = READY_HOOK_BUDGET - ready_head_reserve()  # elapsed seconds at which the budget left is the reserve: the stop is compared on the elapsed clock, in the terms the clock counts
     for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
         if ready_elapsed() >= scan_ends:  # keep back the head read's share: a call that runs past the hook's timeout is let through
             break
