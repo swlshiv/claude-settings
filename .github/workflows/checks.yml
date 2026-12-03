@@ -2214,8 +2214,8 @@ jobs:
         with:
           job: shell-macos
 
-  # The second half of shell-macos, split off for wall time: shell-macos took a median of 60.1 min (n 5), nearly all of it the install.sh
-  # checkout-detection suite. Shard 2 of that suite, the install_from_main suite and the bash-on-PATH runs of the three fixture suites run here;
+  # The second half of shell-macos, split off for wall time: shell-macos took a median of 60.1 min (n 5; the window and run ids
+  # are not recorded here, so unmeasured). In the Nov 12 window (29 runs, median 23.0 min) the install.sh checkout-detection suite took 1293 s in run 43184587111. Shard 2 of that suite, the install_from_main suite and the bash-on-PATH runs of the three fixture suites run here;
   # shell-macos keeps shard 1, the /bin/bash 3.2 runs, the shell report and the syntax check. Same job-level `if:` as shell-macos.
   shell-macos-2:
     runs-on: macos-latest
@@ -2279,7 +2279,7 @@ jobs:
     # Cap 75 min, a stopgap under the owner's 2026-11-01 18:44 CST ruling in decision ci-job-caps: slowest 30.5 min
     # is 41% of it (range 14.3-30.5, median 19.4, n 30 green runs, same window as `checks`), after the split into
     # checks-macos and checks-macos-b. The janitor sweep fixture suite and mutation test moved to checks-macos-sweep (ruling 70a, owner, 11:46 CST Dec 3:
-    # this job took a median of 43.9 min); a push and a pull request start no macOS runner, and checks-rest runs the push sweep test.
+    # this job took a median of 43.9 min; window and run ids not recorded here, so unmeasured); a push and a pull request start no macOS runner, and checks-rest runs the push sweep test.
     # Before R61 a push ran them here: push median 20.5 min, pull request median 18.7 (n 13 each).
     # Now 75 (interim, owner 12:11 CST Nov 10; stopgap per decision ci-job-caps; ends with step time-pinned-tests-go).
     # Unmeasured since R61 and since the sweep steps left: the figures above describe the old shape.
@@ -2601,7 +2601,7 @@ jobs:
         with:
           job: checks-macos-b
 
-  # The janitor sweep suites, split off checks-macos for wall time (ruling 70a, owner, 11:46 CST Dec 3: checks-macos took a median of 43.9 min), as
+  # The janitor sweep suites, split off checks-macos for wall time (ruling 70a, owner, 11:46 CST Dec 3: checks-macos took a median of 43.9 min; window and run ids not recorded here, so unmeasured), as
   # checks-windows-sweep holds them on Windows. The fixture suite and the mutation test run here and nowhere else on macOS. Same job-level `if:` as
   # checks-macos: a dispatch and a daily that runs start it, a pull request and a push never do.
   checks-macos-sweep:
@@ -3917,7 +3917,7 @@ jobs:
 
   # The rollup check. Main requires no check (merge.requiredChecks "none"); a repo set up with protect.py requires this one. It fails on a needed job that failed, was cancelled or was
   # skipped, so every needed job runs on a ready PR and puts its scope condition on its steps, never on the job. There are three
-  # exceptions. The three macOS jobs start on a dispatch and a daily that runs only (owner, 01:33 CST Nov 16), so a PR skips
+  # exceptions. The five macOS jobs start on a dispatch and a daily that runs only (owner, 01:33 CST Nov 16), so a PR skips
   # them and this job does not need them. The 13 Windows shard jobs (guard 2 to 5, merge 2 to 10) are the same: they start on a
   # schedule and a dispatch only (Nov 24 cut), so ci-done needs them and this job does not. The third is the job-level `if: needs.scope.outputs.records_only_skip != 'true'` on the
   # suite jobs: a records-only run skips them, and the rollup reads that all-skipped run as green only when scope's
