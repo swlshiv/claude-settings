@@ -1,6 +1,7 @@
 # section 43880
 FAMILY = "check-before-add"
-# The check-before-add gate on the open sheet's `## Open gripes` section (decision search-claim-matches-search). An Edit
+# The check-before-add gate on the open sheet's `## Open gripes` section (owner, 15:03 CST Dec 2, 2026, ruling 53a; decision
+# search-claim-matches-search). An Edit
 # that adds a top-level bullet (a line that starts `- `) under that heading must state one result in the bullet, `Check:
 # new`, `Check: fits <id>` or `Check: changes <id>`, and an item-search over the sheet must have run earlier in the session:
 # its last line names the sheet file among its stores. The guard proves the search ran and that a result is stated. It never
@@ -26,6 +27,17 @@ GRIPE_IN_ITEM = "bin/item-search --in ledger/claude-settings-open-work.md resume
 GRIPE_IN_ZERO = "0 hits in docs/notes, ledger/claude-settings-open-work.md for resume"
 GRIPE_IN_ABSENT_ITEM = "bin/item-search --in ledger/old/claude-settings-open-work.md resume"
 GRIPE_IN_ABSENT_OUT = "absent: ledger/old/claude-settings-open-work.md\n0 hits in docs/notes for resume"
+GRIPE_UNRELATED = os.path.join(GRIPE_DIR, "unrelated.jsonl")  # a 0-hit search of an unrelated word over the sheet
+GRIPE_ROLLBACK = os.path.join(GRIPE_DIR, "rollback.jsonl")  # a 0-hit search of the rollback word over the sheet
+GRIPE_UNRELATED_ITEM = 'bin/item-search "zzqxw"'
+GRIPE_UNRELATED_ZERO = "0 hits in ledger/claude-settings-open-work.md for zzqxw"
+GRIPE_ROLLBACK_ITEM = 'bin/item-search "rollback"'
+GRIPE_ROLLBACK_ZERO = "0 hits in ledger/claude-settings-open-work.md for rollback"
+# A gripe with its own id (the words before the colon) and no Check mark, and the same id reworded.
+ROLLBACK_BULLET = "- lane-rollback-gap: the open sheet has no rollback item for lanes."
+SAME_ID_BULLET = "- existing gripe: the lanes stop at a resume, reworded (fits none)"
+# The whole sheet after a Write: the one gripe closed, and ROLLBACK_BULLET added with no Check mark.
+GRIPE_CLOSE_AND_ADD = "# Open work\n\n## Open gripes\n\n" + ROLLBACK_BULLET + "\n\n## Other items\n\n- an unrelated item\n"
 GRIPE_ZERO = "0 hits in ledger/claude-settings-open-work.md for resume"
 GRIPE_THREE = ("ledger/claude-settings-open-work.md:12: the lanes stop at a resume\n"
                "ledger/claude-settings-open-work.md:40: resume the lane\n"
@@ -67,17 +79,20 @@ def write_gripe_transcripts():
     other = [role_use("s3", "Bash", {"command": GRIPE_ITEM}), role_result("s3", GRIPE_OTHER_ZERO)]
     in_sheet = [role_use("i1", "Bash", {"command": GRIPE_IN_ITEM}), role_result("i1", GRIPE_IN_ZERO)]
     in_absent = [role_use("i2", "Bash", {"command": GRIPE_IN_ABSENT_ITEM}), role_result("i2", GRIPE_IN_ABSENT_OUT)]
+    unrelated = [role_use("u1", "Bash", {"command": GRIPE_UNRELATED_ITEM}), role_result("u1", GRIPE_UNRELATED_ZERO)]
+    rollback = [role_use("r1", "Bash", {"command": GRIPE_ROLLBACK_ITEM}), role_result("r1", GRIPE_ROLLBACK_ZERO)]
     for path, lines in ((GRIPE_UNSEARCHED, unsearched), (GRIPE_SEARCHED, unsearched + searched),
                         (GRIPE_HITS, unsearched + hits), (GRIPE_OTHER_STORE, unsearched + other),
                         (GRIPE_GREP, unsearched + grep_none), (GRIPE_IN_SHEET, unsearched + in_sheet),
-                        (GRIPE_IN_ABSENT, unsearched + in_absent)):
+                        (GRIPE_IN_ABSENT, unsearched + in_absent), (GRIPE_UNRELATED, unsearched + unrelated),
+                        (GRIPE_ROLLBACK, unsearched + rollback)):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
 
 
 lazy_fixture([GRIPE_SHEET, GRIPE_EMPTY, GRIPE_FULL, GRIPE_FENCED, GRIPE_OTHER], write_gripe_files)
-lazy_fixture([GRIPE_UNSEARCHED, GRIPE_SEARCHED, GRIPE_HITS, GRIPE_OTHER_STORE, GRIPE_GREP, GRIPE_IN_SHEET, GRIPE_IN_ABSENT],
-             write_gripe_transcripts)
+lazy_fixture([GRIPE_UNSEARCHED, GRIPE_SEARCHED, GRIPE_HITS, GRIPE_OTHER_STORE, GRIPE_GREP, GRIPE_IN_SHEET, GRIPE_IN_ABSENT,
+              GRIPE_UNRELATED, GRIPE_ROLLBACK], write_gripe_transcripts)
 
 
 def gripe_edit(path, old, new):
@@ -107,6 +122,7 @@ gripe_refuse("a gripe that states no result is refused after an item-search of t
              GRIPE_SEARCHED, gripe_add(GRIPE_SHEET, GRIPE_BODY))
 gripe_refuse("a gripe stating new after an item-search of docs/notes only is refused",
              GRIPE_OTHER_STORE, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
+# Only the tool's "0 hits" line backs a none (owner, 15:03 CST Dec 2, 2026, ruling 53a): a grep that exited 1 does not.
 gripe_refuse("a gripe stating new after a plain grep of the sheet is refused",
              GRIPE_GREP, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
 gripe_refuse("the same gripe with a forward-slash path and no search is refused",
@@ -127,6 +143,23 @@ gripe_allow("a truly new gripe stating new after an item-search with no hits is 
             GRIPE_SEARCHED, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
 gripe_allow("a gripe stating new after an item-search --in the sheet, with no hits, is allowed",
             GRIPE_IN_SHEET, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
+
+# A search covers a gripe only when its words share a root with the gripe's first line. The 0-hit search for an unrelated
+# word covers no resume gripe; the control is the resume search above, which shares the root of "resume".
+gripe_refuse("a 0-hit item-search of an unrelated word over the sheet does not cover a resume gripe",
+             GRIPE_UNRELATED, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
+
+# An added gripe is one whose id is new. Replacing a gripe with a new id, or closing one while adding a new id, adds a
+# gripe: the Check mark is then owed. The 0-hit rollback search covers the new gripe, so only the missing mark is the reason.
+add("check-before-add: an Edit that replaces a gripe with a new-id gripe that states no check is refused", "deny",
+    rule=GRIPE_RULE, carries=("states no",), tool="Edit", cwd=NOGIT, transcript=GRIPE_ROLLBACK,
+    **gripe_edit(GRIPE_SHEET, OLD_BULLET, ROLLBACK_BULLET + "\n"))
+add("check-before-add: a whole-sheet Write that closes one gripe and adds an unchecked gripe is refused", "deny",
+    rule=GRIPE_RULE, carries=("states no",), tool="Write", cwd=NOGIT, transcript=GRIPE_ROLLBACK,
+    file_path=GRIPE_SHEET, content=GRIPE_CLOSE_AND_ADD)
+# Control: the same id, reworded, is one gripe kept, not an add.
+gripe_allow("rewording a bullet with the same gripe id is not an add",
+            GRIPE_UNSEARCHED, gripe_edit(GRIPE_SHEET, OLD_BULLET, SAME_ID_BULLET + "\n"))
 gripe_allow("a gripe stating new is not judged as new: the search printed three hits and the gripe passes",
             GRIPE_HITS, gripe_add(GRIPE_SHEET, GRIPE_BODY + " " + NEW_MARK))
 gripe_allow("a gripe that fits an existing item by id is allowed after the search",
