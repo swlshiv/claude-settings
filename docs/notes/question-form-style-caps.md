@@ -1,0 +1,1 @@
+- question-form-style-caps: Decision `question-form` (~:34) caps the past-rulings text at 80,000 characters but does not name the ruled-store cap (`RULED_TOP` 8) or the step-note cap (`STEP_TOP` 30) in `hooks/question_form.py` (~:2248). "The ledger sheets' open gripes" should read as only the sheets `item-stores.txt` lists. Seen: 2026-12-03 x1
