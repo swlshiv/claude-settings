@@ -11897,12 +11897,15 @@ class RecordsEnv(Env):
         head_takes_base(self)
 
     def on(self, branch, files, msg="records"):
-        """Push one commit to origin/<branch> from the second clone, as a person or another run would."""
+        """Push one commit to origin/<branch> from the second clone, as a person or another run would. A None value removes that path."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", branch, f"origin/{branch}")
         for rel, text in files.items():
-            put_lf(os.path.join(o, rel), text)
+            if text is None:
+                sh(o, "git", "rm", "-q", rel)
+            else:
+                put_lf(os.path.join(o, rel), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", msg); sh(o, "git", "push", "-q", "origin", branch)
 
     def main_debt_conflicts(self):
@@ -12145,6 +12148,7 @@ class ClaimCollision(RecordsEnv):
 SECTION_ON_MAIN = "tests/guard/s43880-hook-timeout-row.py"  # main holds section 43880; its header and its name carry the number
 SECTION_HEAD_TAKEN = "tests/guard/s43880-agent-tree-scratch.py"  # the head adds a second file with section 43880
 SECTION_HEAD_FREE = "tests/guard/s43881-agent-tree-scratch.py"  # the control: the head adds a number main does not hold
+SECTION_RENAMED_TO = "tests/guard/s43880-hook-timeout-renamed.py"  # the rename of SECTION_ON_MAIN: the same number, another name
 
 def section_text(number):
     """A guard test section file: its first line names its number, as hooks/test_guard.py reads it."""
@@ -12186,6 +12190,68 @@ class ClaimSectionNumber(RecordsEnv):
         self.assertEqual(rc, 0, "a head with a free section number did not merge: %s" % out)
         self.assertTrue(getattr(self.host, "merged", False), "a head with a free section number did not merge: %s" % out)
         self.assertIn(SECTION_HEAD_FREE, self.tree_names("origin/main"), "the merge did not land the head's section file")
+
+    def fail_section_read(self):
+        """The section clash's read of the head's added section files exits 128: a read that cannot run. Only that call fails; the merge's
+        other reads run as git gives them. -> the calls it hit, read by the caller after the run."""
+        real = merge.git  # the claim-push wrapper of setUp, so its hook still runs
+        folder = os.path.dirname(SECTION_ON_MAIN)
+        hits = []
+        def git(cwd, *a, **k):
+            if a[:5] == ("diff", "--name-only", "--no-renames", "-z", "--diff-filter=A") and a[-1] == folder:
+                hits.append(a)
+                return 128, "fatal: simulated read failure"
+            return real(cwd, *a, **k)
+        patch = unittest.mock.patch.object(merge, "git", git)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return hits
+
+    def test_a_head_adding_a_section_number_is_refused_when_its_section_read_fails(self):
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        hits = self.fail_section_read()
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(hits, "fixture: the section read never ran, so no read failed: %s" % out)
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when its section read failed: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged when its section read failed: %s" % out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the failed read as UNKNOWN: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def head_changes_main_section(self, files, msg):
+        """main takes SECTION_ON_MAIN, then feat merges main in and commits `files` (a None value removes its path). So the head's merge base holds
+        the file, and the commit changes a file the base holds. -> the name-status lines of the head against main, read as scope before the run."""
+        self.main_moves({SECTION_ON_MAIN: section_text(43880)})
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        sh(o, "git", "merge", "-q", "--no-edit", "origin/main"); sh(o, "git", "push", "-q", "origin", "feat")
+        self.on("feat", files, msg)
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return sorted(sh(self.co, "git", "diff", "--name-status", "--no-renames", "origin/main...origin/feat", "--", os.path.dirname(SECTION_ON_MAIN)).splitlines())
+
+    def test_a_head_that_renames_a_section_file_keeping_its_number_merges(self):  # control: the file the head renamed away is no clash
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: None, SECTION_RENAMED_TO: section_text(43880)}, "rename the section file, keeping its number")
+        self.assertEqual(lines, sorted(["D\t%s" % SECTION_ON_MAIN, "A\t%s" % SECTION_RENAMED_TO]), "fixture: the head is not the rename: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a rename that keeps section 43880 was refused, so the file it renamed away still counts as held: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a rename that keeps section 43880 did not merge: %s" % out)
+        self.assertIn(SECTION_RENAMED_TO, self.tree_names("origin/main"), "the merge did not land the renamed section file")
+
+    def test_a_head_that_deletes_a_section_file_merges(self):  # control
+        # a delete drops lines main holds, so the silent-undo check refuses it unless the commit says so (lint/check_silent_undo.py)
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: None}, "delete the section file\n\nDrops-lines: %s -- the head deletes its section file on purpose" % SECTION_ON_MAIN)
+        self.assertEqual(lines, ["D\t%s" % SECTION_ON_MAIN], "fixture: the head does not delete the section file: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head that deletes a section file was refused: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head that deletes a section file did not merge: %s" % out)
+        self.assertNotIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "the merge kept the deleted section file")
+
+    def test_a_head_that_only_edits_a_section_file_merges(self):  # control: an edit of a file the base holds is no added file
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: section_text(43880) + "# the edit keeps the number\n"}, "edit the section file")
+        self.assertEqual(lines, ["M\t%s" % SECTION_ON_MAIN], "fixture: the head does not edit the section file: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head that only edits a section file was refused: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head that only edits a section file did not merge: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "the merge lost the edited section file")
 
 class ResumedPageStale(RecordsEnv):
     """A resumed claim whose records page is current on its own tree, but stale for the merge with main. Confirm proves the merge result after
