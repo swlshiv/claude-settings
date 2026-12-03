@@ -227,6 +227,16 @@ sh("inline kill held control: a node const holding ls, run by execSync, allowed"
 sh("inline kill held control: a node const holding pkill text, only printed, allowed",
    r"""node -e 'const cmd = "pkill -f node"; console.log(cmd)'""", "allow", cwd=NOGIT)
 
+# --- kill: the built-in globals of node -e (fs, os, child_process) need no require there, so a kill through the global
+# is judged as the typed pkill is.
+sh("inline kill global: node -e runs child_process.execSync pkill by pattern with no require, refused",
+   r"""node -e 'child_process.execSync("pkill -f node")'""", "deny", "machine-wide-kill", cwd=NOGIT)
+
+# --- kill: an os.execvp argv that starts pkill is judged as the typed pkill is. A pin, not a red: the reader gives
+# an os.exec* argv as one command, so the row passes now and holds that reading.
+sh("inline kill exec: python os.execvp runs a pkill argv, refused",
+   r"""python3 -c 'import os; os.execvp("pkill",["pkill","-f","node"])'""", "deny", "machine-wide-kill", cwd=NOGIT)
+
 # --- destructive-delete: a recursive node fs delete of the home or the root is judged as the typed rm -rf is (rule
 # destructive-delete). Each fs call form is its own row: rmSync, rmdirSync and promises.rm.
 FAMILY = "push-delete"
@@ -248,6 +258,26 @@ sh("inline node delete control: fs.rmSync of /tmp/x with recursive, allowed",
    r"""node -e 'require("fs").rmSync("/tmp/x", {recursive:true})'""", "allow", cwd=NOGIT)
 sh("inline node delete control: fs.rmSync of a relative path with recursive, allowed",
    r"""node -e 'require("fs").rmSync("x", {recursive:true})'""", "allow", cwd=NOGIT)
+
+# The built-in globals of node -e: fs and os need no require there, so a recursive delete through them is judged as the
+# typed rm -rf is.
+sh("inline node delete global: node -e runs fs.rmSync of the home directory with no require, refused",
+   r"""node -e 'fs.rmSync(os.homedir(),{recursive:true})'""", "deny", "destructive-delete", cwd=NOGIT)
+
+# Control: a built-in fs call that only reads and prints, with no delete, stays allowed.
+sh("inline node global control: node -e prints fs.existsSync of a relative path, allowed",
+   r"""node -e 'console.log(fs.existsSync("x"))'""", "allow", cwd=NOGIT)
+
+# A delete of the home read from the environment is judged as the typed rm -rf $HOME is. The typed row is the pin beside
+# the two red rows: its verdict is the one the environment forms must match.
+sh("inline delete env pin: a typed rm -rf $HOME, refused",
+   "rm -rf $HOME", "deny", "destructive-delete", cwd=NOGIT)
+sh("inline node delete env: node -e runs fs.rmSync of process.env.HOME with recursive, refused",
+   r"""node -e 'require("fs").rmSync(process.env.HOME,{recursive:true})'""", "deny", "destructive-delete",
+   cwd=NOGIT)
+sh("inline python delete env: python3 -c runs os.system rm -rf of the HOME variable, refused",
+   r"""python3 -c 'import os; os.system("rm -rf " + os.environ["HOME"])'""", "deny", "destructive-delete",
+   cwd=NOGIT)
 
 # --- destructive-delete: a python exec or spawn that starts a shell with a recursive delete argv is judged as the typed
 # `sh -c` or `bash -c` delete is (rule destructive-delete). Each exec or spawn form is its own row.
