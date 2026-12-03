@@ -185,6 +185,19 @@ def named_route(case, name, cause):
     return route
 
 
+def slow_git_runner(calls, subcommands=None):
+    """A run_git for `mail wait`. It fails each git call whose bound is under SLOW_REMOTE, the way git() fails at its
+    timeout, and runs the other calls through the real git. `subcommands` limits the rule to those git subcommands;
+    None applies it to every one. Each call the rule covers is appended to `calls` as (subcommand, timeout)."""
+    def run(args, env, cache=None, timeout=mail_mod.TRANSFER_BOUND, input_text=None):
+        if subcommands is None or (args and args[0] in subcommands):
+            calls.append((args[0], timeout))
+            if timeout < test_mail.SLOW_REMOTE:
+                raise mail_mod.MailError("timeout in %s" % args[0])
+        return mail_mod.git(args, env, cache, timeout, input_text)
+    return run
+
+
 class WaitCase(MailCase):
     def fixture(self):
         """A store whose mail ref exists, so the baseline fetches, with one open message for another address, and
@@ -301,20 +314,26 @@ class Wake(WaitCase):
         # git() fails at its timeout, and runs the other calls through the real git. No prompt waits on `mail wait`,
         # so its remote reads must take the transfer bound and not the 3 s turn-start bound.
         remote = []
-
-        def slow_remote(args, env, cache=None, timeout=mail_mod.TRANSFER_BOUND, input_text=None):
-            if args and args[0] in test_mail.REMOTE_SUBCOMMANDS:
-                remote.append((args[0], timeout))
-                if timeout < test_mail.SLOW_REMOTE:
-                    raise mail_mod.MailError("timeout in %s" % args[0])
-            return mail_mod.git(args, env, cache, timeout, input_text)
-
-        code, text, probe = self.wake_run(run_git=slow_remote)
+        code, text, probe = self.wake_run(run_git=slow_git_runner(remote, test_mail.REMOTE_SUBCOMMANDS))
         self.assertTrue(remote, "control: mail wait made no remote call, so the slow remote was not hit")
         self.assertIn("sent_at", probe, "the send never landed: the waiter did not reach its second sleep")
         self.assertEqual(code, 0, "mail wait on a %d s remote exited %r, not 0; its remote reads were %r; printed: %r"
                          % (test_mail.SLOW_REMOTE, code, remote, text))
         self.assertIn("0a1b2c3d4e21", text, "mail wait on a %d s remote did not name the new message: %r"
+                      % (test_mail.SLOW_REMOTE, text))
+
+    def test_wait_on_six_second_git_starts_and_wakes(self):
+        # The baseline's grep and each poll's grep and log run through git_bounded too. On the slow PC each git call takes
+        # 6-10 s, so the helper fails each git call whose bound is under SLOW_REMOTE. The baseline must give its grep the
+        # transfer bound, not the 2 s grep bound, or the waiter never starts.
+        calls = []
+        code, text, probe = self.wake_run(run_git=slow_git_runner(calls))
+        grep = [timeout for name, timeout in calls if name == "grep"]
+        self.assertTrue(grep, "control: mail wait made no git grep, so the grep bound is not measured: %r" % calls)
+        self.assertEqual(code, 0, "mail wait on a %d s git exited %r, not 0; its git calls were %r; printed: %r"
+                         % (test_mail.SLOW_REMOTE, code, calls, text))
+        self.assertIn("sent_at", probe, "the send never landed: the waiter did not reach its second sleep")
+        self.assertIn("0a1b2c3d4e21", text, "mail wait on a %d s git did not name the new message: %r"
                       % (test_mail.SLOW_REMOTE, text))
 
 
