@@ -149,6 +149,7 @@ import rule_audit  # noqa: E402  the one home of the live rule anchors
 import _nowindow  # noqa: E402  the one home of a no-window child start
 from ui_suffixes import UI_SUFFIXES, SCREEN_SUFFIXES  # noqa: E402  the files ste_lint reads as front-end copy, and the screen files beyond them
 from shared_names import config_dir  # noqa: E402  the one home of the live config folder
+from guard_core import _force_utf8_streams  # noqa: E402  the one home of a UTF-8 stdout and stderr
 
 # bin/shoot holds the same default; lint/test_compliance_probes.py pins the two equal.
 SHOOT_CONFIG = ".claude/shoot.json"
@@ -1848,6 +1849,8 @@ def main(argv):
         print("usage: compliance_probes.py {%s} <child root>" % ",".join(GROUPS), file=sys.stderr)
         return 2
     root = os.path.abspath(argv[1])
+    # A Facts label may hold a character cp1252 cannot write; print would raise after the group line and name no item.
+    _force_utf8_streams()
     try:
         return GROUPS[argv[0]](root)
     except CannotRun as err:
