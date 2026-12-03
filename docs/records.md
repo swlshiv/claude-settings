@@ -540,6 +540,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `list-lines-check-unwired` | The list-lines check runs in CI only as its own fixture suite. | [`docs/debts/list-lines-check-unwired.md`](../docs/debts/list-lines-check-unwired.md) |
 | `live-lane-tree-removed-untraced` | A live lane in the home repo (lane tv-spotify, session record 22196) ran in a worktree that was removed under it. | [`docs/debts/live-lane-tree-removed-untraced.md`](../docs/debts/live-lane-tree-removed-untraced.md) |
 | `live-pages-first-link-only` | `live_pages` calls `waiting_page(root)` with no account, so it returns only the first link of each repo's waiting-page entry. | [`docs/debts/live-pages-first-link-only.md`](../docs/debts/live-pages-first-link-only.md) |
+| `local-time-prompt-mail-uncapped` | In prompt mode, `mail_lines` prints the mailbox's open messages to plain stdout with no cap. | [`docs/debts/local-time-prompt-mail-uncapped.md`](../docs/debts/local-time-prompt-mail-uncapped.md) |
 | `local-triage-tier-proof` | The guard takes a session's tier only from its cloud tags, read from its own get_session record. | [`docs/debts/local-triage-tier-proof.md`](../docs/debts/local-triage-tier-proof.md) |
 | `long-lived-head-lost-in-batch` | `cut_branch` deletes the merged pull request's own origin branch. | [`docs/debts/long-lived-head-lost-in-batch.md`](../docs/debts/long-lived-head-lost-in-batch.md) |
 | `m365-allow-entries-unpinned` | No test pins the Microsoft 365 entries in `autoMode.allow` one by one. | [`docs/debts/m365-allow-entries-unpinned.md`](../docs/debts/m365-allow-entries-unpinned.md) |
@@ -709,6 +710,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `claude-md-scope-audit` | Plan: Global CLAUDE.md scope audit | [`docs/plans/claude-md-scope-audit.md`](../docs/plans/claude-md-scope-audit.md) |
 | `debate-model-tiers` | Plan: which refuters run Opus | [`docs/plans/debate-model-tiers.md`](../docs/plans/debate-model-tiers.md) |
 | `grant-reaches-lanes` | Plan: an owner grant typed in one session reaches the session it names | [`docs/plans/grant-reaches-lanes.md`](../docs/plans/grant-reaches-lanes.md) |
+| `hook-cap-test-1202` | Hook text over 10,000 characters: one local run on CLI 2.1.334, this sign-in only | [`docs/plans/hook-cap-test-1202.md`](../docs/plans/hook-cap-test-1202.md) |
 | `local-session-reach` | Plan: reach between local and cloud sessions | [`docs/plans/local-session-reach.md`](../docs/plans/local-session-reach.md) |
 | `o10-session-questions-page` | Plan: a page per session for questions waiting on the owner | [`docs/plans/o10-session-questions-page.md`](../docs/plans/o10-session-questions-page.md) |
 | `pointer-system` | Plan: the pointer system | [`docs/plans/pointer-system.md`](../docs/plans/pointer-system.md) |
