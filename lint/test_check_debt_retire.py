@@ -33,7 +33,16 @@ MARKED = ("import os, sys\n"
 # The shell twin of MARKED: the same mark (the script's file name and its folder), then the exit code given.
 MARKED_SH = ("printf '%%s %%s\\n' \"$(basename \"$0\")\" \"$(pwd -P)\" >> \"$RETIRE_MARKS\"\n"
              "exit %d\n")
-EXTRAS = {"kinds": {}, "rolled-out": True}  # a rolled-out repo keeps debts at docs/debts
+# The node twin of MARKED: the same mark, then the code given. A node:test body runs under `node --test` in a child with this environment.
+MARK_MJS = ("import { appendFileSync } from 'node:fs';\n"
+            "import { basename } from 'node:path';\n"
+            "import { fileURLToPath } from 'node:url';\n"
+            "appendFileSync(process.env.RETIRE_MARKS, basename(fileURLToPath(import.meta.url)) + ' ' + process.cwd() + '\\n');\n")
+MARKED_MJS = MARK_MJS + "process.exit(%d);\n"
+NODE_TEST = (MARK_MJS + "import test from 'node:test';\nimport assert from 'node:assert/strict';\n"
+             "test('case', () => assert.equal(1, %d));\n")  # %d 1 passes under node:test; 2 fails
+EXIT_SCRIPTS = {".sh": MARKED_SH, ".py": MARKED, ".mjs": MARKED_MJS}  # the exit-code script for each suffix a Retire span may name
+EXTRAS ={"kinds": {}, "rolled-out": True}  # a rolled-out repo keeps debts at docs/debts
 BASE = {
     ".claude/layout-extras.json": json.dumps(EXTRAS) + "\n",
     "docs/debts/README.md": "# Debts\n\n- **Retire.** Run `tests/test_fail.py`.\n",  # a README is not a debt, even with a Retire line
@@ -579,13 +588,18 @@ class RetireRun(Case):
 class Exit77(Case):
     """A runnable Retire span that exits 77 could not run here: its close reads unknown, never red, and a pass after it does not
     erase that. A green cite clears an unknown, so it clears this one too. Exits 0, 1, 2, 76 and 78 keep their readings.
+    A .py span reads the same way. A .mjs span runs under `node --test`, which turns its exit 77 into exit 1: the 77 must still read
+    unknown (test_x9), while a failing or passing node:test span keeps its red or pass (test_x10, test_x11).
     The cite that clears an unknown from a span that cannot start is test_r8 in RetireRun (decision debt-close-runs-retire)."""
 
-    def close_exits(self, codes):
-        """One debt per exit code, `d-<code>`, whose Retire names `tests/test_exit_<code>.sh`. The head adds each script and deletes its debt."""
-        self.repo(debts={"d-%d" % n: "Delete the old helper. Check: `tests/test_exit_%d.sh`." % n for n in codes})
-        self.change(write={"tests/test_exit_%d.sh" % n: MARKED_SH % n for n in codes},
-                    rm=["docs/debts/d-%d.md" % n for n in codes])
+    def close_scripts(self, scripts):
+        """One debt per entry of `scripts`, {debt slug: (test file name, its text)}. Each debt's Retire names its test file; the head adds each file and deletes its debt."""
+        self.repo(debts={slug: "Delete the old helper. Check: `tests/%s`." % name for slug, (name, _) in scripts.items()})
+        self.change(write={"tests/%s" % name: text for name, text in scripts.values()}, rm=["docs/debts/%s.md" % slug for slug in scripts])
+
+    def close_exits(self, codes, ext=".sh"):
+        """One debt per exit code, `d-<code>`, whose Retire names `tests/test_exit_<code><ext>`. The head adds each script and deletes its debt."""
+        self.close_scripts({"d-%d" % n: ("test_exit_%d%s" % (n, ext), EXIT_SCRIPTS[ext] % n) for n in codes})
 
     def names_ran(self):
         """The file names of the fixture scripts that ran, sorted: the scope each case asserts before its subject (P7)."""
@@ -609,8 +623,8 @@ class Exit77(Case):
         self.repo(debts={"d-77": "Delete the old helper. Check: `tests/test_exit_77.sh` then `tests/test_pass.py`."})
         self.change(write={"tests/test_exit_77.sh": MARKED_SH % 77}, rm=["docs/debts/d-77.md"])
         found = self.findings()
-        self.assertIn("test_exit_77.sh", self.names_ran(), "scope: the exit-77 Retire span did not run")
-        self.assertEqual(pairs(found), [("d-77", "unknown")], "a passing span after an exit-77 span changed its unknown")
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh", "test_pass.py"], "scope: the exit-77 span or the passing span after it did not run")
+        self.assertEqual(pairs(found), [("d-77", "unknown")], "a passing span after an exit-77 span changed its unknown: %s" % [f.text for f in found])
 
     def test_x3_the_cli_refuses_the_close_of_an_exit_77_span_as_unknown(self):
         self.close_exits([77])
@@ -647,6 +661,38 @@ class Exit77(Case):
         kinds = {f.slug: f.kind for f in found}
         for n in (2, 76, 78):
             self.assertEqual(kinds.get("d-%d" % n), "red", "a Retire span that exits %d did not read as red" % n)
+
+    def test_x8_a_py_retire_span_that_exits_77_reads_unknown_not_red(self):
+        self.close_exits([77], ext=".py")
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_77.py"], "scope: the exit-77 .py Retire span did not run")
+        self.assertEqual(pairs(found), [("d-77", "unknown")], "a .py Retire span that exits 77 did not read as unknown: %s" % [f.text for f in found])
+
+    def test_x9_a_mjs_retire_span_that_exits_77_reads_unknown_not_red(self):
+        self.close_exits([77], ext=".mjs")
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_exit_77.mjs"], "scope: the exit-77 .mjs Retire span did not run")
+        self.assertEqual(pairs(found), [("d-77", "unknown")], "a .mjs Retire span that exits 77 did not read as unknown: %s" % [f.text for f in found])
+
+    def test_x10_a_failing_mjs_node_test_span_reads_red(self):
+        self.close_scripts({"d-node": ("test_node_fail.mjs", NODE_TEST % 2)})
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_node_fail.mjs"], "scope: the failing .mjs node:test span did not run")
+        self.assertEqual(pairs(found), [("d-node", "red")], "a failing .mjs node:test span did not read as red: %s" % [f.text for f in found])
+
+    def test_x11_a_passing_mjs_node_test_span_passes(self):
+        self.close_scripts({"d-node-ok": ("test_node_pass.mjs", NODE_TEST % 1)})
+        found = self.findings()
+        self.assertEqual(self.names_ran(), ["test_node_pass.mjs"], "scope: the passing .mjs node:test span did not run")
+        self.assertEqual(pairs(found), [], "a passing .mjs node:test span gave a finding: %s" % [f.text for f in found])
+
+    def test_x12_a_red_span_after_an_exit_77_span_with_a_green_cite_reads_red(self):
+        self.repo(debts={"d-77": "Delete the old helper. Check: `tests/test_exit_77.sh` then `tests/test_fail.py`."})
+        self.change(write={"tests/test_exit_77.sh": MARKED_SH % 77}, rm=["docs/debts/d-77.md"])
+        runs = Runs(("success", self.head))
+        found = self.findings(pr_body="Retire-run: d-77 -- %s\n" % RUN_URL, run_state=runs)
+        self.assertEqual(self.names_ran(), ["test_exit_77.sh", "test_fail.py"], "scope: the exit-77 span or the failing span after it did not run")
+        self.assertEqual(pairs(found), [("d-77", "red")], "a red span after an exit-77 span, with a green cite, did not read as red: %s" % [f.text for f in found])
 
 
 class TemplateExcuses(unittest.TestCase):
