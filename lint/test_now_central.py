@@ -6,7 +6,7 @@ Forms, each one line on stdout:
     now-central --full     YYYY-MM-DD HH:MM CST|CDT
     now-central --iso      YYYY-MM-DDTHH:MM:SS-06:00, or -05:00 in DST; datetime.fromisoformat parses it
     now-central --fill     stdin with each @@NOW@@, @@NOW:full@@ or @@NOW:iso@@ replaced by the Central time, written as bytes;
-                           exit 3 when stdin holds no token
+                           exit 3, with nothing on stdout, when stdin holds no token
 Any other argument, the empty string included: exit 2, usage on stderr. No argument, or one form: exit 0.
 
 The helper's clock is hooks/local_time.py's, the one home of the Central clock. Two kinds of clock case:
@@ -289,11 +289,12 @@ class T(unittest.TestCase):
                                             "got %r" % (label, out))
                 self.assertEqual(rc, 0, "--fill, %s: exit code is not 0, got %d" % (label, rc))
 
-    def test_fill_with_no_token_in_stdin_exits_3(self):
+    def test_fill_with_no_token_in_stdin_exits_3_and_writes_nothing(self):
         for label, stdin in (("empty input", b""), ("a line with no token", b"- merged, no time\n")):
             with self.subTest(case=label):
-                rc, _, _ = self.pinned_run(["--fill"], stdin)
+                rc, out, _ = self.pinned_run(["--fill"], stdin)
                 self.assertEqual(rc, 3, "--fill, %s: exit code is not 3, got %d" % (label, rc))
+                self.assertEqual(out, b"", "--fill, %s: stdout is not empty, got %r" % (label, out))
 
     # Arguments: any other one, the empty string included, is exit 2 with usage on stderr.
 
