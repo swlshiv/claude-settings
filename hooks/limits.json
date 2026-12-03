@@ -28,6 +28,15 @@
       "note": "A foreground command that runs longer is cut. The cap is the larger of this and BASH_DEFAULT_TIMEOUT_MS."
     },
     {
+      "id": "command-hook-timeout",
+      "value": 600,
+      "unit": "s",
+      "imposer": "Claude Code hooks",
+      "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
+      "date": "2026-12-02",
+      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it."
+    },
+    {
       "id": "compaction-blocking-margin",
       "value": 13000,
       "unit": "tokens",
