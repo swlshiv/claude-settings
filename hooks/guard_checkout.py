@@ -327,6 +327,8 @@ def _segment_reads_only(tokens) -> bool:
     if word == "git":
         while rest and (rest[0] == "--no-pager" or rest[0] == "-C"):
             rest = rest[2:] if rest[0] == "-C" else rest[1:]
+        if any(token == "--output" or token.startswith("--output=") for token in rest):
+            return False
         return bool(rest) and rest[0] in READ_ONLY_GIT_WORDS
     if word == "find":
         return not any(token in FIND_WRITE_FLAGS for token in rest)
