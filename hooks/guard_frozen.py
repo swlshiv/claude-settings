@@ -14,7 +14,7 @@ from guard_core import (
     dir_before_segment, heredoc_delimiter, interpreter_bodies, is_powershell, nested_script, norm, resolve_command,
     segment_tokens, split_segments, strip_heredoc_bodies,
 )
-from guard_env import _quoted_words, _substitutions, script_spots
+from guard_env import INLINE_UNREAD, _quoted_words, _substitutions, script_spots
 
 
 # ------------------------------------------------------------------ the frozen paths
@@ -1769,6 +1769,71 @@ def _py_argv(node, literals, env, depth: int = 0):
     return None if any(word is None for word in words) else words
 
 
+_PY_FORMAT_FIELD = re.compile(r"\{\{|\}\}|\{[^{}]*\}")
+_PY_PERCENT_FIELD = re.compile(r"%%|%(?:\([^)]*\))?[-#0 +]*(?:\d+|\*)?(?:\.(?:\d+|\*))?[hlL]?[diouxXeEfFgGcrsa]")
+
+
+def _py_template(node, literals, env, depth: int = 0) -> str:
+    """The text of a string expression with each part it cannot tell written as `INLINE_UNREAD`: an f-string
+    field, a `%` or `.format` field, a name or a call, a part of a concatenation. A part `_py_text` can tell is
+    its text."""
+    import ast
+    text = _py_text(node, literals, env, loose=False)
+    if text is not None:
+        return text
+    if depth > 4:
+        return INLINE_UNREAD
+    if isinstance(node, ast.JoinedStr):
+        return "".join(
+            each.value if isinstance(each, ast.Constant) else
+            _py_template(each.value, literals, env, depth + 1)
+            if isinstance(each, ast.FormattedValue) and each.conversion == -1 and each.format_spec is None
+            else INLINE_UNREAD for each in node.values)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return _py_template(node.left, literals, env, depth + 1) + _py_template(node.right, literals, env, depth + 1)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        fmt = _py_text(node.left, literals, env, loose=False)
+        if fmt is not None:
+            return _PY_PERCENT_FIELD.sub(lambda field: "%" if field.group() == "%%" else INLINE_UNREAD, fmt)
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+        fmt = _py_text(node.func.value, literals, env, loose=False)
+        if fmt is not None:
+            return _PY_FORMAT_FIELD.sub(
+                lambda field: {"{{": "{", "}}": "}"}.get(field.group(), INLINE_UNREAD), fmt)
+    return INLINE_UNREAD
+
+
+def _py_words_template(node, literals, env, depth: int = 0):
+    """The words of a list or tuple (or a name bound once to one, or two joined with `+`), each as `_py_template`
+    reads it, or None when the expression is no list. A `*name` item is one unread word."""
+    import ast
+    if depth > 4:
+        return None
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_words_template(literals[node.id], literals, env, depth + 1)
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [INLINE_UNREAD if isinstance(each, ast.Starred) else _py_template(each, literals, env)
+                for each in node.elts]
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _py_words_template(node.left, literals, env, depth + 1)
+        right = _py_words_template(node.right, literals, env, depth + 1)
+        return None if left is None or right is None else left + right
+    return None
+
+
+def _py_unread_line(words=None, text=None):
+    """The shell line for words or a text that hold `INLINE_UNREAD`, or '' when it names no program or no static
+    word: the program is the first word, and a line of only unread parts says nothing a rule can judge."""
+    if words is not None:
+        if not words or words[0].startswith(INLINE_UNREAD) or not any(
+                word.replace(INLINE_UNREAD, "").strip() for word in words):
+            return ""
+        return " ".join(word if word == INLINE_UNREAD else shlex.quote(word) for word in words)
+    if text is None or text.lstrip().startswith(INLINE_UNREAD) or not text.replace(INLINE_UNREAD, "").strip():
+        return ""
+    return text
+
+
 def _py_signal(node) -> str:
     """The signal an `os.kill` call names, as the word `kill` takes it (`9`, `KILL`), else ''."""
     import ast
@@ -1797,8 +1862,10 @@ def _py_shell_lines(tree):
     """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
     the argv of a call that takes a list (`shlex.join`), `rm` for a removal of a path it can tell, `kill` for
     an `os.kill` of a literal pid. A name bound once to a literal list or string resolves. Every call whose
-    argument cannot be told gives no line: a variable, a concatenation, an f-string. Nothing is added for a
-    script that names the names of an acting module with a `from ... import *`."""
+    argument cannot be told keeps its static words and writes `INLINE_UNREAD` for each part it cannot tell (a
+    variable, an f-string field, a concatenated name), as a shell reads `pkill -f $NAME`; a line that starts with
+    one or has no static word gives no line (`_py_unread_line`). Nothing is added for a script that names the
+    names of an acting module with a `from ... import *`."""
     import ast
     bound = _py_import_bindings(tree)
     if bound is None:
@@ -1834,6 +1901,8 @@ def _py_shell_lines(tree):
             words = [_py_text(each, literals, env) for each in node.args]
             if words and None not in words:
                 add(shlex.join(words))
+            else:
+                add(_py_unread_line(words=[_py_template(each, literals, env) for each in node.args]))
         elif dotted in ("os.system", "os.popen", "asyncio.create_subprocess_shell") or (
                 dotted.startswith("subprocess.") and _py_spot_name(dotted)):   # os.exec* and os.spawn* take no one string
             if arg is None:
@@ -1844,6 +1913,10 @@ def _py_shell_lines(tree):
                 add(text)
             elif words:
                 add(shlex.join(words))
+            else:
+                listed = _py_words_template(arg, literals, env)
+                add(_py_unread_line(words=listed) if listed is not None
+                    else _py_unread_line(text=_py_template(arg, literals, env)))
         elif isinstance(node.func, ast.Attribute) and node.func.attr in _PY_PATH_RM_LINES and not node.args \
                 and not dotted:
             for path in _py_rm_targets(node.func.value, literals, env):
@@ -1856,12 +1929,18 @@ def py_spots(script: str, lines: bool = False):
     or None when the script cannot be told: it uses an acting module another way (`_PY_ACTING`), reaches code by
     another route (`eval`, `__import__`), or a shell call takes an argument that is no literal. The caller then
     reads the whole script as shell. A script that does not parse raises SyntaxError or ValueError: python
-    runs none of it. With `lines`, the shell lines the script runs instead (`_py_shell_lines`), never None:
-    the reader of inline code (`inline_code_lines`) reads those as typed commands."""
+    runs none of it. With `lines`, the shell lines the script runs instead (`_py_shell_lines`), never None, and
+    [] for a script that does not parse: the reader of inline code (`inline_code_lines`) reads those as typed
+    commands. Only the parse is caught: an error of the reader itself is a crash, never "does not parse"."""
     import ast
     import textwrap
     source = textwrap.dedent(script)
-    tree = ast.parse(source)
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        if lines:
+            return []
+        raise
     if lines:
         return _py_shell_lines(tree)
     bound = _py_import_bindings(tree)
@@ -2028,28 +2107,63 @@ def _js_string(arg: str):
     return re.sub(r"\\(.)", lambda each: _JS_ESCAPES.get(each.group(1), each.group(1)), text)
 
 
+def _js_unread_text(arg: str) -> str:
+    """The text of a js argument: a string literal, a template, or pieces joined with `+`, with each part it cannot
+    tell (a name, a call, a `${}` field) written as `INLINE_UNREAD`."""
+    from guard_env import _call_args
+    text = ""
+    for piece in _call_args(arg.strip(), 0, True, sep="+"):
+        piece = piece.strip()
+        quoted = _js_string(piece)
+        if quoted is not None:
+            text += quoted
+        elif len(piece) > 1 and piece[0] == piece[-1] == "`":
+            text += _js_template_text(piece[1:-1])
+        else:
+            text += INLINE_UNREAD
+    return text
+
+
+def _js_template_text(body: str) -> str:
+    """The text inside a template's backticks, each `${...}` field (braces nested) as `INLINE_UNREAD`."""
+    out, i = [], 0
+    while i < len(body):
+        if body.startswith("${", i):
+            depth, i = 1, i + 2
+            while i < len(body) and depth:
+                depth += (body[i] == "{") - (body[i] == "}")
+                i += 1
+            out.append(INLINE_UNREAD)
+        elif body[i] == "\\" and i + 1 < len(body):
+            out.append(_JS_ESCAPES.get(body[i + 1], body[i + 1]))
+            i += 2
+        else:
+            out.append(body[i])
+            i += 1
+    return "".join(out)
+
+
 def _js_shell_lines(script: str):
     """The shell lines a node script runs, read from the call texts `script_spots` finds with its pattern reader
     (no child process, no TypeScript parse): the string a call takes, or the command and the list of strings
     that follows it (`shlex.join`). The whole-script reading that `script_spots` gives a call it cannot tell
-    holds no call text, so it adds no line."""
+    holds no call text, so it adds no line. A string it cannot tell keeps its static words and writes
+    `INLINE_UNREAD` for each part it cannot tell (`_js_unread_text`)."""
     from guard_env import _call_args, script_spots
     out = []
-    for text in script_spots(script, "js"):
+    for text in script_spots(script, "js", unread=True):
         head = _JS_CALL_TEXT.match(text)
         if text == script or not head or not text.rstrip().endswith(")"):
             continue
         args = [arg.strip() for arg in _call_args(text, head.end(), True) if arg.strip()]
-        first = _js_string(args[0]) if args else None
-        if first is None:
+        first = _js_unread_text(args[0]) if args else ""
+        if not first.replace(INLINE_UNREAD, "").strip() or first.lstrip().startswith(INLINE_UNREAD):
             continue
         words = [first]
         if len(args) > 1 and args[1].startswith("["):
-            listed = [_js_string(each) for each in _call_args(args[1], 1, True) if each.strip()]
-            if None in listed:
-                continue
-            words += listed
-        line = shlex.join(words) if len(words) > 1 else first
+            words += [_js_unread_text(each) for each in _call_args(args[1], 1, True) if each.strip()]
+        line = " ".join(word if word == INLINE_UNREAD else shlex.quote(word) for word in words) \
+            if len(words) > 1 else first
         if line not in out:
             out.append(line)
     return out
@@ -2060,18 +2174,15 @@ _INLINE_LINES = {}   # (kind, script) -> its shell lines: one reading per script
 
 def inline_code_lines(tokens) -> list:
     """The shell lines inside the `python -c` or `node -e` code of one segment, read as the typed commands they
-    run (`py_spots` with `lines`, and `_js_shell_lines`). [] for any other segment, for code that does not
-    parse (python runs none of it) and for code whose calls it cannot read: a variable, a concatenation. The
-    caller reads any other failure as a crash."""
+    run (`py_spots` with `lines`, and `_js_shell_lines`). [] for any other segment, for python that does not
+    parse (python runs none of it) and for a call that holds no static word. A part of a call it cannot tell is
+    `INLINE_UNREAD`. The caller reads any other failure as a crash."""
     found = _inline_script_at(tokens) if tokens else None
     if not found:
         return []
     key = (found[0], str(tokens[found[1]]))
     if key not in _INLINE_LINES:
-        try:
-            _INLINE_LINES[key] = py_spots(key[1], lines=True) if key[0] == "py" else _js_shell_lines(key[1])
-        except (SyntaxError, ValueError):
-            _INLINE_LINES[key] = []
+        _INLINE_LINES[key] = py_spots(key[1], lines=True) if key[0] == "py" else _js_shell_lines(key[1])
     return _INLINE_LINES[key]
 
 
