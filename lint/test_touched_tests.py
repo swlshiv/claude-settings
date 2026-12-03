@@ -15,7 +15,7 @@ Output names pinned (the selector writes them to $GITHUB_OUTPUT):
   files_windows  a JSON list of the test files the Windows job runs
   files_macos    a JSON list of the test files the macOS job runs
   matrix         {"include": [{"os", "files": [path]}]}, one entry per OS with files
-  commands_windows, commands_macos   {path: cmd} over that OS's files; cmd is the interpreter the run line names
+  commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files; cmd is the interpreter the run line names
 
 Run with:  python3 lint/test_touched_tests.py -v
 """
@@ -843,6 +843,19 @@ class Selector(SelectorBase):
                          "commands_windows does not name the Windows job's interpreter")
         self.assertEqual(self.commands_of(outputs, "commands_macos"), {a: "python3"},
                          "commands_macos does not name the macOS job's interpreter")
+
+    # Owner ruling 44b (13:05 CST Dec 3, 2026): the draft run gains a Linux leg that runs the narrow pick. A test the ubuntu-latest job
+    # runs gets a matrix entry for that OS and a commands_linux line with the command its run line names. The Windows entry is the control.
+    def test_a_test_the_ubuntu_job_runs_gets_an_ubuntu_matrix_entry_and_a_linux_command(self):
+        a, b = "lint/test_a.py", "lint/test_b.py"  # FIXTURE_CI: the windows job runs a, the linux job runs b
+        outputs, _ = self.run_outputs(with_ci({a: "old\n", b: "old\n"}), {a: "new\n", b: "new\n"})
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
+        self.assertEqual(entries.get("windows-latest"), [a], f"the windows matrix entry is not the Windows job's test: {outputs['matrix']}")
+        self.assertEqual(entries.get("ubuntu-latest"), [b],
+                         f"the matrix has no ubuntu-latest entry for the test the Linux job runs: {outputs['matrix']}")
+        self.assertEqual(self.commands_of(outputs, "commands_linux"), {b: "python3"},
+                         "commands_linux does not name the Linux job's test with the command its run line names")
 
     # F4: a mod source with no sibling test lists the mod's tests by the lint form, mods/<mod>/**/*.test.mjs.
     def test_a_mod_source_with_no_sibling_test_lists_the_mods_tests(self):
