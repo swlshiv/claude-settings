@@ -194,18 +194,34 @@ if ORPHAN_CASES:
     if None in (OWN_PID, OTHER_PID, PLAIN_PID, LIVE_PID):
         print("note: no PPID-1 orphan on this host, so the agent-worktree kill cases are not run")
         ORPHAN_CASES = False
+# THE REFUSAL'S TEXT FOLLOWS THE READ. macOS can hide the environment of an Apple platform binary, such as
+# /bin/sleep, from the guard's read (debt kill-tag-platform-binary-blind). A holder that reads hidden (None)
+# is refused with KILL_PID_UNKNOWN_REASON, which says the owner is unknown. A holder that reads (True or
+# False) and is not owned is refused with KILL_PID_REASON, which says the process was not started here.
+# hooks/test_guard_kill.py:5-10 stubs the read to True, False and None on every host: None is refused, so
+# the fail-closed deny holds wherever the environment is hidden.
+import proc_env  # the one home of the session-tag read (hooks/proc_env.py)
+HIDDEN_CARRY = "cannot tell whose process"   # KILL_PID_UNKNOWN_REASON in hooks/guard_kill.py
+NOT_STARTED_CARRY = "did not start"          # KILL_PID_REASON in hooks/guard_kill.py
+
+
+def refusal_carry(pid):
+    """The text a kill of `pid` by the main session is refused with, on this host's read of its tag."""
+    return HIDDEN_CARRY if proc_env.holds_session_tag(pid, SUB_SESSION) is None else NOT_STARTED_CARRY
+
+
 if ORPHAN_CASES:
     sh("kill: a PPID-1 pid whose cwd is in this session's agent worktree", "kill %d" % OWN_PID,
        "allow", cwd=NOGIT, session=SUB_SESSION, config=SUBCFG, transcript=SUB_TRANSCRIPT)
     sh("kill: a PPID-1 pid in another session's agent worktree", "kill %d" % OTHER_PID, "deny",
        "machine-wide-kill", cwd=NOGIT, session=SUB_SESSION, config=SUBCFG,
-       transcript=SUB_TRANSCRIPT, carries="did not start")
+       transcript=SUB_TRANSCRIPT, carries=refusal_carry(OTHER_PID))
     sh("kill: a PPID-1 pid in a worktree not named agent-<id>", "kill %d" % PLAIN_PID, "deny",
        "machine-wide-kill", cwd=NOGIT, session=SUB_SESSION, config=SUBCFG,
        transcript=SUB_TRANSCRIPT)
     sh("kill: a pid in this session's agent worktree whose parent is alive, not init",
        "kill %d" % LIVE_PID, "deny", "machine-wide-kill", cwd=NOGIT, session=SUB_SESSION,
-       config=SUBCFG, transcript=SUB_TRANSCRIPT, carries="did not start")
+       config=SUBCFG, transcript=SUB_TRANSCRIPT, carries=refusal_carry(LIVE_PID))
 else:
     skip_case("kill: a PPID-1 pid whose cwd is in this session's agent worktree", NO_ORPHAN)
     skip_case("kill: a PPID-1 pid in another session's agent worktree", NO_ORPHAN)
@@ -252,8 +268,8 @@ def tag_orphan(env_entries=(), argv_extra=(), holder=None):
     return None
 
 
-# THE JOB. A python process, not `sleep`: macOS hides the environment of an Apple platform binary from
-# the guard's read (debt kill-tag-platform-binary-blind), so a `sleep` job reads as foreign there.
+# THE JOB. A python process, not `sleep`: macOS can hide the environment of an Apple platform binary from
+# the guard's read (debt kill-tag-platform-binary-blind), so a `sleep` job can read as foreign there.
 PY_JOB = [sys.executable, "-c", "import time; time.sleep(300)"]
 # The stub's shells, and `env`, which execs into the job. Until the job's exec its pid still shows one.
 LAUNCHERS = ("sh", "env")
@@ -305,17 +321,38 @@ def stub_job(stub, depth=1):
     return None
 
 
+# The `expected` of a tag_case whose verdict is this host's read of the holder's tag (read_verdict).
+READ = "read"
+
+
+def read_verdict(pid):
+    """(expected, carries, word) for a kill of the tagged holder `pid`, from this host's read of its tag.
+    Readable and tagged: owned, so allowed. Hidden (None): the owner is unknown, so refused with the
+    unknown-owner reason, which is fail closed. A False read means the environment was read and lacks the
+    tag this fixture set: the allow the row wants then fails, and its name says why."""
+    read = proc_env.holds_session_tag(pid, SUB_SESSION)
+    if read is None:
+        return "deny", HIDDEN_CARRY, "hidden, refused"
+    if read:
+        return "allow", (), "readable, allowed"
+    return "allow", (), "reads False, so the fixture lacks the tag"
+
+
 def tag_case(name, expected, env_entries=(), argv_extra=(), session=SUB_SESSION, carries=(),
              holder=None, job=False, depth=1, **who):
     """One kill of a PPID-1 holder, or with `job` of the pid `depth` levels under a stranded stub
-    (`holder` from stranded_job). Returns the killed pid, or None when it was skipped. `who` is
-    agent_id and agent_type, the payload fields that mark an agent call."""
+    (`holder` from stranded_job). `expected` READ takes the verdict and the refusal text from this host's
+    read (read_verdict). Returns the killed pid, or None when it was skipped. `who` is agent_id and
+    agent_type, the payload fields that mark an agent call."""
     pid = tag_orphan(env_entries, argv_extra, holder) if ORPHAN_CASES else None
     if pid is not None and job:
         pid = stub_job(pid, depth)
     if pid is None:
         skip_case(name, NO_ORPHAN)
     else:
+        if expected == READ:
+            expected, carries, word = read_verdict(pid)
+            name = "%s [this host: %s]" % (name, word)
         sh(name, "kill %d" % pid, expected, "machine-wide-kill" if expected == "deny" else None,
            cwd=NOGIT, session=session, config=SUBCFG, transcript=SUB_TRANSCRIPT, carries=carries,
            **who)
@@ -384,25 +421,27 @@ tag_case("kill: a job under a PPID-1 stub that holds this session's id, the job 
 tag_case("kill: a job under a PPID-1 stub, neither holding a session id, stays refused", "deny",
          holder=stranded_job(["env", "-u", TAG]), job=True, carries="did not start")
 # THE KNOWN LIMIT (debt kill-tag-platform-binary-blind). On macOS the environment of an Apple platform
-# binary is hidden from the read, so a stranded `/bin/sleep` that holds this session's id reads as
-# foreign and is refused. That fails closed. The python-job cases above do not reach the limit.
-LIMIT_LABEL = ("kill: a stranded Apple platform binary holding this session's id is refused on macOS "
-               "(known limit, debt kill-tag-platform-binary-blind)")
+# binary can be hidden from the read, so a stranded `/bin/sleep` that holds this session's id reads None
+# and is refused, which fails closed. Where its environment reads, the same holder is owned and allowed:
+# the row takes the branch from this host's own read (read_verdict). The python-job cases above allow on
+# every host, so they show the read is live in this run.
+LIMIT_LABEL = ("kill: a stranded Apple platform binary holding this session's id is refused where its "
+               "environment is hidden, allowed where it reads (debt kill-tag-platform-binary-blind)")
 if sys.platform == "darwin":
-    tag_case(LIMIT_LABEL, "deny", holder=stranded_job(["env", TAG + "=" + SUB_SESSION],
-                                                      command=["/bin/sleep", "300"]),
-             job=True, carries="did not start")
+    tag_case(LIMIT_LABEL, READ, holder=stranded_job(["env", TAG + "=" + SUB_SESSION],
+                                                  command=["/bin/sleep", "300"]), job=True)
 else:
     skip_case(LIMIT_LABEL, "the Apple platform binary's hidden environment is a macOS read, so this "
                            "limit is not reached on this host")
-# THE APPLE SHAPE OF A `yes` JOB. A background Apple platform binary, re-parented to init, reads untagged
-# on macOS, so its kill is refused. This holder is direct, with no stub: the pid `&` and `echo $!` capture.
-# The python job of the cases above is allowed.
-APPLE_LABEL = ("kill: a background /bin/sleep this session started, re-parented to pid 1, is refused on macOS "
-               "(the shape of the refused yes jobs, debt kill-tag-platform-binary-blind)")
+# THE APPLE SHAPE OF A `yes` JOB. A background Apple platform binary, re-parented to init, reads None where
+# macOS hides its environment, so its kill is refused there, and it is allowed where the environment reads.
+# This holder is direct, with no stub: the pid `&` and `echo $!` capture. The python job of the cases above
+# is allowed.
+APPLE_LABEL = ("kill: a background /bin/sleep this session started, re-parented to pid 1, is refused where "
+               "its environment is hidden, allowed where it reads (the shape of the refused yes jobs, "
+               "debt kill-tag-platform-binary-blind)")
 if sys.platform == "darwin":
-    tag_case(APPLE_LABEL, "deny", env_entries=[TAG + "=" + SUB_SESSION], holder=["/bin/sleep", "300"],
-             carries="did not start")
+    tag_case(APPLE_LABEL, READ, env_entries=[TAG + "=" + SUB_SESSION], holder=["/bin/sleep", "300"])
 else:
     skip_case(APPLE_LABEL, "the Apple platform binary's hidden environment is a macOS read, so this "
                            "limit is not reached on this host")
