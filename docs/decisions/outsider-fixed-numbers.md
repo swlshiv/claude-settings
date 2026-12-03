@@ -20,7 +20,7 @@ The owner's own words, with their times:
 - Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
 - Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
 - Owner, 2026-12-02 15:40 CST, on plan 54d ("build the safe part, test the rest, then flip a row"): "go"
-- Owner, 2026-12-02 20:56 CST, relayed by the coordinator, on 58b (the guard hook's kill goes from 60 s to the app's 600 s): "approving this for now with follow ups/re-check as a debt".
+- Owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists, on 58b (the guard hook's kill goes from 60 s to the app's 600 s): "approving this for now with follow ups/re-check as a debt".
 
 Reading of the 13:25 CST words: the hook-cap number stays in the home, as an outsider row. Its imposer is
 Claude Code hooks, and its row names the hooks page as source. It is not owner-picked: its row has no
