@@ -2,18 +2,20 @@
 
 ## Ruling
 
-An Edit, MultiEdit or Write of a sheet file (`ledger/<repo>-open-work.md`) that adds a top-level bullet (a line that starts `- `) under the sheet's `## Open gripes` section is refused (rule id `check-before-add`, deny, in `hooks/guard_search_claim.py`, `gripe_hit`) unless two things hold:
-
-- The bullet states one result: `Check: new`, `Check: fits <id>` or `Check: changes <id>`.
-- An `item-search` call ran earlier in this session whose printed last line names that sheet among its stores (`search_claims.covers_sheet_file`). A plain grep or a Read of the sheet is no item-search here: the tool matches word forms, a grep does not.
-
-The guard proves the search ran and a result is stated. It never judges whether the gripe is new, so a truly new gripe passes with its search, and a search that printed hits does not stop `Check: new`. The reader of the sheet's section and of the stated result is `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`).
-
 The owner's words, 15:03 CST, Dec 2, 2026, "go", on the option: "53a (my pick): the revised route. One search tool that takes plain words, matches word forms (root of four letters or more), prints each hit and a "0 hits" line. The guard accepts a "none" only from that line, and also checks a "none" in a message to a lane and in the question box. Check-before-add covers gripes and rulings only: a new gripe line needs the search and one of new, fits, or changes; rulings get it by widening the existing past-rulings search to the ledger gripes, notes and todo list. No on-screen marking. Gain: both of today's misses are closed where you would be hurt by them. Lose: a "none" in a chat reply to you is still caught only at the end of the turn, and notes, debts and roadmap steps are not gated."
 
 The owner's earlier words, 14:14 CST, Dec 2, 2026: "yeah shared savings gap good find agree, and agree on latter too but [...] plan yannoo" (a clause cut here, the owner's words otherwise as typed); and: "before someone decides a ruling, or like here for example before you decide to add a new gripe, did u check the list? does it fit in it? is it rly new? is it not?"
 
-What it reads, in order:
+## Picks (lane's, not owner rulings)
+
+- Pick (lane's): the refusal is rule id `check-before-add` (deny, in `hooks/guard_search_claim.py`, `gripe_hit`). It stops an Edit, MultiEdit or Write of a sheet file (`ledger/<repo>-open-work.md`) that adds a top-level bullet (a line that starts `- `) under the sheet's `## Open gripes` section, unless the mark and the window below both hold.
+- Pick (lane's): the mark. The bullet states one result: `Check: new`, `Check: fits <id>` or `Check: changes <id>`.
+- Pick (lane's): the window. The search is an `item-search` call that ran earlier in this session, or in an agent this session spawned. Its printed last line names that sheet among its stores (`search_claims.covers_sheet_file`). A plain grep or a Read of the sheet is no item-search here: the tool matches word forms, a grep does not.
+- Pick (lane's): `--in <path>` (repeatable) names the sheet in the stores line, so a session with no stores file can run the search in one call.
+- Pick (lane's, not yet built): the check requires that the search shares a word root with the gripe's first line.
+- Pick (lane's): the guard proves the search ran and a result is stated. It never judges whether the gripe is new, so a truly new gripe passes with its search, and a search that printed hits does not stop `Check: new`. The reader of the sheet's section and of the stated result is `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`).
+
+## What it reads, in order
 
 - The path. A path that does not hold `open-work` stops the check: no import, no read. A path that holds it must also match the sheet file name (`SHEET_FILE_RE`); `docs/open-work.md` outside a `ledger` folder is not a sheet.
 - The section. The heading is a prefix match: `## Open gripes` and the real `## Open gripes, not yet planned` both open it, and it runs to the next `## ` line. A `###` heading stays inside. A heading or a bullet inside a code fence counts for nothing.
@@ -51,7 +53,7 @@ Known gaps, named so they are not read as covered:
 - A reword and a new bullet in one edit: the earliest added bullet is taken for the reword, so the check may land on the wrong one of the two. It still counts one new bullet.
 - A sheet edit made through a shell command (`sed`, a script, a redirect) is not read. Only the Edit, MultiEdit and Write tools are.
 - The search may be unrelated to the gripe: the guard checks that the sheet was searched, not for which words.
-- Notes, debts, decisions and roadmap steps are not gated (owner, 15:03 CST above).
+- Notes, debts, decisions and roadmap steps are not guarded (owner, 15:03 CST above).
 
 Build: `hooks/guard_search_claim.py` (`gripe_hit`, called first in `hit(call)`), `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`, `covers_sheet_file`, `user_store_paths`). Red cases: `tests/guard/s43880-check-before-add.py`, family `check-before-add` in `hooks/test_guard.py`.
 
