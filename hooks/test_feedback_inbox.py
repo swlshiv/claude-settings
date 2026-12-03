@@ -3394,8 +3394,8 @@ def case_held_hold_defers_a_burst_with_no_items():
 HOLD_LIST_BLOCKS = 45  # no-item messages in one hold: their reasons run past 10,000 characters
 
 
-def hold_list_stamp(i):
-    """A distinct Central stamp for each message of the long hold list, all before HOLD_NOW."""
+def hold_list_heading_time(i):
+    """A distinct Central heading time for each message of the long hold list, all before HOLD_NOW."""
     return "2026-12-01 %02d:%02d CST (UTC-06:00)" % (10 + i // 60, i % 60)
 
 
@@ -3435,7 +3435,7 @@ def case_hold_list_uncut():
     """While the audit hold reads held, a long hold list is not cut. Every message in it is named, the last one too, and
     the list runs past 10,000 characters. The row that would cut a systemMessage is unverified and not enforced."""
     cfg, sid = new_cfg(), "hold-list-uncut"
-    write_inbox(cfg, sid, [(hold_list_stamp(i), "message %d: no items jotted, and the audit hold defers it" % i, ())
+    write_inbox(cfg, sid, [(hold_list_heading_time(i), "message %d: no items jotted, and the audit hold defers it" % i, ())
                            for i in range(HOLD_LIST_BLOCKS)])
     transcript = hold_transcript(cfg, sid, "sent")
     reading = hold_read(cfg, sid, transcript, "held")
