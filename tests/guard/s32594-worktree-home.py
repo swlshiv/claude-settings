@@ -913,33 +913,70 @@ def _rnh_write_cd_problems(label, fix, command):
 
 def rnh_cd_write_case():
     """Rule other-checkout, a cd into lane-b chained to a redirect write, from a session whose record names
-    lane-a: refused, names the recorded home, and keeps the EnterWorktree call for a write. A green control:
-    the redirect is a write to shell_may_write, so it already takes the write text."""
+    lane-a: refused, names the recorded home, and keeps the EnterWorktree call for a write. Not a control for
+    shell_may_write: `echo` is no read word, so shell_reads_only sends it to the write text as well. The gate
+    alone is pinned by rnh_cd_may_write_case."""
     fix = _rnh_fixture()
     label = "cd into a sibling, then a redirect write, from a session with a recorded home"
     problems = _rnh_write_cd_problems(label, fix, "cd %s && echo x > note.txt" % slash(fix["lane_b"]))
     return _rnh_result(problems, "the write refusal names the recorded home and keeps EnterWorktree")
 
 
-# Writes that shell_may_write does not see: no mutating word and no redirect. Each reads as a read to it.
+# Writes that a cd-chained call must get the write text for. shell_may_write misses the first four (no mutating
+# word, no redirect). It sees tee and rm, which are mutating words. Find's -fprint is a write flag that only
+# shell_reads_only reads.
 RNH_CHAINED_WRITES = (
     ("git commit", "git commit -m x"),
     ("git push", "git push origin HEAD"),
     ("git reset --hard", "git reset --hard HEAD"),
     ("make test", "make test"),
+    ("find -fprint", "find . -fprint f"),
+    ("tee", "tee f"),
+    ("xargs rm", "xargs rm"),
 )
 
 
 def rnh_cd_chained_write_case():
-    """Rule other-checkout, a cd into lane-b chained to a git commit, a git push, a git reset --hard or make
-    test, from a session whose record names lane-a: each is refused with the write text, which keeps
-    EnterWorktree and takes no read-only clause."""
+    """Rule other-checkout, a cd into lane-b chained to a git commit, a git push, a git reset --hard, make test,
+    find -fprint, tee or xargs rm, from a session whose record names lane-a: each is refused with the write text,
+    which keeps EnterWorktree and takes no read-only clause."""
     fix = _rnh_fixture()
     problems = []
     for name, words in RNH_CHAINED_WRITES:
         label = "cd into a sibling, then %s, from a session with a recorded home" % name
         problems += _rnh_write_cd_problems(label, fix, "cd %s && %s" % (slash(fix["lane_b"]), words))
-    return _rnh_result(problems, "a cd chained to a commit, push, hard reset or make test takes the write text")
+    return _rnh_result(problems, "a cd chained to a write, a find -fprint, tee or xargs rm takes the write text")
+
+
+# Git's read verbs that write a file under --output. shell_reads_only takes each verb for a read.
+RNH_OUTPUT_WRITES = (
+    ("git log --output", "git log --output=o"),
+    ("git diff --output", "git diff --output=o"),
+    ("git show --output", "git show --output=o"),
+)
+
+
+def rnh_cd_output_write_case():
+    """Rule other-checkout, a cd into lane-b chained to git log, git diff or git show with --output, from a session
+    whose record names lane-a: each writes a file, so each is refused with the write text, which keeps EnterWorktree
+    and takes no read-only clause. shell_reads_only takes each verb for a read, so the write text must come from
+    the --output flag."""
+    fix = _rnh_fixture()
+    problems = []
+    for name, words in RNH_OUTPUT_WRITES:
+        label = "cd into a sibling, then %s, from a session with a recorded home" % name
+        problems += _rnh_write_cd_problems(label, fix, "cd %s && %s" % (slash(fix["lane_b"]), words))
+    return _rnh_result(problems, "a cd chained to git log, git diff or git show with --output takes the write text")
+
+
+def rnh_cd_may_write_case():
+    """Rule other-checkout, the shell_may_write gate alone: a cd into lane-b chained to `cat a > b`, from a session
+    whose record names lane-a. shell_reads_only takes cat for a read, so only the gate sends the redirect to the
+    write text. Kills a mutant that turns the gate off (`if False:`)."""
+    fix = _rnh_fixture()
+    label = "cd into a sibling, then cat with a redirect, from a session with a recorded home"
+    problems = _rnh_write_cd_problems(label, fix, "cd %s && cat a > b" % slash(fix["lane_b"]))
+    return _rnh_result(problems, "a cd chained to a cat redirect takes the write text")
 
 
 def rnh_cd_switched_lane_case():
@@ -1073,9 +1110,13 @@ LOG_CHECKS_EXTRA.append(("worktree-home: a read-only cd refusal from a session w
                          "says git -C or Read or Grep, and names no EnterWorktree", rnh_cd_read_only_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of a redirect write from a session with a recorded home names "
                          "the home and keeps EnterWorktree", rnh_cd_write_case))
-LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of a git commit, git push, git reset --hard or make test from a "
-                         "session with a recorded home keeps EnterWorktree and takes no read-only clause",
-                         rnh_cd_chained_write_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of a git commit, git push, git reset --hard, make test, find -fprint, "
+                         "tee or xargs rm from a session with a recorded home keeps EnterWorktree and takes no read-only "
+                         "clause", rnh_cd_chained_write_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of git log, git diff or git show with --output from a session with a "
+                         "recorded home keeps EnterWorktree and takes no read-only clause", rnh_cd_output_write_case))
+LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal of a cat redirect, where only the shell_may_write gate sends it to the "
+                         "write text, keeps EnterWorktree", rnh_cd_may_write_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal after a lane switch names the lane the call runs in, never the "
                          "record the session held before it", rnh_cd_switched_lane_case))
 LOG_CHECKS_EXTRA.append(("worktree-home: a cd refusal from a session with no record keeps the old text and names no path",
