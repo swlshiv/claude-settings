@@ -1613,16 +1613,18 @@ class CompileUnreadTest(CompileCase):
         self.assertEqual(rc, 2, "a refused push did not exit 2: rc=%s %s" % (rc, self.text("P")))
         self.assertFalse(os.path.exists(self.mark("P")), "the command ran after a refused push")
 
-    def test_a_ref_that_keeps_changing_exits_2_and_the_command_does_not_run(self):
-        """The slot's ref is a released record; every fetch and push moves it. The run names QUEUE_HOST, so the slot the queue reads is the
-        one seeded here."""
+    def test_a_ref_that_keeps_changing_ends_in_the_wait_timeout_and_the_command_does_not_run(self):
+        """The slot's ref is a released record; every fetch and push moves it. A lost take backs off and the run waits as a waiter does,
+        so with no slot within the wait it exits 1 with the wait-timeout message, and the command does not run. The run names
+        QUEUE_HOST, so the slot the queue reads is the one seeded here."""
         self.need_queue()
         self.slots(1)
         self.released(slot_name(QUEUE_HOST, 1))
         run = self.spawn("K", ["--wait", "5"], self.touch_cmd("K"), env=self.queue_env(), body=moving_body(self.remote))
-        rc = self.finish(run)
-        self.assertEqual(rc, 2, "a ref that kept changing did not exit 2: rc=%s %s" % (rc, self.text("K")))
-        self.assertFalse(os.path.exists(self.mark("K")), "the command ran while the ref kept changing")
+        rc = self.finish(run, SLOT_WAIT_CAP_S)
+        self.assertEqual(rc, 1, "a ref that kept changing did not end at the wait timeout (exit 1): rc=%s %s" % (rc, self.text("K")))
+        self.assertIn("no slot within 5s", self.text("K"), "the run did not print the wait-timeout message: " + self.text("K"))
+        self.assertFalse(os.path.exists(self.mark("K")), "the command ran without a slot while the ref kept changing")
 
 
 @unittest.skipIf(os.name == "nt", SIM_BOOT_SKIP)
