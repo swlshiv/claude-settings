@@ -57,6 +57,8 @@ IN_FILE = "scratch/widget-review.md"
 IN_FOLDER = "scratch"
 IN_FILES = dict(FILES, **{IN_FILE: "- the pruning was checked by hand.\n"})
 MISSING_IN = "scratch/missing-review.md"  # not on disk
+# Word-form pairs: each word of a pair must find the other's line, in both directions.
+FORM_PAIRS = (("rule", "ruling"), ("plan", "planning"), ("make", "making"), ("name", "naming"), ("file", "filing"))
 
 
 def git(repo, *args):
@@ -128,6 +130,29 @@ class ItemSearchTests(unittest.TestCase):
         self.assertFalse(any(line.startswith("docs/decisions/new-gripe-rule.md:") for line in lines),
                          "need matched a line that holds only new: %s" % lines)
 
+    def test_each_word_form_pair_matches_the_other_both_ways(self):
+        # Catches: a stemmer that cuts one word form and not its partner, so "rule" misses the ruling line, "plan" misses
+        # planning, and "make" misses making. Each word first finds its own line (scope), then its partner's (subject).
+        self.assert_tool()
+        repo = self.form_repo()
+        for word, partner in FORM_PAIRS + tuple((b, a) for a, b in FORM_PAIRS):
+            with self.subTest(word=word, partner=partner):
+                code, lines, _ = run_tool(repo, word)
+                found = "\n".join(lines)
+                self.assertIn("docs/notes/form-%s.md:1: " % word, found, "%s did not find its own line: %s" % (word, lines))
+                self.assertIn("docs/notes/form-%s.md:1: " % partner, found,
+                              "%s did not find the %s line: %s" % (word, partner, lines))
+
+    def form_repo(self):
+        """A fixture repo with one line per word of FORM_PAIRS, in docs/notes, removed when the case ends."""
+        files = dict(FILES)
+        for pair in FORM_PAIRS:
+            for word in pair:
+                files["docs/notes/form-%s.md" % word] = "- the %s is recorded here.\n" % word
+        repo = fixture_repo(files)
+        self.addCleanup(shutil.rmtree, repo, True)
+        return repo
+
     def test_need_matches_a_word_form_of_itself(self):
         # Control for the one above: "need" still finds the word form "needed", so the root is kept at four letters.
         self.assert_tool()
@@ -164,6 +189,7 @@ class ItemSearchTests(unittest.TestCase):
 
     def test_zero_hits_prints_a_zero_hits_last_line_and_exits_zero(self):
         # Catches: a none with no last line (the guard has nothing to read), or a non-zero exit that reads as a failed call.
+        # Only the tool's last line backs a none (owner, 15:03 CST Dec 2, 2026, ruling 53a).
         self.assert_tool()
         code, lines, _ = run_tool(self.repo, "widget")
         self.assertEqual(code, 0, "a search with no hit exited %d, which reads as a failed call" % code)
