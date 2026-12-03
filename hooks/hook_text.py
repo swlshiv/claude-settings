@@ -10,8 +10,8 @@ This is the third cutter in the repo, and it differs from the other two. hooks/d
 line for a shorter one and cuts no list. guard_core.cap_safe cuts a text at a number its caller passes and
 marks the cut. This one is keyed by field, reads its number from the limits home, and counts what it leaves out.
 
-Whenever it cannot cut safely it prints the text whole and notes why on stderr: a limits reader that fails,
-or a head and tail that alone pass the cap. A refusal must never lose its remedy to a cut.
+Whenever it cannot cut safely it prints the text whole and notes why on stderr: a limits reader or a size count
+that fails, or a head and tail that alone pass the cap. A refusal must never lose its remedy to a cut.
 """
 import json
 import os
@@ -47,21 +47,21 @@ def fit(head, items, tail, pointer, field):
 
     Under the field's cap, or with no cap, the text is whole. Over it, the first items that fit stay, a line
     "[N more not shown: POINTER]" stands for the rest, and HEAD and TAIL stay whole. No cut is made, and a
-    note goes to stderr, when the limits reader fails or when HEAD, TAIL and that line alone pass the cap.
+    note goes to stderr, when the limits reader or the size count fails or when HEAD, TAIL and that line alone pass the cap.
     """
     items = list(items)
     whole = _join([head] + items + [tail])
     try:
         cap = limits.field_cap(field)
-    except Exception as error:  # any reader failure: a refusal must not fail open into a cut
-        _note("cannot read the limits for %s (%s: %s); printing it uncut" % (field, type(error).__name__, error))
+        if cap is None or _size(whole) <= cap:
+            return whole
+        for kept in range(len(items) - 1, -1, -1):
+            text = _join([head] + items[:kept] + [_more(len(items) - kept, pointer), tail])
+            if _size(text) <= cap:
+                return text
+    except Exception as error:  # a limits reader or a size count that fails: a refusal must not fail open into a cut
+        _note("cannot fit the text for %s (%s: %s); printing it uncut" % (field, type(error).__name__, error))
         return whole
-    if cap is None or _size(whole) <= cap:
-        return whole
-    for kept in range(len(items) - 1, -1, -1):
-        text = _join([head] + items[:kept] + [_more(len(items) - kept, pointer), tail])
-        if _size(text) <= cap:
-            return text
     _note("the head and tail of %s pass its cap of %d on their own; printing it uncut" % (field, cap))
     return whole
 
