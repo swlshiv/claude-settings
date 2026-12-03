@@ -304,6 +304,7 @@ MAIN_KINDS = {
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
+    "ready-mark-head-read": "outside-measured",
     "review-rounds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
     "windows-cmdline-chars": "outside-doc",
