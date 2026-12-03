@@ -197,6 +197,18 @@ Owner, page item 301 a, 2026-11-06 15:24 CST: "yeah allow it, maybe we fix the j
 - Undo: remove the line from `settings.json`.
 - Never covers: any other remote tool, or the server-level form.
 
+### Shared read-only allows
+
+Two owner rulings, relayed by Sim Manager - Gmail (relays, not the owner's typed words): allow-list question 1, "approved", 2026-12-02 22:29 CST; the merge tool form, "agreed", 22:43 CST. Owner grant to build, typed in the Mac lane chat at 22:49 CST: "yup granted", answering "A reply such as 'granted: build the allow-list PR as listed' is enough."
+
+- Rule set (question 1, "approved"): `Bash(git show *)`, `Bash(git diff *)`, `Bash(git grep *)`, `Bash(git ls-tree *)`, `Bash(git fetch *)`, `Bash(git check-ignore *)`, `Bash(gh pr view *)`, `Bash(gh pr checks *)`, `Bash(gh pr list *)`.
+- Merge tool form ("agreed"), read-only flags only: `merge --reviewed *`, `merge --lane-lint *`, `merge --batch-label *`, `merge --review-record *`, `merge * --review-record` and `merge * --review-record *`, each as `Bash(~/.claude/bin/merge ...)` and `Bash(bin/merge ...)`. `~/.claude/bin/merge` is the form skills call (for example `skills/ci-hygiene/SKILL.md`, line 66). `bin/merge` is the repo-relative form that decision records call. Bare `merge` has no rule form here.
+- Why not every flag: a rule for all `merge` flags would let `--confirm` run with no classifier ask, and only the classifier holds the limits the merge entries name (a merge needs `--head`, a ready pull request, the session's own pull request). The relayed "agreed" named the broad form; it was narrowed on review.
+- Home: `permissions.allow` in `settings.json`, beside `Bash(gh pr merge:*)`. They are permission allow rules, so the classifier does not judge them (see Remote tool allow rules).
+- Never covers: `--confirm`, `--ready`, `--base-red-ok`, `--undo-check-unknown-ok`, any other flag that pushes or merges, `gh pr merge`, or a form that is not one of the six above. A `*` cannot exclude a trailing flag from a rule. The merge tool's mode checks in `merge/merge.py` refuse a read-only mode flag combined with `--confirm` (read, not run). `--lane-lint <pr>` still posts its one lint comment and makes its one merge of main, as the "Merge Tool Read Checks" entry says. `merge/cloud_allow.json` adds the narrow `--confirm` rules to a cloud session, and these rules do not touch them.
+- Check: no test pins the list's contents. `lint/test_settings_matcher.py` reads three page-tool names and one absent name from it. `hooks/test_auto_mode_allow.py` reads `merge/cloud_allow.json`, not these rules.
+- Undo: remove the lines from `settings.json`.
+
 ### Incidents for the owner PR and owner message entries
 
 Marking ready a lone lane's pull request was refused twice, as "Unrequested Commit in a Connected App" (coordinator-reported, unmeasured here): q_max #997 at 16:28 CST and banchi #1004 at 17:36 CST, 2026-11-01. Marking a batch's integration pull request ready has no measured refusal: unmeasured. The 2026-10-30 ruling names it, so it stays.
