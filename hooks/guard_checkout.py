@@ -309,12 +309,51 @@ OTHER_CHECKOUT_CD_REASON = (
 # first call is the refused one has no recorded home yet, so its refusal names none.
 PRIOR_SESSION_HOME = {"home": ""}
 
+# The command words a `cd`-chained call may use and still be told that `git -C`, a path, Read and Grep
+# already read another checkout. Any other command word is treated as a write.
+READ_ONLY_GIT_WORDS = ("status", "log", "diff", "show", "ls-files", "rev-parse")
+READ_ONLY_COMMAND_WORDS = ("ls", "cat", "head", "tail", "grep", "rg")
+FIND_WRITE_FLAGS = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
 
-def other_checkout_cd_reason(tool_input) -> str:
+
+def _segment_reads_only(tokens) -> bool:
+    """True when the tokens of one shell segment are a known read form: `git` (with `-C <dir>` or
+    `--no-pager`) then a word of READ_ONLY_GIT_WORDS, a word of READ_ONLY_COMMAND_WORDS, or `find` with no
+    flag of FIND_WRITE_FLAGS."""
+    if not tokens or any(token == "&" or "`" in token or "$(" in token for token in tokens):
+        return False
+    word = os.path.basename(tokens[0])
+    rest = list(tokens[1:])
+    if word == "git":
+        while rest and (rest[0] == "--no-pager" or rest[0] == "-C"):
+            rest = rest[2:] if rest[0] == "-C" else rest[1:]
+        return bool(rest) and rest[0] in READ_ONLY_GIT_WORDS
+    if word == "find":
+        return not any(token in FIND_WRITE_FLAGS for token in rest)
+    return word in READ_ONLY_COMMAND_WORDS
+
+
+def shell_reads_only(raw: str) -> bool:
+    """True when every command part of the shell command RAW is a known read form. A `cd` part is skipped;
+    a part that cannot be parsed, or any other command, is not a read."""
+    for segment in split_segments(strip_heredoc_bodies(raw), []):
+        tokens = segment_tokens(segment)
+        if tokens is None:
+            return False
+        if not tokens or _segment_cd_target(tokens, ("cd", "set-location", "pushd")) is not None:
+            continue
+        if not _segment_reads_only(tokens):
+            return False
+    return True
+
+
+def other_checkout_cd_reason(tool_input, cwd: str = "") -> str:
     """The other-checkout refusal text for a `cd` into another checkout of this clone. A session with a
-    home recorded before this call (PRIOR_SESSION_HOME) gets it named. A `cd` chained to a read-only
-    command also hears that `git -C` or Read and Grep already pass, with no EnterWorktree advice; a `cd`
-    chained to a write keeps the EnterWorktree call. A bare `cd`, and a call with no readable home, keep OTHER_CHECKOUT_CD_REASON."""
+    home recorded before this call (PRIOR_SESSION_HOME) gets the worktree the call itself runs in named,
+    which is not the record's when the session switched lanes. A `cd` chained only to known read commands
+    also hears that `git -C` or Read and Grep already pass, with no EnterWorktree advice; a `cd` chained
+    to anything else keeps the EnterWorktree call. A bare `cd`, a call with no recorded home, and a cwd in
+    no session worktree keep OTHER_CHECKOUT_CD_REASON."""
     home = PRIOR_SESSION_HOME["home"]
     raw = str(tool_input.get("command", "") or "") if isinstance(tool_input, dict) else ""
     if not home or not raw:
@@ -324,10 +363,16 @@ def other_checkout_cd_reason(tool_input) -> str:
                for segment in segments if segment_tokens(segment))
     if bare:
         return OTHER_CHECKOUT_CD_REASON
+    own = session_home_place(cwd)[1] if cwd else ""
+    if not own:
+        return OTHER_CHECKOUT_CD_REASON
     head = ("Rule (other checkout): this command changes directory into another checkout of this clone, "
-            "not the one this session stands in, which is " + home + ". ")
+            "not the one this session stands in, which is " + own + ". ")
+    write_remedy = head + "Remedy: " + OTHER_CHECKOUT_CD_REASON.split("Remedy: ", 1)[1]
     if shell_may_write(raw):
-        return head + "Remedy: " + OTHER_CHECKOUT_CD_REASON.split("Remedy: ", 1)[1]
+        return write_remedy
+    if not shell_reads_only(raw):
+        return write_remedy
     return (head + "Remedy: stay in your own checkout. `git -C <dir>`, a path, Read and Grep already read "
             "another checkout, so this command needs no change of directory.")
 

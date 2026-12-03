@@ -3706,7 +3706,7 @@ def judge(payload) -> None:
         refuse(tool, "deny", "other-checkout",
                OTHER_CLONE_CD_REASON if other_hit.startswith(OTHER_CLONE_CD_DETAIL)
                else OTHER_CLONE_REASON if "into another clone: " in other_hit[:40]
-               else other_checkout_cd_reason(tool_input) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
+               else other_checkout_cd_reason(tool_input, cwd) if other_hit.startswith(OTHER_CHECKOUT_CD_DETAIL)
                else OTHER_CHECKOUT_REASON, other_hit)
     # 0, session-home. A session whose own worktree is gone writes nowhere in the primary checkout. An
     # override lifts it, and it is not in never_lifted: the owner may mean the write.
