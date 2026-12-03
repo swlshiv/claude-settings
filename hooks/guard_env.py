@@ -51,6 +51,21 @@ def names_env_file(name: str) -> bool:
     """
     return name.startswith(ENV_PREFIX) and name != ENV_ALLOWED
 
+
+# A secret file by name, outside the `.env` family: a private key, a certificate bundle, a cloud credentials file.
+SECRET_FILE_PATTERNS = (
+    "id_rsa*", "id_ed25519*", "id_ecdsa*", "id_dsa*", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore",
+    "credentials.json", "*service-account*.json", ".netrc", ".pypirc", ".git-credentials", "kubeconfig",
+    "terraform.tfstate*",
+)
+
+
+def names_secret_file(name: str) -> bool:
+    """True when the BASENAME names a secret file: an environment file (`names_env_file`, so `.env.example`
+    is no secret) or one of SECRET_FILE_PATTERNS. The janitor's dirty-tree archive (janitor/sweep.py) asks
+    it, so the name lists stay in this one home. The guard's own forms still ask `names_env_file` alone."""
+    return names_env_file(name) or any(fnmatch.fnmatchcase(name.lower(), pattern) for pattern in SECRET_FILE_PATTERNS)
+
 # A word prefix that is a PATH, for deciding whether a backslash before `.env` is a separator or a
 # regex escape. `.\.env` and `C:\Users\me\.env` are paths. The `process\.env` in a grep pattern is
 # not. A separator is followed by a path segment, while `\.` and `\\` are regex escapes.

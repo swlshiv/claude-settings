@@ -2497,7 +2497,7 @@ def claim_only(root, cfgrel, base, linted, live):
 
     def is_record(path):
         folder, _, name = path.rpartition("/")
-        return path == RECORDS_PAGE or any(folder == k["folder"] and fnmatch.fnmatch(name, k.get("filePattern", "*.md")) for k in kinds)
+        return path == RECORDS_PAGE or any(folder == k.get("folder") and fnmatch.fnmatch(name, k.get("filePattern", "*.md")) for k in kinds)
     for row in rows.splitlines():
         sha, *parents = row.split()
         if page_only(root, sha):  # page_only reads the one-parent, subject and records-page-alone rules itself

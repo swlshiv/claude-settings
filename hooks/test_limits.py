@@ -12,8 +12,13 @@ Interface the reader must meet (the outsider fixed numbers decision, step one).
   id makes rows() raise LimitsError that names the id.
 - field_cap(field): the smallest enforced, verified row's value whose fields list names the field, or None. A row
   with no fields list caps nothing, and so does a row whose enforced or verified is false.
+- A row whose source or imposer names a lane, a session or a self-pick (a number we chose ourselves) makes rows()
+  raise LimitsError. The message names the id and the offending field, 'source' or 'imposer'. A source that cites an
+  outside page, a code read of an outside app, a measured outside bound, or a decision the owner made passes. So does
+  a source that says a session set a value at launch, set a window, or chose a model.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
-  a run folder and loads the copy, so the real file is never read.
+  a run folder and loads the copy, so the real file is never read. The main-row case reads hooks/limits.json as it
+  stands, and copies only its rows into the fixture.
 """
 import importlib.util
 import json
@@ -34,6 +39,22 @@ OUTSIDER = {"id": "read-tool-tokens", "value": 25000, "unit": "tokens", "imposer
             "source": "https://example.invalid/read-tool", "date": "2026-11-01"}
 OWNER = {"id": "review-rounds", "value": 3, "unit": "rounds", "imposer": "owner", "owner_picked": True,
          "source": "owner, fixture", "date": "2026-12-02"}
+MAIN_LIMITS_JSON = os.path.join(HERE, "limits.json")  # read by the main-row case only
+
+# A row whose own lane picked the number, so no outsider or owner stands behind it. Its source names the owner and the
+# outsider only to deny them, which a bare-word check would read as a pass.
+ARCHIVE_INCIDENT = {
+    "id": "archive-git-seconds", "value": 120, "unit": "s", "imposer": "janitor sweep, this lane's own pick",
+    "source": "Own pick of the dirty-tree archive change (PR 4057), not measured. No outsider imposes it and the owner "
+              "did not pick it. It is a hang guard on the archive's git add -A and git push in janitor/sweep.py.",
+    "date": "2026-12-02", "note": "Unmeasured. An add of a big tree and a push outlast git_reads._git's 10 s read bound.",
+}
+
+
+def source_row(row_id, source):
+    """A valid-looking row with an outsider's name as imposer, so only its source can cause a refusal."""
+    return {"id": row_id, "value": 120, "unit": "s", "imposer": "Claude Code hooks", "source": source,
+            "date": "2026-12-02"}
 
 
 def without(row, field):
@@ -87,6 +108,17 @@ class ReaderCase(unittest.TestCase):
             self.fail("hooks/limits.py has no field_cap(field): the builder adds it")
         return module.field_cap(field)
 
+    def assert_refuses(self, broken, *named):
+        """The valid pair is accepted first (scope), then the broken rows are refused with a LimitsError that
+        names each of the given words."""
+        self.assertIsNone(self.refusal([OUTSIDER, OWNER]),
+                          "scope: the valid pair is refused, so the refusal below proves nothing")
+        exc = self.refusal(broken)
+        self.assertIsNotNone(exc, "rows() accepted %r: it must refuse it" % (broken,))
+        self.assertEqual(type(exc).__name__, "LimitsError", "rows() raises %r, not LimitsError" % (exc,))
+        for word in named:
+            self.assertIn(word, str(exc), "the LimitsError message does not name %r: %s" % (word, exc))
+
 
 class ValidRowsTest(ReaderCase):
     def test_rows_returns_each_valid_row_in_file_order_with_its_fields(self):
@@ -112,17 +144,6 @@ class ValidRowsTest(ReaderCase):
 
 
 class RefusalTest(ReaderCase):
-    def assert_refuses(self, broken, *named):
-        """The valid pair is accepted first (scope), then the broken rows are refused with a LimitsError that
-        names each of the given words."""
-        self.assertIsNone(self.refusal([OUTSIDER, OWNER]),
-                          "scope: the valid pair is refused, so the refusal below proves nothing")
-        exc = self.refusal(broken)
-        self.assertIsNotNone(exc, "rows() accepted %r: it must refuse it" % (broken,))
-        self.assertEqual(type(exc).__name__, "LimitsError", "rows() raises %r, not LimitsError" % (exc,))
-        for word in named:
-            self.assertIn(word, str(exc), "the LimitsError message does not name %r: %s" % (word, exc))
-
     def test_row_with_no_imposer_is_refused_and_named(self):
         self.assert_refuses([without(OUTSIDER, "imposer"), OWNER], "read-tool-tokens", "imposer")
 
@@ -160,6 +181,138 @@ class RefusalTest(ReaderCase):
     def test_control_the_owner_imposer_with_owner_picked_passes(self):
         self.assertIsNone(self.refusal([OUTSIDER, dict(OWNER, imposer="the owner")]),
                           "an owner row with owner_picked: true is refused, so the refusals above prove nothing")
+
+    # The source must name an outsider or the owner. The three below name a lane, a session or a self-pick instead.
+    # Their imposer is an outsider's name, so only the source can cause the refusal (decision outsider-fixed-numbers).
+    def test_archive_incident_row_whose_source_names_its_own_pick_is_refused(self):
+        self.assert_refuses([ARCHIVE_INCIDENT, OWNER], "archive-git-seconds")
+
+    def test_source_naming_a_lane_pick_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-lane-pick", "This lane's own pick. Not measured, and no outsider imposes it."),
+                             OWNER], "fixture-lane-pick", "source")
+
+    def test_source_naming_a_session_pick_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-session-pick", "Picked by this session as a hang guard. Not measured."),
+                             OWNER], "fixture-session-pick", "source")
+
+    def test_source_naming_a_self_pick_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-self-pick", "Self-pick: we chose this bound. Not measured."), OWNER],
+                            "fixture-self-pick", "source")
+
+    # Picker wording the reader misses today. Each source is refused on its own, with the imposer clean.
+    def test_source_i_picked_a_number_as_a_hang_guard_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-i-picked", "I picked 120 s as a hang guard, not measured."), OWNER],
+                            "fixture-i-picked", "source")
+
+    def test_source_my_pick_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-my-pick", "Hang guard: my pick, not measured."), OWNER],
+                            "fixture-my-pick", "source")
+
+    def test_source_picked_here_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-picked-here", "Value picked here, not measured."), OWNER],
+                            "fixture-picked-here", "source")
+
+    def test_source_self_picked_hang_guard_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-self-picked", "Self-picked hang guard, not measured."), OWNER],
+                            "fixture-self-picked", "source")
+
+    def test_source_lane_picked_a_number_is_refused_and_named(self):
+        self.assert_refuses([source_row("fixture-lane-picked", "Lane picked 120 s, not measured."), OWNER],
+                            "fixture-lane-picked", "source")
+
+
+class FieldAloneTest(ReaderCase):
+    """Each field's self-pick check, proven alone. The other field is clean: an outsider's name as imposer, or a
+    URL as source. The refusal must name the one field that holds the pick, and never the other."""
+
+    def assert_names_one_field(self, row_id, broken, field, other):
+        """The valid pair is accepted first (scope). Then the broken rows are refused, the message names `field`
+        and does not name `other`."""
+        self.assert_refuses(broken, row_id, field)
+        exc = self.refusal(broken)
+        self.assertNotIn(other, str(exc), "the LimitsError names the clean field %r: %s" % (other, exc))
+
+    def test_imposer_alone_names_a_self_pick_and_the_clean_source_is_not_named(self):
+        row = dict(source_row("fixture-alone-pick-a", "https://example.invalid/hook-field"), imposer="my pick")
+        self.assert_names_one_field("fixture-alone-pick-a", [row, OWNER], "imposer", "source")
+
+    def test_source_alone_names_a_self_pick_and_the_clean_imposer_is_not_named(self):
+        row = source_row("fixture-alone-pick-b", "I picked 120 s as a hang guard, not measured.")
+        self.assert_names_one_field("fixture-alone-pick-b", [row, OWNER], "source", "imposer")
+
+    # Controls: a phrase the reader already catches, alone in one field. These pass on the old code.
+    def test_control_imposer_alone_with_a_caught_phrase_names_the_imposer(self):
+        row = dict(source_row("fixture-alone-caught-a", "https://example.invalid/hook-field"), imposer="our own pick")
+        self.assert_names_one_field("fixture-alone-caught-a", [row, OWNER], "imposer", "source")
+
+    def test_control_source_alone_with_a_caught_phrase_names_the_source(self):
+        row = source_row("fixture-alone-caught-b", "our own pick, not measured.")
+        self.assert_names_one_field("fixture-alone-caught-b", [row, OWNER], "source", "imposer")
+
+
+class SourceTest(ReaderCase):
+    """Sources that pass: a decision the owner made, an outside page, a code read or measured bound of an outside
+    app, and every row on main. The owner, lane and session words here sit in sources that pass, so a bare word
+    cannot refuse."""
+
+    def test_owner_ruling_source_passes(self):
+        ruling = {"id": "review-rounds", "value": 3, "unit": "rounds", "imposer": "owner", "owner_picked": True,
+                  "source": "owner, 12:59 CST Dec 2 2026: keep (rule roles-review-cap-three)", "date": "2026-12-02"}
+        self.assertIsNone(self.refusal([OUTSIDER, ruling]), "an owner row whose source cites an owner ruling is refused")
+
+    def test_owner_ruling_typed_in_a_lane_passes(self):
+        typed = {"id": "fixture-owner-typed", "value": 5, "unit": "rounds", "imposer": "owner", "owner_picked": True,
+                 "source": "owner, 2026-11-07 13:10 CST, typed in lane relayed-yes-allow", "date": "2026-12-02"}
+        self.assertIsNone(self.refusal([OUTSIDER, typed]), "an owner row whose source cites a typed owner ruling is refused")
+
+    def test_vendor_doc_source_passes(self):
+        row = {"id": "fixture-vendor-doc", "value": 60, "unit": "s", "imposer": "Claude Code hooks",
+               "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 60 for agent.\"",
+               "date": "2026-12-02"}
+        self.assertIsNone(self.refusal([OUTSIDER, row]), "an outside vendor doc source is refused")
+
+    def test_code_read_source_without_a_url_passes(self):
+        self.assertIsNone(self.refusal([OUTSIDER, source_row("fixture-code-read", "read from code, app 2.1.334")]),
+                          "a code read of an outside app, with no URL, is refused")
+
+    def test_measured_outside_bound_source_passes(self):
+        row = {"id": "fixture-measured-cap", "value": 360, "unit": "min", "imposer": "GitHub Actions, GitHub-hosted runners",
+               "source": "measured on a GitHub-hosted runner: a job was stopped at 360 minutes, the documented cap",
+               "date": "2026-12-02"}
+        self.assertIsNone(self.refusal([OUTSIDER, row]), "a measured outside bound is refused")
+
+    def test_outside_source_with_the_word_session_passes(self):
+        row = {"id": "fixture-transcripts", "value": 30, "unit": "days", "imposer": "Claude Code transcript cleanup",
+               "source": "https://code.claude.com/docs/en/settings-reference.md, cleanupPeriodDays: a background sweep "
+                         "deletes session transcripts older than the retention period",
+               "date": "2026-12-02"}
+        self.assertIsNone(self.refusal([OUTSIDER, row]), "an outside source that says session transcripts is refused")
+
+    # Controls: a session's part in a value that is not a pick. Each must pass, so the pick check cannot widen to them.
+    def assert_source_passes(self, row_id, source):
+        self.assertIsNone(self.refusal([OUTSIDER, OWNER]), "scope: the valid pair is refused, so the pass below proves nothing")
+        exc = self.refusal([OUTSIDER, source_row(row_id, source)])
+        self.assertIsNone(exc, "rows() refuses the source %r, which names no self-pick: %s" % (source, exc))
+
+    def test_control_set_by_the_session_at_launch_passes(self):
+        self.assert_source_passes("fixture-session-launch", "Read from code: set by the session at launch.")
+
+    def test_control_this_session_set_the_window_passes(self):
+        self.assert_source_passes("fixture-session-window", "Read from code: this session set the window.")
+
+    def test_control_the_sessions_choice_of_model_passes(self):
+        self.assert_source_passes("fixture-session-model", "Read from code: the session's choice of model.")
+
+    def test_every_row_on_main_passes(self):
+        with open(MAIN_LIMITS_JSON, encoding="utf-8") as handle:
+            main_rows = json.load(handle)["rows"]
+        self.assertGreater(len(main_rows), 0, "scope: hooks/limits.json has no rows, so this case proves nothing")
+        module = self.reader(main_rows)
+        try:
+            kept = module.rows()
+        except Exception as exc:
+            self.fail("rows() refuses a row of hooks/limits.json: %s" % (exc,))
+        self.assertEqual(len(kept), len(main_rows), "rows() drops a row of hooks/limits.json")
 
 
 class FieldCapTest(ReaderCase):
