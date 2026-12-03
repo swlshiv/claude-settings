@@ -82,6 +82,15 @@ transcript and prints one JSON line `{"decision": "block", "reason": "..."}`, or
   tool_result is an error does not count; one with no result yet, or a good result, does. An open wait with no
   check-in after its anchor (the newest ready call or red verdict) blocks, and the reason names the PR.
   A bad or unreadable transcript prints nothing.
+- A running-status read of a PR this session opened also opens a wait. A PR is opened by a Bash `gh pr create`
+  whose stdout names its /pull/N URL, or by the GitHub MCP create_pull_request whose result holds the URL and the
+  head (ref, sha). A read ties to it by its number (`gh pr checks N`, a pending read, an error result of exit 8),
+  by its head branch or sha (`gh api .../commits/<ref>/check-runs`, in_progress or queued), or, for `gh run view ID
+  --json`, by the head branch or sha its output names. A bare `gh pr checks`, a run view that names neither, and a
+  sha no call or result ties to the PR open no wait. So do a read of another PR or another branch, a read of a PR
+  the session did not open, a read before its create, and a failed create (its URL is no PR this session opened).
+  A later completed read of the same PR, a merge, a return to draft, or a check-in after the read closes the wait.
+  A check-in before the read does not cover it. Quoted text, heredoc bodies and `#` comments are no call.
 - The check reads the transcript only: no process, no network, no file write (the cost case).
 """
 
@@ -3167,6 +3176,80 @@ def ready(number=CI_PR, command=None):
     return call(cid(), command or "gh pr ready %s" % number, desc="Mark the PR ready")
 
 
+OWN_HEAD = "feat-own"  # the head branch of a PR a case opens
+OWN_SHA = "9f3c2a1b7d4e5f60a1b2c3d4e5f60718293a4b5c"  # that PR's head sha; no PR number is a token of it
+UNTIED_SHA = "5b1d0c9e2a7f4836b0c1d2e3f4a5b6c7d8e9f0a1"  # a sha no call or result ties to that PR
+RUN_ID = "9001"  # a workflow run id; no PR number is a token of it
+MCP_CREATE = "mcp__github__create_pull_request"
+OPENED_URL = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, CI_PR)
+PENDING_LINE = "lint\tpending\t0\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
+PASS_LINE = "lint\tpass\t2m3s\thttps://github.com/%s/%s/actions/runs/%s/job/7001" % (CI_OWNER, CI_REPO, RUN_ID)
+
+
+def opened(route, number=CI_PR, head=None, sha=None, ok=True, draft=True, command=None, out=None):
+    """The call that opens a PR this session created, with its result. route 'gh' is a Bash `gh pr create`, whose
+    stdout names the PR's URL. route 'mcp' is the GitHub create_pull_request, whose result is the PR object: its number,
+    html_url, draft and head (ref, sha). ok False is a failed gh create: its error text holds the URL of a PR that
+    already existed, and no PR is opened. out, when given, is the stdout of the call (a chained command prints more)."""
+    url = "https://github.com/%s/%s/pull/%s" % (CI_OWNER, CI_REPO, number)
+    if route == "mcp":
+        inp = {"owner": CI_OWNER, "repo": CI_REPO, "title": "Lane", "base": "main", "draft": draft}
+        if head:
+            inp["head"] = head
+        rec = tool_call(MCP_CREATE, inp)
+        body = json.dumps({"number": int(number), "html_url": url, "draft": draft, "head": {"ref": head, "sha": sha}})
+        return [rec, tool_result(rec["message"]["content"][0]["id"], body)]
+    cmd = command or 'gh pr create%s%s --title "Lane" --body "x"' % (" --draft" if draft else "",
+                                                                    " --head " + head if head else "")
+    rec = call(cid(), cmd, desc="Open the PR")
+    call_id = rec["message"]["content"][0]["id"]
+    if not ok:
+        text = "Exit code 1\naborted: a pull request for this branch already exists: " + url
+        return [rec, tool_result(call_id, text, is_error=True, tool_use_result="Error: " + text)]
+    return [rec, bash_result(call_id, out if out is not None else url + "\n")]
+
+
+def status_read(form, target, state, tie=None, command=None):
+    """A read of a PR's running status, or of its completed status, as a call and its result. form 'checks' is
+    `gh pr checks <target>` (an empty target is the bare call). A pending read is an error result, since gh exits 8
+    while checks run (CI106 fixes the shape of a non-zero exit). form 'check_runs' is
+    `gh api .../commits/<target>/check-runs`. form 'run_view' is `gh run view <target>`; with tie (head branch, head
+    sha) it is --json, and its output names both. state is 'pending' or 'pass' for checks, and 'in_progress',
+    'queued' or 'completed' for the other two. command, when given, is the call's text."""
+    if form == "checks":
+        rec = call(cid(), command or ("gh pr checks " + target).rstrip(), desc="Read the checks")
+        call_id = rec["message"]["content"][0]["id"]
+        if state == "pending":
+            text = "Exit code 8\n" + PENDING_LINE
+            return [rec, tool_result(call_id, text, is_error=True, tool_use_result="Error: " + text)]
+        return [rec, bash_result(call_id, PASS_LINE + "\n")]
+    if form == "check_runs":
+        rec = call(cid(), command or "gh api repos/%s/%s/commits/%s/check-runs" % (CI_OWNER, CI_REPO, target),
+                   desc="Read the check runs")
+        done = state == "completed"
+        body = json.dumps({"total_count": 1, "check_runs": [{"id": 7001, "name": "lint",
+                                                            "status": "completed" if done else state,
+                                                            "conclusion": "success" if done else None}]})
+        return [rec, bash_result(rec["message"]["content"][0]["id"], body)]
+    if form == "run_view":
+        if tie:
+            cmd = command or "gh run view %s --json headBranch,headSha,status" % target
+            body = json.dumps({"databaseId": int(RUN_ID), "headBranch": tie[0], "headSha": tie[1], "status": state})
+        else:
+            cmd = command or "gh run view %s" % target
+            body = "Run %s (lint)\nstatus: %s\n" % (RUN_ID, state)
+        rec = call(cid(), cmd, desc="Read the run")
+        return [rec, bash_result(rec["message"]["content"][0]["id"], body)]
+    raise ValueError("no status read form %r" % form)
+
+
+def quoted(command, text):
+    """A Bash call whose command holds text that is no call (quoted, in a heredoc body, or after a comment), and its
+    result text."""
+    rec = call(cid(), command, desc="note")
+    return [rec, bash_result(rec["message"]["content"][0]["id"], text)]
+
+
 def tool_call(name, inp):
     """An assistant call of any tool, with its input."""
     return {"type": "assistant", "message": {"role": "assistant", "content": [
@@ -3749,13 +3832,12 @@ def unresolved_log_is_named_as_not_watched():
     return problems
 
 
-@case
-def CI48_check_reads_only_the_transcript():
-    """CI48. cost: the CI check starts no process, opens no network and writes no file, and it reads no file but
-    the transcript. Scope first: the transcript was opened, and the check blocked, so the calls counted below
-    come from the check"""
+def reads_only_the_transcript(records):
+    """The problems with the CI check's cost on a transcript of records: it blocks, starts no process, opens no network,
+    writes no file, and reads no file but the transcript. Scope first: the transcript was opened, and the check
+    blocked, so the calls counted below come from the check"""
     folder = new_dir()
-    path = transcript([prompt("merge when green"), ready()], folder=folder)
+    path = transcript(records, folder=folder)
     spies = []
     rc, out, stats, opens = stop_in_process(path, spies)
     problems = expect(any(os.path.basename(p) == "session.jsonl" for p in opens),
@@ -3769,6 +3851,14 @@ def CI48_check_reads_only_the_transcript():
     stray = [p for p in opens if p.startswith(folder) and os.path.basename(p) != "session.jsonl"]
     problems += expect(stray == [], f"the CI check read files other than the transcript: {stray}")
     return problems
+
+
+@case
+def CI48_check_reads_only_the_transcript():
+    """CI48. cost: the CI check starts no process, opens no network and writes no file, and it reads no file but
+    the transcript. Scope first: the transcript was opened, and the check blocked, so the calls counted below
+    come from the check"""
+    return reads_only_the_transcript([prompt("merge when green"), ready()])
 
 
 @case
@@ -5169,6 +5259,303 @@ def CI145_bare_ready_call_matches_the_number_in_any_repo():
     inp = {"url": other_url, "auto_fix": True, "address_comments": True}
     problems = expect_silent(desktop_wait(*app_call("set_monitor", inp, monitor_text(other_ref))))
     return problems + ["control, no watcher call: " + p for p in expect_block(desktop_wait())]
+
+
+@case
+def CI146_opened_pr_then_pending_checks_read_blocks_and_names_the_pr():
+    """CI146. a PR this session opened with gh pr create, then a pending gh pr checks read of its number: the running
+    read opens the wait, so Stop blocks and names the PR"""
+    return expect_block(opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending"))
+
+
+@case
+def CI147_mcp_opened_pr_then_in_progress_check_runs_on_its_head_sha_blocks():
+    """CI147. a PR opened by the GitHub create_pull_request, then an in_progress check-runs read of the head sha its
+    result names: the read ties to the PR by sha, so Stop blocks and names it"""
+    return expect_block(opened("mcp", head=OWN_HEAD, sha=OWN_SHA) + status_read("check_runs", OWN_SHA, "in_progress"))
+
+
+@case
+def CI148_mcp_opened_pr_then_queued_check_runs_on_its_head_sha_blocks():
+    """CI148. as CI147 with a queued run: queued is a running status too, so Stop blocks and names the PR"""
+    return expect_block(opened("mcp", head=OWN_HEAD, sha=OWN_SHA) + status_read("check_runs", OWN_SHA, "queued"))
+
+
+@case
+def CI149_gh_opened_pr_then_in_progress_check_runs_on_its_head_branch_blocks():
+    """CI149. a PR opened with --head feat-own, then an in_progress check-runs read of that branch: the read ties to the
+    PR by its branch, so Stop blocks and names it"""
+    return expect_block(opened("gh", head=OWN_HEAD) + status_read("check_runs", OWN_HEAD, "in_progress"))
+
+
+@case
+def CI150_mcp_opened_pr_then_run_view_naming_its_head_branch_blocks():
+    """CI150. a PR opened by the GitHub create_pull_request, then an in_progress gh run view --json whose output names
+    the PR's head branch and sha: the output ties the run to the PR, so Stop blocks and names it"""
+    return expect_block(opened("mcp", head=OWN_HEAD, sha=OWN_SHA)
+                        + status_read("run_view", RUN_ID, "in_progress", tie=(OWN_HEAD, OWN_SHA)))
+
+
+@case
+def CI151_opened_draft_pr_alone_starts_no_wait():
+    """CI151. a draft PR this session opened, with no read after it, starts no wait. Control: the same PR with a pending
+    checks read after it blocks and names the PR"""
+    run = opened("gh", head=OWN_HEAD)
+    return silent_with_control(run, run + status_read("checks", CI_PR, "pending"))
+
+
+@case
+def CI152_chained_push_and_create_then_running_read_blocks():
+    """CI152. a push and a gh pr create chained in one command open the PR; an in_progress check-runs read of its branch
+    after that blocks and names it. A chained create is a real create, as CI39 holds for ready"""
+    command = 'git push -u origin %s && gh pr create --draft --head %s --title "Lane" --body "x"' % (OWN_HEAD, OWN_HEAD)
+    out = "branch '%s' set up to track 'origin/%s'.\n%s\n" % (OWN_HEAD, OWN_HEAD, OPENED_URL)
+    return expect_block(opened("gh", head=OWN_HEAD, command=command, out=out)
+                        + status_read("check_runs", OWN_HEAD, "in_progress"))
+
+
+@case
+def CI153_full_size_open_and_read_blocks_and_names_only_the_open_pr():
+    """CI153. full size: 2000 text records, then 30 PRs each opened, read pending and merged, then one PR opened and read
+    pending. It blocks and names only the open PR. Control: the same session without that read is silent"""
+    base = [prompt("start")] + [assistant_text("step %d" % n) for n in range(2000)]
+    closed = []
+    for i in range(30):
+        number = str(1000 + i)
+        closed.append(number)
+        base += opened("gh", number=number, head="feat-%d" % i) + status_read("checks", number, "pending")
+        base.append(shell("gh pr merge %s --squash" % number))
+    base += opened("gh", head=OWN_HEAD)
+    return expect_block(base + status_read("checks", CI_PR, "pending"), not_named=closed) \
+        + ["control: " + p for p in expect_silent(base)]
+
+
+@case
+def CI154_completed_checks_read_of_the_same_pr_closes_the_wait():
+    """CI154. a completed gh pr checks read of the same PR closes the running wait: silent. Control: the running read
+    alone blocks and names the PR"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run + status_read("checks", CI_PR, "pass"), run)
+
+
+@case
+def CI155_completed_check_runs_read_closes_the_wait():
+    """CI155. a completed check-runs read of the same branch closes the running wait: silent. Control: the running read
+    alone blocks and names the PR"""
+    run = opened("gh", head=OWN_HEAD) + status_read("check_runs", OWN_HEAD, "in_progress")
+    return silent_with_control(run + status_read("check_runs", OWN_HEAD, "completed"), run)
+
+
+@case
+def CI156_gh_pr_merge_of_the_pr_closes_the_wait():
+    """CI156. gh pr merge of the waited PR closes the running wait: silent. Control: the running read alone blocks"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run + [shell("gh pr merge %s --squash" % CI_PR)], run)
+
+
+@case
+def CI157_mcp_merge_of_the_pr_closes_the_wait():
+    """CI157. a GitHub merge_pull_request of the waited PR closes the running wait: silent. Control: the running read
+    alone blocks"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    merge = tool_call("mcp__github__merge_pull_request",
+                      {"owner": CI_OWNER, "repo": CI_REPO, "pullNumber": int(CI_PR)})
+    return silent_with_control(run + [merge], run)
+
+
+@case
+def CI158_gh_return_to_draft_closes_the_wait():
+    """CI158. gh pr ready N --undo, a return to draft, closes the running wait: silent. Control: the running read alone
+    blocks"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run + [shell("gh pr ready %s --undo" % CI_PR)], run)
+
+
+@case
+def CI159_mcp_return_to_draft_closes_the_wait():
+    """CI159. an MCP update_pull_request with draft true, a return to draft, closes the running wait: silent. Control:
+    the running read alone blocks"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run + [mcp_pr(MCP_READY, draft=True)], run)
+
+
+@case
+def CI160_checkin_after_the_running_read_closes_the_wait():
+    """CI160. a check-in set after the running read covers it: silent. Control: the running read alone blocks"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run + [checkin(SEND_LATER)], run)
+
+
+@case
+def CI161_completed_read_of_another_pr_closes_nothing():
+    """CI161. a completed checks read of another PR does not close the running wait of this PR: it blocks and names
+    this PR"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return expect_block(run + status_read("checks", CI_OTHER_PR, "pass"))
+
+
+@case
+def CI162_running_completed_running_again_blocks():
+    """CI162. a running read, then a completed read of the same PR, then a running read again: the newest running read
+    opens the wait again, so Stop blocks and names the PR"""
+    return expect_block(opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+                        + status_read("checks", CI_PR, "pass") + status_read("checks", CI_PR, "pending"))
+
+
+@case
+def CI163_ready_after_the_running_read_leaves_one_block_naming_the_pr():
+    """CI163. a ready call after the running read: the ready call opens its own wait, so Stop blocks once and names the
+    PR. Green on main. Stop cannot see a ready closer apart from the wait a ready call opens (CI02)"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return expect_block(run + [ready()])
+
+
+@case
+def CI164_ready_then_checkin_after_the_running_read_is_silent():
+    """CI164. a gh pr ready after the running read, then a check-in: silent. Control: the running read and the ready
+    call block"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run + [ready(), checkin(SEND_LATER)], run + [ready()])
+
+
+@case
+def CI165_mcp_ready_then_checkin_after_the_running_read_is_silent():
+    """CI165. as CI164 with the MCP ready route: update_pull_request with draft false, then a check-in"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run + [mcp_pr(MCP_READY, draft=False), checkin(SEND_LATER)],
+                               run + [mcp_pr(MCP_READY, draft=False)])
+
+
+@case
+def CI166_running_read_of_another_pr_opens_no_wait():
+    """CI166. a running read of another PR, in a session that opened this one, opens no wait. Control: the same session
+    with a ready call blocks and names this PR"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_OTHER_PR, "pending")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI167_running_check_runs_of_main_opens_no_wait():
+    """CI167. a running check-runs read of main is no run of this PR, so it opens no wait. Control: as CI166"""
+    run = opened("gh", head=OWN_HEAD) + status_read("check_runs", "main", "in_progress")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI168_running_read_with_no_pr_opened_opens_no_wait():
+    """CI168. a running read of a PR this session did not open, such as another lane's or main's run, opens no wait.
+    Control: the same session with a ready call blocks"""
+    run = status_read("checks", CI_PR, "pending")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI169_completed_read_of_own_pr_opens_no_wait():
+    """CI169. a completed read of the opened PR, with no running read before it, opens no wait. Control: as CI166"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pass")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI170_failed_create_opens_no_pr_even_with_its_url_in_the_error():
+    """CI170. a gh pr create that failed opens no PR, though its error text holds the URL of the PR that already
+    existed, so a running read of that number opens no wait. Control: as CI166"""
+    run = opened("gh", head=OWN_HEAD, ok=False) + status_read("checks", CI_PR, "pending")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI171_running_read_before_the_create_opens_no_wait():
+    """CI171. a running read made before the create has no opened PR to tie to, so it opens no wait. Control: the same
+    calls in the same session with a ready call blocks"""
+    run = status_read("checks", CI_PR, "pending") + opened("gh", head=OWN_HEAD)
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI172_checkin_before_the_running_read_does_not_cover_it():
+    """CI172. a check-in set before the running read does not cover it, since the read is the newer anchor: Stop blocks
+    and names the PR. Control: the same read with a check-in after it is silent"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
+    return expect_block([checkin(SEND_LATER)] + run) \
+        + ["control: " + p for p in expect_silent(run + [checkin(SEND_LATER)])]
+
+
+@case
+def CI173_bare_gh_pr_checks_opens_no_wait():
+    """CI173. a bare gh pr checks aims at the current branch's PR and names no number, so it is no tie by number: no
+    wait. Control: the same session with a ready call blocks"""
+    run = opened("gh", head=OWN_HEAD) + status_read("checks", "", "pending")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI174_bare_create_then_bare_checks_opens_no_wait():
+    """CI174. a bare gh pr create, with no --head, then a bare gh pr checks name neither the number nor the branch, so
+    they open no wait. This is a likely common form. Control: as CI173"""
+    run = opened("gh", head=None) + status_read("checks", "", "pending")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI175_run_view_naming_neither_the_branch_nor_the_sha_opens_no_wait():
+    """CI175. a gh run view whose output names neither the PR's head branch nor its head sha is no tie: no wait.
+    Control: as CI173"""
+    run = opened("gh", head=OWN_HEAD) + status_read("run_view", RUN_ID, "in_progress")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI176_check_runs_on_a_sha_no_call_ties_to_the_pr_opens_no_wait():
+    """CI176. an in_progress check-runs read of a sha that no call or result ties to the PR is no tie: no wait.
+    Control: as CI173"""
+    run = opened("gh", head=OWN_HEAD) + status_read("check_runs", UNTIED_SHA, "in_progress")
+    return silent_with_control(run, run + [ready()])
+
+
+@case
+def CI177_quoted_heredoc_and_comment_text_is_no_call_for_the_opener_or_the_read():
+    """CI177. one table, a row per form (rule building-scanner-respects-strings). Quoted text, a heredoc body and text
+    after a # comment are no call, for the opener and for the read: Stop is silent, and a ready call in the same session
+    blocks as the live control. A # inside quotes, and a lone apostrophe, hide no real call after them: Stop blocks and
+    names the PR. Each problem names its form"""
+    opener = opened("gh", head=OWN_HEAD)
+    read = status_read("checks", CI_PR, "pending")
+    silent_rows = [
+        ("read in double quotes", opener + quoted('echo "gh pr checks %s"' % CI_PR, PENDING_LINE)),
+        ("read in a heredoc body", opener + quoted("cat <<'EOF'\ngh pr checks %s\nEOF" % CI_PR, PENDING_LINE)),
+        ("read after a # comment", opener + quoted("echo ok # gh pr checks %s" % CI_PR, PENDING_LINE)),
+        ("opener in double quotes", quoted('echo "gh pr create --draft --head %s"' % OWN_HEAD, OPENED_URL) + read),
+        ("opener in a heredoc body",
+         quoted("cat <<'EOF'\ngh pr create --draft --head %s\nEOF" % OWN_HEAD, OPENED_URL) + read),
+        ("opener after a # comment", quoted("true # gh pr create --draft --head %s" % OWN_HEAD, OPENED_URL) + read),
+    ]
+    block_rows = [
+        ("read after a # inside quotes",
+         opener + status_read("checks", CI_PR, "pending", command='echo "# status" && gh pr checks %s' % CI_PR)),
+        ("read after a lone apostrophe",
+         opener + status_read("checks", CI_PR, "pending", command="echo don't; gh pr checks %s" % CI_PR)),
+        ("opener after a # inside quotes",
+         opened("gh", head=OWN_HEAD, command='echo "# step" && gh pr create --draft --head %s --title "Lane" --body "x"'
+                % OWN_HEAD) + read),
+        ("opener after a lone apostrophe",
+         opened("gh", head=OWN_HEAD, command="echo don't; gh pr create --draft --head %s --title \"Lane\" --body \"x\""
+                % OWN_HEAD) + read),
+    ]
+    problems = []
+    for form, records in silent_rows:
+        problems += [form + ": " + p for p in silent_with_control(records, records + [ready()])]
+    for form, records in block_rows:
+        problems += [form + ": " + p for p in expect_block(records)]
+    return problems
+
+
+@case
+def CI178_opened_pr_running_read_costs_the_transcript_alone():
+    """CI178. cost: a running read of a PR this session opened blocks on the transcript alone, with the same measure as
+    CI48: no process, no network, no write, and no file read but the transcript"""
+    return reads_only_the_transcript([prompt("open the PR and read its checks")]
+                                     + opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending"))
 
 
 def paused_job(job_id, command):
