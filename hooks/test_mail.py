@@ -1035,6 +1035,40 @@ class TurnBound(MailCase):
         self.assertEqual(remote, [3] * len(remote), "turn start's ls-remote got timeouts %r, not the 3 s turn-start bound"
                          % remote)
 
+    def silent_git(self, bounds):
+        """A stand-in for mail.git: it records each timeout and answers an empty store, so the case runs no real git."""
+        def recorded(args, env, cache=None, timeout=MAIL_MODULE.TRANSFER_BOUND, input_text=None):
+            bounds.append(timeout)
+            return 0, "", ""
+        return recorded
+
+    def assert_bound_is_required(self, name, bounded, unbound):
+        """`bounded()` passes its bound to git: the control. `unbound()` with no bound raises a TypeError that names the bound."""
+        bounds = []
+        with mock.patch.object(MAIL_MODULE, "git", self.silent_git(bounds)):
+            self.assertIsNone(bounded(), "control: %s with an explicit bound did not return None on an empty store" % name)
+            self.assertEqual(bounds, [MAIL_MODULE.REMOTE_BOUND],
+                             "control: %s's explicit bound did not reach git: %r" % (name, bounds))
+            try:
+                result = unbound()
+            except TypeError as error:
+                self.assertIn("bound", str(error), "%s with no bound raised a TypeError that does not name the bound: %s"
+                              % (name, error))
+                return
+        self.fail("%s with no bound returned %r after git ran with timeouts %r, not TypeError" % (name, result, bounds))
+
+    def test_remote_tip_with_no_bound_raises_type_error(self):
+        env = self.machine("a", self.store()).env
+        self.assert_bound_is_required("remote_tip(env)",
+                                      lambda: MAIL_MODULE.remote_tip(env, bound=MAIL_MODULE.REMOTE_BOUND),
+                                      lambda: MAIL_MODULE.remote_tip(env))
+
+    def test_sync_with_no_bound_raises_type_error(self):
+        env = self.machine("a", self.store()).env
+        self.assert_bound_is_required("sync(env)",
+                                      lambda: MAIL_MODULE.sync(env, remote_bound=MAIL_MODULE.REMOTE_BOUND),
+                                      lambda: MAIL_MODULE.sync(env))
+
 
 class LocalTimeMailLines(MailCase):
     def hook_stdout(self, **patch_kwargs):
