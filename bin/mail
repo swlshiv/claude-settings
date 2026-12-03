@@ -5,7 +5,7 @@
 # mail wait [--interval <s>] [--max-seconds <s>]   block until new mail for the session's address, then print one line per new message
 # --addr names the folder the message sits in, as the turn-start line prints it. Without it, the session's own address.
 # The git mailbox (decision session-messages). The plumbing and the addresses live in hooks/mail.py.
-# send, read and take sync at mail.TRANSFER_BOUND (ls-remote and fetch), since no prompt waits on them. The turn-start check keeps the short bounds.
+# send, read, take and wait read the remote at mail.TRANSFER_BOUND (ls-remote and fetch), since no prompt waits on them. The turn-start check keeps the short bounds.
 # Exit 0 ok; 1 not sent, not taken, or mail unknown; 2 bad use, MAILBOX_REPO not set, or the platform held. Windows: bin/mail.cmd.
 # wait exits 0 on new mail; 2 not started (MAILBOX_REPO unset, no address, a waiter already runs, the lock cannot be taken,
 # the mailbox unreadable at start for about 5 minutes, or a bad --interval or --max-seconds); 3 ended with no mail.

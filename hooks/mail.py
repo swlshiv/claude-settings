@@ -28,7 +28,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds. They sum to 10: each step may run its full bound.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 3, 4, 2, 1
-TRANSFER_BOUND = 30  # the sync, push and plumbing calls of bin/mail send, read and take, which no prompt waits on
+TRANSFER_BOUND = 30  # the git calls of bin/mail send, read, take and wait (sync, push, plumbing, polls), which no prompt waits on
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
 SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
@@ -165,8 +165,9 @@ def ensure_cache(cache):
         handle.write("ref: %s\n" % REF)
 
 
-def remote_tip(env, run=None, bound=REMOTE_BOUND):
-    """The remote mail ref's sha, or None when the store has no mail ref yet."""
+def remote_tip(env, run=None, *, bound):
+    """The remote mail ref's sha, or None when the store has no mail ref yet. `bound` is the ls-remote timeout, and every
+    caller names it: REMOTE_BOUND for a read a prompt waits on, TRANSFER_BOUND for one no prompt waits on."""
     out = must(["ls-remote", env["MAILBOX_REPO"], REF], env, timeout=bound, run=run)
     return out.split()[0] if out.strip() else None
 
@@ -176,9 +177,9 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
     must(["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)], env, cache_path(env), timeout, run=run)
 
 
-def sync(env, remote_bound=REMOTE_BOUND):
+def sync(env, remote_bound):
     """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
-    timeout: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them; the turn-start check keeps REMOTE_BOUND."""
+    timeout, and every caller names it: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them."""
     tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
@@ -376,7 +377,7 @@ def turn_start_lines(payload, env):
         addrs = own_addrs((payload or {}).get("session_id"), (payload or {}).get("cwd"), env)
         if not addrs:
             return []
-        tip = remote_tip(env)
+        tip = remote_tip(env, bound=REMOTE_BOUND)
         if not tip:
             return []
         path = listing_path(env, addrs)
@@ -550,7 +551,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         give_up = clock() + BASELINE_RETRY_SECONDS
         while True:
             try:
-                tip = remote_tip(env, run_git)
+                tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
                 seen = set()
                 if tip:
                     fetch(env, run=run_git)
@@ -569,7 +570,7 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             if not still_mine():
                 break
             try:
-                now_tip = remote_tip(env, run_git)
+                now_tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
                 if not now_tip or now_tip == tip:
                     continue
                 fetch(env, run=run_git)
