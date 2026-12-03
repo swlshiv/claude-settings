@@ -22036,6 +22036,24 @@ class RepoMergeRules(unittest.TestCase):
             with self.subTest(rule=rule):
                 self.assertIsNone(merge_rule_fault(rule, read_only))
 
+    def test_no_merge_tool_rule_admits_the_ledger_or_out_flags(self):
+        """No merge-tool rule may admit --ledger or --out: with either flag, `merge --reviewed` writes the file --out names, and no prompt
+        comes before that write. Each home shim is probed, since a rule matches only its own command word."""
+        merge_rules = [rule for rule in self.repo_allow() if is_merge_tool_rule(rule)]
+        self.assertTrue(merge_rules, "settings.json holds no merge-tool rule: the scan reached nothing")  # scope before subject
+        for shim in REPO_MERGE_SHIMS:
+            command = f"{shim} --reviewed --ledger --live f --verdicts v --out /tmp/x"
+            for rule in merge_rules:
+                with self.subTest(rule=rule, command=command):
+                    self.assertFalse(bash_rule_matches(rule, command), f"{rule} admits {command!r}: --ledger and --out write a file with no prompt")
+
+    def test_control_a_plain_reviewed_read_still_matches_a_merge_tool_rule(self):
+        """The control for the case above: the rules, once narrowed, still admit the plain --reviewed read."""
+        merge_rules = [rule for rule in self.repo_allow() if is_merge_tool_rule(rule)]
+        self.assertTrue(merge_rules, "settings.json holds no merge-tool rule: the scan reached nothing")  # scope before subject
+        self.assertTrue(any(bash_rule_matches(rule, "bin/merge --reviewed 4221") for rule in merge_rules),
+                        "no merge-tool rule admits bin/merge --reviewed 4221: the plain read is refused")
+
     def test_a_merging_act_rule_is_flagged_on_the_act(self):
         for rule, act in (("Bash(bin/merge --confirm *)", "--confirm"), ("Bash(~/.claude/bin/merge * --confirm *)", "--confirm"),
                           ("Bash(~/.claude/bin/merge --express *)", "--express"), ("Bash(~/.claude/bin/merge --ready *)", "--ready"),
