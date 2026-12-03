@@ -123,11 +123,14 @@ Stop: stall_watch.py --stop
   auto_fix off, an errored call and another PR (or the same number in another repo) change nothing; a wait that
   names no repo matches the number in any repo.
   Second anchor: a read that shows a run of a PR this session opened still going also opens a wait (anchored at the read; a
-  check-in set between its call and its result covers it), but only when no wait is open for that PR: a running read of the PR
-  an open wait already names keeps that wait and its check-ins. A PR is opened by a Bash `gh pr create` whose result names a
+  check-in set between its call and its result covers it), but only when no wait is open: a running read never closes or
+  replaces an open wait. A read of the PR it names keeps it and its check-ins, and a read of another PR changes nothing. A
+  ready wait that names no number takes the number of the PR a read ties to it: by branch for a branch wait, and for a bare
+  call by the branch checked out in the folder the call and the read share (names_wait). A PR is opened by a Bash `gh pr create` whose result names a
   /pull/N URL, or an MCP create_pull_request whose result is the PR object; a failed create opens none. Reads (track_events,
   OpenedPRs): `gh pr checks` with a pending line, `gh api .../commits/<ref>/check-runs` and `gh run view --json` with an
-  in_progress, queued or waiting status. A read ties by the PR's branch: its number; its branch (--head, the MCP head, else the
+  in_progress, queued or waiting status. A read ties by the PR's branch: its number (with no -R it ties only when its folder is in
+  the PR's repo: a create with no -R in that folder shows that, and a folder no create showed ties nothing); its branch (--head, the MCP head, else the
   branch a `git switch` or `git checkout` result shows checked out in that folder); a bare create or checks takes the branch
   checked out in its own folder; a run view's headBranch or headSha. A sha ties only when the transcript shows it as that PR's or
   branch's head (a `gh pr view N --json headRefOid` result, a `git rev-parse origin/<branch>` result, a push result
@@ -1355,10 +1358,11 @@ class OpenedPRs:
     """What the transcript shows of the PRs this session opened, and of the branches and head shas that tie a status read
     to one (decision ci-wait-reads-run-status). opened is {PR number: (head branch or None, repo or None)}, oldest
     first. heads is [(kind, key, sha)]: kind 'pr' with a PR number, or kind 'branch' with a branch name. checked is
-    {folder: the branch the transcript shows checked out there}. Built from the transcript's records alone."""
+    {folder: the branch the transcript shows checked out there}. folders is {folder: repo} for each folder where a
+    PR-create call with no -R ran: its PR is in that folder's own repo. Built from the transcript's records alone."""
 
     def __init__(self):
-        self.opened, self.heads, self.checked = {}, [], {}
+        self.opened, self.heads, self.checked, self.folders = {}, [], {}, {}
 
     def add_head(self, kind, key, sha):
         self.heads.append((kind, key, sha))
@@ -1378,6 +1382,15 @@ class OpenedPRs:
         return any(sha_ties(sha, found) for kind, key, found in self.heads
                    if (kind == "pr" and key == number) or (kind == "branch" and branch is not None and key == branch))
 
+    def names_wait(self, number, wait, folder):
+        """True when a ready wait that names no number (a bare call, or a branch) is on this PR: a branch names the PR whose
+        head branch it is; a bare call is on the PR of the branch checked out in its own folder, which the read's folder
+        must be too."""
+        branch = self.opened[number][0]
+        if branch is None:
+            return False
+        return self.checked.get(folder) == branch and wait[4] == folder if wait[0] == "" else wait[0] == branch
+
     def tied(self, kind, data, cwd, text):
         """The PR number a status read names, or None. A number ties by itself, a branch by the PR's head branch, a bare
         `gh pr checks` by the branch checked out in its folder, and a sha only when the transcript shows it as the head
@@ -1385,7 +1398,10 @@ class OpenedPRs:
         if kind == "checks":
             target, repo = data
             if target.isdigit():
-                return target if target in self.opened and same_repo(repo, self.opened[target][1]) else None
+                # a number alone is a PR of the folder's own repo: a folder no create showed has none, so it ties nothing
+                where = repo if repo_key(repo) else self.folders.get(cwd)
+                known = target in self.opened and repo_key(where)
+                return target if known and same_repo(where, self.opened[target][1]) else None
             branch = target or self.checked.get(cwd)
             return self.newest(lambda n, b, r: branch is not None and b == branch and same_repo(repo, r))
         if kind == "check_runs":
@@ -1436,7 +1452,10 @@ class OpenedPRs:
         elif kind == "create":  # gh pr create prints the PR's URL; its head is --head, else the branch checked out here
             found = list(PR_FULL_URL.finditer(text))
             if found:
-                self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), "%s/%s" % found[-1].group(2, 3))
+                made = "%s/%s" % found[-1].group(2, 3)
+                self.opens(found[-1].group(4), data[0] or self.checked.get(cwd), made)
+                if repo_key(data[1]) is None:  # with -R the call's folder says nothing of the repo
+                    self.folders[cwd] = made
         elif kind == "create_mcp":  # the result is the PR object: its number and head.ref
             try:
                 body = json.loads(text)
@@ -1511,7 +1530,8 @@ def ci_events(rec):
                 events.append(("merge", str(inp["pullNumber"]), b.get("id"), "now", True))
         elif tool == "update_pull_request" and inp.get("draft") is False:
             events.append(("ready", str(inp.get("pullNumber") or ""), b.get("id"),
-                           "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None))
+                           "%s/%s" % (inp["owner"], inp["repo"]) if inp.get("owner") and inp.get("repo") else None,
+                           rec.get("cwd")))
         elif tool == "update_pull_request" and inp.get("draft") is True:
             events.append(("undo", str(inp.get("pullNumber") or ""), b.get("id"), "now"))
         elif tool == "create_pull_request":
@@ -1528,7 +1548,7 @@ def ci_events(rec):
                 gh = gh_pr_call(words)
                 if gh and gh[0] == "ready":
                     events.append(("undo", pr_ref(gh[1]), b.get("id"), "now") if "--undo" in gh[1]
-                                  else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words)))
+                                  else ("ready", pr_ref(gh[1]), b.get("id"), repo_flag(words), rec.get("cwd")))
                 elif gh:
                     # --auto only queues the merge and --disable-auto drops it: neither has merged anything
                     if not {"--auto", "--disable-auto"} & set(gh[1]):
@@ -1700,11 +1720,14 @@ def scan_ci_wait(transcript):
                     id_marks.discard(ev[1].encode())
                     for kind, data, folder in entry[0]:
                         act = prs.apply(kind, data, folder, ev[2], ev[3])
-                        if act and act[0] == "open" and wait is not None and wait[0] == act[1]:
-                            continue  # the wait already names this PR: it keeps its anchor and its check-ins
-                        if act and act[0] == "open":  # a running read anchors a new wait; a check-in set since the call covers it
-                            marks = []
-                            wait, last = [act[1], set(entry[1]), act[2], "read"], None
+                        if act and act[0] == "open":
+                            if wait is None:  # a running read anchors a new wait; a check-in set since the call covers it
+                                marks = []
+                                wait, last = [act[1], set(entry[1]), act[2], "read", folder], None
+                            elif not wait[0].isdigit() and wait[3] == "ready" and prs.names_wait(act[1], wait, folder):
+                                wait[0], wait[2] = act[1], wait[2] or act[2]  # the read shows which PR the wait is on
+                            # An open wait is kept: a read of its PR keeps its anchor and check-ins, and a read of another
+                            # PR neither closes nor replaces it, since a wait ends only at its own closer.
                         elif act and wait is not None and wait[0] == act[1] and wait[3] == "read":
                             wait, last = None, wait  # the run the read opened ended: a completed read closes it as a green verdict does
                     continue
@@ -1722,8 +1745,8 @@ def scan_ci_wait(transcript):
                         entry[1] = [c for c in entry[1] if c != ev[1]]
                     pending = [c for c in pending if c[0] != ev[1]]
                 if ev[0] == "ready":
-                    marks.append([ev[2], wait and [wait[0], set(wait[1]), wait[2], wait[3]]])
-                    wait, last = [ev[1], set(), ev[3], "ready"], None
+                    marks.append([ev[2], wait and [wait[0], set(wait[1]), wait[2], wait[3], wait[4]]])
+                    wait, last = [ev[1], set(), ev[3], "ready", ev[4]], None
                     continue
                 if ev[0] == "failed" and ev[2]:
                     ids = [m[0] for m in marks]
