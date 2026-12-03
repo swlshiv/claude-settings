@@ -5,6 +5,8 @@ guard.py is the only entry point. Decision `render-browser-no-keychain` holds th
 A Playwright or Puppeteer Chromium on macOS asks for the owner's login keychain ("Chromium Safe Storage").
 Two switches keep it away: `--use-mock-keychain` and `--password-store=basic`. This file finds a launch
 that carries neither or only one, in a shell command or in the text a Write or Edit would leave in a script.
+A script that spawns a Chrome or Chromium binary itself (`spawn`, `execFile`, Python's `subprocess`) also needs
+`--headless`: a copied launcher without it opens a headed Chrome for Testing window.
 """
 import collections
 import os
@@ -25,6 +27,7 @@ BROWSER_KEYCHAIN_REASON = (
     "Remedy: render with the built-in browser pane, or run `shoot --file <html file> --out <folder>` or `shoot --url <url> --out <folder>` "
     "(the shared tool). A script that must launch a Chromium passes "
     "`args: [\"--use-mock-keychain\", \"--password-store=basic\"]` (Python: `args=[...]`). "
+    "A script that spawns a Chrome binary passes `--headless=new` as well. "
     "(decision render-browser-no-keychain)"
 )
 
@@ -58,6 +61,16 @@ _PW_OTHER_BROWSERS = {"firefox", "ff", "webkit", "wk"}
 # A Chromium binary run by hand: Chrome for Testing, Playwright's cache build, a system Chromium or Chrome.
 _BINARY = re.compile(
     r"(?:google[ -]chrome(?:[ -]for[ -]testing|[ -]stable)?|chromium(?:-browser)?|chrome|chrome-headless-shell|headless_shell)$")
+# A script that starts a Chrome binary itself. Python's `subprocess` calls and `Popen` take the program as the first
+# element of an argv list; the JS calls take it as the first argument.
+_JS_SPAWN = re.compile(r"\b(?:spawn|spawnSync|execFile|execFileSync)\s*\(")
+_PY_SPAWN = re.compile(
+    r"\b(?:subprocess\s*\.\s*(?:Popen|run|call|check_call|check_output)|Popen|create_subprocess_exec)\s*\(")
+_CHROME_NAME = re.compile(r"chrom(?:e|ium)|headless[_-]shell", re.I)
+_SPAWN_FLAGS = ("--headless",) + BROWSER_FLAGS
+_OPENS_NO_BROWSER = re.compile(r"""['"](?:--version|--help|-v|-h)['"]""")
+_ARGV_LIST = re.compile(r"\s*(?:args\s*=\s*)?\[")
+_NAME = re.compile(r"[A-Za-z_$][\w$]*$")
 _DEPTH = 3
 
 
@@ -123,18 +136,78 @@ def _lists_take_constant(call: str) -> bool:
     return True
 
 
-def _code_hits(text: str, lang: str) -> list:
-    """Every launch in script text whose call carries no both switches. Each hit reads as the call and its start of args."""
-    masked, plain = _mask(text, lang)
+def _call_inside(masked: str, start: int) -> slice:
+    """The text between a call's `(` (just before `start`) and its matching `)`, or to the end when it never closes."""
+    depth, end = 1, start
+    while end < len(masked) and depth:
+        depth += (masked[end] in "([{") - (masked[end] in ")]}")
+        end += 1
+    return slice(start, end - 1 if depth == 0 else end)
+
+
+def _top_parts(masked: str, low: int, high: int) -> list:
+    """The (start, end) of each comma-separated part of masked[low:high] that sits outside any bracket."""
+    parts, depth, begin = [], 0, low
+    for at in range(low, high):
+        depth += (masked[at] in "([{") - (masked[at] in ")]}")
+        if masked[at] == "," and depth == 0:
+            parts.append((begin, at))
+            begin = at + 1
+    return parts + [(begin, high)]
+
+
+def _names_chrome(masked: str, plain: str, low: int, high: int) -> bool:
+    """True when the program argument at [low, high) names a Chrome or Chromium binary: the text says so, or it is a
+    bare name that the script sets (`const bin = chromeBinary()`, `CHROME = "/.../Google Chrome"`) to text that says so."""
+    arg = plain[low:high].strip()
+    if _CHROME_NAME.search(arg):
+        return True
+    if _NAME.match(arg):
+        for held in re.finditer(r"(?<![\w$.])" + re.escape(arg) + r"\s*=(?![=>])\s*([^;\n]+)", masked):
+            if _CHROME_NAME.search(plain[held.start(1):held.end(1)]):
+                return True
+    return False
+
+
+def _spawn_hits(masked: str, plain: str, lang: str) -> list:
+    """Every spawn of a Chrome binary in script text that lacks `--headless` or a keychain switch. The switches are read
+    in the call's own text. A call that passes a name or a spread instead of a literal list takes them from a constant
+    beside it, so all three in the text pass it. `--version` and `--help` open no browser."""
     hits = []
+    for found in (_JS_SPAWN if lang == "js" else _PY_SPAWN).finditer(masked):
+        inside = _call_inside(masked, found.end())
+        low, high = inside.start, inside.stop
+        first_low, first_high = _top_parts(masked, low, high)[0]
+        listed = _ARGV_LIST.match(masked[first_low:first_high])
+        if listed:   # Python: the program is the first element of the argv list
+            list_low, list_high = first_low + listed.end(), masked.rfind("]", first_low, first_high)
+            list_high = first_high if list_high < list_low else list_high
+            program = _top_parts(masked, list_low, list_high)[0]
+            rest = masked[list_low:list_high]
+        else:
+            program = (first_low, first_high)
+            rest = masked[first_high + 1:high]
+        if not _names_chrome(masked, plain, *program):
+            continue
+        span = plain[inside]
+        if all(flag in span for flag in _SPAWN_FLAGS) or _OPENS_NO_BROWSER.search(span):
+            continue
+        takes_constant = bool(_SPREAD.search(rest)) if (listed or "[" in rest) else bool(rest.strip())
+        if takes_constant and all(flag in plain for flag in _SPAWN_FLAGS):
+            continue
+        hits.append(re.sub(r"\s+", " ", found.group(0) + span.strip()[:60]))
+    return hits
+
+
+def _code_hits(text: str, lang: str) -> list:
+    """Every launch in script text whose call carries no both switches, and every spawn of a Chrome binary that lacks
+    them or `--headless`. Each hit reads as the call and its start of args."""
+    masked, plain = _mask(text, lang)
+    hits = _spawn_hits(masked, plain, lang) if lang in ("js", "py") else []
     found_all = list(_LAUNCH.finditer(masked))
     found_all += [f for f in _REQUIRE_LAUNCH.finditer(plain) if masked[f.start():f.start() + 7] == "require"]
     for found in found_all:
-        depth, end = 1, found.end()
-        while end < len(masked) and depth:
-            depth += (masked[end] in "([{") - (masked[end] in ")]}")
-            end += 1
-        inside = slice(found.end(), end - 1 if depth == 0 else end)
+        inside = _call_inside(masked, found.end())
         span = plain[inside]
         if all(flag in span for flag in BROWSER_FLAGS):
             continue
