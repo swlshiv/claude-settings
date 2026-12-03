@@ -2700,10 +2700,11 @@ def _records_to_send(lines, weights, named) -> list:
 
 def _best_first(lines, weights, named) -> list:
     """`lines` with the records in `named` first, then the open ruled-store entries (not yet on main, at most
-    RULED_TOP), then the highest score first, then the newest ruling first; the sort is stable, so lines equal
-    in all keys keep the order the sources gave. candidates_block drops lines from the end, so the lowest-ranked go
-    first."""
+    RULED_TOP), then the highest score first, then a decision or debt record before any other line, then the newest
+    ruling first; the sort is stable, so lines equal in all keys keep the order the sources gave. candidates_block drops
+    lines from the end, so the lowest-ranked go first."""
     out = sorted(lines, key=_line_date, reverse=True)
+    out.sort(key=lambda line: not line.startswith(("decisions/", "debts/")))
     out.sort(key=lambda line: -_line_score(line, weights))
     out.sort(key=lambda line: (line.split(": ", 1)[0] not in named, not line.startswith("ruled:")))
     return out
