@@ -12,7 +12,7 @@ Modes:
 - --agent: At SubagentStart, gives the agent the time in US Central as context.
 - --page-note: After an ArtifactData read of one waiting-page answer, saves the owner's note on it to the session's inbox, like a chat message (decision owner-feedback-inbox). It prints no time line.
 
-Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central, never from memory."
+Sessions speak times in US Central, 24-hour clock (decision local-time-central). Prints one line, for example "Local time: YYYY-MM-DD 21:40 CDT (UTC-05:00) Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 The pointer follows the time line on the same line. The inbox stamp and `line()` carry no pointer. The helper bin/now-central prints later times from this module's clock.
 Plain stdout is context for UserPromptSubmit. SubagentStart takes context only as JSON, so
 `--agent` prints `hookSpecificOutput` with `additionalContext` (Claude Code hooks reference).
@@ -126,6 +126,18 @@ def central_iso(at, seconds=True):
         return local.strftime("%Y-%m-%dT%H:%M:%S" if seconds else "%Y-%m-%dT%H:%M") + STAMP_ZONES[name][len("UTC"):]
     except (AttributeError, TypeError, ValueError, OverflowError):
         return ""
+
+
+# The fill marks and the Central form each one stands for. bin/now-central --fill is the caller.
+FILL_TOKENS = (("@@NOW@@", central_hhmm), ("@@NOW:full@@", central_full), ("@@NOW:iso@@", central_iso))
+
+
+def fill(text, at):
+    """`text` with each fill mark replaced by the Central time of the instant `at`, through the helpers above:
+    `@@NOW@@` is central_hhmm, `@@NOW:full@@` is central_full, `@@NOW:iso@@` is central_iso. Other text is kept as it is."""
+    for token, form in FILL_TOKENS:
+        text = text.replace(token, form(at))
+    return text
 
 
 def override_line(result):
@@ -439,7 +451,7 @@ def cwd_gone_line(raw):
 
 OLD_FLAG_ENDS = "2026-11-09"
 # Printed after the time line only, never in the capture stamp. The helper is bin/now-central.
-NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central, never from memory."
+NOW_CENTRAL_POINTER = " Later times: run ~/.claude/bin/now-central or write `@@NOW@@` through `now-central --fill`, never from memory."
 
 
 def main(argv):
