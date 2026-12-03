@@ -304,6 +304,16 @@ class DiffFlag(unittest.TestCase):
                         "no usage line naming `--diff <base>`: %r" % lines)
         self.assertEqual(self.rows_ran(lines), [], "--diff with no base ran rows: %r" % lines)
 
+    def test_malformed_readyDiffChecks_is_refused_by_the_shape_check(self):
+        for label, diff in (("a string, not a list", "Pass two"), ("a list holding a number", [1]), ("a list holding a blank name", [" "])):
+            with self.subTest(case=label):
+                rc, lines = run_cheap(config_text(DIFF_READY, diff=diff), args=["--diff", "main"])
+                self.assertEqual(rc, 2, "exit %d for a readyDiffChecks that is %s, want 2: the shape check refuses it, which is unknown" % (rc, label))
+                self.assertTrue(any(line.startswith("unknown cheap-lints:") and "merge.readyDiffChecks is not valid" in line for line in lines),
+                                "no `unknown cheap-lints:` line with the shape check's refusal for %s: %r" % (label, lines))
+                self.assertEqual(self.rows_ran(lines), [], "%s ran rows: %r" % (label, lines))
+                self.assertFalse(any("Traceback" in line for line in lines), "%s prints a traceback: %r" % (label, lines))
+
     def test_plain_form_still_runs_every_readyChecks_row(self):  # control: the plain form ignores readyDiffChecks
         rc, lines = run_cheap(config_text(DIFF_READY, diff=DIFF_ROWS))
         self.assertEqual(sorted(verdicts(lines)), sorted([("pass", "Pass one"), ("pass", "Pass two"), ("fail", "Fail one"), ("pass", "other:Other pass")]),
