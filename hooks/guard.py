@@ -358,6 +358,9 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        (override.take); none lifts the settings-write ask.
   ask-alone            deny. Text: hooks/guard_model_cap.py
   guard-crash          crash. The guard itself raised. The call is allowed and the log shows it.
+                       deny. The reader of the code inside a `python -c` or `node -e` raised an error other than a
+                       script that does not parse, so the code could not be judged. An override lifts it.
+                       (guard-hooks-fail-closed)
 
 Other tools, in `judge` order:
   worktree-home        deny. Text: hooks/guard_checkout.py
@@ -674,6 +677,7 @@ while True:
             resolve_default_base,  # noqa: F401  re-exported: janitor/test_sweep.py calls guard.resolve_default_base
             segment_tokens, split_segments, strip_heredoc_bodies,
             _git_subcommand_index, amp_pieces, dir_before_segment, dirs_before_segments, shell_abs, layout_module as _layout_module,
+            INLINE_CRASHES, inline_command_texts,
         )
         _loading = "guard_branch_worktree"
         from guard_branch_worktree import (
@@ -2746,12 +2750,20 @@ def refuse_ready_page(tool: str, tool_input: dict, command: str, where: str) -> 
         refuse(tool, "deny", "records-page-ready", hit[0], hit[1])
 
 
+INLINE_CRASH_REASON = (
+    "Rule (guard-hooks-fail-closed): the guard failed while it read the code inside `python -c` or `node -e` in this "
+    "command, so it cannot tell whether that code runs a refused command, and it refuses the call. Remedy: write "
+    "the code to a script file in this session's scratchpad and run that file, or type the commands it runs as "
+    "commands of their own. (decision guard-hooks-fail-closed, a guard that cannot run its read refuses)")
+
+
 def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str = "",
                 transcript: str = "", agent: bool = False,
                 background: bool = False, description: str = "", payload=None,
                 timeout_ms=None) -> None:
     POWERSHELL_CALL[0] = tool == "PowerShell"
     PENDING_ASK.clear()
+    INLINE_CRASHES.clear()
     stripped = strip_heredoc_bodies(raw)
     cmd = norm(stripped)
 
@@ -2772,6 +2784,8 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     # read as a command of its own, after the command (rules 1, 2 and 4 read `texts` the same way).
     # Not a recursive judge_shell: that clears PENDING_ASK and would lose a deny.
     texts = [stripped, *substitution_commands(raw, stripped)]
+    inline_texts = inline_command_texts(stripped)   # the shell lines inside `python -c` and `node -e` code
+    texts += inline_texts
     whole_root = []   # command_root reads the whole command: once per command, never per segment
     judged = []       # (segment, folder the shell is in when it runs, or None) for every text
     whole_reading = (GIT_WORK_TREE_RE.search(stripped) or "<<" in stripped
@@ -3167,7 +3181,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
 
     # 6. A merge outside the merge tool, while the head has a check pending or red, or the read
     # could not run. Judged per segment from the command word, so quoted text never fires it.
-    for segment in split_segments(stripped):
+    for segment in (*split_segments(stripped), *(part for text in inline_texts for part in split_segments(text))):
         merging = merge_call_of(segment) if segment.strip() else None
         if merging is None:
             continue
@@ -4021,6 +4035,8 @@ def judge(payload) -> None:
                         bool(payload.get("agent_id") or payload.get("agent_type")),
                         tool_input.get("run_in_background") is True,
                         tool_input.get("description") or "", payload, tool_input.get("timeout"))
+            if INLINE_CRASHES:   # no rule above judged the code of a `python -c` or `node -e` it could not read
+                refuse(tool, "deny", "guard-crash", INLINE_CRASH_REASON, INLINE_CRASHES[0])
             segments = split_segments(strip_heredoc_bodies(command))
             matched = next((hit for seg in segments if (hit := sim_bypass_hit(seg))), "")
             if matched:

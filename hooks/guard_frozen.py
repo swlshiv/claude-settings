@@ -5,6 +5,7 @@ Other files reach these names through `guard`.
 """
 import os
 import re
+import shlex
 
 import guard_core
 from guard_core import (
@@ -1717,16 +1718,152 @@ def _py_import_bindings(tree):
     return bound
 
 
-def py_spots(script: str):
+_PY_RM_LINES = {"shutil.rmtree": "rm -rf", "os.remove": "rm", "os.unlink": "rm", "os.rmdir": "rmdir",
+                "os.removedirs": "rmdir"}
+_PY_PATH_RM_LINES = {"unlink": "rm", "rmdir": "rmdir"}   # Path(...).unlink(), Path(...).rmdir()
+_PY_ARGV_CALLS = ("asyncio.create_subprocess_exec",)     # the argv is the positional arguments themselves
+
+
+def _py_dotted(func, bound) -> str:
+    """The dotted name a call's function holds with its first name resolved through the imports
+    (`sp.run` -> `subprocess.run`, `system` -> `os.system`), else ''."""
+    import ast
+    attrs = []
+    while isinstance(func, ast.Attribute):
+        attrs.append(func.attr)
+        func = func.value
+    if isinstance(func, ast.Name) and func.id in bound:
+        return ".".join([bound[func.id]] + attrs[::-1])
+    return ""
+
+
+def _py_text(node, literals, env, loose: bool = True, depth: int = 0):
+    """The one string an expression holds: a literal, a name bound once to one, `expanduser(x)` as x (the
+    guard reads `~` as it reads a typed one), or, when `loose`, the single path `_py_paths` reads: a path
+    with a part it cannot tell left out is a path, never a command. None when it is not one string, or a
+    folder a temp call made (nothing under it is judged)."""
+    import ast
+    if depth > 4:
+        return None
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_text(literals[node.id], literals, env, loose, depth + 1)
+    if isinstance(node, ast.Call) and _py_call_name(node) == "expanduser" and len(node.args) == 1 \
+            and not node.keywords:
+        return _py_text(node.args[0], literals, env, loose, depth + 1)
+    paths = _py_paths(node, env) if loose else []
+    return paths[0] if len(paths) == 1 and paths[0] != _PY_TEMP else None
+
+
+def _py_argv(node, literals, env, depth: int = 0):
+    """The list of strings a literal list or tuple holds (or a name bound once to one), else None."""
+    import ast
+    if depth > 4:
+        return None
+    if isinstance(node, ast.Name) and node.id in literals:
+        return _py_argv(literals[node.id], literals, env, depth + 1)
+    if not isinstance(node, (ast.List, ast.Tuple)):
+        return None
+    words = [_py_text(each, literals, env) for each in node.elts]
+    return None if any(word is None for word in words) else words
+
+
+def _py_signal(node) -> str:
+    """The signal an `os.kill` call names, as the word `kill` takes it (`9`, `KILL`), else ''."""
+    import ast
+    if isinstance(node, ast.Constant) and isinstance(node.value, int):
+        return str(node.value)
+    name = node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else ""
+    return name[3:] if name.startswith("SIG") and name[3:].isalnum() else ""
+
+
+def _py_int(node):
+    import ast
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _py_int(node.operand)
+        return None if inner is None else -inner
+    return node.value if isinstance(node, ast.Constant) and type(node.value) is int else None
+
+
+def _py_rm_targets(node, literals, env):
+    """The paths a removal can reach: the one string `_py_text` reads, else each path `_py_paths` reads. A folder a
+    temp call made is no target."""
+    text = _py_text(node, literals, env)
+    return [text] if text is not None else [path for path in _py_paths(node, env) if path != _PY_TEMP]
+
+
+def _py_shell_lines(tree):
+    """The shell lines a python script runs, each as the line typed would read: the string a shell call takes,
+    the argv of a call that takes a list (`shlex.join`), `rm` for a removal of a path it can tell, `kill` for
+    an `os.kill` of a literal pid. A name bound once to a literal list or string resolves. Every call whose
+    argument cannot be told gives no line: a variable, a concatenation, an f-string. Nothing is added for a
+    script that names the names of an acting module with a `from ... import *`."""
+    import ast
+    bound = _py_import_bindings(tree)
+    if bound is None:
+        return []
+    counts, literals = {}, {}
+    for _end, name, value, statement in _py_bindings(tree):
+        counts[name] = counts.get(name, 0) + 1
+        if isinstance(statement, ast.Assign) and _py_literal(value):
+            literals[name] = value
+    literals = {name: value for name, value in literals.items() if counts[name] == 1}
+    env_at = _py_env_at(tree)
+    out = []
+
+    def add(line):
+        if line.strip() and line not in out:
+            out.append(line)
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        env = env_at(node)
+        dotted = _py_dotted(node.func, bound)
+        arg = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
+        if dotted in _PY_RM_LINES and node.args:
+            for path in _py_rm_targets(node.args[0], literals, env):
+                add(_PY_RM_LINES[dotted] + " " + shlex.quote(path))
+        elif dotted in ("os.kill", "os.killpg") and len(node.args) in (1, 2):
+            pid = _py_int(node.args[0])
+            signal = _py_signal(node.args[1]) if len(node.args) == 2 else ""
+            if pid is not None:
+                add("kill " + ("-" + signal + " " if signal else "") + str(-pid if dotted == "os.killpg" else pid))
+        elif dotted in _PY_ARGV_CALLS:
+            words = [_py_text(each, literals, env) for each in node.args]
+            if words and None not in words:
+                add(shlex.join(words))
+        elif dotted in ("os.system", "os.popen", "asyncio.create_subprocess_shell") or (
+                dotted.startswith("subprocess.") and _py_spot_name(dotted)):   # os.exec* and os.spawn* take no one string
+            if arg is None:
+                continue
+            text = _py_text(arg, literals, env, loose=False)
+            words = _py_argv(arg, literals, env)
+            if text is not None:
+                add(text)
+            elif words:
+                add(shlex.join(words))
+        elif isinstance(node.func, ast.Attribute) and node.func.attr in _PY_PATH_RM_LINES and not node.args \
+                and not dotted:
+            for path in _py_rm_targets(node.func.value, literals, env):
+                add(_PY_PATH_RM_LINES[node.func.attr] + " " + shlex.quote(path))
+    return out
+
+
+def py_spots(script: str, lines: bool = False):
     """The shell text of each call of a python script that hands a string to a shell, as `os.system('...')`,
     or None when the script cannot be told: it uses an acting module another way (`_PY_ACTING`), reaches code by
     another route (`eval`, `__import__`), or a shell call takes an argument that is no literal. The caller then
     reads the whole script as shell. A script that does not parse raises SyntaxError or ValueError: python
-    runs none of it."""
+    runs none of it. With `lines`, the shell lines the script runs instead (`_py_shell_lines`), never None:
+    the reader of inline code (`inline_code_lines`) reads those as typed commands."""
     import ast
     import textwrap
     source = textwrap.dedent(script)
     tree = ast.parse(source)
+    if lines:
+        return _py_shell_lines(tree)
     bound = _py_import_bindings(tree)
     if bound is None:
         return None
@@ -1875,6 +2012,73 @@ def _inline_scripts(command: str):
         found = _inline_script_at(tokens)
         if found:
             yield found[0], str(tokens[found[1]]), number, segments, ends
+
+
+_JS_CALL_TEXT = re.compile(r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\(")
+_JS_QUOTED = re.compile(r"""'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`([^`$\\]*)`""")
+_JS_ESCAPES = {"n": "\n", "t": "\t", "r": "\r"}
+
+
+def _js_string(arg: str):
+    """The text of a js string literal argument, else None."""
+    found = _JS_QUOTED.fullmatch(arg.strip())
+    if not found:
+        return None
+    text = next(group for group in found.groups() if group is not None)
+    return re.sub(r"\\(.)", lambda each: _JS_ESCAPES.get(each.group(1), each.group(1)), text)
+
+
+def _js_shell_lines(script: str):
+    """The shell lines a node script runs, read from the call texts `script_spots` finds with its pattern reader
+    (no child process, no TypeScript parse): the string a call takes, or the command and the list of strings
+    that follows it (`shlex.join`). The whole-script reading that `script_spots` gives a call it cannot tell
+    holds no call text, so it adds no line."""
+    from guard_env import _call_args, script_spots
+    out = []
+    for text in script_spots(script, "js"):
+        head = _JS_CALL_TEXT.match(text)
+        if text == script or not head or not text.rstrip().endswith(")"):
+            continue
+        args = [arg.strip() for arg in _call_args(text, head.end(), True) if arg.strip()]
+        first = _js_string(args[0]) if args else None
+        if first is None:
+            continue
+        words = [first]
+        if len(args) > 1 and args[1].startswith("["):
+            listed = [_js_string(each) for each in _call_args(args[1], 1, True) if each.strip()]
+            if None in listed:
+                continue
+            words += listed
+        line = shlex.join(words) if len(words) > 1 else first
+        if line not in out:
+            out.append(line)
+    return out
+
+
+_INLINE_LINES = {}   # (kind, script) -> its shell lines: one reading per script in a call, however many rules ask
+
+
+def inline_code_lines(tokens) -> list:
+    """The shell lines inside the `python -c` or `node -e` code of one segment, read as the typed commands they
+    run (`py_spots` with `lines`, and `_js_shell_lines`). [] for any other segment, for code that does not
+    parse (python runs none of it) and for code whose calls it cannot read: a variable, a concatenation. The
+    caller reads any other failure as a crash."""
+    found = _inline_script_at(tokens) if tokens else None
+    if not found:
+        return []
+    key = (found[0], str(tokens[found[1]]))
+    if key not in _INLINE_LINES:
+        try:
+            _INLINE_LINES[key] = py_spots(key[1], lines=True) if key[0] == "py" else _js_shell_lines(key[1])
+        except (SyntaxError, ValueError):
+            _INLINE_LINES[key] = []
+    return _INLINE_LINES[key]
+
+
+def inline_command_lines(command: str) -> list:
+    """The shell lines inside each `python -c` and `node -e` code of a whole command (`inline_code_lines`)."""
+    return [line for kind, script, number, segments, _ends in _inline_scripts(command)
+            for line in inline_code_lines(segment_tokens(segments[number]) or [])]
 
 
 _SCRIPT_READ_LIMIT = 256 * 1024
