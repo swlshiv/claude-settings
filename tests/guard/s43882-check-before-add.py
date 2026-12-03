@@ -1,4 +1,4 @@
-# section 43880
+# section 43882
 FAMILY = "check-before-add"
 # The check-before-add guard on the open sheet's `## Open gripes` section (owner, 15:03 CST Dec 2, 2026, ruling 53a; decision
 # search-claim-matches-search). An Edit

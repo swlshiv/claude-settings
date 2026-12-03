@@ -56,7 +56,7 @@ Known gaps, named so they are not read as covered:
 - The search may be a poor one: the guard checks that the sheet was searched and that the search shares one word root with the gripe's first line, not that it searched well.
 - Notes, debts, decisions and roadmap steps are not guarded (owner, 15:03 CST above).
 
-Build: `hooks/guard_search_claim.py` (`gripe_hit`, called first in `hit(call)`), `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`, `covers_sheet_file`, `user_store_paths`). Red cases: `tests/guard/s43880-check-before-add.py`, family `check-before-add` in `hooks/test_guard.py`.
+Build: `hooks/guard_search_claim.py` (`gripe_hit`, called first in `hit(call)`), `lint/search_claims.py` (`gripe_bullets`, `added_gripes`, `CHECK_MARK_RE`, `covers_sheet_file`, `user_store_paths`). Red cases: `tests/guard/s43882-check-before-add.py`, family `check-before-add` in `hooks/test_guard.py`.
 
 Kind: process
 Home: hooks/guard_search_claim.py
