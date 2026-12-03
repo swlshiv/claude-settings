@@ -45,8 +45,8 @@ Store: one interface (read the host's cells, take a cell, give a cell back), one
 lease/<cell> on a git remote, with a record of `holder`, `pid`, `start`, `at` and `seq` lines and no hostname, user name, path or calling repo. With no
 --repo-dir or --remote the store is `default_store`: a local bare repo at ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.git, its own --repo-dir
 with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.auto=0 and receive.autogc=false; a run that loses the init race reads
-`unread` for that run. A `.lock` on a cell's ref older than PUSH_TIMEOUT_S is a hard kill's leftover: a taker renames it away and only the run whose
-rename won deletes it. After a give back, a run prunes a local bare store at most once a day (`git prune --expire=1.day.ago`, marker file
+`unread` for that run. A `.lock` on a cell's ref older than PUSH_TIMEOUT_S is taken as a dead writer's leftover, though the margin past PUSH_TIMEOUT_S is unmeasured: a taker renames it
+away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run prunes a local bare store at most once a day (`git prune --expire=1.day.ago`, marker file
 state/compile-queue.pruned). --repo-dir or --remote names another git store, which is read the same way.
 Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
 
@@ -380,16 +380,18 @@ class GitStore:
 
     def lock_verdict(self, name):
         """A push refused with the cell's ref unmoved: look for the `.lock` of a writer in the local bare repo. A young one is a writer
-        at work, so the store reads as unread (StoreUnread). One older than PUSH_TIMEOUT_S is a hard kill's leftover (receive-pack removes
-        its own, and the push timeout kills only the client): it is renamed away, and only the run whose rename won deletes it. -> True when
+        at work, so the store reads as unread (StoreUnread). One older than PUSH_TIMEOUT_S is taken as a dead writer's leftover (receive-pack removes
+        its own, and the push timeout kills only the client; the margin is unmeasured): it is renamed away, and only the run whose rename won deletes it,
+        and only if the moved file is the one first seen (a young lock swapped in between goes back). -> True when
         the take is to be tried again, False when no lock explains the refusal."""
         if not self.bare:
             return False
         lock = os.path.join(self.bare, "refs", "heads", "lease", name + ".lock")
         try:
-            age = time.time() - os.stat(lock).st_mtime
+            seen = os.stat(lock)
         except OSError:
             return False
+        age = time.time() - seen.st_mtime
         if age <= self.lease.PUSH_TIMEOUT_S:
             raise StoreUnread("another writer holds the lock on %s" % name)
         moved = os.path.join(self.bare, "%s.stale.%d.%s" % (name, os.getpid(), os.urandom(4).hex()))  # outside refs/: no ref read sees it
@@ -399,8 +401,21 @@ class GitStore:
             return True  # another run's rename won, or the writer finished
         except OSError as err:
             raise StoreUnread("cannot clear the stale lock on %s: %s" % (name, err.strerror)) from None
+        # The stat and the rename are two steps: a run may have deleted the stale lock and a writer made a young one at the path between
+        # them. Delete only the file that was stale; a different one goes back, or stays where it is when the rename back fails.
+        try:
+            now = os.stat(moved)
+        except OSError:
+            return True
+        same = now.st_mtime_ns == seen.st_mtime_ns and now.st_size == seen.st_size
+        if same and seen.st_ino:  # st_ino may be 0 on Windows: mtime and size only
+            same = (now.st_ino, now.st_dev) == (seen.st_ino, seen.st_dev)
+        if same:
+            with contextlib.suppress(OSError):
+                os.remove(moved)
+            return True
         with contextlib.suppress(OSError):
-            os.remove(moved)
+            os.rename(moved, lock)
         return True
 
     def prune(self):
