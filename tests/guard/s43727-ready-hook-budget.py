@@ -22,7 +22,7 @@ FAMILY = "ready-mcp-mark-guard"
 #
 # OWNER WORDS. 60a+ "approved" (owner, 22:49 CST Dec 2 2026) covers four things only: the 40 s page cap is deleted; the page verdict
 # comes from the pass when the transcript reads; the live read stays for a call with no transcript; a log line is added. 61a "approved"
-# (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. 63b "owner to confirm" (a pick, not a ruling): the head read
+# (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. Ruling 63b ("approved", 09:47 CST Dec 3 2026): the head read
 # comes once, after the agent scan. 65a "owner to confirm" (a pick, not a ruling): the scan stops at the reserve, which is one measured
 # head read stored as a limits row. A failed read refuses: decision guard-hooks-fail-closed. One head read per call is the planner's and
 # refuter's reading, "owner to confirm".
@@ -242,7 +242,7 @@ def rb_case_quick_page_read_passes_a_call_with_no_transcript():
 
 # 1e. A ready mark judged on a readable transcript reads its head once, after the agent scan, and a pass on that head is allowed.
 # No page read runs in the call: 60a+ (owner, 22:49 CST Dec 2 2026) takes the page verdict from the pass when the transcript reads.
-# The head read is pick 63b (owner to confirm, a pick).
+# The head read is ruling 63b ("approved", 09:47 CST Dec 3 2026).
 def rb_case_mark_reads_its_own_head_and_allows_a_pass_on_it():
     world = _rb_run("gh pr ready 12", stood={RB_HEAD})
     if world.page_grants:
@@ -324,7 +324,7 @@ def rb_case_mark_with_budget_left_allows_the_pass_on_the_head():
 
 
 # 2c. Two pull requests of one repo, each with its own head. A ready mark on PR 13 reads PR 13's head, and PR 12's pass does not
-# stand for it, so the mark is refused for #13. Rests on 63b (owner to confirm, a pick): the mark reads the head of the pull request it marks.
+# stand for it, so the mark is refused for #13. Rests on ruling 63b ("approved", 09:47 CST Dec 3 2026): the mark reads the head of the pull request it marks.
 def rb_case_mark_on_another_pr_is_refused_on_its_own_head():
     world = _rb_run("gh pr ready 12", stood={RB_PAIR_HEADS[12]}, heads=RB_PAIR_HEADS, mark_command="gh pr ready 13")
     if world.head_numbers != [13]:
@@ -450,7 +450,7 @@ def rb_case_slow_transcript_read_leaves_the_scan_no_agent():
 
 
 # 5. A head read whose call marks a pull request that is not in the transcript's pass: the scan and the head read run in that order,
-# with one head read after the agent file opens. Rests on 63b (owner to confirm, a pick): one head read after the agent scan.
+# with one head read after the agent file opens. Rests on ruling 63b ("approved", 09:47 CST Dec 3 2026): one head read after the agent scan.
 def rb_case_head_read_comes_once_after_the_scan():
     reason = _rb_r1_files()
     if reason:
@@ -467,7 +467,7 @@ def rb_case_head_read_comes_once_after_the_scan():
 
 
 # 1. R1. The head moves while the scan reads an agent file, and the pass is on the old head. The mark judges the head it reads after the
-# scan, so the pass does not stand for it and the refusal names the new head. Rests on 63b (owner to confirm, a pick).
+# scan, so the pass does not stand for it and the refusal names the new head. Rests on ruling 63b ("approved", 09:47 CST Dec 3 2026).
 def rb_case_head_moved_during_scan_is_judged_after_it():
     reason = _rb_r1_files()
     if reason:
@@ -722,7 +722,7 @@ LOG_CHECKS = LOG_CHECKS + ((RB_NOTED_LABEL, rb_case_noted_row_for_unreadable_tra
 
 # R3, at the hook. A ready mark on a readable transcript, with a page read that would spend 45 s (over the page read's 40 s cap) and a
 # pass for the head, is allowed by guard.py's judge_shell, and no page is read: 60a+ (owner, 22:49 CST Dec 2 2026) takes the page
-# verdict from the pass, and the head read is pick 63b (owner to confirm). It retires the slow-page-read debt (a slow page
+# verdict from the pass, and the head read is ruling 63b ("approved", 09:47 CST Dec 3 2026). It retires the slow-page-read debt (a slow page
 # read refused a mark). judge_shell runs the guard's own call
 # order, which the in-process cases above cannot reach: in the page-first code judge_shell reads the page before the mark. The control is a call
 # with no transcript, which the page rule judges through the same fake, so the fake is shown to be installed at the hook.
