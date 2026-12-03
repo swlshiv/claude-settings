@@ -15,7 +15,7 @@ FAMILY = "agent-tree-scratch"
 # Red: each deny is an allow on the old code, an assert and not a crash. Each allow passes there too, as a control.
 
 ATS_RULE = "agent-tree-scratch"
-ATS_REMEDY = ("scratchpad",)              # the refusal points to the session scratchpad
+ATS_REMEDY = ("write the file in the session scratchpad",)   # the refusal's remedy names the session scratchpad
 ATS_AGENT = "c4d1e8f2a0b93e75"            # an agent's id on the payload, in the shape AGENT_ID accepts
 ATS_SAVED_TEMP = TEMP_DIR                 # put back at the end of this section
 TEMP_DIR = os.path.join(ROOT, "tmp")      # the temp folder these cases read; the session scratchpad sits under it
