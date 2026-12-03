@@ -2182,8 +2182,11 @@ class CompileLocalStoreTest(CompileCase):
         return path
 
     def extra_files(self):
-        """The files in the cell's ref folder other than the cell's ref: a .lock, or a renamed copy of one, left behind."""
-        return [name for name in os.listdir(self.cell_dir()) if name != self.cell_name()]
+        """The files a run leaves beside the cell's ref: in the cell's ref folder, a .lock other than the cell's ref; in the bare repo's
+        root, the renamed copy of a stale .lock, named `<cell>.stale.<pid>.<hex>` when the store moves it away."""
+        beside = [name for name in os.listdir(self.cell_dir()) if name != self.cell_name()]
+        moved = [name for name in os.listdir(self.remote) if name.startswith(self.cell_name() + ".stale.")]
+        return beside + moved
 
     def test_default_run_keeps_cells_in_local_bare_repo(self):
         """The default store of a queued run is the local bare repo under CLAUDE_CONFIG_DIR, and its lease ref is there. The launcher sets
