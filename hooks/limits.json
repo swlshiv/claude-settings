@@ -172,6 +172,16 @@
       "note": "A Read with allow_large can go past it."
     },
     {
+      "id": "ready-hook-cleanup",
+      "value": 1.213,
+      "unit": "s",
+      "samples": 20,
+      "imposer": "guard hook start, exit and worktree removal time, measured",
+      "source": "Two sets of 20 samples, in one fresh Python process run through `verdict python -I`, on this Windows machine, 2026-12-03 03:43 CST. (i) Each sample runs the PreToolUse guard hook command line of settings.json word for word (the `command -v` then `exec` form, through Git sh with CLAUDE_CONFIG_DIR unset, so launch_guard.py starts guard.py), fed a PreToolUse payload for Bash `gh pr view 12` with cwd this clone, and is timed with time.monotonic in the parent from start to exit. The hook exited 0 with no output. Readings in s, in run order: 0.425, 0.398, 0.390, 0.403, 0.402, 0.420, 0.356, 0.354, 0.359, 0.357, 0.386, 0.395, 0.382, 0.412, 0.455, 0.427, 0.416, 0.438, 0.388, 0.392; max 0.455, median 0.397. (ii) Each sample makes a tree with merge.add_worktree(root, head) on the head of PR 4180 (a5dc515df9) and times merge.drop_worktree(root, tmp, wt) alone with time.monotonic. Readings in s, in run order: 0.679, 0.638, 0.734, 0.551, 0.562, 0.595, 0.584, 0.690, 0.606, 0.545, 0.581, 0.589, 0.558, 0.632, 0.625, 0.554, 0.574, 0.758, 0.505, 0.533; max 0.758, median 0.587.",
+      "date": "2026-12-03",
+      "note": "59a, owner 20:56 CST Dec 2 2026. The value is max(i) + max(ii). Windows only: Mac and cloud are unmeasured. The 10 s hold-back and max(ii) both count the git part of removal, so that part is counted twice, safely."
+    },
+    {
       "id": "ready-mark-head-read",
       "value": 2.868,
       "unit": "s",
