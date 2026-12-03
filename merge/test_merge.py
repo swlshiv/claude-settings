@@ -9744,14 +9744,17 @@ class DebtRetire(Env):
     """A PR that closes a debt (deletes the debt file) runs that debt's Retire check on the PR head before preview or confirm
     lets it through. The fixture debt names tests/test_retire_target.py, which exits with the code each case gives it."""
 
-    def pr_on_debt(self, test_exit, closes=True, retire=RETIRE_TEST, test_text=None):
+    def pr_on_debt(self, test_exit, closes=True, retire=RETIRE_TEST, test_text=None, page=False):
         """main gains a debt file. feat is cut from that main, adds the pending record and the test, and then either deletes
-        the debt (closes) or edits it in place. feat is cut from main after the debt lands, so no main commit is a reversal of it."""
+        the debt (closes) or edits it in place. feat is cut from main after the debt lands, so no main commit is a reversal of it.
+        page: main's records page is written with the debt's row, as the merge tool writes it, so feat's page cites the debt."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
         put(os.path.join(o, ".claude/layout-extras.json"), json.dumps({"kinds": {}, "rolled-out": True}))
         put(os.path.join(o, "docs/debts/retire-target.md"), DEBT_FIXTURE % retire)
+        if page:
+            sh(o, sys.executable, merge.RECORDS, "--root", o, "--records-only")
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main: a debt"); sh(o, "git", "push", "-q", "origin", "main")
         put(os.path.join(o, "main-moves.txt"), "main moves on\n")  # feat is cut from a later main, so the debt commit is not one it left
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main: moves on"); sh(o, "git", "push", "-q", "origin", "main")
@@ -31120,6 +31123,89 @@ class DraftReady(CloudSession):
         self.assertIn("pass open-PR clash", text, "scope: the open-PR clash is not a pass: " + text)
         self.assertIn("pass debt retire", text, "the debt-close lint did not pass a close whose Retire check holds: " + text)
         self.assertEqual(rc, 0, "the pre-ready run exited %s, not 0, with a passing debt close: %s" % (rc, text))
+
+    def spy_rebuilds(self, events):
+        """merge.rebuild_records appends ("rebuild",) to `events` at each rebuild of the records page, then runs the real rebuild."""
+        real = merge.rebuild_records
+        def rebuild(wt):
+            events.append(("rebuild",))
+            return real(wt)
+        patch = unittest.mock.patch.object(merge, "rebuild_records", rebuild)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def page_citing_close(self):
+        """PR 7 is a draft that deletes retire-target, whose Retire test exits 1. The head's records page still cites that debt."""
+        self.ready_checks_on_main()
+        DebtRetire.pr_on_debt(self, 1, page=True)
+        self.host.draft = True
+        self.assertIn("retire-target", sh(self.co, "git", "show", "origin/feat:docs/records.md"), "fixture: the head's records page does not cite the debt the close deletes")
+
+    def run_draft_on_close(self, route, events):
+        """`merge 7 <route>` on page_citing_close's draft, with each page rebuild, debt check and push logged in `events`. -> (rc, out, ran)."""
+        DebtRetire.spy_checks(self, events)
+        DebtRetire.spy_pushes(self, events)
+        self.spy_rebuilds(events)
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.run_merge("7", route)
+        return rc, out, ran
+
+    def assert_page_pushed_before_the_debt_refusal(self, route):
+        self.page_citing_close()
+        events = []
+        rc, out, ran = self.run_draft_on_close(route, events)
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertIn("fail debt retire", out, "scope: the debt-close lint did not refuse the close: " + out)
+        self.assertEqual(rc, 1, "scope: the draft exited %s, not 1: %s" % (rc, out))
+        rebuilds = [i for i, e in enumerate(events) if e == ("rebuild",)]
+        checks = [i for i, e in enumerate(events) if e == ("check", "debt")]
+        self.assertTrue(rebuilds and checks, f"scope: the run did not both rebuild the page and run the debt check (run order: {events})")
+        self.assertLess(rebuilds[0], checks[0], f"the records page was rebuilt after the debt-close check refused (run order: {events})")
+        pushes = [i for i, e in enumerate(events) if e == ("push", "feat")]
+        self.assertTrue(pushes, f"the rebuilt records page was not pushed before the debt-close lint refused, so the head keeps its cite of the deleted debt (run order: {events})")
+        self.assertLess(pushes[0], checks[0], f"the rebuilt records page was pushed after the debt-close check refused (run order: {events})")
+
+    def test_ready_pushes_the_rebuilt_page_before_the_debt_retire_refusal(self):
+        self.assert_page_pushed_before_the_debt_refusal("--ready")
+
+    def test_confirm_on_a_draft_pushes_the_rebuilt_page_before_the_debt_retire_refusal(self):
+        self.assert_page_pushed_before_the_debt_refusal("--confirm")
+
+    def assert_failing_close_still_refused(self, route):
+        """The debt-close lint's verdict holds whatever the order: the draft refuses, stays a draft, and nothing merges."""
+        self.page_citing_close()
+        rc, out, ran = self.run_draft_on_close(route, [])
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertIn("fail debt retire", out, "the debt-close lint did not refuse a close whose Retire test is red: " + out)
+        self.assertEqual(rc, 1, "the draft exited %s, not 1, with a red debt close: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft whose debt close was refused was marked ready: " + out)
+        self.assertTrue(self.host.draft, "a draft whose debt close was refused left draft: " + out)
+        self.assertFalse(getattr(self.host, "merged", False), "a draft whose debt close was refused was merged: " + out)
+
+    def test_a_failing_debt_close_still_refuses_ready_and_marks_nothing(self):  # control: green on the old code
+        self.assert_failing_close_still_refused("--ready")
+
+    def test_a_failing_debt_close_still_refuses_a_draft_confirm_and_marks_nothing(self):  # control: green on the old code
+        self.assert_failing_close_still_refused("--confirm")
+
+    def test_a_draft_that_deletes_no_debt_runs_rebuild_check_push_then_ready_as_today(self):  # control: green on the old code
+        """A draft that adds a debt and deletes none. Its head has no row for the debt, so the rebuild changes the page. The run is today's:
+        the rebuild, then the debt-close lint (it passes: nothing closes), then the push, then the ready mark."""
+        self.ready_checks_on_main()
+        self.lane(101, debt=True)
+        self.host.batch_pulls[101]["draft"] = True
+        events = []
+        DebtRetire.spy_checks(self, events)
+        DebtRetire.spy_pushes(self, events)
+        self.spy_rebuilds(events)
+        with self.ready_check_answers("pass") as ran:
+            rc, out, err = self.run_args("101", "--ready")
+        out += err
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertIn("pass debt retire", out, "scope: the debt-close lint did not pass a draft that closes nothing: " + out)
+        self.assertEqual(rc, 0, "the draft that deletes no debt exited %s, not 0: %s" % (rc, out))
+        self.assertEqual(events, [("rebuild",), ("check", "debt"), ("push", "lane-101")], f"the draft that deletes no debt ran in another order than today (run order: {events})")
+        self.assertEqual(self.host.readies, [101], "the draft that deletes no debt was not marked ready once: " + out)
 
     def test_ready_alone_marks_a_lane_draft_ready_once_and_merges_nothing(self):  # per-lane, from the Q2 pick: --ready is not batch-only
         self.lane(101)
