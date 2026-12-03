@@ -31089,6 +31089,48 @@ class DraftReady(CloudSession):
         self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft after its checks passed: %s" % out)
         self.assertEqual(rc, 0, "a draft confirm with its checks passing exited %s: %s" % (rc, out))
 
+    # The ready pass refuses unless the draft run passed on the head. The draft run is the rows the judge reads on info["head"]:
+    # the touched job and the test jobs, the Linux leg's `run (ubuntu-latest)` among them.
+    def draft_run_rows_on_lane_draft(self, rows, n=101):
+        """Lane draft n, a draft, with the draft-run rows of its head set to `rows` (the real judge reads them). -> the head's sha."""
+        head = self.lane(n)
+        self.host.batch_pulls[n]["draft"] = True
+        self.host.draft_rows = {head: rows}
+        return head
+
+    def test_a_lane_draft_whose_ubuntu_leg_failed_is_not_marked_ready(self):
+        head = self.draft_run_rows_on_lane_draft([draft_row("touched"), draft_row("run (ubuntu-latest)", "failure", job=3)])
+        self.assertEqual(self.host.pr_info(101)["head"], head, "precondition: the draft-run rows are not keyed by the head the ready pass reads")
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready though its draft run failed on ubuntu-latest: %s" % out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "#101 went ready with a failed draft run: %s" % out)
+        self.assertEqual(rc, 1, "a ready pass refused for its draft run exited %s, not 1: %s" % (rc, out))
+        self.assertIn("ubuntu-latest", out, "the refusal does not name the failed draft-run job: %s" % out)
+
+    def test_a_lane_draft_with_no_draft_run_on_its_head_is_not_marked_ready(self):
+        head = self.draft_run_rows_on_lane_draft([])
+        self.assertEqual(self.host.pr_info(101)["head"], head, "precondition: the draft-run rows are not keyed by the head the ready pass reads")
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready though its head has no draft run: %s" % out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "#101 went ready with no draft run on its head: %s" % out)
+        self.assertEqual(rc, 1, "a ready pass refused for a missing draft run exited %s, not 1: %s" % (rc, out))
+
+    def test_a_lane_draft_whose_draft_run_passed_on_every_job_is_marked_ready(self):  # control: green on the old code
+        self.draft_run_rows_on_lane_draft([draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)])
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [101], "a draft whose draft run passed was not marked ready once: %s" % out)
+        self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft after its draft run passed: %s" % out)
+        self.assertEqual(rc, 0, "a draft confirm whose draft run passed exited %s: %s" % (rc, out))
+
+    def test_a_lane_draft_with_no_draft_run_under_required_checks_none_is_marked_ready(self):  # control: green on the old code
+        # The lane lint's exemption (merge.py, the lane lint's draft read): a base with requiredChecks "none" names no check, so it reads no draft run.
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
+        self.draft_run_rows_on_lane_draft([])
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(check_run_reads(self.host.draft_reads), [], "under requiredChecks none the ready pass read the head's check runs for a draft run: %s" % out)
+        self.assertEqual(self.host.readies, [101], "under requiredChecks none a head with no draft run was not marked ready: %s" % out)
+        self.assertEqual(rc, 0, "a ready pass under requiredChecks none exited %s, not 0: %s" % (rc, out))
+
     def debt_close_on_green_head(self, test_exit):
         """DebtRetire's close fixture, run on PR 7 of this class: feat deletes a debt whose Retire test exits with `test_exit`, and the host reads green CI."""
         DebtRetire.pr_on_debt(self, test_exit)
@@ -31608,6 +31650,16 @@ class DraftRunJudge(unittest.TestCase):
                 state, lines = self.judge(rows)
                 self.assertEqual(state, "fail", "a re-run that failed after a passed run was judged %r, not fail: %s" % (state, lines))
                 self.assertIn(job_link(DRAFT_RUN, 5), "\n".join(lines), "the failure does not name the newer run's link: %s" % lines)
+
+    # The draft run's Linux leg is a test job the judge reads, as the Windows and macOS test jobs are.
+    def test_a_failed_ubuntu_test_job_run_fails_the_draft_and_names_its_link(self):
+        state, lines = self.judge([draft_row("touched"), draft_row("run (ubuntu-latest)", "failure", job=3)])
+        self.assertEqual(state, "fail", "a failed run (ubuntu-latest) left the draft judged %r, not fail: %s" % (state, lines))
+        self.assertIn(job_link(DRAFT_RUN, 3), "\n".join(lines), "the failure does not name the ubuntu run's link: %s" % lines)
+
+    def test_a_passed_ubuntu_test_job_run_with_a_touched_pass_passes(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)])
+        self.assertEqual(state, "pass", "a passed run (ubuntu-latest) beside a touched pass was judged %r, not pass: %s" % (state, lines))
 
 
 class TouchesHost(PullsHost):
