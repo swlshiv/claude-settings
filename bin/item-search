@@ -5,6 +5,8 @@
 # line `N hits in <stores> for <words>`, which reads `0 hits in ...` when nothing matched. Exit 0 on hits and on none.
 # That last line is the proof of a "none": the Stop hook and the send and question-box checks accept a "none" only from a
 # `0 hits` line (decision search-claim-matches-search). The body is lint/search_claims.py, the one home.
+# `--in <path>` (repeatable) searches that file or folder too and names it in the stores line; a path that does not
+# exist prints `absent: <path>` and is left out of that line.
 # Stores: the repo's .claude/item-stores.txt (one repo-relative path per line) replaces docs/decisions, docs/debts,
 # docs/notes and docs/todo.md; item-stores.txt in the config folder (one absolute path per line) adds stores outside
 # the repo, such as the ledger sheet. Run it inside the repo. Windows: bin\item-search.cmd.

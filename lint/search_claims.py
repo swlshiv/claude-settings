@@ -354,6 +354,7 @@ def _failed(is_error, text, lenient):
 
 
 ITEM_TOOL = "item-search"
+IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder too, and name it in the stores line
 # The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
 # (`path:line: text`) never reads as one.
 ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
@@ -375,7 +376,15 @@ def _item_words(tokens):
         name, rest = PATH_SPLIT_RE.split(rest[0].lower())[-1], rest[1:]
     if re.sub(r"\.(?:cmd|exe|py)$", "", name) != ITEM_TOOL:
         return None
-    return [w for w in rest if not w.startswith("-")]
+    words, skip = [], False
+    for token in rest:
+        if skip:
+            skip = False
+        elif token == IN_FLAG:
+            skip = True  # the next token is a path, not a word
+        elif not token.startswith("-"):
+            words.append(token)
+    return words
 
 
 def _item_searches(command, text):
@@ -631,21 +640,48 @@ def search_stores(words, stores, repo):
     return shown, total
 
 
+def _split_in(argv):
+    """(paths, rest): the values of each `--in <path>` (or `--in=<path>`) of `argv`, and the other arguments. A trailing
+    `--in` with no value is dropped."""
+    paths, rest, take = [], [], False
+    for arg in argv:
+        if take:
+            paths.append(arg)
+            take = False
+        elif arg == IN_FLAG:
+            take = True
+        elif arg.startswith(IN_FLAG + "="):
+            paths.append(arg[len(IN_FLAG) + 1:])
+        else:
+            rest.append(arg)
+    return paths, rest
+
+
 def main(argv):
-    """bin/item-search <words...>: print each hit, then always the last line `N hits in <stores> for <words>`. Exit 0 on
-    hits and on none, so the exit code never tells one from the other; 2 for a call with no word or a repo with no store."""
+    """bin/item-search [--in <path>]... <words...>: print each hit, then always the last line `N hits in <stores> for
+    <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
+    session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>` and is left
+    out of the stores line: it was not read, so no count covers it. Exit 0 on hits and on none, so the exit code never
+    tells one from the other; 2 for a call with no word or with no store at all."""
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
-    words = re.findall(r"[a-z0-9]+", " ".join(argv).lower())
+    extra, rest = _split_in(argv)
+    words = re.findall(r"[a-z0-9]+", " ".join(rest).lower())
     words = [w for w in words if w not in STOP_WORDS] or words
     if not words:
-        print("usage: item-search <words...>", file=sys.stderr)
+        print("usage: item-search [--in <path>]... <words...>", file=sys.stderr)
         return 2
     repo = _repo_of(os.getcwd())
     stores = item_stores(repo)
+    for given in extra:
+        path = os.path.abspath(os.path.expanduser(given))
+        if not os.path.exists(path):
+            print("absent: %s" % given.replace("\\", "/"))
+        elif not any(os.path.normcase(os.path.abspath(s.path)) == os.path.normcase(path) for s in stores):
+            stores.append(Store(given.replace("\\", "/"), path))
     if not stores:
         print("item-search: no store of %s exists (looked for %s and the stores files)" % (repo, ", ".join(DEFAULT_STORES)),
               file=sys.stderr)

@@ -282,7 +282,7 @@ Text: `SEARCH_CLAIM_REASON` in `hooks/guard_search_claim.py`. Decision `search-c
 
 Text: `GRIPE_REASON` in `hooks/guard_search_claim.py`. Decision `check-before-add`. The reason lists what is missing: a stated `Check: new`, `Check: fits <id>` or `Check: changes <id>` on the added gripe, or an item-search this session whose stores line names the sheet.
 
-- Run `bin/item-search <words of the gripe>`, read the hits, add one of the three marks to the gripe's line, and make the edit again.
+- Run `bin/item-search --in <the sheet being edited> <words of the gripe>`, read the hits, add one of the three marks to the gripe's line, and make the edit again.
 - The reason names no path and no target of the refused act.
 
 ## Shared tails

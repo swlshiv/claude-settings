@@ -126,7 +126,7 @@ GRIPE_CUE = "open-work"  # the cheap first test of a path: the sheet's file name
 GRIPE_CITE = ("(decision check-before-add, a new gripe states its check and rests on an item-search of the sheet that "
               "ran this session)")
 GRIPE_REASON = ("This edit adds a top-level gripe to the open sheet without the check that comes before it. Run "
-                "`bin/item-search <words of the gripe>` with the stores that name this sheet, read the hits, and add "
+                "`bin/item-search --in <the sheet being edited> <words of the gripe>`, read the hits, and add "
                 "one of `Check: new`, `Check: fits <id>` or `Check: changes <id>` to the gripe's line. The search must "
                 "run by this session or an agent it spawned: a grep does not count. The guard never judges whether the "
                 "gripe is new. Then make the edit again. Missing:")

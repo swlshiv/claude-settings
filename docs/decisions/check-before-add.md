@@ -21,7 +21,7 @@ What it reads, in order:
 - The search. The session transcript is read once, when the edit adds a gripe, through `search_claims.searches`. The sheet's name must appear in the printed stores line (or the `ledger` folder that holds it), so a search of another repo's sheet or of `docs/notes` alone does not count. A search by an agent the session spawned counts, read only when the session's own searches do not cover the sheet, as the send side of decision `search-claim-matches-search` does (`search_claims.agent_searches`). A search a lane ran and relayed in a message does not.
 - An unreadable or missing transcript allows with one stderr line when every added gripe states its result, as the send side does. A gripe with no stated result is refused whether or not the transcript can be read. An override lifts the refusal.
 
-The refusal says what to run and what to add (`bin/item-search <words of the gripe>`, then one of the three marks), and names no refused path. It lists what is missing. It lives with decision `search-claim-matches-search`, which holds the tool, the matcher and the send side, and which the owner's 15:03 ruling above also rewrote.
+The refusal says what to run and what to add (`bin/item-search --in <the sheet being edited> <words of the gripe>`, then one of the three marks; `--in` names the sheet in the stores line, so a session with no stores file complies in one call), and names no refused path. It lists what is missing. It lives with decision `search-claim-matches-search`, which holds the tool, the matcher and the send side, and which the owner's 15:03 ruling above also rewrote.
 
 ## Incident, risk and cost
 
