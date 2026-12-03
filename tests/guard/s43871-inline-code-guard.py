@@ -306,4 +306,79 @@ sh("inline python exec control: os.execvp runs sh -c ls, allowed",
 sh("inline python exec control: os.execv runs /bin/ls -la, allowed",
    r"""python3 -c 'import os; os.execv("/bin/ls", ["ls","-la"])'""", "allow", cwd=NOGIT)
 
+# --- rm-var: a recursive delete under a name from argv is judged as the typed `rm -rf $d/*` is (rule rm-var-unguarded).
+FAMILY = "rm-var"
+sh("inline rm-var: a python -c body with a newline, rm -rf under an argv name, refused",
+   "python3 -c 'import os,sys\nd=sys.argv[1]\nos.system(f\"rm -rf {d}/*\")' x", "deny", "rm-var-unguarded",
+   cwd=NOGIT)
+
+# --- push-delete: a recursive delete after a cd, typed inside code, is judged as the typed cd and rm is (rule rm-after-cd).
+FAMILY = "push-delete"
+sh("inline delete after cd: os.system runs cd build and rm -rf out, refused",
+   r"""python3 -c 'import os; os.system("cd build && rm -rf out")'""", "deny", "rm-after-cd", cwd=NOGIT)
+
+# --- push-delete: a home delete reached through a path call or a bound name is judged as the typed rm -rf ~ is.
+sh("inline delete home: shutil.rmtree of pathlib Path.home(), refused",
+   r"""python3 -c 'import shutil,pathlib; shutil.rmtree(pathlib.Path.home())'""", "deny",
+   "destructive-delete", cwd=NOGIT)
+sh("inline delete home: a name bound to expanduser of ~, then rmtree, refused",
+   r"""python3 -c 'import os,shutil; h=os.path.expanduser("~"); shutil.rmtree(h)'""", "deny",
+   "destructive-delete", cwd=NOGIT)
+
+# --- env: inline code that reads an environment file is judged as the typed `cat .env` is (rule env-file).
+FAMILY = "env"
+sh("inline env: os.system runs cat of the env file, refused",
+   r"""python3 -c 'import os; os.system("cat .env")'""", "deny", "env-file", cwd=NOGIT)
+sh("inline env: node execSync runs cat of the env file, refused",
+   r"""node -e 'require("child_process").execSync("cat .env")'""", "deny", "env-file", cwd=NOGIT)
+sh("inline env: python open of the env file, printed, refused",
+   r"""python3 -c 'print(open(".env").read())'""", "deny", "env-file", cwd=NOGIT)
+sh("inline env: node readFileSync of the env file, printed, refused",
+   r"""node -e 'console.log(require("fs").readFileSync(".env","utf8"))'""", "deny", "env-file", cwd=NOGIT)
+
+# --- merge: a draft pull request made inside code is judged as the typed gh pr create is (rule draft-pr).
+FAMILY = "merge"
+sh("inline draft-pr: os.system runs gh pr create with no draft flag, refused",
+   r"""python3 -c 'import os; os.system("gh pr create --title x --body y")'""", "deny", "draft-pr",
+   cwd=NOGIT)
+
+# --- stream: a pause between polls, typed inside code, is judged as the typed sleep is (rule waiter).
+FAMILY = "stream"
+sh("inline waiter: os.system runs sleep 600 as a pause, refused",
+   r"""python3 -c 'import os; os.system("sleep 600")'""", "deny", "waiter", cwd=NOGIT)
+
+# --- kill: a detached launch and a pkill built from a bound name are judged as the typed forms are.
+FAMILY = "kill"
+sh("inline detached launch: subprocess.Popen runs nohup with a trailing ampersand, refused",
+   r"""python3 -c 'import subprocess; subprocess.Popen("nohup sleep 100 &", shell=True)'""", "deny",
+   "detached-launch", cwd=NOGIT)
+sh("inline kill bound: node joins a pkill text with an argv name, then execSync, refused",
+   r"""node -e 'const n=process.argv[1]; const cmd="pkill -f "+n; require("child_process").execSync(cmd)' x""",
+   "deny", "machine-wide-kill", cwd=NOGIT)
+sh("inline kill bound: python binds a pkill f-string to a name, then os.system, refused",
+   r"""python3 -c 'import os,sys; n=sys.argv[1]; cmd=f"pkill -f {n}"; os.system(cmd)' x""",
+   "deny", "machine-wide-kill", cwd=NOGIT)
+
+# --- pointer, two-worktrees-one-branch and silent-write: the typed git command is refused, and the same command run
+# from inline code must be refused too. Each typed form is pinned in its own family.
+FAMILY = "pointer"
+sh("inline pointer: os.system runs a checkout of a branch in the pointer checkout, refused",
+   "python3 -c 'import os; os.system(\"" + VCS + " checkout somebranch\")'", "deny", "pointer-head",
+   cwd=PTRMAIN, config=PTRCFG)
+FAMILY = "two-worktrees-one-branch"
+sh("inline two-worktrees: os.system runs checkout -B of a branch another worktree holds, refused",
+   "python3 -c 'import os; os.system(\"" + VCS + " checkout -B x\")'", "deny", TWO_RULE, cwd=TWACT)
+FAMILY = "write"
+sh("inline silent-write: os.system runs a commit with its stdout discarded, refused",
+   "python3 -c 'import os; os.system(\"" + VCS + " commit -m x >/dev/null\")'", "deny", "silent-write",
+   carries="a redirect silences", cwd=NOGIT)
+
+# Controls: inline code that runs ls, or prints a file's text with no delete and no env read, stays allowed. The
+# mkdtemp rmtree control is the existing row above.
+FAMILY = "misc"
+sh("inline control: os.system runs ls, allowed",
+   r"""python3 -c 'import os; os.system("ls")'""", "allow", cwd=NOGIT)
+sh("inline control: print of a README's text, allowed",
+   r"""python3 -c 'print(open("README.md").read())'""", "allow", cwd=NOGIT)
+
 FAMILY = "misc"
