@@ -12218,6 +12218,17 @@ class ClaimSectionNumber(RecordsEnv):
         self.assertRegex(out, "UNKNOWN", "the refusal does not report the failed read as UNKNOWN: %s" % out)
         self.assert_refused_untouched(rc, out, refs_before)
 
+    def test_a_head_adding_a_section_number_is_refused_when_the_guard_runner_is_missing(self):  # F7: no section folder, so the clash is unknown, never clear
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        with unittest.mock.patch("rule_audit.section_dir", return_value=None) as section_dir:  # the runner hooks/test_guard.py names no folder
+            rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(section_dir.called, "fixture: the clash check never asked for the section folder, so the runner was never read: %s" % out)
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when the guard runner is missing: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged when the guard runner is missing: %s" % out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the missing runner as UNKNOWN: %s" % out)
+        self.assertIn("hooks/test_guard.py", out, "the refusal does not name the missing guard runner: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
     def head_changes_main_section(self, files, msg):
         """main takes SECTION_ON_MAIN, then feat merges main in and commits `files` (a None value removes its path). So the head's merge base holds
         the file, and the commit changes a file the base holds. -> the name-status lines of the head against main, read as scope before the run."""
