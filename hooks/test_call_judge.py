@@ -687,8 +687,8 @@ def case_question():
 
 # ------------------------------------------------------------------ the question box: a none is backed by the tool
 #
-# A "none" in a question to the owner is checked on the question box too (decision search-claim-matches-search; the box runs
-# through this judge, not guard.py). The judge answers ok in every case here, so a refusal can only come from the check
+# A "none" in a question to the owner is checked on the question box too (owner, 15:03 CST Dec 2, 2026, ruling 53a; the box
+# runs through this judge, not guard.py). The judge answers ok in every case here, so a refusal can only come from the check
 # that reads the session transcript. A refusal names the rule search-claim-matches-search.
 SC_BOX_RULE = "search-claim-matches-search"
 SC_BOX_PROBLEM_NONE = "Problem (risk): The repo has no merge queue, so the change needs your word."
@@ -749,6 +749,17 @@ def case_question_box_sheet_check_none_with_no_search_is_refused():
     # Catches: a Sheet check none in a box with no search before it.
     r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
     check("question box: a Sheet check none with no search before it is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+F9_BOX_PROSE_NONE = "Problem (risk): the open sheet has no rollback item for lanes.\n" + SC_BOX_LINE_NONE
+
+
+def case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused():
+    # Catches: a box whose Sheet check none is backed, with a prose none of the open sheet under the Problem line. The
+    # backed Sheet check clears its own line only. The prose none still reads as unbacked, so the box is refused on it.
+    r = run_hook(question_input(box=good_box(problem=F9_BOX_PROSE_NONE), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a prose none of the open sheet beside a backed Sheet check none is refused on the search-claim rule",
           sc_box_refused(r), detail(r))
 
 
@@ -2540,6 +2551,7 @@ def main():
                  case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
                  case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
                  case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
+                 case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
                  case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
                  case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
