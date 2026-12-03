@@ -1736,6 +1736,7 @@ approved
 ```
 ### 2026-12-03 12:19 CST (UTC-06:00)
 - fb-1219-1 [question] -> answered (why three safe forms are refused: the JavaScript reader matches patterns and does not track comments or printed strings; my reading, the Mac lane confirms)
+- fb-1219-6 [note] -> once:the Mac lane fixes the three JavaScript misreads on PR 4211 with a tokenizer pass (M3 option a; no merge yes)
 - fb-1219-2 [standing] -> handoff (M3 option a "approved": fix the three misreads with a real JavaScript tokenizer pass, then review, then ask his yes; mailed to the Mac lane, mail 4be03b4b4e4e; not a merge yes for PR 4211; its record is the Mac lane's to name)
 - fb-1219-3 [question] -> answered (68: stable follows our vetted branch, a commit id is a frozen copy; table given; his pick still open)
 - fb-1219-4 [note] -> noted (no sixth lane: "agreed")
@@ -1769,4 +1770,32 @@ what do u need me to say here
 
 
 
+```
+### 2026-12-03 12:38 CST (UTC-06:00)
+```
+<!-- reply 3 -->
+> . Did you see any prompt in this second session? If not, the two runs disagree, and "an ask rule prompts in the cloud" is not settled. I told the Mac lane to build nothing on it.
+
+i basically sent it the message and then checked back ten mins later, so i never saw  abox but maybe there was one at some time?
+
+<!-- reply -->
+> The cleanup: yes, it ran here, by one subagent (sonnet), from about 10:57 to 11:31 CST. The open sheet went from 954 lines to 608, with the event log gone and 423 of your quotes moved to the owner-decisions file. It was pushed at 11:48 CST. Left to do: its 20 unsure items, which I have not checked.
+
+one sonnet subagent was able to reorganize the queue and priortiize and rewrite? or it just culled completed items?
+
+<!-- reply -->
+> This one starts the session with the rule already in place, which settles whether an ask rule prompts in the cloud. It makes one throwaway branch on the public repo, and the Mac lane deletes it after your report. If yes, I tell you when the branch is there; then paste:
+
+ok let me know
+
+
+
+```
+### 2026-12-03 12:45 CST (UTC-06:00)
+```
+i think my device on windows is dealing with a disconnect from shivinate7 on github -- can you go check if that might be the fault? (seeing some GCM in my taskbar right now too that keeps popping up -- do i need to readd a token or something into  here?)
+```
+### 2026-12-03 12:46 CST (UTC-06:00)
+```
+was GCM the issue? and wat caused it to start failing now if so
 ```
