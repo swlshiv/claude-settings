@@ -17,8 +17,9 @@ Interface the reader must meet (the outsider fixed numbers decision, step one).
   outside page, a code read of an outside app, a measured outside bound, or a decision the owner made passes. So does
   a source that says a session set a value at launch, set a window, or chose a model.
 - The reader reads limits.json beside its own file. Each case copies limits.py and a fixture limits.json into
-  a run folder and loads the copy, so the real file is never read. Two cases read hooks/limits.json as it stands:
-  LiveFileTest checks the plain stdout cap on it, and the main-row case copies only its rows into the fixture.
+  a run folder and loads the copy, so the real file is never read. The main-row case reads hooks/limits.json as it
+  stands, and copies only its rows into the fixture.
+- LiveFileTest also reads hooks/limits.json as it stands: it checks the plain stdout cap on it.
 """
 import importlib.util
 import json
