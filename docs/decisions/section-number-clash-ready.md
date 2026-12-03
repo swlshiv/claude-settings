@@ -17,9 +17,9 @@ Incident: 2026-11-20 23:15 CST, PRs 3755 and 3756 each took section 43723 as the
 
 Sections could take the number from the merge tool's claim, which numbers record files at merge (`.github/stamp.json`, decision "One shared parser, not four claim tools"). That is not done: a section file's number is inside the file and its name, and the claim commit rewrites cites in `*.md` only. The merge tool refuses the clash instead, and the branch renumbers by hand.
 
-Cost: the ready run and the lane lint run the whole step, not the section read alone: one read of the section folder on disk with no outside call, then the reads the step always makes (a diff and a merge base against origin/main, and a show of each changed note or debt file, a count that grows with the diff and is unmeasured). No process is left running and no file is written. Not pinned beyond `lint/test_check_record_slugs.py`.
+Cost: the ready run and the lane lint run the whole step, not the section read alone: one read of the section folder on disk with no outside call, then the reads the step always makes (a diff and a merge base against origin/main, and a show of each changed note or debt file, a count that grows with the diff and is unmeasured). The merge tool's check at each confirm makes five git reads (counted from `section_clash`, not pinned by a test): two diffs (added and deleted section files against the base tip), one ls-tree of the tip's section folder, and two cat-file calls (the tip's section files, the head's added ones). The ls-tree and the cat-file calls run only when the head adds a section file. No process is left running and no file is written. Not pinned beyond `lint/test_check_record_slugs.py` and the `ClaimSectionNumber` cases in `merge/test_merge.py`.
 
-Reader: the draft step's `fail Record slug length` line, and the CI step of the same name.
+Reader: the draft step's `fail Record slug length` line, the CI step of the same name, and the merge tool's refusal at confirm (a clash, or UNKNOWN when a read or the guard runner fails).
 
 Kind: process
 Home: merge/merge.py

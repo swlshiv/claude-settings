@@ -3235,12 +3235,13 @@ def section_clash(wt, base_ref):
     the clash is unknown, never clear (rules verification-report-unknown-reads, git-red-main-reverts)."""
     import _guard_sections, rule_audit
 
-    def unknown(why):
+    def unknown(why, remedy="Fetch origin and run the merge again."):
         return UnknownStop(f"UNKNOWN: the guard test section numbers could not be read against {base_ref} ({why}), so the head was not checked for a clash {SECTION_CLASH_CITE}. "
-                           f"Fetch origin and run the merge again. Nothing was claimed or pushed. {UNKNOWN_CITE}")
+                           f"{remedy} Nothing was claimed or pushed. {UNKNOWN_CITE}")
     folder = rule_audit.section_dir()
-    if not folder:
-        raise unknown("the guard runner hooks/test_guard.py is missing, does not parse or names no section folder")
+    if not folder:  # the runner is a file of the merge tool's own install, so fetching origin of the repo being merged cannot restore it
+        raise unknown("the guard runner hooks/test_guard.py is missing, does not parse or names no section folder",
+                      "Update the merge tool's own install so its hooks/test_guard.py is present and parses, then run the merge again.")
     try:
         names = {}
         for kind in ("A", "D"):
