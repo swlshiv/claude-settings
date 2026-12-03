@@ -78,7 +78,6 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 REPO_ROOT = os.path.dirname(HERE)
 sys.path.insert(0, os.path.join(REPO_ROOT, "hooks"))
 import git_reads  # noqa: E402  (the preview cache patches the reads where they live; no guard module loads)
-import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json) and its reader
 try:
     import proc_env  # the one home of the exec-environment tag read (hooks/proc_env.py)
 except ImportError:  # a hook never dies for a missing helper; with no read, no pid is marked and nothing is stopped
@@ -3294,7 +3293,6 @@ def remove_worktree(root: str, path: str, decision: dict):
 NO_ARCHIVE_MARKER = ".no-archive"
 ARCHIVE_REF_PREFIX = "refs/heads/archive/"
 ARCHIVE_NAME_TRIES = 20  # `archive/<branch>`, then `-1` to `-19`: the suffix hooks/guard_push_delete.py ARCHIVE_COPY_SUFFIX reads
-ARCHIVE_GIT_SECONDS = limits.limit("archive-git-seconds")  # a hang guard on the archive's add and push
 ARCHIVE_PERSONAL_SHAPES = ("email", "address")  # SECRET_SHAPES kinds that name a person, not a credential: no keep
 ARCHIVE_SCAN_FILE_BYTES = 1 << 20  # an untracked file over this is not read: the tree is kept as unknown
 ARCHIVE_SCAN_TOTAL_BYTES = 32 << 20  # the bytes read from one tree's untracked files; the file past it is not read
@@ -3303,13 +3301,21 @@ ARCHIVE_IDENT = {"GIT_AUTHOR_NAME": "janitor sweep", "GIT_AUTHOR_EMAIL": "janito
 _SECRET_SHAPES = {}  # the lazy import of the one home of the token shapes, skills/waiting-page/export_page.py
 
 
+def _archive_git_seconds():
+    """The hang guard on the archive's add, push and blob reads, from the fixed-limits home. Read at the call, not at
+    import: guard.py imports this file, and a copy of it that lacks hooks/limits.json must still load. A failed read
+    raises into the caller's own handler, so the tree is kept, never archived on a guessed bound."""
+    import limits
+    return limits.limit("archive-git-seconds")
+
+
 def _git_long(path: str, args, env=None):
     """One git run in PATH, for the reads and writes that outlast `git_reads._git`'s 10 s. A prompt
     never opens. None when git did not run or ran out of time."""
     try:
         return _nowindow.run(
             ["git", "-C", path, *args], capture_output=True, encoding="utf-8", errors="replace",
-            timeout=ARCHIVE_GIT_SECONDS,
+            timeout=_archive_git_seconds(),
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", **(env or {})})
     except Exception:
         return None
@@ -3364,7 +3370,7 @@ def _blob_reads(path: str, blobs):
 
     def run(mode, wanted):
         done = _nowindow.run(["git", "-C", path, "cat-file", mode], input=("\n".join(wanted) + "\n").encode("ascii"),
-                             capture_output=True, timeout=ARCHIVE_GIT_SECONDS, env=env)
+                             capture_output=True, timeout=_archive_git_seconds(), env=env)
         return done.stdout if done.returncode == 0 else None
 
     try:
