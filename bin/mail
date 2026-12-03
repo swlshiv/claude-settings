@@ -51,7 +51,7 @@ def show(env, addrs, mid):
         print("no open messages" if not mid else "no open message %s" % mid)
         return 0 if not mid else 1
     if mid is None:
-        lines = mail.render(mail.open_messages(env, tip, addrs), time.time())
+        lines = mail.render(mail.open_messages(env, tip, addrs, grep_bound=mail.TRANSFER_BOUND, log_bound=mail.TRANSFER_BOUND), time.time())
         print("\n".join(lines) if lines else "no open messages")
         return 0
     # An open message first, then a taken one: done/ holds the same body plus its Taken-by line.
