@@ -22,7 +22,7 @@ FAMILY = "ready-mcp-mark-guard"
 # OWNER WORDS. 60a+ "approved" (owner, 22:49 CST Dec 2 2026) covers four things only: the 40 s page cap is deleted; the page verdict
 # comes from the pass when the transcript reads; the live read stays for a call with no transcript; a log line is added. 61a "approved"
 # (owner, 20:56 CST Dec 2 2026) covers a scan stop at the budget's end. Ruling 63b ("approved", 09:47 CST Dec 3 2026): the head read
-# comes once, after the agent scan. 65a "owner to confirm" (a pick, not a ruling): the scan stops at the reserve, which is one measured
+# comes once, after the agent scan. Ruling 65a ("ya", 11:17 CST Dec 3 2026), which replaces 61a's stop: the scan stops at the reserve, which is one measured
 # head read stored as a limits row. A failed read refuses: decision guard-hooks-fail-closed. One head read per call is the planner's and
 # refuter's reading, "owner to confirm"; 34d does not cover it.
 
@@ -379,7 +379,7 @@ def rb_case_head_read_with_under_a_second_left_refuses_unknown():
 
 
 # 6. The agent scan stops at the reserve: with the budget left at the reserve, the scan opens no agent file. The reserve is read from its
-# row, so a missing row stops the scan at once (the whole budget is the reserve). Rests on 65a (owner to confirm, a pick): the scan
+# row, so a missing row stops the scan at once (the whole budget is the reserve). Rests on ruling 65a ("ya", 11:17 CST Dec 3 2026): the scan
 # stops at the reserve. 61a (owner, 20:56 CST Dec 2 2026) covers only a stop at the budget's end.
 def rb_case_scan_opens_no_agent_at_the_reserve():
     reason = _rb_r1_files()
@@ -463,7 +463,7 @@ def rb_case_selector_pass_is_judged_per_pull_request():
 
 # A6. The agent scan counts a ready pass of an agent this session spawned while the budget is left at the scan. The transcript read
 # spends RB_A6_SPEND s, which leaves RB_BUDGET - RB_A6_SPEND s at the scan, above the reserve. The agent holds the pass for the head
-# the mark reads after the scan, so the pass counts and the mark is allowed. Rests on 65a (owner to confirm, a pick): the scan runs above
+# the mark reads after the scan, so the pass counts and the mark is allowed. Rests on ruling 65a ("ya", 11:17 CST Dec 3 2026): the scan runs above
 # the reserve. Its control rests on 61a (owner, 20:56 CST Dec 2 2026): the stop at the budget's end.
 RB_A6_PARENT = os.path.join(RPM, "budget-stop-parent.jsonl")  # this session spawned RB_A6_AGENT, and its ready run passed on RB_STOOD
 RB_A6_AGENT = "a1f0e9d8c7b6a507"                              # the agent whose file holds the ready pass on RB_HEAD
