@@ -2051,10 +2051,11 @@ class ClaudeMdFlag(Env):
 
     def unreadable(self, fail):
         """Patch merge.sh so the PR-paths read fails: `fail(args)` returns (rc, text) or raises. -> the list of args it saw.
-        Only the `--name-only` diff with a `...` range is the PR-paths read. The head-config read is `--name-status`, so it runs for real."""
+        Only the `--name-only` diff with a `...` range and no pathspec is the PR-paths read (merge.py, the rule-file check's read). The head-config read is
+        `--name-status`, and the section read (section_clash, `-- tests/guard`) is scoped, so both run for real."""
         real_sh, seen = merge.sh, []
         def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: other sh calls of the run pass more keywords (boot_stamp passes timeout on macOS); the real sh takes them
-            if "diff" in args and "--name-only" in args and any("..." in a for a in args):
+            if "diff" in args and "--name-only" in args and "--" not in args and any("..." in a for a in args):
                 seen.append(args)
                 return fail(args)
             return real_sh(args, cwd=cwd, input=input, env=env, stdout_only=stdout_only, **kw)
@@ -30326,7 +30327,7 @@ class ProseJudge(ProseJudgeFixture):
         real_git, reached = merge.git, []
 
         def added_read_fails(cwd, *a, **kw):
-            if "--diff-filter=A" in a:
+            if "--diff-filter=A" in a and a[-1] != os.path.dirname(SECTION_ON_MAIN):  # the section read (section_clash, `-- tests/guard`) also adds files: it runs for real
                 reached.append(a)
                 return 1, "the added-paths read failed"
             return real_git(cwd, *a, **kw)
