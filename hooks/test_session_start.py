@@ -848,6 +848,11 @@ ROSTER_CAP_ID = "session_01RosterCap%04dXy"
 WORST_ROWS = 120
 WORST_FACTS = 40
 WORST_ROW_ID = "session_01Worst%06d"
+WORST_RULINGS = 7  # open ruled-store entries: more than the five the block shows
+WORST_REFS = 11  # refs per entry, each over the ruled store's ref cut, so each shows cut
+WORST_REF = "lint/test_ruled_store.py::case_" + "x" * 70
+WORST_RULING = "r" * 120  # over the ruling cut, so it shows cut
+WORST_AT = "2026-11-%02dT09:00:00-06:00"
 
 
 def worst_facts():
@@ -1156,12 +1161,20 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
 
     def test_worst_case_render_stays_under_the_stdout_cap(self):
         # The largest session start these fixtures build: the cloud tier line, a roster of WORST_ROWS rows, a caution level
-        # with WORST_FACTS more facts, and each warning this fixture can fire. Fitting each part to the cap cannot bound
-        # their sum, so this case measures the whole stdout against field_cap("stdout") on the live limits file.
+        # with WORST_FACTS more facts, the ruled-store block of WORST_RULINGS entries with WORST_REFS refs each, and each
+        # warning this fixture can fire. Fitting each part to the cap cannot bound their sum, so this case measures the whole
+        # stdout against field_cap("stdout") on the live limits file.
         cap = limits.field_cap("stdout")
         self.assertIsNotNone(cap, "scope: no enforced, verified row in hooks/limits.json caps the stdout field")
-        self.put_record(roster_record([roster_row("Batch runner", "batch runner %d" % number, WORST_ROW_ID % number)
-                                       for number in range(WORST_ROWS)]))
+        # The roster record and the rulings share the roadmap ref the hook reads, so they are one commit: put_record would
+        # replace the rulings.
+        files = {"CLAUDE.md": roster_record([roster_row("Batch runner", "batch runner %d" % number, WORST_ROW_ID % number)
+                                             for number in range(WORST_ROWS)])}
+        files.update(fixture.ruling_files({
+            "worst-%d" % day: fixture.entry("worst-%d" % day, at=WORST_AT % day, ruling=WORST_RULING,
+                                            supersedes=[{"kind": "test", "ref": WORST_REF} for _ in range(WORST_REFS)])
+            for day in range(1, WORST_RULINGS + 1)}))
+        fixture.point_ref(self.primary, fixture.STORE_REF, files, self.root)
         self.add_agent_worktrees(51)  # more than 50: the agent worktree notice
         vcs(self.primary, "config", "--local", "core.worktree", self.primary)  # after the worktrees: the core.worktree warning
         with open(os.path.join(self.config, "settings.json"), "w", encoding="utf-8") as handle:
@@ -1178,6 +1191,8 @@ class SessionStartRosterTests(SessionStartAgentWorktreeNoticeTests):
             "the core.worktree warning": any("core.worktree is set" in line for line in lines),
             "the disarmed SessionEnd notice": any("SessionEnd sweep is DISARMED" in line for line in lines),
             "the agent worktree notice": any("agent worktrees exist" in line for line in lines),
+            "the ruled-store header": any(line.startswith("rulings not on main: ") for line in lines),
+            "a ruled-store entry": any(line.startswith("  worst-") for line in lines),
         }
         for part, found in printed.items():
             with self.subTest(part=part):
