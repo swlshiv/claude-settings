@@ -7,7 +7,7 @@ grant meaning. Stdlib and unittest, on Windows and POSIX. The `sh -c` cases run 
     python3 hooks/test_compile_queue_cpu.py
 
 Each run is bin/compile-queue in a child process, with CLAUDE_CONFIG_DIR at a folder under this run's folder, so the log and the
-state never reach the real ~/.claude. The granted path is a Mac path: its one case runs only on Darwin.
+state never reach the real ~/.claude. The granted path runs on a Mac, and on Windows when COMPILE_SLOTS is set: its one case runs on both.
 """
 import contextlib
 import importlib.util
@@ -152,10 +152,10 @@ class CpuLogTest(CompileCpuCase):
         proc = self.run_queue([], [sys.executable, "-c", "import sys; sys.exit(3)"])
         self.assertEqual(proc.returncode, 3, "exit %s: the run did not return CMD's code 3" % proc.returncode)
 
-    @unittest.skipUnless(sys.platform == "darwin",
-                         "the granted path is the Mac's: Windows and Linux take the skip path, so no slot is granted there")
+    @unittest.skipUnless(sys.platform in ("darwin", "win32"),
+                         "the granted path runs on a Mac and on Windows (with COMPILE_SLOTS); Linux takes the skip path")
     def test_granted_run_logs_cpu(self):
-        proc = self.run_queue(["--work", "lint"], busy_cmd(), COMPILE_QUEUE_CPUS="4")
+        proc = self.run_queue(["--work", "lint"], busy_cmd(), COMPILE_QUEUE_CPUS="4", COMPILE_SLOTS="3")
         self.assert_exit(proc)
         fields = self.last_run("granted --work lint")
         self.assertEqual(fields.get("kind"), "taken", "kind=%s: a fresh store grants the slot at once" % fields.get("kind"))
@@ -164,7 +164,7 @@ class CpuLogTest(CompileCpuCase):
 
 
 class NoOpRunTest(CompileCpuCase):
-    """A CI or GITHUB_ACTIONS run skips the queue: it takes no slot, logs kind=skip, and loads no sim-lease."""
+    """A CI or GITHUB_ACTIONS run skips the queue: it takes no slot, logs kind=skip, loads no sim-lease and creates no store."""
 
     def check_noop(self, var):
         env = clean_env(self.config, **{var: "true"})
@@ -173,7 +173,8 @@ class NoOpRunTest(CompileCpuCase):
         def loaded_sim_lease():
             raise SimLeaseLoaded()
 
-        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(module, "sim_lease", loaded_sim_lease):
+        # create=True: after the store change sim-lease is no longer a name of the module, and the patch must still apply.
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(module, "sim_lease", loaded_sim_lease, create=True):
             try:
                 rc = module.main(["run", "--", sys.executable, "-c", "pass"])
             except SimLeaseLoaded:
@@ -182,6 +183,8 @@ class NoOpRunTest(CompileCpuCase):
         fields = self.last_run("%s=true" % var)
         self.assertEqual(fields.get("kind"), "skip", "%s=true: kind=%s, want skip" % (var, fields.get("kind")))
         self.assertEqual(fields.get("slot"), "-", "%s=true: a slot was taken (slot=%s)" % (var, fields.get("slot")))
+        self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.git")),
+                         "%s=true: the run created the local store, though it takes no slot" % var)
 
     def test_ci_true_takes_no_slot_and_loads_no_sim_lease(self):
         self.check_noop("CI")
@@ -214,10 +217,12 @@ REFUSE_OPEN = ('q._WinTimes.open_process = lambda self, pid: (_ for _ in ()).thr
 REFUSE_JOIN = ('q._WinTimes.join_new_job = lambda self: (_ for _ in ()).throw(OSError(5, "test: nested job refused")); '
                'sys.exit(q.main(sys.argv[1:]))')
 # A stop reaches the run during Popen: the child starts, then the stop is raised from inside the start, as a signal raises it there.
+# The default store is stubbed under both names: SimLeaseStore on the old tree, default_store on the tree with the local bare repo.
 STOP_IN_POPEN = ('real = q.subprocess.Popen; '
                  'q.subprocess.Popen = lambda cmd, env=None: (real(cmd, env=env), q._on_signal(15, None))[0]; '
                  'q.host_hash = lambda: "abcd1234"; q.start_time = lambda pid: "start"; '
-                 'q.SimLeaseStore = type("Store", (), {"give": lambda self, *a: None}); '
+                 'store = type("Store", (), {"give": lambda self, *a: None}); '
+                 'q.SimLeaseStore = store; q.default_store = store; '
                  'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
                  'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
 SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"

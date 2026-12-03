@@ -888,6 +888,21 @@ POISON_RUN = ('import runpy, sys\n'
               'sys.modules["guard_simulator"] = None\n'
               'sys.argv = sys.argv[2:]\n'
               'runpy.run_path(sys.argv[0], run_name="__main__")\n')
+# LAUNCH runs one case's call in a child Python process: the queue module as q, argparse, the lease module (a case may patch it).
+LAUNCH = ("import argparse, sys\n"
+          "sys.path.insert(0, %(hooks)r)\n"
+          "import compile_queue as q\n"
+          "import lease\n"
+          "%(body)s\n"
+          "%(call)s\n")
+PY_LATCH = ("import os, sys, time\n"
+            "open(sys.argv[1], 'w').close()\n"  # the start file: the command has started
+            "end = time.monotonic() + 60\n"  # a hang guard for the latch, well above any case's wait
+            "while not os.path.exists(sys.argv[2]) and time.monotonic() < end:\n"
+            "    time.sleep(0.05)\n")
+PY_TOUCH = "import sys\nopen(sys.argv[1], 'w').close()\n"
+OLD_STAMP = 946684800  # 2000-01-01 UTC as an mtime: far past any window the queue judges age by, and no clock is read to set it
+SLOT_WAIT_CAP_S = 60  # a hang guard for a run that waits one store poll (5 s) behind a holder: well above that
 
 
 def slot_name(host, n):
@@ -1010,17 +1025,17 @@ class CompileCase(LeaseCase):
     def wait_for(self, event):
         self.wait_until(lambda: event in self.events_list(), "%s never happened: %s" % (event, self.events_list()))
 
-    def wait_until(self, check, what):
-        end = time.monotonic() + HANG_S
+    def wait_until(self, check, what, cap_s=HANG_S):
+        end = time.monotonic() + cap_s
         while not check():
             if time.monotonic() > end:
                 self.fail("hang guard: " + what)
             time.sleep(POLL_S)
 
-    def finish(self, proc):
+    def finish(self, proc, cap_s=HANG_S):
         """The run's return code, once it ends. A run past the hang guard fails the case."""
         try:
-            return proc.wait(timeout=HANG_S)
+            return proc.wait(timeout=cap_s)
         except subprocess.TimeoutExpired:
             self.fail("a run ran past the hang guard")
 
@@ -1038,6 +1053,30 @@ class CompileCase(LeaseCase):
             if proc.poll() is None:
                 proc.kill()
                 proc.wait(timeout=HANG_S)
+
+    def started_path(self, label):
+        """The file that py_latch_cmd(label) leaves behind when its command starts."""
+        return os.path.join(self.base, label + ".started")
+
+    def py_latch_cmd(self, label):
+        """A Python command, not a shell one, that leaves its start file behind, then holds until open_latch(label) opens its latch."""
+        self.latch_names.append(label)
+        return [sys.executable, "-c", PY_LATCH, self.started_path(label), self.latch_path(label)]
+
+    def py_touch_cmd(self, path):
+        """A Python command that leaves the file `path` behind when it runs: the check that a command ran."""
+        return [sys.executable, "-c", PY_TOUCH, path]
+
+    def child(self, body, call, **env):
+        """Run `call` in a child Python process, after `body`, with the queue's variables set from `env`. A case patches the queue in
+        `body`, so no patch or cache outlives its child. -> the finished process."""
+        code = LAUNCH % {"hooks": HERE, "body": body, "call": call}
+        return subprocess.run([sys.executable, "-c", code], env=dict(os.environ, **env), stdin=subprocess.DEVNULL,
+                              capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
+
+    def queued_call(self, repo_dir, remote, cmd):
+        """The call that runs queued() with CMD on the store that --repo-dir and --remote name (both None: the default store)."""
+        return "sys.exit(q.queued(argparse.Namespace(repo_dir=%r, remote=%r, work='lint'), %r, 5))" % (repo_dir, remote, cmd)
 
 
 @unittest.skipIf(os.name == "nt", WINDOWS_SKIP)
@@ -1950,6 +1989,181 @@ class CompileCostTest(CompileCase):
         self.assertLessEqual(starts, 3 + 2 * 2, "a 2 s wait started git %d times, the pin is 7" % starts)
         self.open_latch("H")
         self.finish(holder)
+
+
+class CompileLocalStoreTest(CompileCase):
+    """Step G of the CPU queue. The default store is a local bare repo at CLAUDE_CONFIG_DIR/state/compile-queue.git, used as its own
+    --repo-dir with remote `.`. A run on the default store loads no sim-lease. Windows queues only with COMPILE_SLOTS. A stale .lock is
+    removed and the run takes; a young .lock reads unread and stays. The daily prune drops old unreachable objects. Each run is a child
+    Python process with no shell shim, so these cases run on Windows as well.
+    """
+
+    def ok_cmd(self):
+        return [sys.executable, "-c", "pass"]
+
+    def queue_env(self, **extra):
+        """The queue's variables for a case: one slot, on a host whose id is fixed, so the cell's name is known."""
+        env = {"COMPILE_QUEUE_HOST": QUEUE_HOST, "COMPILE_QUEUE_CPUS": "1", "COMPILE_SLOTS": "1"}
+        env.update(extra)
+        return env
+
+    def bare_store(self):
+        """The default store's path under this case's config folder."""
+        return os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.git")
+
+    def last_fields(self):
+        """The fields of the queue's last log line, as a dict."""
+        lines = self.log_lines()
+        self.assertTrue(lines, "the run wrote no compile-queue log line")
+        return dict(part.split("=", 1) for part in lines[-1].split() if "=" in part)
+
+    def run_store(self, cmd, body=""):
+        """One queued run on the fixture bare repo, as its own --repo-dir with remote `.`: the shape of the default store."""
+        return self.child(body, self.queued_call(self.remote, ".", cmd), **self.queue_env())
+
+    def cell_dir(self):
+        return os.path.join(self.remote, "refs", "heads", "lease")
+
+    def cell_name(self):
+        return slot_name(QUEUE_HOST, 1)
+
+    def plant_lock(self, old):
+        """The .lock a writer leaves on the cell's ref in the fixture bare repo. Old: its mtime is OLD_STAMP; young: its mtime is the write."""
+        path = os.path.join(self.cell_dir(), self.cell_name() + ".lock")
+        os.makedirs(self.cell_dir(), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("held by another writer\n")
+        if old:
+            os.utime(path, (OLD_STAMP, OLD_STAMP))
+        return path
+
+    def extra_files(self):
+        """The files in the cell's ref folder other than the cell's ref: a .lock, or a renamed copy of one, left behind."""
+        return [name for name in os.listdir(self.cell_dir()) if name != self.cell_name()]
+
+    def test_default_run_keeps_cells_in_local_bare_repo(self):
+        """The default store of a queued run is the local bare repo under CLAUDE_CONFIG_DIR, and its lease ref is there. The launcher sets
+        queue_off False, so the run queues on any host; on Windows COMPILE_SLOTS is the switch."""
+        call = "q.queue_off = lambda: False\nsys.exit(q.main(['run', '--', *%r]))" % (self.ok_cmd(),)
+        proc = self.child("", call, **self.queue_env())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        bare = self.bare_store()
+        self.assertTrue(os.path.isdir(bare), "no local bare repo at %s: the default run kept its cell elsewhere" % bare)
+        refs = git(bare, "for-each-ref", "--format=%(refname)", "refs/heads/lease/").stdout.split()
+        self.assertTrue(any(ref.startswith("refs/heads/lease/compile-") for ref in refs),
+                        "the local bare repo holds no compile cell: %s" % refs)
+
+    def test_mac_run_loads_no_sim_lease(self):
+        """A run on the default store loads no bin/sim-lease. The case calls queued() in a child, not main(): main() skips on Windows, so
+        on a Windows host the store is the one a Mac run would use."""
+        mark = os.path.join(self.base, "sim-lease-loaded")
+        body = ("def loaded(*args, **kwargs):\n"
+                "    open(%r, 'w').close()\n"
+                "    raise RuntimeError('bin/sim-lease was loaded')\n"
+                "q.sim_lease = loaded\n") % mark
+        proc = self.child(body, self.queued_call(None, None, self.ok_cmd()), **self.queue_env())
+        self.assertFalse(os.path.exists(mark), "a run on the default store loaded bin/sim-lease (child exit %s): its cells belong in the "
+                         "local bare repo" % proc.returncode)
+
+    @unittest.skipUnless(os.name == "nt", "the Windows queue: COMPILE_SLOTS on Windows is the switch this case names")
+    def test_windows_compile_slots_1_second_run_waits(self):
+        """On Windows with COMPILE_SLOTS=1, a run that finds the one slot held waits (it prints `waiting:`) and runs its command only after
+        the holder gives the slot back. Latches hold each run's command, so the order is fixed by the files, not by a clock."""
+        self.spawn("holder", ["--wait", "120"], self.py_latch_cmd("holder"), env=self.queue_env())
+        self.wait_until(lambda: os.path.exists(self.started_path("holder")), "the holder's command never started", SLOT_WAIT_CAP_S)
+        waiter = self.spawn("waiter", ["--wait", "120"], self.py_latch_cmd("waiter"), env=self.queue_env())
+        self.wait_until(lambda: "waiting:" in self.text("waiter") or os.path.exists(self.started_path("waiter")),
+                        "the second run neither waited nor started its command", SLOT_WAIT_CAP_S)
+        self.assertIn("waiting:", self.text("waiter"), "the second run started its command at once: no slot was held for it")
+        self.open_latch("holder")
+        self.wait_until(lambda: os.path.exists(self.started_path("waiter")), "the second run never took the slot the holder gave back",
+                        SLOT_WAIT_CAP_S)
+        self.open_latch("waiter")
+        self.assertEqual(self.finish(waiter, SLOT_WAIT_CAP_S), 0, "the second run did not exit 0: %s" % self.text("waiter").strip())
+        self.assertEqual(self.last_fields().get("kind"), "taken", "the second run's grant is not kind=taken: %s" % self.log_lines()[-1:])
+
+    @unittest.skipUnless(os.name == "nt", "the Windows skip is the one this control names")
+    def test_windows_without_compile_slots_skips_no_store(self):
+        """Control: on Windows a run with no COMPILE_SLOTS takes the skip path at once, logs kind=skip with no slot, and creates no store."""
+        proc = self.spawn("noslots", [], self.ok_cmd(), env={"COMPILE_QUEUE_HOST": QUEUE_HOST})
+        self.assertEqual(self.finish(proc), 0, "exit %s: %s" % (proc.returncode, self.text("noslots").strip()))
+        fields = self.last_fields()
+        self.assertEqual(fields.get("kind"), "skip", "kind=%s: a Windows run with no COMPILE_SLOTS, want skip" % fields.get("kind"))
+        self.assertEqual(fields.get("slot"), "-", "slot=%s: a slot was taken with no COMPILE_SLOTS" % fields.get("slot"))
+        self.assertFalse(os.path.exists(self.bare_store()), "a Windows run with no COMPILE_SLOTS created the local store")
+
+    def test_stale_lock_is_removed_and_the_run_takes(self):
+        """A .lock on the cell's ref with an mtime far older than PUSH_TIMEOUT_S is one a dead writer left: the run removes it, takes the
+        slot, and leaves no copy of it behind."""
+        lock = self.plant_lock(old=True)
+        proc = self.run_store(self.ok_cmd())
+        self.assertEqual(proc.returncode, 0, "exit %s: the stale .lock refused the take: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertFalse(os.path.exists(lock), "the stale .lock is still there after the run")
+        self.assertEqual(self.extra_files(), [], "a copy of the stale .lock was left behind")
+        self.assertEqual(self.last_fields().get("kind"), "taken", "kind=%s: a stale .lock, want taken" % self.last_fields().get("kind"))
+
+    def test_daily_prune_drops_old_unreachable_keeps_live(self):
+        """The daily prune of the store drops an unreachable object three days old and keeps a reachable one of the same age. The fixture
+        repo turns off gc and autogc, so only the queue can prune it."""
+        bare = self.remote
+        git(bare, "config", "gc.auto", "0")
+        git(bare, "config", "receive.autogc", "false")
+        old = git(bare, "hash-object", "-w", "--stdin", stdin="unreachable fixture\n").stdout.strip()
+        live = git(bare, "hash-object", "-w", "--stdin", stdin="reachable fixture\n").stdout.strip()
+        tree = git(bare, "mktree", stdin="100644 blob %s\tkeep.txt\n" % live).stdout.strip()
+        commit = git(bare, "commit-tree", tree, "-m", "keep").stdout.strip()
+        git(bare, "update-ref", "refs/heads/keep-live", commit)
+        for sha in (old, live, tree, commit):
+            os.utime(os.path.join(bare, "objects", sha[:2], sha[2:]), (OLD_STAMP, OLD_STAMP))
+        self.assertEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0, "precondition: the unreachable object is missing")
+        proc = self.run_store(self.ok_cmd())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertNotEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0,
+                            "an unreachable object three days old survived the run: the daily prune did not run")
+        self.assertEqual(git(bare, "cat-file", "-e", live, check=False).returncode, 0,
+                         "a reachable object three days old was pruned")
+
+    def test_cannot_lock_ref_unmoved_is_unread_not_refused(self):
+        """A push that reports `cannot lock ref` while the ref is unmoved means another writer holds the ref's lock. The run reads the store
+        as unread and runs its command with no slot. The patch makes the first push fail that way, and leaves the lock such a writer
+        leaves, so no real race is needed."""
+        lock = os.path.join(self.cell_dir(), self.cell_name() + ".lock")
+        os.makedirs(self.cell_dir(), exist_ok=True)
+        mark = os.path.join(self.base, "ran")
+        body = ("real = lease._git\n"
+                "refused = []\n"
+                "def refuse_first_push(repo, args, timeout, input=None):\n"
+                "    if 'push' in args and not refused:\n"
+                "        refused.append(1)\n"
+                "        open(%r, 'w').close()\n"
+                "        return 1, '', \"error: cannot lock ref 'refs/heads/lease/x': Unable to create the lock: File exists.\"\n"
+                "    return real(repo, args, timeout, input)\n"
+                "lease._git = refuse_first_push\n") % lock
+        proc = self.child(body, self.queued_call(self.remote, ".", self.py_touch_cmd(mark)), **self.queue_env())
+        self.assertEqual(proc.returncode, 0, "exit %s: a `cannot lock ref` push with the ref unmoved refused the run: %s"
+                         % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.exists(mark), "the run's command did not run")
+        self.assertNotEqual(self.last_fields().get("kind"), "refused", "the run logged kind=refused")
+
+    def test_young_lock_never_removed(self):
+        """Control: a young .lock on the cell's ref stays where it is, with no copy beside it. The run may refuse or read unread; it never
+        removes the lock."""
+        lock = self.plant_lock(old=False)
+        self.run_store(self.ok_cmd())
+        self.assertTrue(os.path.exists(lock), "a young .lock was removed by the run")
+        self.assertEqual(self.extra_files(), [os.path.basename(lock)], "the run left a copy beside the young .lock: %s" % self.extra_files())
+
+    def test_young_lock_reads_unread(self):
+        """A young .lock on the cell's ref, with the ref unmoved, reads the store as unread: the run takes no slot, runs its command, logs
+        kind=unread, and leaves the lock where it is."""
+        lock = self.plant_lock(old=False)
+        mark = os.path.join(self.base, "ran")
+        proc = self.run_store(self.py_touch_cmd(mark))
+        self.assertEqual(proc.returncode, 0, "exit %s: a young .lock refused the run: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertTrue(os.path.exists(mark), "the run's command did not run")
+        kind = self.last_fields().get("kind")
+        self.assertEqual(kind, "unread", "kind=%s: a young .lock with the ref unmoved, want unread" % kind)
+        self.assertTrue(os.path.exists(lock), "the young .lock was removed")
 
 
 class LeaseReadRefsTest(LeaseCase):
