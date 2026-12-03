@@ -2186,6 +2186,62 @@ def case_past_rulings_finds_a_ledger_gripe():
           LEDGER_GRIPE_MARK in text, "%s | unknown: %s" % (text[:300], str(unknown)[:200]))
 
 
+# ------------------------------------------------------------------ a refusal's cite: notes, todo items and gripes
+#
+# question_form.ruling_cite classes a refusal reason against the ids the model was shown. A reason that opens with a
+# record id of a RECORD_FOLDERS folder that was not shown is "bogus"; a reason that names a shown id is "cited". Each case
+# calls ruling_cite on the id list a judge would be shown, so the fixture is the list alone: no repo, no temp folder.
+CITE_SHOWN = ["decisions/quartz-control"]  # the one shown id in the bogus cases
+CITE_SHOWN_NOTE = ["decisions/quartz-control", "notes/zephyr-note"]  # the shown note in the cited cases
+
+
+def _cite_case(name, record, shown, reason, ids, want):
+    """ruling_cite(reason, ids) is `want`. `record` is the id the reason names; `shown` says whether `ids` holds it."""
+    import question_form  # the one form check (hooks/question_form.py)
+    fn = getattr(question_form, "ruling_cite", None)
+    check("ruling cite: question_form.ruling_cite exists", callable(fn), "missing function")
+    if not callable(fn):
+        return
+    check("ruling cite (scope): %s is %s in the ids" % (record, "shown" if shown else "not shown"),
+          (record in ids) == shown, "ids %r" % (ids,))
+    got = fn(reason, ids)
+    check("ruling cite: " + name, got == want, "%r is classed %r, not %r" % (reason, got, want))
+
+
+def case_refusal_naming_an_unshown_note_is_bogus():
+    _cite_case("a refusal opening with an unshown notes/ id is bogus", "notes/zephyr-unshown", False,
+               "notes/zephyr-unshown: the note settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_naming_an_unshown_todo_item_is_bogus():
+    _cite_case("a refusal opening with an unshown todo/ id is bogus", "todo/7", False,
+               "todo/7: the item settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_naming_an_unshown_gripe_is_bogus():
+    _cite_case("a refusal opening with an unshown gripes/ id is bogus", "gripes/zephyr-gripe", False,
+               "gripes/zephyr-gripe: the gripe settles it.", CITE_SHOWN, "bogus")
+    _cite_case("a refusal opening with an unshown gripes/line- id is bogus", "gripes/line-3", False,
+               "gripes/line-3: the gripe settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_citing_an_unshown_decision_is_bogus():
+    # The control: a decisions/ id was already bogus when unshown, so the bogus path is reached on both commits.
+    _cite_case("a refusal opening with an unshown decisions/ id is bogus (control)", "decisions/zephyr-unshown", False,
+               "decisions/zephyr-unshown: the ruling settles it.", CITE_SHOWN, "bogus")
+
+
+def case_refusal_citing_a_shown_note_is_cited():
+    # The control: the full id of a shown note was already cited on the code before this change.
+    _cite_case("a refusal citing a shown notes/ id is cited (control)", "notes/zephyr-note", True,
+               "notes/zephyr-note: already decided.", CITE_SHOWN_NOTE, "cited")
+
+
+def case_refusal_citing_a_shown_note_by_docs_path_is_cited():
+    _cite_case("a refusal citing a shown notes/ id by its docs/notes/<x>.md path is cited", "notes/zephyr-note", True,
+               "docs/notes/zephyr-note.md: already decided.", CITE_SHOWN_NOTE, "cited")
+
+
 # ------------------------------------------------------------------ past rulings: owner sentences past the index cap
 #
 # A decision's `## The ruling` section is cut to question_form.INDEX_CAP characters in the judge's index, so an owner
@@ -4824,6 +4880,9 @@ def main():
                  case_past_rulings_skips_the_debt_notes_file,
                  case_past_rulings_finds_a_note_and_a_todo_item, case_past_rulings_empty_or_absent_stores_never_refuse,
                  case_past_rulings_full_notes_store_keeps_the_rare_word_inside_the_cap, case_past_rulings_finds_a_ledger_gripe,
+                 case_refusal_naming_an_unshown_note_is_bogus, case_refusal_naming_an_unshown_todo_item_is_bogus,
+                 case_refusal_naming_an_unshown_gripe_is_bogus, case_refusal_citing_an_unshown_decision_is_bogus,
+                 case_refusal_citing_a_shown_note_is_cited, case_refusal_citing_a_shown_note_by_docs_path_is_cited,
                  case_past_ruling_owner_sentence_past_the_cap_reaches_the_line,
                  case_past_ruling_owner_sentence_inside_the_cap_reaches_the_line,
                  case_past_ruling_section_without_owner_sentence_is_cut_at_the_cap,
