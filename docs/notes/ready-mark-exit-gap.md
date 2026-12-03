@@ -1,0 +1,1 @@
+- ready-mark-exit-gap: the time from the ready-mark hook's exit to the mark landing is unmeasured (decision ready-mcp-mark-guard, Cost line).
