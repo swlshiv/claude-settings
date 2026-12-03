@@ -7,6 +7,8 @@ Interface the helper must meet:
 - fit(head, items, tail, pointer, field) returns the text to show. The head comes first. Items are kept in order
   from the first. When the text would pass the field's cap, fit keeps the first items that fit, says "N more" for
   the items it left out, shows the pointer, and keeps the tail whole. Under the cap the text is unchanged.
+- fit(..., printed="") takes the text already printed before it. Its size in UTF-16 units comes off the budget, and a
+  cannot-cut fallback counts it too. The cases for it are the PrintedTest ones.
 - emit(event, text) prints the text and never cuts it.
 - A field's cap comes from hooks/limits.json through hooks/limits.py, which the helper finds beside it. Each case
   copies limits.py, hook_text.py and a fixture limits.json into a run folder, so the live file is never read.
@@ -15,6 +17,7 @@ Interface the helper must meet:
 """
 import contextlib
 import importlib.util
+import inspect
 import io
 import json
 import os
@@ -39,6 +42,9 @@ ITEMS = ["item %03d %s" % (n, "x" * 200) for n in range(1, 101)]  # about 21,000
 CHARS_ROW = {"id": "fixture-hook-text-chars", "value": 10000, "unit": "chars", "imposer": "Claude Code hooks",
              "source": "https://example.invalid/hook-text", "date": "2026-12-02",
              "fields": ["additionalContext"], "enforced": True, "verified": True}
+STDOUT_ROW = {"id": "fixture-stdout-chars", "value": 10000, "unit": "chars", "imposer": "Claude Code hooks",
+              "source": "https://example.invalid/stdout", "date": "2026-12-02",
+              "fields": ["stdout"], "enforced": True, "verified": True}
 UNENFORCED_ROW = {"id": "fixture-system-message", "value": 4000, "unit": "chars", "imposer": "Claude Code hooks",
                   "source": "https://example.invalid/system-message", "date": "2026-12-02",
                   "fields": ["systemMessage"], "enforced": False, "verified": False}
@@ -192,6 +198,50 @@ class HookTextTest(FixtureCase):
         self.assertEqual(text, whole, "fit does not print a text with a lone surrogate uncut")
         notes = [ln for ln in err.getvalue().splitlines() if ln.strip()]
         self.assertEqual(len(notes), 1, "fit writes %d stderr lines for a lone surrogate, not one note" % len(notes))
+
+
+class PrintedTest(FixtureCase):
+    """fit(..., printed=): the text already printed before this one counts against the cap, in UTF-16 units."""
+
+    def fit_printed(self, module, head, items, tail, field, printed):
+        """fit with printed=. A module with no printed keyword fails the case by name, before the call, so no TypeError
+        reaches the report."""
+        if "printed" not in inspect.signature(module.fit).parameters:
+            self.fail("fit takes no printed= keyword, so the cut ignores the text already printed")
+        return module.fit(head, items, tail, POINTER, field, printed=printed)
+
+    def test_printed_comes_off_the_budget_in_utf16_units(self):
+        module = self.hook_text(rows=[STDOUT_ROW])
+        printed = "\U0001F600" * 1500  # 1,500 characters, 3,000 UTF-16 units: an emoji is two
+        self.assertEqual(units(printed), 3000, "scope: printed is not 3,000 UTF-16 units")
+        self.assertGreater(units("\n".join([HEAD] + ITEMS + [TAIL])), 10000,
+                           "scope: the list is under the cap, so no cut is due")
+        alone = module.fit(HEAD, ITEMS, TAIL, POINTER, "stdout")
+        self.assertLessEqual(units(alone), 10000, "scope: fit without printed is over the cap")
+        self.assertIn("more not shown", alone, "scope: fit without printed does not cut the list")
+        with_printed = self.fit_printed(module, HEAD, ITEMS, TAIL, "stdout", printed)
+        self.assertLessEqual(units(printed) + units(with_printed), 10000,
+                             "fit with printed= leaves printed plus its text over the 10,000 cap")
+        self.assertIn(TAIL, with_printed, "fit with printed= drops the tail")
+
+    def test_fallback_counts_printed(self):
+        module = self.hook_text(rows=[STDOUT_ROW])
+        head = "Remedy: " + "h" * 4000
+        tail = "Tail: " + "t" * 4000  # head and tail: about 8,000 units, under the cap alone
+        printed = "p" * 3000  # with printed, head and tail no longer fit the cap with the "more" line
+        self.assertLessEqual(units(head) + units(tail) + 100, 10000,
+                             "scope: head and tail do not fit the cap without printed, so the control below proves nothing")
+        alone_err = io.StringIO()
+        with contextlib.redirect_stderr(alone_err):
+            alone = module.fit(head, ITEMS, tail, POINTER, "stdout")
+        self.assertEqual(alone_err.getvalue(), "", "scope: fit without printed writes a stderr note, so the case proves nothing")
+        self.assertNotIn(ITEMS[-1], alone, "scope: fit without printed does not cut the list, so the case proves nothing")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            uncut = self.fit_printed(module, head, ITEMS, tail, "stdout", printed)
+        self.assertIn(ITEMS[-1], uncut, "fit with printed= cuts the list when head, tail and printed pass the cap")
+        self.assertIn(tail, uncut, "fit with printed= drops the tail when head, tail and printed pass the cap")
+        self.assertTrue(err.getvalue().strip(), "fit with printed= writes no stderr note when head, tail and printed pass the cap")
 
 
 class FixtureControlTest(FixtureCase):
