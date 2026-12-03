@@ -103,13 +103,16 @@ STAGED_KEY = "git diff --cached --stat"  # the stable fragment of the staged-dif
 # Non-scope lines in hook order, after the scope line. Builder, test-author, record-writer, designer and any
 # unknown type commit and push; reviewer, Explore, Plan, claude-code-guide and design-reviewer do not, so they
 # get the shorter set. The staged-diff line is not in this list: line_set_check(staged=True) leaves it out.
+# The report line, pinned in full: a report is succinct and kept to the big rocks, and the brief may name a size.
+REPORT_LINE = ("- Keep the report succinct and to the big rocks; the brief may name a size for it. "
+               "Order: Done, Deviations, Input Needed, Next.")
 WRITER_RULES = [
     "Standing rules for this agent:",
     STASH_LINE,
     RESET_LINE,
     "- Push only with: git push origin HEAD:<branch>.",
     "- Make no gh call unless your brief names it.",
-    "- Report in 25 lines or fewer unless the brief sets a cap. Order: Done, Deviations, Input Needed, Next.",
+    REPORT_LINE,
     "- End each commit message with: Co-Authored-By: <model> <noreply@anthropic.com>",
     "- Name no record path in a commit message. The only exception is the Drops-lines: trailer.",
     "- Before you end, stop each server you started, by the $! from the same call or through the harness.",
@@ -119,7 +122,7 @@ READER_RULES = [
     STASH_LINE,
     RESET_LINE,
     "- Make no gh call unless your brief names it.",
-    "- Report in 25 lines or fewer unless the brief sets a cap. Order: Done, Deviations, Input Needed, Next.",
+    REPORT_LINE,
 ]
 # The commit-evidence line goes to every writer: the four writer roles, and a general or missing type, which the hook
 # treats as a writer. Its place in the brief is not pinned here: line_set_check leaves it out, and the commit-evidence
@@ -358,8 +361,8 @@ RULES = [
      ("Push only with", "git push origin HEAD:<branch>")),
     ("rule: no gh call unless the brief names it",
      ("Make no gh call", "unless your brief names it")),
-    ("rule: report cap of 25 lines, then the label order Done, Deviations, Input Needed, Next",
-     ("25 lines or fewer", "Done,", "Deviations,", "Input Needed,", "Next.")),
+    ("rule: report is succinct and kept to the big rocks, a brief may name a size, then the label order Done, Deviations, Input Needed, Next",
+     ("Keep the report succinct and to the big rocks", "the brief may name a size", "Done,", "Deviations,", "Input Needed,", "Next.")),
     ("rule: each commit message ends with the Co-Authored-By trailer",
      ("End each commit message with", "Co-Authored-By: <model> <noreply@anthropic.com>")),
     ("rule: no record path in a commit message, except the Drops-lines trailer",

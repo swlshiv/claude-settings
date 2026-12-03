@@ -40,7 +40,9 @@ RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 CHEAP = os.path.join(ROOT, "bin", "cheap-lints")
 sys.path.insert(0, os.path.join(ROOT, "merge"))
+sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and of the pattern that reads its line
+from git_bash import to_python_literal_path  # noqa: E402  the one home of the python literal path (hooks/git_bash.py)
 
 WORKFLOW = """\
 name: cheap-lints fixture
@@ -268,7 +270,7 @@ def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=Non
     this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the base instead: T removes and adds those
     files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
     -> (repo, the base commit's full sha, recorded as the commit is made)."""
-    repo = make_fixture(case, config_text(checks), workflow=PROBE_WORKFLOW.replace("__PROBE__", os.path.join(case, "probe.log")))
+    repo = make_fixture(case, config_text(checks), workflow=PROBE_WORKFLOW.replace("__PROBE__", to_python_literal_path(os.path.join(case, "probe.log"))))
     write_files(repo, base_files)
     fixture_git(repo, case, "add", "-A")
     fixture_git(repo, case, "commit", "-q", "-m", "base")

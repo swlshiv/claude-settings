@@ -46,8 +46,16 @@ One full `checks` run after the records step took 44 min (run 43583006785, PR 33
 PR merges (triage's approximate walk of PR merges, two overlapping windows: 4 of 11 since Nov 13, 20 of 38 since
 Nov 10). The draft step refuses a claim head,
 so the claim cannot move earlier. A resumed claim with a stale page still pushes the page, for the same
-reason. When only the page conflicts with the base, the tool rebuilds it on the merged tree. That heal is
-unchanged. Owner ask to stop the double CI run: Oct 31 14:12 CDT, repeated Nov 1 20:51 CST.
+reason. When only `docs/records.md` conflicts with the base, a ready `--confirm` on the default base repairs it and
+keeps the proof (owner ruling 22e, the records-page repair, 11:02 CST Dec 1, 2026, typed "approved"):
+"repair and keep the proof. The tool takes main's index, merges main in, rebuilds the index, and keeps the
+existing proof. Gain: no lost pass and no extra CI run. Lose: the repaired head has no CI run of its own; a
+clean merge of main already carries proof that way today." It pushes three commits: the base's page, a clean
+merge of the base, and the rebuilt page. Only that exact form carries the proof (`proven_head`). The review on the PR's head covers the repaired head, because the repair adds only the base's page, a clean merge of the base and the rebuilt page. A conflict on
+any other path, a claim to make, a draft, and `--ready` still refuse. A 22e merge can rest on a lane-lint PASS
+alone here, because this repo's requiredChecks is first-proof. The preview names the repair. A rebuild that
+changes nothing refuses, so the run pushes nothing. Owner ask to stop the double CI run: Oct 31 14:12 CDT,
+repeated Nov 1 20:51 CST.
 
 A lane never commits a change to `docs/records.md`, not even one made by `lint/hook_catalog.py`. PR CI
 already accepts a stale page (`lint/hook_catalog.py --check` waives it on a PR run and on a dispatched run of a branch other than main). The guard `records-page`

@@ -20,9 +20,10 @@ from guard_core import (
     REPLAY_MARKS, command_indexes, dir_before_segment, heredoc_heads, inline_script, inner_commands, own_heredoc_bodies, resolve_command, resolve_default_base, segment_tokens, split_segments,
     is_cloud, lint_dir, shell_abs, strip_heredoc_bodies, strip_redirections,
 )
+import guard_core  # attribute call keeps `refuse` readable by rule_audit; a nested `refuse` below keeps its own name
 import own_session  # the one home of the own get_session read, small so report_guard imports it too
 from required_check import REQUIRED_CHECK  # the one home of the rollup job's name
-from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
+from shared_names import opens_fence, BUILD_TAG, CONSULTANT_TAG, CREATE_SESSION_TOOL, DATA_TOOL, LANE_BRIEF_MARKER, LANE_GRANT_MARKER, LANE_TAG, REPO_TAG, SETTINGS_REPO, STEP_TAG, TASK_NOTIFICATION_TAG, TOPIC_TAG, grant_line_holds_words, is_lane_create_session, lane_head_refs, lane_tags, repo_tag_names  # the one home of the lane tags and head refs, shared with the roadmap build
 from guard_pointer import (
     pointer_checkout,
 )
@@ -673,8 +674,9 @@ def ready_push_hit(stripped: str, cwd: str, read_verb):
     return warning
 
 
-def _ready_push_pulls(where: str):
-    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run."""
+def _ready_push_pulls(where: str, repo: str = ""):
+    """(host, [(number, pull request fields)]) of the open pull requests, or (None, why) when the read cannot run. `repo` is the
+    OWNER/NAME a `-R` flag names; empty reads the repo of `where`."""
     module = merge_module()
     if module is None:
         return None, "the merge tool could not be loaded"
@@ -682,7 +684,7 @@ def _ready_push_pulls(where: str):
     required = "protection" if isinstance(pinned, UnknownPin) else pinned or "protection"  # an unread pin judges the push as on main: the list read needs no pin, and ready_push_hit reports the string
     try:
         with module.shared_deadline(READY_PUSH_LIST_SECONDS):
-            host = module.Host(required=required, cwd=os.path.normpath(where))
+            host = module.Host(required=required, cwd=os.path.normpath(where), repo=repo or None)
             return host, host.open_prs()
     except subprocess.TimeoutExpired:  # its text names the resolved program path
         return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
@@ -713,6 +715,151 @@ def _ready_push_run(host, number: int, head: str):
         return "red", ""
     done = rows and all(r.get("status") == "completed" for r in rows)
     return ("green" if done else "pending"), ""
+
+
+# ---- a manual workflow run on the head of an open pull request (rule dispatch-pr-head)
+# A BANDAID. The cause is that the merge tool counts a workflow_dispatch run on a pull request's head as that pull request's own run
+# (Host.runs reads every event; judge_runs keeps the newest run per workflow), so a red manual run blocks the merge until the head
+# moves. This guard stops the mistake that makes the run; the merge tool's counting is the owner's to change.
+# `gh workflow run <workflow> --ref X` is refused when X, or a local origin branch at X's commit, is the head of an open pull request
+# (a draft too) whose head already shows any run: queued, in progress or completed, a skipped one too. A head that shows no run is
+# allowed. A failed read is allowed, with one stderr line, as ready-pr-push allows it
+# (decision dispatch-not-on-pr-head). No tag form, and no `gh api .../dispatches` form.
+# A ref of `$(git branch --show-current)` or `$(git rev-parse --abbrev-ref HEAD)` is read as the folder's current branch, with git. Any
+# other ref that holds `$` or a backtick cannot be read: it is allowed with one stderr line and no gh call.
+# `-R <repo>` names the repo to gate on: the folder's merge-tool stamp is not read for it, and the open-pull-request list is the gate.
+# Cost: nothing is read unless a segment is `gh workflow run` with a ref that is not main or master. Then, in a repo that uses the merge
+# tool and runs CI, or in the repo `-R` names: local git reads (the folder's current branch, the default-branch lookup, the ref's tracking commit), one
+# open-pull-request list read (a gh call per 100 open pull requests, one for a repo with 100 or fewer), and one run-list read per matched
+# pull request head, so two gh calls for the one pull request a ref names. Each gh read has its own 10 s deadline. No timer, no process left running.
+DISPATCH_VALUE_FLAGS = ("-f", "-F", "--raw-field", "--field")  # flags whose next word is an input, never the ref
+DISPATCH_REPO_NAME = re.compile(r"^(?:https?://)?(?:[^/\s]+/)?([^/\s]+/[^/\s]+?)(?:\.git)?/?$")  # OWNER/NAME, HOST/OWNER/NAME or a URL
+DISPATCH_BRANCH_READS = {  # the two refs read as the folder's current branch, and the git read that answers each
+    "$(git branch --show-current)": ("branch", "--show-current"),
+    "$(git rev-parse --abbrev-ref HEAD)": ("rev-parse", "--abbrev-ref", "HEAD"),
+}
+DISPATCH_PR_HEAD_REASON = (
+    "Rule (Git, manual runs): this manual run goes to a ref whose commit is the head of open pull request #%s, and that head already "
+    "shows a run: queued, in progress or completed. The run's check runs attach to that commit, and the merge reads every check run on the head, so a red job "
+    "in this run blocks that merge until the head moves. "
+    "Remedy: to run these jobs on the same code, make a new branch for this run with one empty commit on top "
+    "(`git commit --allow-empty`), push it, run the workflow on that new branch, and delete that branch when the run ends. "
+    "A new branch at the same commit does not help: it marks the same commit. "
+    "The new branch is not on main, so deleting it goes through the archive push and leaves an archive branch. "
+    "(decision dispatch-not-on-pr-head) "
+    + COMPLY_TAIL
+)
+DISPATCH_PR_HEAD_WARNING = "dispatch-pr-head: the %s read failed (%s), so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
+DISPATCH_REF_WARNING = "dispatch-pr-head: the ref of this manual run cannot be read, so the manual run is allowed unchecked (decision dispatch-not-on-pr-head)"
+
+
+def _dispatch_call(rest):
+    """(ref, repo) of a `gh workflow run` call read by gh_call_of, else None. The last `--ref`, `--ref=X`, `-r X`, `-rX` or `-r=X`
+    wins. A `-f ref=X` input is an input, never the ref. `repo` is the `-R` value, or "" when the call names none."""
+    if rest[:2] != ["workflow", "run"]:
+        return None
+    args = rest[2:]
+    if "-h" in args or "--help" in args:
+        return None  # help runs nothing
+    ref = repo = ""
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        taken = _gh_root_repo_flag(args, index)
+        if taken == 2:
+            repo = args[index + 1] if index + 1 < len(args) else ""
+        elif taken == 1:
+            repo = arg.split("=", 1)[1] if arg.startswith("--repo=") else arg[2:].removeprefix("=")
+        elif arg in ("--ref", "-r"):
+            ref = args[index + 1] if index + 1 < len(args) else ""
+            taken = 2
+        elif arg.startswith("--ref="):
+            ref = arg[len("--ref="):]
+        elif arg.startswith("-r") and not arg.startswith("--"):
+            ref = arg[2:].removeprefix("=")
+        elif arg in DISPATCH_VALUE_FLAGS:
+            taken = 2
+        index += taken or 1
+    found = DISPATCH_REPO_NAME.match(repo)
+    return ref, found.group(1) if found else repo
+
+
+def _dispatch_ref(where: str, ref: str):
+    """The branch name the call's ref reads as, or None when it cannot be read. `refs/heads/` is dropped. The two current-branch
+    substitutions read the folder's branch with git (None when git answers nothing, such as a detached HEAD); any other ref with
+    `$` or a backtick is a shell word the guard cannot resolve."""
+    ref = " ".join(ref.split())
+    if ref in DISPATCH_BRANCH_READS:
+        found = _git(where, *DISPATCH_BRANCH_READS[ref])
+        name = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+        return name if name and name != "HEAD" else None
+    if "$" in ref or "`" in ref:
+        return None
+    return ref.removeprefix("refs/heads/")
+
+
+def _dispatch_matches(where: str, ref: str, rows):
+    """The (number, head) of each open pull request the ref names, branch match first: the one whose branch is the ref in this repo
+    (a fork's pull request on the same name does not match), and the one whose head is the commit of the local origin branch of that
+    name. One local git read, for the second."""
+    found = _git(where, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/%s^{commit}" % ref)
+    tip = found.stdout.strip() if found is not None and found.returncode == 0 else ""
+    hits = [(n, i["head"]) for n, i in rows if i["branch"] == ref and i["head_repo"] in (None, i["base_repo"])]
+    hits += [(n, i["head"]) for n, i in rows if tip and i["head"] == tip and (n, i["head"]) not in hits]
+    return hits
+
+
+def _dispatch_run_shown(host, head: str):
+    """(True or False, "") when the head's run list says whether it shows a run, of any status, else (None, why) when the read cannot run."""
+    try:
+        with merge_module().shared_deadline(READY_PUSH_LIST_SECONDS):
+            runs = host.runs(head)
+    except subprocess.TimeoutExpired:  # its text names the resolved program path
+        return None, "a read timed out after %d s" % READY_PUSH_LIST_SECONDS
+    except Exception as e:  # a Stop, a missing gh, malformed JSON: all unread
+        return None, " ".join(str(e).split()) or type(e).__name__
+    return bool(runs), ""
+
+
+def shell_hit(call):
+    """Refuse a `gh workflow run` whose ref is the head of an open pull request that shows a run (rule dispatch-pr-head).
+    A failed read, or a ref the guard cannot read, lets the call through with one stderr line."""
+    stripped = getattr(call, "stripped", None)
+    if not stripped or "workflow" not in stripped:
+        return
+    pulls = {}  # (folder, repo) -> (host, open pull requests) or the failure text: one list read per folder and repo
+    warning = None
+    for segment in split_segments(stripped):
+        rest = None if merge_tool_args(segment) is not None else gh_call_of(segment)
+        found = _dispatch_call(rest) if rest else None
+        if not found or not found[0]:
+            continue
+        repo = found[1]
+        where = push_target(segment, stripped, call.cwd)[0]
+        if repo:  # the repo `-R` names is the gate: the folder's stamp says nothing about it
+            where = where or call.cwd
+        elif not where or not uses_merge_tool(where) or runs_no_ci(where):
+            continue
+        ref = _dispatch_ref(where, found[0])
+        if ref is None:
+            warning = warning or DISPATCH_REF_WARNING
+            continue
+        if ref in DEFAULT_BRANCH_FALLBACK or ref == resolve_default_base(where):
+            continue
+        if (where, repo) not in pulls:
+            pulls[where, repo] = _ready_push_pulls(where, repo)
+        host, rows = pulls[where, repo]
+        if host is None:
+            warning = warning or DISPATCH_PR_HEAD_WARNING % ("pull request list", cap_safe(rows, 120))
+            continue
+        for number, head in _dispatch_matches(where, ref, rows):
+            shown, why = _dispatch_run_shown(host, head)
+            if shown:
+                guard_core.refuse(call.tool, "deny", "dispatch-pr-head", DISPATCH_PR_HEAD_REASON % number, "manual run on #%s" % number)
+            elif shown is None:
+                warning = warning or DISPATCH_PR_HEAD_WARNING % ("workflow run list", cap_safe(why, 120))
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 # ---- a lane commit of the generated records page (decision records-index-at-merge)
@@ -2482,14 +2629,15 @@ READY_RUN_FLAGS = ("--ready", "--confirm")
 READY_MARK_REASON = (
     "Rule (Git, ready-mcp-mark-guard): no `merge %(n)s --ready` run in this session passed its ready checks on %(head)s. A ready mark made without that pass "
     "skips the ready checks and the records step, so the confirm refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15). "
-    "Remedy: run `merge %(n)s --ready` in this session and let it pass, then retry this call once its draft run shows. "
+    "Remedy: run `merge %(n)s --ready` as its own command in this session and let it pass, then repeat this call as a separate command once its draft run shows. "
     "%(bg)s(decision ready-mcp-mark-guard, a ready mark needs a ready pass on the head)"
 )
-# Added when a background `merge <pr> --ready` run of this session has an output file that nothing read yet: the pass counts only once the transcript reads it.
+# Added when a background `merge <pr> --ready` run of this session has an output file that nothing counted yet: no completed notice names it and no read of it shows.
 READY_MARK_BG_NOTE = (
-    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s and no read of it shows: "
-    "Read that output file once the run finishes, then repeat the call. "
+    "A background `merge %(n)s --ready` run of this session wrote its output to %(path)s, and no completed notice or read of it shows: "
+    "wait for its completion notice, or Read that output file once the run finishes, then repeat the call. "
 )
+READY_OUTPUT_READ_MAX = 4_000_000  # bytes read from the end of a counted run's output file: the pass line is printed last
 
 
 def _ready_stood_shas(text: str, merge) -> set:
@@ -2518,28 +2666,51 @@ def _started_in_background(tool_input, rec, text: str) -> bool:
             or any(marker in text for marker in READY_BACKGROUND_MARKERS))
 
 
-def _ready_pass_shas(transcript: str, merge, unread=None):
-    """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
-    transcript cannot be read. A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there, _started_in_background): a Read of the output file, or a
-    Bash or PowerShell command that names it, whose result holds the run's lines. The output path is the one the run's start result names
-    (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing. The guard never opens the file.
-    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run whose file no call read.
-    That only feeds the refusal's text and never changes the shas."""
-    from guard_core import lint_dir  # lazy: the one home of where lint/ is
-    lint = lint_dir()
-    if lint not in sys.path:
-        sys.path.insert(0, lint)
+def _result_text(result) -> str:
+    """The text of one tool_result block: its string content, or the text blocks of a list content joined with a space."""
+    content = result.get("content")
+    return content if isinstance(content, str) else " ".join(
+        b.get("text", "") for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+
+
+def _notice_text(rec) -> str:
+    """The text of a task notice record, else '': a user record whose content is a string or holds text blocks (never a tool result, whose text may
+    quote a notice), or a queued_command attachment's prompt. stall_watch scan_jobs reads the same two forms."""
+    if rec.get("type") == "attachment":
+        att = rec.get("attachment")
+        prompt = att.get("prompt") if isinstance(att, dict) else None
+        return prompt if isinstance(prompt, str) else ""
+    if rec.get("type") != "user":
+        return ""
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(b["text"] for b in content if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str))
+    return ""
+
+
+def _read_output_file(path: str):
+    """The last READY_OUTPUT_READ_MAX bytes of the file at `path` as text, or None when it cannot be read."""
     try:
-        import _transcript
-        records = _transcript.read_transcript(transcript)
-        result_path = importlib.import_module("stall_watch").RESULT_PATH
-    except Exception:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - READY_OUTPUT_READ_MAX))
+            return handle.read().decode("utf-8", "replace")
+    except OSError:
         return None
+
+
+def _scan_ready_records(records, merge, tools, outputs: dict, read_paths: set, shas: set, spawned=None) -> None:
+    """Add to `shas` the shas that the records of one transcript stand for (see _ready_pass_shas). `tools` is (the _transcript module, the stall_watch
+    module). `outputs` and `read_paths` hold the background-run bookkeeping of that transcript and are filled here. A dict passed as `spawned` is filled
+    with the agent ids that this transcript's own Agent results carry."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: guard_checkout imports this module
+    _transcript, stall = tools
     ready_calls = {}  # ready call id -> its input: only a background start result names an output file
     read_calls = set()
-    outputs = {}  # output file of each background ready run seen so far -> its start command
-    read_paths = set()
-    shas = set()
+    spawn_calls = set()
+    counted = set()  # output files that a completed notice already counted
     for rec in records:
         for use in _transcript.tool_uses(rec):
             tool_input = use.get("input") or {}
@@ -2555,19 +2726,77 @@ def _ready_pass_shas(transcript: str, merge, unread=None):
             elif shell and any(path in command for path in outputs):
                 read_calls.add(use["id"])
                 read_paths.update(path for path in outputs if path in command)
+            elif spawned is not None and use.get("name") in SPAWN_TOOLS:
+                spawn_calls.add(use["id"])
         for result in _transcript.tool_results(rec):
-            content = result.get("content")
-            text = content if isinstance(content, str) else " ".join(
-                b.get("text", "") for b in content or [] if isinstance(b, dict) and isinstance(b.get("text"), str))
+            text = _result_text(result)
             if result.get("tool_use_id") in read_calls:
                 shas |= _ready_stood_shas(text, merge)
             elif result.get("tool_use_id") in ready_calls:
                 shas |= _ready_stood_shas(text, merge)
-                started = result_path.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
+                started = stall.RESULT_PATH.search(text) if _started_in_background(ready_calls[result["tool_use_id"]], rec, text) else None
                 if started:
                     outputs[started.group(1)] = ready_calls[result["tool_use_id"]].get("command")
+            elif result.get("tool_use_id") in spawn_calls:
+                tur = rec.get("toolUseResult")
+                if isinstance(tur, dict) and isinstance(tur.get("agentId"), str):
+                    spawned[tur["agentId"]] = True
+        notice = _notice_text(rec) if outputs else ""  # no background ready start yet: no notice can name its file
+        for note in notice.split(TASK_NOTIFICATION_TAG)[1:]:
+            status, named = stall.TASK_STATUS.search(note), stall.NOTICE_OUTPUT.search(note)
+            path = named.group(1).strip() if named else ""
+            if not status or status.group(1).strip().lower() != "completed" or path not in outputs or path in counted:
+                continue
+            counted.add(path)  # one read per file, a missing file included
+            body = _read_output_file(path)  # the notice names the file, and a ready start of this transcript named the same path
+            if body is not None:
+                read_paths.add(path)
+                shas |= _ready_stood_shas(body, merge)
+
+
+def _ready_pass_shas(transcript: str, merge, unread=None):
+    """The shas that a `--ready` or `--confirm` Bash or PowerShell call of this transcript stood for (_ready_stood_shas), or None when the
+    transcript cannot be read. Each counted pass names its head through its pass line, and the caller matches that sha to the pull request's head.
+    A run in the background stands for its shas once the transcript reads its output (whether it started in the background or the timeout moved it there,
+    _started_in_background): a Read of the output file, or a Bash or PowerShell command that names it, whose result holds the run's lines. The output path
+    is the one the run's start result names (stall_watch RESULT_PATH, the one home of that format), so a pass in any other file counts for nothing.
+    It also stands once a completed task notice of this transcript names that same path (stall_watch NOTICE_OUTPUT): the guard then opens that one file.
+    A failed notice, a path no ready start named and a file with no pass line count nothing.
+    A ready run of an agent this session spawned counts as the parent's run does. The agent ids are those the toolUseResult of this transcript's own
+    Agent results carry, and the only file read for each is `agent-<id>.jsonl` in this session's folder (own_session.agent_transcript_path), from its last
+    READY_OUTPUT_READ_MAX bytes only. The agent files are read newest first and only while ready_budget_left() exceeds READY_MARK_READ_TIMEOUT, so the head
+    read that follows keeps its time: the scan stops and counts nothing more from agents, and the refusal stands.
+    A caller that passes a dict as `unread` gets it filled with {output path: the start command} for each background run of this transcript whose
+    file no notice and no call counted. That only feeds the refusal's text and never changes the shas."""
+    from guard_core import lint_dir  # lazy: the one home of where lint/ is
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    try:
+        import _transcript
+        records = _transcript.read_transcript(transcript)
+        stall = importlib.import_module("stall_watch")
+    except Exception:
+        return None
+    tools = (_transcript, stall)
+    outputs = {}  # output file of each background ready run seen so far -> its start command
+    read_paths = set()
+    shas = set()
+    spawned = {}
+    _scan_ready_records(records, merge, tools, outputs, read_paths, shas, spawned)
     if unread is not None:
         unread.update((path, command) for path, command in outputs.items() if path not in read_paths)
+    from guard_checkout import AGENT_ID  # lazy: guard_checkout imports this module
+    for agent in reversed(list(spawned)):  # the newest agent first: it is the likeliest to hold the pass
+        if ready_budget_left() <= READY_MARK_READ_TIMEOUT:  # keep back the head read's share: a call that runs past the hook's timeout is let through
+            break
+        path = own_session.agent_transcript_path(transcript, agent) if AGENT_ID.match(agent) else ""
+        try:
+            # Only the last READY_OUTPUT_READ_MAX bytes, oldest record first. A run whose start fell before that cut counts nothing.
+            agent_records = list(reversed(list(_transcript.tail_records(path, READY_OUTPUT_READ_MAX)))) if path and os.path.isfile(path) else []
+        except Exception:  # an agent file that cannot be read counts nothing
+            continue
+        _scan_ready_records(agent_records, merge, tools, {}, set(), shas)
     return shas
 
 
@@ -3634,10 +3863,11 @@ def prior_work_lane_hit(tool: str, tool_input):
 
 
 # ---- A lane brief names a slug or a role, never a session id (rule brief-ids-in-roster)
-# A session id as a brief types it, in any case. SESSION_ID_RE (guard_shared_tree) is a full match, so this scans: the id
-# is `session_`, a digit, then letters and digits, so a parameter name such as `session_id` is no id, and a `.md`, a dot or
-# a dash after the id is not part of it.
-_BRIEF_ID = re.compile(r"(?<![A-Za-z0-9_])session_[0-9][A-Za-z0-9]*", re.IGNORECASE)
+# A session id as a brief types it, in any case: the `session_` form, or a local id (own_session._LOCAL_ID, the one home of
+# that shape). SESSION_ID_RE (guard_shared_tree) is a full match, so this scans: a `session_` id is `session_`, a digit, then
+# letters and digits, so a parameter name such as `session_id` is no id, and a `.md`, a dot or a dash after the id is not
+# part of it.
+_BRIEF_ID = re.compile(r"(?<![A-Za-z0-9_])(?:session_[0-9][A-Za-z0-9]*|" + own_session._LOCAL_ID + ")", re.IGNORECASE)
 _DATA_QUOTES = "`\""  # an id with one of these right before it and right after it is data (an incident quote)
 # A line that opens a brief: an optional markdown lead, then Grant: or Lane brief:. The lead is _MARKDOWN_LEAD plus the
 # list dash, which the other readers of the lead do not take.
@@ -3679,7 +3909,7 @@ def brief_roster_hit(tool: str, tool_input, cwd: str):
         text = tool_input.get("prompt")
     else:
         return None
-    if not isinstance(text, str) or "session_" not in text.lower():
+    if not isinstance(text, str) or not any(word in text.lower() for word in ("session_", "local_")):
         return None
     try:
         bare = _bare_ids_in(text)

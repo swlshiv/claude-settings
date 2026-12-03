@@ -1,0 +1,1 @@
+- cancelled-passed-jobs-untested: a cancelled run whose jobs all passed is untested. The only plain-form case is `jobs=[]` (merge/test_merge.py:16056). `bool(jobs)` in place of the `any` at merge/merge.py:2068 would pass every test. Seen: 2026-12-01 x1

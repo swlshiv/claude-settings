@@ -83,6 +83,27 @@ Model and effort come from the model table (decision `agent-model-cap`, the mode
 | `skills/roadmap` | skill | - | - | - | no model | none | Use when a session builds a repo's roadmap block, or the user says "build the roadmap" or "update the status tab". Bakes the steps on the repo's record branch and the record homes in the checkout into the roadmap block of the repo's one page, and prints the upkeep list for triage. |
 | `skills/waiting-page` | skill | - | - | - | no model | none | Use when a session has a question, a decision or a task for the owner, when it starts a turn with items open on the waiting page or parked lines on it (the page's writer), or when a repo makes its waiting page. Puts every item waiting on the owner on one page per repo, and reads the owner's answers back. |
 
+## Outsider fixed numbers
+
+These numbers are imposed on our runs by an outsider, or picked by the owner. `hooks/limits.json` is the one home: each number is listed there. A script reads one through `hooks/limits.py`. Some code still holds a copy of a number. A later step moves each copy to the home.
+
+| Id | Value | Unit | Imposer | Source | Date |
+|---|---|---|---|---|---|
+| `agent-hook-timeout` | 60 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
+| `bash-call-seconds` | 600 | s | Claude Code Bash tool | https://code.claude.com/docs/en/env-vars.md, BASH_MAX_TIMEOUT_MS: the most the model can set for a foreground Bash or PowerShell command (default 600000 ms, 10 minutes) | 2026-12-02 |
+| `compaction-blocking-margin` | 13000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.blocking_margin (Claude Code 2.1.316) and decision precompact-handoff item 1: the hard trigger is the effective window minus 13,000 | 2026-11-01 |
+| `compaction-default-window` | 500000 | tokens | Claude Code compaction | decision precompact-handoff item 1: the compact window defaults to 500,000 when no env or settings value sets it (Claude Code 2.1.316) | 2026-11-01 |
+| `compaction-output-reserve` | 20000 | tokens | Claude Code compaction | hooks/cc_compaction_baseline.json facts.output_reserve (Claude Code 2.1.316) and decision precompact-handoff item 1: E is the window minus min(max output tokens, 20,000) | 2026-11-01 |
+| `compaction-summary-fraction` | 0.2 | fraction | Claude Code compaction | hooks/cc_compaction_baseline.json facts.summary_fraction_default (Claude Code 2.1.316); hooks/precompact_handoff.py DEFAULT_SUMMARY_FRACTION; decision precompact-handoff item 1 (summary point 0.8 x E, only when remote flags turn it on) | 2026-11-01 |
+| `github-job-minutes` | 360 | min | GitHub Actions, GitHub-hosted runners | https://docs.github.com/en/actions/reference/limits: "Each job in a workflow can run for up to 6 hours of execution time. If a job reaches this limit, the job is terminated and fails." | 2026-12-02 |
+| `hook-text-chars` | 10000 | chars | Claude Code hooks | https://code.claude.com/docs/en/hooks.md: a hook's additionalContext, systemMessage and initialUserMessage strings, and its plain stdout, are capped at 10,000 characters; over the cap the output goes to a file and a preview of up to 2,000 characters replaces it | 2026-12-02 |
+| `prompt-cache-ttl` | 3600 | s | Claude Code prompt cache | https://code.claude.com/docs/en/prompt-caching.md, section "Which TTL each request gets": the main conversation gets a one-hour cache only on a Claude subscription within the plan's included usage; usage credits, an API key or a cloud provider get five minutes | 2026-12-02 |
+| `prompt-hook-timeout` | 30 | s | Claude Code hooks | https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: "Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent." | 2026-12-02 |
+| `read-tool-tokens` | 25000 | tokens | Claude Code Read tool | https://code.claude.com/docs/en/tools-reference.md, Large files: "By default one call returns at most 25,000 tokens"; https://code.claude.com/docs/en/env-vars.md, CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS | 2026-12-02 |
+| `review-rounds` | 3 | rounds | owner (owner-picked) | owner, 12:59 CST Dec 2 2026: keep (rule roles-review-cap-three) | 2026-12-02 |
+| `transcript-cleanup-days` | 30 | days | Claude Code transcript cleanup | https://code.claude.com/docs/en/settings-reference.md, cleanupPeriodDays: Default 30; a background sweep deletes session transcripts older than the retention period | 2026-12-02 |
+| `windows-cmdline-chars` | 32767 | chars | Windows CreateProcessW | https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessw, lpCommandLine: "The maximum length of this string is 32,767 characters, including the Unicode terminating null character." | 2026-12-02 |
+
 ## External plugins
 
 These plugins are enabled in `settings.json`. They are not in this repo, so this page gives no description.

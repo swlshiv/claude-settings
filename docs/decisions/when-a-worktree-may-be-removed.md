@@ -38,7 +38,17 @@ Reason: the dirty trees in this clone are live work. Most `q_max` leftovers come
 
 Owner ruling, 2026-10-01: every `--confirm` run, the daily job and SessionEnd included, needs both of these to remove a worktree:
 
-- Merged, or pushed and idle 24 hours. Merged means HEAD holds no commit that the default branch lacks. The test is the redundancy test of `a-branch-is-redundant-by-patch-not-by-ancestry`, by ancestry or by patch, read in the worktree. A pushed tree has every commit on a remote branch that the remote lists now (`git ls-remote`, after the run's fetch, see Safe work). A listed head that the clone lacks is dropped: it cannot hold a commit of the tree. It is removed once it is idle 24 hours, merged or not (owner ruling, 2026-10-09), because the remote keeps every commit. A remote that cannot be read keeps the tree. Git-ignored files, a local secrets file too, are removed with the tree (owner ruling, 2026-10-09).
+- Merged, or pushed and idle 24 hours. Merged means HEAD holds no commit that the default branch lacks. The test is the redundancy test of `a-branch-is-redundant-by-patch-not-by-ancestry`, by ancestry or by patch, read in the worktree. A pushed tree has every commit on a remote branch that the remote lists now (`git ls-remote`, after the run's fetch, see Safe work). A listed head that the clone lacks is dropped: it cannot hold a commit of the tree. It is removed once it is idle 24 hours, merged or not (owner ruling, 2026-10-09), because the remote keeps every commit. A remote that cannot be read keeps the tree. Git-ignored files went with the tree, a local secrets file too (owner ruling, 2026-10-09); changed by the owner, 2026-11-30 12:24 CST: only throwaway ones go (owner: "our removers keep any tree that holds an ignored file outside build and package folders, with the reason shown").
+  - A tree with any other git-ignored entry is kept, with reason `ignored-kept`. The reason names the first three such entries, then a count of the rest.
+  - Throwaway, a build folder: `DEFAULT_BUILD_DIRS`, or the repo's `buildDirs` in `.claude/janitor.json`.
+  - Throwaway, a package or cache folder: a whole path part at any depth, one of `node_modules`, `__pycache__`, `.venv`, `.ruff_cache`, `.mypy_cache` or `.pytest_cache` (`PACKAGE_DIRS`). The three cache names are the Sim Manager's pick (13:56 CST Nov 30, undoable, not an owner word).
+  - Throwaway, a named file: `.claude/settings.local.json` (`THROWAWAY_PATHS`), matched from the tree root only. A nested copy keeps the tree.
+  - Throwaway, a reap trash folder: a name ending `.reap-trash-` and 12 hex characters.
+  - Throwaway, an env file on the allow list. The test is on the file's own name, at any depth, and is case-sensitive. The name must be exactly `.env`, or `.env.` followed by `local`, `development`, `test`, `production` or `staging`, optionally followed by `.local`. So `.env.local` and `.env.development.local` go. `.env.bak` and `.env.save` keep the tree. A remover errs toward keeping (machine lane's pick).
+  - A secret file with no env name (`credentials.json`, `*.pem`, `.npmrc`) is not throwaway. It keeps the tree: the safe side.
+  - The remover does not call `is_env` (hooks/guard_env.py). That test is a `.env` prefix test, except `.env.example`, so it also holds `.env.bak` and `.envelope.xlsm`. A guard errs toward refusing, so the broad test fits there. A remover errs toward keeping, so it takes the allow list.
+  - `PACKAGE_DIRS` is kept apart from `DEFAULT_BUILD_DIRS` because the agent-end reap deletes build folders from live trees, and packages must survive there (machine lane's pick, 2026-11-30 12:19 CST).
+  - The keep covers our three removers (the sweep, the agent-end reap, the merge tool), which share `decide_worktree`. It does not cover the desktop app's own worktree cleanup.
 - Idle 1 hour.
 
 The worktree must also be clean and fully pushed. No live session and no process may be inside. An unreadable process is judged by `unattended-sweep-stops-proven-orphans`. The lock must be gone, or its host process must be gone.
@@ -63,7 +73,7 @@ Accepted risk: debt `live-lane-tree-removed-untraced` (a live lane's tree remove
 
 Unmeasured: the "about 28 to 34 GB freed" in the option. One read on 2026-11-25 found `.claude/worktrees` at 2.9 GB, 2.54 GB of it in 56 agent trees. The 28 to 34 GB figure is not confirmed.
 
-Owner ruling, 2026-10-15 19:43 CDT: remove the tree even when it holds git-ignored files, such as build output, packages or `.env.local`. The same ruling wants the agent's own shells stopped first. That half is built, gated by a per-agent process marker: see "A finished agent's tree" below.
+Owner ruling, 2026-10-15 19:43 CDT: remove the tree even when it holds git-ignored files, such as build output, packages or `.env.local`. Changed by the owner, 2026-11-30 12:24 CST: only throwaway ignored files go with the tree; any other ignored file keeps it (see Merged, or pushed and idle 24 hours). The same ruling wants the agent's own shells stopped first. That half is built, gated by a per-agent process marker: see "A finished agent's tree" below.
 
 A worktree is removed only when all of these hold. A read that cannot tell keeps it.
 

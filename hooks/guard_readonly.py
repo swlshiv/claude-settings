@@ -9,6 +9,10 @@ through `guard`. The rule index, in check order:
                        device, `tee`, `touch`, or `mktemp` without `-u`. The same forms in an ssh remote command,
                        where no scratchpad path is exempt. A `>` in quotes, a comment or a heredoc body is text.
                        The reason gives the scratchpad remedy. An override lifts it. (guard-guards-mistakes-only)
+                       The same rule also refuses, from `shell_hit`, a git verb of SESSION_HOME_GIT_VERBS that
+                       changes files or a branch, run by such an agent in a folder that is not its own recorded
+                       home, its own red-run folder, the temp folder or its own session's scratchpad. The stash
+                       reads and the git reads pass. (decision readonly-agent-moves-no-checkout)
 """
 import os
 import re
@@ -17,8 +21,8 @@ import shlex
 import guard_core
 from guard_core import (
     POWERSHELL_CALL, REDIRECTION, SILENT_WRITE_REDIRECT, _REDIRECT_OPERATOR, basename, command_indexes,
-    dir_before_segment, inner_commands, segment_tokens, shell_abs, split_segments, ssh_remote_script,
-    strip_heredoc_bodies, strip_redirections, walk_quotes,
+    dir_before_segment, inner_commands, path_is_inside, primary_checkout, segment_tokens, shell_abs, split_segments,
+    ssh_remote_script, strip_heredoc_bodies, strip_redirections, walk_quotes,
 )
 from guard_frozen import _resolve_vars
 from guard_shared_tree import under_session_scratchpad
@@ -231,6 +235,104 @@ READONLY_SHELL_WRITE_REASON = (
     "Remedy: read with the shell, and write notes only to a file under your session's scratchpad folder; "
     "put any other finding in your report, and the orchestrator assigns the change to a builder. "
     "(decision guard-guards-mistakes-only, guards stop the mistakes Claude makes in normal work)"
+)
+
+
+# Rule readonly-shell-write, git arm (decision readonly-agent-moves-no-checkout). A read-only agent moves no checkout it
+# does not own: a git verb that changes files or a branch (SESSION_HOME_GIT_VERBS, the one list, read from
+# guard_checkout and never copied) is refused when it runs in a folder that is none of the agent's own recorded home,
+# its own red-run folder, a repo under the temp folder, or its own session's scratchpad. The stash reads
+# (STASH_READ_ACTIONS) pass, and so does every git read. The families this reads load after this one, so they are
+# imported when the call runs (as guard_merge does). Cost: text work inside the guard call; one git read (the primary
+# checkout) only when a git write verb of a read-only agent is found outside the temp folder and its scratchpad.
+def _read_only_agent(payload) -> bool:
+    """True when the call is an agent's and its type is a read-only role (READ_ONLY in agent_brief.py), the plugin
+    prefix dropped. With no read-only list (the import failed) every agent is judged: fail closed. A duplicate of
+    guard.readonly_agent, kept here because a family cannot import guard.py (decision
+    readonly-agent-moves-no-checkout)."""
+    if not isinstance(payload, dict) or not payload.get("agent_id"):
+        return False
+    try:
+        from agent_brief import READ_ONLY as read_only
+    except (Exception, SystemExit):
+        read_only = ()
+    roles = {role.lower() for role in read_only}
+    if not roles:
+        return True
+    kind = payload.get("agent_type")
+    return isinstance(kind, str) and kind.strip().lower().rsplit(":", 1)[-1] in roles
+
+
+def _foreign_checkout_test(payload, cwd: str, session: str):
+    """A predicate `(folder, at) -> bool` for session_home_git_hit: True when `folder` is a place this agent did not
+    make. The places it made are the temp folder, its own session's scratchpad, its recorded home and its own
+    red-run folder. A "no-record" or "unknown" home status gives no home, so only the other places pass."""
+    import tempfile
+    from guard_checkout import _own_red_run, agent_worktree_home, drive_form_cwd
+    held = []
+
+    def foreign(folder: str, _at) -> bool:
+        if path_is_inside(folder, tempfile.gettempdir()) is True or under_session_scratchpad(folder, session):
+            return False
+        if not held:
+            held.append(agent_worktree_home(payload, drive_form_cwd(cwd)))
+        status, home, primary = held[0]
+        if status == "home" and path_is_inside(folder, home) is True:
+            return False
+        return not _own_red_run(payload, primary or primary_checkout(folder), folder)
+    return foreign
+
+
+def _git_move_hit(command: str, where: str, foreign, depth: int = 0) -> str:
+    """The git verb in COMMAND, or in a shell, `eval` or `ssh` text it hands on, that changes files or a branch and
+    runs in a folder `foreign` accepts, else ''."""
+    if depth > READONLY_WRITE_DEPTH:
+        return ""
+    from guard_checkout import session_home_git_hit
+    command = strip_heredoc_bodies(command, shells_only=True, per_body=True)
+    verb = session_home_git_hit(command, where, foreign)
+    if verb:
+        return verb
+    ends = []
+    segments = split_segments(command, ends)
+    for number, segment in enumerate(segments):
+        tokens = segment_tokens(strip_redirections(segment))
+        wrapped = inner_commands(tokens) if tokens else []
+        if not wrapped:
+            continue
+        here = dir_before_segment(segments, number, where, ends) or where
+        for text in wrapped:
+            verb = _git_move_hit(text, here, foreign, depth + 1)
+            if verb:
+                return verb
+    return ""
+
+
+def shell_hit(call) -> None:
+    """Refuse (rule readonly-shell-write) a read-only agent's git verb that moves a checkout it does not own, here
+    or in a substitution. A call with no `agent_id`, and an agent of another role, are never judged."""
+    raw = getattr(call, "raw", None) or ""
+    if "git" not in raw.lower() or not _read_only_agent(call.payload):
+        return
+    from guard_checkout import drive_form_cwd
+    from guard_env import substitution_commands
+    where = drive_form_cwd(call.cwd)
+    foreign = _foreign_checkout_test(call.payload, call.cwd, call.session_id)
+    # `$(( ))` arithmetic runs no command, so its text is left out.
+    for text in [raw, *substitution_commands(raw, call.stripped, arithmetic=False)]:
+        verb = _git_move_hit(text, where, foreign)
+        if verb:
+            guard_core.refuse(call.tool, "deny", "readonly-shell-write", READONLY_GIT_REASON, "git " + verb)
+
+
+READONLY_GIT_REASON = (
+    "Rule (readonly-shell-write): a read-only agent moves no checkout it does not own, and this shell call runs a git "
+    "verb that changes the files or the branch of one, in a folder that is not your own worktree, your own red-run "
+    "folder, the temp folder or your session's scratchpad. A switch under another session's test run changes the "
+    "code that run reads. "
+    "Remedy: read with `git show <rev>:<path>`, `git diff <a> <b>` or `git log`; for code at another revision, put "
+    "the request in your report, and the orchestrator assigns it to a reviewer, who works in its own worktree. "
+    "(decision readonly-agent-moves-no-checkout, a read-only agent moves no other session's checkout)"
 )
 
 

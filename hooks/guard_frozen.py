@@ -1409,7 +1409,8 @@ def _py_temp_head(node, env):
     """True when the first piece of a path expression is a folder a temp call made: the call itself, a
     name bound to one, its `.name`, or a join or `/` that starts with one. Any other head, such as
     `sys.argv[1]` or `Path(__file__).parents[1]`, may name a folder of the repo, so it is no temp head.
-    A temp call given a folder (`dir=`, a third argument, `*args` or `**kwargs`) may make it in the repo."""
+    A temp call given a folder (`dir=`, a third argument, `*args` or `**kwargs`) may make it in the repo.
+    `_test_temp.run_folder()` counts as a temp call when it is given no argument."""
     import ast
     if isinstance(node, ast.Name):
         return env.get(node.id) == [_PY_TEMP]
@@ -1419,6 +1420,9 @@ def _py_temp_head(node, env):
         return _py_temp_head(node.left, env)
     if isinstance(node, ast.Call):
         name = _py_call_name(node)
+        if name == "run_folder":   # `_test_temp.run_folder()` makes a fresh folder under the system temp; a root given to it may be the repo
+            return (isinstance(node.func, ast.Attribute) and isinstance(node.func.value, ast.Name)
+                    and node.func.value.id == "_test_temp" and not node.args and not node.keywords)
         if name in _PY_TEMP_CALLS:
             return len(node.args) < 3 and not any(isinstance(arg, ast.Starred) for arg in node.args) \
                 and not any(keyword.arg in ("dir", None) for keyword in node.keywords)
@@ -1517,14 +1521,27 @@ def _py_env_at(tree, script: str = "", protected: bool = False):
     begins. One pass in source order; a later top-level assignment replaces the value, one inside an
     `if`, loop, `try` or function adds to it, since either may not run. `script` is the file the body
     came from: `__file__` is that path, so `dirname(__file__)` is the script's own folder."""
+    import ast
     top = {id(statement) for statement in tree.body}
     events = _py_bindings(tree)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            args = node.args
+            for arg in args.posonlyargs + args.args + args.kwonlyargs + [args.vararg, args.kwarg]:
+                if arg is not None:
+                    events.append(((node.lineno, node.col_offset), arg.arg, None, node))
+    events.sort(key=lambda event: event[0])
 
     def env_at(call):
         env = {"__file__": [script]} if script else {}
+        where = (call.lineno, call.col_offset)
         for end, name, value, node in events:
-            if end > (call.lineno, call.col_offset):
+            if end > where:
                 break
+            if value is None:   # a parameter: unknown inside its own function, so a same-named name another function bound is no temp folder here
+                if (node.lineno, node.col_offset) <= where <= (node.end_lineno, node.end_col_offset):
+                    env[name] = []
+                continue
             values = _py_paths(value, env, protected)
             if id(node) in top:
                 env[name] = values

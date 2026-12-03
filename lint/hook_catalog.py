@@ -47,6 +47,8 @@ Sources, all read from the root:
                           README takes the `description` in its .claude-plugin/plugin.json,
                           and must hold a SOURCE.md (repo, commit, licence), which the page omits.
   skills                  the `description` in the frontmatter of skills/<name>/SKILL.md.
+  fixed limits            hooks/limits.json, read through hooks/limits.py: one row of the "Outsider fixed
+                          numbers" section each. A root with no such file has no section. A bad row is a problem.
   model and effort        the row of the model table whose first cell names the script. A row whose
                           first cell also names an event gives its model to that event's rows only.
 
@@ -63,8 +65,10 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "hooks"))
 sys.path.insert(0, HERE)
 from check_skill_model_rows import skill_names  # noqa: E402  one home for "a skill is a folder with SKILL.md"
+import limits  # noqa: E402  the one home of the fixed limits (hooks/limits.json) and its reader
 import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 import ruled_store  # noqa: E402  the one home of the ruled store's reader and the roadmap steps' status
 
@@ -81,6 +85,12 @@ MODE_LINE = re.compile(r"-\s+(\S+?):\s+(.*)$")
 TABLE_PATH = re.compile(r"`([\w./-]+\.(?:py|sh|mjs|js))`")
 BLOCK_CLAUSE = "Block only on a clear breach"
 NO_MODEL = ("no model", "n/a")
+LIMITS = "hooks/limits.json"  # the one home of the fixed limits
+LIMITS_TITLE = "Outsider fixed numbers"
+LIMITS_COLUMNS = ["Id", "Value", "Unit", "Imposer", "Source", "Date"]
+LIMITS_INTRO = ("These numbers are imposed on our runs by an outsider, or picked by the owner. "
+                "`%s` is the one home: each number is listed there. A script reads one through `hooks/limits.py`. "
+                "Some code still holds a copy of a number. A later step moves each copy to the home." % LIMITS)
 
 
 class Unreadable(Exception):
@@ -362,6 +372,17 @@ def table(title, rows):
     return "\n".join(out) + "\n\n"
 
 
+def limits_table(rows):
+    """The "Outsider fixed numbers" section: one row per fixed limit, in the file's order. An owner-picked row says so in its imposer cell."""
+    out = ["## " + LIMITS_TITLE, "", LIMITS_INTRO, "", "| " + " | ".join(LIMITS_COLUMNS) + " |", "|" + "---|" * len(LIMITS_COLUMNS)]
+    for row in rows:
+        imposer = row["imposer"] + (" (owner-picked)" if row.get("owner_picked") else "")
+        cells = [key_cell(row["id"]), cell(str(row["value"])), cell(row["unit"]), cell(imposer),
+                 cell(row["source"], CELL_CAP), cell(row["date"])]
+        out.append("| " + " | ".join(cells) + " |")
+    return "\n".join(out) + "\n\n"
+
+
 def label_of(event, matcher, cond):
     return event + ("" if matcher == "-" else " matcher=" + matcher) + ("" if cond == "-" else " if=" + cond)
 
@@ -495,6 +516,14 @@ def render():
 
     page = INTRO % {"regen": REGEN}
     page += table("Hooks and judges", hook_rows) + table("Mods", mod_rows) + table("Skills", skill_rows)
+    limit_rows = []
+    if has_file(LIMITS):
+        try:
+            limit_rows = limits.rows(os.path.join(ROOT, *LIMITS.split("/")))
+        except (limits.LimitsError, OSError) as err:
+            problems.append("%s: %s" % (LIMITS, err))
+    if limit_rows:
+        page += limits_table(limit_rows)
     if external:
         page += ("## External plugins\n\nThese plugins are enabled in `settings.json`. They are not in this repo, "
                  "so this page gives no description.\n\n" + "".join("- %s: not in this repo\n" % n for n in external))
@@ -907,19 +936,86 @@ class RecordsUnreadable(Exception):
     """git cannot read the records commit's files: the check is unknown, not stale."""
 
 
+class _Reads:
+    """What one run of run_concepts has read, so the run asks layout and git once. It holds the record folders per root
+    and the state of each (root, commit, path) read at a commit: bytes, ruled_store.ABSENT or ruled_store.UNREADABLE.
+    Only a 40-hex commit is held, since a ref such as HEAD can move. Outside a run (`_reads` is None) nothing is held."""
+
+    def __init__(self):
+        self.folders = {}
+        self.states = {}
+        self.unsettled = {}
+        self.commits = set()
+
+
+_reads = None
+
+
+def _begin_reads():
+    """Start a run with nothing held. run_concepts and main call it first, so one run never sees another's reads."""
+    global _reads
+    _reads = _Reads()
+
+
+def _begin_page():
+    """Drop the states of a failed git read, which hold for one page only, so the next page asks git again."""
+    if _reads is not None:
+        _reads.unsettled.clear()
+
+
+def _end_reads():
+    global _reads
+    _reads = None
+
+
+def _record_folders(root):
+    """The folder of each listed record kind, then its layout candidates, in layout order and with any repeat, as every
+    record lookup walks them. Read on first use and held for the run, so a layout error still comes where the first lookup is."""
+    held = _reads.folders if _reads is not None else {}
+    if root not in held:
+        held[root] = tuple(folder for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind))
+    return held[root]
+
+
+def _commit_held(root, commit):
+    """True when `root` holds `commit` (a rev-parse), asked once per commit in a run. A miss is asked again."""
+    if _reads is not None and (root, commit) in _reads.commits:
+        return True
+    found = bool(ruled_store.store_commit(root, commit))
+    if found and _reads is not None and ruled_store.SHA.fullmatch(commit):
+        _reads.commits.add((root, commit))
+    return found
+
+
+def _states_at(root, commit, paths):
+    """{path: state} for `paths` at `commit`, with the paths this run has not read yet read in one batch."""
+    if _reads is None or not ruled_store.SHA.fullmatch(commit):
+        return ruled_store.states_at_commit(root, commit, paths)
+    held = _reads.states
+    new = [path for path in dict.fromkeys(paths) if (root, commit, path) not in held and (root, commit, path) not in _reads.unsettled]
+    if new:
+        failed = []
+        read = ruled_store.states_at_commit(root, commit, new, failed)
+        # A batch with a failed git start is held for this page only, so the page reads one answer, not a mix.
+        where = _reads.unsettled if failed else held
+        for path, state in read.items():
+            where[(root, commit, path)] = state
+    return {path: held[(root, commit, path)] if (root, commit, path) in held else _reads.unsettled[(root, commit, path)] for path in paths}
+
+
 def _record_text(slug, root, records_commit):
     """(found, text) of the record `slug`: the first listed record folder that holds it, read from the working tree, or
     from `records_commit` when one is given. found is False when no folder holds it; text is None when it is there and
     cannot be read. Raises RecordsUnreadable when git cannot read the commit's files."""
-    paths = ["%s/%s.md" % (folder, slug) for kind, _folder in listed_folders(root) for folder in layout.candidates(root, kind)]
+    paths = ["%s/%s.md" % (folder, slug) for folder in _record_folders(root)]
     if records_commit:
-        blobs, state = ruled_store.files_at_commit(root, records_commit, paths)
-        if state != "ok":
+        states = _states_at(root, records_commit, paths)
+        if any(state == ruled_store.UNREADABLE for state in states.values() if isinstance(state, str)):
             raise RecordsUnreadable(records_commit)
         for rel in paths:
-            if rel in blobs:
+            if isinstance(states[rel], bytes):
                 try:
-                    return True, blobs[rel].decode("utf-8-sig").replace("\r\n", "\n")
+                    return True, states[rel].decode("utf-8-sig").replace("\r\n", "\n")
                 except UnicodeDecodeError:
                     return True, None
         return False, None
@@ -1037,7 +1133,7 @@ def listed_record_paths(pages):
 
 def record_paths_of(slugs):
     """The repo-relative path of each record file that could hold one of `slugs`, in each listed record folder."""
-    folders = dict.fromkeys(folder for kind, _folder in listed_folders(ROOT) for folder in layout.candidates(ROOT, kind))
+    folders = dict.fromkeys(_record_folders(ROOT))
     return ["%s/%s.md" % (folder, slug) for slug in dict.fromkeys(slugs) for folder in folders]
 
 
@@ -1052,6 +1148,15 @@ def _deleted_members(page_text):
 
 
 def run_concepts(check):
+    """The exit code of `--concepts` (see _run_concepts), with the run's layout and git reads held for its length only."""
+    _begin_reads()
+    try:
+        return _run_concepts(check)
+    finally:
+        _end_reads()
+
+
+def _run_concepts(check):
     """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and, per page, from the
     newest commit on HEAD that touched one of that page's own `- record:` member files (a page with no record member
     records none), or with `check` render each page from the commits it records and compare. 1 on a stale page, a page
@@ -1092,6 +1197,7 @@ def run_concepts(check):
                 return ruled_store.EXIT_UNKNOWN
     code, stores = 0, {}
     for rel in pages:
+        _begin_page()
         text = read(rel)
         try:
             records_commit, note_records = None, False
@@ -1110,14 +1216,16 @@ def run_concepts(check):
                     code = max(code, ruled_store.EXIT_UNKNOWN)
                     continue
                 records_commit = recorded_records_commit(text)
-                if records_commit and not ruled_store.store_commit(ROOT, records_commit):
+                if records_commit and not _commit_held(ROOT, records_commit):
                     # No fetch: the store's fetch reads the roadmap ref, which cannot hold a main commit.
                     emit("unknown: %s records records commit %s, which cannot be read here\n" % (rel, records_commit))
                     code = max(code, ruled_store.EXIT_UNKNOWN)
                     continue
                 if records_commit:
                     slugs = list(dict.fromkeys(i for kind, i in concept_members(text) if kind == "record"))
-                    gone = [slug for slug in slugs if _record_text(slug, ROOT, records_commit)[0] and not _record_text(slug, ROOT, None)[0]]
+                    if slugs:  # one batch for the page's records: each read below answers from it
+                        _states_at(ROOT, records_commit, ["%s/%s.md" % (folder, slug) for slug in slugs for folder in _record_folders(ROOT)])
+                    gone =[slug for slug in slugs if _record_text(slug, ROOT, records_commit)[0] and not _record_text(slug, ROOT, None)[0]]
                     if gone:
                         emit("%s: member record %s was in the records commit %s and is gone from the working tree (deleted or renamed): "
                              "fix the page's members, then run %s --concepts\n" % (rel, ", ".join(gone), records_commit, REGEN))
@@ -1200,6 +1308,7 @@ def main(argv):
     if args.concepts and (args.show or args.records_only):
         parser.error("--concepts writes the concept pages alone, so it cannot go with --print or --records-only")
     ROOT = os.path.abspath(args.root or os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
+    _begin_reads()
     try:
         if args.concepts:
             return run_concepts(args.check)
@@ -1241,6 +1350,8 @@ def main(argv):
     except layout.LayoutError as err:
         emit("hook_catalog: cannot read the layout: %s\n" % err)
         return 2
+    finally:
+        _end_reads()
 
 
 if __name__ == "__main__":

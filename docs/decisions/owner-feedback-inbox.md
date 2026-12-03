@@ -119,6 +119,18 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   exists (unmeasured). No file written, no process started. Risk kind: likely risk (owner-named gap, 2026-11-01).
   Landed 2026-11-01. Known gap: the guard cannot tell the send went to that repo's triage, only that it
   names the repo.
+  A `paused:` field holds the item with no send. It goes after the home, in this form:
+  `paused: owner <YYYY-MM-DD> <HH:MM> <zone>, "<ruling words>"`. The comma after `owner` is optional. The date
+  and the time may come in either order, with the zone right after the time (`owner, 11:08 CST 2026-11-25, "approved"`).
+  The zone is `CST`, `CDT`, `UTC` or an offset `+HH:MM` or `-HH:MM` (hours 00 to 14, minutes 00 to 59). The date and
+  time must parse. The quote needs one character that is neither blank nor a quote mark.
+  Only `owner` decides: a session writes the item, so a pause by any other person would let it clear itself.
+  Any other `paused:` is ignored, an empty one, a malformed one, or one placed before the `->`. The item still
+  blocks, and the reason says the pause was ignored and points here for the accepted form. A valid pause does not rescue
+  a malformed home. A paused item stays open. Ruling: owner, 11:08 CST 2026-11-25, Q14 E1 (A4.12), "approved"
+  (decision owner-feedback-inbox). It protects: an owner who paused an item is not nagged, and a session is
+  not pushed to send what he held. Out of scope: guessing a triage target, since main has no triage picker.
+  Departs from: stalled-steps' paused set (owner, coordinator or triage) — a repo item's pause counts only from owner
 - **Page filing.** In a repo with a waiting page, an open `page` item whose send is proved also needs its
   number filed. The guard reads the waiting copy, the `items/` folder of the waiting export on
   `origin/<record branch>`, as of the last fetch. It fetches nothing. A read-back also proves the filing:
@@ -178,6 +190,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   Landed 2026-11-02. Cost: for each closed note homed to a file or a step, `git rev-parse`, `git for-each-ref` and
   `git cat-file`, inside the Stop process. No file written. When the folder is in no repo, the check
   passes and a systemMessage names the closed note homes.
+- **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them and blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so the first Stop after the hold opens blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
 - **No silent loss.** A malformed item line is a block reason, never a crash. If capture cannot write a
   message, the hook tells the session, so it jots the message by hand.
 - **Compaction.** The compact hook lists open item ids.

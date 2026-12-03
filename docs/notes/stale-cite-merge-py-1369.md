@@ -1,0 +1,1 @@
+- stale-cite-merge-py-1369: docs/debts/notes.md, entry windows-rest-72pct, cites merge/merge.py:1369 for the 70% warning. Line 1369 is now `self.server_time = None`. The 70% warning sits in the docstring of `checks` in merge/merge.py. The cite is stale. Found by the prose judge on PR 4144. Seen: 2026-12-02 x1

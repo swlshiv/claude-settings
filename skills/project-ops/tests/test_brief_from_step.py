@@ -441,6 +441,25 @@ class Cli(BriefCase):
         self.assertEqual(done.returncode, 1, "an unknown slug did not exit 1 (exit %d)" % done.returncode)
         self.assertIn("no-such-step", done.stdout + done.stderr, "the message does not name the unknown slug")
 
+    def test_default_brief_names_no_line_count(self):
+        # No --cap given: the Report cap section lists the labels and names no size.
+        repo = self.make_repo(step=step_doc())
+        self.assertTrue(os.path.exists(MODULE), "the brief module is missing: %s" % MODULE)
+        done = cli(SLUG, "--repo", repo, "--ref", REF)
+        self.assertEqual(done.returncode, 0, "a known slug did not exit 0: %s" % done.stderr.strip())
+        report = section(done.stdout, "Report cap")
+        self.assertTrue(report and "Done," in report, "the brief has no Report cap section with the label order")
+        self.assertIsNone(re.search(r"\b\d+\s+lines?\b", report),
+                          "the default brief names a line count in its Report cap: %s" % report.strip())
+
+    def test_cap_names_its_line_count(self):
+        repo = self.make_repo(step=step_doc())
+        self.assertTrue(os.path.exists(MODULE), "the brief module is missing: %s" % MODULE)
+        done = cli(SLUG, "--repo", repo, "--ref", REF, "--cap", "7")
+        self.assertEqual(done.returncode, 0, "a known slug with --cap 7 did not exit 0: %s" % done.stderr.strip())
+        report = section(done.stdout, "Report cap") or ""
+        self.assertIn("7 lines", report, "--cap 7 does not name 7 lines in the Report cap section")
+
 
 class FixedLayout(BriefCase):
 
@@ -505,10 +524,6 @@ class TemplateTail(unittest.TestCase):
     def test_questions_go_to_triage(self):
         self.assertTrue(tail_has(r"\bquestions?\b", r"\btriage\b"),
                         "the template does not send questions to triage")
-
-    def test_report_cap_in_lines_is_named(self):
-        # Already in the template on the base commit: a guard that the rewritten template keeps the cap.
-        self.assertTrue(tail_has(r"\bcap\b", r"\blines\b"), "the template does not cap the report in lines")
 
 
 class TemplateRules(unittest.TestCase):

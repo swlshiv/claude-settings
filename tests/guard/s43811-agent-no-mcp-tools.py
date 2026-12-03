@@ -44,10 +44,28 @@ add("agent-no-mcp-tools: an agent's MCP refusal cites decision agent-no-remote-t
     raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
     rule=AGENT_NO_MCP, carries=HOME_CITE, lacks=OLD_CITE)
 
+# The refusal says what the spawner does next: it reads the source itself with its own tools, writes what the agent needs to a
+# file, and passes that file's path in the brief. "file" alone is already on main ("shell and file tools"), so the case asserts
+# "to a file", which only the new next step adds.
+MCP_NEXT_STEP = ("reads the source", "to a file")
+add("agent-no-mcp-tools: a refused MCP call from a general-purpose agent tells the spawner to read the source and write the file",
+    "deny", raw=mcp_call(UNLISTED_MCP_CALLS[0][0], UNLISTED_MCP_CALLS[0][1], AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES + MCP_NEXT_STEP)
+
 # An agent's call to an MCP tool the allow list covers passes, from either agent shape.
 for _shape, _id, _type in AGENT_SHAPES:
     add("agent-no-mcp-tools: %s from %s is allowed, the allow list covers it" % (LISTED_MCP_CALL[0], _shape), "allow",
         raw=mcp_call(LISTED_MCP_CALL[0], LISTED_MCP_CALL[1], _id, _type))
+
+# The Microsoft 365 connector's read tools are on the allow list and its delete tool is not. The case runs the repo's own guard,
+# which reads the repo's settings.json (mcp_allow_entries), so it holds no copy of the list.
+M365_SERVER = "mcp__8e242131-516f-4278-a2bc-5b984a015917"
+add("agent-no-mcp-tools: %s from a general-purpose agent is allowed, the allow list covers it" % (M365_SERVER + "__get_me"),
+    "allow", raw=mcp_call(M365_SERVER + "__get_me", {}, AGENT_ID_VALUE, "general-purpose"))
+add("agent-no-mcp-tools: %s from a general-purpose agent is refused, the allow list does not cover it"
+    % (M365_SERVER + "__sharepoint_delete_item"), "deny",
+    raw=mcp_call(M365_SERVER + "__sharepoint_delete_item", {}, AGENT_ID_VALUE, "general-purpose"),
+    rule=AGENT_NO_MCP, carries=MCP_REFUSAL_CARRIES)
 
 # A remote-server tool that the allow list names is still refused by agent-no-remote-tools, which judges it before this rule.
 add("agent-no-mcp-tools: send_message from a general-purpose agent is still refused by agent-no-remote-tools", "deny",

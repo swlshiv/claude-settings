@@ -9,13 +9,19 @@ each one select_runs picks. A closed PR loses every unfinished run of its head b
 that review started has no reader, while a lane-touched-tests run, which draft starts, keeps going. An open ready PR loses
 nothing. It fails safe: any other state, another open PR on the same head branch, a read it cannot parse or a gh call that
 fails cancels nothing, and an unreadable input exits non-zero so the run shows red; the draft path names such a read
-"unknown". Stdlib only.
+"unknown". Stdlib only, hooks/_nowindow.py included.
 """
 import datetime
 import json
 import os
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), "hooks"))
+try:
+    from _nowindow import resolve_program  # the one home of finding a program (hooks/_nowindow.py; the workflow checks out the whole repo)
+except ImportError:  # the cancel still runs without the helper, and gh then starts by its bare name
+    resolve_program = lambda name, env=None: name
 
 # The run statuses GitHub lists as not finished. A completed run has nothing left to cancel.
 ACTIVE_STATUSES = ("queued", "in_progress", "waiting", "pending", "requested")
@@ -151,7 +157,7 @@ class ReadError(Exception):
 
 def gh_api(args):
     try:
-        return subprocess.run(["gh", "api", *args], capture_output=True, text=True, check=False)
+        return subprocess.run([resolve_program("gh"), "api", *args], capture_output=True, text=True, check=False)
     except OSError as e:
         raise ReadError(f"gh did not start: {e}")
 

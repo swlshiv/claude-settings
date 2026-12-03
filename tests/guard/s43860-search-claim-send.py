@@ -1,0 +1,191 @@
+# section 43860
+FAMILY = "search-claim-matches-search"
+# The send side of the search-claim guard. A `Sheet check:` line in an outgoing message is judged when the message is
+# sent. It must rest on a search that ran earlier in this session and covers the open sheet: the same matcher as the
+# Stop side (lint/search_claims.py). A quoted or blockquoted line, and a template line with <...> placeholders, is no
+# claim. A send with no Sheet check line reads no transcript.
+#
+# Each DENY row is a send the guard must refuse on this rule. Each ALLOW row is a send it must pass with nothing printed.
+# The transcripts come from the shared record builders (role_use, role_result, role_result_block, role_said), so a
+# case differs from another only in its message and its transcript.
+SC_RULE = "search-claim-matches-search"
+SC_SESSION = "session_scsend0001"
+SC_TARGET = "peer-lane"
+SC_CCD = "mcp__ccd_session_mgmt__send_message"
+SC_DIR = os.path.join(ROOT, "search-claim-send")
+SC_SHEET_REF = "origin/ledger/sim-manager"
+SC_SHEET = "ledger/claude-settings-open-work.md"
+SC_SEARCH = 'git show %s:%s | grep -n "merge queue"' % (SC_SHEET_REF, SC_SHEET)
+SC_UNSEARCHED = os.path.join(SC_DIR, "unsearched.jsonl")
+SC_SEARCHED = os.path.join(SC_DIR, "searched.jsonl")
+SC_BODY = "Checking the merge queue work for the lane."
+SC_MERGE_LINE = 'Sheet check: "merge queue" -> none'
+SC_BOLD_LINE = '**Sheet check**: "merge queue" -> none'
+SC_BLOCKQUOTE = '> Sheet check: "merge queue" -> none'
+SC_QUOTED = '"Sheet check: merge queue -> none"'
+SC_TEMPLATE = "Sheet check: <words> -> <lines or none>"
+
+
+def sc_unsearched_lines():
+    """A session's records with no search of the open sheet: a request, a git status and a Read with an offset."""
+    return [
+        role_said("Check the merge queue work before I report on the lane."),
+        role_use("u1", "Bash", {"command": "git status --short"}),
+        role_result("u1", ""),
+        role_use("u2", "Read", {"file_path": "README.md", "offset": 1, "limit": 20}),
+        role_result("u2", "# claude-settings"),
+    ]
+
+
+def sc_searched_lines():
+    """The same session, after a search of the open sheet that found no line: grep exit 1, a valid none."""
+    return sc_unsearched_lines() + [
+        role_use("s1", "Bash", {"command": SC_SEARCH}),
+        role_result_block("s1", is_error=True, content=[{"type": "text", "text": "Exit code 1"}]),
+    ]
+
+
+def write_sc_transcripts():
+    os.makedirs(SC_DIR, exist_ok=True)
+    for path, lines in ((SC_UNSEARCHED, sc_unsearched_lines()), (SC_SEARCHED, sc_searched_lines())):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines) + "\n")
+
+
+lazy_fixture([SC_UNSEARCHED, SC_SEARCHED], write_sc_transcripts)
+
+
+def sc_fields(tool, text):
+    """The tool input of a send: SendMessage names its peer in `to`, the two MCP send tools name it in `session_id`."""
+    if tool == "SendMessage":
+        return {"to": SC_TARGET, "message": text}
+    return {"session_id": SC_SESSION, "message": text}
+
+
+def sc_refuse(name, text, tool="SendMessage"):
+    """A send whose Sheet check line rests on no search this session: refused by this rule, and the reason says how to pass."""
+    add("search-claim-send: " + name, "deny", rule=SC_RULE, carries=(("search", "grep"),), tool=tool,
+        cwd=NOGIT, transcript=SC_UNSEARCHED, **sc_fields(tool, text))
+
+
+def sc_allow(name, text, transcript=SC_UNSEARCHED, tool="SendMessage"):
+    """A send the rule passes: its line is backed by a search that ran, or is a quote or a template, so nothing prints."""
+    add("search-claim-send: " + name, "allow", silent=True, tool=tool, cwd=NOGIT, transcript=transcript,
+        **sc_fields(tool, text))
+
+
+sc_refuse("a SendMessage Sheet check line with no search before it is refused", SC_BODY + "\n" + SC_MERGE_LINE)
+sc_refuse("the same line through mcp__ccd_session_mgmt__send_message is refused", SC_BODY + "\n" + SC_MERGE_LINE,
+          tool=SC_CCD)
+sc_refuse("a bold Sheet check label with no search before it is refused", SC_BODY + "\n" + SC_BOLD_LINE)
+
+sc_allow("the same line after the sheet search that ran is allowed", SC_BODY + "\n" + SC_MERGE_LINE,
+         transcript=SC_SEARCHED)
+sc_allow("a blockquoted relayed Sheet check line is no claim", SC_BODY + "\n" + SC_BLOCKQUOTE)
+sc_allow("a quoted Sheet check line is no claim", SC_BODY + "\n" + SC_QUOTED)
+sc_allow("a template Sheet check line with placeholders is no claim", SC_BODY + "\n" + SC_TEMPLATE)
+
+
+# Counts the opens of one transcript that the guard makes on a send, with both open functions wrapped. It has the shape
+# of OPEN_PROBE in hooks/test_guard_protected.py, which this family does not import: importing that module opens a run
+# folder of its own at import time.
+SC_READ_PROBE = r"""
+import builtins, io, os, runpy, sys
+guard, log, target = sys.argv[1], sys.argv[2], sys.argv[3]
+sys.path.insert(0, os.path.dirname(guard))
+real = builtins.open
+def counting(file, *args, **kwargs):
+    if isinstance(file, (str, bytes, os.PathLike)) and os.fsdecode(file).replace("\\", "/").endswith(target):
+        with real(log, "a", encoding="utf-8") as handle:
+            handle.write(os.fsdecode(file) + "\n")
+    return real(file, *args, **kwargs)
+builtins.open = counting
+io.open = counting
+sys.argv = [guard]
+runpy.run_path(guard, run_name="__main__")
+"""
+
+
+def sc_opens(text, transcript=SC_UNSEARCHED):
+    """(verdict, reason, opens) of one SendMessage of `text` whose transcript_path is `transcript`: the guard's verdict,
+    and how many times the guard opened that transcript during the run."""
+    materialize(transcript)
+    folder = tempfile.mkdtemp(dir=ROOT)
+    os.makedirs(CFG, exist_ok=True)
+    log = os.path.join(folder, "opens.txt")
+    payload = json.dumps({"tool_name": "SendMessage", "tool_input": sc_fields("SendMessage", text), "cwd": NOGIT,
+                          "transcript_path": transcript})
+    env = dict(os.environ)
+    for name in ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_PROJECT_DIR",
+                 "CLAUDE_SCRATCHPAD_BASE", "CLAUDE_CODE_REMOTE"):
+        env.pop(name, None)
+    env["CLAUDE_CONFIG_DIR"] = CFG
+    env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
+    done = subprocess.run([sys.executable, "-c", SC_READ_PROBE, GUARD, log, os.path.basename(transcript)],
+                          input=payload, capture_output=True, text=True, env=env, timeout=120)
+    if done.returncode:
+        return "error", "exit %d: %s" % (done.returncode, done.stderr.strip()[-200:]), 0
+    verdict, reason = read_decision(done.stdout)
+    opened = 0
+    if os.path.exists(log):
+        with open(log, encoding="utf-8") as handle:
+            opened = len(handle.read().splitlines())
+    return verdict, reason, opened
+
+
+def sc_control_check():
+    """Scope before subject: the probe sees the transcript open on a send that carries a Sheet check line. Without that
+    read, the no-read pin below proves nothing."""
+    verdict, reason, opened = sc_opens(SC_BODY + "\n" + SC_MERGE_LINE)
+    if verdict == "error":
+        return False, "the guard run failed under the open counter: %s" % reason
+    if opened == 0:
+        return False, ("a send with a Sheet check line opened its transcript 0 times, so the probe sees no "
+                       "transcript read on the send side")
+    return True, "a send with a Sheet check line opened its transcript %d time(s)" % opened
+
+
+def sc_pin_check():
+    """Cost pin: a send with no Sheet check line is allowed, and opens its transcript 0 times."""
+    verdict, reason, opened = sc_opens(SC_BODY)
+    if verdict == "error":
+        return False, "the guard run failed under the open counter: %s" % reason
+    if verdict != "allow":
+        return False, "a send with no Sheet check line was not allowed: %s" % reason[:100]
+    if opened:
+        return False, "a send with no Sheet check line opened its transcript %d time(s), not 0" % opened
+    return True, "a send with no Sheet check line opens its transcript 0 times"
+
+
+def sc_fixture_check():
+    """The two transcripts hold what the cases say: the matcher backs the line only on the searched transcript, reads the
+    bold label as a claim, and reads the blockquoted, quoted and template forms as no claim."""
+    import search_claims  # lint/search_claims.py: the one matcher of the Sheet check line
+    from _transcript import read_transcript
+    materialize(SC_UNSEARCHED)
+    materialize(SC_SEARCHED)
+    claim = search_claims.sheet_check_claim(SC_MERGE_LINE)
+    if claim is None:
+        return False, "the matcher reads %r as no claim" % SC_MERGE_LINE
+    if search_claims.backed(claim, search_claims.searches(read_transcript(SC_UNSEARCHED))):
+        return False, "the unsearched transcript backs the merge queue line, so it is no fixture of a missing search"
+    if not search_claims.backed(claim, search_claims.searches(read_transcript(SC_SEARCHED))):
+        return False, "the searched transcript does not back the merge queue line, so its allow case proves nothing"
+    if search_claims.sheet_check_claim(SC_BOLD_LINE) is None:
+        return False, "the matcher reads the bold Sheet check label as no claim"
+    for line in (SC_BLOCKQUOTE, SC_QUOTED, SC_TEMPLATE):
+        if search_claims.sheet_check_claim(line) is not None:
+            return False, "the matcher reads %r as a claim" % line
+    return True, "the searched transcript backs the line, the unsearched one does not, and the quoted forms are no claim"
+
+
+# LOG_CHECKS_EXTRA was joined in an earlier section, so these checks join LOG_CHECKS directly, as the later sections do.
+SC_CONTROL_LABEL = "search-claim-send: the probe sees a transcript open on a send with a Sheet check line"
+SC_PIN_LABEL = "search-claim-send: a send with no Sheet check line opens no transcript"
+SC_FIXTURE_LABEL = "search-claim-send: the fixture transcripts hold what the cases say"
+LOG_FAMILY[SC_CONTROL_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((SC_CONTROL_LABEL, sc_control_check),)
+LOG_FAMILY[SC_PIN_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((SC_PIN_LABEL, sc_pin_check),)
+LOG_FAMILY[SC_FIXTURE_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((SC_FIXTURE_LABEL, sc_fixture_check),)

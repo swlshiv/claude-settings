@@ -1,0 +1,1 @@
+- lease-test-names-glossary: The new lost-work test names in `merge/test_lost_work.py` (`LEASE_BRANCH`, the "lease branch" case names) say "lease branch", where the glossary term is `lease`. A rename would make the tests use the one name. Found by the round 1 reviewer of PR 4149, which also added the near-miss control case that reviewer asked for. Seen: 2026-12-02 x1
