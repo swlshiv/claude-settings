@@ -171,6 +171,14 @@ def store_config(bare, key):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def low_gc_env():
+    """The variables that add gc.auto=1 as git's last config entry, for a run's child. Env config outranks a repo's own config, and the CI
+    jobs set gc.auto=0 in the env, so a child that inherits that value never runs gc. Git reads the later entry, so this one wins, and
+    the earlier entries stay as they are."""
+    n = int(os.environ.get("GIT_CONFIG_COUNT", "0"))
+    return {"GIT_CONFIG_COUNT": str(n + 1), "GIT_CONFIG_KEY_%d" % n: "gc.auto", "GIT_CONFIG_VALUE_%d" % n: "1"}
+
+
 def blobs_in_17(count):
     """`count` blob texts whose sha starts with 17, found by hashing them in Python. git gc --auto estimates the loose count from
     objects/17 alone, so the case's unreachable objects are chosen to land there, and gc.auto=1 then needs two of them."""
@@ -2301,9 +2309,10 @@ class CompileLocalStoreTest(CompileCase):
     Python process with no shell shim, so these cases run on Windows as well.
     """
 
-    def run_store(self, cmd, body=""):
-        """One queued run on the fixture bare repo, as its own --repo-dir with remote `.`: the shape of the default store."""
-        return self.child(body, self.queued_call(self.remote, ".", cmd), **self.queue_env())
+    def run_store(self, cmd, body="", **extra):
+        """One queued run on the fixture bare repo, as its own --repo-dir with remote `.`: the shape of the default store. `extra` adds
+        variables to the run's environment (queue_env)."""
+        return self.child(body, self.queued_call(self.remote, ".", cmd), **self.queue_env(**extra))
 
     def cell_dir(self):
         return os.path.join(self.remote, "refs", "heads", "lease")
@@ -2459,7 +2468,7 @@ class CompileLocalStoreTest(CompileCase):
                         "precondition: the planted objects did not land in objects/17 (%s, %s), so gc --auto has no reason to run" % (old, mid))
         live = self.seed_record(NAME, "lease %s\nholder: session_alpha\npid: 1\nstart: 1\nat: fixture\nseq: 1" % NAME)
         os.utime(self.loose_path(live), (OLD_MTIME, OLD_MTIME))
-        proc = self.run_store(self.ok_cmd())
+        proc = self.run_store(self.ok_cmd(), **low_gc_env())
         self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
         self.assertIn("expires: 0", self.cell_message(self.cell_name()), "precondition: the give back did not release the cell")
         self.assertNotEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0,
