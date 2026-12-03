@@ -82,8 +82,9 @@ class WindowsRestSplit(unittest.TestCase):
         repeated = sorted({run for run in runs if runs.count(run) > 1})
         self.assertEqual(repeated, [], f"these Windows rest commands run in more than one job: {repeated}")
 
-    # CPU queue plan Step T (owner ruling, 11:01 CST Nov 30 2026). Named failure: a queue suite runs in no checks-windows-rest job, or in
-    # more than one. The scope is asserted first: only Windows rest jobs are read, so a match in checks-hooks cannot pass this test.
+    # The compile queue serves Windows as well as the Linux runners, so its suites must run in a Windows rest job. Named failure: a queue
+    # suite runs in no checks-windows-rest job, or in more than one. The scope is asserted first: only Windows rest jobs are read, so a
+    # match in checks-hooks cannot pass this test.
     def test_each_compile_queue_suite_runs_in_one_windows_rest_job(self):
         self.assertTrue(self.rest, "there are no checks-windows-rest jobs to hold the compile queue suites")
         for name in self.rest:
