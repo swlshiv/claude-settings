@@ -125,7 +125,7 @@ def _rb_fast(granted):
 
 
 # 1. A page read that spends its whole deadline is the call's only head read: the mark rule reads no head of its own, so the reads
-# of the call stay within the budget.
+# of the call stay within the budget. Rests on ruling 34d, one head read shared by both rules (owner, 20:56 CST Dec 2 2026).
 def rb_case_page_read_is_the_only_head_read():
     world = _RbWorld(_rb_whole_deadline).judge("gh pr ready 12", {RB_STOOD})
     if len(world.page_grants) != 1 or not world.head_grants:
@@ -140,7 +140,8 @@ def rb_case_page_read_is_the_only_head_read():
 
 
 # The control of 1: a quick page read hands its head to the mark, and a head no pass stood for is refused. So the head that case 1
-# counts is the head the mark judges, and the refusal comes from that head.
+# counts is the head the mark judges, and the refusal comes from that head. Rests on ruling 34d, one head read shared by both
+# rules (owner, 20:56 CST Dec 2 2026).
 def rb_case_quick_page_read_hands_its_head_to_the_mark():
     world = _RbWorld(_rb_fast).judge("gh pr ready 12", {RB_STOOD})
     if world.page is not None:
@@ -180,6 +181,7 @@ def rb_case_page_read_with_budget_left_runs():
 
 
 # 2b. With the call's budget spent, the mark judges the head the page read handed over: a pass for another head refuses it.
+# Rests on ruling 34d, one head read shared by both rules (owner, 20:56 CST Dec 2 2026): the mark reads no head of its own.
 def rb_case_mark_after_spent_budget_refuses_a_pass_for_another_head():
     world = _RbWorld(_rb_whole_deadline_and_removal).judge("gh pr ready 12", {RB_STOOD})
     if world.page is not None or len(world.page_grants) != 1 or world.clock < RB_BUDGET:
@@ -419,6 +421,8 @@ def _rb_a6_scan(page_spend):
     return opened, world
 
 
+# Rests on ruling 61a, the agent scan stops at the budget's end (owner, 20:56 CST Dec 2 2026). The scan here runs with budget left,
+# so the agent's pass on the handed-over head counts.
 def rb_case_agent_pass_counts_while_budget_is_left():
     reason = _rb_a6_files()
     if reason:
