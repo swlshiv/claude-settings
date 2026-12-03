@@ -2293,18 +2293,25 @@ class CompileLocalStoreTest(CompileCase):
         self.assertTrue(os.path.exists(lock), "a run renamed away a young .lock that a writer left after its stale check (exit %s)"
                         % proc.returncode)
 
+    def plant_unreachable(self, text):
+        """An unreachable blob in the fixture bare repo, its object file dated OLD_MTIME: far past the one-day window the prune uses.
+        -> the blob's sha."""
+        sha = git(self.remote, "hash-object", "-w", "--stdin", stdin=text).stdout.strip()
+        os.utime(os.path.join(self.remote, "objects", sha[:2], sha[2:]), (OLD_MTIME, OLD_MTIME))
+        return sha
+
     def test_daily_prune_drops_old_unreachable_keeps_live(self):
         """The daily prune of the store drops an unreachable object three days old and keeps a reachable one of the same age. The fixture
         repo turns off gc and autogc, so only the queue can prune it."""
         bare = self.remote
         git(bare, "config", "gc.auto", "0")
         git(bare, "config", "receive.autogc", "false")
-        old = git(bare, "hash-object", "-w", "--stdin", stdin="unreachable fixture\n").stdout.strip()
+        old = self.plant_unreachable("unreachable fixture\n")
         live = git(bare, "hash-object", "-w", "--stdin", stdin="reachable fixture\n").stdout.strip()
         tree = git(bare, "mktree", stdin="100644 blob %s\tkeep.txt\n" % live).stdout.strip()
         commit = git(bare, "commit-tree", tree, "-m", "keep").stdout.strip()
         git(bare, "update-ref", "refs/heads/keep-live", commit)
-        for sha in (old, live, tree, commit):
+        for sha in (live, tree, commit):
             os.utime(os.path.join(bare, "objects", sha[:2], sha[2:]), (OLD_MTIME, OLD_MTIME))
         self.assertEqual(git(bare, "cat-file", "-e", old, check=False).returncode, 0, "precondition: the unreachable object is missing")
         proc = self.run_store(self.ok_cmd())
@@ -2313,6 +2320,27 @@ class CompileLocalStoreTest(CompileCase):
                             "an unreachable object three days old survived the run: the daily prune did not run")
         self.assertEqual(git(bare, "cat-file", "-e", live, check=False).returncode, 0,
                          "a reachable object three days old was pruned")
+
+    def test_a_second_run_within_a_day_does_not_prune(self):
+        """The prune runs at most once a day. The first run prunes an unreachable object and sets the marker. The second run, a synthetic
+        hour after the marker, leaves a second unreachable object in place: only a run more than a day after the marker prunes it."""
+        bare = self.remote
+        git(bare, "config", "gc.auto", "0")
+        git(bare, "config", "receive.autogc", "false")
+        first = self.plant_unreachable("first unreachable fixture\n")
+        proc = self.run_store(self.ok_cmd())
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        marker = os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "state", "compile-queue.pruned")
+        self.assertTrue(os.path.exists(marker), "the first run set no prune marker")
+        self.assertNotEqual(git(bare, "cat-file", "-e", first, check=False).returncode, 0,
+                            "the first run did not prune: the second run's case has nothing to show")
+        second = self.plant_unreachable("second unreachable fixture\n")
+        self.assertEqual(git(bare, "cat-file", "-e", second, check=False).returncode, 0, "precondition: the second object is missing")
+        body = "import time\ntime.time = lambda: %r\n" % (os.path.getmtime(marker) + 3600.0)
+        proc = self.run_store(self.ok_cmd(), body=body)
+        self.assertEqual(proc.returncode, 0, "exit %s: %s" % (proc.returncode, proc.stderr.strip()))
+        self.assertEqual(git(bare, "cat-file", "-e", second, check=False).returncode, 0,
+                         "a second run within a day pruned the store: the prune marker does not hold it off")
 
     def test_cannot_lock_ref_unmoved_is_unread_not_refused(self):
         """A push that reports `cannot lock ref` while the ref is unmoved means another writer holds the ref's lock. The run reads the store
