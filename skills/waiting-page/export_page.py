@@ -127,7 +127,8 @@ a live collection with no marker, a folder that is no collection in either, a do
 Record branch check, --rebuild and --merge. A copy folder in a git checkout: each run fetches the record branch
 from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
 commit that changed the copy folder) is not the branch tip or an ancestor of it, or when the tip changed the copy folder
-after that commit. A copy in no git checkout is not checked.
+after that commit, or when git cannot read it. A copy is in a checkout when its folder or a parent holds a `.git` entry;
+a copy with none is not checked. It also prints `unknown` when lint/layout.py cannot be found to name the record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
 calls, one of them a fetch from origin. No timer.
@@ -158,8 +159,6 @@ MARKER = ".complete"  # the session touches it in a collection folder after the 
 BATCH_SIZE = 50
 BATCH_BYTES = 900000  # one ArtifactData batch call stays under about 1 MB
 REFUSED, UNKNOWN, CRASH, HELD = 1, 2, 3, 4
-DEFAULT_RECORD_BRANCH = "roadmap"  # the same as lint/layout.py DEFAULT_RECORD_BRANCH; a rebuild runs with no lint/ beside it
-GIT_SECONDS = 60  # one git call, the fetch included
 CHECK_COLLECTIONS = ("items", "answers")  # what the picture check reads
 
 STREET_WORDS = ("Street", "St", "Avenue", "Ave", "Road", "Rd", "Drive", "Dr", "Lane", "Ln", "Boulevard", "Blvd", "Way",
@@ -976,30 +975,40 @@ def write_batches(entries, batches):
     return len(pieces)
 
 
-def git_out(top, *args, with_error=False):
-    """(code, stdout) of one git call in `top`, or (code, stdout, stderr) with `with_error`. A git that cannot start or
-    runs past GIT_SECONDS is unknown."""
-    import subprocess
+def in_checkout(folder):
+    """True when `folder` or a parent holds a `.git` entry, a folder or a file. The file system decides, never git's own
+    error text: a checkout whose git data is damaged is still a checkout."""
+    here = os.path.abspath(folder)
+    while True:
+        if os.path.lexists(os.path.join(here, ".git")):
+            return True
+        parent = os.path.dirname(here)
+        if parent == here:
+            return False
+        here = parent
+
+
+def git_out(top, *args):
+    """(code, stdout) of one git call in `top`. A git that cannot start is unknown. No time bound: a hang is the hang
+    stop's to end (decision hang-stop), and no limits row fits a git read."""
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py); page_check put hooks/ on the path
     try:
-        run = _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True, timeout=GIT_SECONDS,
-                            env=dict(os.environ, LC_ALL="C"))  # C locale: the "not a git repository" text is read below
-    except (OSError, subprocess.TimeoutExpired) as err:
+        run = _nowindow.run(["git", "-C", top] + list(args), capture_output=True, text=True)
+    except OSError as err:
         raise Stop("unknown - git %s did not run (%s)" % (args[0], type(err).__name__), UNKNOWN)
-    if with_error:
-        return run.returncode, run.stdout.strip(), run.stderr
     return run.returncode, run.stdout.strip()
 
 
 def record_branch_of(top):
-    """The record branch name: the repo's extras key through lint/layout.py when lint/ is beside this script or in
-    ~/.claude, else the default."""
+    """The record branch name: the repo's extras key through lint/layout.py, found beside this script or in ~/.claude.
+    Unknown when layout.py cannot be loaded or the key is no branch name: no default is guessed."""
     sys.path.append(os.path.join(HERE, "..", "..", "lint"))
     sys.path.append(os.path.join(os.path.expanduser("~"), ".claude", "lint"))
     try:
         import layout
     except ImportError:
-        return DEFAULT_RECORD_BRANCH
+        raise Stop("unknown - lint/layout.py is not beside this script or in ~/.claude/lint, so the record branch name "
+                   "cannot be read. Run the script from a full checkout of claude-settings or an installed ~/.claude", UNKNOWN)
     try:
         return layout.record_branch(top)
     except layout.LayoutError as err:
@@ -1009,11 +1018,11 @@ def record_branch_of(top):
 def check_record_branch(copy):
     """For a copy folder in a git checkout: Stop (unknown) unless the record branch fetches from origin, and the copy's
     commit (the last one that changed the folder) is the branch tip or an ancestor of it with no newer change to the
-    folder on the tip. Every failed git read stops: a read that could not run is never clear. A copy in no git checkout
-    is not checked and runs as before."""
-    code, top, err = git_out(copy, "rev-parse", "--show-toplevel", with_error=True)
-    if code != 0 and "not a git repository" in err:
+    folder on the tip. Every failed git read stops: a read that could not run is never clear. A copy with no `.git` entry
+    in its folder or a parent is not in a checkout, is not checked and runs as before."""
+    if not in_checkout(copy):
         return
+    code, top = git_out(copy, "rev-parse", "--show-toplevel")
     if code != 0 or not top:
         raise Stop("unknown - git could not place the copy folder %s in a checkout. Run the same rev-parse by hand and read "
                    "its error" % copy, UNKNOWN)
@@ -1025,7 +1034,7 @@ def check_record_branch(copy):
                    "its error" % branch, UNKNOWN)
     code, tip = git_out(top, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
     if code != 0 or not tip:
-        raise Stop("unknown - origin has no record branch %s" % branch, UNKNOWN)
+        raise Stop("unknown - origin has no record branch %s. Push the record branch to origin, then run again" % branch, UNKNOWN)
     code, here = git_out(copy, "rev-parse", "--show-prefix")
     if code != 0:
         raise Stop("unknown - git could not place the copy folder in its checkout", UNKNOWN)
