@@ -2,7 +2,7 @@
 
 ## The ruling
 
-The Sim Manager picked option 40a. That pick is the Sim Manager's, not an owner ruling.
+The owner ruled 40a on question 40. The Sim Manager picked where to file that ruling: a new record, not inside `local-time-central`. That placement is not an owner ruling.
 
 Owner, 20:14 CST Dec 2, 2026, on question 40: "40a, but i think can easily build more than the simpler part but while im gone just 40a is fine."
 
