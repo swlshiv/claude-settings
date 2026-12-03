@@ -1048,7 +1048,7 @@ class TurnBound(MailCase):
         # The grep's bound is 2 s, so the listing fails with "mail unknown". The log's bound is 1 s, so the message
         # would list with "age unknown", which is the second failure this case refuses.
         receiver = self.seeded_receiver()
-        with Starts() as control:
+        with Starts():
             control_code, control_out, control_err = cli_in_process(receiver, "read")
         self.assertEqual(control_code, 0, "control: read with no id exited %d on a plain git: %r"
                          % (control_code, control_err))
