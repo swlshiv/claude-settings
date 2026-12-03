@@ -23,6 +23,7 @@ import importlib.util
 import inspect
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -38,10 +39,12 @@ sys.path.insert(0, HERE)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: every temp path comes from this run's folder
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+import capped_tree  # noqa: E402  one home of a fixture tree whose stdout cap is the fixture's (testing/capped_tree.py)
 RUN_FOLDER = _test_temp.run_folder()  # test-temp-standard (one run folder per test run; its sweep is proved in test_find_copies.py)
 LONG = "a" * 33 + ".md"  # a slug over 32 characters
 EXTRAS = ".claude/layout-extras.json"
 UNKNOWN_LINE = "caution: unknown, the level could not be read"  # the first line of `layout.py caution` when the level is unread
+CAUTION_CAP = 1500  # the fixture stdout cap for `layout.py caution`: three facts fit, forty do not
 
 
 def load(name, path):
@@ -1523,6 +1526,62 @@ class RepoKindAndCaution(Tree):
     def test_the_layout_repo_names_its_own_caution(self):
         found = self.layout.caution(REPO)
         self.assertIn(found["level"], ("public", "private-solo"))
+
+
+class CautionCap(Tree):
+    """`layout.py caution` fits its level's facts and acts to the stdout cap (hooks/hook_text.py fit), under the cap of
+    the fixture tree's limits file (testing/capped_tree.py). The fixture tree holds sibling copies of lint/ and hooks/, so
+    layout's route to hooks/ is the repo's own. Control: a level of three facts prints whole under the same cap."""
+
+    def setUp(self):
+        super().setUp()
+        self.fixture = capped_tree.make_tree(RUN_FOLDER, [capped_tree.stdout_row(CAUTION_CAP)], self.addCleanup)
+        capped_tree.install(self.fixture, self.addCleanup)
+        with open(os.path.join(self.fixture, "lint", "layout.json"), encoding="utf-8") as handle:
+            self.layout_data = json.load(handle)
+        self.put(EXTRAS, json.dumps({"kinds": {}, "visibility": "private"}))  # the private visibility names the private-solo level
+        self.loads = 0
+
+    def acts(self):
+        return self.layout_data["cautions"]["private-solo"]["acts"]
+
+    def describe(self, facts):
+        """The text `layout.py caution` prints for this tree's repo, with the private-solo level holding `facts`."""
+        data = copy.deepcopy(self.layout_data)
+        data["cautions"]["private-solo"]["facts"] = facts
+        with open(os.path.join(self.fixture, "lint", "layout.json"), "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        self.loads += 1  # a fresh module each time, so no read is memoised from the last layout file
+        module = capped_tree.load(self.fixture, "lint/layout.py", "layout_capped_%d" % self.loads)
+        return module.describe_caution(self.tree)
+
+    def test_many_facts_are_cut_to_the_cap_and_the_text_ends_with_the_more_line(self):
+        facts = ["fixture fact %03d: %s" % (number, "y" * 110) for number in range(40)]
+        self.assertGreater(sum(len(fact) for fact in facts), CAUTION_CAP,
+                           "scope: the fixture facts alone are under the cap, so no cut is due")
+        out = self.describe(facts)
+        lines = out.splitlines()
+        total = len(facts) + len(self.acts())
+        self.assertLessEqual(len(out), CAUTION_CAP,
+                             "layout.py caution prints %d characters, over the stdout cap of %d" % (len(out), CAUTION_CAP))
+        self.assertEqual(lines[0], "caution: private-solo", "the level's head line is not first")
+        kept = [line[len("fact: "):] for line in lines if line.startswith("fact: ")]
+        self.assertTrue(kept, "layout.py caution prints no fact at all")
+        self.assertEqual(kept, facts[:len(kept)], "the kept facts are not the first facts, in order")
+        self.assertLess(len(kept), len(facts), "the cap left out no fact")
+        found = re.search(r"\[(\d+) more not shown", lines[-1])
+        self.assertIsNotNone(found, "the text does not end with the more-not-shown line: %r" % lines[-1])
+        kept_items = sum(1 for line in lines if line.startswith(("fact: ", "act: ")))
+        self.assertEqual(kept_items + int(found.group(1)), total,
+                         "the more-not-shown line does not count the facts and acts left out")
+
+    def test_three_facts_print_whole_under_the_same_cap(self):
+        facts = ["short fact %d" % number for number in range(3)]
+        whole = "\n".join(["caution: private-solo"] + ["fact: " + fact for fact in facts]
+                          + ["act: " + act for act in self.acts()])
+        self.assertLess(len(whole), CAUTION_CAP, "scope: three fixture facts with the level's acts are not under the cap")
+        self.assertEqual(self.describe(facts), whole,
+                         "control: a three-fact caution level does not print whole under the cap")
 
 
 class Readers(Tree):
