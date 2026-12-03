@@ -40,13 +40,15 @@ HEAD = "Remedy: rerun the check. Override line: type override 15m."
 TAIL = "Last words: the summary stays whole."
 ITEMS = ["item %03d %s" % (n, "x" * 200) for n in range(1, 101)]  # about 21,000 characters, over the cap
 CHARS_ROW = {"id": "fixture-hook-text-chars", "value": 10000, "unit": "chars", "imposer": "Claude Code hooks",
-             "source": "https://example.invalid/hook-text", "date": "2026-12-02",
+             "source": 'https://example.invalid/hook-text, "a hook\'s additionalContext is capped at 10,000 characters"',
+             "date": "2026-12-02", "source_kind": "outside-doc",
              "fields": ["additionalContext"], "enforced": True, "verified": True}
 STDOUT_ROW = {"id": "fixture-stdout-chars", "value": 10000, "unit": "chars", "imposer": "Claude Code hooks",
               "source": "https://example.invalid/stdout", "date": "2026-12-02",
               "fields": ["stdout"], "enforced": True, "verified": True}
 UNENFORCED_ROW = {"id": "fixture-system-message", "value": 4000, "unit": "chars", "imposer": "Claude Code hooks",
-                  "source": "https://example.invalid/system-message", "date": "2026-12-02",
+                  "source": 'https://example.invalid/system-message, "systemMessage is capped at 4,000 characters"',
+                  "date": "2026-12-02", "source_kind": "outside-doc",
                   "fields": ["systemMessage"], "enforced": False, "verified": False}
 
 
