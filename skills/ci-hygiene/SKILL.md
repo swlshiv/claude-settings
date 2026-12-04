@@ -32,10 +32,16 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    run replaces it. Give each default-branch run its own group. Put the PR draft state in the group,
    as `snippets.md`, section 4 shows. A draft run skips every job (step 11), so it must never cancel
    a ready run. Runners with a low concurrency cap, such as hosted macOS, queue first.
-   A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps the label run out
-   of the main run's group. Put the event action in the group key, or give `labeled` its own group.
-   A skipped label run still joins the group and cancels the running one (decision `run-cancel`,
-   the cancel guard).
+   A workflow whose `pull_request` types include `labeled` or `unlabeled` keeps label runs out of the
+   push group. This applies to a workflow-level group with `cancel-in-progress: true`. Key label runs
+   (`labeled` and `unlabeled`) on `github.run_id`, so each has a group of its own. Key every other event
+   on the ref, so a push still cancels the older run. Or leave both actions out of that workflow's
+   `pull_request` types. Do not put the event action in the key: `opened` and `synchronize` would then
+   split into different groups, and a push would not cancel the opened run. GitHub's group rules, such
+   as a new queued run replacing the pending one, are at
+   https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs.
+   That page does not say whether a run that skips every job joins its group. The draft-run rule above
+   assumes it does.
 5. **Cap each job's time.** Caps are generous on purpose, as a stopgap, until the repo's
    time-pinned tests are gone. Decision `ci-job-caps` (each job's cap)
    holds the rule, the table and how to measure again. A new job's provisional cap
