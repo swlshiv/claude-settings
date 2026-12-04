@@ -1615,10 +1615,13 @@ class ConfirmIdleLanes(Env):
         # The file was read two hours before the merge, past the build's 60-minute limit, so the lane list cannot be built from it.
         # The pass cannot name a lane, so it says it could not read, and never that a pass is owed. The margin is two hours, so
         # the verdict holds whatever the run's pace. Scope first: the list for this file reads unknown, with exit 1.
-        rc, out, err = self.confirm(live_at=lambda at: live_json((at - _timedelta(hours=2)).isoformat(), IDLE_LANE))
+        # The age alone decides this read, so the notice must not build the full report (its reads take most of a run).
+        with unittest.mock.patch.object(merge, "idle_lanes_read", wraps=merge.idle_lanes_read) as report:
+            rc, out, err = self.confirm(live_at=lambda at: live_json((at - _timedelta(hours=2)).isoformat(), IDLE_LANE))
         list_rc, lines = self.unread_report_for(self.live_text)
         self.assertEqual(list_rc, 1, "scope: the list for a file read two hours before is not unread: %r" % lines)
         self.assertEqual(len([line for line in lines if line.startswith("unknown (")]), 1, "scope: no single unknown line: %r" % lines)
+        self.assertEqual(report.call_count, 0, "a file read over an hour before the merge built the full report: %d call(s)" % report.call_count)
         self.assert_could_not_read_after_merge(rc, out, err)
 
     def test_a_live_file_with_no_sessions_list_prints_one_could_not_read_line(self):
