@@ -12046,7 +12046,8 @@ class FastSweepNoRemoteBaseTests(unittest.TestCase):
 # verdict is read.
 
 THROWAWAY_FILES = ("DerivedData/out.bin", "node_modules/pkg/index.js", "__pycache__/mod.pyc", ".env.local")
-IGNORED_KEPT_TRACKED = {"local/keep.txt": "tracked\n", "build-notes/keep.txt": "tracked\n", ".claude/keep.txt": "tracked\n"}
+IGNORED_KEPT_TRACKED = {"local/keep.txt": "tracked\n", "build-notes/keep.txt": "tracked\n", ".claude/keep.txt": "tracked\n",
+                        "harness/keep.txt": "tracked\n"}
 # One tree per case: label -> (files the tree holds, the `!!` entries git must list for them). Each entry is also
 # the exact ignore pattern, so the entry text is the one home for both.
 IGNORED_KEPT_TREES = {
@@ -12074,7 +12075,21 @@ IGNORED_KEPT_TREES = {
     "env_cap_local": ({".env.Local": "x\n"}, [".env.Local"]),
     "env_production": ({".env.production": "x\n"}, [".env.production"]),
     "env_dev_local": ({".env.development.local": "x\n"}, [".env.development.local"]),
+    # A folder link, ignored by its exact name with no trailing slash (git reads a link as a file, so `node_modules/`
+    # would not match it). `link_symlink` and `link_junction` carry a throwaway name, so the tree is removed.
+    # `link_owner` is the banchi shape: `harness/images` is outside the throwaway set, so the tree is kept.
+    "link_symlink": ({}, ["node_modules"]),
+    "link_junction": ({}, ["node_modules"]),
+    "link_owner": ({}, ["harness/images"]),
 }
+# The link each `link_*` tree holds: label -> (path in the tree, a Windows junction instead of a symlink). Its target
+# is a folder under ROOT, outside every tree, that holds `LINK_TARGET_FILES`.
+IGNORED_KEPT_LINKS = {
+    "link_symlink": ("node_modules", False),
+    "link_junction": ("node_modules", True),
+    "link_owner": (os.path.join("harness", "images"), False),
+}
+LINK_TARGET_FILES = {"keep.txt": "not ours\n", "deep/more.txt": "not ours either\n"}
 
 
 def _exclude_ignored(where, *patterns):
@@ -12107,23 +12122,45 @@ class _IgnoredKeptRun:
         for rel in THROWAWAY_FILES:
             write(os.path.join(cls.throwaway, rel), "x\n")
         cls.control = _add_tree(cls.root, "control")
-        cls.trees = {}
+        cls.trees, cls.link_targets, cls.link_skips = {}, {}, {}
         for label, (files, _entries) in IGNORED_KEPT_TREES.items():
             cls.trees[label] = _add_tree(cls.root, label)
             for rel in files:
                 write(os.path.join(cls.trees[label], rel), "x\n")
+            if label in IGNORED_KEPT_LINKS:
+                cls.link_skips[label] = cls._make_link(label)
         for tree in (cls.backup, cls.throwaway, cls.control, *cls.trees.values()):
             require(sweep.git_reads.porcelain(tree) == [], "fixture: %s is not clean" % tree)
         for tree in (cls.backup, cls.throwaway):
             require(any(line.startswith("!! ") for line in sweep.git_reads.porcelain(tree, ignored=True)),
                     "fixture: %s holds no git-ignored entry" % tree)
         for label, (_files, entries) in IGNORED_KEPT_TREES.items():
+            if cls.link_skips.get(label):
+                continue  # this platform made no link here: the case skips and says why
             listed = sweep.git_reads.porcelain(cls.trees[label], ignored=True)
             for entry in entries:
-                require(("!! " + entry) in listed,
+                # Git lists a link as a file, `!! node_modules`. Git for Windows may read a junction as a folder,
+                # `!! node_modules/`. Either way the setup holds, so the case reaches its own assert.
+                shown = (entry, entry + "/") if label in IGNORED_KEPT_LINKS else (entry,)
+                require(any(("!! " + name) in listed for name in shown),
                         "fixture: the %s tree does not list !! %s: %r" % (label, entry, listed))
         cls.preview_refused, cls.preview_results, _calls = _run_main(cls.root, cls.FLAGS, cls.HOURS)
-        cls.confirm_refused, _results, _calls = _run_main(cls.root, cls.FLAGS + ["--confirm"], cls.HOURS)
+        cls.confirm_refused, _results, cls.confirm_calls = _run_main(cls.root, cls.FLAGS + ["--confirm"], cls.HOURS)
+
+    @classmethod
+    def _make_link(cls, label):
+        """Put the ignored folder link of the tree LABEL in place, pointing at a folder under ROOT that holds
+        `LINK_TARGET_FILES`. None when it is made, else why this platform cannot make it. `temp_make_link` returns
+        that reason, so no setup exit fires for a Windows machine without symlink rights."""
+        rel, junction = IGNORED_KEPT_LINKS[label]
+        target = os.path.join(ROOT, "ik-%s-%s-target" % (cls.LABEL, label))
+        for name, text in LINK_TARGET_FILES.items():
+            write(os.path.join(target, *name.split("/")), text)
+        link = os.path.join(cls.trees[label], rel)
+        reason = temp_make_link(link, target, junction=junction)
+        if reason is None:
+            cls.link_targets[label] = target
+        return reason
 
     def preview_rows(self):
         """The preview's worktree decision rows, by path."""
@@ -12156,6 +12193,34 @@ class _IgnoredKeptRun:
                          % (label, row["action"], row["reason"]))
         self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
         self.assertFalse(os.path.exists(self.trees[label]), "the confirm run kept the %s tree" % label)
+
+    def need_link(self, label):
+        """Skip the case when this platform could not make the link of the tree LABEL (a Windows machine with no
+        symlink rights, a junction off Windows). The reason is the one `temp_make_link` gave."""
+        if self.link_skips.get(label):
+            self.skipTest("no link in the %s tree: %s" % (label, self.link_skips[label]))
+
+    def assert_link_target_intact(self, label):
+        """The folder the link of the tree LABEL pointed at still holds exactly `LINK_TARGET_FILES`: a removal
+        unlinks a link and never walks through it."""
+        target = self.link_targets[label]
+        self.assertTrue(os.path.isdir(target), "the removal deleted the link's target folder %s" % target)
+        found = {}
+        for dirpath, _dirs, names in os.walk(target):
+            for name in names:
+                with open(os.path.join(dirpath, name), encoding="utf-8") as handle:
+                    found[os.path.relpath(os.path.join(dirpath, name), target).replace(os.sep, "/")] = handle.read()
+        self.assertEqual(found, LINK_TARGET_FILES, "the link's target no longer holds the files it was given")
+
+    def assert_removed_leaves_link_target(self, label):
+        """The sweep removes the tree LABEL with one `git worktree remove`, and the folder its link pointed at keeps
+        every file. The removal is proved first: a tree that was never removed leaves its target whole too."""
+        self.need_link(label)
+        self.assert_removed(label)
+        removals = _removals_of(self.confirm_calls, self.trees[label])
+        self.assertEqual(len(removals), 1, "the confirm run removed the %s tree with %d `git worktree remove` "
+                         "calls, want 1: %r" % (label, len(removals), removals))
+        self.assert_link_target_intact(label)
 
 
 class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
@@ -12263,6 +12328,23 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
 
     def test_an_env_development_local_file_is_removed(self):
         self.assert_removed("env_dev_local")
+
+    @unittest.skipIf(os.name == "nt", "Windows has its own link cases below: a symlink there needs a privilege")
+    def test_a_removed_tree_holding_an_ignored_symlink_to_a_folder_leaves_its_target_intact(self):
+        self.assert_removed_leaves_link_target("link_symlink")
+
+    @unittest.skipUnless(os.name == "nt", "a Windows directory symlink; POSIX has the symlink case above")
+    def test_on_windows_a_removed_tree_holding_an_ignored_directory_symlink_leaves_its_target_intact(self):
+        self.assert_removed_leaves_link_target("link_symlink")
+
+    @unittest.skipUnless(os.name == "nt", "a junction is a Windows folder link")
+    def test_on_windows_a_removed_tree_holding_an_ignored_junction_leaves_its_target_intact(self):
+        self.assert_removed_leaves_link_target("link_junction")
+
+    def test_a_tree_holding_an_ignored_folder_link_outside_the_throwaway_set_is_kept_and_its_target_intact(self):
+        self.need_link("link_owner")
+        self.assert_kept("link_owner", "harness/images")
+        self.assert_link_target_intact("link_owner")
 
 
 class IgnoredKeptFastTests(IgnoredKeptUnattendedTests):
