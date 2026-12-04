@@ -1269,8 +1269,8 @@ def ov_restamp(config, seconds):
 
 def ov_agent_once_check():
     """Owner ruling, 2026-12-03 22:15 CST, question 85 option 85a (approved): a one-use grant for a rule lifts that rule's
-    next refusal by one of the session's agents, once, and is then spent. The refusal the grant names is the session's own
-    refusal, stamped a minute before the grant, so the grant binds its rule and reaches the agent."""
+    next refusal by one of the session's agents, once, and is then spent. The refusal the grant names is that agent's
+    refusal of the rule, stamped a minute before the grant, so the grant binds its rule and reaches the agent."""
     config, session = ov_config("agent-once"), "ov-agent-once"
     rule = "machine-wide-kill"
     ok, why = ov_story([("agent, no override", lambda: ov_kill(config, session, 0, OV_AGENT), "deny", rule)])

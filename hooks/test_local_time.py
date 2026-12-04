@@ -946,8 +946,9 @@ def case_override_takes_words():
 
 
 # SCOPED OVERRIDE. `override <rule-id>` lifts only the refusal of that rule, and only when this session's guard.log
-# holds a recent refusal of it. A bare typed `override` binds to the rule of the session's own most recent refusal, never
-# an agent's (refuse_logged). These
+# holds a recent refusal of it. A bare typed `override` binds to the session's own newest refusal, or to an agent's newest
+# when only an agent was refused (owner ruling 91a, 01:43 CST Dec 4; refuse_logged). The bare-override cases pin that
+# order, because a bare word that binds the wrong refusal lifts a block the owner did not name. These
 # cases seed that refusal through guard_core.log_line, then run refusals in this process (refuse_here) or in one child
 # that makes several calls (same_call_run). Each "not lifted" check follows a control with the same setup that is
 # lifted, so the check cannot pass only because no grant exists.
