@@ -1134,6 +1134,22 @@ class GuardCodeNamesListed(unittest.TestCase):
                 self.fail("the guard matcher does not list %s, which %s names"
                           % (name, ", ".join(sorted(found[name]))))
 
+    def test_guard_matcher_lists_the_six_browser_tools_by_exact_name(self):
+        # Rule agent-browser-file-open judges the URL-opening calls of the built-in browser and of the cloud session's
+        # mcp__remote-devices__ browser. Each of the six names must be an exact entry of the guard's list: a regex that
+        # happens to match a name does not count, so the matcher is split on | and each name is looked up whole.
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        listed = matchers[0].split("|")
+        browser_tools = (
+            "mcp__Claude_Browser__navigate", "mcp__Claude_Browser__preview_start", "mcp__Claude_Browser__browser_batch",
+            "mcp__remote-devices__Claude_Browser__navigate", "mcp__remote-devices__Claude_Browser__preview_start",
+            "mcp__remote-devices__Claude_Browser__browser_batch",
+        )
+        for name in browser_tools:
+            with self.subTest(name=name):
+                self.assertIn(name, listed, "the guard matcher does not list %s as an exact name" % name)
+
     def test_the_list_check_takes_exact_names_only(self):
         # A control for the check: a name the |-list spells is listed, and a regex that matches it does not list it.
         self.assertEqual(unlisted_mcp_names({"mcp__a__b"}, "Bash|mcp__a__b"), [])
