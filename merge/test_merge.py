@@ -1647,17 +1647,30 @@ class ConfirmIdleLanes(Env):
         self.assert_could_not_read_after_merge(rc, out, err)
 
     def test_a_live_file_read_over_an_hour_before_the_merge_prints_one_could_not_read_line(self):
-        # The file was read two hours before the merge, past the build's 60-minute limit, so the lane list cannot be built from it.
-        # The pass cannot name a lane, so it says it could not read, and never that a pass is owed. The margin is two hours, so
-        # the verdict holds whatever the run's pace. Scope first: the list for this file reads unknown, with exit 1.
-        # The age alone decides this read, so the notice must not build the full report (its reads take most of a run).
-        with unittest.mock.patch.object(merge, "idle_lanes_read", wraps=merge.idle_lanes_read) as report:
-            rc, out, err = self.confirm(live_at=lambda at: live_json((at - _timedelta(hours=2)).isoformat(), IDLE_LANE))
+        # The notice calls a file stale by age when it was read more than the build's STALE_LIVE_MINUTES before the merge. Such a
+        # file builds no report, and the pass says once that it could not read. A file read exactly at the limit is not stale by
+        # age, so its report is built. Both reads take the limit from the merge's own load of the build. Each read is a merge, and
+        # a merge deletes its feat from origin, so the second read runs on fresh repos.
+        limit = merge.load_roadmap_build().STALE_LIVE_MINUTES
+        with unittest.mock.patch.object(merge, "idle_lanes_read", wraps=merge.idle_lanes_read) as at_limit:
+            rc, out, err = self.confirm(live_at=lambda at: live_json((at - _timedelta(minutes=limit)).isoformat(), IDLE_LANE))
+        self.assert_landed(rc, out, err)
+        self.assertEqual([line for line in out + err if "past the roadmap build's" in line], [],
+                         "a file read exactly at the limit is stale by age: %r" % (out + err))
+        self.assertEqual(at_limit.call_count, 1, "a file read exactly at the limit built no report: %d call(s)" % at_limit.call_count)
+        self.new_repos()
+        self.host = LandedHost(self.co, self.other)
+        self.host.after = self.after_landed
+        with unittest.mock.patch.object(merge, "idle_lanes_read", wraps=merge.idle_lanes_read) as over:
+            rc, out, err = self.confirm(live_at=lambda at: live_json((at - _timedelta(minutes=limit + 1)).isoformat(), IDLE_LANE))
+        # Scope first: the list for this file reads unknown, with exit 1, so the read is one the build would refuse.
         list_rc, lines = self.unread_report_for(self.live_text)
-        self.assertEqual(list_rc, 1, "scope: the list for a file read two hours before is not unread: %r" % lines)
+        self.assertEqual(list_rc, 1, "scope: the list for a file read one minute over the limit is not unread: %r" % lines)
         self.assertEqual(len([line for line in lines if line.startswith("unknown (")]), 1, "scope: no single unknown line: %r" % lines)
-        self.assertEqual(report.call_count, 0, "a file read over an hour before the merge built the full report: %d call(s)" % report.call_count)
+        self.assertEqual(over.call_count, 0, "a file read over the limit built the full report: %d call(s)" % over.call_count)
         self.assert_could_not_read_after_merge(rc, out, err)
+        could = [line for line in out + err if "could not read" in line][0]
+        self.assertIn("%d minutes before this merge landed" % (limit + 1), could, "the could-not-read line does not give the age: %r" % could)
 
     def test_a_live_file_with_no_sessions_list_prints_one_could_not_read_line(self):
         # A fresh file with no sessions list: the lane list cannot be built from it, so the pass says it could not read the list.
