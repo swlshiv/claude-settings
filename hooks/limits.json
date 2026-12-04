@@ -172,6 +172,16 @@
       "verified": true
     },
     {
+      "id": "lane-touched-linux-run-minutes",
+      "value": 90,
+      "unit": "min",
+      "imposer": "GitHub Actions ubuntu-latest runner speed",
+      "source": "run 47252296145, job 144771207083 (PR 4237, head 93ace00e08), n = 1, a run cancelled at its 60 min cap on 2026-12-03: the Linux leg of lane-touched-tests reached suite 107 of 137 in 56 min, so the whole leg is about 72 min. Decision ci-job-caps, each job's cap leaves its slowest run under 80%: 72 / 0.8 = 90",
+      "date": "2026-12-03",
+      "source_kind": "outside-measured",
+      "note": "The cap of the Linux leg of the draft run. The Windows leg (35.6 min) and the macOS leg (14.4 min) keep the workflow's own cap. One measure, extrapolated from a cut run: re-measure on the first green Linux leg."
+    },
+    {
       "id": "prompt-cache-ttl",
       "value": 3600,
       "unit": "s",
