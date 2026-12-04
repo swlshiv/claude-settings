@@ -27,8 +27,9 @@ Cost: holds() and read() start git for `ls-remote`, one `fetch` of the ref (once
 seen before in this process; a sha seen before costs the `ls-remote` alone. A commit never changes, so the sha-to-record cache is safe. The
 ref's own sha is never cached. The fetch is a dry run (`--dry-run --porcelain`): it brings the objects and prints the tip it got, and writes no ref,
 no remote-tracking ref and no FETCH_HEAD, so two reads never share a ref lock. The `log` reads the record at that sha, so a record
-is always the tip the fetch got, never an older sha the `ls-remote` saw. A git without `--porcelain` (older than 2.41) fetches into a ref of the
-read's own, refs/lease-read/NAME.PID.TOKEN, and one more `update-ref -d` deletes it. A push (take, give back or lift) starts git six times: `remote get-url`,
+is always the tip the fetch got, never an older sha the `ls-remote` saw. A git without `--porcelain` (older than 2.41) exits 129 on the dry-run fetch, so a clean read starts git 5 times
+(`ls-remote`, the dry-run fetch, a plain fetch into a ref of the read's own, refs/lease-read/NAME.PID.TOKEN, `log`, and `update-ref -d` on that ref). That
+`update-ref -d` runs under PUSH_TIMEOUT_S (30 s), outside READ_BUDGET_S. A push (take, give back or lift) starts git six times: `remote get-url`,
 `for-each-ref` (before), `mktree`, `commit-tree`, `push` and `for-each-ref` (after), plus one `update-ref -d` per new tracking ref; a take also starts `config` once. The push
 goes to the remote's URL, and a second remote of the same URL rides on the push command (`-c`, never written to config). A push by URL writes no
 remote-tracking ref. A push by remote name (the fallback, when the push URL cannot be read) makes git write one: the clean-up deletes a new ref
