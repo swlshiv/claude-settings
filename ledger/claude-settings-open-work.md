@@ -71,7 +71,6 @@ Done items are on claude-settings-done-work.md; the owner's words are on claude-
 ## In the works
 - PR 4263 Scoped override: the offer names the refused rule (part 1); question 90 ruled "91a approved" (owner 01:43 CST Dec 4, 2026, Mac mail e0972f2f34e3, Mac id fb-0143-1): own refusal first, else the agent's newest, else today's one-act grant, `override <rule-id>` lifts that rule; home decision owner-override | Roles lane | draft; round 2 FAIL and fix check FAIL (03:18 CST Dec 4); next: fix F10 (the triage Stop hold must name its own rule so a bare `override` lifts it), then round 3 of 3 with the net-value test | PR 4263
 - PR 4257 Filter three hooks with if so fewer start per call | Lane worker | draft; next: fed Dec 3 | PR 4257
-- PR 4247 Test the one CPU home for the load brake (step 1); also retires the sim-lease fixed caps 100 and 60, per-CPU only (owner 92a "approved", 01:43 CST Dec 4, 2026, Mac mail e0972f2f34e3, Mac id fb-0143-2) | Mac lane | draft; next: in build | PR 4247
 - PR 4237 Draft run gains a Linux leg (narrow pick); ready pass reads the | Win-lint lane | draft; next: ready-pass slot, fourth in queue (the end measure, one lane-lint run under 3600 s) | PR 4237
 - PR 4210 Derive the ready-mark budget from the guard hook's kill (58b move 2) | Guard split lane | draft; next: fix the Drops-lines trailers after its failed pass (02:01 CST Dec 4), then the slot again | PR 4210
 - PR 4178 Retire the code-check git-exit debt | Win-lint lane | draft; next: held | PR 4178
