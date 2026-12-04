@@ -921,6 +921,22 @@ PY_WRAP = ("import os, subprocess, sys\n"
            "    handle.write('%d\\n' % grand.pid)\n"
            "os.replace(tmp, pid_file)\n"
            "sys.exit(grand.wait())\n")
+# TERM_IGNORED and TERM_DEFAULT put a command's TERM disposition in front of its code. A child inherits the disposition of its parent at
+# its start, so each level sets its own, before it starts its child.
+TERM_IGNORED = "import signal\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+TERM_DEFAULT = "import signal\nsignal.signal(signal.SIGTERM, signal.SIG_DFL)\n"
+# PY_HOLD starts its child (argv[3:]), writes the child's pid to argv[1] in one step, then holds until the latch argv[2] exists (a hang
+# guard for the hold, well above any case's wait). Unlike PY_WRAP it stays up after its child ends, so a tree's root outlives the child.
+PY_HOLD = ("import os, subprocess, sys, time\n"
+           "pid_file, latch = sys.argv[1:3]\n"
+           "child = subprocess.Popen(sys.argv[3:])\n"
+           "tmp = pid_file + '.tmp'\n"
+           "with open(tmp, 'w', encoding='utf-8') as handle:\n"
+           "    handle.write('%d\\n' % child.pid)\n"
+           "os.replace(tmp, pid_file)\n"
+           "end = time.monotonic() + 60\n"
+           "while not os.path.exists(latch) and time.monotonic() < end:\n"
+           "    time.sleep(0.05)\n")
 # STOP_LANDED_BODY sends a real TERM to the run just after its Popen has started the child, before run_cmd keeps the child. The child
 # starts ignoring TERM (an ignored signal survives exec), so only the KILL after KILL_GRACE_S ends it and its grandchild. The queue's
 # subprocess is swapped for a stand-in whose Popen does this, once; the stand-in is put back before the stop is sent.
@@ -1670,13 +1686,32 @@ class CompileGiveBackTest(CompileCase):
         return pid
 
     def assert_grandchild_gone(self, label, cause):
-        """The grandchild of `label`'s command has ended. Its latch opens first: a grandchild the run left running writes `<label>-end` as
-        it sees the latch, and a grandchild the stop ended never writes it. A zombie counts as ended."""
-        pid = self.grand_pid(label)
+        """The grandchild of `label`'s command has ended. See assert_latch_gone."""
+        self.assert_latch_gone(label, self.grand_pid(label), cause)
+
+    def assert_latch_gone(self, label, pid, cause):
+        """The process `pid`, which runs latch_cmd(label) or its ignoring form, has ended. Its latch opens first: a process the run left
+        running writes `<label>-end` as it sees the latch, and a process the stop ended never writes it. A zombie counts as ended."""
         self.open_latch(label)
         self.wait_until(lambda: label + "-end" in self.events_list() or not alive(pid),
-                        "the grandchild %d of %s neither ended nor ran on" % (pid, label))
+                        "the process %d of %s neither ended nor ran on" % (pid, label))
         self.assertNotIn(label + "-end", self.events_list(), cause)
+
+    def ignoring_latch_cmd(self, label):
+        """latch_cmd(label) with TERM ignored, set before the latch starts: it ends on KILL or on its latch, never on TERM."""
+        cmd = self.latch_cmd(label)
+        cmd[2] = TERM_IGNORED + cmd[2]
+        return cmd
+
+    def orphan_tree_cmd(self, label):
+        """The command of the orphan case: PY_HOLD with TERM ignored (the run's child), whose child is PY_WRAP with TERM at its default (the
+        grandchild, which ends on TERM), whose child is ignoring_latch_cmd(label) (the orphan the grandchild leaves when it ends). The
+        grandchild's pid is in `<label>.mid`, the orphan's in orphan_path(label)."""
+        grandchild = [sys.executable, "-c", TERM_DEFAULT + PY_WRAP, self.orphan_path(label)] + self.ignoring_latch_cmd(label)
+        return [sys.executable, "-c", TERM_IGNORED + PY_HOLD, os.path.join(self.base, label + ".mid"), self.latch_path(label)] + grandchild
+
+    def orphan_path(self, label):
+        return os.path.join(self.base, label + ".orphan")
 
     def give_back(self, label, code, signal_to_run=None, via="queued", tree=False):
         """Hold the one slot with a run whose command ends as `code` (or is signalled); check it is held, end it, and check the slot is free.
@@ -1740,6 +1775,28 @@ class CompileGiveBackTest(CompileCase):
         self.assertEqual(rc, 143, "control: the run did not end 143 after its stop: rc=%s %s" % (rc, self.text("S")))
         self.assert_grandchild_gone("S", "the KILL after the grace reached the child but not its grandchild, which ran on")
 
+    @unittest.skipIf(os.name == "nt", TREE_SKIP)
+    def test_the_kill_after_the_grace_reaches_an_orphan_the_term_left_running(self):
+        """A TERM to the run reaches a tree of three: the run's child ignores TERM, its grandchild ends on TERM and so orphans its own
+        child, the orphan, which ignores TERM. The KILL after the grace must reach the orphan, which the child's tree no longer holds, so
+        only the pids the TERM reached (`_child['reached']`) can name it."""
+        self.need_queue()
+        self.slots(1)
+        holder = self.spawn("O", [], self.orphan_tree_cmd("O"), via="main")
+        self.wait_for("O-start")
+        self.assertIsNone(holder.poll(), "scope: the run ended before its tree was up")
+        mid, orphan_file = os.path.join(self.base, "O.mid"), self.orphan_path("O")
+        self.wait_until(lambda: os.path.exists(mid) and os.path.exists(orphan_file), "the tree never wrote its pids")
+        grandchild = int(read_text(mid).split()[0])
+        orphan = int(read_text(orphan_file).split()[0])
+        self.addCleanup(kill_quiet, orphan)
+        holder.send_signal(signal.SIGTERM)
+        self.wait_until(lambda: not alive(grandchild), "the TERM did not end the grandchild")
+        self.assertTrue(alive(orphan), "scope: the orphan ended on the TERM, so only the KILL after the grace could have been tested")
+        self.assertIsNone(holder.poll(), "scope: the run ended on the TERM, before the KILL after the grace")
+        rc = self.finish(holder)
+        self.assertEqual(rc, 143, "control: the run did not end 143 after its stop: rc=%s %s" % (rc, self.text("O")))
+        self.assert_latch_gone("O", orphan, "the KILL after the grace did not reach the orphan the TERM left running")
 
 
 class CompileSlotCountTest(CompileCase):
