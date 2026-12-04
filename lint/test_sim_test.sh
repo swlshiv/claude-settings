@@ -1563,7 +1563,7 @@ need "the 18 Pro gets no call" no_call_names "$PRO"
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 end_case "112 (3) no --device with the 18 Pro booted: the Duo role boots its own Duo and leaves the 18 Pro alone"
 
-# ---- Cases 113 to 116: the cap, and the free Duo. The cap is counted before a boot and misses a boot in flight, so two
+# ---- Cases 113 to 117: the cap, and the free Duo. The cap is counted before a boot and misses a boot in flight, so two
 # runs that start together can each see room (113, 114). A Duo held by a live run with no lease hides the free Duo 2 from
 # the second run (115, 116).
 # max_booted: the largest count any boot saw (boot_counts). Zero when no boot ran.
@@ -1637,6 +1637,29 @@ need "the second run takes the free Duo 2: exit 0" rc_is 0
 need "the second run boots Duo 2" has_call "simctl boot $DUO2"
 need "the second run's destination is Duo 2" dest_is "$DUO2"
 end_case "116 control: the Duo's holder holds slot 1's lease: the second duo run takes Duo 2, exit 0"
+
+# Case 117: a pro run beside an owner-booted iPad waits on the cap lock while a duo run's boot is in flight, and its wait
+# outlasts that boot. The count is taken under the cap lock, once the boot is listed: two devices of any kind, so the pro
+# run is refused at the cap and boots nothing.
+fresh; booted "iPad Pro 13-inch" $OTHER
+tool_out=a; ARGS=(--device duo -scheme X); start_tool STUB_BOOT_HOLD=1 STUB_WAIT=1; tool_out=; ARGS=(-scheme X)
+a_pid=$tool_pid; a_wd=$wd_pid
+need "fixture: run A's boot of its Duo is in flight" poll_for 20 test -e "$work/boot_started"
+tool_out=b; ARGS=(--device pro -scheme X); start_tool SIM_TEST_LOCK_WAIT=15; tool_out=; ARGS=(-scheme X)
+b_pid=$tool_pid; b_wd=$wd_pid
+need "fixture: run B waits on the cap lock that run A holds" poll_for 16 grep -Fq "waiting for the cap lock held by pid $a_pid" "$work/b.err"
+: > "$work/boot_release"
+need "fixture: run A finishes its boot and starts xcodebuild on Duo 1" poll_for 20 dest_is "$DUO1"
+tool_pid=$b_pid; wd_pid=$b_wd; tool_out=b; finish_tool; b_rc=$rc; tool_out=
+release_wait
+tool_pid=$a_pid; wd_pid=$a_wd; tool_out=a; finish_tool; a_rc=$rc; tool_out=
+peak=$(max_booted)
+need "run B is refused: exit 1" test "$b_rc" -eq 1
+need "run B's refusal names the cap: 2 simulators are already booted" grep -Fq "2 simulators are already booted" "$work/b.err"
+need "run B boots nothing: no simctl boot of the 18 Pro" no_boot_of "$PRO"
+need "sim-test kept at most the cap of 2 devices booted at once: a boot saw $peak" test "$peak" -le 2
+need "run A exit 0" test "$a_rc" -eq 0
+end_case "117 a pro run beside an iPad, while a duo run's boot is in flight: the count under the cap lock refuses it at the cap, exit 1, no boot"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail
