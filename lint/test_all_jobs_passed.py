@@ -23,7 +23,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
-from test_windows_split import ALL_JOBS_PASSED_JOB, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, unwrap  # noqa: E402  the one home of the rollup job name, the shard list, the records-only skip, the short run output and the suite flags
+from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
 from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, all_problems,  # noqa: E402  the one home of the rules
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
                                    scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part)
@@ -840,6 +840,53 @@ class LintJobsNeeded(unittest.TestCase):
         needed = needs_of(job_block(self.text, FAN_IN)) or []
         for job in self.family():
             self.assertIn(job, needed, "lint job %s is not in %s's needs: its red would post no comment" % (job, FAN_IN))
+
+
+# The rollup on a records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). The heavy jobs the rollup needs skip on the short run,
+# and check.sh passes those skips. The lint family and the debt retire job still run, so a skipped or failed one reads red.
+class ShortRunRollup(unittest.TestCase):
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.needed = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB)) or []
+        self.heavy = short_run_heavy_jobs(self.text)
+        self.lint = [*LINT_FAMILY, CHECKS_DEBT_JOB]
+        self.skips = scope_skips_input(self.text)
+        self.assertIsNotNone(self.skips, f"{ALL_JOBS_PASSED_JOB} has no scope-skips input, so a short run reads red")
+
+    def needs_json(self, short="true", skipped=(), failed=None):
+        """toJSON(needs) of one run: every needed job succeeds, scope carries the two outputs the rollup reads, and the named jobs skip or fail."""
+        needs = {name: {"result": "success"} for name in self.needed}
+        needs["scope"] = {"result": "success", "outputs": {"records_only_skip": "false", SHORT_RUN_OUTPUT: short}}
+        for name in skipped:
+            needs[name]["result"] = "skipped"
+        if failed is not None:
+            needs[failed]["result"] = "failure"
+        return needs
+
+    def test_a_short_run_with_the_heavy_jobs_skipped_passes_the_rollup(self):
+        # Named failure: the rollup reads a heavy job's skip on a short run as red, so every short run goes red.
+        self.assertTrue(self.heavy, "scope: the rollup needs no heavy job, so the case has no skip to pass")
+        code, out = check_sh(self.needs_json(skipped=self.heavy), self.skips)
+        self.assertEqual(code, 0, f"the rollup refuses a short run whose heavy jobs skip: {out}")
+
+    def test_a_short_run_with_a_failed_lint_job_fails_the_rollup(self):
+        for name in self.lint:
+            with self.subTest(lint=name):
+                self.assertIn(name, self.needed, f"{ALL_JOBS_PASSED_JOB} does not need {name}, so its failure is no verdict")
+                code, out = check_sh(self.needs_json(skipped=self.heavy, failed=name), self.skips)
+                self.assertNotEqual(code, 0, f"a failed {name} passes a short run: {out}")
+
+    def test_a_skipped_lint_job_fails_a_short_run(self):
+        # Named failure: a lint job that skips on a short run passes the rollup, so a lint defect reads green.
+        for name in self.lint:
+            with self.subTest(lint=name):
+                code, out = check_sh(self.needs_json(skipped=[name]), self.skips)
+                self.assertNotEqual(code, 0, f"a skipped {name} passes a short run: {out}")
+
+    def test_heavy_jobs_skipped_without_a_short_run_still_fail(self):
+        code, out = check_sh(self.needs_json(short="false", skipped=self.heavy), self.skips)
+        self.assertNotEqual(code, 0, f"heavy jobs skip without a short run and pass the rollup: {out}")
 
 
 if __name__ == "__main__":
