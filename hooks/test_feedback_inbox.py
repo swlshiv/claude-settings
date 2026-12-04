@@ -6136,6 +6136,24 @@ def timed_out_all_refs_read(argv, kwargs):
     return None
 
 
+def timing_out_all_refs_read():
+    """(fails, fired): `fails` is timed_out_all_refs_read, and `fired` lists the input of each start it timed out. A case
+    asserts `fired` names the side branch's ref, so the fake's timeout really fired and the case tests what it claims."""
+    fired = []
+
+    def fails(argv, kwargs):
+        error = timed_out_all_refs_read(argv, kwargs)
+        if error is not None:
+            fired.append(kwargs.get("input") or "")
+        return error
+
+    return fails, fired
+
+
+def fired_on_side_branch(fired):
+    return any(("refs/heads/" + SIDE_BRANCH) in text for text in fired)
+
+
 class HomeReadTests(unittest.TestCase):
     def setUp(self):
         ruling_home._answers.clear()  # the process's memo of home answers, kept across cases
@@ -6176,8 +6194,12 @@ class HomeReadTests(unittest.TestCase):
         root = home_repo("home-reads-misses", on_side=ruling_paths(3))
         self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
                          "scope: the homes are on the side branch only, so main's work tree misses them")
-        with counted_git(timed_out_all_refs_read) as starts:
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
             found, error = inbox_problems(root, ruling_inbox(ruling_paths(3)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
         self.assertIsNone(error, "problems() raised on a timed-out batch: %r" % (error,))
         # Main per item: 1 root read, then 2 starts (for-each-ref, all-refs read) per home that misses: 1 + 2 * 3.
         self.assertLessEqual(len(starts), 1 + 2 * 3,
@@ -6226,8 +6248,12 @@ class HomeReadTests(unittest.TestCase):
         self.assertTrue(in_work_tree(worked, ruling_paths(3)[0]), "scope: the worked root holds the homes on main")
         self.assertFalse(in_work_tree(cwd, ruling_paths(3)[0]),
                          "scope: the second root holds the homes on its side branch only")
-        with counted_git(timed_out_all_refs_read) as starts:
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails) as starts:
             found, error = inbox_problems(cwd, ruling_inbox(ruling_paths(3)), worked_in=worked)
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
         self.assertIsNone(error, "problems() raised with two roots on a timed-out batch: %r" % (error,))
         self.assertEqual(found, [], "the homes resolve in the worked root, so nothing is reported; got %r" % (found,))
         # Main per item: 2 root reads, then per home 2 starts in each root: 2 + 3 * (2 + 2) = 14.
@@ -6243,8 +6269,12 @@ class HomeReadTests(unittest.TestCase):
         self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
                          "scope: the valid homes are on the side branch only, so their all-refs read times out")
         bad_form = "- fb-0959-9 [ruling] -> README.md"  # a README is no ruling home, so the form check refuses it
-        with counted_git(timed_out_all_refs_read):
+        fails, fired = timing_out_all_refs_read()
+        with counted_git(fails):
             found, error = inbox_problems(root, ruling_inbox(ruling_paths(3), extra_items=(bad_form,)))
+        self.assertTrue(fired_on_side_branch(fired),
+                        "scope: the fake timeout fired on a cat-file that names refs/heads/%s; fired %r"
+                        % (SIDE_BRANCH, fired))
         self.assertIsNone(error, "problems() raised on a timed-out batch with a bad-form home: %r" % (error,))
         self.assertTrue(any("fb-0959-9" in reason and "README.md" in reason for reason in found),
                         "a bad-form home is reported though its repo's batch failed; got %r" % (found,))
