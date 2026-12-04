@@ -597,7 +597,10 @@ def ready_page_hit(tool: str, tool_input: dict, command: str, where: str, unjudg
     every ready mark of the call, with no row."""
     if not where or not uses_merge_tool(where):
         return None
-    reads = [(selector, repo, "") for selector, repo in ready_page_calls(tool, tool_input, command)] if unjudged is None else unjudged
+    if unjudged is None:
+        reads = [(selector, repo, "") for selector, repo in ready_page_calls(tool, tool_input, command)]
+    else:
+        reads = unjudged if isinstance(unjudged, list) else []  # a check never raises: a value that is no list holds no unjudged call
     for selector, repo, cause in reads:
         if cause:  # reader: lint/guard_log_report.py --rule records-page-ready
             guard_core.record(tool, "noted", "records-page-ready", cause + ": live page read")
@@ -2869,7 +2872,7 @@ def ready_mark_hit(tool: str, tool_input, transcript: str, where: str, command: 
     of each call this rule could not judge (an out-list, so the return stays the hit that the refusal-cite audit reads), which the records-page-ready rule reads live: no transcript, an unreadable transcript, no merge tool, or an MCP selector that is no number.
     Judged only in a repo that uses the merge tool: a call that marks nothing ready, or is made elsewhere, gives None and adds nothing. An MCP selector may carry a
     leading `#`, as ready_page_read reads it; a shell selector may also be a branch, a URL or empty, which `Host.pr_number` resolves."""
-    if unjudged is None:
+    if not isinstance(unjudged, list):  # a check never raises: a value that is no list is a fresh out-list
         unjudged = []
     mcp = tool == READY_PAGE_MCP_TOOL
     if mcp and (not isinstance(tool_input, dict) or tool_input.get("draft") is not False):
