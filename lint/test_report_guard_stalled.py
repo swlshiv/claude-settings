@@ -220,12 +220,12 @@ class StalledFixture(trg.SameTurnWriter):
 
     def seed_refusal(self, rule, age):
         """A refusal of `rule` by this session, logged `age` before NOW. guard_core.log_line writes the line, and only its
-        stamp is replaced, so the bind window reads the synthetic clock."""
+        logged_at is replaced, so the bind window reads the synthetic clock."""
         _, rest = guard_core.log_line("Bash", "deny", rule, "fixture matched text", session=OWNER_SESSION).split("\t", 1)
-        stamp = (datetime.fromisoformat(NOW) - age).isoformat(timespec="seconds")
+        logged_at = (datetime.fromisoformat(NOW) - age).isoformat(timespec="seconds")
         os.makedirs(self.cfg, exist_ok=True)
         with open(os.path.join(self.cfg, "guard.log"), "a", encoding="utf-8") as handle:
-            handle.write(stamp + "\t" + rest + "\n")
+            handle.write(logged_at + "\t" + rest + "\n")
 
     def transcript_opens(self, records, env_id=TRIAGE_ENV):
         """How many times one Stop opens its transcript. The hook runs under COUNT_OPENS_CODE, which logs each open."""
