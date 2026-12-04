@@ -3918,9 +3918,9 @@ def rewrite_relay(hook):
 
 
 HOLD_TIER = "triage"
-HOLD_RULE = "session-tiers"  # glossary-ok: session-tiers is the decision's existing id; the hold cites it and its guard.log line carries it
+HOLD_RULE = "session-tiers"  # glossary-ok: the decision's existing id, as HOLD_REASON cites it (its check name must stay a literal); the guard.log line carries it
 HOLD_REASON = owner_line(
-    "Triage hold (decision %s)" % HOLD_RULE,
+    "Triage hold (decision session-tiers)",
     "the newest roadmap build prints stalled step lines for %s, and the reply does not name each one under "
     "Input Needed")
 # A Bash command that runs the roadmap build: python, its flags, then a path that ends in build.py. A quoted or
