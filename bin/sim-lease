@@ -22,7 +22,7 @@ cannot be read (non-zero exit, bad JSON) refuses the take: exit 1, one stderr li
 (the owner's `simctl rename` or `create`; this tool runs neither), no lease, no queue place. The grant records the
 device's `udid` in the lease entry; the guard reads it from there. A device's iOS runtime is whatever it is on.
 
-Limit on every grant: the load brake's CPU limit (owner ruling 92a, 01:43 CST Dec 4 2026; decision machine-load-brake). The 5-minute
+Limit on every grant: the load brake's CPU limit (decision machine-load-brake). The 5-minute
 load per CPU (the `sysctl` load over `sysctl -n hw.ncpu`) must be under the row load-per-cpu-darwin of hooks/limits.json, which
 hooks/guard_load_brake.py judge_cpu reads; this tool holds no load number and does not judge the 1-minute load.
   duo: slot 1 when it is free; slot 2 only while slot 1 is held.
