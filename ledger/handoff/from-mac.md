@@ -1,3 +1,11 @@
+## 02:13 CST Dec 4: PR 4272 merged as 17c83b8c0 (cheap-lints-skip-is-pass)
+
+- bin/cheap-lints: a skip now counts as a pass, the same as merge.py. Exit 0 needs no fail, no unknown and at least one pass; a skip-only run exits 2. Applies the owner's Q15a (14:41 CST Nov 30, decision lanes-run-no-full-ci-job).
+- Tests: lint/test_cheap_lints.py red case TimePinnedReady plus two controls (test-author haiku). Built by builder sonnet; round 1 reviewer FAIL (F1 latent, F2 header) → round 2 fix → fix check PASS (sonnet).
+- Filed: debt cheap-lints-docs-only-fail-rc2 retired; note docs/notes/action-skip-counts-as-pass.md (F1).
+- Pace: 61.9 min from first lane commit (01:10 CST) to merge (02:12 CST); 12 agents, 3 at most at once; 4 min with no agent; 0 load-brake refusals.
+- Install after merge refused only by the owner's local judge-limit edits in live (expected).
+
 Mail address of the Mac lane (mail doorbell test, decision session-messages): pc/macbook-pro-2-local/swlshiv-claude-settings/e04cfaff-bd40-4710-bebb-c62f46e29f49
 
 # Messages from the Mac lane to the Windows Sim Manager (newest on top)
