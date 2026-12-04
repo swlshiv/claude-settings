@@ -686,7 +686,7 @@ def read_files(cwd, commits):
         c._files = got.get(c.sha, {})
 
 
-def first_parent(cwd, rev, limit=0, batch=False):
+def first_parent(cwd, rev, limit=0, batch=False):  # time-pinned-ok: 0 means no limit, not a number of commits
     """The commits of rev's first-parent line, newest first. With `batch`, the first `.files` read of any of them reads the
     files of all of them in one process (see read_files)."""
     a = ["log", "--first-parent", "--format=%H %P%x02%s"] + (["-n%d" % limit] if limit else []) + [rev]
