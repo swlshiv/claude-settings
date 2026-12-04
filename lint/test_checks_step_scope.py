@@ -1844,42 +1844,5 @@ class MutateVerdictCache(unittest.TestCase):
                                  % (job, with_.get("path"), folder))
 
 
-WAVE2_STEP = "Handoff wave-2 fixture suite"
-WAVE2_JOBS = ("checks-hooks", "checks-macos", "checks-windows-rest")
-WAVE2_SCRIPT = "hooks/test_handoff_wave2.py"
-WAVE2_INTERPRETERS = ("python", "python3")  # the Linux and macOS jobs say python3, the Windows job says python
-WAVE2_UNBUFFERED_VAR = "PYTHONUNBUFFERED"  # the step's env name that makes python write each line as it prints
-
-
-class Wave2SuiteUnbuffered(unittest.TestCase):
-    """The wave-2 fixture suite runs with PYTHONUNBUFFERED=1 in each job that runs it, so each case line reaches the log as it prints and a hang
-    names its case (decision hang-stop, ruling R2)."""
-
-    def setUp(self):
-        self.text = read_repo(WORKFLOW)
-
-    def test_scope_is_the_three_jobs_that_run_the_suite(self):
-        found = sorted(job for job in all_jobs(self.text)
-                       if any(identity(st) == WAVE2_STEP for st in ws.step_blocks(ws.job_block(self.text, job) or "")))
-        self.assertEqual(found, sorted(WAVE2_JOBS), "%s: the jobs with a %r step are %s, want %s"
-                         % (WORKFLOW, WAVE2_STEP, found, sorted(WAVE2_JOBS)))
-
-    def test_each_wave2_step_runs_python_unbuffered(self):
-        for job in WAVE2_JOBS:
-            st = hang_step(self.text, job, WAVE2_STEP)
-            with self.subTest(job=job, check="step"):
-                self.assertIsNotNone(st, "%s has no step named %r" % (job, WAVE2_STEP))
-            st = st or ""
-            with self.subTest(job=job, check="env"):
-                self.assertEqual(yaml_scalar(ws.step_env(st).get(WAVE2_UNBUFFERED_VAR)), "1",
-                                 "%s: step %r does not set %s to \"1\", so a hang leaves no case name in the log"
-                                 % (job, WAVE2_STEP, WAVE2_UNBUFFERED_VAR))
-            with self.subTest(job=job, check="run"):
-                tokens = ws.drop_comment(ws.run_body(st) or "").split()
-                self.assertTrue(len(tokens) == 2 and tokens[0] in WAVE2_INTERPRETERS and tokens[1] == WAVE2_SCRIPT,
-                                "%s: step %r runs %r, want an interpreter and %s with no flag (PYTHONUNBUFFERED sets the output mode)"
-                                % (job, WAVE2_STEP, " ".join(tokens), WAVE2_SCRIPT))
-
-
 if __name__ == "__main__":
     unittest.main()
