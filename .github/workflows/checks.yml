@@ -1464,6 +1464,13 @@ jobs:
         if: ${{ (needs.scope.outputs.code == 'true' || needs.scope.outputs.doc_skills == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 skills/ios-apps/tests/test_new_app.py
 
+      # bin/sim-test's suite fakes every macOS tool, so it runs on this runner. shell-macos and shell-macos-2 skip pull_request and push,
+      # so this step is the suite's only run before merge. The `shell_macos` flag (ci-scope.sh) covers the suite's closure.
+      - name: sim-test fixture suite
+        if: ${{ (needs.scope.outputs.shell_macos == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
+        shell: bash
+        run: bash lint/test_sim_test.sh
+
       - name: PowerShell syntax check, install.ps1
         if: ${{ needs.scope.outputs.code == 'true' }}
         shell: pwsh

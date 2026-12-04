@@ -101,7 +101,7 @@ NEEDS_SETUP = {
     "skills/waiting-page/tests/test_check_designs.mjs": "needs Playwright and Chromium; runs in checks-waiting-page on Linux only",
     "lint/test_shoot.mjs": "needs Playwright and Chromium; runs in checks-shoot on Linux only",
     "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",
-    "lint/test_sim_test.sh": "needs macOS tooling (bin/sim-test); runs in shell-macos and shell-macos-2 only",
+    "lint/test_sim_test.sh": "fakes every macOS tool but runs long; runs in the checks job (shell_macos flag) on a pull request, and in shell-macos and shell-macos-2",
 }
 
 # R61 part 4: the macOS leg of a lane runs a test only when its subject is macOS. A shared suite (one that runs the same on every
