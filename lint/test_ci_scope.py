@@ -411,6 +411,36 @@ def hook_modules():
     return ["hooks/" + n for n in names if n.endswith(".py") and not n.startswith("test_")]
 
 
+def data_file_names():
+    """-> the data files in hooks/ that a module can open by name: *.json, *.md, *.txt, sorted."""
+    return sorted(n for n in os.listdir(os.path.join(REPO, "hooks")) if n.endswith((".json", ".md", ".txt")))
+
+
+def literal_data_reads(root, rels, names):
+    """-> {hooks/<name>: [module, ...]}: the data files in `names` that a .py module in `rels` names in a string literal. A literal
+    counts when it is the bare name (os.path.join(d, "limits.json")) or a path that ends in hooks/<name> ("hooks/route_rows.json").
+    A name inside a longer literal (a message that says "the installed precompact_handoff_prompt.md") does not count. Found by ast,
+    so a name in a comment is never seen. A docstring is skipped: it names a file, and the module need not open it."""
+    found = {}
+    for rel in sorted(rels):
+        if not rel.endswith(".py"):
+            continue
+        with open(os.path.join(root, rel), encoding="utf-8") as f:
+            tree = ast.parse(f.read())
+        docs = set()
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)) and node.body \
+                    and isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant):
+                docs.add(node.body[0].value)
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Constant) and isinstance(node.value, str)) or node in docs:
+                continue
+            for name in names:
+                if node.value == name or node.value == "hooks/" + name or node.value.endswith("/hooks/" + name):
+                    found.setdefault("hooks/" + name, []).append(rel)
+    return {k: sorted(set(v)) for k, v in found.items()}
+
+
 class FlagAsserts:
     """assertFlags: the one home of the job and suite flag check. A case mixes it in beside unittest.TestCase."""
 
@@ -786,12 +816,13 @@ class Scope(FlagAsserts, unittest.TestCase):
     # to the lease it reads.
     # The suite's other reads: every file its run imports (SIM_SUITE_ROOTS, walked by import_closure over EXPORT_SUITE_DIRS, the folders
     # the closure puts on sys.path: sim-lease adds hooks/, hooks/guard_core.py adds lint/ and janitor/, hooks/guard.py adds
-    # skills/waiting-page/), the files of SIM_SUITE_FILES, and SHELL_MACOS_SUITE_FILES. Each one's own edit must set shell_macos.
+    # skills/waiting-page/), the files of SIM_SUITE_FILES, SHELL_MACOS_SUITE_FILES, and the data files a reached module opens by name.
+    # Each one's own edit must set shell_macos.
     # Named failure: a hooks/ arm sets no shell_macos, so a change to that file skips the job that runs the suite that imports it.
     # A walk over hooks/ alone misses the lint/ and janitor/ files the closure imports, and their edits set no shell_macos.
     # The second half: a non-test hooks/ module outside all of them sets no shell_macos. Named failure: the hooks/* arm of ci-scope.sh
     # sets shell_macos for every hook module, so an edit to one no shell-macos suite reads starts that job for nothing.
-    # Cost: one scope run per file: about 93 for the reached set, then 19 more for the hook modules outside it.
+    # Cost: one scope run per file: about 93 for the reached set, 19 more for the hook modules outside it, and one per data file read.
     def test_sim_lease_edit_turns_on_the_macos_shell_job_and_guard(self):
         self.assertEqual(self.true_set(run(["bin/sim-lease"], existing=["bin/sim-lease"])), {"shell_macos", "code", "guard"})
         closure = import_closure(REPO, SIM_SUITE_ROOTS, EXPORT_SUITE_DIRS)
@@ -806,6 +837,16 @@ class Scope(FlagAsserts, unittest.TestCase):
                          "the walk reaches a test file, which the test-file arms do not flag, so it would read as a miss")
         misses = sorted(p for p in reached if "shell_macos" not in self.true_set(run([p], existing=[p])))
         self.assertEqual(misses, [], "the sim-test suite reads these files, and an edit to each sets no shell_macos")
+        # The data files the reached modules open by name (literal_data_reads, ast over their string literals). Scope first: the scan
+        # must find the four the ci-scope list names, or it proves nothing. Then each file's own edit must set shell_macos, so a new
+        # data file a reached module opens needs its own entry in that list. One subTest per file, so each failure names one file.
+        reads = literal_data_reads(REPO, reached, data_file_names())
+        for name in ("hooks/ci_wait_cap.json", "hooks/limits.json", "hooks/precompact_handoff_prompt.md", "hooks/route_rows.json"):
+            self.assertIn(name, reads, "the scan finds no reached module that opens %s, so it reads no data files" % name)
+        for name in sorted(reads):
+            with self.subTest(path=name):
+                self.assertIn("shell_macos", self.true_set(run([name], existing=[name])),
+                              "%s is opened by name by %s, and its edit sets no shell_macos" % (name, ", ".join(reads[name])))
         # The second half, after the misses check. Scope first: the outside set holds a known module the walk does not reach, and it
         # holds no module the walk reaches (hooks/compile_queue.py, which bin/compile-queue imports). copy_tool's `cp -R hooks` copies
         # every module, but the suite runs only the imported ones, so a copy is no read.
@@ -3050,6 +3091,34 @@ class RecordsOnlyShortRun(unittest.TestCase):
         self.assertTrue(flags_on(got), f"scope: a push of records files turns no test flag on: {got}")
         out = split.SHORT_RUN_OUTPUT
         self.assertEqual(got.get(out), "false", f"a push of records files gets the short run: {out} is {got.get(out)!r}: {got}")
+
+
+class DataFileReads(unittest.TestCase):
+    """literal_data_reads: a data file counts as read only when a whole string literal names it. A name in a comment, a docstring,
+    a longer message or a multi-line string is no read (the sim-suite walk case reads the repo's own modules through it)."""
+
+    def test_only_a_whole_literal_naming_the_data_file_counts(self):
+        m = ('"""Docstring: hooks/route_rows.json, which this module never opens."""\n'
+             "import os\n"
+             "# limits.json is named in a comment only\n"
+             'MSG = "the installed precompact_handoff_prompt.md says to keep every ruling"\n'
+             'TEXT = """\n'
+             'a block that holds ci_wait_cap.json inside a longer string\n'
+             '"""\n'
+             "BARE = os.path.join('x', 'limits.json')\n"
+             "ROUTE = os.path.join('x', 'hooks', 'route_rows.json')\n"
+             "PROMPT = os.path.join('x', 'precompact_handoff_prompt.md')\n")
+        with tempfile.TemporaryDirectory(dir=RUN_DIR) as d:
+            os.makedirs(os.path.join(d, "hooks"))
+            with open(os.path.join(d, "hooks", "m.py"), "w", encoding="utf-8") as f:
+                f.write(m)
+            with open(os.path.join(d, "hooks", "doc_only.py"), "w", encoding="utf-8") as f:
+                f.write('"""ci_wait_cap.json"""\n')
+            reads = literal_data_reads(d, ["hooks/m.py", "hooks/doc_only.py"],
+                                       ["limits.json", "route_rows.json", "ci_wait_cap.json", "precompact_handoff_prompt.md"])
+        self.assertEqual(reads, {"hooks/limits.json": ["hooks/m.py"], "hooks/route_rows.json": ["hooks/m.py"],
+                                 "hooks/precompact_handoff_prompt.md": ["hooks/m.py"]},
+                         "a name in a comment, a docstring, a longer message or a multi-line string counted as a read")
 
 
 if __name__ == "__main__":
