@@ -11,6 +11,7 @@ Problem = namedtuple("Problem", "rule path line message remedy")
 HANDOFF_FILES = ()
 
 
-def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False):
+def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, transcript=None, rev="HEAD",
+             name="claude-settings"):
     """No problem for any push: every refusal case fails on its assert, and the pass cases pass."""
     return []

@@ -67,6 +67,20 @@ OWNER_B = 'Owner, 18:21 CST Dec 3: "approved for now".'
 K4 = "- K4 read the plan, see `plan-b.md` | roles | queued | PR none"
 K5_OLD = "- K5 old five-field line | owner | queued | answer"
 K6_DONE = "- K6 shipped the other thing: PR 4101 merged 2026-12-01"
+K2_CLOSED = "- K2 fix the gadget, see plan-a.md | guard split | in build | PR 3354"
+K2_NONE = "- K2 fix the gadget, see plan-a.md | guard split | in build | PR none"
+K1_CLOSED = "- K1 make the widget | roles | queued | PR 3354"
+K1_NONE = "- K1 make the widget | roles | queued | PR none"
+K1_OPEN = "- K1 make the widget | roles | queued | PR 4232"
+K1_DONE = "- K1 make the widget: PR 3354 merged 2026-12-02"
+OWNER_9 = 'Owner, 9:05 CST Dec 3: "answer kept".'
+BOM = b"\xef\xbb\xbf"
+L3_REMEDY = "move the item to the done sheet with a cite, or name the open PR that replaced it"
+L1_OUTSIDE = "move it out of the ledger folder"
+L1_LINK = "replace it with a real file or folder"
+L1_README = "add README.md to the folder"
+L5_REMEDY = ("put it back, move it to the done sheet with a cite, or move its words to the owner-decisions sheet "
+             "and pass --dropped K7=owner <h:mm>")
 FAKE_MERGE = '''import os
 import sys
 
@@ -340,6 +354,10 @@ class ShapeTests(LedgerCase):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, "## Queue", K2, N3)})
         self.assertClean(Fixture(clean(), head).check())
 
+    def test_bom_on_open_sheet_gives_no_shape_problem_on_line_one(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): BOM + sheet("made-up open sheet", K1, K2, N3)})
+        self.assertClean(Fixture(clean(), head).check())
+
 
 class ScannerTests(LedgerCase):
     def test_pipe_in_body_passes_and_pr_is_read_from_the_tail(self):
@@ -376,6 +394,35 @@ class AllowedSetTests(LedgerCase):
         head["ledger/handoff/" + names[0]] = b"# listed\n"
         self.assertClean(Fixture(clean(), head).check())
 
+    def test_outside_file_remedy_is_pinned(self):
+        head = with_files(clean(), **{"ledger/notes.txt": b"scratch\n"})
+        ps = Fixture(clean(), head).check()
+        self.assertRefusals(ps, [("L1", "ledger/notes.txt", None)])
+        self.assertEqual(ps[0].remedy, L1_OUTSIDE)
+
+    def test_symlinked_or_junction_folder_refused(self):
+        fx = Fixture(clean(), clean())
+        target = fresh("outside")
+        link = os.path.join(fx.folder, "ledger", "linked")
+        try:
+            os.symlink(target, link, target_is_directory=True)
+        except OSError:
+            try:
+                import _winapi  # Windows only: a junction needs no privilege
+                _winapi.CreateJunction(target, link)
+            except (ImportError, OSError):
+                self.skipTest("this platform makes neither a symlink nor a junction for the case")
+        ps = fx.check()
+        self.assertRefusals(ps, [("L1", "ledger/linked", None)])
+        self.assertEqual(ps[0].remedy, L1_LINK)
+
+    def test_folder_without_readme_remedy_is_pinned(self):
+        files = dict(clean())
+        del files["README.md"]
+        ps = Fixture(files, files).check()
+        self.assertRefusals(ps, [("L1", "README.md", None)])
+        self.assertEqual(ps[0].remedy, L1_README)
+
     def test_folder_without_readme_refused_by_the_check(self):
         files = dict(clean())
         del files["README.md"]
@@ -409,13 +456,14 @@ class PlanTests(LedgerCase):
         head["ledger/group-plans/restart/r2.md"] = b"# restart two\n"
         self.assertClean(Fixture(clean(), head).check())
 
-    def test_prune_deletes_the_unnamed_plan_and_keeps_named_and_restart(self):
+    def test_prune_check_never_deletes_and_keeps_named_and_restart(self):
+        # The check judges the plan as gone and deletes nothing: bin/push-ledger deletes after a successful push.
         head = dict(clean())
         head["ledger/group-plans/plan-b.md"] = b"# plan b\n"
         fx = Fixture(clean(), head)
         self.assertRefusals(fx.check(), [("L2", PLAN_B, None)])  # the refusal the remedy answers
         self.assertClean(fx.check(prune=True))  # the remedy is accepted by the same tool
-        self.assertFalse(os.path.exists(fx.path(PLAN_B)), "--prune left the unnamed plan on disk")
+        self.assertTrue(os.path.exists(fx.path(PLAN_B)), "the check deleted the unnamed plan; only a clean push may delete it")
         self.assertTrue(os.path.exists(fx.path(PLAN_A)), "--prune deleted a named plan")
         self.assertTrue(os.path.exists(fx.path(RESTART)), "--prune deleted a restart plan")
 
@@ -473,6 +521,53 @@ class PrReadTests(LedgerCase):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
             "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR none", N3)})
         self.assertClean(Fixture(clean(), head).check())
+
+    def test_unreadable_base_tree_is_unknown(self):
+        fx = Fixture(clean(), clean())
+        ps = CHECK.problems(fx.folder, "1" * 40, fx.repo)  # no such tree in the repo
+        self.assertRefusals(ps, [("UNKNOWN", None, None)])
+        self.assertIn("base tree", ps[0].message)
+
+    def test_closed_pr_replaced_by_open_pr_passes(self):
+        # The item stays open, and its PR field names the open PR that replaced the closed one.
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2_CLOSED, N3)})
+        self.assertClean(Fixture(base, clean()).check())
+
+    def test_closed_pr_kept_refused(self):
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2_CLOSED, N3)})
+        self.assertRefusals(Fixture(base, base).check(), [("L3", OPEN, line_no(base[OPEN], "- K2"))])
+
+    def test_closed_pr_with_open_pr_listed_refused(self):
+        # The closed PR must go, even with the open PR listed beside it.
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2_CLOSED, N3)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
+            "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR 4232, 3354", N3)})
+        self.assertRefusals(Fixture(base, head).check(), [("L3", OPEN, line_no(head[OPEN], "- K2"))])
+
+    def test_l3_prints_the_one_ruled_remedy(self):
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2_CLOSED, N3)})
+        dropped = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2_NONE, N3)})
+        for shape, head in (("kept", base), ("dropped", dropped)):
+            with self.subTest(shape=shape):
+                ps = Fixture(base, head).check()
+                self.assertRefusals(ps, [("L3", OPEN, line_no(head[OPEN], "- K2"))])
+                self.assertEqual(ps[0].remedy, L3_REMEDY)
+
+    def test_each_l3_remedy_passes_when_followed(self):
+        # The one ruled remedy has two ways out. Each, followed on a closed PR of K1, must pass.
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1_CLOSED, K2, N3)})
+        replaced = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1_OPEN, K2, N3)})
+        moved = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K2, N3),
+                                       DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, K1_DONE)})
+        for shape, kept in (("kept", K1_CLOSED), ("dropped", K1_NONE)):
+            with self.subTest(shape=shape):
+                head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", kept, K2, N3)})
+                ps = Fixture(base, head).check()
+                self.assertRefusals(ps, [("L3", OPEN, line_no(head[OPEN], "- K1"))])
+                self.assertIn("name the open PR that replaced it", ps[0].remedy)
+                self.assertIn("move the item to the done sheet with a cite", ps[0].remedy)
+                self.assertClean(Fixture(base, replaced).check())
+                self.assertClean(Fixture(base, moved).check())
 
 
 class RatchetTests(LedgerCase):
@@ -651,6 +746,49 @@ class IdTests(LedgerCase):
         self.assertIn("K1", ps[0].message)
 
 
+    def test_unresolved_decision_rev_is_unknown_not_no_cite(self):
+        # docs/decisions does not resolve at the rev: the check cannot read the decision, so it refuses UNKNOWN, not "no cite".
+        base = self.base_with_k7()
+        moved = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                       "- K7 retire the old check: decision " + DECISION_SLUG)})
+        dropped = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        for case, head, extra in (("moved to done", moved, {}),
+                                  ("dropped", dropped, {"dropped": ["K7=decision " + DECISION_SLUG]})):
+            with self.subTest(case=case):
+                fx = Fixture(base, head, repo_only={DECISION: DECISION_TEXT})
+                ps, starts = started_by(lambda: fx.check(rev="no-such-rev", **extra))
+                self.assertEqual(len([s for s in starts if s.startswith("git")]), 1,
+                                 "a push must start one git process, got %s" % starts)
+                self.assertRefusals(ps, [("UNKNOWN", None, None)])
+
+    def test_owner_cite_time_not_on_the_sheet_refused(self):
+        # The cite's time must appear in the owner-decisions sheet at the head. 1:00 is not on it; 18:21 and 9:05 are.
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_9)})
+        self.assertRefusals(Fixture(self.base_with_k7(), head).check(dropped=["K7=owner 1:00 CST Dec 3"]), [("CITE", None, None)])
+
+    def test_owner_cite_time_on_the_sheet_passes(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_9)})
+        self.assertClean(Fixture(self.base_with_k7(), head).check(dropped=["K7=owner 9:05 CST Dec 3"]))
+
+    def test_l5_remedy_text_is_pinned(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        ps = Fixture(self.base_with_k7(), head).check()
+        self.assertRefusals(ps, [("L5", OPEN, None)])
+        self.assertEqual(ps[0].remedy, L5_REMEDY)
+
+    def test_bom_on_base_open_sheet_does_not_hide_a_dropped_id(self):
+        # The base's first line is K7, with a BOM in front of it. The head drops K7, so L5 must still name it.
+        base_open = BOM + "\n".join([K7, K1, K2, N3]).encode("utf-8") + b"\n"
+        base = with_files(clean(), **{OPEN.replace("/", "__"): base_open})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        ps = Fixture(base, head).check()
+        self.assertRefusals(ps, [("L5", OPEN, None)])
+        self.assertIn("K7", ps[0].message)
+
+
 class AppendOnlyTests(LedgerCase):
     def assertRefusedOnlyAt(self, problems, path):
         self.assertTrue(problems, "expected a refusal at %s, got none" % path)
@@ -689,6 +827,32 @@ class AppendOnlyTests(LedgerCase):
                                                                      "- K9 finished another thing: PR 4100 merged 2026-12-01")})
         self.assertRefusals(Fixture(clean(), head).check(), [("L6", DONE, line_no(head[DONE], "- K9"))])
 
+    def test_bom_on_done_or_owner_sheet_gives_no_l6_problem(self):
+        # A byte order mark is not content: a sheet with one and a sheet without one hold the same line.
+        for rel, line in ((DONE, K9_DONE), (GRIPES, OWNER_A)):
+            bare = (line + "\n").encode("utf-8")
+            for case, base_bytes, head_bytes in (("bom in base", BOM + bare, bare), ("bom in head", bare, BOM + bare)):
+                with self.subTest(sheet=rel, case=case):
+                    base = with_files(clean(), **{rel.replace("/", "__"): base_bytes})
+                    head = with_files(clean(), **{rel.replace("/", "__"): head_bytes})
+                    self.assertClean(Fixture(base, head).check())
+
+    def test_reworded_done_sheet_title_passes(self):
+        # A heading line is exempt from L6, so a title may be reworded.
+        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("renamed done sheet", K9_DONE)})
+        self.assertClean(Fixture(clean(), head).check())
+
+    def test_reworded_owner_decisions_heading_passes(self):
+        base = with_files(clean(), **{GRIPES.replace("/", "__"): sheet("made-up owner decisions", "## Owner words", OWNER_A)})
+        head = with_files(clean(), **{GRIPES.replace("/", "__"): sheet("made-up owner decisions", "## Decisions", OWNER_A)})
+        self.assertClean(Fixture(base, head).check())
+
+    def test_changed_non_heading_owner_line_refused(self):
+        base = with_files(clean(), **{GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A)})
+        head = with_files(clean(), **{GRIPES.replace("/", "__"): sheet("made-up owner decisions",
+                                                                       'Owner, 18:21 CST Dec 3: "rejected".')})
+        self.assertRefusals(Fixture(base, head).check(), [("L6", GRIPES, None)])
+
     def absent_plan_case(self):
         """The base has plan-b.md, and the open sheet names it at the base and at the head. The head lacks the file."""
         base = with_files(clean(), **{PLAN_B.replace("/", "__"): b"# plan b\n",
@@ -706,8 +870,8 @@ class AppendOnlyTests(LedgerCase):
 
     def test_absent_base_plan_dropped_without_cite_refused(self):
         base, head = self.absent_plan_case()
-        self.assertTrue(Fixture(base, head).check(dropped=["ledger/group-plans/plan-b.md=no reason"]),
-                        "a --dropped for a removed plan with no cite passed")
+        self.assertRefusals(Fixture(base, head).check(dropped=["ledger/group-plans/plan-b.md=no reason"]),
+                            [("CITE", PLAN_B, None)])
 
 
 class HandoffTests(LedgerCase):
@@ -785,6 +949,18 @@ class HandoffTests(LedgerCase):
         self.assertClean(fx.check(handoff=handoff, transcript=own))
 
 
+    def test_unreadable_handoff_is_unknown(self):
+        fx = Fixture(clean(), clean())
+        handoff = os.path.join(fx.folder, "no-such-handoff.md")
+        self.assertRefusals(fx.check(handoff=handoff), [("UNKNOWN", handoff, None)])
+
+    def test_unreadable_transcript_is_unknown(self):
+        fx, handoff = self.handoff_case(lambda plan: [BOUNDARY, read_rec(plan)])
+        transcript = os.path.join(os.path.dirname(os.path.dirname(handoff)), "projects", "made-up", "sess-1.jsonl")
+        os.remove(transcript)  # named for this session, but gone: the read cannot run
+        self.assertRefusals(fx.check(handoff=handoff, transcript=transcript), [("UNKNOWN", handoff, None)])
+
+
 def read_rec(path):
     return {"type": "assistant", "message": {"role": "assistant", "content": [
         {"type": "tool_use", "id": "t-read", "name": "Read", "input": {"file_path": path}}]}}
@@ -826,23 +1002,26 @@ class CostTests(LedgerCase):
 
 
 class CliTests(LedgerCase):
-    def cli(self, head, push):
+    def cli(self, head, push, extra=(), refuse_push=False):
         fx = Fixture(clean(), head)
         origin = fresh("origin")
         git(origin, "init", "-q", "--bare")
         git(fx.repo, "remote", "add", "origin", origin)
         git(fx.repo, "push", "-q", "origin", "HEAD:refs/heads/ledger/sim-manager")
+        if refuse_push:  # after the setup push above: the origin refuses every push that the command makes
+            with open(os.path.join(origin, "hooks", "pre-receive"), "wb") as handle:
+                handle.write(b"#!/bin/sh\nexit 1\n")
         before = git(origin, "rev-parse", "refs/heads/ledger/sim-manager")
-        argv = [sys.executable, CLI, fx.repo, "checked push test", "--folder", fx.folder]
+        argv = [sys.executable, CLI, fx.repo, "checked push test", "--folder", fx.folder, *extra]
         if push:
             argv.append("--push")
         done = subprocess.run(argv, capture_output=True)
         after = git(origin, "rev-parse", "refs/heads/ledger/sim-manager")
-        return done, before, after, origin
+        return done, before, after, origin, fx
 
     def test_refusal_without_push_prints_rule_file_and_remedy_and_pushes_nothing(self):
         head = with_files(clean(), **{"ledger/notes.txt": b"scratch\n"})
-        done, before, after, _ = self.cli(head, push=False)
+        done, before, after, _, _ = self.cli(head, push=False)
         out = (done.stdout + done.stderr).decode("utf-8", "replace")
         self.assertNotEqual(done.returncode, 0, "a refused ledger must exit non-zero, got %d" % done.returncode)
         self.assertIn("L1", out, "the refusal must name its rule: %s" % out)
@@ -852,12 +1031,12 @@ class CliTests(LedgerCase):
 
     def test_refused_push_leaves_origin_unchanged(self):
         head = with_files(clean(), **{"ledger/notes.txt": b"scratch\n"})
-        done, before, after, _ = self.cli(head, push=True)
+        done, before, after, _, _ = self.cli(head, push=True)
         self.assertNotEqual(done.returncode, 0, "a refused push must exit non-zero, got %d" % done.returncode)
         self.assertEqual(after, before, "a refused push must not move the branch")
 
     def test_clean_push_advances_origin_on_top_of_its_base(self):
-        done, before, after, origin = self.cli(clean(), push=True)
+        done, before, after, origin, _ = self.cli(clean(), push=True)
         self.assertEqual(done.returncode, 0, "a clean push must exit 0: %s" % (done.stdout + done.stderr).decode("utf-8", "replace"))
         self.assertNotEqual(after, before, "a clean push must advance the branch")
         self.assertEqual(git(origin, "rev-parse", after + "^"), before, "the new commit must sit on the base")
@@ -865,11 +1044,40 @@ class CliTests(LedgerCase):
     def test_folder_without_readme_exits_as_a_refusal_not_a_crash(self):
         head = dict(clean())
         del head["README.md"]
-        done, before, after, _ = self.cli(head, push=False)
+        done, before, after, _, _ = self.cli(head, push=False)
         out = (done.stdout + done.stderr).decode("utf-8", "replace")
         self.assertNotEqual(done.returncode, 0, "a folder with no README.md must exit non-zero, got %d" % done.returncode)
         self.assertNotIn("Traceback", out, "a folder with no README.md must refuse in the check, not crash: %s" % out)
         self.assertIn("README.md", out, "the refusal must name README.md: %s" % out)
+
+    def test_preview_prune_deletes_nothing_and_prints_would_delete(self):
+        head = dict(clean())
+        head["ledger/group-plans/plan-b.md"] = b"# plan b\n"
+        done, before, after, _, fx = self.cli(head, push=False, extra=["--prune"])
+        out = (done.stdout + done.stderr).decode("utf-8", "replace")
+        self.assertEqual(done.returncode, 0, "a preview of a clean ledger must exit 0: %s" % out)
+        self.assertIn("would delete", out, "a preview must print the plan it would delete: %s" % out)
+        self.assertIn("plan-b.md", out, "a preview must name the plan it would delete: %s" % out)
+        self.assertTrue(os.path.exists(fx.path(PLAN_B)), "a preview deleted the unnamed plan")
+        self.assertEqual(after, before, "a preview must not move the branch")
+
+    def test_refused_push_with_prune_leaves_the_plan(self):
+        head = dict(clean())
+        head["ledger/group-plans/plan-b.md"] = b"# plan b\n"
+        done, before, after, _, fx = self.cli(head, push=True, extra=["--prune"], refuse_push=True)
+        out = (done.stdout + done.stderr).decode("utf-8", "replace")
+        self.assertNotEqual(done.returncode, 0, "the remote refused the push, so the run must exit non-zero: %s" % out)
+        self.assertEqual(after, before, "a refused push must not move the branch")
+        self.assertTrue(os.path.exists(fx.path(PLAN_B)), "a push the remote refused deleted the unnamed plan")
+
+    def test_clean_push_with_prune_removes_the_plan(self):
+        head = dict(clean())
+        head["ledger/group-plans/plan-b.md"] = b"# plan b\n"
+        done, before, after, _, fx = self.cli(head, push=True, extra=["--prune"])
+        out = (done.stdout + done.stderr).decode("utf-8", "replace")
+        self.assertEqual(done.returncode, 0, "a clean push must exit 0: %s" % out)
+        self.assertNotEqual(after, before, "a clean push must advance the branch")
+        self.assertFalse(os.path.exists(fx.path(PLAN_B)), "a clean push left the pruned plan on disk")
 
 
 if __name__ == "__main__":
