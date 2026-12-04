@@ -910,6 +910,16 @@ PY_LATCH = ("import os, signal, sys, time\n"
             "    os.kill(os.getpid(), signal.SIGTERM)\n"
             "sys.exit(int(code))\n")
 PY_TOUCH = "import sys\nopen(sys.argv[1], 'w').close()\n"
+# PY_WRAP is a tree case's command: it starts the grandchild argv[2:] (a latch command), writes the grandchild's pid to argv[1] in one
+# step (a reader never sees a part pid), then waits for it. A stop that ends only this wrapper leaves the grandchild running.
+PY_WRAP = ("import os, subprocess, sys\n"
+           "pid_file = sys.argv[1]\n"
+           "grand = subprocess.Popen(sys.argv[2:])\n"
+           "tmp = pid_file + '.tmp'\n"
+           "with open(tmp, 'w', encoding='utf-8') as handle:\n"
+           "    handle.write('%d\\n' % grand.pid)\n"
+           "os.replace(tmp, pid_file)\n"
+           "sys.exit(grand.wait())\n")
 # LAUNCH runs one case's call in a child Python process: the queue module as q, argparse, the lease module (a case may patch it).
 LAUNCH = ("import argparse, sys\n"
           "sys.path.insert(0, %(hooks)r)\n"
@@ -1098,6 +1108,12 @@ def kill_quiet(pid):
         os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
     except OSError:
         pass
+
+
+def alive(pid):
+    """True while `pid` runs. A zombie has ended, so it reads False. Reads the process state with ps; sends no signal."""
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, encoding="utf-8", errors="replace").stdout.strip()
+    return bool(state) and not state.startswith("Z")
 
 
 class CompileCase(LeaseCase):
@@ -1616,12 +1632,40 @@ class CompileNestedTest(CompileCase):
 
 
 class CompileGiveBackTest(CompileCase):
-    def give_back(self, label, code, signal_to_run=None, via="queued"):
-        """Hold the one slot with a run whose command ends as `code` (or is signalled); check it is held, end it, and check the slot is free."""
+    def tree_cmd(self, label):
+        """The command of a tree case: PY_WRAP, whose child is the latch command, the grandchild. The grandchild writes `<label>-start`,
+        holds until its latch opens, then writes `<label>-end`. Its pid is in grand_path(label)."""
+        return [sys.executable, "-c", PY_WRAP, self.grand_path(label)] + self.latch_cmd(label)
+
+    def grand_path(self, label):
+        return os.path.join(self.base, label + ".grand")
+
+    def grand_pid(self, label):
+        """The pid of `label`'s grandchild, read from its pid file. The case's cleanup ends it if it still runs."""
+        pid = int(read_text(self.grand_path(label)).split()[0])
+        self.addCleanup(kill_quiet, pid)
+        return pid
+
+    def assert_grandchild_gone(self, label, cause):
+        """The grandchild of `label`'s command has ended. Its latch opens first: a grandchild the run left running writes `<label>-end` as
+        it sees the latch, and a grandchild the stop ended never writes it. A zombie counts as ended."""
+        pid = self.grand_pid(label)
+        self.open_latch(label)
+        self.wait_until(lambda: label + "-end" in self.events_list() or not alive(pid),
+                        "the grandchild %d of %s neither ended nor ran on" % (pid, label))
+        self.assertNotIn(label + "-end", self.events_list(), cause)
+
+    def give_back(self, label, code, signal_to_run=None, via="queued", tree=False):
+        """Hold the one slot with a run whose command ends as `code` (or is signalled); check it is held, end it, and check the slot is free.
+        `tree` makes the command tree_cmd(label): its grandchild must run before the signal (the scope check)."""
         self.need_queue()
         self.slots(1)
-        holder = self.spawn(label, [], self.latch_cmd(label, code), via=via)
+        command = self.tree_cmd(label) if tree else self.latch_cmd(label, code)
+        holder = self.spawn(label, [], command, via=via)
         self.wait_for(label + "-start")
+        if tree:
+            self.wait_until(lambda: os.path.exists(self.grand_path(label)), "the command never started its grandchild")
+            self.assertTrue(alive(self.grand_pid(label)), "scope: the command's grandchild is not running before the stop")
         blocked = self.spawn(label + "-blocked", ["--wait", "0"], self.touch_cmd(label + "-blocked"))
         rc = self.finish(blocked)
         self.assertEqual(rc, 1, "control: the slot is not held while %s runs: rc=%s" % (label, rc))
@@ -1644,8 +1688,14 @@ class CompileGiveBackTest(CompileCase):
 
     @unittest.skipIf(os.name == "nt", INT_SKIP)
     def test_an_interrupt_to_the_run_gives_the_slot_back_and_the_run_exits_nonzero(self):
-        code = self.give_back("I", "0", signal_to_run=signal.SIGINT, via="main")
-        self.assertNotEqual(code, 0, "the run exited 0 after an interrupt")
+        """An INT, then a TERM, to the run: each gives the slot back, the run exits nonzero, and the command's grandchild has ended. The run
+        TERMs its child whatever signal reached it (`_on_signal`), so the grandchild runs on unless the stop ends the whole tree."""
+        for sig, label in ((signal.SIGINT, "I"), (signal.SIGTERM, "T")):
+            name = signal.Signals(sig).name
+            with self.subTest(signal=name):
+                code = self.give_back(label, "0", signal_to_run=sig, via="main", tree=True)
+                self.assertNotEqual(code, 0, "the run exited 0 after %s" % name)
+                self.assert_grandchild_gone(label, "the run took %s and ended its child, but the child's grandchild ran on" % name)
 
 
 class CompileSlotCountTest(CompileCase):
