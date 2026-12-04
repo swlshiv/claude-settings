@@ -708,12 +708,31 @@ def lift_message(lifts):
     """-> the merge commit message for the lifts of this run, one line per flag, or None when no check was lifted (GitHub's default message stays)."""
     return "\n".join(f"Reason flag: {flag}: {reason}" for flag, reason in lifts.items()) or None
 
+DEEPEN_STEPS = (50, 500)  # commits each bounded deepen fetch adds before the last step takes the whole history
+
+def deepen_shallow(wt):
+    """Fetch the history a shallow clone lacks, so the silent-undo check can read it (it raises Unknown on a shallow clone).
+    Two bounded `--deepen` fetches (DEEPEN_STEPS), each ending the loop once the clone is whole; a clone still shallow then gets `--unshallow`.
+    A failed fetch stops the loop and leaves the clone shallow: the check then reads unknown and refuses. A failed fetch is never clear.
+    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_fetch_retry_lock) and one
+    `git rev-parse` start; the fetches write objects and the `shallow` file."""
+    import git_reads  # hooks/git_reads.py: the one shallow probe
+    refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+    for step in (*(f"--deepen={n}" for n in DEEPEN_STEPS), "--unshallow"):
+        if git_reads.is_shallow(wt) is not True:
+            return
+        code, out = git_fetch_retry_lock(wt, step, *refs)
+        if code:
+            say(f"merge: could not fetch the history a shallow clone lacks ({out.strip().splitlines()[-1] if out.strip() else step})")
+            return
+
 def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
     """The shared silent-undo lint (lint/check_silent_undo.py), run on the branch before anything is pushed.
-    A finding refuses. An unreadable history refuses too, unless the run has the reason flag
-    --undo-check-unknown-ok "<reason>", which Claude may type with a reason: that is the way out when the check cannot run (octopus merge,
-    git older than 2.38, shallow clone). A lift is logged and returns its reason, for record_lift; it does not excuse a finding.
-    An Unknown that carries findings (an octopus merge the check could not read, beside a note it saw revived) refuses as Dropped,
+    A shallow clone is deepened first (deepen_shallow). A finding refuses. An unreadable history refuses too, unless the run has the reason flag
+    --undo-check-unknown-ok "<reason>", which Claude may type with a reason: that is the way out when the check cannot run (a shallow clone the
+    tool could not deepen, git older than 2.38). An octopus merge is read pairwise (check_silent_undo.lost_lines), so it is not one of them.
+    A lift is logged and returns its reason, for record_lift; it does not excuse a finding.
+    An Unknown that carries findings (made before the read gave up; no reader sets any now, undo.Unknown.problems) refuses as Dropped,
     naming the findings and the UNKNOWN, and the reason flag cannot lift it. Any other pass returns None."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
     import check_silent_undo as undo
@@ -721,6 +740,7 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
     # the default refs it reads, and the cited runs (through the PR head). The key holds no run answer, so the second call reuses
     # the first when the key is unchanged, also for a run that a Retire-run excuse rests on (a run is tied to the PR head, and the checks wait reads CI's verdict on the pushed head).
     try:
+        deepen_shallow(wt)  # before the key and the commit count: the fetch can move origin/main, which the key holds. A failed deepen leaves the clone shallow, and the check reads unknown
         key = (wt, *(git(wt, "rev-parse", "--verify", "-q", r + "^{commit}")[1].strip() for r in ("HEAD", base_ref, "origin/HEAD", "origin/main", "main")), pr_body, retire_head)
         if not (key[1] and key[2]) or key not in UNDO_MEMO:  # a head or base that does not resolve is never reused; a hit skips the scan and its beat
             c, n = git(wt, "rev-list", "--count", f"{base_ref}..HEAD")
@@ -749,7 +769,7 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
         res = UNDO_MEMO[key] = e
     if isinstance(res, Exception):  # an Unknown; the scanner is never asked for its class here
         e = res
-        if e.problems:  # an octopus merge the check could not read, and a finding it made anyway: the flag lifts only the first
+        if e.problems:  # findings made before the read gave up: the flag lifts only the unknown, never a finding
             for n in e.notes:
                 say("merge: " + n)
             raise Dropped("the branch silently undoes earlier work:\n  " + "\n  ".join(e.problems) + f"\nThe check also could not read the whole history: {e}\nRemedy: {undo.remedy_text()}\n{UNDO_FLAG} does not lift a finding. {UNDO_CITE}")
