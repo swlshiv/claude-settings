@@ -623,21 +623,24 @@ def case_batch_check_single_process_call():
     refs = rh._list_refs(repo)
     check("batch_check: at least two refs to test with", len(refs) >= 2, refs)
 
-    calls = {"cat_file": 0}
+    calls = {"cat_file": []}
     real_run_git = rh._run_git
 
     def counting_run_git(cwd, args, input_text=None):
         if args and args[0] == "cat-file":
-            calls["cat_file"] += 1
+            calls["cat_file"].append([ln for ln in (input_text or "").splitlines() if ln])
         return real_run_git(cwd, args, input_text=input_text)
 
     rh._run_git = counting_run_git
     try:
-        resolved = rh._resolve_value(repo, refs, "x.md")
+        # y.md is on side-branch-2 only: a miss on the fast refs, then the slow path's one all-refs read.
+        resolved = rh.resolve_values(["y.md"], repo)["y.md"]
     finally:
         rh._run_git = real_run_git
     check("batch_check: resolves", resolved is True, resolved)
-    check("batch_check: exactly one cat-file process for every ref", calls["cat_file"] == 1, calls["cat_file"])
+    all_refs = [lines for lines in calls["cat_file"] if any("side-branch-2" in ln for ln in lines)]
+    check("batch_check: exactly one cat-file process names every ref", len(all_refs) == 1
+          and len(all_refs[0]) == len(refs), calls)
 
 
 # --------------------------------------------------------------------------- post-review fix 1
