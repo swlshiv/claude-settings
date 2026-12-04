@@ -6,8 +6,8 @@ Run it from the repository root:
     python hooks/test_wrappers.py
 
 Contract, from decision guard-hooks-fail-closed:
-- The two guard entries (PreToolUse guard; PermissionRequest rm_prompt_answer) carry no `onFailure`:
-  a timeout under load must not refuse every call.
+- The guard entries (the PreToolUse guard; each PermissionRequest entry that runs rm_prompt_answer, one for Bash and one for
+  mcp__ tools) carry no `onFailure`: a timeout under load must not refuse every call.
 - A guard whose script is missing exits 2 and prints a remedy line naming install.sh and install.ps1.
 - A guard whose script exists but has no python on PATH exits 2. Its remedy line names "Python"
   and both installers, so the reader installs Python 3 before running either one.
@@ -35,6 +35,11 @@ Contract, from decision guard-hooks-fail-closed:
   unstamped, and the guard would then deny every call.
 - The SessionStart clone refresh runs merge/install_from_main.sh. That helper runs install.sh in the pin on
   Linux and Darwin, and install.ps1 under a MINGW, MSYS or CYGWIN uname, so install.sh never runs there.
+- Wrapper starts: the stall_watch PreToolUse wrapper exits on MSYSTEM MINGW*, and reads uname only when MSYSTEM
+  is unset, so a Windows shell that sets MSYSTEM starts no uname process. The ci_wake PostToolUse wrapper runs
+  python on each call shape its triggers() accepts, and on no plain Bash call. The cut is on the bash path:
+  where $BASH_VERSION is empty (dash), its gate keeps cat and grep by design. The cases run each wrapper with
+  stand-ins that log their starts.
 
 Each command string runs through `sh -c` (Git Bash on Windows). The no-python case runs with
 PATH set to one empty folder. The guard commands use only shell builtins, so no python can be found.
@@ -57,15 +62,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import _test_temp  # noqa: E402  the run folder for the wrapper-start cases (lint/_test_temp.py)
 SETTINGS = os.environ.get("WRAPPERS_SETTINGS_UNDER_TEST") or os.path.join(HERE, "..", "settings.json")
 HELPER = os.environ.get("REFRESH_HELPER_UNDER_TEST") or os.path.join(HERE, "..", "merge", "install_from_main.sh")
 SH = shutil.which("sh")
 
-# guard script -> the event whose entry must run it
+# guard script -> the event whose entries must run it
 GUARDS = {
     "hooks/guard.py": "PreToolUse",
     "hooks/rm_prompt_answer.py": "PermissionRequest",
 }
+# guard script -> how many entries in that event run it: rm_prompt_answer.py answers a Bash prompt and an mcp__ prompt, one entry each
+ENTRY_COUNT = {"hooks/guard.py": 1, "hooks/rm_prompt_answer.py": 2}
 # scripts in the advisory class: they never deny
 MOVED = ("hooks/stall_watch.py", "hooks/sim_boot_record.py")
 ADVISORY_EVENTS = ("SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse", "SubagentStop")
@@ -92,11 +100,10 @@ def command_of(h):
     return h.get("command") or ""
 
 
-def guard_entry(settings, script):
-    """The one entry in the guard's event whose command runs the script, or None."""
+def guard_entries(settings, script):
+    """Every entry in the guard's event whose command runs the script: one for each matcher the script is wired to."""
     needle = "/%s\"" % script  # the commands read "$g" = "${CLAUDE_CONFIG_DIR...}/hooks/guard.py"
-    hits = [h for ev, h in hook_entries(settings) if ev == GUARDS[script] and needle in command_of(h)]
-    return hits[0] if len(hits) == 1 else None
+    return [h for ev, h in hook_entries(settings) if ev == GUARDS[script] and needle in command_of(h)]
 
 
 def entries_running(settings, script):
@@ -105,10 +112,11 @@ def entries_running(settings, script):
     return [h for _ev, h in hook_entries(settings) if needle in command_of(h)]
 
 
-def run_sh(cmd, env, stdin="{}"):
-    if SH is None:
+def run_sh(cmd, env, stdin="{}", shell=None):
+    exe = shell or SH
+    if exe is None:
         raise RuntimeError("no sh on PATH; these tests need Git Bash on Windows")
-    return subprocess.run([SH, "-c", cmd], env=env, capture_output=True, text=True, input=stdin, timeout=60)
+    return subprocess.run([exe, "-c", cmd], env=env, capture_output=True, text=True, input=stdin, timeout=60)
 
 
 def remedy_ok(r, reason):
@@ -120,47 +128,56 @@ def remedy_ok(r, reason):
     return True, "exit 2, remedy names %r and install.sh and install.ps1" % reason
 
 
-def case_on_failure(script):
+def each_guard_entry(script, check_entry):
+    """A case that runs check_entry(h) on every entry that runs the script, and fails when none does. The number of entries is
+    pinned by check_guard_entry_count, so each case here names only what one entry does wrong."""
     def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single %s entry for %s" % (GUARDS[script], script)
-        got = h.get("onFailure")
-        return got is None, "onFailure is %r" % got
+        hits = guard_entries(load(), script)
+        if not hits:
+            return False, "no %s entry runs %s" % (GUARDS[script], script)
+        for h in hits:
+            ok, note = check_entry(h)
+            if not ok:
+                return False, note
+        return True, "%d %s entry/entries for %s checked" % (len(hits), GUARDS[script], script)
     return check
+
+
+def on_failure_entry(h):
+    got = h.get("onFailure")
+    return got is None, "onFailure is %r" % got
+
+
+def case_on_failure(script):
+    return each_guard_entry(script, on_failure_entry)
+
+
+def missing_script_entry(h):
+    with tempfile.TemporaryDirectory() as cfg:
+        r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": os.environ.get("PATH", "")})
+    return remedy_ok(r, "script missing")
 
 
 def case_missing_script(script):
-    def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single entry for %s" % script
-        with tempfile.TemporaryDirectory() as cfg:
-            r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": os.environ.get("PATH", "")})
-        return remedy_ok(r, "script missing")
-    return check
+    return each_guard_entry(script, missing_script_entry)
+
+
+def no_python_entry(h):
+    with tempfile.TemporaryDirectory() as cfg, tempfile.TemporaryDirectory() as empty:
+        for s in GUARDS:  # every guard script exists, so the only failure left is python
+            path = os.path.join(cfg, s)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+        r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": empty})
+    return remedy_ok(r, "Python")
 
 
 def case_no_python(script):
-    def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single entry for %s" % script
-        with tempfile.TemporaryDirectory() as cfg, tempfile.TemporaryDirectory() as empty:
-            for s in GUARDS:  # every guard script exists, so the only failure left is python
-                path = os.path.join(cfg, s)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                open(path, "w").close()
-            r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": empty})
-        return remedy_ok(r, "Python")
-    return check
+    return each_guard_entry(script, no_python_entry)
 
 
 def case_exec_runs_script(script, code):
-    def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single %s entry for %s" % (GUARDS[script], script)
+    def exec_entry(h):
         with tempfile.TemporaryDirectory() as cfg:
             path = os.path.join(cfg, script)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -175,7 +192,17 @@ def case_exec_runs_script(script, code):
         ok = r.returncode == code and r.stdout.strip() == want
         return ok, "exit %d want %d; stdout %r want %r; stderr %s" % (
             r.returncode, code, r.stdout.strip()[:120], want, r.stderr.strip()[:120])
-    return check
+    return each_guard_entry(script, exec_entry)
+
+
+def check_guard_entry_count():
+    """Each guard script has the entry count ENTRY_COUNT names, in its event. The event is asserted first (P7): with no
+    PermissionRequest entries at all, the message says so, and does not report a zero count for each script."""
+    settings = load()
+    if not any(ev == "PermissionRequest" for ev, _h in hook_entries(settings)):
+        return False, "no PermissionRequest entries in settings.json"
+    got = {s: len(guard_entries(settings, s)) for s in GUARDS}
+    return got == ENTRY_COUNT, "entries per guard script %s, want %s" % (got, ENTRY_COUNT)
 
 
 def case_advisory_exit0(h):
@@ -269,7 +296,9 @@ def run_launcher(h, script, path_value):
             write_file(os.path.join(tools, name), "#!/bin/sh\n%s\n" % body)
             os.chmod(os.path.join(tools, name), 0o755)
         path = os.pathsep.join([path_value, tools])
-        return run_sh(PATH_FIRST + command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": path, "STUB_PATH": path}, PAYLOAD)
+        # The shell names Linux, to match the stub uname. A gate that reads OSTYPE sees Linux too, not this PC's cygwin.
+        env = {"CLAUDE_CONFIG_DIR": cfg, "PATH": path, "STUB_PATH": path, "OSTYPE": "linux-gnu"}
+        return run_sh(PATH_FIRST + command_of(h), env, PAYLOAD)
 
 
 def launcher_real_ok(r):
@@ -303,7 +332,9 @@ def check_alias_only_guards():
         ok, note = remedy_ok(r, "Python")
         if not ok or "ALIAS" in r.stdout:
             bad.append("%s: %s, stdout %r" % (i, note, r.stdout.strip()[:40]))
-    return (not bad and len(guards) == len(GUARDS)), "guards checked %d; wrong: %s" % (len(guards), bad)
+    covered = {s for _i, s, _h in guards}  # each guard script has an exit-2 wrapper; check_guard_entry_count pins how many
+    return (not bad and covered == set(GUARDS)), "guards checked %d for %d scripts; wrong: %s" % (
+        len(guards), len(covered), bad)
 
 
 def check_alias_only_advisory():
@@ -587,9 +618,293 @@ def refresh_case(uname_value, runs):
     return check
 
 
+# Wrapper starts. Each case runs one wrapper with stand-ins on PATH for python3, uname, cat and grep. A stand-in
+# appends its name to a log when it starts, so a case reads the programs the wrapper started. A shell builtin
+# logs nothing, so it does not count as a start.
+WINDOWS_UNAME = "MINGW64_NT-10.0-26200"  # what this PC's uname prints
+POSIX_TOOLS = os.path.dirname(SH or "")  # sh's folder: Git's bin/ or usr/bin/, /bin on macOS
+BASH = shutil.which("bash", path=POSIX_TOOLS) if POSIX_TOOLS else None  # beside sh, never the System32 WSL launcher
+REAL_CAT = shutil.which("cat")  # on PATH, not beside sh: Git's bin/sh.exe has no cat or grep (usr/bin has both)
+REAL_GREP = shutil.which("grep")
+MCP_UPDATE = "mcp__github__update_pull_request"  # the GitHub MCP tool in the ci_wake matcher
+BIG = "x" * 65536  # full size: 64 KiB of command text
+_RUN = []  # this run's folder from lint/_test_temp.py, made on the first request
+
+
+def run_dir():
+    """This run's folder. The helper sweeps old sibling folders when it is made, once per run."""
+    if not _RUN:
+        _RUN.append(_test_temp.run_folder())
+    return _RUN[0]
+
+
+def posix(path):
+    return path.replace("\\", "/")
+
+
+def stand_in(folder, name, log, body):
+    """A program named `name` that appends its name to `log` when it starts, then runs `body`."""
+    path = os.path.join(folder, name)
+    write_file(path, "#!/bin/sh\necho %s >> \"%s\"\n%s\n" % (name, posix(log), body))
+    os.chmod(path, 0o755)
+
+
+def wrapper_entry(event, script):
+    """The one entry under `event` whose command runs `script`, or None."""
+    needle = "/%s\"" % script
+    hits = [h for ev, h in hook_entries(load()) if ev == event and needle in command_of(h)]
+    return hits[0] if len(hits) == 1 else None
+
+
+def wrapper_command(event, script):
+    entry = wrapper_entry(event, script)
+    return None if entry is None else command_of(entry)
+
+
+def stand_in_run(command, stdin, ostype=None, unset_ostype=False, uname_value="Linux", msystem=None, shell=None):
+    """Run `command` in the shell (sh by default) with the stand-ins first on PATH and each wrapper's script present.
+    MSYSTEM is unset unless `msystem` names it. Returns (process result, names of the programs started, in order)."""
+    if not (REAL_CAT and REAL_GREP):
+        raise RuntimeError("no cat or grep on PATH")
+    folder = tempfile.mkdtemp(prefix="stand-in-", dir=run_dir())
+    try:
+        cfg, stubs = os.path.join(folder, "cfg"), os.path.join(folder, "stubs")
+        log = os.path.join(folder, "starts.log")
+        for script in ("hooks/stall_watch.py", "hooks/ci_wake.py"):
+            write_file(os.path.join(cfg, script))
+        stand_in(stubs, "python3", log, "echo REAL")
+        stand_in(stubs, "uname", log, "echo %s" % uname_value)
+        stand_in(stubs, "cat", log, 'exec "%s" "$@"' % posix(REAL_CAT))
+        stand_in(stubs, "grep", log, 'exec "%s" "$@"' % posix(REAL_GREP))
+        path = os.pathsep.join([stubs, POSIX_TOOLS])
+        env = clean_env(CLAUDE_CONFIG_DIR=cfg, PATH=path, STUB_PATH=path)
+        env.pop("OSTYPE", None)
+        env.pop("MSYSTEM", None)
+        if ostype is not None:
+            env["OSTYPE"] = ostype
+        if msystem is not None:
+            env["MSYSTEM"] = msystem
+        # The command sets or clears MSYSTEM itself, so no launcher that sets it at start can leak it into a case.
+        msystem_cmd = "unset MSYSTEM; " if msystem is None else "MSYSTEM=%s; export MSYSTEM; " % msystem
+        r = run_sh(PATH_FIRST + ("unset OSTYPE; " if unset_ostype else "") + msystem_cmd + command, env, stdin,
+                   shell=shell)
+        starts = []
+        if os.path.exists(log):
+            with open(log, encoding="utf-8") as f:
+                starts = f.read().split()
+        return r, starts
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def hook_json(tool, tool_input, response, spaced=False):
+    """A PostToolUse payload, in the compact form or the spaced form. The wrapper matches both."""
+    body = {"tool_name": tool, "tool_input": tool_input, "tool_response": response}
+    return json.dumps(body) if spaced else json.dumps(body, separators=(",", ":"))
+
+
+def bash_call(command, spaced=False):
+    return hook_json("Bash", {"command": command}, {"stdout": ""}, spaced)
+
+
+def stall_case(ostype, uname_value, want_run, unset=False, msystem=None):
+    """stall_watch's PreToolUse wrapper: MSYSTEM MINGW* exits without the script; with MSYSTEM unset, uname MINGW* does;
+    any other runs it."""
+    def check():
+        command = wrapper_command("PreToolUse", "hooks/stall_watch.py")
+        if command is None:
+            return False, "no single PreToolUse entry runs hooks/stall_watch.py"
+        r, _starts = stand_in_run(command, bash_call("ls -la"), ostype=ostype, unset_ostype=unset,
+                                  uname_value=uname_value, msystem=msystem)
+        ran = "REAL" in r.stdout
+        return r.returncode == 0 and ran == want_run, "exit %d, script ran %s, want %s; stderr %s" % (
+            r.returncode, ran, want_run, r.stderr.strip()[:120])
+    return check
+
+
+def stall_no_uname_case():
+    """On a Windows shell (MSYSTEM MINGW64) a plain Bash call must not start uname: MSYSTEM answers, and no process is needed."""
+    def check():
+        command = wrapper_command("PreToolUse", "hooks/stall_watch.py")
+        if command is None:
+            return False, "no single PreToolUse entry runs hooks/stall_watch.py"
+        r, starts = stand_in_run(command, bash_call("ls -la"), ostype="cygwin", msystem="MINGW64",
+                                 uname_value=WINDOWS_UNAME)
+        if "uname" in starts:
+            return False, "the wrapper started uname on a plain Bash call"
+        if r.returncode != 0 or "REAL" in r.stdout:
+            return False, "no uname start, but exit %d and script ran %s: not the Windows exit" % (
+                r.returncode, "REAL" in r.stdout)
+        return True, "no uname start; exit 0 and the script does not run"
+    return check
+
+
+def stall_msystem_alone_case():
+    """MSYSTEM is the only sign of Windows here: OSTYPE is set to linux-gnu and uname says Linux. The wrapper still
+    exits, and starts no uname process."""
+    def check():
+        command = wrapper_command("PreToolUse", "hooks/stall_watch.py")
+        if command is None:
+            return False, "no single PreToolUse entry runs hooks/stall_watch.py"
+        r, starts = stand_in_run(command, bash_call("ls -la"), ostype="linux-gnu", msystem="MINGW64",
+                                 uname_value="Linux")
+        if "uname" in starts:
+            return False, "the wrapper started uname although MSYSTEM names Windows"
+        if r.returncode != 0 or "REAL" in r.stdout:
+            return False, "exit %d, script ran %s: MSYSTEM MINGW64 should exit with no run" % (
+                r.returncode, "REAL" in r.stdout)
+        return True, "MSYSTEM MINGW64 alone exits with no uname start"
+    return check
+
+
+def stall_uname_control_case():
+    """Control for the no-uname case: the stand-in logs a start when a command runs uname, so an absent start means none."""
+    def check():
+        r, starts = stand_in_run("uname -s >/dev/null", "", ostype="cygwin", uname_value=WINDOWS_UNAME)
+        if "uname" in starts:
+            return True, "a command that runs uname starts the stand-in"
+        return False, "the uname stand-in logged no start (exit %d): the no-uname case would see nothing" % r.returncode
+    return check
+
+
+def hook_shell_ostype_case():
+    """The shell that runs the hooks names Windows in OSTYPE. This is a premise only: no wrapper case depends on it."""
+    def check():
+        env = clean_env()
+        env.pop("OSTYPE", None)
+        got = run_sh('printf %s "$OSTYPE"', env).stdout.strip()
+        return got.startswith(("cygwin", "msys")), "the hook shell's OSTYPE is %r; want cygwin or msys" % got
+    return check
+
+
+def ci_reach_case(stdin, want_reach):
+    """ci_wake's PostToolUse wrapper reaches python for `want_reach` and for no other call."""
+    def check():
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py")
+        if command is None:
+            return False, "no single PostToolUse entry runs hooks/ci_wake.py"
+        r, starts = stand_in_run(command, stdin)
+        reached = "REAL" in r.stdout
+        return r.returncode == 0 and reached == want_reach, "exit %d, python reached %s, want %s; starts %s" % (
+            r.returncode, reached, want_reach, " ".join(starts))
+    return check
+
+
+def ci_plain_starts_case():
+    """On the bash path of the ci_wake wrapper, a plain Bash call starts no program: no cat, no grep, no uname, no python.
+    The case runs under bash whatever sh is: dash keeps its cat and grep in the else-branch, by design (see bash_path)."""
+    def check():
+        if BASH is None:
+            return False, "no bash beside sh (%s): the bash path cannot run" % POSIX_TOOLS
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py")
+        if command is None:
+            return False, "no single PostToolUse entry runs hooks/ci_wake.py"
+        r, starts = stand_in_run(command, bash_call("ls -la"), shell=BASH)
+        if starts:
+            return False, "a plain Bash call started %s" % " ".join(starts)
+        return r.returncode == 0, "a plain Bash call starts no program; exit %d" % r.returncode
+    return check
+
+
+# Where $BASH_VERSION is empty (dash), ci_wake's gate keeps its $(cat) and grep in an else-branch. The bash path
+# is the text a bash shell runs: each `if [ -n "$BASH_VERSION" ]` keeps its then-branch and drops its else-branch.
+# A command with no such if runs whole under bash.
+def bash_path(command):
+    return re.sub(r'if \[ -n "\$BASH_VERSION" \]; then (.*?); else (.*?); fi', r"\1", command)
+
+
+def ci_no_cat_case():
+    """The bash path of ci_wake's gate holds no $(cat): under bash, stdin is read with the read builtin."""
+    def check():
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py")
+        if command is None:
+            return False, "no single PostToolUse entry runs hooks/ci_wake.py"
+        return "$(cat)" not in bash_path(command), "the bash path reads stdin with $(cat), one process start per Bash call"
+    return check
+
+
+def ci_no_grep_pipe_case():
+    """The bash path of ci_wake's gate pipes to no grep: under bash, the match is [[ =~ ]]."""
+    def check():
+        command = wrapper_command("PostToolUse", "hooks/ci_wake.py")
+        if command is None:
+            return False, "no single PostToolUse entry runs hooks/ci_wake.py"
+        return re.search(r"\|\s*grep\b", bash_path(command)) is None, "the bash path pipes text to grep, one process start per Bash call"
+    return check
+
+
+def ci_keeps_async_case():
+    def check():
+        entry = wrapper_entry("PostToolUse", "hooks/ci_wake.py")
+        if entry is None:
+            return False, "no single PostToolUse entry runs hooks/ci_wake.py"
+        got = (entry.get("timeout"), entry.get("asyncRewake"))
+        return got == (3600, True), "timeout %r, asyncRewake %r; want 3600 and True" % got
+    return check
+
+
+def wrapper_start_cases():
+    stall = [
+        ("stall_watch: MSYSTEM MINGW64 exits without running the script",
+         stall_case("cygwin", WINDOWS_UNAME, False, msystem="MINGW64")),
+        ("stall_watch: MSYSTEM unset, uname MINGW64 exits without running the script",
+         stall_case("msys", WINDOWS_UNAME, False)),
+        ("stall_watch: MSYSTEM unset, uname Linux runs the script", stall_case("linux-gnu", "Linux", True)),
+        ("stall_watch: MSYSTEM unset, uname Darwin runs the script", stall_case("darwin23", "Darwin", True)),
+        ("stall_watch: MSYSTEM and OSTYPE unset, uname Linux runs the script",
+         stall_case(None, "Linux", True, unset=True)),
+        ("stall_watch: MSYSTEM MINGW64 alone exits with no uname start", stall_msystem_alone_case()),
+        ("stall_watch: MSYSTEM MINGW64 on a plain Bash call starts no uname process", stall_no_uname_case()),
+        ("control: a command that runs uname starts the uname stand-in", stall_uname_control_case()),
+    ]
+    if os.name == "nt":  # the premise of the Windows cases: the hook shell itself names Windows
+        stall.append(("stall_watch: the hook shell names Windows in OSTYPE (cygwin or msys)", hook_shell_ostype_case()))
+    ci_rows = [
+        # (name, payload, python reached?). The rows reach python: each shape triggers() accepts.
+        ("Bash, gh pr ready 12", bash_call("gh pr ready 12"), True),
+        ("Bash, gh pr ready 12, spaced JSON", bash_call("gh pr ready 12", spaced=True), True),
+        ("Bash, gh pr ready 214 --repo", bash_call("gh pr ready 214 --repo shivinate7/home"), True),
+        ("Bash, gh pr ready 214 -R", bash_call("gh pr ready 214 -R shivinate7/home"), True),
+        ("Bash, gh pr ready 214 -R=", bash_call("gh pr ready 214 -R=shivinate7/home"), True),
+        ("Bash, GH_REPO prefix", bash_call("GH_REPO=shivinate7/home gh pr ready 214"), True),
+        ("Bash, two ready calls joined by &", bash_call("gh pr ready 12 & gh pr ready 13"), True),
+        ("Bash, ready call with 2>&1", bash_call("gh pr ready 12 2>&1"), True),
+        ("Bash, quoted text before the call", bash_call('echo "it is ready"; gh pr ready 12'), True),
+        ("Bash, full-size text before the call", bash_call("echo %s; gh pr ready 12" % BIG), True),
+        ("PowerShell, gh pr ready 214 --repo", hook_json("PowerShell", {"command": "gh pr ready 214 --repo shivinate7/home"}, {"stdout": ""}), True),
+        ("PowerShell, $env:GH_REPO then gh pr ready", hook_json("PowerShell", {"command": '$env:GH_REPO = "shivinate7/home"; gh pr ready 214'}, {"stdout": ""}), True),
+        ("MCP update_pull_request, draft false", hook_json(MCP_UPDATE, {"owner": "shivinate7", "repo": "home", "pullNumber": 214, "draft": False}, {"ok": True}), True),
+        # Known gap, pinned as today's behaviour: the gate's pattern allows 16 characters between `gh` and `pr`, so a
+        # repo flag before `pr` with a long repo name (over 11 characters for -R, over 7 for --repo) skips python.
+        # The fix is a separate item; this step keeps main's decision and does not require python to be reached.
+        ("Bash, KNOWN GAP gh -R with a long repo before pr ready: python not reached", bash_call("gh -R shivinate7/home pr ready 214"), False),
+        ("Bash, KNOWN GAP gh --repo with a long repo before pr ready: python not reached", bash_call("gh --repo shivinate7/home pr ready 214"), False),
+        # The rows that skip python: plain calls, a gh call that is not ready, empty and full-size text, output only.
+        ("Bash, ls -la", bash_call("ls -la"), False),
+        ("Bash, git status", bash_call("git status"), False),
+        ("Bash, gh pr view 12 (not ready)", bash_call("gh pr view 12"), False),
+        ("Bash, echo ready (no gh)", bash_call("echo ready"), False),
+        ("Bash, empty command", bash_call(""), False),
+        ("Bash, full-size plain command", bash_call("echo %s" % BIG), False),
+        ("Bash, output names gh pr ready, command does not", hook_json("Bash", {"command": "ls -la"}, {"stdout": "gh pr ready 12 ran"}), False),
+        ("MCP update_pull_request, draft true", hook_json(MCP_UPDATE, {"owner": "shivinate7", "repo": "home", "pullNumber": 214, "draft": True}, {"ok": True}), False),
+    ]
+    ci = [("ci_wake %s python: %s" % ("reaches" if want else "skips", name), ci_reach_case(stdin, want))
+          for name, stdin, want in ci_rows]
+    ci += [
+        ("ci_wake: a plain Bash call starts no cat, grep, uname or python process", ci_plain_starts_case()),
+        ("ci_wake: the bash path holds no $(cat)", ci_no_cat_case()),
+        ("ci_wake: the bash path pipes to no grep", ci_no_grep_pipe_case()),
+        ("ci_wake: the entry keeps timeout 3600 and asyncRewake true", ci_keeps_async_case()),
+    ]
+    return stall + ci
+
+
 def build_cases():
     settings = load()
     cases = []
+    cases.append(("guard entries: each guard script has its entry count, rm_prompt_answer on Bash and on mcp__",
+                  check_guard_entry_count))
     for s in GUARDS:
         cases.append(("guard %s carries no onFailure" % s, case_on_failure(s)))
     for s in GUARDS:
@@ -638,11 +953,13 @@ def build_cases():
         cases.append(("refresh hook: uname %s does not run install.sh" % u, refresh_case(u, False)))
     for u in OTHER_UNAMES:
         cases.append(("refresh hook: uname %s runs install.sh" % u, refresh_case(u, True)))
+    cases.extend(wrapper_start_cases())
     return cases
 
 
 def main():
-    cases = build_cases()
+    # `--starts` runs only the wrapper-start cases. The guard-split cases launch test_guard.py whole, which is slow.
+    cases = wrapper_start_cases() if "--starts" in sys.argv[1:] else build_cases()
     if case_runner_test.no_cases_exit(cases, "test_wrappers"):
         return 1
     failed = 0

@@ -60,7 +60,7 @@ Agents covers a spawned agent's role, brief, standing rules, tools and model. Th
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 15ec1065fe044a301091e8ba8845ebc5cef2879d
+Built from records commit cd8ef714dbb7d9c6271e1e3ca6069e5371060d50
 
 - owner, 2026-11-18T19:03:00-06:00: `"if i say haiku it should work, there shouldnt be any guards on a FLOOR"` — store owner-haiku-word-no-floor, step owner-model-word-no-floor-guard
 - owner, 2026-11-16T00:04:00-06:00: `"B"` — store own-round3-builder-sonnet, step roles-third-round-builder-sonnet

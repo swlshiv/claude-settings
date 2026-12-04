@@ -31,7 +31,7 @@ Messaging covers messages between sessions and relays. It says how words travel 
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 72dd67bbf37c62cad28f8867ff9e7db68afc9801
+Built from records commit 55765636dad7d58d2d640bd0d87f01e09934c41d
 
 - owner, 2026-11-15T13:30:00-06:00: `"yeah i lean towards wanting both as both is kinda vlaid"` — store own-ids-by-harness-roster, step session-roster-at-start
 - owner, 2026-11-14T00:21:40-06:00: `"B: A brief names a slug or role only; the lane looks the id up in the roster (R22 point 3 as written)"` — store own-819-b-slug-or-role, step brief-ids-from-roster

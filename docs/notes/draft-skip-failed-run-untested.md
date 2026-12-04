@@ -1,0 +1,1 @@
+- draft-skip-failed-run-untested: PR 4238 (the draft-skip change), review F1 (Nit): no draft case in merge/test_merge.py has a failed workflow run. A mutant that adds `or draft` to the `endswith(NO_JOB_RAN)` test in `head_check_red` exempts failed draft runs, and LocalConfirmNeedsProof still passes 27 of 27 under the red run. Seen: 2026-12-03 x1

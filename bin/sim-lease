@@ -2,7 +2,7 @@
 """sim-lease: the one Mac-wide queue and lease for phone simulators (decision sim-lease-tool).
 
 Usage:
-  sim-lease take --device duo|pro --pid PID [--session ID] [--wait S] [--udid]
+  sim-lease take --device duo|pro --pid PID [--session ID] [--wait S] [--udid] [--avoid UDID]...
   sim-lease give --pid PID
   sim-lease status
 
@@ -25,9 +25,12 @@ device's `udid` in the lease entry; the guard reads it from there. A device's iO
 Limit on every grant: the load brake's CPU limit (decision machine-load-brake). The 5-minute
 load per CPU (the `sysctl` load over `sysctl -n hw.ncpu`) must be under the row load-per-cpu-darwin of hooks/limits.json, which
 hooks/guard_load_brake.py judge_cpu reads; this tool holds no load number and does not judge the 1-minute load.
-  duo: slot 1 when it is free; slot 2 only while slot 1 is held.
+  duo: slot 1 when it is free; slot 2 only while slot 1 is held or named by --avoid.
   pro: the pro slot, while it is free. A held duo or pro never refuses the other device; only the load brake limits
        a grant (ruling sims-load-brake-only).
+--avoid UDID (repeatable): never grant the slot whose device is UDID. The caller names the devices a live run is using with
+no lease (a reuse takes none), so the grant is a free device: with `iPhone Duo` named, a duo take is granted slot 2, still
+under the same CPU limit; with every slot of the role named, it is not granted.
 The queue is strict FIFO: only its head is granted, so a later take never passes an earlier one.
 Reaping, on every call: a lease or waiter whose pid is dead, or whose `ps -o lstart=` start time differs from the one
 recorded at take, is dropped. A holder that dies therefore never needs to give.
@@ -234,16 +237,18 @@ class State:
         return next((e for e in self.data["leases"] if e["pid"] == pid), None)
 
 
-def decide(data, entry, load, ncpu):
-    """The slot for entry (`1`, `2` or `pro`) when it may be granted now, else None."""
+def decide(data, entry, load, ncpu, ids, avoid=()):
+    """The slot for entry (`1`, `2` or `pro`) when it may be granted now, else None. ids maps each slot to its device
+    udid; a slot whose udid is in avoid is not granted, and slot 2 then counts slot 1 as taken."""
     if load is None or data["queue"][0]["pid"] != entry["pid"] or cpu_over(load, ncpu):
         return None
     held = {e["slot"] for e in data["leases"]}
     if entry["device"] == "pro":
-        return None if "pro" in held else "pro"
-    if "1" not in held:
+        return None if "pro" in held or ids["pro"] in avoid else "pro"
+    slot1_open = "1" not in held and ids["1"] not in avoid
+    if slot1_open:
         return "1"
-    if "2" not in held:
+    if "2" not in held and ids["2"] not in avoid:
         return "2"
     return None
 
@@ -265,6 +270,7 @@ def cmd_take(args):
     pid = args.pid
     wait = args.wait if args.wait is not None else float(os.environ.get("SIM_LEASE_WAIT") or 300)
     poll = float(os.environ.get("SIM_LEASE_POLL") or 2)
+    avoid = set(args.avoid or ())
     session = args.session or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
     noop, darwin = is_noop()
     if noop:
@@ -298,7 +304,7 @@ def cmd_take(args):
                 if not any(e["pid"] == pid for e in st.data["queue"]):
                     st.data["queue"].append(entry)
                 load = read_load()
-                slot = decide(st.data, entry, load, ncpu)
+                slot = decide(st.data, entry, load, ncpu, ids, avoid)
                 if slot:
                     st.data["queue"] = [e for e in st.data["queue"] if e["pid"] != pid]
                     st.data["leases"].append(dict(entry, slot=slot, udid=ids[slot]))
@@ -347,7 +353,7 @@ class OneLineParser(argparse.ArgumentParser):
     """A bad argument prints one usage line on stderr and exits 2 (argparse's own text is two lines)."""
 
     def error(self, message):
-        print("usage: sim-lease take --device duo|pro --pid PID [--session ID] [--wait S] [--udid] | give --pid PID | status;"
+        print("usage: sim-lease take --device duo|pro --pid PID [--session ID] [--wait S] [--udid] [--avoid UDID] | give --pid PID | status;"
               " %s" % message.replace("\n", " "), file=sys.stderr)
         sys.exit(2)
 
@@ -361,6 +367,7 @@ def main():
     t.add_argument("--session")
     t.add_argument("--wait", type=float)
     t.add_argument("--udid", action="store_true")
+    t.add_argument("--avoid", action="append")
     g = sub.add_parser("give")
     g.add_argument("--pid", type=int, required=True)
     sub.add_parser("status")

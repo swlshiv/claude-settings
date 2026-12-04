@@ -20,13 +20,18 @@
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
                           (the 3600 s lint bound applies), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
                           After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
-                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. Otherwise (a stale or unread file, where a failed
-                          fetch is unread, or a fresh file whose report holds an unknown line, alone or beside a lane or a hold) one line says the idle-lanes pass is owed and names `merge --idle-lanes`, and the merged step's lane (its record's `lane`,
+                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
+                          (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
+                          says the idle-lanes pass is owed and names `merge --idle-lanes`; a stale file whose report is read in full and holds no lane line prints nothing. A read that fails (a missing or
+                          unreadable file, a file read over the roadmap build's STALE_LIVE_MINUTES before the merge, for which no report is built, a report that reads unknown, or an unknown line with no lane line,
+                          whose hold and unknown lines print without the count line) prints one `could not read` line that names what it could not read, never the owed line.
+                          A failed fetch of origin/roadmap prints that line and nothing after it.
+                          After each of these but a fully read fresh report and a failed fetch, the merged step's lane (its record's `lane`,
                           else the session link at the foot of the PR body) prints as `check this lane`, never as a lane to archive. A lane still working prints
                           no line (a step still doing under it holds it unless a Step trailer on main shows that step landed). The merged steps are those of
                           `commit^1..commit` and of the base's tip before the merge to the merge, so a rebase merge names each lane. A session in the file's keepSessions, read at any age, prints a `hold (` line. With no roadmap branch on origin it prints nothing.
-                          None of this changes the exit code. Cost: one fetch, one git show of the live file and one of the merge commit's time. A fresh file then
-                          runs the full idle-lanes report (the roadmap build's record-branch and main reads, unmeasured). The owed path instead reads the merge's log (a second log for the range since the base's tip), then the step
+                          None of this changes the exit code. Cost: one fetch, one git show of the live file and one of the merge commit's time. A fresh file, and a stale one within the limit, then
+                          run the full idle-lanes report (the roadmap build's record-branch and main reads, unmeasured); a file stale by its age alone runs none. The owed path instead reads the merge's log (a second log for the range since the base's tip), then the step
                           records in three git ls-tree, one git cat-file and one git log of the default branch for the Step trailers, and one open-pulls read only for a lane no earlier test skipped. No file, timer or new process beyond those
                           reads (merge/test_merge.py ConfirmIdleLanes pins that each git call is a read and that no file is made).
                           On a ready PR a stale records page with no claim to make or resume is healed by --confirm itself, on the default base (page item 926 a, 14:32 CST, for "none"): it merges the base in when the base gained a record, pushes one page commit, waits on no
@@ -328,6 +333,7 @@ import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
+import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
 
 class Stop(Exception):
     """A refusal. The message is the whole report."""
@@ -708,12 +714,33 @@ def lift_message(lifts):
     """-> the merge commit message for the lifts of this run, one line per flag, or None when no check was lifted (GitHub's default message stays)."""
     return "\n".join(f"Reason flag: {flag}: {reason}" for flag, reason in lifts.items()) or None
 
+DEEPEN_STEPS = (50, 500)  # commits each bounded deepen fetch adds before the last step takes the whole history
+
+def deepen_shallow(wt):
+    """Fetch the history a shallow clone lacks, so the silent-undo check can read it (it raises Unknown on a shallow clone).
+    Two bounded `--deepen` fetches (DEEPEN_STEPS), each ending the loop once the clone is whole; a clone still shallow then gets `--unshallow`.
+    A failed fetch stops the loop and leaves the clone shallow: the check then reads unknown and refuses. A failed fetch is never clear.
+    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_fetch_retry_lock) and one
+    `git rev-parse` start; the fetches write objects and the `shallow` file."""
+    import git_reads  # hooks/git_reads.py: the one shallow probe
+    refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+    for step in (*(f"--deepen={n}" for n in DEEPEN_STEPS), "--unshallow"):
+        if git_reads.is_shallow(wt) is not True:
+            return
+        code, out = git_fetch_retry_lock(wt, step, *refs)
+        if code:
+            say(f"merge: could not fetch the history a shallow clone lacks ({out.strip().splitlines()[-1] if out.strip() else step})")
+            return
+
 def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
     """The shared silent-undo lint (lint/check_silent_undo.py), run on the branch before anything is pushed.
-    A finding refuses. An unreadable history refuses too, unless the run has the reason flag
-    --undo-check-unknown-ok "<reason>", which Claude may type with a reason: that is the way out when the check cannot run (octopus merge,
-    git older than 2.38, shallow clone). A lift is logged and returns its reason, for record_lift; it does not excuse a finding.
-    An Unknown that carries findings (an octopus merge the check could not read, beside a note it saw revived) refuses as Dropped,
+    A shallow clone is deepened first (deepen_shallow). A finding refuses. An unreadable history refuses too, unless the run has the reason flag
+    --undo-check-unknown-ok "<reason>", which Claude may type with a reason: that is the way out when the check cannot run.
+    Of the cases the check cannot run, the flag lifts only git older than 2.38. A shallow clone the tool could not deepen refuses as Unread,
+    and the flag does not lift it (decision silent-undo-check-design). Other unreadable reads (a failed git read, no upstream) are unchanged.
+    An octopus merge is read pairwise (check_silent_undo.lost_lines), so it is not one of the unreadable cases.
+    A lift is logged and returns its reason, for record_lift; it does not excuse a finding.
+    An Unknown that carries findings (made before the read gave up; no reader sets any now, undo.Unknown.problems) refuses as Dropped,
     naming the findings and the UNKNOWN, and the reason flag cannot lift it. Any other pass returns None."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
     import check_silent_undo as undo
@@ -721,6 +748,7 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
     # the default refs it reads, and the cited runs (through the PR head). The key holds no run answer, so the second call reuses
     # the first when the key is unchanged, also for a run that a Retire-run excuse rests on (a run is tied to the PR head, and the checks wait reads CI's verdict on the pushed head).
     try:
+        deepen_shallow(wt)  # before the key and the commit count: the fetch can move origin/main, which the key holds. A failed deepen leaves the clone shallow, and the check reads unknown
         key = (wt, *(git(wt, "rev-parse", "--verify", "-q", r + "^{commit}")[1].strip() for r in ("HEAD", base_ref, "origin/HEAD", "origin/main", "main")), pr_body, retire_head)
         if not (key[1] and key[2]) or key not in UNDO_MEMO:  # a head or base that does not resolve is never reused; a hit skips the scan and its beat
             c, n = git(wt, "rev-list", "--count", f"{base_ref}..HEAD")
@@ -749,10 +777,12 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
         res = UNDO_MEMO[key] = e
     if isinstance(res, Exception):  # an Unknown; the scanner is never asked for its class here
         e = res
-        if e.problems:  # an octopus merge the check could not read, and a finding it made anyway: the flag lifts only the first
+        if e.problems:  # findings made before the read gave up: the flag lifts only the unknown, never a finding
             for n in e.notes:
                 say("merge: " + n)
             raise Dropped("the branch silently undoes earlier work:\n  " + "\n  ".join(e.problems) + f"\nThe check also could not read the whole history: {e}\nRemedy: {undo.remedy_text()}\n{UNDO_FLAG} does not lift a finding. {UNDO_CITE}")
+        if isinstance(e, undo.ShallowUnknown):  # deepen_shallow ran first, so the clone stayed shallow because its fetch failed: the reason flag is for git older than 2.38
+            raise Unread(f"silent-undo check could not read the history: {e}. The tool could not fetch the history the shallow clone lacks. {UNDO_FLAG} does not lift this.\nRemedy: fix the fetch from origin, or run `git fetch --unshallow origin` in the checkout, and run again. {UNDO_CITE}")
         if unknown_ok.strip():
             say(f"merge: silent-undo check UNKNOWN ({e}). {UNDO_FLAG}, reason: {unknown_ok.strip()}")
             return unknown_ok.strip()
@@ -2978,7 +3008,7 @@ def after_merge(root, cmds):
 # ------------------------------------------------------------------ the flow
 
 MERGE_DEFAULTS = {"method": "merge", "deadlineMinutes": 45, "requiredChecks": "protection", "afterMerge": []}
-MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyChecks", "lintSuites", "standingGrant"}
+MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyDiffChecks", "readyChecks", "lintSuites", "standingGrant"}
 
 def host_default_branch(root):
     # time.sleep is looked up at call time, so a test's patch of it holds. No retry inside `shared_deadline`, as in Host.gh.
@@ -3156,9 +3186,10 @@ def base_config(root, base, path, cite):
         raise Stop(f"cannot read the config {path} on {ref}: {e}{cite}")
     return parse_config(root, cfg, ref, ref, path, cite)
 
-def parse_config(root, cfg, ref, where, path, cite, fill=True):
+def parse_config(root, cfg, ref, where, path, cite, fill=True, caps=True):
     """Check the stamp object `cfg` and fill its defaults: the one home of that check, for the base's stamp and a setup head's. `ref` is the commit the workflow
-    caps are read at; `where` names it in each stop. `fill=False` only checks, for a head stamp that gives requiredChecks and nothing else."""
+    caps are read at; `where` names it in each stop. `fill=False` only checks, for a head stamp that gives requiredChecks and nothing else.
+    `caps=False` skips the workflow-cap read (the deadline floor): bin/cheap-lints --diff checks the shape in a checkout that may hold no commit."""
     m = cfg.setdefault("merge", {})
     unknown = sorted(set(m) - MERGE_FIELDS)
     if unknown:
@@ -3168,12 +3199,12 @@ def parse_config(root, cfg, ref, where, path, cite, fill=True):
     dm = m.get("deadlineMinutes", MERGE_DEFAULTS["deadlineMinutes"])
     if not isinstance(dm, int) or isinstance(dm, bool) or not 1 <= dm <= 360:  # 360: GitHub's longest job run
         raise ConfigValueStop(f"{path} on {where}: merge.deadlineMinutes must be a whole number from 1 to 360, not {dm!r}.{cite}")
-    caps = base_job_caps(root, ref)
-    floor = min(max(caps.values(), default=0) + 5, 360)  # clamped: 360 is the most a deadline may be
-    if caps and dm < floor:  # the wait must outlast the slowest job's cap, or a job still within its cap reads as a deadline miss
+    job_timeouts = base_job_caps(root, ref) if caps else {}
+    floor = min(max(job_timeouts.values(), default=0) + 5, 360)  # clamped: 360 is the most a deadline may be
+    if job_timeouts and dm < floor:  # the wait must outlast the slowest job's cap, or a job still within its cap reads as a deadline miss
         # Wait the floor, never stop: a stop here would block the very PR that raises the deadline.
         m["deadlineMinutes"] = floor
-        say(f"merge: the largest job timeout-minutes in .github/workflows is {max(caps.values())}, so the wait is {floor} minutes, not {dm}. "
+        say(f"merge: the largest job timeout-minutes in .github/workflows is {max(job_timeouts.values())}, so the wait is {floor} minutes, not {dm}. "
             f"raise merge.deadlineMinutes in {path} to at least {floor}")
     ne = lambda v: isinstance(v, str) and v.strip()
     # A branch name as `git ls-remote` lists it: no ref path, no glob, and one that `git check-ref-format --branch` takes as is
@@ -3186,6 +3217,8 @@ def parse_config(root, cfg, ref, where, path, cite, fill=True):
                   (isinstance(m.get("standingGrant", True), bool), "standingGrant"),
                   (isinstance(am, list) and all(map(ne, am)), "afterMerge"),
                   ("readyChecks" not in m or isinstance(m["readyChecks"], list) and m["readyChecks"] and all(map(ne, m["readyChecks"])), "readyChecks"),
+                  ("readyDiffChecks" not in m or isinstance(m["readyDiffChecks"], list) and m["readyDiffChecks"] and all(map(ne, m["readyDiffChecks"]))
+                   and all(c in (m["readyChecks"] if isinstance(m.get("readyChecks"), list) else []) for c in m["readyDiffChecks"]), "readyDiffChecks"),  # the rows `bin/cheap-lints --diff` runs, in readyChecks' form; each is one of readyChecks' entries, as declared
                   ("lintJobs" not in m or isinstance(m["lintJobs"], list) and LINT_JOB in m["lintJobs"] and all(map(ne, m["lintJobs"])), "lintJobs"),  # job names of the lint family bin/ci-job plans under `ci-job <a listed name> --lint`; a list without LINT_JOB (the job lane lint runs) is refused, and so is an empty one
                   ("lintSuites" not in m or isinstance(m["lintSuites"], list) and all(map(ne, m["lintSuites"])), "lintSuites"),  # a list of step names, in readyChecks' form; empty is allowed: it lists nothing
                   (isinstance(m.get("keepBranches", []), list) and all(map(plain_name, m.get("keepBranches", []))), "keepBranches"),
@@ -4130,21 +4163,15 @@ TOOL_TREE_SKIP_DIRS = frozenset({"__pycache__", ".git"})  # bytecode and git sta
 TOOL_KEY_ENV = ("TREE_CITES",)  # env the checks job reads that changes its verdict: actions/ste-lint/run.sh runs tree mode on TREE_CITES=true
 
 def tool_lint_files():
-    """The files bin/ste-changed's LINT_FILES names, as tree-relative paths: the one home of what the CI lint step runs. Read from that file's source with
-    ast, since the script runs its own start-up on import. A file that cannot be read or parsed, or a LINT_FILES that is not a tuple of strings, raises
-    OSError (tool_key then reads None, and no result is read or saved)."""
+    """The files the CI lint step runs, as tree-relative paths: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by
+    pin_files (hooks/pin_files.py, the one home of both), from the tool's own tree. bin/ste-changed is read as source, since the script runs its own
+    start-up on import. A file that cannot be read or parsed, or a LINT_ENTRIES or LINT_HAND that is not a tuple of strings, raises OSError
+    (tool_key then reads None, and no result is read or saved)."""
     path = os.path.join(TOOL_ROOT, "bin", "ste-changed")
     try:
-        with open(path, encoding="utf-8") as f:
-            module = ast.parse(f.read())
-        for node in module.body:
-            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LINT_FILES" for t in node.targets):
-                names = ast.literal_eval(node.value)
-                if isinstance(names, (tuple, list)) and all(isinstance(n, str) for n in names):
-                    return list(names)
+        return list(pin_files.from_source(path, TOOL_ROOT))
     except (SyntaxError, ValueError) as e:
-        raise OSError(f"LINT_FILES of {path} cannot be read: {e}")
-    raise OSError(f"{path} holds no LINT_FILES tuple of strings")
+        raise OSError(f"LINT_FILES of {path} cannot be built: {e}")
 
 def tool_files():
     """Every file the checks job runs from the tool's tree, as sorted paths: each file under the lint/, actions/, hooks/, bin/ and merge/ folders (whole
@@ -5670,17 +5697,23 @@ def head_not_green(state):
         return "a check is " + state
     return "the read of the head's checks is unknown: " + state
 
-def head_check_red(state):
+def head_check_red(state, draft=False):
     """-> the red text of `state` (Host.head_state) when a check of the head failed, else None. A draft's run skips every job: classify
     words that NO_CHECK_RAN and judge_runs words each skipped workflow NO_JOB_RAN. That is the draft, not a failure, so those entries are not red
-    here, together or alone. Any other red entry beside them (a failed check or run) is red."""
+    here, together or alone. Any other red entry beside them (a failed check or run) is red.
+    `draft` (draft_step): the head is a draft, so a skipped workflow run is exempt with or without NO_CHECK_RAN. classify adds NO_CHECK_RAN
+    only when no check row passed, so one passing row from another app (dependabot) removes it, and the skipped run is then the lone entry.
+    A ready head keeps the stricter read: its skipped-run entry is exempt only beside NO_CHECK_RAN."""
     if not state.startswith("red: "):
         return None
     body = state[len("red: "):].split(" (ignored: ")[0]  # the ignored note after the red entries is no red
-    if not body.startswith(NO_CHECK_RAN) or READY_ROUTES not in body:
+    if body.startswith(NO_CHECK_RAN) and READY_ROUTES in body:
+        # classify's entry is first and ends with READY_ROUTES, which holds "; ", so it is cut off whole, not split; the entries after it join with "; "
+        rest = body[body.index(READY_ROUTES) + len(READY_ROUTES):]
+    elif draft:
+        rest = body
+    else:
         return "a check is " + state
-    # classify's entry is first and ends with READY_ROUTES, which holds "; ", so it is cut off whole, not split; the entries after it join with "; "
-    rest = body[body.index(READY_ROUTES) + len(READY_ROUTES):]
     others = [e for e in rest.split("; ") if e and not (e.startswith("workflow ") and e.endswith(NO_JOB_RAN))]
     return "a check is " + state if others else None
 
@@ -5871,6 +5904,8 @@ READY_DRY_FMT = "merge: the dry merge of {head} into {base} is {dry}."  # a pass
 READY_UNCHECKED_FMT = "merge: the draft step ran no checks on #{n} at {sha}. Nothing was pushed."  # a base other than the default with no ready checks: no worktree, so no other line names the head
 READY_RECORDS_CURRENT_FMT = "merge: the records page on {branch} at {sha} is current. Nothing was pushed."
 READY_RECORDS_PUSHED_FMT = "merge: the records page pushed to {branch} at {sha}."
+READY_PAGE_FIRST_FMT = ("only the rebuilt records page was pushed, to {branch} at {sha}, before the checks ran. Next: dispatch a run on that head, and cite it in the PR body as "
+                        "`Retire-run: <slug> -- <run URL>` once it is green (decision debt-close-runs-retire)")
 READY_MERGED_FMT = "merge: {base} is merged into {branch} at {sha}, here only. Nothing is pushed yet."
 READY_CLAIM_STOP_FMT = "{sha} on {branch} holds a Record-claim ({claim}), so the draft step adds no page commit on top of it."  # the head of a Record-claim stop; the stop prints it first, after "merge: "
 READY_LINE_FIELDS = {"sha": r"[0-9a-f]{7,40}", "head": r"[0-9a-f]{7,40}", "dry": r"[0-9a-f]{7,40}", "n": r"\d+", "checks": r"[^)\n]*", "skipped": r"\d+", "base": r"\S+", "branch": r"\S+", "claim": r"[^)\n]*"}
@@ -6058,12 +6093,13 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None):
     say(*[f"{v} {name}" + (f" ({based[name]})" if v == "fail" and name in based else "") + (f": {d}" if d else "") for v, name, d in rows])
     return rows, (state, lines, log)
 
-def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None):
+def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, pushed=None):
     """The ready checks of the draft step: run the repo's `merge.readyChecks` through ci-job in the tree `wt`, which holds what the step
     would push (the merge of the head with the base, for a PR whose base is not the default branch: open_merge_worktree). One ci-job run per job.
     Returns on a pass; a FAIL or an unknown raises Stop, and no flag lifts it. `checks` is a non-empty list.
     A listed action step this tool cannot run, and a listed step CI's scope job skips for this diff (step_skip), are skipped, each with one `skip` line and a count on the pass line (READY_PASS_SKIPPED_FMT), when another listed step passes.
     `remedy` is the route the refusal names: the draft step's by default.
+    `pushed`, when given, is the sentence a refusal says in place of "nothing was pushed": the draft step pushed the rebuilt records page first (READY_PAGE_FIRST_FMT). The verdict is the same.
     A FAIL is a LintFail, with the step lines and the log; an unknown is a plain Stop.
     `pre` is (root, host, info) for the pre-ready run: it reads the open-PR clash first (pre_ready_rows), then the debt-close lint, and any of them that is not a pass refuses the same way.
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal."""
@@ -6072,13 +6108,13 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME  # pre_ready_rows stopped at the clash row: no job ran, so the bad-row refusal below names it
     if state != "pass" and not lone_clash:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
-                             f"#{n} stays a draft and nothing was pushed. {remedy} {READY_CHECKS_CITE}"])
+                             f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"])
         raise LintFail(message, lines, log) if state == "fail" else Stop(message)
     bad = [r for r in rows if r[0] not in ("pass", "skip")]
     if bad:
         failed = any(v == "fail" for v, _, _ in bad)
         message = "\n".join([f"the pre-ready run of {short} against {base} {'FAILs' if failed else 'is unknown, not a pass'}: " + ", ".join(f"{v} {name}" for v, name, _ in bad) + ".",
-                             f"#{n} stays a draft and nothing was pushed. {remedy} {READY_CHECKS_CITE}"])
+                             f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"])
         raise LintFail(message, [f"{v} {name}: {d}" for v, name, d in bad], []) if failed else Stop(message)
     skipped = sum(v == "skip" for v, _, _ in rows)
     say(READY_PASS_SKIPPED_FMT.format(checks=", ".join(checks), sha=short, skipped=skipped) if skipped else READY_PASS_FMT.format(checks=", ".join(checks), sha=short))
@@ -6283,6 +6319,18 @@ def sync_type_labels(host, n, info):
     except (Stop, OSError, subprocess.TimeoutExpired, ValueError) as e:
         say(f"merge: #{n} UNKNOWN: the type labels were not synced: {' '.join(str(e).split())[:300]}. The run goes on.")
 
+def closes_a_debt(wt, base, info):
+    """True when the head of the PR (info["head"]) deletes or renames out a debt file against origin/<base>: the one case where the debt retire row can refuse a draft that the page rebuild would fix.
+    A read that cannot run is False: the debt check then reads it again and says why."""
+    try:
+        debt = load_debt_retire()
+    except ImportError:
+        return False
+    try:
+        return bool(debt.closes(wt, f"origin/{base}", info["head"]))
+    except (debt.Unknown, OSError, subprocess.SubprocessError):
+        return False
+
 def draft_step(root, cfg, n, host, info, merge_main=False):
     """`merge <pr> --confirm` on a draft: rebuild the records page on the head, push it, mark the pull request ready, and
     stop. So the branch is final at ready, and the ready confirm pushes nothing (decision records-index-at-merge).
@@ -6292,7 +6340,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
     ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, in one worktree."""
     base = info["base"]
-    red = head_check_red(host.head_state(n, info["head"]))  # a head that will not merge never goes ready; before any push
+    red = head_check_red(host.head_state(n, info["head"]), draft=True)  # a head that will not merge never goes ready; before any push. A draft skips its run, so a skipped run is no red here
     if red:
         raise Stop(f"the head of #{n} has a red check, so it stays a draft and nothing was pushed {GREEN_CITE}: {red}.")
     refused = head_config_refusal(root, info["head"], base)
@@ -6330,15 +6378,25 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                         say(READY_MERGED_FMT.format(base=base, branch=info["branch"], sha=merged[:9]))
                 rebuilt = rebuild_records(wt)
                 sha = commit_claim(wt, None) if rebuilt else None
-                if checks:
-                    run_ready_checks(wt, n, base, checks, pre=pre)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the pre-merge head in info
-                if rebuilt or merged:
-                    push_branch(wt, info["branch"])
+                sent = False
+
+                def send():  # the one push of the step: HEAD holds the tool's own commits only (the merge of the base, the page), in a worktree cut from the head
+                    nonlocal sent
+                    push_branch(wt, info["branch"], cite=DEBT_CITE)
+                    sent = True
                     if merged:
                         say(f"merge: the merge of {base} pushed to {info['branch']}.")
                     if rebuilt:
                         say(READY_RECORDS_PUSHED_FMT.format(branch=info["branch"], sha=sha[:9]))
-                else:
+
+                first = bool(checks and rebuilt and closes_a_debt(wt, base, info))  # the debt retire row may refuse this draft, and the stale page is what a run on the head would fail on: the page goes first
+                if first:
+                    send()
+                if checks:
+                    run_ready_checks(wt, n, base, checks, pre=pre, pushed=READY_PAGE_FIRST_FMT.format(branch=info["branch"], sha=sha[:9]) if first else None)  # the ci-job steps read the final tree in wt; the debt-close lint (its diff and each Retire test's scratch worktree) and the open-PR clash read the pre-merge head in info
+                if (rebuilt or merged) and not sent:
+                    send()
+                elif not (rebuilt or merged):
                     say(READY_RECORDS_CURRENT_FMT.format(branch=info["branch"], sha=info["head"][:9]))
         finally:
             drop_worktree(root, tmp, wt)
@@ -8985,8 +9043,9 @@ def idle_lanes(live, repo_dir=None):
     return idle_lanes_read(live, repo_dir)[0]
 
 def idle_lanes_read(live, repo_dir=None):
-    """merge --idle-lanes -> (exit code, whether the printed report holds an `unknown (` line). A report with an unknown line beside a lane or
-    a hold exits 0 and is only partly read; idle_lanes_after_merge reads the flag to print its owed line.
+    """merge --idle-lanes -> (exit code, whether the printed report holds an `unknown (` line, the number of lane lines). A report with an unknown line beside a lane or
+    a hold exits 0 and is only partly read; idle_lanes_after_merge reads the flag and the lane count to print its owed line. The count includes a lane
+    flagged HOLD, which the summary's "N lanes to archive" leaves out.
     The report prints lane lines (a lane to archive; a lane whose handoff is not on the record branch ends with
     HOLD and counts only in the summary's "M held", not in "N lanes to archive") and `hold (` lines (a lane not to archive
     now: no cs-step tag, a step off the record branch with no Step trailer on main, or a step still doing under the lane;
@@ -9000,21 +9059,21 @@ def idle_lanes_read(live, repo_dir=None):
     prints a `hold (kept: ...)` line. Each `unknown (` line ends with IDLE_UNKNOWN_FIX unless it already says to read the live file again. `repo_dir` is the -C checkout (None: the one the process stands in)."""
     if not live:
         print("merge: --idle-lanes needs --live FILE, the publisher's live-work file. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     try:
         build = load_roadmap_build()
     except Exception as e:
         print(f"merge: cannot load the roadmap build {IDLE_BUILD}: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
     if c:
         print("merge: not in a git checkout. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     try:
         entries = build.idle_lanes_report(root, live)
     except (Exception, SystemExit) as e:
         print(f"merge: the roadmap build could not read the lanes: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     holds = [x for x in entries if x.startswith("hold (")]
     lanes = [x for x in entries if not x.startswith("unknown (") and x not in holds]
     handoff_held = [x for x in lanes if build.IDLE_HOLD_MARK in x]  # lanes whose handoff is not on the record branch
@@ -9031,20 +9090,35 @@ def idle_lanes_read(live, repo_dir=None):
     # No unknown line ends bare: each names what to fix and to read the live file again, so a reader never meets a dead end. The checks above read the raw entries.
     entries = [x + IDLE_UNKNOWN_FIX if x.startswith("unknown (") and not IDLE_FIX_NAMED.search(x) else x for x in entries]
     say(*entries)
-    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries)
+    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries), len(lanes)
 
 LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
+# The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
+IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
+IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report holds an unknown line, so it is only partly read (above). "
+                    "Fix what the unknown line names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
+IDLE_UNREAD = "merge: could not read %s (%s). No lane list was made from it, so no idle lane is named here. Read the live file again. " + IDLE_CITE
+IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/roadmap"
 
 def idle_lanes_after_merge(root, commit, host, n, body, before=None):
-    """After a landed merge onto the default branch: print the `merge --idle-lanes` report when the live file on origin/roadmap was read after the
-    merge commit's time and reads as a list. Otherwise (stale, missing, unreadable, origin unreadable, or a fresh file whose report holds an
-    unknown line, alone or beside a lane or a hold, so it is not fully read) print one line saying the pass is owed, which names `merge --idle-lanes`, then the
-    lanes to check from the merged step's record (idle_lanes_to_check). `before` is the base's tip before the merge, or None. A repo whose origin has no roadmap branch has no live file and owes no pass:
-    it prints nothing. The live file is passed in memory, never written. Never raises and never moves the exit code: the merge has landed.
-    Cost: one fetch, one git show of the live file, one of the merge commit's time. Fresh path: the full idle-lanes report's reads (unmeasured).
-    Owed path: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one git cat-file,
-    and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
-    owed = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
+    """After a landed merge onto the default branch: read the live file on origin/roadmap and print by what its list of idle lanes holds
+    (decision session-tiers, the idle-lanes pass). The list is the one `merge --idle-lanes` builds, in memory, never written.
+    A failed fetch of origin/roadmap prints one could-not-read line and returns; a repo whose origin has no roadmap branch has no live file,
+    prints nothing and returns. Every other path then runs the checks after it (idle_lanes_to_check), except a fully read fresh report.
+    A file read after the merge commit's time prints the command's report, and nothing more follows a report read in full.
+    A file read before the merge (stale) prints one owed line when its list holds a lane line (a lane to archive, a joint line, or a lane
+    flagged HOLD; a hold line is no lane line), and nothing when it is read in full and holds none. A report read in part (an unknown line
+    beside a lane line) prints the owed line too. A report read in part with no lane line, fresh or stale, prints its hold and unknown lines
+    without the count line, then one could-not-read line. A read that fails prints one could-not-read line that names what it could not read,
+    never the owed line: the file, a readAt or merge time that gives no order, a file read over the build's STALE_LIVE_MINUTES before the merge
+    (no report is built for it), a file with no sessions list or any other report that reads unknown (the report's lines print above).
+    After every path but a fully read fresh report, the lanes to check from the merged step's record follow (idle_lanes_to_check); a kept
+    session's hold line may print there. `before` is the base's tip before the merge, or None. Never raises and never moves the exit code:
+    the merge has landed.
+    Cost: one fetch, one git show of the live file, one of the merge commit's time, then the full report's reads for a file within the limit,
+    a stale one's too (decision session-tiers holds the measure). A file stale by its age alone builds no report.
+    The checks after it: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one
+    git cat-file, and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
     try:
         try:
             fetch_branch(root, "roadmap", IDLE_CITE)
@@ -9053,48 +9127,67 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
             lc, listed = git(root, "ls-remote", "--heads", "origin", "refs/heads/roadmap")
             if lc == 0 and not listed.strip():
                 return
-            say(owed % "unread (the fetch of origin/roadmap failed)")
+            say(IDLE_UNREAD % ("the live file on origin/roadmap", "the fetch of origin/roadmap failed"))
             return
         c, text = git(root, "show", f"refs/remotes/origin/roadmap:{LIVE_PATH}")
         c2, merged_at = git(root, "show", "-s", "--format=%cI", commit)
         raw = None  # the live file parsed, or None when it could not be read
         if c:
-            why = "unread (git could not read the file)"
+            why = "git shows no such file"
         else:
             try:
                 raw = json.loads(text)
             except ValueError:
-                why = "unread (the file is not JSON)"
+                why = "the file is not JSON"
             else:
-                why = None if isinstance(raw, dict) else "unread (the file is not a JSON object)"
+                why = None if isinstance(raw, dict) else "the file is not a JSON object"
                 raw = raw if isinstance(raw, dict) else None
+        fresh = False  # read after the merge commit's time
         if raw is not None:
             try:
                 read_at = datetime.datetime.fromisoformat(raw["readAt"].replace("Z", "+00:00"))
                 landed = datetime.datetime.fromisoformat(merged_at) if not c2 else None
             except (ValueError, TypeError, KeyError, AttributeError):
                 read_at = landed = None
-                why = "unread (its readAt or the merge commit's time is not an ISO time)"
+                why = "its readAt or the merge commit's time is not an ISO time"
             if why is None and landed is None:
-                why = "unread (git could not read the merge commit's time)"
+                why = "git gave no merge commit time"
             elif why is None and read_at.tzinfo is None:
-                why = "unread (its readAt has no time zone)"
-            elif why is None and read_at <= landed:
-                why = "stale (read before this merge landed)"
-        if why is None:
-            code, partial = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
-            if code == 0 and not partial:
-                return
-            # The fresh file read unknown, wholly (a bad shape, an unread build) or beside a lane or a hold: the lines above say why, and a bare
-            # unknown names no command that fixes it. A partly read report owes the pass too, so the reader runs it again once the file is fixed.
-            reads = "reads unknown" if code else "holds an unknown line, so it is only partly read"
-            say(f"merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report {reads} (above). "
-                "Fix what the line above names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
+                why = "its readAt has no time zone"
+            elif why is None:
+                fresh = read_at > landed
+                # The build calls a file stale past STALE_LIVE_MINUTES (whole minutes, as live_age_minutes counts them) and reads its list unknown. Say so
+                # here, before the report, which costs most of a run. The build counts from now, which is never before the merge's time, so this
+                # never calls a file stale that the build would read as fresh.
+                limit = load_roadmap_build().STALE_LIVE_MINUTES
+                minutes = int((landed - read_at).total_seconds() // 60)
+                if minutes > limit:
+                    why = f"it was read {minutes} minutes before this merge landed, past the roadmap build's {limit}-minute limit"
+        if why is not None:
+            say(IDLE_UNREAD % ("the live file on origin/roadmap", why))
         else:
-            say(owed % why)
+            # The report prints as the command prints it, caught so a stale file's report lines stay unprinted when its list is read in full.
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                code, partial, lanes = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
+            lines = report.getvalue().splitlines()
+            if partial and not lanes and not code and lines:
+                lines = lines[:-1]  # the summary is the report's last line; a "0 lanes to archive" count beside an unknown line would read as a clear list
+            if lines and (fresh or code or (partial and not lanes)):  # a line that says "above" has the report's unknown line above it
+                say(*lines)
+            if code:
+                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report reads unknown, above"))
+            elif lanes and not fresh:
+                say(IDLE_OWED % "stale (read before this merge landed)")
+            elif lanes and partial:
+                say(IDLE_OWED_PARTLY)
+            elif partial:
+                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report holds an unknown line, above"))
+            elif fresh:
+                return  # a fully read report is printed and nothing is owed
         idle_lanes_to_check(root, commit, host, n, body, raw, before)
     except Exception as e:
-        say(owed % f"unread ({type(e).__name__}: {e})")
+        say(IDLE_UNREAD % ("the live file on origin/roadmap", f"{type(e).__name__}: {e}"))
 
 def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
     """The owed path's second source: each step the merge landed (Step trailers on the merge's commits) names a lane in its record on

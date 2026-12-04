@@ -136,7 +136,7 @@ Guards covers what a guard or check refuses and why, and how a guard is built fr
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit eb8d58a68167be5f1aaeda2bbeee836ea591924a
+Built from records commit b4354e94c4783ad2276d862540c3d17694957f58
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T13:36:41-06:00: `"C: Refuse only a cd into a missing folder (Recommended)"` — store own-476-c-refuse-cd-missing-folder, step git-write-after-failed-cd
@@ -269,6 +269,7 @@ Built from records commit eb8d58a68167be5f1aaeda2bbeee836ea591924a
 - record, no date: "Lost line." — silent-undo-check-design, no step
 - record, no date: "Refs read." — silent-undo-check-design, no step
 - record, no date: "Revived note." — silent-undo-check-design, no step
+- record, no date: "Lost quote." — silent-undo-check-design, no step
 - record, no date: "Body rule." — silent-undo-check-design, no step
 - record, no date: "Why the body." — silent-undo-check-design, no step
 - record, no date: "Verdict." — silent-undo-check-design, no step
@@ -289,7 +290,7 @@ Built from records commit eb8d58a68167be5f1aaeda2bbeee836ea591924a
 - record, 2026-11-07: A brief's claim about main carries the probe that showed it, ruling text: `` Rule `brief-claim-has-probe` in `hooks/guard.py` refuses an Agent or Task brief to a builder or a test-author that claims what main passes or refuses for an inp… `` — brief-claim-has-probe, no step
 - record, 2026-11-16: A long foreground command waits in the background while the session's agents and background commands run, ruling text: `Owner, 2026-11-16 13:47 CST:…` — fg-bash-while-bg, no step
 - record, 2026-10-11: Agents wait with the Monitor tool, ruling text: `` Owner, 2026-10-11 and 2026-10-12: the `Monitor` tool, Claude Code's own wait-once tool, is allowed. `settings.json` does not list it under `permissions.deny`. `` — agents-wait-with-monitor, no step
-- record, no date: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
+- record, 2026-12-02: A test browser never asks for the owner's keychain, ruling text: `Two parts.` — render-browser-no-keychain, no step
 - record, 2026-10-13: A lane is named by its branch slug, not a session number, ruling text: `` Owner, 2026-10-13 14:13 CDT, relayed by the oversight session: the guard refuses a session number that names a lane, such as `N20` or `(N16)`. `` — lane-by-slug, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step
 - record, 2026-11-16: No merge while a batch's CI runs, ruling text: `` State: live until the cutover (decision `all-repos-switch-together`). `` — no-merge-during-batch-ci, no step

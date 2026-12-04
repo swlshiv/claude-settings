@@ -11,6 +11,8 @@
   "permissions": {
     "allow": [
       "Bash(gh pr merge:*)",
+      "Bash(python3 -c '*)",
+      "Bash(node -e '*)",
       "Bash(git show *)",
       "Bash(git diff *)",
       "Bash(git grep *)",
@@ -176,7 +178,7 @@
           {
             "type": "command",
             "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/reply_judge.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; exit 0",
-            "timeout": 25,
+            "timeout": 50,
             "async": true
           }
         ]
@@ -316,7 +318,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task|Workflow|Skill|mcp__claude-code-remote__create_session|mcp__Claude_Code_iOS_Simulator__control|Artifact|ArtifactData|ArtifactComments|ExitWorktree|mcp__claude-code-remote__confirm_repository_trust|mcp__claude-code-remote__request_computer_folder|mcp__claude-code-remote__archive_session|mcp__claude-code-remote__send_message|mcp__claude-code-remote__unarchive_session|mcp__claude-code-remote__interrupt_session|mcp__claude-code-remote__set_session_tags|mcp__claude-code-remote__set_session_title|mcp__claude-code-remote__create_trigger|mcp__claude-code-remote__update_trigger|mcp__claude-code-remote__delete_trigger|mcp__claude-code-remote__fire_trigger|mcp__claude-code-remote__send_later|mcp__claude-code-remote__watch_url|mcp__claude-code-remote__unwatch_url|mcp__claude-code-remote__subscribe_pr_activity|mcp__claude-code-remote__unsubscribe_pr_activity|mcp__claude-code-remote__add_repo|mcp__claude-code-remote__register_repo_root|SendMessage|mcp__github__merge_pull_request|mcp__github__enable_pr_auto_merge|mcp__ccd_pr__set_auto_merge|mcp__github__create_pull_request|mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file|mcp__github__update_pull_request|mcp__github__add_issue_comment|mcp__github__update_issue_comment|mcp__(?!ccd_session__start_session$).*",
+        "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Agent|Task|Workflow|Skill|mcp__claude-code-remote__create_session|mcp__Claude_Code_iOS_Simulator__control|Artifact|ArtifactData|ArtifactComments|ExitWorktree|mcp__claude-code-remote__confirm_repository_trust|mcp__claude-code-remote__request_computer_folder|mcp__claude-code-remote__archive_session|mcp__claude-code-remote__send_message|mcp__claude-code-remote__unarchive_session|mcp__claude-code-remote__interrupt_session|mcp__claude-code-remote__set_session_tags|mcp__claude-code-remote__set_session_title|mcp__claude-code-remote__create_trigger|mcp__claude-code-remote__update_trigger|mcp__claude-code-remote__delete_trigger|mcp__claude-code-remote__fire_trigger|mcp__claude-code-remote__send_later|mcp__claude-code-remote__watch_url|mcp__claude-code-remote__unwatch_url|mcp__claude-code-remote__subscribe_pr_activity|mcp__claude-code-remote__unsubscribe_pr_activity|mcp__claude-code-remote__add_repo|mcp__claude-code-remote__register_repo_root|SendMessage|mcp__github__merge_pull_request|mcp__github__enable_pr_auto_merge|mcp__ccd_pr__set_auto_merge|mcp__github__create_pull_request|mcp__github__push_files|mcp__github__create_or_update_file|mcp__github__delete_file|mcp__github__update_pull_request|mcp__github__add_issue_comment|mcp__github__update_issue_comment|mcp__ccd_session_mgmt__send_message|mcp__github__issue_write|mcp__github__pull_request_review_write",
         "hooks": [
           {
             "type": "command",
@@ -330,7 +332,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "case \"$(uname -s 2>/dev/null)\" in MINGW*) exit 0;; esac; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --hook; done; exit 0",
+            "command": "case \"${MSYSTEM:-}\" in MINGW*) exit 0;; \"\") case \"$(uname -s 2>/dev/null)\" in MINGW*) exit 0;; esac;; esac; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --hook; done; exit 0",
             "timeout": 10
           }
         ]
@@ -399,6 +401,16 @@
     "PermissionRequest": [
       {
         "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py\"; [ -f \"$g\" ] || { echo \"claude-settings guard not runnable (script missing). From the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\"; done; echo \"claude-settings guard not runnable (no python). Install Python 3, then from the claude-settings checkout run: sh install.sh (Windows: powershell -ExecutionPolicy Bypass -File ./install.ps1)\" >&2; exit 2",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
         "hooks": [
           {
             "type": "command",
@@ -480,7 +492,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; i=$(cat); j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready';; esac; printf %s \"$j\" | grep -Eq \"$p\"; [ $? -ne 1 ] || exit 0; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
+            "command": "g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/ci_wake.py\"; [ -f \"$g\" ] || exit 0; if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; n=$'\\n'; i=${i%\"${i##*[!$n]}\"}; else i=$(cat); fi; j=${i#*'\"tool_input\":'}; [ \"$j\" = \"$i\" ] || { j=${j%%'\"tool_response\":'*}; p='\"draft\": *false'; case $i in *'\"tool_name\":\"Bash\"'*|*'\"tool_name\": \"Bash\"'*|*'\"tool_name\":\"PowerShell\"'*|*'\"tool_name\": \"PowerShell\"'*) p='[gG][hH].{0,16}pr.{0,16}ready';; esac; if [ -n \"$BASH_VERSION\" ]; then [[ $j =~ $p ]]; else printf %s \"$j\" | grep -Eq \"$p\"; fi; [ $? -ne 1 ] || exit 0; }; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; printf %s \"$i\" | \"$c\" \"$g\"; exit $?; done; exit 0",
             "timeout": 3600,
             "asyncRewake": true
           }

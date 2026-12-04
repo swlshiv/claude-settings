@@ -42,7 +42,7 @@ Child repos covers what child repos inherit from claude-settings and how they sy
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 901345d5aa1f32153a57f9c7046c5e5ce0cfc2cb
+Built from records commit 25ce13ef86be24895f58876234e8c75889f76822
 
 - owner, 2026-11-16T11:20:00-06:00: `"was billing working for a bit and then it stopped? im convinced billing is just bugged ongithub. literally just drop any and all private runner jobs that could cost money and merge without it - see that change through to the end and land it. mandatory."` — store billing-drop-private-jobs, step github-billing-blocks-ci
 - owner, 2026-11-15T19:23:00-06:00: `"ok ill do that press. and then this means things land faster yea? have the child repos batch runner implement it for them too then too"` — store own-web-merge-3564-child-repos, step merge-on-lint-pass-child-repos
@@ -110,7 +110,7 @@ Built from records commit 901345d5aa1f32153a57f9c7046c5e5ce0cfc2cb
 - record, 2026-11-12: Degen and home switch to per-lane merge now; other child repos switch together, ruling text: `` Owner ruling Q1 a (the cutover), 2026-11-12 09:42 CST, relayed by the coordinator at 09:50 CST: the per-lane merge target of R42 part 2 (`docs/plans/restart-pla… `` — all-repos-switch-together, no step
 - record, 2026-10-26: CI pins of claude-settings actions follow the session's tools, ruling text: `Owner, 2026-10-26 (gripe on the degen Duo batch): "doesn't this just mean CI is old? why would we conform".` — action-pins-follow-sessions, no step
 - record, no date: One shared parser, not four claim tools, ruling text: `One shared parser in claude-settings handles every repo's record format.` — one-shared-record-stamp, no step
-- record, 2026-11-16: A private repo runs no GitHub-hosted job, except the degen pilot, so the merge tool merges with no required check, ruling text: `` Owner ruling, 11:20 CST, Nov 16, 2026, word for word: `… `` — private-repos-no-ci, no step
+- record, 2026-12-03: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI.` — private-repos-no-ci, no step
 - record, no date: Shared savings: the owner's mandate in his words, ruling text: `The owner approved recording this mandate.` — shared-savings-mandate, no step
 - record, no date: Worktree setup is per repo, ruling text: `Each repo sets up the untracked state (node_modules, venv, caches) of a worktree itself. claude-settings ships no worktree-setup hook.` — worktree-setup-is-per-repo, no step
 - record, 2026-11-06: Merging practices that held up in more than one repo, ruling text: `` Owner, page item 150, pick a, 2026-11-06 12:58 CST ("Build the small proof"): decision `test-practices` stays the testing chapter. `` — merge-practices, no step

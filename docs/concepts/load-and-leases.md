@@ -27,7 +27,7 @@ Load and leases covers the caps on how much machine, usage or API budget a sessi
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 9eb0cc7dce1dc171bb31d265156f5d305d70a5b7
+Built from records commit eadfbc26a907a9bc6ebb30745201d3f77aae5eda
 
 - owner, 2026-11-26T13:57:00-06:00: `"ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"` — store r43, step usage-brake
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
@@ -64,6 +64,7 @@ Built from records commit 9eb0cc7dce1dc171bb31d265156f5d305d70a5b7
 - record, no date: "The owner lifts any lease" — lease, no step
 - record, no date: "The lease replaces the tier file" — lease, no step
 - record, no date: "Unknown reads refuse, except for the compile kind" — lease, no step
+- record, no date: "The lost-work list skips lease branches" — lease, no step
 - record, no date: "Cost." — lease, no step
 - record, no date: "Measured limit." — gh-api-budget, no step
 - record, no date: "Budget from each reply." — gh-api-budget, no step
