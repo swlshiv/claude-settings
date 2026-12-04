@@ -2078,3 +2078,73 @@ CI check-in for PR 4277 (86e part 1, judge hooks to the app's 600 s; head 3dd910
 ```
 Check-in for PR 4277 (86e part 1, draft, head e3cc7d3353): its draft run's Windows leg of lane-touched-tests was still running at 08:55 CST. Read the check runs on that head by REST; when none runs and none is red, and the slot is free, run `~/.claude/bin/merge 4277 --ready` in the background (then the ready mark, a CI check-in, merge, log, MAIL THE SHA). If a job is red, read which and fix.
 ```
+### 2026-12-04 09:26 CST (UTC-06:00)
+- fb-0926-1 [ruling] -> docs/decisions/outsider-fixed-numbers.md (question 92: "one of these" of 92b and 92c, a bandaid so the judges stop timing out, then measure and cut; lands with 86e's second PR, step:judge-hooks-app-limit; on the open sheet word for word)
+- fb-0926-2 [ruling] -> docs/decisions/session-tiers.md (question 96: 96b "this shd be fine"; lands with the hats second PR, step:hats-code-build; on the open sheet word for word)
+- fb-0926-3 [ruling] -> docs/decisions/records-index-at-merge.md (the relayed-yes grant line names the wider page-only meaning: "yes"; PR 4285 edits .claude/CLAUDE.md and cites it; step:ready-rebuilds-generated-pages)
+- fb-0926-4 [question] -> answered (process starts and the warm hook process: status given; warm-hook questions follow PR 4257 and a recount)
+- fb-0926-5 [question] -> answered (three judges: the count corrected in the reply; the second PR names each judge left fixed)
+```
+<!-- reply 5 -->
+> - 92b: a flat 600 s. Gain: simplest. Lose: the app can cut the judge first, and a cut judge passes the act.
+> - 92c: raise those hooks above 600 s. Gain: a full 600 s per call. Lose: a stuck judge holds a turn end even longer.
+
+one of these, the goal is that ok first let's just ensure they're not timing out as in bandaid for now and then we measure and cut as we can
+
+<!-- reply -->
+> 96b (my pick): any role lease proves a standing session, and only the batch-runner lease proves the batch merge. Gain: lanes keep merging their own PRs; the batch merge has one prover. Lose: two rules to hold in mind.
+
+this shd be fine
+
+<!-- reply -->
+> The relayed-yes grant line in the repo's .claude/CLAUDE.md says "a page-only commit". Under 89a that phrase will also cover a tool-made, proven commit of the catalog or a concept page. Why it is yours: that file holds your grants and I do not edit it. Yes or no: should the line name the wider meaning when PR 4285 merges?
+
+yes
+
+<!-- reply -->
+> The Rapid7 agent's memory: IT's tool, so an act the rules keep from me. The ask to IT would be "rapid7_events_monitor holds 15 GB on this PC; please restart or cap it".
+
+i thought we were looking at how we should be spawning less git small procseses every second and that there was a larger solution too of keeping things "warm" that was discussed yesterday?
+
+<!-- reply -->
+> e three judges' fixed limits of
+
+three judges? i thought it was more than 3
+
+
+
+```
+### 2026-12-04 09:27 CST (UTC-06:00)
+- fb-0927-1 [question] -> answered (did the Mac relay a redo of when a build needs a new test: not in those words; what arrived is his 19:41 Dec 3 line, filed as step:tests-extend-first-prior-test-line and step:tests-cull-duplicate-cases)
+```
+<!-- reply 1 -->
+> run the test classes in parallel;
+
+did the mac relay to you that we're gonna redo how we decide tests need to be built and how it shouldn't be everyitme a build occurs a NEW test has to be created first?
+
+
+
+```
+### 2026-12-04 09:36 CST (UTC-06:00)
+- fb-0936-1 [note] -> noted (my own check-in prompt for PR 4277, not his words; moved to 09:52 CST) repeats inbox:fcd74fd0@2026-12-04 09:12
+```
+Check-in for PR 4277 (86e part 1, draft, head e3cc7d3353): the Windows leg of its draft run's lane-touched-tests started 08:21 CST and was still running at 09:12 CST. Read the check runs on that head by REST; when none runs and none is red, and the slot is free, run `~/.claude/bin/merge 4277 --ready` in the background (then the ready mark, a CI check-in, merge, log, MAIL THE SHA). If it is red or was cancelled at its cap, read the job's log for the slow or failing test and fix.
+```
+### 2026-12-04 09:39 CST (UTC-06:00)
+- fb-0939-1 [question] -> answered (why the limits left for 86e's second PR are not yet 600 s; all go up in that PR under fb-0926-1)
+- fb-0939-2 [standing] -> handoff (he ruled an alteration on the Mac to when a build needs a new test; mail the Mac lane for his exact words, their record and the session landing it)
+- fb-0939-3 [note] -> not-a-grant (the "yes" confirms he ruled on the Mac; it grants no act here)
+```
+<!-- reply 2 -->
+> which I held back on a review finding. The typed-prompt hook stays at 30 s by the Mac lane's 93a. The second PR's record will name each one.
+
+why are these deviating from 600s?
+
+<!-- reply -->
+> If you ruled that on the Mac, I ask the Mac lane for your exact words and their record before I change any brief.
+
+in principle i ruled an alteration to this ruling yes andi  believe a mac session was working on landing the test changes so just message it
+
+
+
+```
