@@ -621,8 +621,8 @@ class PrReadTests(LedgerCase):
         self.assertClean(Fixture(clean(), head).check())
 
     def test_done_cite_read_names_this_repo_not_the_gh_repo_variable(self):
-        # gh fills {owner}/{repo} from GH_REPO first. The check reads this repo by name, so another repo's answer for PR 5001 must not
-        # stand for it: here PR 5001 is OPEN in this repo and MERGED in the other.
+        # gh fills {owner}/{repo} from GH_REPO first. The check reads this repo by name, so another repo's answer for the same
+        # number must not stand for it: the number is OPEN in this repo and MERGED in the other.
         self.prs.set_repos({"claude-settings": {"5001": "OPEN"}, "other-repo": {"5001": "MERGED"}})
         os.environ["GH_REPO"] = "elsewhere/other-repo"
         self.addCleanup(os.environ.pop, "GH_REPO", None)
@@ -1205,7 +1205,7 @@ class CostTests(LedgerCase):
         self.assertOneGitAndOneRead(starts)
 
     def test_each_new_cited_pr_is_read_once_and_old_cites_are_not_read(self):
-        # K7 moves to done with PR 3354. Two more new entries cite 3354 again and 4101. The base line cites 4100: no read of it.
+        # K7 moves to done with one cited PR. Two more new entries cite that PR again and a second one. The base line cites a third: no read of it.
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
                                        DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
                                                                        "- K7 retire the old check: PR 3354 closed 2026-12-02",
