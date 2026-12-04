@@ -24,12 +24,17 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import guard  # noqa: E402
-from guard_rule9 import AGENT_NO_MCP_REASON  # noqa: E402  the one refusal text an agent's MCP call gets
 
 MCP_RULE = "agent-no-mcp-tools"
-REFUSE_MCP = {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
-                                   "decision": {"behavior": "deny", "message": AGENT_NO_MCP_REASON}}}
+# Said when guard.py or guard_rule9.py will not import, so AGENT_NO_MCP_REASON is out of reach.
+FALLBACK_MCP_REASON = ("An agent's MCP call is refused: the guard that judges it will not import. Ask the main session "
+                       "to make the call, or to fix hooks/guard.py.")
+
+
+def refuse_mcp(message: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                   "decision": {"behavior": "deny", "message": message}}}
+
 
 ALLOW = {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
                                 "decision": {"behavior": "allow"}}}
@@ -98,12 +103,22 @@ def mcp_refused(data: dict) -> bool:
 
 
 def main() -> None:
+    global guard
     try:
         data = json.load(sys.stdin)
         tool = data.get("tool_name")
-        if isinstance(tool, str) and tool.startswith("mcp__"):
+        is_mcp = isinstance(tool, str) and tool.startswith("mcp__")
+        try:
+            import guard  # inside this try, so a broken guard module is no uncaught exit 1
+            from guard_rule9 import AGENT_NO_MCP_REASON  # the one refusal text an agent's MCP call gets
+        except Exception:
+            # Refuse only an agent's MCP call, which cannot answer its own prompt; every other call keeps the normal prompt.
+            if is_mcp and data.get("agent_id"):
+                print(json.dumps(refuse_mcp(FALLBACK_MCP_REASON)))
+            return
+        if is_mcp:
             if mcp_refused(data):
-                print(json.dumps(REFUSE_MCP))
+                print(json.dumps(refuse_mcp(AGENT_NO_MCP_REASON)))
             return
         command, cwd = data["tool_input"]["command"], data["cwd"]
         if (data.get("permission_mode") == "bypassPermissions" and data.get("tool_name") == "Bash"
