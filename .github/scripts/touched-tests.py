@@ -658,12 +658,18 @@ def chain_before(prefix):
     return None
 
 
-def line_command(start, text, match, join):
+ENV_ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=\S*")
+
+
+def line_command(start, text, match, join, env_ok=False):
     """The command the run line that names the path `match` found starts with: a word of INTERPRETERS, or `node --test`
     for node's test runner. `start` is the line number of text's first line. The line is the logical line, so a
     trailing `join` (a backslash, or a backtick in a powershell step) joins the next line. Anything else before the
     interpreter (an env prefix, `cd a &&`, `if`, the path itself), or a chain between the interpreter and the path,
-    exits 1 naming the line: the run could not be reproduced from its command word alone."""
+    exits 1 naming the line: the run could not be reproduced from its command word alone.
+    `env_ok` (a Linux job's lines, whose shell reads `VAR=value command`): leading `VAR=value` words are read past, and the
+    command is the interpreter after them. A line with no interpreter after them still exits 1. The leg runs the interpreter
+    without those variables."""
     rows = text.split("\n")
     index = text.count("\n", 0, match.start())
     first = index
@@ -676,6 +682,9 @@ def line_command(start, text, match, join):
     if chain:
         fail(f"{CI_PATH} line {start + first} names a test after a chain ({chain!r}), so its command cannot be read from "
              f"the line's first word: {' '.join(words)!r}")
+    if env_ok:
+        while words and ENV_ASSIGNMENT.fullmatch(words[0]):
+            words = words[1:]
     interpreter = interpreter_word(words[0]) if words else None
     if interpreter is None:
         fail(f"{CI_PATH} line {start + first} names a test after {words[0] if words else 'nothing'!r}, not an interpreter "
@@ -704,13 +713,13 @@ def os_runs():
     return texts
 
 
-def command_for(test, runs):
+def command_for(test, runs, env_ok=False):
     """The command a run text of `runs` runs `test` with: the interpreter its run line starts with, or the command of
     the runner script whose globs cover it. None when no run text names it. `runs` is [(line, run text, line join)]."""
     for start, text, join in runs:
         found = name_match(text, test)
         if found:
-            return line_command(start, text, found, join)
+            return line_command(start, text, found, join, env_ok)
         for glob, cmd in script_globs(text):
             if fnmatch.fnmatchcase(test, glob):
                 return cmd
@@ -772,7 +781,7 @@ def main():
             print(f"skip {test}: {why}")
             continue
         for word in texts:
-            cmd = command_for(test, texts[word])
+            cmd = command_for(test, texts[word], env_ok=word == "linux")
             if cmd is not None:
                 cmds[word][test] = cmd
         on = [word for word in texts if word in cmds and test in cmds[word]]
