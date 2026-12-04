@@ -2209,3 +2209,7 @@ how do you ensure ifxes like this get fixed on windows without adding more burde
 ```
 CI check-in for PR 4277 (86e part 1, marked ready 10:05 CST Dec 4, head f444c7b50, a clean merge of main over e3cc7d3353): read its check runs by REST. All done and none red: run `~/.claude/bin/merge 4277 --confirm > confirm-4277.txt 2>&1` in the background, then log with pace and MAIL THE SHA to the Mac. Any red (watch the guard mutation shards): `gh pr ready 4277 --undo`, read the job log, fix. Still running: one more check-in.
 ```
+### 2026-12-04 11:17 CST (UTC-06:00)
+```
+CI check-in for PR 4277 (86e part 1, ready, head f444c7b50e): at 10:47 CST three check runs were still in progress (all-jobs-passed, run (windows-latest), run (ubuntu-latest, shard 2 of 2)), none red on the first page; the head has 114 check runs, so read BOTH pages (per_page=100, page 1 and 2). All done and none red: `~/.claude/bin/merge 4277 --confirm > confirm-4277.txt 2>&1` in the background, then log with pace, MAIL THE SHA to the Mac, and tell the guard-split lane (PR 4282 waits on it). Any red: `gh pr ready 4277 --undo`, read the job log, fix.
+```
