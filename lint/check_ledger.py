@@ -32,6 +32,8 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 HOOKS = os.path.join(os.path.dirname(HERE), "hooks")
+sys.path.insert(0, HOOKS)
+import limits  # noqa: E402  hooks/limits.py: the one home of outsiders' numbers
 
 OPEN = "ledger/claude-settings-open-work.md"
 DONE = "ledger/claude-settings-done-work.md"
@@ -42,10 +44,10 @@ HANDOFF_DIR = "ledger/handoff/"
 HANDOFF_FILES = ("mac-gripes-dec2-check.md", "mac-gripes-dec2.md", "mac-lane-brief.md",
                  "sim-manager-inbox-windows.md", "sim-manager-inbox.md", "to-mac.md")
 L4_EXEMPT = (DONE, GRIPES)  # the owner's words live there
-LINE_CAP = 2000
-FILE_CAP = 87500  # one Read: READ_CAP_TOKENS 25,000 x 3.5 bytes
-KEY_BYTES = 60  # a long line is matched to its base line by id, or by its first bytes
-MERGE_TIMEOUT = 300
+LINE_CAP = 2000  # time-pinned-ok: the ledger's own line limit (ruling 42a), not an outsider's number
+FILE_CAP = int(limits.limit("read-tool-tokens") * 3.5)  # one Read of the file: the tool's token cap at 3.5 bytes a token
+KEY_BYTES = 60  # time-pinned-ok: a matching width for a long line, not a limit
+MERGE_TIMEOUT = 300  # time-pinned-ok: a hang guard on the one merge-tool read
 
 ITEM_FORM = ("- <id> <body> | <lane> | <state> | PR <field>\n"
              "  id: a letter or digit, then letters, digits, . : _ or - (K27, B9.2, step:cull-x).\n"
@@ -275,7 +277,7 @@ def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, 
             files[rel] = head_bytes(path)
         else:
             out.append(Problem("L1", rel, None, "the file is outside the allowed set",
-                               "delete it, or move it under ledger/group-plans/ and name it in an open item"))
+                               "delete it from the folder"))
     open_text = files.get(OPEN, b"").decode("utf-8", "replace")
 
     items = []
