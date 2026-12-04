@@ -1470,9 +1470,11 @@ class ConfirmIdleLanes(Env):
         self.assertFalse([line for line in out if ARCHIVE_SUMMARY.match(line) or line.startswith(("hold (", "session_"))],
                          "a report line prints with the owed line: %r" % out)
 
-    def assert_could_not_read_after_merge(self, rc, out, err, names=r"live file|roadmap|lanes"):
+    def assert_could_not_read_after_merge(self, rc, out, err, names=r"could not read the (idle lanes in the )?live file"):
         """A landed merge that exits 0, then exactly one line, on either stream, that says a read could not be done and names
-        what it was (`names`, a pattern). No line says owed, and no report summary prints with it."""
+        what it was (`names`, a pattern). The default is anchored right after "could not read ", so the template's own words
+        (the cite's "lanes", the fix's "live file") cannot satisfy it: the line must name what could not be read. No line says
+        owed, and no report summary prints with it."""
         self.assert_landed(rc, out, err)
         self.assertEqual([line for line in out + err if "owed" in line], [], "a failed read says the pass is owed: %r" % (out + err))
         could = [line for line in out + err if "could not read" in line]
