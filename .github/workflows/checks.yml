@@ -156,7 +156,7 @@ jobs:
       doc_other: ${{ steps.scope.outputs.doc_other }}
       doc_any: ${{ steps.scope.outputs.doc_any }}
     steps:
-      # reads history, so depth 0: ci-scope.sh and green-head.sh read the PR base range and earlier heads (decision ci-checkout-cut)
+      # reads history, so depth 0: ci-scope.sh runs merge-base and git diff over the push base and the PR head (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -613,9 +613,10 @@ jobs:
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
     steps:
-      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
+      # reads history, so depth 0: lint/test_stale_cites.py reads evidence commits with git cat-file and git show in this checkout, and skips each row on a shallow clone (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0

@@ -244,7 +244,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
     `push-skip-on-proven-tree` (a push skips on a proven tree). See `snippets.md`, section 20.
 21. **Check out the head tree only, unless a step reads history.** A job takes `fetch-depth: 0` only
     when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
-    a ref such as `origin/main`), and a comment above its checkout names that reader. Every other
+    a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
     job keeps the default depth, which fetches one commit. Full history costs 27 to 62 s per job here, and the repo has
     thousands of branches. Decision `ci-checkout-cut` (checkout depth follows the reader).
 

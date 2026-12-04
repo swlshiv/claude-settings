@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Owner, 17:47 CST Dec 3, 2026, typed in the Mac lane's chat: "idk why you'd be so dismissive of a gain, what's the harm in going throug hthat?" He wants the cut, because it carries to child and private repos through skill `ci-hygiene`.
+Owner, 17:47 CST Dec 3, 2026 (id `fb-1747-1`), typed in the Mac lane's chat: "i mean, what we do here goes in effect partly to private repos and other stuff -- idk why you'd be so dismissive of a gain, what's the harm in going throug hthat?" The cut carries to child and private repos through skill `ci-hygiene`.
 
 A job takes `fetch-depth: 0` only when one of its steps reads history or another branch, and a comment above its checkout names that reader. Every other job keeps the default depth, one commit. Skill `ci-hygiene`, step 21, holds the rule; its audit question 16 checks it.
 
@@ -14,7 +14,8 @@ From the GitHub REST jobs API: the checkout step takes 27 to 62 s per job. A PR 
 
 These read history, so they stay at `fetch-depth: 0`, each with its reader named in a comment:
 
-- `scope`: `ci-scope.sh` and `green-head.sh` read the PR base range and earlier heads.
+- `scope`: `ci-scope.sh` runs `git merge-base --is-ancestor` and `git diff` over the push base, the PR head and the last green head (lines 44-45 and 293 of the script). `green-head.sh` only calls `gh api` and reads no history.
+- `checks-2`: `lint/test_stale_cites.py` reads evidence commits of the checkout with `git cat-file` and `git show` (`known_commit`, and its rows at lines 2849-2851 and 2879-2882), and skips each row on a shallow clone.
 - `checks`: the base..HEAD range, and the roadmap and stable refs.
 - `checks-3`: `find_time_pinned.py` reads `origin/$BASE_REF`.
 - `checks-debt-retire`: `git archive` and `check_debt_retire.py` read `origin/$BASE_REF` and the PR head.
@@ -24,9 +25,11 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 
 ## What was cut
 
-The other 41 checkouts in `checks.yml` run suites over the head tree and keep the default depth. A suite that builds its own fixture repo reads that repo, not the checkout's history. The check on the cut is the PR run: a suite that needs history goes red there, and the fix is to name its reader and restore depth 0, never to weaken the test.
+The other 40 checkouts in `checks.yml` run suites over the head tree and keep the default depth. A suite that builds its own fixture repo reads that repo, not the checkout's history.
 
-A PR run skips the macOS and Windows jobs, so those jobs were traced by reading and not run. A dispatched full run after the merge proves them.
+A green run does not prove a suite free of history reads. A suite that skips its rows on a shallow clone, as `lint/test_stale_cites.py` does, stays green on the default depth with its rows skipped. The cut therefore rests on reading each suite for history reads and for shallow-clone skips, and the PR run only catches a suite that fails on a shallow clone. The fix for a reader found later is to name it and restore depth 0, never to weaken the test.
+
+A PR run runs a macOS or Windows job only when `scope` sets that job's flag (the `if:` on its checkout), so a job whose flag stays off was traced by reading and not run. Read which jobs the PR run started before counting it as their proof. A dispatched full run after the merge runs every job.
 
 Kind: process
 Home: skills/ci-hygiene/SKILL.md
