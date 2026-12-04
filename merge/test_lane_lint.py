@@ -61,7 +61,7 @@ import guard  # noqa: E402  the full-disk floor's constants: hooks/guard_load_br
 import guard_load_brake  # noqa: E402  the load brake's memory reader: hooks/guard_load_brake.py _read_memory
 import shallow_clone  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
-from workflow_steps import job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
+from workflow_steps import CHECKS_SUITE_JOBS, job_block, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 import mutate_shared  # noqa: E402  the one home of a mutation test run's report (hooks/mutate_shared.py format_report)
 from test_cheap_lints import ALSO_FAILS_ON_BASE, BASE_NOT_READ, PASSES_ON_BASE  # noqa: E402  the three base phrases, one home: lint/test_cheap_lints.py BaseRun
 
@@ -86,6 +86,10 @@ DETAILS = __DETAILS__  # step name -> the text after its verdict word; a step no
 WATCH = __WATCH__  # paths, relative to the cwd (the lint tree), whose text this run logs; a path the tree lacks logs null
 FILE_FAILS = __FILE_FAILS__  # step name -> a path: the step FAILs when the path exists in the tree the run reads (its cwd)
 CRASH = __CRASH__  # path -> exit code: a run whose tree holds the path ends with that code before any verdict line (a copy that cannot run)
+SUITES = __SUITES__  # names bin/ci-job holds as suites: a run with --cheap-first --hold-suites prints a held line for each one it names
+HELD_TEXT = "held until the cheaper ready checks of every job have passed"  # bin/ci-job's SUITE_HELD
+NAMED = [sys.argv[i + 1] for i, arg in enumerate(sys.argv) if arg == "--step"]
+HOLDING = "--cheap-first" in sys.argv and "--hold-suites" in sys.argv
 def git(*args):
     return subprocess.run(["git", *args], capture_output=True, text=True).stdout.strip()
 def watched(path):
@@ -119,7 +123,8 @@ if CRASHED:
 end = time.time() + SLEEP  # a lint that runs long: it ends after SLEEP s, or at once when the run that started it is gone
 while time.time() < end and os.getppid() == PARENT:
     time.sleep(0.05)
-lines = ["%-15s %s: %s" % (state, name, DETAILS.get(name, "stub step")) for state, name in STEPS]
+lines = [("%-15s %s: %s" % ("held", name, HELD_TEXT)) if HOLDING and name in SUITES and name in NAMED
+         else ("%-15s %s: %s" % (state, name, DETAILS.get(name, "stub step"))) for state, name in STEPS]
 print("\\n".join(lines))
 if RC == 1:
     with open(STEP_LOG, "w", encoding="utf-8") as f:
@@ -213,27 +218,28 @@ class CiJobStub:
         self.stub = os.path.join(self.t, "ci-job-stub.py")
         self.step_log = os.path.join(self.t, "ci-job-step.log")
 
-    def stub_text(self, steps, rc, sleep=0, details=None, file_fails=None, watch=(), crash_where=None):
+    def stub_text(self, steps, rc, sleep=0, details=None, file_fails=None, watch=(), crash_where=None, suites=()):
         """The stub ci-job's source, filled from STUB for the arguments write_stub takes. The one fill of STUB: write_stub and progress_run use it."""
         text = STUB.replace("__STEP_LOG__", repr(self.step_log)).replace("__LOG__", repr(self.log))
         return (text.replace("__STEPS__", repr(steps)).replace("__RC__", repr(rc)).replace("__SLEEP__", repr(sleep))
                 .replace("__DETAILS__", repr(details or {})).replace("__FILE_FAILS__", repr(file_fails or {})).replace("__WATCH__", repr(list(watch)))
-                .replace("__CRASH__", repr(crash_where or {})))
+                .replace("__CRASH__", repr(crash_where or {})).replace("__SUITES__", repr(list(suites))))
 
-    def write_stub(self, steps, rc, sleep=0, details=None, file_fails=None, watch=(), crash_where=None):
+    def write_stub(self, steps, rc, sleep=0, details=None, file_fails=None, watch=(), crash_where=None, suites=()):
         """Write the stub ci-job: it prints `steps` ((state, step name) pairs), exits with `rc`, and runs `sleep` s first when it is set.
         `details` maps a step name to the text its line prints after the verdict word (default `stub step`). `file_fails` maps a step
         name to a path: that step FAILs (and the run exits 1) when the path exists in the stub's cwd, the tree the run reads. `watch` names paths,
         relative to the lint tree the stub runs in; each call's log line carries their text under "files", null for a path the tree lacks.
         `crash_where` maps a path to an exit code: a run whose tree holds the path ends with that code and prints no verdict line.
+        `suites` names the steps ci-job holds as suites: a run with --cheap-first --hold-suites prints a held line for each named one of them.
         `steps` and `rc` may each be a dict keyed by job id (the run's first argument): a run of job J prints steps[J] and exits rc[J],
         and a job the dict does not name prints no step and exits 0."""
-        tm.put(self.stub, self.stub_text(steps, rc, sleep, details, file_fails, watch, crash_where))
+        tm.put(self.stub, self.stub_text(steps, rc, sleep, details, file_fails, watch, crash_where, suites))
         return self.stub
 
-    def use_ci_job(self, steps, rc, details=None, file_fails=None, watch=(), crash_where=None):
-        """merge.CI_JOB becomes a stub that prints `steps` ((state, step name) pairs) and exits with `rc`. Either may be a dict keyed by job (see write_stub). `watch` and `crash_where`: see write_stub."""
-        self.write_stub(steps, rc, details=details, file_fails=file_fails, watch=watch, crash_where=crash_where)
+    def use_ci_job(self, steps, rc, details=None, file_fails=None, watch=(), crash_where=None, suites=()):
+        """merge.CI_JOB becomes a stub that prints `steps` ((state, step name) pairs) and exits with `rc`. Either may be a dict keyed by job (see write_stub). `watch`, `crash_where` and `suites`: see write_stub."""
+        self.write_stub(steps, rc, details=details, file_fails=file_fails, watch=watch, crash_where=crash_where, suites=suites)
         patch = unittest.mock.patch.object(merge, "CI_JOB", self.stub)
         patch.start()
         self.addCleanup(patch.stop)
@@ -4151,6 +4157,17 @@ def cheap_check_steps(script):
     return [step_key(st, "name") for st in step_blocks(block) if re.search(r"(?m)^\s*python3 %s(\s|$)" % re.escape(script), run_body(st) or "")]
 
 
+def suite_step_names():
+    """The names of the steps of checks.yml's suite jobs (workflow_steps.CHECKS_SUITE_JOBS) whose run: names a python test file: the steps
+    bin/ci-job holds with the suites under --cheap-first --hold-suites. The stub is told these names, so it holds the steps ci-job would."""
+    with open(CHECKS_YML, encoding="utf-8") as f:
+        text = f.read()
+    names = []
+    for job in CHECKS_SUITE_JOBS:
+        names += [step_key(st, "name") for st in step_blocks(job_block(text, job) or "") if re.search(r"(?m)^\s*python3 \S*test_\S*\.py(\s|$)", run_body(st) or "")]
+    return names
+
+
 def real_ready_checks():
     """merge.readyChecks in the repo's own .github/stamp.json: the list the pre-ready run reads on this checkout."""
     with open(REAL_MERGE_CONFIG, encoding="utf-8") as f:
@@ -5203,15 +5220,21 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertEqual(rc, 0, "a branch that only adds a record was refused by the ready run: " + out)
         self.assertEqual(self.host.readies, [7], "a branch that only adds a record did not go ready: " + out)
 
-    def test_six_cheap_checks_share_one_ci_job_start_and_read_no_github(self):
-        """Cost: the six checks run inside the checks job's one ci-job start, which the stub logs as one lint run. Each step's own shell and python
-        start sit inside that run (bin/ci-job). No check reads GitHub: the ready run starts no `gh` call."""
+    def test_six_cheap_checks_start_the_checks_job_twice_and_read_no_github(self):
+        """Cost: the checks job starts twice in the ready run. Its first start runs the six's no-suite checks and holds its suites (bin/ci-job
+        --cheap-first --hold-suites); its second runs the held suites, once every no-suite check of every job passed. The stub holds the
+        test-file steps as bin/ci-job does. Each step's own shell and python start sit inside a start (bin/ci-job). No check reads GitHub:
+        the ready run starts no `gh` call."""
         declared = real_ready_checks()
         names = [name for script in CHEAP_CHECK_SCRIPTS for name in cheap_check_steps(script)]
+        held = [name for script in CHEAP_CHECK_SCRIPTS if os.path.basename(script).startswith("test_") for name in cheap_check_steps(script)]
         for name in names:
-            self.assertIn(name, declared, "merge.readyChecks does not name %r, so the checks job's one ready start does not carry it" % name)
+            self.assertIn(name, declared, "merge.readyChecks does not name %r, so the checks job's ready starts do not carry it" % name)
+        self.assertTrue(held, "scope: none of the six names a test file, so the ready run holds no suite: %r" % names)
+        self.assertEqual([name for name in held if name not in suite_step_names()], [],
+                         "scope: a test file of the six is not a test-file step of checks.yml, so the stub would not hold it")
         self.pre_ready_lane(declared=declared)
-        self.use_ci_job([("PASS", job_and_step(entry)[1]) for entry in declared], 0)
+        self.use_ci_job([("PASS", job_and_step(entry)[1]) for entry in declared], 0, suites=suite_step_names())
         real_sh, gh_calls = merge.sh, []
 
         def counting(args, *rest, **kwargs):
@@ -5221,9 +5244,14 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         with unittest.mock.patch.object(merge, "sh", counting):
             rc, out = self.pre_ready()
         starts = [c for c in self.lint_calls() if c["argv"][:1] == ["checks"]]
-        self.assertEqual(len(starts), 1, "the ready run started the checks job %d times, want one for all six: %s" % (len(starts), out))
+        self.assertEqual(len(starts), 2, "the ready run started the checks job %d times, want two: its no-suite checks, then its held suites: %s" % (len(starts), out))
+        first, second = starts[0]["argv"], starts[1]["argv"]
+        self.assertIn("--hold-suites", first, "the checks job's first start holds no suite: %s" % first)
+        self.assertNotIn("--cheap-first", second, "the held suites' start runs the cheap phase again: %s" % second)
         for name in names:
-            self.assertIn(name, step_names(starts[0]["argv"]), "the checks job's one start does not run %r: %s" % (name, starts[0]["argv"]))
+            self.assertIn(name, step_names(first) + step_names(second), "the checks job's two starts do not run %r: %s" % (name, starts))
+        for name in held:
+            self.assertIn(name, step_names(second), "the held suite %r did not start in the second run: %s" % (name, second))
         self.assertEqual(gh_calls, [], "the ready run called gh for the cheap checks: %s" % gh_calls)
 
 

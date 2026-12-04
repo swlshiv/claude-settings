@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """At Stop, refuses once when this session wrote a memory file whose section has no valid `home:` line. A valid line is `process-only` or the path of a tracked file. Without it, a ruling kept only in memory would be lost.
 
-`docs/decisions/memory-is-never-a-rulings-only-home.md`, "The mechanism", names the defect this
-closes: an orchestrator's auto-memory can hold an owner ruling that reaches no tracked file in
-the repo. This hook is that mechanism. It matches that section's 9 numbered items exactly.
+Decision `memory-is-never-a-rulings-only-home` (`docs/decisions/memory-is-never-a-rulings-only-home.md`),
+"The ruling", names the defect this closes: an orchestrator's auto-memory can hold a ruling the owner gave that
+reaches no tracked file in the repo. This hook is the Stop hook that record's line "`hooks/ruling_home.py`,
+a Stop hook, enforces it" names, and its bullets are the rules the hook reads. The "(item N)" marks below
+are this hook's own cross-references; the record numbers none.
 
 WHAT IT CHECKS. The memory folder is `<dirname(transcript_path)>/memory`. If that folder does
 not exist, this hook does nothing. It keys on an ACT, not on prose
@@ -26,7 +28,7 @@ other section needs a `home:` line in its body (the key read case-insensitively,
 a fence does not count); for the section before the first heading, a `home:` key in the YAML
 frontmatter also counts (item 5). The value, unwrapped of one surrounding pair of backticks or
 quotes, is `process-only` (exact case) or a repo-relative path to a FILE, never a directory,
-that the tree of some branch holds now: refused outright if absolute, if it normalizes to `.`
+that the tree of some branch other than a ledger branch (LEDGER_REF_PREFIX) holds now: refused outright if absolute, if it normalizes to `.`
 or `..`, or if it leaves the repository tree; otherwise resolved by asking whether any local or
 remote branch's tree holds a BLOB (never a tree) at that path right now (item 6). A brief does
 not count: this hook only ever looks inside THIS repository's own tree (item 7). The hook
@@ -41,7 +43,7 @@ with one `git cat-file --batch-check` call fed `<ref>:<path>` lines on stdin, ne
 process per ref or per value, and reads the type back for each: only a `blob` answer resolves, so a
 directory (`tree`) never does. That first call reads only the fast refs (main, origin/main, and the
 record branch for a step path). A value that misses there costs one `git for-each-ref` listing every
-`refs/heads` and `refs/remotes` ref and one more `cat-file` over all refs, shared by every missed
+`refs/heads` and `refs/remotes` ref except the ledger refs and one more `cat-file` over all refs, shared by every missed
 value; that read's time limit grows with the missed values, up to SLOW_BATCH_TIMEOUT_CAP. A process
 keeps each answer a successful git read gave; a failed read keeps none. All calls run
 with `--literal-pathspecs`, so a value like `*` or `:(glob)**` is looked up as a literal path, never
@@ -99,7 +101,7 @@ PROCESS_ONLY = "process-only"
 
 REMEDY = (
     "Each written section needs a home: line, plain text, in the section body: "
-    "process-only, or a repo-relative path some branch's tree holds now."
+    "process-only, or a repo-relative path some branch's tree holds now. A ledger sheet is no home."
 )
 
 # Set by _ensure_transcript_helpers(), called at the top of run(). Kept as module globals so
@@ -381,8 +383,30 @@ def _run_git(cwd, args, input_text=None, timeout=None):
         raise _GitFailure(str(exc)) from exc
 
 
+# The sheet branch the Sim Manager's ledger lives on, `ledger/sim-manager`, is under this prefix. bin/push-ledger builds its
+# branch name from this constant, so the name has one home. A ref that starts with it, or with its archive copy, is no home
+# (see _is_ledger_ref).
+LEDGER_REF_PREFIX = "ledger/"
+# The same text as ARCHIVE_PREFIX in hooks/guard_push_delete.py, which is not imported: that module pulls in guard_core,
+# a cost every hook that reads a home would pay.
+ARCHIVE_REF_PREFIX = "archive/"
+_REF_REMOTE_OR_HEAD = re.compile(r"refs/(?:heads/|remotes/[^/]+/)")
+
+
+def _is_ledger_ref(ref):
+    """True when the branch name after `refs/heads/` or `refs/remotes/<remote>/` starts with LEDGER_REF_PREFIX or
+    with ARCHIVE_REF_PREFIX plus it: refs/heads/ledger/x, refs/remotes/origin/ledger/x, and an archive copy such as
+    refs/remotes/origin/archive/ledger/x or the taken-name form archive/ledger/x-1. A lane branch that holds
+    a `ledger` folder deeper in its name (fix/ledger/x) and a near name (ledger-notes) are not ledger refs."""
+    found = _REF_REMOTE_OR_HEAD.match(ref)
+    if not found:
+        return False
+    name = ref[found.end():]
+    return name.startswith(LEDGER_REF_PREFIX) or name.startswith(ARCHIVE_REF_PREFIX + LEDGER_REF_PREFIX)
+
+
 def _list_refs(cwd):
-    """Return every `refs/heads` and `refs/remotes` ref name.
+    """Return every `refs/heads` and `refs/remotes` ref name that can hold a home: each one except a ledger ref.
 
     A non-zero exit here means the REPOSITORY itself could not be read (a `.git` file
     pointing at a missing gitdir, for one) -- item 9 names this as a stand-down, not a
@@ -391,7 +415,7 @@ def _list_refs(cwd):
     run = _run_git(cwd, ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])
     if run.returncode != 0:
         raise _GitFailure("for-each-ref exited %s: %s" % (run.returncode, (run.stderr or "")[:200]))
-    return [line for line in run.stdout.splitlines() if line.strip()]
+    return [line for line in run.stdout.splitlines() if line.strip() and not _is_ledger_ref(line.strip())]
 
 
 def _batch_types(cwd, pairs, timeout=None):
@@ -417,7 +441,7 @@ MAIN_REFS = ("refs/heads/main", "refs/remotes/origin/main")
 
 def _fast_refs(git_path):
     """The refs a home is read from first. A home on any of them also sits under the all-refs list the slow
-    path searches (`_list_refs` lists every refs/heads and refs/remotes ref), so a hit here is the answer the
+    path searches (`_list_refs` lists every refs/heads and refs/remotes ref except a ledger ref), so a hit here is the answer the
     slow path would give. A step file lives on the record branch, so a step path reads that ref; the ref is
     read from its home, hooks/override.py, and never copied here. A path whose home cannot be read there
     reads only the refs of MAIN_REFS."""

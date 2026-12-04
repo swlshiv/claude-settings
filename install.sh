@@ -1374,6 +1374,14 @@ if [ "$CLOUD" != 1 ] && [ -f "$SRC/package-lock.json" ]; then
   if command -v npm >/dev/null 2>&1; then
     if npm_out=$(cd "$SRC" && npm ci --ignore-scripts --no-audit --no-fund 2>&1); then
       log "npm ci ran in $SRC"
+      # The browser build that the pinned playwright wants, for bin/shoot. Once per install; playwright skips a build it holds.
+      # PLAYWRIGHT_BROWSERS_PATH, when set, passes through to it unchanged. Run from the clone root so npx finds this playwright.
+      if pw_out=$(cd "$SRC" && npx playwright install chromium-headless-shell 2>&1); then
+        log "playwright chromium-headless-shell installed for $SRC"
+      else
+        log "WARNING: npx playwright install chromium-headless-shell failed in $SRC; bin/shoot cannot run until it passes. Last lines of its output:"
+        printf '%s\n' "$pw_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done
+      fi
     else
       log "WARNING: npm ci failed in $SRC; the plain-english-map skill cannot load typescript until it passes. Last lines of its output:"
       printf '%s\n' "$npm_out" | tail -n 5 | while IFS= read -r l; do log "  $l"; done

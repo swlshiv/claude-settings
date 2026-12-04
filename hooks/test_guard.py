@@ -237,6 +237,7 @@ FAMILIES = {
     "browser-keychain": "a Chromium launched with no mock keychain: a shell command, a script a command runs or writes, the Playwright CLI and a Chromium binary are refused without both switches; a Write, Edit or MultiEdit of a script is judged on the launches it adds; the flagged, other-browser, --version, commented and quoted forms pass",
     "load-brake": "the machine-load brake: busy and full on start calls, full on an agent's or a lane session's shell or file write (a lane session's own record tags cs-build:lane), the reader seam, no child process, no per-call read, no CPU read or wait, the cloud full-disk refusal of a start (CLAUDE_CODE_REMOTE=true reads the disk once at a start, and nothing on a running agent or lane), the neutral load every other family's lane call meets",
     "agent-remote-tools": "an agent's call to an outward claude-code-remote tool is refused; the session's own call, an agent_type with no agent_id, and the read tools keep their verdict",
+    "agent-browser-file-open": "an agent's call (a non-empty agent_id) that opens a file: URL through mcp__Claude_Browser__ or mcp__remote-devices__Claude_Browser__ navigate, preview_start, or a browser_batch item of navigate or preview_start is refused, naming `shoot --file <path>`; the main session's call, an empty agent_id, a localhost, https or back URL, and a batch of https items keep their verdict",
     "agent-no-mcp-tools": "an agent's call to an MCP tool that the settings.json allow list does not cover is refused by agent-no-mcp-tools, with the reason that an agent cannot answer a permission prompt; the session's own call, a covered tool, and an outward claude-code-remote tool keep their verdict",
     "start-session-audit": "the one PostToolUse command for start_session: a start with an unread handoff prints the stop line (interrupt_session or archive_session), no model is a reason to flag (a Haiku start included), and any other start prints nothing",
     "ci-wait-cap": "the CI-wait cap: a send_later whose message says it waits on CI (the word CI or checks, PR run or PR runs, workflow run or workflow runs, check run, pipeline, or GitHub Actions) is refused past the cap in cap_minutes(), by delay_minutes (a number or a digit string) or an at time (with or without an offset); a call that is not about CI, a CI call at the cap, and a copy whose data file moves the limit are judged against that cap",
@@ -1086,6 +1087,31 @@ for _prefix, _family_name in LOG_RULE_FAMILY:
         sys.exit("fixture setup failed: log family prefix %r matches %d log checks, want 1"
                  % (_prefix, len(_hits)))
     LOG_FAMILY[_hits[0]] = _family_name
+
+
+# B4, ruling 59a: the clock the ready budget counts from is the guard's load start. guard.py sets guard_merge's HOOK_START to its own
+# _load_start after its load loop. Both names are read with getattr, so a name that is absent is an assert, not a crash.
+RB_B4_LABEL = "ready-budget: guard_merge counts its budget from the guard's load start, _load_start (ruling 59a)"
+
+
+def rb_case_guard_hands_its_load_start_to_guard_merge():
+    guard = _load_guard_module()  # the guard under test, loaded in this process; its load loop runs at import
+    merge = sys.modules.get("guard_merge")
+    if merge is None:
+        return False, "scope: guard.py loaded no guard_merge module, so no clock is handed over"
+    hook_start = getattr(merge, "HOOK_START", None)
+    load_start = getattr(guard, "_load_start", None)
+    if not isinstance(hook_start, (int, float)) or isinstance(hook_start, bool):
+        return False, "guard_merge.HOOK_START is %r, want guard's load start: the ready budget counts from the first read" % (hook_start,)
+    if not isinstance(load_start, (int, float)) or isinstance(load_start, bool):
+        return False, "guard.py holds no load start (_load_start) to hand guard_merge"
+    if hook_start != load_start:
+        return False, "guard_merge.HOOK_START is %r, want guard's _load_start %r" % (hook_start, load_start)
+    return True, "guard_merge counts its budget from guard's load start, %r" % (load_start,)
+
+
+LOG_FAMILY[RB_B4_LABEL] = "ready-mcp-mark-guard"
+LOG_CHECKS = LOG_CHECKS + ((RB_B4_LABEL, rb_case_guard_hands_its_load_start_to_guard_merge),)
 
 # A case or log check with a family that FAMILIES does not name would hide from GUARD_FAMILY.
 _UNNAMED = sorted({c["family"] for c in CASES} - set(FAMILIES))
