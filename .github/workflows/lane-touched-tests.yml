@@ -167,8 +167,10 @@ jobs:
           }
           # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
           # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
-          # as bin/ci-job runs it (decision hang-stop). skip is that constant; the case that pins this step reads it from bin/ci-job.
-          skip=mutate
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
+          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
+          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
+          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
           verdict="$PWD/bin/verdict"
           wrap=()
           run_one() {
@@ -224,8 +226,10 @@ jobs:
           }
           # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
           # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
-          # as bin/ci-job runs it (decision hang-stop). skip is that constant; the case that pins this step reads it from bin/ci-job.
-          skip=mutate
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
+          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
+          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
+          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
           verdict="$PWD/bin/verdict"
           wrap=()
           run_one() {
@@ -279,8 +283,10 @@ jobs:
           }
           # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
           # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
-          # as bin/ci-job runs it (decision hang-stop). skip is that constant; the case that pins this step reads it from bin/ci-job.
-          skip=mutate
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant, read from bin/ci-job's source with ast and never by running it.
+          # An empty read is red: an empty skip would match every path and run every file bare. buffer.write keeps a CR off the value on Windows.
+          skip=$(python -c 'import ast, sys; t = ast.parse(open("bin/ci-job", encoding="utf-8").read()); sys.stdout.buffer.write(next((n.value.value for n in t.body if isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "HANG_DEFAULT_SKIP" for x in n.targets)), "").encode())') || { echo "cannot read HANG_DEFAULT_SKIP from bin/ci-job"; exit 1; }
+          [ -n "$skip" ] || { echo "HANG_DEFAULT_SKIP in bin/ci-job reads empty"; exit 1; }
           verdict="$PWD/bin/verdict"
           wrap=()
           run_one() {
