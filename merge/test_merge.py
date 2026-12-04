@@ -21044,18 +21044,20 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertNotIn("is not valid", out, f"the stamp's requiredChecks {required!r} was refused at config load, so no proof rule ran: " + out)
         return rc, out
 
-    def local_draft_go(self, checks, runs, required=("all-jobs-passed",)):
+    def local_draft_go(self, checks, runs, required=("all-jobs-passed",), **gh_state):
         """A local confirm of a draft PR, run as a computer runs it. merge.Host.ready sends no REST route (route pr-ready-gh-api-cloud is unmeasured),
         so the case stands in for it: the stand-in records each number it is asked to mark and answers ready. The base's stamp names the same
-        list the host reads, so no defaults notice prints. -> (rc, output, marked numbers)."""
-        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=list(required)))))
-        self.set(draft=True, checks_seq=[checks], runs_seq=[runs])
+        list the host reads, so no defaults notice prints. `required` is a list of check names, or a stamp value ("first-proof", "none") taken as it is.
+        `gh_state` adds more fake-gh keys to the draft (runs_fail). -> (rc, output, marked numbers)."""
+        required_value = required if isinstance(required, str) else list(required)
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=required_value))))
+        self.set(draft=True, checks_seq=[checks], runs_seq=[runs], **gh_state)
         marked = []
 
         def mark_ready(n):
             marked.append(n)
             return True, ""
-        host = self.gh_host(required=list(required))
+        host = self.gh_host(required=required_value)
         host.ready = mark_ready
         with self.cloud(CLAUDE_CODE_REMOTE=None, CLAUDE_CODE_REMOTE_SESSION_ID=None):
             rc, out = self.run_merge_once("7", "--confirm", host=host)
@@ -21227,6 +21229,24 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assertEqual(marked, [], "a draft with a failed check was marked ready:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_red_draft_run_refuses_the_ready_mark_under_first_proof(self):
+        """Under first-proof the draft's head is judged by its all-jobs-passed rollup, as a local confirm judges it. The rollup is red, so the draft stays a draft."""
+        rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "fail", ""), ("checks", "pass", "")], runs=[], required="first-proof")
+        self.assertEqual(marked, [], "a red draft run under first-proof did not refuse the ready mark:\n" + out)
+        self.assertEqual(rc, 1, out)
+
+    def test_an_unknown_draft_run_read_refuses_the_ready_mark_under_first_proof(self):
+        """The draft's run list cannot be read under first-proof, so its verdict is unknown, and an unknown run is no proof of the head."""
+        rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "pass", ""), ("checks", "pass", "")], runs=[], required="first-proof",
+                                              runs_fail="HTTP 404: Not Found")
+        self.assertEqual(marked, [], "an unknown draft run under first-proof did not refuse the ready mark:\n" + out)
+        self.assertEqual(rc, 1, out)
+
+    def test_a_red_draft_check_does_not_refuse_the_ready_mark_under_none(self):  # control: green on the old code, which reads no check under none
+        rc, out, marked = self.local_draft_go(checks=[("checks", "fail", "")], runs=[("checks", "completed", "failure")], required="none")
+        self.assertEqual(marked, [7], "a red draft check under none refused the ready mark:\n" + out)
+        self.assertEqual(rc, 0, out)
 
     def test_an_unreadable_carried_proof_with_a_lane_lint_pass_refuses_under_first_proof(self):
         """The carried proof could not be read, and a PASS names the live head. Deleting unread_proof means the lift
