@@ -25,6 +25,8 @@ Contract, from decision guard-hooks-fail-closed:
   alias there hangs the guard for 30 s. For each name, the first PATH hit decides: an alias there
   skips that name, and no later folder is searched for it. Every wrapper picks what main's walk
   picks. With only the alias on PATH, a guard exits 2 with the no-python remedy and an advisory hook exits 0.
+  With PATH set, empty included, the walk forks no subshell. Only where PATH is unset in the shell may a wrapper run
+  main's `$(command -v)` lookup, inside that branch (the no-fork case checks it as text).
 - The guard split: a copied guard.py takes split_segments from its
   own guard_core.py sibling, never the real one. With the sibling missing, a Bash call is refused with
   the reinstall step named (decision guard-hooks-fail-closed), and one fallback line naming
@@ -1022,31 +1024,73 @@ def ci_no_cat_case():
 
 
 FORK_TEXT = "$(command -v"  # a subshell fork that asks the PATH for one candidate name's file
+# The PATH-unset branch: the then-clause of `if [ -z "${PATH+x}" ]; then`, or the else-clause of `if [ -n "${PATH+x}" ]; then`.
+UNSET_IF = re.compile(r'\bif\s+\[\s*-([zn])\s+"?\$\{PATH\+x\}"?\s*\]\s*;\s*then\b')
+BLOCK_WORD = re.compile(r"\b(if|else|fi)\b")
 
 
-def forks_per_name(command):
-    return FORK_TEXT in command
+def unset_branch_spans(command):
+    """The [start, end) spans of the command text that run only when PATH is unset in the shell: the then-clause of an
+    `if [ -z "${PATH+x}" ]`, or the else-clause of an `if [ -n "${PATH+x}" ]`. A span ends at the fi that closes its own if,
+    so a nested if counts once. A text check: it reads the keywords and holds no shell parser."""
+    spans = []
+    for guard in UNSET_IF.finditer(command):
+        depth, else_at, close = 0, None, len(command)
+        for word in BLOCK_WORD.finditer(command, guard.end()):
+            if word.group(1) == "if":
+                depth += 1
+            elif word.group(1) == "else" and depth == 0 and else_at is None:
+                else_at = word
+            elif word.group(1) == "fi":
+                if depth == 0:
+                    close = word.start()
+                    break
+                depth -= 1
+        if guard.group(1) == "z":
+            spans.append((guard.end(), else_at.start() if else_at else close))
+        elif else_at:
+            spans.append((else_at.end(), close))
+    return spans
+
+
+def forks_outside_unset_branch(command):
+    """True when a $(command -v) fork sits outside every PATH-unset branch (unset_branch_spans)."""
+    spans = unset_branch_spans(command)
+    for fork in re.finditer(re.escape(FORK_TEXT), command):
+        if not any(start <= fork.start() < end for start, end in spans):
+            return True
+    return False
 
 
 def no_fork_case():
-    """Every python hook wrapper holds no $(command -v) subshell. A text check, a proxy for the fork (test-practices P1): the
-    stand-in log counts programs, and a subshell fork is not a program start. The scope is checked first (P7)."""
+    """Every python hook wrapper holds $(command -v) only inside the PATH-unset branch (unset_branch_spans). A text check, a
+    proxy for the fork (test-practices P1): the stand-in log counts programs, and a subshell fork is not a program start.
+    With PATH set, empty included, the walk forks nothing. The scope is checked first (P7)."""
     def check():
         wrappers = launcher_wrappers()
         if not wrappers:
             return False, "scope: no python hook wrapper found in settings.json"
-        bad = [i for i, _s, h in wrappers if forks_per_name(command_of(h))]
-        return not bad, "%d of %d python hook wrappers fork $(command -v) per candidate name, e.g. %s" % (
+        bad = [i for i, _s, h in wrappers if forks_outside_unset_branch(command_of(h))]
+        return not bad, "%d of %d python hook wrappers fork $(command -v) outside the PATH-unset branch, e.g. %s" % (
             len(bad), len(wrappers), bad[:1])
     return check
 
 
 def no_fork_control_case():
-    """Green control beside no_fork_case: the same predicate passes a walk with no subshell and flags the subshell form."""
+    """Green control beside no_fork_case, on samples of known shape. The predicate passes a walk with no subshell and a fork in
+    either PATH-unset form (the then-clause of -z, the else-clause of -n). It flags a fork in the PATH-set clause and a fork
+    outside any branch."""
+    samples = [
+        ('for p in python3 python; do exec "$p" "$g"; done', False),
+        ('if [ -z "${PATH+x}" ]; then c=$(command -v "$p"); else exec "$g"; fi', False),
+        ('if [ -n "${PATH+x}" ]; then exec "$g"; else c=$(command -v "$p"); fi', False),
+        ('if [ -n "${PATH+x}" ]; then c=$(command -v "$p"); else exec "$g"; fi', True),
+        ('c=$(command -v "$p") || continue', True),
+    ]
     def check():
-        clean = not forks_per_name('for p in python3 python; do exec "$p" "$g"; done')
-        flagged = forks_per_name('c=$(command -v "$p") || continue')
-        return clean and flagged, "walk without a subshell passes: %s; subshell form flagged: %s" % (clean, flagged)
+        got = [forks_outside_unset_branch(text) for text, _want in samples]
+        want = [w for _text, w in samples]
+        return got == want, "outside-branch flags per sample %s, want %s" % (got, want)
     return check
 
 
@@ -1124,8 +1168,8 @@ def wrapper_start_cases():
     ci += [
         ("ci_wake: a plain Bash call starts no cat, grep, uname or python process", ci_plain_starts_case()),
         ("ci_wake: the bash path holds no $(cat)", ci_no_cat_case()),
-        ("no subshell fork: every python hook wrapper holds no $(command -v)", no_fork_case()),
-        ("no subshell fork control: a walk with no subshell passes the same check", no_fork_control_case()),
+        ("no subshell fork: $(command -v) only in the PATH-unset branch of every python hook wrapper", no_fork_case()),
+        ("no subshell fork control: the same check passes the unset-branch forms and flags the rest", no_fork_control_case()),
         ("ci_wake: the bash path pipes to no grep", ci_no_grep_pipe_case()),
         ("ci_wake: each handler keeps timeout 3600 and asyncRewake true", ci_keeps_async_case()),
     ]
