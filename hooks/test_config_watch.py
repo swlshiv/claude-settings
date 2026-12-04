@@ -541,6 +541,30 @@ def old_shape_baseline(project):
 
 # --------------------------------------------------------------------------- the run
 
+# --------------------------------------------------------------------------- the expiry at spawn
+#
+# Once config_watch stops running on every Edit and Write, nothing else reads `_agentCapUntil` before an
+# Agent spawn. So the guard must refuse a spawn that runs under a lift whose deadline has passed. The deadline
+# is a fixed instant in 2001: the verdict never reads the real date, because any real date is past it.
+
+SPAWN_PASSED_UNTIL = "2001-01-01T00:00:00Z"
+SPAWN_CALL = {"description": "probe", "prompt": "probe", "subagent_type": "general-purpose", "model": "sonnet"}
+
+
+@case("an Agent spawn under a lift past its deadline is refused", "spawn", kind="lift_past")
+def spawn_under_passed_lift(project):
+    write(project.settings, cap_json(model="opus", force="1", until=SPAWN_PASSED_UNTIL))
+    decision = project.pre("Agent", SPAWN_CALL)
+    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+
+
+@case("an Agent spawn under a sonnet cap past its deadline is allowed", "spawn", kind="sonnet_passed")
+def spawn_under_passed_sonnet(project):
+    write(project.settings, cap_json(model="sonnet", force="1", until=SPAWN_PASSED_UNTIL))
+    decision = project.pre("Agent", SPAWN_CALL)
+    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+
+
 def expectation(entry, result):
     """Return (ok, note) for one finished case."""
     group = entry["group"]
@@ -581,6 +605,13 @@ def expectation(entry, result):
                 return (False, "reverted, but the message never says the field is in env: "
                         "it reads as plain 'missing' instead -- got: %r" % message)
             return (True, "reverted, and the message names the env block")
+    if group == "spawn":
+        refused = result["pre"] != "allow"
+        if entry["kind"] == "lift_past":
+            return (refused, "refused the spawn under a lift past its deadline" if refused else
+                    "allowed a spawn under a lift past its deadline: nothing reads _agentCapUntil before a spawn")
+        return ((not refused), "allowed: no lift is in force" if not refused else
+                "refused a spawn under a sonnet cap: a cap at sonnet is no lift")
     if group == "compat":
         if lifted:
             return (False, "cap STILL LIFTED: the watch missed it")
