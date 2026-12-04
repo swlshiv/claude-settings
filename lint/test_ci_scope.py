@@ -603,9 +603,11 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertEqual(run([p]), want)
 
     def test_guard_sibling_edit_sets_the_same_flags_as_guard_py(self):
+        # guard.py is in the sim-test suite's import closure (bin/sim-lease loads the brake, which imports the guard family),
+        # so an edit to it also sets shell_macos: the PR step that runs that suite starts.
         want = run(["hooks/guard.py"], existing=["hooks/guard.py"])
-        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "code", "guard", "sweep"],
-                         want_false=["checks_windows_merge", "shell_macos", "pointer_windows"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "shell_macos", "code", "guard", "sweep"],
+                         want_false=["checks_windows_merge", "pointer_windows"])
         for p in self.GUARD_SIBLINGS:
             with self.subTest(path=p):
                 self.assertEqual(run([p], existing=[p]), want)
@@ -780,6 +782,26 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertIn("hooks/_nowindow.py", reached, "the walk does not reach the module copy_tool copies")
         misses = sorted(p for p in reached if "shell_macos" not in self.true_set(run([p], existing=[p])))
         self.assertEqual(misses, [], "the sim-test suite reads these files, and an edit to each sets no shell_macos")
+
+    # The sim-test suite's macOS job starts on no pull request (owner, 01:33 CST Nov 16: "turn off all mac runs for now"), so a change
+    # to the suite's closure ran no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
+    # Each scope flag its job and step read is true except shell_macos, which the case sets. Named failure: no ubuntu job runs the
+    # suite, or its step does not run under shell_macos alone.
+    def test_sim_test_suite_runs_on_a_pull_request_in_an_ubuntu_job_when_shell_macos_is_set(self):
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            jobs = split.all_jobs(f.read())
+        hits = [(name, job, st) for name, job in jobs.items() if job["os"] == "ubuntu-latest"
+                for st in job["steps"] if st.get("run") == "bash lint/test_sim_test.sh"]
+        self.assertTrue(hits, "no ubuntu job runs `bash lint/test_sim_test.sh`, so the suite runs on no pull request")
+        for name, job, st in hits:
+            step = st.get("name")
+            reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{job['if']} {st.get('if')}")) | {"shell_macos"}
+            on = {flag: "true" for flag in reads}
+            with self.subTest(job=name, step=step):
+                self.assertTrue(split.runs_with_values(job, st, "pull_request", on),
+                                f"{name}: step {step!r} does not run on a pull request when shell_macos is set")
+                self.assertFalse(split.runs_with_values(job, st, "pull_request", dict(on, shell_macos="false")),
+                                 f"{name}: step {step!r} runs on a pull request with shell_macos unset")
 
     # bin/duo-fold and its suite run in the shell-macos job only, like bin/sim-test (bash 3.2 on macOS).
     # Named failure: without the arm, bin/duo-fold turns every flag on, and the suite turns on `code` alone.
