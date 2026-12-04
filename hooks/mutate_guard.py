@@ -3172,8 +3172,8 @@ MUTATIONS = [
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
      "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
-    # The take anchor follows take's call form, which now passes the rule and the lifted set. A test-only re-point of a
-    # mutation anchor is covered by the owner's process-only ruling of 2026-10-19 00:07 CDT (decision owner-override), after round 3.
+    # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
+    # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
      'return _take_override(session_id, agent_id, at, rule, lifted) or opus or step',
      'return opus or step',
