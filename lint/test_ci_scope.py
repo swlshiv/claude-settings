@@ -2271,7 +2271,8 @@ class ModTestsRunsEveryCheck(unittest.TestCase):
 
     def listing(self, tree):
         """The .mjs files under mods/ in the order find lists them. The mod phase lists a subset of these in the same order."""
-        r = subprocess.run(["find", "mods", "-type", "f", "-name", "*.mjs"], cwd=tree, capture_output=True, text=True, check=True)
+        # Through bash, as mod-tests.sh runs find: on Windows a bare `find` is System32's find.exe, which exits 2.
+        r = subprocess.run([BASH, "-c", 'find mods -type f -name "*.mjs"'], cwd=tree, capture_output=True, text=True, check=True)
         return r.stdout.split()
 
     def tree_listing_check(self, name, check_last):
