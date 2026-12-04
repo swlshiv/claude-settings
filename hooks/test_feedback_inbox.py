@@ -2946,6 +2946,28 @@ def case_closed_note_without_a_home_blocks():
         expect_block("close home: %r blocks" % item, p, named=("fb-0958-4",))
 
 
+# A refusal's clauses are cut at a sentence stop, a semicolon, a colon or a line end. A clause that names the ledger
+# is the one a reader takes as the rule for the ledger.
+LEDGER_CLAUSE_END = re.compile(r"[.;:!]\s|\n")
+LEDGER_SENDS = re.compile(r"\b(push|pushed|commit|put|write|save|copy|move)\b", re.IGNORECASE)
+
+
+def ledger_clauses(reason):
+    return [c for c in LEDGER_CLAUSE_END.split(reason) if "ledger" in c.lower()]
+
+
+def says_ledger_sheet_is_no_home(reason):
+    """True when a clause that names the ledger also says it is no home."""
+    return any(re.search(r"\b(not|no|never)\b|n't\b", c, re.IGNORECASE) and re.search(r"\bhomes?\b", c, re.IGNORECASE)
+               for c in ledger_clauses(reason))
+
+
+def sends_a_note_to_ledger(reason):
+    """True when the reason names `push-ledger`, or a clause that names the ledger tells the reader to put content
+    there."""
+    return "push-ledger" in reason or any(LEDGER_SENDS.search(c) for c in ledger_clauses(reason))
+
+
 def case_closed_note_with_a_home_passes():
     """A closed note with a tracked file, a step on a lane branch, or a page passes. So do a closed question
     and an open note. A file that exists only on the ledger branch is no home: a closed note homed to it blocks."""
@@ -2965,6 +2987,13 @@ def case_closed_note_with_a_home_passes():
               cwd=ledger_repo())
     expect_block("close home: a closed note homed to a file only on a ledger branch blocks", p,
                  named=("fb-0958-4",))
+    reason = block_reason(p) or ""
+    check("close home: the ledger refusal says a ledger sheet is not a home",
+          says_ledger_sheet_is_no_home(reason), reason)
+    check("close home: the ledger refusal still names the homes that are: a tracked file, a step, a page",
+          all(word in reason.lower() for word in ("tracked", "step", "page")), reason)
+    check("close home: the ledger refusal names no ledger write as its remedy",
+          not sends_a_note_to_ledger(reason), reason)
 
 
 # Task homes: a task may name a step, as a closed note may. A ruling may not: steps hold tasks, not rulings.
