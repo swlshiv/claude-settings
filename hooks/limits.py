@@ -10,6 +10,7 @@ import os
 import re
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+COMMAND_HOOK_ROW = "command-hook-timeout"  # the app's own limit for a command hook: the one home of this id, read by each judge hook
 NAMES_OWNER = re.compile(r"\bowner\b", re.IGNORECASE)  # matches the word "owner" alone, so every wording of the owner needs owner_picked
 # Phrases that name a lane, a session or a self-pick as the one who picked the number. They match picker wording only,
 # never the bare words, because an outside source may say "session transcripts" and a note may say "this lane".

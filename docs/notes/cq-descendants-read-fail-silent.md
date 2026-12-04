@@ -1,0 +1,1 @@
+- cq-descendants-read-fail-silent: On PR 4305 (the compile-queue kill-tree PR), `descendants` in `hooks/_nowindow.py` (the process-tree reader) returns [] with no log when its process-table read fails or times out (its `except` clause). The TERM then reaches only the child, and the tree below it runs on. Seen: 2026-12-04 x1

@@ -28,7 +28,7 @@
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
       "source_kind": "outside-doc",
-      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it."
+      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), except local_time on UserPromptSubmit, which keeps its present 30 s (the Mac lane's pick 93a of 02:57 CST Dec 4, 2026, not an owner ruling; the owner was told and may overrule). The judges that fail open on a timeout read it for their own call too, except the send-message judge, whose inner limits stay fixed until the second PR because its wording check can hold a refusal while the busy call runs (the Sim Manager's pick, not an owner ruling). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
     },
     {
       "id": "compaction-blocking-margin",
@@ -234,17 +234,6 @@
       "date": "2026-12-03",
       "source_kind": "outside-measured",
       "note": "Owner ruling 65a (\"ya\", 11:17 CST Dec 3 2026). The value is the max over all 40 samples (set 1 and set 2 together), because the reserve must cover a loaded machine too; that is the re-measure lane's pick, owner to confirm. It equals set 1's max, so the value did not change. The agent scan stops once the call's budget left is at or below it, so the head read that follows keeps its time. Measured on Windows only: Mac and cloud are unmeasured. A shell selector that is a branch or empty adds a pull request list read, which this block did not time."
-    },
-    {
-      "id": "reply-judge-model-seconds",
-      "value": 45,
-      "unit": "s",
-      "imposer": "owner",
-      "owner_picked": true,
-      "source": "owner, 21:54 CST Dec 3 2026: \"approved\" (keep xhigh and raise the limit to 45 s)",
-      "date": "2026-12-03",
-      "source_kind": "owner-ruling",
-      "note": "How long the reply judge waits for its one model call. The Stop row in settings.json allows 50."
     },
     {
       "id": "review-rounds",
