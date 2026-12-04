@@ -59,6 +59,12 @@ MAC_ONE = ["lint/test_mac_00.py"]
 MAC_FULL = ["lint/test_mac_%02d.py" % i for i in range(40)]
 WIN_CMD = "python"  # the interpreter a Windows test runs under, in the selector's map
 MAC_CMD = "python3"  # the interpreter a macOS test runs under, in the selector's map
+LINUX_FIVE = ["lint/test_lin_%02d.py" % i for i in range(5)]  # a Linux pick of five, already in path order
+LINUX_CMD = "python3"  # the interpreter a Linux test runs under, in the selector's map
+LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 2"  # the name of a Linux shard's matrix entry: the run job's check run carries it
+LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 2"
+LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 2, 4)]  # shard i mod 2 over the sorted pick: shard 1 takes the even positions
+MATRIX_COMMANDS = "${{matrix.commands}}"  # squashed: a step env value reads its own shard's command map
 
 COMMANDS_MACOS = "${{needs.touched.outputs.commands_macos}}"  # squashed: a step env value reads the macOS command map
 COMMANDS_WINDOWS = "${{needs.touched.outputs.commands_windows}}"
@@ -165,15 +171,15 @@ def read_outputs(path):
     return found
 
 
-def selector_outputs(windows, macos):
+def selector_outputs(windows, macos, linux=()):
     """The selector's GITHUB_OUTPUT values for these lists, written by the selector's own write_outputs."""
     spec = importlib.util.spec_from_file_location("touched_tests", SELECTOR)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    cmds = {"windows": {f: WIN_CMD for f in windows}, "macos": {f: MAC_CMD for f in macos}}
+    cmds = {"windows": {f: WIN_CMD for f in windows}, "macos": {f: MAC_CMD for f in macos}, "linux": {f: LINUX_CMD for f in linux}}
     out = os.path.join(fresh_dir(), "select-output.txt")
     with mock.patch.dict(os.environ, {"GITHUB_OUTPUT": out}):
-        module.write_outputs(list(windows), list(macos), cmds)
+        module.write_outputs(list(windows), list(macos), cmds, list(linux))
     return read_outputs(out)
 
 
@@ -774,6 +780,24 @@ class RunStepBinding(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, f"the Windows run step exits {proc.returncode}: {proc.stderr.strip()}")
         self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in WIN_FULL],
                          "the Windows run step runs other files or another interpreter than the listed Windows files")
+
+    def test_the_linux_run_step_reads_its_own_shards_commands_and_files(self):
+        bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
+        self.assertTrue(bound, "no step of the run job reads matrix.commands, so a Linux shard has no command map of its own")
+        self.assertTrue(has_value(bound[0], MATRIX_FILES), "the Linux run step does not read matrix.files")
+
+    def test_the_linux_run_step_runs_only_its_shards_list(self):
+        bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
+        self.assertTrue(bound, "no step of the run job reads matrix.commands, so a Linux shard has no command map of its own")
+        sel = selector_outputs(WIN_ONE, MAC_ONE, LINUX_FIVE)
+        entry = next((e for e in entries_of(sel["matrix"]) if e.get("name") == LINUX_SHARD_1), None)
+        self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of five: {sel['matrix']}")
+        outputs = job_outputs(job_block(read_lane(), "touched"))
+        env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
+        proc, recorded = run_step(bound[0], env_values, "Linux")
+        self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode}: {proc.stderr.strip()}")
+        self.assertEqual(recorded, [f"{LINUX_CMD} {f}" for f in LINUX_SHARD_1_FILES],
+                         "the Linux run step runs other files than its shard's list, or another interpreter")
 
 
 class ReaderIgnoresComments(unittest.TestCase):

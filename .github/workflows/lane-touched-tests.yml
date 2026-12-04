@@ -2,7 +2,7 @@ name: lane-touched-tests
 
 # A lane PR is a draft, and checks.yml skips every job on a draft (decision draft-until-reviewed), so a test that
 # fails on Windows or macOS alone first shows in the batch. This workflow runs only the test files a draft touches,
-# on Windows and macOS. Every job skips on a ready PR. It is not in checks.yml,
+# on Windows, macOS and Linux. Every job skips on a ready PR. It is not in checks.yml,
 # not in all-jobs-passed and not a required check. The selector is .github/scripts/touched-tests.py: it names each
 # touched test it does not run, and exits non-zero on a diff it cannot read, and on an unguarded POSIX-only call that a touched
 # heavy suite adds.
@@ -36,6 +36,7 @@ jobs:
       matrix: ${{ steps.legs.outputs.matrix }}
       commands_windows: ${{ steps.select.outputs.commands_windows }}
       commands_macos: ${{ steps.select.outputs.commands_macos }}
+      commands_linux: ${{ steps.select.outputs.commands_linux }}
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
@@ -91,7 +92,7 @@ jobs:
           case "${HEAD_REF:-}" in
             batch-*)
               echo "touched-tests: the head branch starts with batch-, so this draft run selects no tests"
-              printf '%s\n' 'any=false' 'matrix={"include": []}' 'commands_windows={}' 'commands_macos={}' >> "$GITHUB_OUTPUT"
+              printf '%s\n' 'any=false' 'matrix={"include": []}' 'commands_windows={}' 'commands_macos={}' 'commands_linux={}' >> "$GITHUB_OUTPUT"
               exit 0 ;;
           esac
           python .github/scripts/touched-tests.py
@@ -105,10 +106,11 @@ jobs:
         env:
           MATRIX: ${{ steps.select.outputs.matrix }}
         run: |
-          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("windows-latest", "macos-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
+          python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("windows-latest", "macos-latest", "ubuntu-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    name: run (${{ matrix.os }})
+    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 2`), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
+    name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
     # The macOS leg runs on the label in the repository variable MAC_RUNS_ON when the pull request is from this repository, and on
@@ -225,6 +227,53 @@ jobs:
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
             if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+          done <<< "$list"
+          exit "$failed"
+
+      # The Linux twin of the macOS step: the same body with the shard's command map. A PowerShell test is skipped here (exit 77):
+      # the Windows PowerShell step runs it, and this leg has no PowerShell step.
+      - name: Run the touched Linux tests
+        if: ${{ runner.os == 'Linux' }}
+        shell: bash
+        env:
+          FILES: ${{ matrix.files }}
+          # This shard's map of path to interpreter: the matrix entry holds only the files of this shard.
+          COMMANDS: ${{ matrix.commands }}
+        run: |
+          set -u
+          # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
+          # system's selector map). buffer.write keeps the newlines LF on Windows.
+          list=$(python -c 'import json, os, sys; c = json.loads(os.environ["COMMANDS"]); sys.stdout.buffer.write(("".join(f + "\t" + c.get(f, "") + "\n" for f in json.loads(os.environ["FILES"]))).encode())') || { echo "cannot read the file list"; exit 1; }
+          [ -n "$list" ] || { echo "the file list is empty, but the selector said any=true"; exit 1; }
+          # The command is text from a workflow file, so only these fixed forms run, as an array and never through
+          # eval. Any other command is printed and the file is red.
+          pick_cmd() {
+            case "$1" in
+              sh|bash|node|python|python3) cmd=("$1") ;;
+              "node --test") cmd=(node --test) ;;
+              *) echo "no runner for the command '$1'"; return 1 ;;
+            esac
+          }
+          run_one() {
+            case "$1" in
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              # 77 is a skip: the Windows PowerShell step runs a PowerShell test; this step has none.
+              *.test.ps1) return 77 ;;
+              *.py) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              *) echo "no runner for $1"; return 1 ;;
+            esac
+          }
+          failed=0
+          while IFS=$'\t' read -r f c; do
+            echo "::group::$f"
+            # No stdin from the loop: a test that reads it would eat the rest of the list.
+            if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
+            echo "::endgroup::"
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 

@@ -31,7 +31,8 @@
 #    holder of that device's lock is waited for (SIM_TEST_LOCK_WAIT seconds, then refused). A dead holder is taken over.
 #    A lock folder with no pid file counts as held for 60 s, then it is taken over.
 #  - Its own boot takes the lease for its role (`sim-lease take --device duo|pro --udid`) before simctl boot. At a 5-minute
-#    load of 100 or a 1-minute load of 60 it waits, then exits 1 with no boot. The lease is released on every exit, INT and
+#    load per CPU of 4.0 or more (the per-CPU limit, judge_cpu in hooks/guard_load_brake.py) it waits, then exits 1 with no
+#    boot. The 1-minute load is not judged. The lease is released on every exit, INT and
 #    TERM too. The reuse path takes no lease.
 #  - Every xcodebuild call carries `-collect-test-diagnostics never`, so a failed UI test starts no simctl diagnose
 #    (up to 10 minutes). A caller's own `-collect-test-diagnostics VALUE` wins: its value stays, with no second copy.
@@ -246,10 +247,13 @@ cat > "$stubs/defaults" <<'SH'
 echo "host-defaults $*" >> "$RUN/calls"
 exit 1
 SH
-# sysctl: the load line sim-lease reads (`sysctl -n vm.loadavg`). A case writes $RUN/loadavg; with none the load is idle.
-# Each read is logged to $RUN/load_reads, so a case can count the polls of a waiting take.
+# sysctl: `sysctl -n hw.ncpu` answers a fixed 8 CPUs, so the per-CPU load never reads the host: a 5-minute load of 100 is 12.50
+# per CPU, over the 4.0 limit on any host. `sysctl -n vm.loadavg` is the load line sim-lease reads. A case writes $RUN/loadavg;
+# with none the load is idle. Each load read is logged to $RUN/load_reads, so a case can count the polls of a waiting take.
+# The CPU count is not a load read, so it is not logged.
 cat > "$stubs/sysctl" <<'SH'
 #!/bin/sh
+case "$*" in *hw.ncpu*) echo 8; exit 0;; esac
 echo read >> "$RUN/load_reads"
 if [ -f "$RUN/loadavg" ]; then cat "$RUN/loadavg"; else echo "{ 0.50 0.50 0.50 }"; fi
 SH
@@ -794,18 +798,20 @@ need "steps are run only" steps_are "run "
 need "no record line" test "$(record_lines)" -eq 0
 end_case "52 reuse path: the Duo it reuses gets no sim-boots.jsonl line"
 
-# copy_tool DIR: a copy of the script under test and of sim-lease in DIR/bin, with the one hook sim-lease imports in DIR/hooks,
-# so no sim_boot_record.py is there. The list file beside the script is copied too, when it exists. A case that puts a file
-# beside the copy's script uses it; the real bin/ is never touched.
+# copy_tool DIR: a copy of the script under test and of sim-lease in DIR/bin, and a copy of hooks/ in DIR/hooks without
+# sim_boot_record.py, so the record call finds no hook. sim-lease imports judge_cpu from hooks/guard_load_brake.py, and that
+# module's imports, so the whole folder comes along. The list file beside the script is copied too, when it exists. A case
+# that puts a file beside the copy's script uses it; the real bin/ is never touched.
 copy_tool() {
   rm -rf "$1"
-  /bin/mkdir -p "$1/bin" "$1/hooks"
-  cp "$script" "$1/bin/sim-test"; cp "$sim_lease" "$1/bin/sim-lease"; cp "$root/hooks/_nowindow.py" "$1/hooks/"
+  /bin/mkdir -p "$1/bin"
+  cp "$script" "$1/bin/sim-test"; cp "$sim_lease" "$1/bin/sim-lease"
+  cp -R "$root/hooks" "$1/hooks"; rm -f "$1/hooks/sim_boot_record.py"
   if [ -f "$(dirname "$script")/sim-noise-services" ]; then cp "$(dirname "$script")/sim-noise-services" "$1/bin/"; fi
   chmod +x "$1/bin/sim-test" "$1/bin/sim-lease"
 }
 
-# A copy of the tool and its sim-lease, with a hooks folder that holds only what sim-lease imports: the record call finds no hook. It must print nothing, and the
+# A copy of the tool and its sim-lease, with hooks/ minus sim_boot_record.py: the record call finds no hook. It must print nothing, and the
 # run must still boot, test and shut down with xcodebuild's exit code.
 fresh; ps_stub; devices_json "$DUO1"
 copy_tool "$work/nohooks"
@@ -846,7 +852,8 @@ need "no xcodebuild call" test "$(grep -c ^xcodebuild "$calls")" -eq 0
 need "waited: the load was read at least twice" load_polls_at_least 2
 need "exit code is 1" rc_is 1
 need "stderr names the load" grep -Fq "5-min 100.00" "$work/run.err"
-end_case "48 own boot over a 5-minute load of 100: waits, exits 1, no boot, no xcodebuild"
+need "stderr names the per-CPU load on the stub's 8 CPUs" grep -Fq "12.50 per CPU on 8 CPUs" "$work/run.err"
+end_case "48 own boot at 12.50 per CPU (a 5-minute load of 100 on 8 CPUs): waits, exits 1, no boot, no xcodebuild"
 
 sig_case TERM
 need "lease held during xcodebuild" lease_at_xc_holds
@@ -997,7 +1004,7 @@ tool_ended() { local st; st=$(ps -o stat= -p "$tool_pid" 2>/dev/null); [[ -z $st
 # holds neither a lease nor a place.
 lease_freed_after_reap() { env -u CLAUDE_CONFIG_DIR -u CI -u GITHUB_ACTIONS HOME="$work/home" "$sim_lease" status > /dev/null 2>&1; lease_released; }
 
-# queued_duo_wait BOOTED [store]: a duo run queues behind the 5-minute load of 100, the limit a grant has now (record
+# queued_duo_wait BOOTED [store]: a duo run queues behind the per-CPU limit (a 5-minute load of 100 on 8 CPUs, record
 # sims-load-brake-only). While it waits, BOOTED is booted: yes the 18 Pro, duo a Duo of
 # slot 2 (with its store folder when the second argument is store), no nothing. Then the load falls, and the granted run
 # re-reads the booted list.
@@ -1073,7 +1080,7 @@ need "the stop line says it shut down the Duo it booted" crash_line_has "shut do
 need "shutdown of the Duo it booted" has_call "simctl shutdown $DUO1"
 end_case "74 crash loop during a hold with no CMD: exits 1, shuts the Duo down"
 
-# lease_wait_term TARGET: a duo run queues behind a 5-minute load of 100, then TERM arrives. TARGET tool sends it to the
+# lease_wait_term TARGET: a duo run queues behind the per-CPU limit (a 5-minute load of 100 on 8 CPUs), then TERM arrives. TARGET tool sends it to the
 # tool's pid alone, as a caller's own kill does; TARGET group sends it to the whole process group, as a terminal does.
 lease_wait_term() {
   fresh; set_load "{ 0.50 100.00 0.50 }"
