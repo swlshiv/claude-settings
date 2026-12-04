@@ -59,8 +59,9 @@ Hook: stall_watch.py --hook
   The job's `( )` subshell is a fork, so it holds no marker; its exec'd children do. A foreground call is
   never rewritten, with or without agent_id: Claude Code checks permission rules on a hook's rewritten
   input, so a rewrite would change what the rules see. A foreground agent call is unmarked. With no or
-  a malformed agent_id the output is as before. Windows is unchanged and unmarked (reads as unmarked,
-  which keeps a tree). Cost: no new process start, no file written; one string prepend per background
+  a malformed agent_id the output is as before. Windows is unmarked (reads as unmarked, which keeps a
+  tree): a main-session background call gets the shell-job keeper rewrite (decision windows-shell-job-keeper),
+  a worktree agent's call is unchanged. Cost: no new process start, no file written; one string prepend per background
   agent Bash call, inside the hook process that already runs per Bash call.
 
   The original stays unquoted, as top-level shell code, so a settings deny rule still sees it.
@@ -667,7 +668,10 @@ def watch(pid, log, quiet, also=(), beat=None, log_fd=None, beat_fd=None, unwatc
 
 
 def eof_backslash_literal():
-    """True when /bin/sh keeps a backslash at end of input (dash, bash 5). Bash 3.2 drops it."""
+    """True when /bin/sh keeps a backslash at end of input (dash, bash 5). Bash 3.2 drops it. Windows is always True: its shell is
+    Git Bash, bash 5, and the answer needs no child."""
+    if os.name != "posix":
+        return True
     try:
         return _nowindow.run(["/bin/sh", "-c", "printf %s \\"], capture_output=True, text=True,
                               timeout=TOOL_TIMEOUT).stdout == "\\"
@@ -754,12 +758,30 @@ def pause_seconds(command):
     return seconds if at == 0 or seconds >= SLEEP_LIMIT else 0
 
 
+SHELL_JOB_READY_WAIT = 10  # seconds the shell waits for the keeper's ready line: a start handshake, not a limit on the command; on a miss the original runs unchanged
+
+
+def shell_job_command(original):
+    """The Windows rewrite of a background call (decision stall-watch). The shell starts the keeper (_nowindow --shell-job) as a coprocess:
+    the keeper puts this shell in a job, then answers `ready` on its stdout. The original runs after that, in a subshell, as top-level
+    shell code, so a settings deny rule still sees it. When it ends on its own the shell writes `release` to the keeper's stdin, so the
+    keeper kills nothing; a shell ended from outside never writes it, and the keeper ends the job with the shell's children. If the
+    keeper cannot start or does not answer, the original runs unchanged and keeps its return code. The start handshake is a
+    bounded read, the one wait. Stderr of the handshake and the release is dropped: a keeper failure must not show in the output."""
+    if (len(original) - len(original.rstrip("\\"))) % 2 and eof_backslash_literal():
+        original += "\\"
+    keeper = os.path.join(os.path.dirname(os.path.realpath(__file__)), "_nowindow.py").replace("\\", "/")
+    return (
+        "{ coproc python " + shlex.quote(keeper) + ' --shell-job "$(cat /proc/$$/winpid)"; IFS= read -r -t %d -u "${COPROC[0]}" _; } 2>/dev/null\n'
+        % SHELL_JOB_READY_WAIT
+        + "(\n" + original + "\n\n)\nrc=$?; { trap '' PIPE; echo release >&\"${COPROC[1]}\"; } 2>/dev/null; exit $rc"
+    )
+
+
 def hook():
-    # ponytail: posix only. The rewrite needs `&`, `$!` and `wait`, and Windows has no harness
-    # shell that matches. Returning nothing leaves a Windows call unchanged, unmarked: a process
-    # that reads unmarked keeps its tree (fail-safe).
-    if os.name != "posix":
-        return 0
+    # A background call on Windows gets the shell-job keeper (shell_job_command); the stall watch below is posix only, as it
+    # needs `&`, `$!`, `wait` and `ps`. A Windows call from a worktree agent is left unchanged and unmarked, as the harness refuses a
+    # wrapped call there (decision stall-watch). A process that reads unmarked keeps its tree (fail-safe).
     try:
         call = json.load(sys.stdin)
         inp = call["tool_input"]
@@ -768,6 +790,11 @@ def hook():
         original = inp["command"]
         if inp.get("run_in_background") is not True:
             return 0  # a foreground call is never rewritten: permission rules would see the rewrite
+        if os.name != "posix":
+            if not in_agent_worktree(call):
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "updatedInput": dict(
+                    inp, command=shell_job_command(original))}}))
+            return 0
         if in_agent_worktree(call):
             # The harness refuses a wrapped background call from a worktree agent, so it gets the marker only: no
             # wrapper, log, beat file or watcher. The id is checked by the same pattern as the full wrapper.
