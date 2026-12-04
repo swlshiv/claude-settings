@@ -63,6 +63,49 @@ def mcp_allow_covers(tool: str, entries) -> bool:
                for item in entries)
 
 
+# Rule agent-browser-file-open: the one home of the built-in browser's names, in full because settings.json's guard matcher
+# lists each name whole (lint/test_settings_matcher.py). The first three are the desktop app's own, the last three the cloud
+# session's computer link. A browser_batch item names its tool short or in full.
+BROWSER_URL_TOOLS = (
+    "mcp__Claude_Browser__navigate", "mcp__Claude_Browser__preview_start",
+    "mcp__remote-devices__Claude_Browser__navigate", "mcp__remote-devices__Claude_Browser__preview_start",
+)
+BROWSER_BATCH_TOOLS = ("mcp__Claude_Browser__browser_batch", "mcp__remote-devices__Claude_Browser__browser_batch")
+BROWSER_URL_SHORT_NAMES = ("navigate", "preview_start")
+BROWSER_BATCH_ITEM_NAMES = BROWSER_URL_SHORT_NAMES + BROWSER_URL_TOOLS
+BROWSER_FILE_OPEN_REASON = (
+    "The desktop app asks the person before it opens some local files, and that card has no timeout. An agent has "
+    "no one to answer it, so the call would wait for hours. To see a local HTML file, run `shoot --file <path>` "
+    "and read the PNG it writes. A page served on a localhost or https address needs no such card. "
+    "(decision browser-prompts-are-the-apps, the app's file-open card cannot be disabled)"
+)
+
+
+def _is_file_url(url) -> bool:
+    return isinstance(url, str) and url.lstrip().lower().startswith("file:")
+
+
+def browser_file_open_hit(tool: str, tool_input) -> str:
+    """The `file:` URL (cut to 120 characters for the log) that this browser call opens, else ''. A navigate or
+    preview_start names it in `url`. A browser_batch holds `actions`, each judged by its input `url` when its name
+    is navigate or preview_start."""
+    if not isinstance(tool_input, dict):
+        return ""
+    if tool in BROWSER_URL_TOOLS:
+        url = tool_input.get("url")
+        return url[:120] if _is_file_url(url) else ""
+    if tool in BROWSER_BATCH_TOOLS:
+        actions = tool_input.get("actions")
+        for item in actions if isinstance(actions, list) else []:
+            if not isinstance(item, dict) or item.get("name") not in BROWSER_BATCH_ITEM_NAMES:
+                continue
+            item_input = item.get("input")
+            url = item_input.get("url") if isinstance(item_input, dict) else None
+            if _is_file_url(url):
+                return url[:120]
+    return ""
+
+
 LANE_EFFORT_REASON = (
     "A lane starts with the effort field set to `%s` and the whole brief as its prompt. The prompt's "
     "first non-blank line is `Grant: <the grant>, <time>`, the owner's grant that starts this lane. Set the "
