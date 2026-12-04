@@ -476,8 +476,10 @@ def chain_case(name):
     return run_case
 
 
+# With the missing-expiry branch off, this lift is still reverted, but the message reads "not a
+# parseable ISO-8601 time": the message must say "_agentCapUntil is missing".
 approved_case("an approved lift with a missing _agentCapUntil is revoked",
-              cap_json(model="opus", force="1"), "bad")
+              cap_json(model="opus", force="1"), "missing")
 approved_case("an approved lift with an unparseable _agentCapUntil is revoked",
               cap_json(model="opus", force="1", until="not-a-time"), "bad")
 approved_case("an approved lift with _agentCapUntil more than 24h ahead is revoked",
@@ -730,6 +732,13 @@ def expectation(entry, result):
                 return (False, "reverted, but the message never says the field is in env: "
                         "it reads as plain 'missing' instead -- got: %r" % message)
             return (True, "reverted, and the message names the env block")
+        if kind == "missing":
+            if lifted:
+                return (False, "cap STILL LIFTED with a missing expiry: the expiry rule missed it")
+            if "_agentCapUntil is missing" not in message:
+                return (False, "reverted, but the message never says _agentCapUntil is missing: "
+                        "got: %r" % message)
+            return (True, "reverted, and the message says _agentCapUntil is missing")
     if group == "spawn":
         refused = result["pre"] != "allow"
         if entry["kind"] == "lift_past":
