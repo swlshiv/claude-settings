@@ -20,8 +20,17 @@ The owner's own words, with their times:
 - Owner, 2026-12-02 13:25 CST, on changing the handoff's 10,000 tokens: "wait on changing this for now"
 - Owner, 2026-12-02 15:23 CST, on the one local test of the hook cap (plan 52a): "approved, but note i don't mind an immediatel paid lkocal test now, it's just 12k tokens"
 - Owner, 2026-12-02 15:40 CST, on plan 54d ("build the safe part, test the rest, then flip a row"): "go"
+- Owner, 2026-12-02 20:07 CST, on QUESTION 55 (option 55a: "one more one-cent test of plain output, then cut it at prompt and session start if the test shows the cap"): "55 a is approved"
 - Owner, 2026-12-02 20:56 CST, relayed by the session that holds the gripe lists, on 58b (the guard hook's kill goes from 60 s to the app's 600 s): "approving this for now with follow ups/re-check as a debt".
 - Owner, 2026-12-03 09:24 CST, on adding `source_kind` to each row of the home (feedback fb-0924-2): "ah understood add iii". The four kinds and their evidence are in the step-one list below.
+
+Sim Manager's reading, 2026-12-02 22:49 CST. Not an owner ruling.
+
+- The cut at session start runs at the source of each part that can grow: the roster rows in `hooks/own_session.py`, and the caution facts in `lint/layout.py`. Each goes through `hook_text.fit`. No new process starts.
+- A CI worst-case test proves the whole session-start output stays under `field_cap("stdout")`.
+- Measured size: 2,278 characters, the largest across 34 local transcripts. In a cloud session it is about 5K characters (an estimate, not measured).
+- The fixed parts are not cut: the checkout, tier, main-ref and grant lines. They are bounded.
+- The exact size where the app's cut starts is untested.
 
 Reading of the 13:25 CST words: the hook-cap number stays in the home, as an outsider row. Its imposer is
 Claude Code hooks, and its row names the hooks page as source. It is not owner-picked: its row has no
@@ -80,8 +89,8 @@ Step one deletes and moves no existing number.
 A row may cap the text of hook output fields. The owner's 15:40 CST "go" on plan 54d set the order: build the
 safe part, test the rest, then flip a row.
 
-- `fields`: a list of hook output field names that the row caps, such as `additionalContext`. A row with no
-  `fields` caps no field.
+- `fields`: a list of hook output field names that the row caps, such as `additionalContext`. It may name
+  `stdout`, meaning a hook's plain stdout, not a JSON field. A row with no `fields` caps no field.
 - `enforced`: true or false. A row with `enforced: false` cuts nothing. It stays in the home as a reference
   for a later flip. Switching a row on needs no code change.
 - `verified`: true only when a test has confirmed the row's value on the Claude Code version the row names.

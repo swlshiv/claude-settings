@@ -9140,7 +9140,7 @@ def build_parser():
     p.add_argument("-C", "--repo-dir", default=None, metavar="PATH", help="act in the checkout at PATH, not the one the process stands in; the last value wins")
     p.add_argument("--confirm", action="store_true")
     p.add_argument("--express", action="store_true", help="with --confirm: merge a prose-only PR whose body names a ruling in origin/roadmap's store; any other PR refuses")
-    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref) as the batch runner's lint does; takes no lock, merges no pull request; a PR on main behind main's tip is linted merged, and a full pass pushes that merge commit to its branch")
+    p.add_argument("--lane-lint", action="store_true", help="lint the head of a lane (PR number, commit or ref) as the batch runner's lint does; takes no lock, merges no pull request; a PR on main behind main's tip is linted as the merge of its head and the tip, which is not pushed; a pass on a PR number posts one comment")
     p.add_argument("--base", default="", metavar="BRANCH", help="with --lane-lint on a commit or ref: the base branch to lint against (default main)")
     p.add_argument("--lint-unknown-ok", default="", metavar="REASON", help="with --lane-lint: go on when a lint step is unknown (never when one FAILs); logged")
     p.add_argument("--with", dest="with_prs", default=None, metavar="PR,PR,...", help="with --lane-lint on a PR number: also check the head against each named open PR (a comma list), even one of another session")
@@ -9240,6 +9240,18 @@ def main(argv, host=None, lock=None, hosts=None):
         p.error("--out, --verdicts and --subsumed go with --ledger")
     if a.ledger and not (a.reviewed and a.live is not None and a.verdicts is not None and not a.root):
         p.error("--ledger goes with --reviewed, --live FILE and --verdicts FILE, and no --root")
+    if a.ledger and a.out is not None:  # the reviewed rule admits --ledger with no prompt, so the write stays under the temp root
+        temp_roots = [os.path.realpath(tempfile.gettempdir())]
+        if os.path.isdir("/tmp") and os.path.realpath("/tmp") not in temp_roots:  # a session scratchpad lives under /tmp where gettempdir() is elsewhere
+            temp_roots.append(os.path.realpath("/tmp"))
+        out_real = os.path.realpath(a.out)
+        def under_root(root):
+            try:
+                return os.path.commonpath([out_real, root]) == root
+            except ValueError:  # on Windows, a path on another drive lies under no root
+                return False
+        if not any(under_root(root) for root in temp_roots):
+            p.error("--out with --ledger must name a file under a temp folder: " + " or ".join(temp_roots))
     if a.json and not (a.reviewed and not a.root and a.live is None and not a.ledger):
         p.error("--json goes with --reviewed alone: no --root, --live or --ledger")
     if a.root and not a.reviewed:

@@ -1,0 +1,1 @@
+- compile-queue-host-hash-fallback: When `ioreg` fails on a Mac, `host_hash` in `hooks/compile_queue.py` falls back to the host name, so the cell names of that run differ from the runs that read the hardware id, and one machine can hold two sets of cells. Not a debt: a failed `ioreg` has not been seen in normal work. Seen: 2026-12-03 x1
