@@ -9570,27 +9570,8 @@ class ReadyRecordCites(Env):
         self.assertEqual((rc, self.host.readies), (0, [7]), "a ready list without the cites step refused a PR the cites probe would refuse:\n" + out)
 
 
-def example_heading():
-    """The heading format's example config, read at test time: the one home of that shape (actions/stamp/examples/heading.stamp.json)."""
-    with open(os.path.join(HERE, "..", "actions", "stamp", "examples", "heading.stamp.json"), encoding="utf-8") as f:
-        return json.load(f)
-
-class HeadingKindClaim(Env):
-    """claim_only on a stamp config with a file kind (no `folder`, shape 3 of actions/stamp/README.md) beside a frontmatter kind. A file kind
-    matches no folder, so a claim on its file reads as not claim-only. The frontmatter control reads a claim as claim-only, unchanged."""
-
-    def mixed_config(self):
-        """The frontmatter decision kind of CONFIG beside the example's `code` file kind, in one config."""
-        code = [k for k in example_heading()["kinds"] if k["id"] == "code"][0]
-        return json.dumps(dict(CONFIG, kinds=[CONFIG["kinds"][0], code]))
-
-    def base_with(self, cfg_text):
-        """Put the stamp config on origin's main, pushed by origin. -> the new origin/main sha."""
-        sh(self.co, "git", "checkout", "-q", "-B", "main", "origin/main")
-        put(os.path.join(self.co, merge.DEFAULT_CONFIG), cfg_text)
-        sh(self.co, "git", "add", "-A"); sh(self.co, "git", "commit", "-q", "-m", "stamp config: the kind under test")
-        sh(self.co, "git", "push", "-q", "origin", "main")
-        return sh(self.co, "git", "rev-parse", "origin/main")
+class ClaimOnlyVerdict(Env):
+    """claim_only's verdict on a claim commit. A claim that also edits a file beside its record is not claim-only, and a frontmatter claim alone is."""
 
     def commit_files(self, files, message):
         for rel, text in files.items():
@@ -9622,19 +9603,10 @@ class HeadingKindClaim(Env):
         except Exception as e:
             self.fail(f"claim_only raised {type(e).__name__}: {e} on the claim range {linted[:9]}..{live[:9]}")
 
-    def test_file_kind_beside_a_frontmatter_kind_reads_its_claim_as_not_claim_only(self):
-        self.base_with(self.mixed_config())
-        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n"},
-                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n"}, "C1")
-        self.assert_claim_range(linted, live, ["docs/codes.md"])
-        got = self.verdict(linted, live)
-        self.assertIs(got, False, f"a claim on a file kind's file matches no folder kind, so it is not claim-only, got {got!r}")
-
     def test_claim_that_also_edits_another_file_is_not_claim_only(self):
-        self.base_with(self.mixed_config())
-        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n", "docs/guide.md": "See C-alpha for the code.\n"},
-                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n", "docs/guide.md": "See C1 for the code.\n"}, "C1")
-        self.assert_claim_range(linted, live, ["docs/codes.md", "docs/guide.md"])
+        linted, live = self.claim_range({"docs/decisions/second.md": record("pending", "second"), "docs/guide.md": "See second for the record.\n"},
+                                        {"docs/decisions/second.md": record("D-002", "second"), "docs/guide.md": "See D-002 for the record.\n"}, "D-002")
+        self.assert_claim_range(linted, live, ["docs/decisions/second.md", "docs/guide.md"])
         got = self.verdict(linted, live)
         self.assertIs(got, False, f"a claim commit that also edits docs/guide.md is not claim-only, got {got!r}")
 
@@ -21324,18 +21296,23 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertNotIn("is not valid", out, f"the stamp's requiredChecks {required!r} was refused at config load, so no proof rule ran: " + out)
         return rc, out
 
-    def local_draft_go(self, checks, runs, required=("all-jobs-passed",)):
+    def local_draft_go(self, checks, runs, required=("all-jobs-passed",), workflow=False, **gh_state):
         """A local confirm of a draft PR, run as a computer runs it. merge.Host.ready sends no REST route (route pr-ready-gh-api-cloud is unmeasured),
         so the case stands in for it: the stand-in records each number it is asked to mark and answers ready. The base's stamp names the same
-        list the host reads, so no defaults notice prints. -> (rc, output, marked numbers)."""
-        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=list(required)))))
-        self.set(draft=True, checks_seq=[checks], runs_seq=[runs])
+        list the host reads, so no defaults notice prints. `required` is a list of check names, or a stamp value ("first-proof", "none") taken as it is.
+        `workflow` puts the draft workflow on the head, so the head owes a draft run. `gh_state` adds more fake-gh keys to the draft (runs_fail).
+        -> (rc, output, marked numbers)."""
+        required_value = required if isinstance(required, str) else list(required)
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=required_value))))
+        if workflow:
+            self.on("feat", {".github/workflows/lane-touched-tests.yml": LANE_TOUCHED.read_text(encoding="utf-8")})
+        self.set(draft=True, checks_seq=[checks], runs_seq=[runs], **gh_state)
         marked = []
 
         def mark_ready(n):
             marked.append(n)
             return True, ""
-        host = self.gh_host(required=list(required))
+        host = self.gh_host(required=required_value)
         host.ready = mark_ready
         with self.cloud(CLAUDE_CODE_REMOTE=None, CLAUDE_CODE_REMOTE_SESSION_ID=None):
             rc, out = self.run_merge_once("7", "--confirm", host=host)
@@ -21553,6 +21530,24 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 1, out)
         self.assertEqual(marked, [], "a draft with a failed check was marked ready:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_red_draft_run_refuses_the_ready_mark_under_first_proof(self):
+        """Under first-proof the draft's head is judged by its all-jobs-passed rollup, as a local confirm judges it. The rollup is red, so the draft stays a draft."""
+        rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "fail", ""), ("checks", "pass", "")], runs=[], required="first-proof", workflow=True)
+        self.assertEqual(marked, [], "a red draft run under first-proof did not refuse the ready mark:\n" + out)
+        self.assertEqual(rc, 1, out)
+
+    def test_an_unknown_draft_run_read_refuses_the_ready_mark_under_first_proof(self):
+        """The draft's run list cannot be read under first-proof, so its verdict is unknown, and an unknown run is no proof of the head."""
+        rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "pass", ""), ("checks", "pass", "")], runs=[], required="first-proof",
+                                              workflow=True, runs_fail="HTTP 404: Not Found")
+        self.assertEqual(marked, [], "an unknown draft run under first-proof did not refuse the ready mark:\n" + out)
+        self.assertEqual(rc, 1, out)
+
+    def test_a_red_draft_check_does_not_refuse_the_ready_mark_under_none(self):  # control: green on the old code, which reads no check under none
+        rc, out, marked = self.local_draft_go(checks=[("checks", "fail", "")], runs=[("checks", "completed", "failure")], required="none", workflow=True)
+        self.assertEqual(marked, [7], "a red draft check under none refused the ready mark:\n" + out)
+        self.assertEqual(rc, 0, out)
 
     def test_an_unreadable_carried_proof_with_a_lane_lint_pass_refuses_under_first_proof(self):
         """The carried proof could not be read, and a PASS names the live head. Deleting unread_proof means the lift
@@ -31536,14 +31531,15 @@ class DraftReady(CloudSession):
         self.heads = {}  # lane PR number -> its head sha on origin, as lane() leaves it
         self.check_reads = []  # one (tree, lane pushes so far) per ready check the run made: ready_check_answers appends it
 
-    def lane(self, n, page=False, claim=False, debt=False, files=None, plain=False):
+    def lane(self, n, page=False, claim=False, debt=False, files=None, plain=False, workflow=False):
         """Lane PR #n: a branch on origin with one commit of its own, off origin/main, and an open pull request in the host. -> its head sha.
         debt: the commit adds a debt record, which gives the records page a row. The generator reads the layout's folders, so only a debt
         makes a page here: without one the generator writes nothing, and the page is current whatever the head holds.
         page: the commit also carries the records page the merge tool would write for its tree, so the page is current.
         claim: the commit is a Record-claim for D-002, as a lane that claims a number is.
         files: {path: text} the commit adds before any generator runs. plain: the commit also carries the plain run's pages (the records page
-        and the catalog), as the ready pass's rebuild would write them for its tree."""
+        and the catalog), as the ready pass's rebuild would write them for its tree.
+        workflow: the commit adds the draft workflow lane-touched-tests.yml, so the head owes a draft run."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", f"lane-{n}", "origin/main")
@@ -31553,6 +31549,8 @@ class DraftReady(CloudSession):
         msg = f"lane {n}"
         if debt:
             put(os.path.join(o, "debts", "gap-one.md"), DEBT_TEXT)
+        if workflow:
+            put(os.path.join(o, ".github", "workflows", "lane-touched-tests.yml"), LANE_TOUCHED.read_text(encoding="utf-8"))
         if claim:
             put(os.path.join(o, "docs/decisions/second.md"), record("D-002", "second"))
             msg = "Claim record numbers\n\nRecord-claim: D-002"
@@ -31668,6 +31666,56 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [101], "passing ready checks did not let the draft confirm mark #101 ready once: %s" % out)
         self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft after its checks passed: %s" % out)
         self.assertEqual(rc, 0, "a draft confirm with its checks passing exited %s: %s" % (rc, out))
+
+    # The ready pass refuses unless the draft run passed on the head. The draft run is the rows the judge reads on info["head"]:
+    # the touched job and the test jobs, the Linux leg's `run (ubuntu-latest)` among them.
+    def draft_run_rows_on_lane_draft(self, rows, n=101, workflow=False):
+        """Lane draft n, a draft, with the draft-run rows of its head set to `rows` (the real judge reads them). `workflow` puts the draft
+        workflow in the head's tree (lane()). -> the head's sha."""
+        head = self.lane(n, workflow=workflow)
+        self.host.batch_pulls[n]["draft"] = True
+        self.host.draft_rows = {head: rows}
+        return head
+
+    def test_a_lane_draft_whose_ubuntu_leg_failed_is_not_marked_ready(self):
+        head = self.draft_run_rows_on_lane_draft([draft_row("touched"), draft_row("run (ubuntu-latest)", "failure", job=3)])
+        self.assertEqual(self.host.pr_info(101)["head"], head, "precondition: the draft-run rows are not keyed by the head the ready pass reads")
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready though its draft run failed on ubuntu-latest: %s" % out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "#101 went ready with a failed draft run: %s" % out)
+        self.assertEqual(rc, 1, "a ready pass refused for its draft run exited %s, not 1: %s" % (rc, out))
+        self.assertIn("ubuntu-latest", out, "the refusal does not name the failed draft-run job: %s" % out)
+
+    def test_a_lane_draft_with_no_draft_run_on_its_head_is_not_marked_ready(self):
+        head = self.draft_run_rows_on_lane_draft([], workflow=True)
+        self.assertEqual(self.host.pr_info(101)["head"], head, "precondition: the draft-run rows are not keyed by the head the ready pass reads")
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready though its head has no draft run: %s" % out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "#101 went ready with no draft run on its head: %s" % out)
+        self.assertEqual(rc, 1, "a ready pass refused for a missing draft run exited %s, not 1: %s" % (rc, out))
+
+    def test_a_lane_draft_with_no_draft_run_and_no_draft_workflow_is_marked_ready(self):  # control for the case above: no draft workflow, so no draft run is owed
+        self.draft_run_rows_on_lane_draft([])
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [101], "a head with no draft workflow and no draft run was not marked ready once: %s" % out)
+        self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft though its head owes no draft run: %s" % out)
+        self.assertEqual(rc, 0, "a ready pass for a head that owes no draft run exited %s, not 0: %s" % (rc, out))
+
+    def test_a_lane_draft_whose_draft_run_passed_on_every_job_is_marked_ready(self):  # control: green on the old code
+        self.draft_run_rows_on_lane_draft([draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)])
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [101], "a draft whose draft run passed was not marked ready once: %s" % out)
+        self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft after its draft run passed: %s" % out)
+        self.assertEqual(rc, 0, "a draft confirm whose draft run passed exited %s: %s" % (rc, out))
+
+    def test_a_lane_draft_with_no_draft_run_under_required_checks_none_is_marked_ready(self):  # control: green on the old code
+        # The lane lint's exemption (merge.py, the lane lint's draft read): a base with requiredChecks "none" names no check, so it reads no draft run.
+        put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks="none"))))
+        self.draft_run_rows_on_lane_draft([])
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(check_run_reads(self.host.draft_reads), [], "under requiredChecks none the ready pass read the head's check runs for a draft run: %s" % out)
+        self.assertEqual(self.host.readies, [101], "under requiredChecks none a head with no draft run was not marked ready: %s" % out)
+        self.assertEqual(rc, 0, "a ready pass under requiredChecks none exited %s, not 0: %s" % (rc, out))
 
     def debt_close_on_green_head(self, test_exit):
         """DebtRetire's close fixture, run on PR 7 of this class: feat deletes a debt whose Retire test exits with `test_exit`, and the host reads green CI."""
@@ -32633,6 +32681,44 @@ class DraftRunJudge(unittest.TestCase):
                 state, lines = self.judge(rows)
                 self.assertEqual(state, "fail", "a re-run that failed after a passed run was judged %r, not fail: %s" % (state, lines))
                 self.assertIn(job_link(DRAFT_RUN, 5), "\n".join(lines), "the failure does not name the newer run's link: %s" % lines)
+
+    # The draft run's Linux leg is a test job the judge reads, as the Windows and macOS test jobs are.
+    def test_a_failed_ubuntu_test_job_run_fails_the_draft_and_names_its_link(self):
+        state, lines = self.judge([draft_row("touched"), draft_row("run (ubuntu-latest)", "failure", job=3)])
+        self.assertEqual(state, "fail", "a failed run (ubuntu-latest) left the draft judged %r, not fail: %s" % (state, lines))
+        self.assertIn(job_link(DRAFT_RUN, 3), "\n".join(lines), "the failure does not name the ubuntu run's link: %s" % lines)
+
+    def test_a_passed_ubuntu_test_job_run_with_a_touched_pass_passes(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)])
+        self.assertEqual(state, "pass", "a passed run (ubuntu-latest) beside a touched pass was judged %r, not pass: %s" % (state, lines))
+
+    # The Linux leg is two shards, each a test job with its own name (`run (ubuntu-latest, shard i of 2)`). Both names match the judge's
+    # pattern, and a red in either shard, or a cancelled shard, reads the draft as fail. Each case is green on the old code: the pattern
+    # already matches the shard names, and a cancelled row already reads fail, so these pin both.
+    SHARD_1, SHARD_2 = "run (ubuntu-latest, shard 1 of 2)", "run (ubuntu-latest, shard 2 of 2)"
+
+    def test_both_linux_shard_names_match_the_judge_test_job_pattern(self):  # control: green on the old code
+        for name in (self.SHARD_1, self.SHARD_2):
+            with self.subTest(name=name):
+                self.assertIsNotNone(merge.Host.DRAFT_TEST_JOB.match(name), "the judge reads no test job named %r, so its red row is skipped" % name)
+
+    def test_a_failed_linux_shard_two_fails_the_draft_and_names_its_link(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, job=3), draft_row(self.SHARD_2, "failure", job=4)])
+        self.assertEqual(state, "fail", "a failed Linux shard 2 of 2 left the draft judged %r, not fail: %s" % (state, lines))
+        self.assertIn(job_link(DRAFT_RUN, 4), "\n".join(lines), "the failure does not name shard 2's link: %s" % lines)
+
+    def test_a_failed_linux_shard_one_fails_the_draft_and_names_its_link(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, "failure", job=3), draft_row(self.SHARD_2, job=4)])
+        self.assertEqual(state, "fail", "a failed Linux shard 1 of 2 left the draft judged %r, not fail: %s" % (state, lines))
+        self.assertIn(job_link(DRAFT_RUN, 3), "\n".join(lines), "the failure does not name shard 1's link: %s" % lines)
+
+    def test_a_cancelled_linux_shard_fails_the_draft_and_is_never_a_pass_or_unknown(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, job=3), draft_row(self.SHARD_2, "cancelled", job=4)])
+        self.assertEqual(state, "fail", "a cancelled Linux shard 2 of 2 was judged %r, not fail: %s" % (state, lines))
+
+    def test_both_linux_shards_passing_with_a_touched_pass_passes(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, job=3), draft_row(self.SHARD_2, job=4)])
+        self.assertEqual(state, "pass", "two passed Linux shards beside a touched pass were judged %r, not pass: %s" % (state, lines))
 
 
 class TouchesHost(PullsHost):

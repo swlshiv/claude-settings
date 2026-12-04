@@ -665,7 +665,8 @@ def _forget_bytecode():
                     pass   # no cache there, or none that can be removed: the import compiles the source
 
 
-_load_deadline = time.monotonic() + _LOAD_WAIT_SECONDS
+_load_start = time.monotonic()  # the hook's own clock start: a load retry drops git_reads and every family module, so only this stamp survives one
+_load_deadline = _load_start + _LOAD_WAIT_SECONDS
 _forgot_bytecode = False
 _loading = "guard_core"   # the module being loaded, for the fallback line below
 while True:
@@ -834,6 +835,7 @@ while True:
             cap_change,
             write_content_parts,
             cap_ask_reason,
+            lift_past_deadline,
             PENDING_ASK,
             FORCED_PUSH_LABEL,
             ASK_ALONE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -1346,6 +1348,9 @@ while True:
         if not stopping:
             _print_crash_refuse()
         sys.exit(0)
+
+# The ready budget (guard_merge.ready_hook_budget) counts from the hook's load start, not from its first read.
+sys.modules["guard_merge"].HOOK_START = _load_start
 
 
 # `_git`, `config_dir` and the session reads are never bound here: a test or the janitor patches
@@ -2717,6 +2722,19 @@ def model_spawn_reason(model: str) -> str:
     return MODEL_SPAWN_HEAD % model + standing + MODEL_SPAWN_TAIL
 
 
+LIFT_PASSED_REASON = (
+    "Rule (configuration): a project settings file (%s) sets the agent model above Sonnet and its _agentCapUntil "
+    "deadline has passed, so this spawn would run on an expired lift. Remedy: take the lift out of that file, or "
+    "write a new deadline through a write the owner approves. (decision agent-model-cap)"
+)
+
+
+def lift_passed_hit(tool: str, cwd: str) -> str:
+    """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
+    guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
+    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == "Workflow" else ""
+
+
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
     """(model, role, brief_unread) of the first spawn in an Agent, Task or Workflow call that sets Opus with no standing grant,
     or sets Fable, else ("", "", False). `role` is the role the spawn names, "" for none. `brief_unread` is the spawn's BRIEF_UNREAD.
@@ -3528,7 +3546,7 @@ def page_stale_hit(tool_input, cwd):
 # file the last allowed publish stamped (stale_pages.PUBLISHED). The checker runs the page's own code, so the
 # sentence a miss quotes is the page's. A miss denies. Unknown (no node, no stamp, the file gone, the checker
 # unable to render, a run past its cap) allows and logs one `noted` line. A write with no picture starts no node.
-# One deadline for every pictured item of one call, under the 60 s hook timeout. A run never outlasts what is left of it.
+# One deadline for every pictured item of one call, under the guard hook's timeout (row `command-hook-timeout`). A run never outlasts what is left of it.
 PAGE_ITEM_DESIGN_BATCH_SECONDS = 45
 _design_deadline = [None]  # time.monotonic() of the deadline of the call being judged; read by _run_check_designs
 PAGE_ITEM_DESIGN_FIX = " (decision page-item-design, a waiting item's design picture is checked when the item is written). Republish the design (the waiting-page skill, \"Add a design\"), then write the item again."
@@ -3929,6 +3947,11 @@ def judge(payload) -> None:
                   if opus_unread and role_key(opus_role) != "builder" and "fable" not in opus_model.lower() else ""),
                opus_model,
                spawn_role=opus_role or "general-purpose", spawn_model=opus_model)
+
+    # 9d2. A spawn under a cap lift whose deadline has passed (decision agent-model-cap).
+    expired = lift_passed_hit(tool, cwd)
+    if expired:
+        refuse(tool, "deny", "agent-model-cap", LIFT_PASSED_REASON % cap_safe(expired, CAP_MAX_PATH), expired)
 
     # 9e. A builder's or test-author's brief that claims what main or today does with an input carries the probe that
     # showed it (rule brief-claim-has-probe). An override lifts it: the owner may mean the brief as it stands.

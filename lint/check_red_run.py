@@ -40,12 +40,25 @@ judged. `gaps` and `judge`, which the push guard calls, never read a Verified li
 finish prints one OBSERVE line and keeps the exit code at what the Red-run read gave. Renaming the check file turns the
 Verified read off.
 
+Case trailer (the CLI only): each non-merge, non-revert commit that adds test lines also says which case it touches:
+
+    Case: extended <path>::<case>                   the case exists in the commit's parent tree (git's tree, never the disk)
+    Case: new: none covers <behaviour>              no case covers it; the commit needs a real Red-run, never `Red-run: none`
+
+An extended case that the parent tree lacks, and a new case beside `Red-run: none`, are FAIL lines that set exit 1. A commit
+with no valid Case trailer prints `check_red_run: OBSERVE: <sha> <subject>: no valid Case trailer` and fails nothing. The
+cite is resolved by `citation_problem(exists_only=True)` in lint/rule_audit.py, the one home of that read. It judges a commit only
+when its parent's tree and <head>'s tree both hold this file, as `judge` does. `gaps` and `judge` never read a Case trailer.
+
 Exit 0: clean. Exit 1: a commit is named with its short sha, subject and test path. Exit 2: UNKNOWN, because git
 could not read the range or no base was given. Unknown is never 0 here: a green exit on an unread range would hide a gap.
 """
+import io
 import os
 import re
 import sys
+import tarfile
+import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
@@ -56,6 +69,8 @@ NONE = re.compile(r"^Red-run: none: \s*\S.*$")
 VERIFIED = re.compile(r"^Verified: \S.*? -> \S.*$")
 VERIFIED_NONE = re.compile(r"^Verified: none: \s*\S.*$")
 VERIFIED_ROLLOUT = "verified-trailer-rollout-1"  # a check file that holds this string reads Verified lines (git grep of a rev's file)
+CASE_EXTENDED = re.compile(r"^Case: extended (\S+?)::(\S.*?)\s*$")
+CASE_NEW = re.compile(r"^Case: new: none covers \S.*$")
 FIELD = "\x1f"
 START = "\x01"  # opens each commit in the log output, so a commit's header and its file rows split apart
 MAX_PATHS = 5
@@ -72,6 +87,8 @@ REMEDY = (
     "`git cherry-pick <sha>..<old head>`, `git push -u origin <new branch>`, "
     "then open a replacement PR.",
 )
+CASE_REMEDY = ("check_red_run: a Case trailer names a case that exists in the commit's parent: `Case: extended <path>::<case>`, "
+               "or `Case: new: none covers <behaviour>` with a real Red-run line.")
 
 
 class Unknown(Exception):
@@ -97,6 +114,20 @@ def has_trailer(message):
 def has_verified(message):
     """True when a line of the message is a valid Verified line: a command with `->` and a verdict, or none with a reason."""
     return any(VERIFIED.match(line.rstrip()) or VERIFIED_NONE.match(line.rstrip()) for line in message.splitlines())
+
+
+def case_lines(message):
+    """(cited ids of the `Case: extended` lines, True when a `Case: new: none covers` line is there). Both empty
+    and False when the message has no valid Case trailer."""
+    extended, new = [], False
+    for line in message.splitlines():
+        line = line.rstrip()
+        found = CASE_EXTENDED.match(line)
+        if found:
+            extended.append(found.group(1) + "::" + found.group(2))
+        elif CASE_NEW.match(line):
+            new = True
+    return extended, new
 
 
 def commits(root, base, head, exclude, is_test_rel, remotes=""):
@@ -149,6 +180,106 @@ def verified_gaps(root, rows, head="HEAD"):
     return ["check_red_run: OBSERVE: %s %s: no valid Verified line" % (sha[:7], subject)
             for sha, parent, subject, message, _paths in rows
             if parent is not None and not REVERT.search(message) and not has_verified(message) and rollout_landed(root, parent)]
+
+
+def _in_tree(root, rev, rel):
+    """True when `rev`'s tree holds `rel`. Raises Unknown when git cannot say."""
+    return bool(git(root, "ls-tree", "--name-only", rev, "--", rel).strip())
+
+
+def _safe(rel):
+    parts = rel.replace("\\", "/").split("/")
+    return not (rel.startswith("/") or ".." in parts)
+
+
+def _extract(root, rev, rel, into):
+    """Write the file `rel` of `rev`'s tree under `into`, when the tree holds it. One `git show` on the pass path; a
+    failed show asks `ls-tree` whether the file is there, so a missing file is absent and any other failure is Unknown.
+    A path that leaves the tree is not written. Returns the text, or None when the tree lacks the file."""
+    if not _safe(rel):
+        return None
+    try:
+        text = git(root, "show", rev + ":" + rel)
+    except Unknown:
+        if _in_tree(root, rev, rel):
+            raise
+        return None
+    dest = os.path.join(into, *rel.split("/"))
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    return text
+
+
+def _extract_folder(root, rev, folder, into):
+    """Write every file under `folder` of `rev`'s tree beneath `into`, in one `git archive` start. A folder the tree lacks
+    writes nothing; any other failure is Unknown."""
+    if not _safe(folder):
+        return
+    r = _nowindow.run(["git", "archive", "--format=tar", rev, "--", folder], cwd=root, capture_output=True)
+    if r.returncode:
+        if _in_tree(root, rev, folder):
+            raise Unknown("git archive failed: " + r.stderr.decode("utf-8", "replace").strip())
+        return
+    with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tar:
+        for member in tar:
+            if member.isfile() and _safe(member.name):
+                dest = os.path.join(into, *member.name.split("/"))
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with open(dest, "wb") as f:
+                    f.write(tar.extractfile(member).read())
+
+
+def cited_problem(root, rev, cited):
+    """Why the case `cited` (`path::case`) is not in `rev`'s tree, or None when it is. The caller passes the commit's
+    parent: an extended case exists before the commit (decision test-practices P12). The file is written from the tree
+    into a temp folder, so the read never sees the disk, and the guard runner's section folder goes with it. Cost: one
+    `git show` for a plain cite; one more `git archive` for hooks/test_guard.py."""
+    import rule_audit  # beside this file; imported on the first Case trailer, so a copy without it fails only here
+    path = cited.partition("::")[0]
+    if not _safe(path):
+        return "the cited path is absolute or leaves the tree"
+    if not path or path.endswith("/"):
+        return "the cited path names a directory, not a test file"
+    with tempfile.TemporaryDirectory() as into:
+        try:
+            if _extract(root, rev, path, into) is not None and path == "hooks/test_guard.py":
+                folder = rule_audit.section_dir(into)
+                if folder:
+                    _extract_folder(root, rev, folder, into)
+        except (OSError, tarfile.TarError) as err:  # a cite that names a tree entry that is no file
+            return "the cited path could not be read as a test file: %s" % err
+        return rule_audit.citation_problem(cited, into, exists_only=True)
+
+
+def case_gaps(root, rows, head="HEAD"):
+    """(fails, observes) from the Case trailers of the commits of `rows` that add test lines. A fail is an extended case the
+    commit's parent tree lacks, or a new case beside `Red-run: none`. An observe is a commit with no valid Case trailer.
+    Judges nothing when head's tree lacks the check file, and skips a commit whose parent's tree lacks it, so a commit from
+    before the check landed is not judged. A revert and a commit with no valid Red-run trailer are not judged. A read git
+    cannot finish (or a copy with no rule_audit, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
+    fails found so far stay. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
+    fails, observes = [], []
+    try:
+        if not rows or not check_landed(root, head):
+            return fails, observes
+        for sha, parent, subject, message, paths in rows:
+            if parent is None or not paths or REVERT.search(message) or not has_trailer(message) or not check_landed(root, parent):
+                continue  # a commit with no valid Red-run trailer is a FAIL already
+            extended, new = case_lines(message)
+            if not extended and not new:
+                observes.append("check_red_run: OBSERVE: %s %s: no valid Case trailer" % (sha[:7], subject))
+            if new and any(NONE.match(line.rstrip()) for line in message.splitlines()):
+                fails.append("check_red_run: FAIL: %s %s: a Case new line beside `Red-run: none` (a new case needs a real red run)"
+                             % (sha[:7], subject))
+            for cited in extended:
+                problem = cited_problem(root, parent, cited)
+                if problem:
+                    fails.append("check_red_run: FAIL: %s %s: Case extended %s is not in the parent tree: %s"
+                                 % (sha[:7], subject, cited, problem))
+    except (Unknown, ImportError, OSError, tarfile.TarError) as err:  # an unread Case trailer fails nothing, as with Verified
+        observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
+    return fails, observes
 
 
 def check_landed(root, rev):
@@ -239,11 +370,14 @@ def main(args):
         observed = verified_gaps(root, rows)
     except Unknown as err:  # observe mode fails nothing: an unread Verified line never sets the exit code
         observed = ["check_red_run: OBSERVE: the Verified line read could not run, so it is unknown: " + str(err)]
-    for line in bad + observed:
+    case_bad, case_observed = case_gaps(root, rows)  # never raises: an unread Case trailer is one OBSERVE line, a cite git cannot read is one FAIL
+    for line in bad + case_bad + observed + case_observed:
         print(line)
     if bad:
         print("\n".join(REMEDY))
-    return 1 if bad else 0
+    if case_bad:
+        print(CASE_REMEDY)
+    return 1 if bad or case_bad else 0
 
 
 if __name__ == "__main__":

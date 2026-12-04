@@ -1,0 +1,1 @@
+- case-line-wording-rule-audit: PR 4295 finding F16. The comment at lint/test_rule_audit.py line 663 says "a Case line". The glossary term is "Case trailer" (GLOSSARY.md). Seen: 2026-12-04 x1
