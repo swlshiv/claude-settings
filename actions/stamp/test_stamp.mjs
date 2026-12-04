@@ -2397,6 +2397,36 @@ test("glossFirstUse (frontmatter): a blank line or a bullet starts a new paragra
     "D-001 (A paren tick title with many).\n\nD-001 (A paren tick title with many).\n" +
     "- D-001 (A paren tick title with many)\n- D-001 (A paren tick title with many)\n"));
 
+// The relay's rehearsal line on three frontmatter+filename kinds: decision D, debt DEBT and code C. The decision
+// kind is the filename example's own. The debt and code kinds copy it, with folder and prefix changed. Only the
+// decision kind takes a path cite, since the line's path names its pending file. The numbers are this fixture's:
+// lowest free per kind, so each pending record takes 1.
+const rehearsalGlossRun = (claude) => withTempDir((root) => {
+  initRepo(root);
+  write(root, "docs/decisions/_rehearsal-decision.md", '---\nid:\nslug: rehearsal-decision\ngloss: "Rehearsal decision"\ndate: 2026-01-05\n---\n\nBody.\n');
+  write(root, "docs/debts/_rehearsal-debt.md", '---\nid:\nslug: rehearsal-debt\ngloss: "Rehearsal debt"\ndate: 2026-01-06\n---\n\nBody.\n');
+  write(root, "docs/codes/_rehearsal-code.md", '---\nid:\nslug: rehearsal-code\ngloss: "Rehearsal code"\ndate: 2026-01-07\n---\n\nBody.\n');
+  write(root, "CLAUDE.md", claude);
+  const base = fmFilenameExample();
+  const decision = base.kinds[0];
+  const config = configAt(root, {
+    ...base,
+    kinds: [
+      { ...decision, pathCite: "`?docs/decisions/_?{token}[-\\p{L}\\p{N}_]*\\.md`?" },
+      { ...decision, id: "debt", folder: "docs/debts", prefix: "DEBT" },
+      { ...decision, id: "code", folder: "docs/codes", prefix: "C" },
+    ],
+    cite: { ...base.cite, pattern: "(?<![-\\p{L}\\p{N}_])(?:DEBT|D|C)-([a-z0-9][a-z0-9-]*)(?![-\\p{L}\\p{N}_])",
+      slugGroup: 1, template: "{id}", glossFirstUse: ["CLAUDE.md"] },
+  });
+  commit(root, "three pending records, one per kind, and a cite line");
+
+  const result = stamp(root, config);
+  assert.deepEqual(result.problems, []);
+  assert.equal(result.assigned.length, 3, "scope: the three pending records must be numbered, or their cites are not judged");
+  return read(root, "CLAUDE.md");
+});
+
 // The table. Each row is its own case, so a red row names its own form. Row one is the case that was here,
 // unchanged. A cite followed by ", <cite>" or ", and" is a list, not a title, so it takes its gloss (red on
 // main, which skips any ", <word>"). A title after the comma, "D12, short titles", is the author's own
@@ -2420,10 +2450,16 @@ const FM_GLOSS_ROWS = [
   { name: "guard: a title after the comma, house style, stays unglossed",
     claude: "[[two-thing]], short title words here.\n",
     want: "D-001, short title words here.\n" },
+  // The path cite is a second D1 on its line, so it gets no gloss. glossFirstUses reads only the first match of
+  // a cite on a line, and a path cite is substituted to the bare id with no gloss (see the pathCite case below).
+  { name: "red: the relay's rehearsal line, three kinds: D and C gloss at first use, the path cite does not",
+    run: rehearsalGlossRun,
+    claude: "Rehearsal: see D-rehearsal-decision, DEBT-rehearsal-debt and C-rehearsal-code, and docs/decisions/_rehearsal-decision.md.\n",
+    want: "Rehearsal: see D1 (Rehearsal decision), DEBT1 (Rehearsal debt) and C1 (Rehearsal code), and D1.\n" },
 ];
+const runRow = (row) => (row.run ? row.run(row.claude) : fmGlossRun(row.claude, undefined, { second: row.second }));
 for (const row of FM_GLOSS_ROWS) {
-  test(`glossFirstUse (frontmatter): ${row.name}`, () =>
-    assert.equal(fmGlossRun(row.claude, undefined, { second: row.second }), row.want));
+  test(`glossFirstUse (frontmatter): ${row.name}`, () => assert.equal(runRow(row), row.want));
 }
 
 test("glossFirstUse (frontmatter): a backticked cite keeps its tick before the gloss", () =>
