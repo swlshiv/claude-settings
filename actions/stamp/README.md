@@ -170,7 +170,7 @@ tree. A default applies when a field is not set.
 | `cite` | all | How a cite of a slug is found and rewritten. Omit it for shapes 1 and 2 if the repo cites by path. |
 | `slugRegex` | 3 | The slug grammar. A pending token is `<prefix>-<slug>` and nothing else. |
 | `walk` | 3 | Which files the cite rewrite opens. |
-| `unclaimed` | 3 | Markers the engine refuses and never numbers. |
+| `unclaimed` | all | Markers the engine refuses and never numbers. |
 
 ### Kind fields, shapes 1 and 2
 
@@ -194,6 +194,8 @@ tree. A default applies when a field is not set.
 | `dateField` | `date` | The frontmatter field that `order: "date"` reads. |
 | `glossField` | `title` | The frontmatter field that `{gloss}` renders. |
 | `requireFieldsOnPending` | `[]` | A pending record without one of these fields is malformed. |
+| `filenamePad` | the kind's `pad` | Shape 2. The number width in the filename, apart from the id. With `pad: 0` and `filenamePad: 3`, the id is `D2` and the file is `D002_...md`. |
+| `pathCite` | not set | A regex for a path cite of a pending record. `{token}` is the slug. The match becomes the bare id, with no `cite.template` and no gloss. It needs `cite`, which names the files it reads. The longest slug is tried first. |
 
 ### Cite fields, shapes 1 and 2
 
@@ -206,6 +208,8 @@ tree. A default applies when a field is not set.
 | `form` | not set | The cite form as a literal, with `{slug}` and `{prefix}` filled in, such as `{prefix}‹{slug}›` or `[[{slug}]]`. The near-miss check names it in its remedy. Without it, the remedy points at `pattern`. |
 | `scanGlobs` | `["**/*.md"]` | The files the rewrite and the dangling-cite check read. |
 | `excludeGlobs` | `[]` | Files that neither reads. |
+| `glossFirstUse` | `[]` | Globs of files. In each, a claimed cite gains ` (gloss)` at its first use in a paragraph. The gloss is the first six words of the record's `glossField`, with `(`, `)` and backticks dropped. A blank line or a bullet starts a paragraph. A cite already followed by ` (` or `, word` is left alone. A heading line is skipped. Only a file that `scanGlobs` also names is read. |
+| `stemLines` | `[]` | Entries `{ "files": [globs], "line": "<regex>", "kinds": [kind ids] }`. On a line of a listed file that matches `line`, a cite of a listed kind is written as the stem of the record's new file name, not as `template`. Any other cite takes `template`. |
 
 The near-miss check flags a record's prefix letter and known slug in a wrapper that is not the cite form, such as ``D`slug` ``. It skips ``` and ~~~ fences only.
 Both checks use one CommonMark fence rule. A fence has 0-3 columns of indent past the content column of its blockquote or list item, such as column 4 under `10.`. A tab counts to the next multiple of 4. A top-level line with 4 columns of indent, or a tab, is an indented code block, not a fence.
@@ -251,6 +255,7 @@ after `<slug>-`.
 | `unclaimed[].message` | required | The text of the refusal. |
 | `unclaimed[].label` | not set | When set, the refusal names `<label> <slug>`, not the matched line. |
 
+The `unclaimed[]` fields read the same in shapes 1 and 2.
 The walk never follows a symlink. Use `unclaimed` for a marker that your repo has no claim
 rule for yet. `--claim` and `--check` refuse it before they write anything.
 
