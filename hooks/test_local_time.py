@@ -1244,10 +1244,10 @@ def refuse_logged(cfg, rule, agent=None, age=SCOPED_RECENT, eol=LF):
     return lifted, reason
 
 
-# A bare `override` binds to the newest refusal the main session's own calls made, never an agent's. The owner ruled
-# this in the owner-override decision (option 91a, 01:43 CST Dec 4). The owner's words: "the targeted bypass of the
-# specific blocker". An agent's refusal is lifted by `override <rule-id>` naming its rule. Both fixtures below are LF
-# lines, so the line ending (the CRLF cases above) does not decide these binds.
+# A bare `override` binds to the session's own newest refusal, or to an agent's newest when only an agent was refused.
+# The owner ruled this as option 91a of the owner-override decision (01:43 CST Dec 4). The owner's words: "the targeted
+# bypass of the specific blocker". `override <rule-id>` lifts a named rule's refusal, an agent's too. Both fixtures below
+# are LF lines, so the line ending (the CRLF cases above) does not decide these binds.
 def case_bare_override_binds_to_the_sessions_own_refusal():
     # The session refused SCOPED_A, then an agent was refused SCOPED_B, newer. The bare `override` binds the session's own
     # rule A and no agent's refusal. The agent's B stays refused until `override <rule-id>` names it.
