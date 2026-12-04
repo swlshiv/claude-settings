@@ -369,9 +369,14 @@ FAMILY = "two-worktrees-one-branch"
 sh("inline two-worktrees: os.system runs checkout -B of a branch another worktree holds, refused",
    "python3 -c 'import os; os.system(\"" + VCS + " checkout -B x\")'", "deny", TWO_RULE, cwd=TWACT)
 FAMILY = "write"
+# The guard reads the system temp for this section, and the system temp holds every fixture, so a silenced commit under
+# any fixture is a throwaway. TEMP_DIR = ROOT/tmp moves the guard's temp beside the checkouts, as the typed rows of the
+# write section do: GITMAIN then sits outside the temp and the silenced commit is refused.
+TEMP_DIR = os.path.join(ROOT, "tmp")
 sh("inline silent-write: os.system runs a commit with its stdout discarded, refused",
    "python3 -c 'import os; os.system(\"" + VCS + " commit -m x >/dev/null\")'", "deny", "silent-write",
-   carries="a redirect silences", cwd=NOGIT)
+   carries="a redirect silences", cwd=GITMAIN)
+TEMP_DIR = None   # back to the system temp, as the sections before this one leave it
 
 # Controls: inline code that runs ls, or prints a file's text with no delete and no env read, stays allowed. The
 # mkdtemp rmtree control is the existing row above.
