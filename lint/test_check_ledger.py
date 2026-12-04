@@ -10,8 +10,9 @@ Item-line form, settled from the open sheet's bullets (575 at Dec 3; 404 end in 
   tail   the last three ` | ` fields: lane and state (text with no `|`), then `PR <field>`
   field  `none`; or `<n>`, a PR of this repo; or `<repo>#<n>`, another repo's PR, which is not judged.
          A list joins with `, `, as a sheet line with two PR numbers does.
-Cite (on a moved id's done line, or in a --dropped reason): `PR <n>` of this repo that is not open, `decision <slug>`,
-or `owner <h:mm>`.
+Cite (on a new done entry, or in a --dropped reason): `PR <n>` of this repo whose REST state is MERGED or CLOSED (one read
+per cited PR), or `owner <h:mm>` with its date on one line of the owner-decisions sheet. A decision cite proves neither. A dropped
+plan path keeps today's cites.
 Done sheet: free bullets. An id is the first token of a bullet, and its cite is on that line. Not shape-checked.
 
 Refusal rules, each named in its Problem: SHAPE, L1 (allowed set), L2 (plans named by the open sheet; `--prune`),
@@ -35,6 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402  the one home of the commit-signing opt-out (lint/_test_git.py)
+import _test_standin  # noqa: E402  the one home of a stand-in program, with its .cmd twin on Windows (lint/_test_standin.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 
 _test_git.apply(os.environ)  # the fixture repos commit without signing
@@ -120,6 +122,87 @@ def fresh(name):
     path = os.path.join(RUN, "%s-%d" % (name, _seq[0]))
     os.makedirs(path)
     return path
+
+
+# The REST answers of this repo's pull requests, as a case starts with them: MERGED, CLOSED, OPEN, NOTPR (no pull request has the
+# number: gh answers HTTP 404) or "fail" (the read breaks: gh answers HTTP 500). A number the table lacks reads as "fail".
+DEFAULT_PRS = {"claude-settings": {"4100": "MERGED", "4101": "MERGED", "3354": "CLOSED", "4232": "OPEN"}}
+
+# A gh stand-in: `gh api repos/<owner>/<repo>/pulls/<n>` answers from the case's table (LEDGER_PR_FIXTURE), as gh does. `{owner}` and
+# `{repo}` in the path are filled from GH_REPO, or the read fails, as gh fills them. Every call is logged, so a case counts its reads.
+PR_STAND_IN = '''#!/usr/bin/env python3
+import json
+import os
+import sys
+
+with open(os.environ["LEDGER_PR_FIXTURE"], encoding="utf-8") as handle:
+    fixture = json.load(handle)
+path = sys.argv[-1]
+with open(fixture["log"], "a", encoding="utf-8") as log:
+    log.write(path + "\\n")
+parts = path.split("/")
+if len(parts) != 5 or parts[0] != "repos" or parts[3] != "pulls":
+    sys.stderr.write("gh: the stand-in answers only repos/O/R/pulls/N\\n")
+    sys.exit(1)
+repo = parts[2]
+if repo == "{repo}":
+    target = os.environ.get("GH_REPO", "")
+    if "/" not in target:
+        sys.stderr.write("gh: could not determine the current repository\\n")
+        sys.exit(1)
+    repo = target.split("/", 1)[1]
+answer = fixture["repos"].get(repo, {}).get(parts[4], "fail")
+if answer == "fail":
+    sys.stderr.write("gh: HTTP 500\\n")
+    sys.exit(1)
+if answer == "NOTPR":
+    sys.stderr.write("gh: Not Found (HTTP 404)\\n")
+    sys.exit(1)
+number = int(parts[4])
+json.dump({"number": number, "state": "open" if answer == "OPEN" else "closed", "merged": answer == "MERGED",
+           "draft": False, "head": {"ref": "lane", "sha": "a" * 40},
+           "html_url": "https://github.com/example/%s/pull/%d" % (repo, number)}, sys.stdout)
+'''
+
+
+class PrStandIn:
+    """One case's gh stand-in: its folder, its table file and its call log."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.fixture = os.path.join(folder, "prs.json")
+        self.log = os.path.join(folder, "calls.log")
+        _test_standin.write_standin(folder, "gh", PR_STAND_IN)
+        self.set_repos(DEFAULT_PRS)
+
+    def set_repos(self, repos):
+        with open(self.fixture, "w", encoding="utf-8") as handle:
+            json.dump({"log": self.log, "repos": repos}, handle)
+
+    def reads(self):
+        """The numbers of the pull requests this case asked gh for, in call order."""
+        if not os.path.exists(self.log):
+            return []
+        with open(self.log, encoding="utf-8") as handle:
+            return [int(line.rsplit("/", 1)[1]) for line in handle if "/pulls/" in line]
+
+
+def use_pr_stand_in(case):
+    """Put a gh stand-in first on PATH for the case, with the default table. The case's cleanup restores PATH and the fixture name."""
+    stand = PrStandIn(fresh("gh"))
+    old_path, old_fixture = os.environ.get("PATH", ""), os.environ.get("LEDGER_PR_FIXTURE")
+    os.environ["PATH"] = stand.folder + os.pathsep + old_path
+    os.environ["LEDGER_PR_FIXTURE"] = stand.fixture
+
+    def restore():
+        os.environ["PATH"] = old_path
+        if old_fixture is None:
+            os.environ.pop("LEDGER_PR_FIXTURE", None)
+        else:
+            os.environ["LEDGER_PR_FIXTURE"] = old_fixture
+
+    case.addCleanup(restore)
+    return stand
 
 
 def git(cwd, *args):
@@ -272,6 +355,20 @@ class Fixture:
 
 
 class LedgerCase(unittest.TestCase):
+    def setUp(self):
+        self.prs = use_pr_stand_in(self)
+
+    def base_with_k7(self):
+        """The clean base, with K7 open on the open sheet."""
+        return with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K7)})
+
+    def absent_plan_case(self):
+        """The base has plan-b.md, and the open sheet names it at the base and at the head. The head lacks the file."""
+        base = with_files(clean(), **{PLAN_B.replace("/", "__"): b"# plan b\n",
+                                       OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K4)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K4)})
+        return base, head
+
     def assertClean(self, problems):
         self.assertEqual(problems, [], "expected no refusal, got %s" % describe(problems))
 
@@ -438,6 +535,7 @@ class PlanTests(LedgerCase):
         ps = Fixture(clean(), head).check()
         self.assertRefusals(ps, [("L2", PLAN_B, None)])
         self.assertIn("--prune", ps[0].remedy, "the L2 remedy must name the flag that clears it")
+        self.assertIn("--dropped", ps[0].remedy, "the L2 remedy must name --dropped for a plan in the base tree: %s" % ps[0].remedy)
 
     def test_plan_named_in_backticks_passes(self):
         head = dict(clean())
@@ -521,6 +619,17 @@ class PrReadTests(LedgerCase):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
             "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR none", N3)})
         self.assertClean(Fixture(clean(), head).check())
+
+    def test_done_cite_read_names_this_repo_not_the_gh_repo_variable(self):
+        # gh fills {owner}/{repo} from GH_REPO first. The check reads this repo by name, so another repo's answer for PR 5001 must not
+        # stand for it: here PR 5001 is OPEN in this repo and MERGED in the other.
+        self.prs.set_repos({"claude-settings": {"5001": "OPEN"}, "other-repo": {"5001": "MERGED"}})
+        os.environ["GH_REPO"] = "elsewhere/other-repo"
+        self.addCleanup(os.environ.pop, "GH_REPO", None)
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                       "- K7 retire the old check: PR 5001 landed 2026-12-02")})
+        self.assertRefusals(Fixture(self.base_with_k7(), head).check(), [("CITE", DONE, line_no(head[DONE], "- K7"))])
 
     def test_unreadable_base_tree_is_unknown(self):
         fx = Fixture(clean(), clean())
@@ -658,20 +767,67 @@ class RatchetTests(LedgerCase):
 
 
 class IdTests(LedgerCase):
-    def base_with_k7(self):
-        return with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K7)})
-
     def test_id_removed_with_no_home_refused(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
         ps = Fixture(self.base_with_k7(), head).check()
         self.assertRefusals(ps, [("L5", OPEN, None)])
         self.assertIn("K7", ps[0].message)
 
-    def test_id_moved_to_done_with_not_open_pr_passes(self):
+    def test_id_moved_to_done_needs_a_merged_or_closed_pr(self):
+        # The REST state of the cited PR decides: MERGED or CLOSED proves the new done line. No pull request, an open one, and a
+        # read that fails each refuse. The merge tool's open set does not decide a done cite.
+        self.prs.set_repos({"claude-settings": {"4100": "MERGED", "3354": "CLOSED", "9999": "NOTPR", "4232": "OPEN", "9998": "fail"}})
+        rows = (
+            ("merged", "- K7 retire the old check: PR 4100 merged 2026-12-02", None),
+            ("closed", "- K7 retire the old check: PR 3354 closed 2026-12-02", None),
+            ("not a PR", "- K7 retire the old check: PR 9999 merged 2026-12-02", "CITE"),
+            ("open", "- K7 retire the old check: PR 4232 landed 2026-12-02", "CITE"),
+            ("unknown", "- K7 retire the old check: PR 9998 merged 2026-12-02", "UNKNOWN"),
+        )
+        for name, line, refusal in rows:
+            with self.subTest(row=name):
+                head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                               DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, line)})
+                fx = Fixture(self.base_with_k7(), head)
+                if refusal is None:
+                    self.assertClean(fx.check())
+                elif refusal == "CITE":
+                    self.assertRefusals(fx.check(), [("CITE", DONE, line_no(head[DONE], "- K7"))])
+                else:
+                    self.assertRefusals(fx.check(), [("UNKNOWN", None, None)])
+
+    def test_continuation_line_under_a_new_bullet_needs_no_cite_of_its_own(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
                                        DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
-                                                                       "- K7 retire the old check: PR 4100 merged 2026-12-02")})
+                                                                       "- K7 retire the old check: PR 4100 merged 2026-12-02",
+                                                                       "  rolled out in two steps, with no cite of its own")})
         self.assertClean(Fixture(self.base_with_k7(), head).check())
+
+    def test_text_appended_to_an_old_done_line_is_not_a_new_entry(self):
+        # K9's done line is in the base. Text added to its end is growth (L6), not a new entry, so it needs no cite.
+        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet",
+                                                                     K9_DONE + ", and the follow-up was not needed")})
+        self.assertClean(Fixture(clean(), head).check())
+
+    def test_id_leaving_with_only_an_old_base_done_line_refused(self):
+        # K7's done line is an old base line, with a decision cite or a PR cite. Its id leaving the open sheet needs a new entry.
+        for line in ("- K7 retire the old check: decision " + DECISION_SLUG, "- K7 retire the old check: PR 4100 merged 2026-12-01"):
+            with self.subTest(line=line):
+                base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K7),
+                                               DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, line)})
+                head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                               DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, line)})
+                self.assertRefusals(Fixture(base, head, repo_only={DECISION: DECISION_TEXT}).check(), [("L5", OPEN, None)])
+
+    def test_id_leaving_with_a_new_proven_entry_passes(self):
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K7),
+                                       DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                       "- K7 retire the old check: decision " + DECISION_SLUG)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                       "- K7 retire the old check: decision " + DECISION_SLUG,
+                                                                       "- K7 retire the old check: PR 4100 merged 2026-12-02")})
+        self.assertClean(Fixture(base, head, repo_only={DECISION: DECISION_TEXT}).check())
 
     def test_id_moved_to_done_without_cite_refused(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
@@ -692,12 +848,31 @@ class IdTests(LedgerCase):
                                                                        "- K70 something else: PR 4100 merged")})
         self.assertRefusals(Fixture(self.base_with_k7(), head).check(), [("L5", OPEN, None)])
 
-    def test_dropped_with_each_cite_form_passes(self):
+    def test_dropped_with_each_proof_form_passes(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
-        for reason in ("PR 4100 merged", "decision memory-is-never-a-rulings-only-home", "owner 18:21 CST Dec 3"):
+        for reason in ("PR 4100 merged", "owner 18:21 CST Dec 3"):
             with self.subTest(reason=reason):
-                fx = Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT})
-                self.assertClean(fx.check(dropped=["K7=" + reason]))
+                self.assertClean(Fixture(self.base_with_k7(), head).check(dropped=["K7=" + reason]))
+
+    def test_dropped_decision_cite_refused(self):
+        # Owner, 23:50 CST Dec 3, 2026: a decision cite no longer frees a dropped id, since it may disagree with stale rulings on main.
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        fx = Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT})
+        self.assertRefusals(fx.check(dropped=["K7=decision " + DECISION_SLUG]), [("CITE", None, None)])
+
+    def test_dropped_pr_reason_follows_the_rest_state(self):
+        # The `--dropped` reason takes a PR of this repo by the same REST read as a done line: MERGED or CLOSED frees the id.
+        self.prs.set_repos({"claude-settings": {"4100": "MERGED", "3354": "CLOSED", "9999": "NOTPR", "4232": "OPEN", "9998": "fail"}})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        rows = (("merged", "PR 4100 merged", None), ("closed", "PR 3354 closed", None), ("not a PR", "PR 9999 landed", "CITE"),
+                ("open", "PR 4232 landed", "CITE"), ("unknown", "PR 9998 merged", "UNKNOWN"))
+        for name, reason, refusal in rows:
+            with self.subTest(row=name):
+                fx = Fixture(self.base_with_k7(), head)
+                if refusal is None:
+                    self.assertClean(fx.check(dropped=["K7=" + reason]))
+                else:
+                    self.assertRefusals(fx.check(dropped=["K7=" + reason]), [(refusal, None, None)])
 
     def test_dropped_without_cite_refused_and_a_cited_reason_clears_it(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
@@ -733,11 +908,14 @@ class IdTests(LedgerCase):
                 fx = Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT})
                 self.assertRefusals(fx.check(dropped=["K7=" + reason]), [("CITE", None, None)])
 
-    def test_done_cite_with_real_decision_passes(self):
+    def test_done_cite_with_real_decision_refused(self):
+        # Owner, 23:50 CST Dec 3, 2026: "closed items need proof before closing btw else it'll just close everything it's forgotten
+        # or that disagrees with potentially stlae rulings on main". A decision cite, even a real file, no longer proves a done line.
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
                                        DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
                                                                        "- K7 retire the old check: decision " + DECISION_SLUG)})
-        self.assertClean(Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT}).check())
+        fx = Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT})
+        self.assertRefusals(fx.check(), [("CITE", DONE, line_no(head[DONE], "- K7"))])
 
     def test_dropped_id_still_open_refused(self):
         # K1 is open at the base and at the head, so a --dropped for it names an id that is not gone.
@@ -746,32 +924,60 @@ class IdTests(LedgerCase):
         self.assertIn("K1", ps[0].message)
 
 
-    def test_unresolved_decision_rev_is_unknown_not_no_cite(self):
-        # docs/decisions does not resolve at the rev: the check cannot read the decision, so it refuses UNKNOWN, not "no cite".
-        base = self.base_with_k7()
+    def test_unresolved_decision_rev_is_unknown_for_a_dropped_plan_not_no_cite(self):
+        # docs/decisions does not resolve at the rev. A decision cite on a done line or on a dropped id proves nothing, so it is CITE
+        # whatever the rev. A dropped plan path keeps today's cites, so there the unreadable decision list is UNKNOWN, not "no cite".
         moved = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
                                        DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
                                                                        "- K7 retire the old check: decision " + DECISION_SLUG)})
-        dropped = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
-        for case, head, extra in (("moved to done", moved, {}),
-                                  ("dropped", dropped, {"dropped": ["K7=decision " + DECISION_SLUG]})):
+        base, plan_head = self.absent_plan_case()
+        for case, fx, extra, want in (
+                ("moved to done", Fixture(self.base_with_k7(), moved, repo_only={DECISION: DECISION_TEXT}), {},
+                 [("CITE", DONE, line_no(moved[DONE], "- K7"))]),
+                ("dropped plan path", Fixture(base, plan_head, repo_only={DECISION: DECISION_TEXT}),
+                 {"dropped": ["ledger/group-plans/plan-b.md=decision " + DECISION_SLUG]}, [("UNKNOWN", None, None)])):
             with self.subTest(case=case):
-                fx = Fixture(base, head, repo_only={DECISION: DECISION_TEXT})
                 ps, starts = started_by(lambda: fx.check(rev="no-such-rev", **extra))
                 self.assertEqual(len([s for s in starts if s.startswith("git")]), 1,
                                  "a push must start one git process, got %s" % starts)
-                self.assertRefusals(ps, [("UNKNOWN", None, None)])
+                self.assertRefusals(ps, want)
 
     def test_owner_cite_time_not_on_the_sheet_refused(self):
-        # The cite's time must appear in the owner-decisions sheet at the head. 1:00 is not on it; 18:21 and 9:05 are.
+        # The cite's time and its date must stand on one line of the owner-decisions sheet at the head. 1:00 is on no line; 9:05 is
+        # on a line with its date, so a time alone, or a date that is not on its time's line, still refuses.
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
                                        GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_9)})
         self.assertRefusals(Fixture(self.base_with_k7(), head).check(dropped=["K7=owner 1:00 CST Dec 3"]), [("CITE", None, None)])
+        bare = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        for name, reason in (("dropped, time alone", "K7=owner 9:05"),
+                             ("dropped, date not on the time's line", "K7=owner 9:05 CST Nov 3")):
+            with self.subTest(row=name):
+                self.assertRefusals(Fixture(self.base_with_k7(), head).check(dropped=[reason]), [("CITE", None, None)])
+        for name, line in (("done, time not on the sheet", "- K7 retire the old check: owner 1:00 CST Dec 3"),
+                           ("done, time alone", "- K7 retire the old check: owner 9:05"),
+                           ("done, date not on the time's line", "- K7 retire the old check: owner 9:05 CST Nov 3")):
+            with self.subTest(row=name):
+                done = with_files(bare, **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, line),
+                                           GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_9)})
+                self.assertRefusals(Fixture(self.base_with_k7(), done).check(), [("CITE", DONE, line_no(done[DONE], "- K7"))])
 
     def test_owner_cite_time_on_the_sheet_passes(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
                                        GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_9)})
         self.assertClean(Fixture(self.base_with_k7(), head).check(dropped=["K7=owner 9:05 CST Dec 3"]))
+        # A done entry whose time and date stand on one line of the sheet passes.
+        done = with_files(head, **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                  "- K7 retire the old check: owner 9:05 CST Dec 3")})
+        self.assertClean(Fixture(self.base_with_k7(), done).check())
+
+    def test_owner_time_remedy_names_the_owner_sheet_and_the_date(self):
+        # The remedy for an owner time says that the time and its date must be on the owner-decisions sheet.
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_9)})
+        ps = Fixture(self.base_with_k7(), head).check(dropped=["K7=owner 1:00 CST Dec 3"])
+        self.assertRefusals(ps, [("CITE", None, None)])
+        self.assertIn("owner-decisions sheet", ps[0].remedy, "the owner-time remedy must name the owner-decisions sheet: %s" % ps[0].remedy)
+        self.assertIn("date", ps[0].remedy, "the owner-time remedy must say the date is needed too: %s" % ps[0].remedy)
 
     def test_l5_remedy_text_is_pinned(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
@@ -812,9 +1018,12 @@ class AppendOnlyTests(LedgerCase):
         self.assertRefusedOnlyAt(Fixture(base, head).check(), GRIPES)
 
     def test_deleted_done_line_refused(self):
-        base = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, K6_DONE)})
-        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE)})
-        self.assertRefusedOnlyAt(Fixture(base, head).check(), DONE)
+        # A deleted line is refused whatever it starts with. `#3354 closed` starts with # but is no heading, so it is judged.
+        for gone in (K6_DONE, "#3354 closed"):
+            with self.subTest(gone=gone):
+                base = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, gone)})
+                head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE)})
+                self.assertRefusedOnlyAt(Fixture(base, head).check(), DONE)
 
     def test_done_line_shortened_in_place_refused(self):
         # A done line may grow in place. Shortened, its head line no longer starts with the whole base line.
@@ -852,13 +1061,6 @@ class AppendOnlyTests(LedgerCase):
         head = with_files(clean(), **{GRIPES.replace("/", "__"): sheet("made-up owner decisions",
                                                                        'Owner, 18:21 CST Dec 3: "rejected".')})
         self.assertRefusals(Fixture(base, head).check(), [("L6", GRIPES, None)])
-
-    def absent_plan_case(self):
-        """The base has plan-b.md, and the open sheet names it at the base and at the head. The head lacks the file."""
-        base = with_files(clean(), **{PLAN_B.replace("/", "__"): b"# plan b\n",
-                                       OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K4)})
-        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K4)})
-        return base, head
 
     def test_absent_base_plan_refused(self):
         base, head = self.absent_plan_case()
@@ -980,9 +1182,11 @@ BOUNDARY = {"type": "system", "subtype": "compact_boundary", "content": "Convers
 
 class CostTests(LedgerCase):
     def assertOneGitAndOneRead(self, starts):
+        """One git process and one merge-tool read. The REST reads (gh) are counted apart, by the tests that name them."""
         git_starts = [s for s in starts if s.startswith("git")]
         self.assertEqual(len(git_starts), 1, "a push must start exactly one git process, got %s" % starts)
-        self.assertEqual(len(starts) - len(git_starts), 1, "a push must start one merge-tool read, got %s" % starts)
+        rest = [s for s in starts if not s.startswith("git") and not s.startswith("gh")]
+        self.assertEqual(len(rest), 1, "a push must start one merge-tool read, got %s" % starts)
 
     def test_clean_push_starts_one_git_and_reads_the_merge_tool_once(self):
         fx = Fixture(clean(), clean())
@@ -990,15 +1194,42 @@ class CostTests(LedgerCase):
         self.assertClean(ps)
         self.assertOneGitAndOneRead(starts)
         self.assertEqual(merge_reads(fx.repo), ["--reviewed --json"], "the merge tool is read once, with --reviewed --json")
+        self.assertEqual(self.prs.reads(), [], "a push with no new cite reads no pull request")
 
     def test_decision_cite_read_joins_the_one_git_process(self):
-        # A dropped reason that names a decision reads the decision file in the same git batch: no second git process.
-        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K7)})
-        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        # A dropped plan path with a decision cite keeps today's cites: its decision file is read in the same git batch.
+        base, head = self.absent_plan_case()
         fx = Fixture(base, head, repo_only={DECISION: DECISION_TEXT})
-        ps, starts = started_by(lambda: fx.check(dropped=["K7=decision " + DECISION_SLUG]))
+        ps, starts = started_by(lambda: fx.check(dropped=["ledger/group-plans/plan-b.md=decision " + DECISION_SLUG]))
         self.assertClean(ps)
         self.assertOneGitAndOneRead(starts)
+
+    def test_each_new_cited_pr_is_read_once_and_old_cites_are_not_read(self):
+        # K7 moves to done with PR 3354. Two more new entries cite 3354 again and 4101. The base line cites 4100: no read of it.
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                       "- K7 retire the old check: PR 3354 closed 2026-12-02",
+                                                                       "- K11 second new entry: PR 3354 closed 2026-12-02",
+                                                                       "- K12 third new entry: PR 4101 merged 2026-12-02")})
+        ps, starts = started_by(Fixture(self.base_with_k7(), head).check)
+        self.assertClean(ps)
+        self.assertEqual(sorted(self.prs.reads()), [3354, 4101], "one REST read per distinct new cited PR, none for old cites")
+        self.assertEqual(len([s for s in starts if s.startswith("gh")]), 2, "the REST reads start one gh process each, got %s" % starts)
+
+    def test_more_new_prs_than_the_read_budget_leave_the_rest_unknown(self):
+        # 30 new entries cite 30 different merged PRs, more than today's read cap. However many the check reads, a PR it did not
+        # read refuses as UNKNOWN; it never passes unread.
+        numbers = list(range(5000, 5030))
+        self.prs.set_repos({"claude-settings": {str(n): "MERGED" for n in numbers}})
+        lines = ["- D%d shipped the %d thing: PR %d merged 2026-12-02" % (i, i, n) for i, n in enumerate(numbers, 1)]
+        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, *lines)})
+        ps = Fixture(clean(), head).check()
+        read = len(set(self.prs.reads()))
+        if read < len(numbers):
+            self.assertTrue(ps, "%d of %d cited PRs were read, and the rest passed unread" % (read, len(numbers)))
+            self.assertTrue(all(p.rule == "UNKNOWN" for p in ps), "the unread PRs must refuse as UNKNOWN: %s" % describe(ps))
+        else:
+            self.assertClean(ps)
 
 
 class CliTests(LedgerCase):
@@ -1075,11 +1306,14 @@ class CliTests(LedgerCase):
     def test_clean_push_with_prune_removes_the_plan(self):
         head = dict(clean())
         head["ledger/group-plans/plan-b.md"] = b"# plan b\n"
-        done, before, after, _, fx = self.cli(head, push=True, extra=["--prune"])
+        done, before, after, origin, fx = self.cli(head, push=True, extra=["--prune"])
         out = (done.stdout + done.stderr).decode("utf-8", "replace")
         self.assertEqual(done.returncode, 0, "a clean push must exit 0: %s" % out)
         self.assertNotEqual(after, before, "a clean push must advance the branch")
         self.assertFalse(os.path.exists(fx.path(PLAN_B)), "a clean push left the pruned plan on disk")
+        pushed = git(origin, "ls-tree", "-r", "--name-only", after).split("\n")
+        self.assertNotIn(PLAN_B, pushed, "the pushed tree holds the pruned plan, which --prune must leave out")
+        self.assertIn(PLAN_A, pushed, "the pushed tree lost a named plan")
 
 
 if __name__ == "__main__":
