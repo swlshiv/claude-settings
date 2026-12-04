@@ -785,8 +785,8 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # The sim-test suite's macOS job starts on no pull request (owner, 01:33 CST Nov 16: "turn off all mac runs for now"), so a change
     # to the suite's closure ran no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
-    # Each scope flag its job and step read is true except shell_macos, which the case sets. Named failure: no ubuntu job runs the
-    # suite, or its step does not run under shell_macos alone.
+    # Only shell_macos is set true; the records-only and skip-comment flags stay unset (false), so each condition reads its usual value.
+    # Named failure: no ubuntu job runs the suite, or its step does not run under shell_macos alone.
     def test_sim_test_suite_runs_on_a_pull_request_in_an_ubuntu_job_when_shell_macos_is_set(self):
         with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
             jobs = split.all_jobs(f.read())
@@ -795,12 +795,10 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertTrue(hits, "no ubuntu job runs `bash lint/test_sim_test.sh`, so the suite runs on no pull request")
         for name, job, st in hits:
             step = st.get("name")
-            reads = set(re.findall(r"needs\.scope\.outputs\.(\w+)", f"{job['if']} {st.get('if')}")) | {"shell_macos"}
-            on = {flag: "true" for flag in reads}
             with self.subTest(job=name, step=step):
-                self.assertTrue(split.runs_with_values(job, st, "pull_request", on),
+                self.assertTrue(split.runs_with_values(job, st, "pull_request", {"shell_macos": "true"}),
                                 f"{name}: step {step!r} does not run on a pull request when shell_macos is set")
-                self.assertFalse(split.runs_with_values(job, st, "pull_request", dict(on, shell_macos="false")),
+                self.assertFalse(split.runs_with_values(job, st, "pull_request", {"shell_macos": "false"}),
                                  f"{name}: step {step!r} runs on a pull request with shell_macos unset")
 
     # bin/duo-fold and its suite run in the shell-macos job only, like bin/sim-test (bash 3.2 on macOS).
