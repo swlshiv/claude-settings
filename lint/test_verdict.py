@@ -9,6 +9,8 @@ sys.path.insert(0, os.path.join(HERE, "..", "hooks"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
 from proc_fixture import alive, default_sigint, kill_all, stop_group, wait_for, wait_gone, zombie  # noqa: E402  the one home of the signal-test helpers (testing/proc_fixture.py)
 import _nowindow  # noqa: E402  the module bin/verdict imports too; its reaped_readable() is the seam the hang-stop cases patch
+import _test_standin  # noqa: E402  the one home of a test's stand-in program, with its Windows .cmd twin (lint/_test_standin.py)
+from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of a native path in a bash line (hooks/git_bash.py)
 sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and READY_PASS_SKIPPED_FMT; the ready-pass cases read them, never a copy
 RUN_FOLDER = _test_temp.run_folder()  # its sweep is proved in test_find_copies.py
@@ -17,7 +19,8 @@ V = os.environ.get("VERDICT_UNDER_TEST") or os.path.join(os.path.dirname(os.path
 CMD = [os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bin", "verdict.cmd")]
 UTF8 = {"PYTHONIOENCODING": "utf-8"}  # the child prints the real \u2714/\u2718 marks; a cp1252 stdout cannot
 HB_FORMAT = re.compile(r"^verdict: still running, [0-9][0-9.]*s?, log=")
-POSIX_SKIP = "the form runs through a POSIX shell (bash -c), which Windows does not have"
+POSIX_SKIP = "the form runs through bash -c, and no Git Bash is installed on this Windows machine"
+UV_WIN_SKIP = "uv on Windows runs the pytest.exe in the venv's Scripts folder, which this fixture cannot write"
 HANG_SKIP = "the hang stop reads CPU through a POSIX ps and stops a process group, which Windows does not have"
 HANG_CAP = 30  # the hang cases' guard: a stop takes about 2 N s, so 30 s sits well above a run of 1-2 s
 HANG_EARLY = "print('EARLY-HANG-MARK', flush=True)\nfor i in range(40): print(f'filler {i}', flush=True)\n"  # a line 40 lines before the stop
@@ -68,10 +71,7 @@ def run(code=None, log=None, extra=None, timeout=None, launcher=None, shell=None
     with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
         if shim:
             bindir = os.path.join(d, "bin")
-            os.mkdir(bindir)
-            fake = os.path.join(bindir, shim[0])
-            with open(fake, "w") as g: g.write(shim[1])
-            os.chmod(fake, 0o755)
+            _test_standin.write_standin(bindir, shim[0], shim[1])  # the fake, and on Windows its .cmd twin
             env["PATH"] = bindir + os.pathsep + env.get("PATH", "")
         if argv is not None:
             cmd = [sys.executable, V] + argv
@@ -365,6 +365,13 @@ class T(unittest.TestCase):
         with open(out, encoding="utf-8", errors="replace") as fh:
             return proc.returncode, fh.read(), child, grand, returned
 
+    def hang_output(self, d, before_sleep="", extra_env=None):
+        """-> (verdict's rc, its output) for a silent child that verdict stops. POSIX stops it through the process group at N = 1 s;
+        Windows stops it through the job at N = HANG_WIN_N s. Only the stop differs: the output shape is checked the same (decision hang-stop)."""
+        if os.name == "nt": return win_hang_output(self, d, before_sleep, extra_env)
+        rc, out, _, _, _ = self.run_hang_case(d, 1, before_sleep=before_sleep, extra_env=extra_env)
+        return rc, out
+
     def count_ps_starts(self, code, seconds):
         """Runs verdict over code with VERDICT_HANG_SECONDS set and a counting `ps` first on PATH. -> (the number of ps starts, the run).
         Each start writes one line to the counter file, so every ps call verdict or the child makes is counted."""
@@ -464,12 +471,11 @@ class T(unittest.TestCase):
         self.assertGreaterEqual(starts, 1, "scope: the child's own ps start never reached the counting shim")
         self.assertGreater(starts, 1, "verdict read no process table during 4 s of silence")
 
-    @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_stop_verdict_line_is_one_bounded_hang_line(self):
         """A hang's verdict line is one HANG line, bounded in length, that names the command and its log. No other verdict
         word prints, and verdict exits non-zero."""
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-            rc, out, child, grand, _ = self.run_hang_case(d, 1)
+            rc, out = self.hang_output(d)
             lines = out.splitlines()
             hang = [l for l in lines if l.startswith("HANG ")]
             self.assertEqual(len(hang), 1, "want one HANG line, got %d: %s" % (len(hang), out))
@@ -479,28 +485,25 @@ class T(unittest.TestCase):
             self.assertFalse(any(l.startswith(("FAIL ", "PASS ", "SKIP ")) for l in lines), "a second verdict word printed: " + out)
             self.assertNotEqual(rc, 0, "a hang exits zero")
 
-    @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_full_log_hang_prints_the_verdict_line_first(self):
         """With VERDICT_FULL_LOG=1 the HANG line is the first printed line, then the log (decision hang-stop). Today the process tree
         and the log tail print before it, so this fails on the old code."""
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-            _, out, _, _, _ = self.run_hang_case(d, 1, before_sleep=HANG_EARLY, extra_env={"VERDICT_FULL_LOG": "1"})
+            _, out = self.hang_output(d, before_sleep=HANG_EARLY, extra_env={"VERDICT_FULL_LOG": "1"})
         first = out.splitlines()[:1]
         self.assertTrue(first and first[0].startswith("HANG "), "the first line with VERDICT_FULL_LOG=1 is not the HANG line: %r" % first)
 
-    @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_full_log_hang_prints_a_line_more_than_30_before_the_stop(self):
         """With VERDICT_FULL_LOG=1 the HANG output keeps a child's line 40 lines before the stop: the log tail is 30 lines."""
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-            _, out, _, _, _ = self.run_hang_case(d, 1, before_sleep=HANG_EARLY, extra_env={"VERDICT_FULL_LOG": "1"})
+            _, out = self.hang_output(d, before_sleep=HANG_EARLY, extra_env={"VERDICT_FULL_LOG": "1"})
         self.assertEqual(sum(l.startswith("HANG ") for l in out.splitlines()), 1, "want one HANG line: " + out)
         self.assertIn("EARLY-HANG-MARK", out.splitlines(), "the HANG output with VERDICT_FULL_LOG=1 drops a line 40 lines before the stop")
 
-    @unittest.skipIf(os.name == "nt", HANG_SKIP)
     def test_hang_without_the_switch_keeps_the_excerpt(self):
         """Control, green on the old code: with the switch unset the early line stays out, and the HANG line is still there."""
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-            _, out, _, _, _ = self.run_hang_case(d, 1, before_sleep=HANG_EARLY)
+            _, out = self.hang_output(d, before_sleep=HANG_EARLY)
         self.assertTrue(any(l.startswith("HANG ") for l in out.splitlines()), out)
         self.assertNotIn("EARLY-HANG-MARK", out.splitlines(), "the HANG excerpt with the switch unset carries a line 40 before the stop")
 
@@ -1329,7 +1332,14 @@ def shim_script(*lines):
     """A POSIX shell fake: it prints the token SHIM-RAN, then each line, and exits 0."""
     return "#!/bin/sh\necho SHIM-RAN\n" + "".join("echo '%s'\n" % s for s in lines) + "exit 0\n"
 
-SHIM_SKIP = "the fake is a POSIX shell script; verdict names a Windows .cmd shim differently"
+NO_BASH_SKIP = "the case runs a shell fake or a bash -c line, and no Git Bash is installed on this Windows machine"
+EXE_SHIM_SKIP = "a shell fake cannot run under a .exe name on Windows: a .exe needs a real Windows program"
+
+def no_git_bash():  # True on Windows with no Git Bash: the one check every shell case reads (hooks/git_bash.py)
+    return os.name == "nt" and find_git_bash() is None
+
+def bash_program():  # the bash a bash -c case starts: PATH's on POSIX; Git Bash on Windows, since System32 holds the WSL launcher
+    return find_git_bash() if os.name == "nt" else "bash"
 
 class NoTestCount(unittest.TestCase):
     """A run with no test count is unknown, so it is never PASS (verification-report-unknown-reads).
@@ -1376,7 +1386,7 @@ class NoTestCount(unittest.TestCase):
         r, full = self.run_case(code=code)
         self.assert_no_count_fail(r)
 
-    @unittest.skipIf(os.name == "nt", SHIM_SKIP)
+    @unittest.skipIf(no_git_bash(), NO_BASH_SKIP)
     def test_xcodebuild_test_by_argv_with_no_count_is_fail(self):
         """Case 2: argv[0] is xcodebuild or xcodebuild.exe, and test or test-without-building is an argument."""
         commands = (
@@ -1387,11 +1397,12 @@ class NoTestCount(unittest.TestCase):
         )
         for argv in commands:
             with self.subTest(argv=" ".join(argv)):
+                if os.name == "nt" and argv[0].endswith(".exe"): self.skipTest(EXE_SHIM_SKIP)
                 r, full = self.run_case(argv=argv, shim=(argv[0], shim_script("Running tests")))
                 self.assertIn("SHIM-RAN", full, "the fake never ran, so this run proves nothing")
                 self.assert_no_count_fail(r)
 
-    @unittest.skipIf(os.name == "nt", SHIM_SKIP)
+    @unittest.skipIf(no_git_bash(), NO_BASH_SKIP)
     def test_swift_test_by_argv_with_no_count_is_fail(self):
         """Case 2: argv[0] is swift and argv[1] is test."""
         r, full = self.run_case(argv=["swift", "test"], shim=("swift", shim_script("Running tests")))
@@ -1410,7 +1421,7 @@ class NoTestCount(unittest.TestCase):
                 r, full = self.run_case(code=code)
                 self.assert_pass(r)
 
-    @unittest.skipIf(os.name == "nt", SHIM_SKIP)
+    @unittest.skipIf(no_git_bash(), NO_BASH_SKIP)
     def test_xcodebuild_build_and_swift_build_by_argv_stay_pass(self):
         """Case 3: a build is not a test run, so it needs no count. Each fake prints its own success line."""
         for name, body in (("xcodebuild", shim_script(self.BUILD_OK)), ("swift", shim_script("Build complete!"))):
@@ -1419,7 +1430,7 @@ class NoTestCount(unittest.TestCase):
                 self.assertIn("SHIM-RAN", full, "the fake never ran, so this run proves nothing")
                 self.assert_pass(r)
 
-    @unittest.skipIf(os.name == "nt", SHIM_SKIP)
+    @unittest.skipIf(no_git_bash(), NO_BASH_SKIP)
     def test_xcodebuild_test_by_argv_with_count_stays_pass(self):
         """Case 3: the argv route alone never fails a run; a count that is read passes it."""
         r, full = self.run_case(argv=["xcodebuild", "test", "-scheme", "App"],
@@ -1456,7 +1467,7 @@ class NoTestCount(unittest.TestCase):
                 r, full = self.run_case(code=printing(line + "\n"))
                 self.assert_no_count_fail(r)
 
-    @unittest.skipIf(os.name == "nt", SHIM_SKIP)
+    @unittest.skipIf(no_git_bash(), NO_BASH_SKIP)
     def test_swift_test_info_flags_by_argv_with_no_count_are_pass(self):
         """Case 2: swift test with an info flag runs no tests, so it needs no count and reads PASS."""
         for flag in ("--list-tests", "-l", "--help", "-h", "--show-codecov-path", "--show-bin-path"):
@@ -1471,7 +1482,7 @@ class NoTestCount(unittest.TestCase):
         self.assertIn("Ran 0 tests", full, "the unittest run never printed its count, so this run proves nothing")
         self.assert_fail(r, 1, "no tests ran")
 
-    @unittest.skipIf(os.name == "nt", SHIM_SKIP)
+    @unittest.skipIf(no_git_bash(), NO_BASH_SKIP)
     def test_unittest_zero_count_through_sim_test_is_fail_no_tests_ran(self):
         """sim-test --hold -- CMD passes its child's output on, so a zero count reads FAIL under argv sim-test too."""
         shim = ("sim-test", shim_script("Ran 0 tests in 0.000s", "", "NO TESTS RAN"))
@@ -1496,7 +1507,7 @@ class NoTestCount(unittest.TestCase):
         self.assertIn("Ran 5 tests", full, "the unittest run never printed its count, so this run proves nothing")
         self.assert_pass(r)
 
-    @unittest.skipIf(os.name == "nt", SHIM_SKIP)
+    @unittest.skipIf(no_git_bash(), NO_BASH_SKIP)
     def test_unittest_five_tests_ok_through_sim_test_stays_pass(self):
         """Control: the same five-test output through sim-test reads PASS."""
         shim = ("sim-test", shim_script("Ran 5 tests in 0.000s", "", "OK"))
@@ -1627,17 +1638,19 @@ class CutStream(unittest.TestCase):
         `env pytest` through a fake on PATH; "uv" runs `uv run pytest` through a fake in a throwaway venv's bin.
         `bash_line` runs that line as `bash -c`, with the fake on PATH, so the line's own words decide what runs; the
         line names pytest and its args as a user types them. `env` adds variables to the run's environment."""
-        if form in ("bare", "env", "uv") and os.name == "nt": raise unittest.SkipTest(SHIM_SKIP)
-        if (form == "bash" or bash_line is not None) and os.name == "nt": raise unittest.SkipTest(POSIX_SKIP)
+        if form == "uv" and os.name == "nt": raise unittest.SkipTest(UV_WIN_SKIP)
+        if (form == "bash" or bash_line is not None) and no_git_bash(): raise unittest.SkipTest(POSIX_SKIP)
         if form == "uv" and shutil.which("uv") is None: raise unittest.SkipTest("uv is not installed")
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
             ran, log = os.path.join(d, "ran"), os.path.join(d, "v.log")
             end = "import os, sys\nsys.stdout.write(%s)\nsys.stdout.flush()\nos._exit(0)\n" % ascii(text) if hard else printing(text)
             fake = "open(%r, 'w').close()\n" % ran + end
-            script = "#!%s\n" % sys.executable + fake
+            # The fake's #! line: this interpreter on POSIX; on Windows `/usr/bin/env python3`, the one form write_standin reads for its .cmd twin
+            shebang = "#!/usr/bin/env python3" if os.name == "nt" else "#!%s" % sys.executable
+            script = shebang + "\n" + fake
             if bash_line is not None:
                 os.mkdir(os.path.join(d, "d"))  # a line may `cd d` before it runs pytest
-                r = run(log=log, extra=env, shim=("pytest", script), argv=["bash", "-c", bash_line], timeout=timeout, cwd=d)
+                r = run(log=log, extra=env, shim=("pytest", script), argv=[bash_program(), "-c", bash_line], timeout=timeout, cwd=d)
             elif form in ("bare", "env"):
                 argv = {"bare": ["pytest"], "env": ["env", "pytest"]}[form] + list(args)
                 r = run(log=log, extra=env, shim=("pytest", script), argv=argv, timeout=timeout, cwd=d)
@@ -1655,7 +1668,7 @@ class CutStream(unittest.TestCase):
                 with open(os.path.join(pkg, "__main__.py"), "w") as g: g.write(fake)
                 path = os.pathsep.join(p for p in (d, os.environ.get("PYTHONPATH")) if p)
                 if form == "glued": argv = [sys.executable, "-mpytest"] + list(args)
-                elif form == "bash": argv = ["bash", "-c", " ".join(shlex.quote(p) for p in [sys.executable, "-m", "pytest"] + list(args))]
+                elif form == "bash": argv = [bash_program(), "-c", " ".join(shlex.quote(p) for p in [to_python_literal_path(sys.executable), "-m", "pytest"] + list(args))]
                 else: argv = [sys.executable, "-m", "pytest"] + list(args)
                 r = run(log=log, extra=dict(env or {}, PYTHONPATH=path), argv=argv, timeout=timeout, cwd=d)
             self.assertTrue(os.path.exists(ran), "the fake pytest never ran, so this case proves nothing")
@@ -1834,9 +1847,9 @@ class CutStream(unittest.TestCase):
 
     def test_argv_bash_quoted_pytest_text_is_pass(self):
         """Control, green on the old code: pytest's words inside a quoted `bash -c` string run no pytest, so the run reads PASS."""
-        if os.name == "nt": raise unittest.SkipTest(POSIX_SKIP)
+        if no_git_bash(): raise unittest.SkipTest(POSIX_SKIP)
         with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as d:
-            r = run(log=os.path.join(d, "v.log"), argv=["bash", "-c", "echo 'python3 -m pytest -q'"], cwd=d)
+            r = run(log=os.path.join(d, "v.log"), argv=[bash_program(), "-c", "echo 'python3 -m pytest -q'"], cwd=d)
         self.assert_pass(r)
 
     def test_argv_qq_complete_run_without_summary_is_pass(self):
@@ -1953,9 +1966,9 @@ class CutStream(unittest.TestCase):
     def test_scanner_newline_inside_quotes_is_text_pass(self):
         """Control: a newline inside single quotes is text, so the `pytest -q` in the quoted string runs no pytest, and the
         run reads PASS. A fix that splits lines before it reads quotes cuts this run."""
-        if os.name == "nt": raise unittest.SkipTest(POSIX_SKIP)
+        if no_git_bash(): raise unittest.SkipTest(POSIX_SKIP)
         line = "echo 'x\npytest -q'"
-        r, full = self.run_logged(argv=["bash", "-c", line])
+        r, full = self.run_logged(argv=[bash_program(), "-c", line])
         self.assertIn("x\npytest -q\n", full, "the quoted text must reach the log, or this case proves nothing")
         self.assert_pass(r)
 
@@ -2404,6 +2417,40 @@ def has_ended(h, cap):
     """True once the process behind handle h has ended, within `cap` seconds. A wait on the handle, never a fixed sleep."""
     return win_kernel32().WaitForSingleObject(h, int(cap * 1000)) == WAIT_OBJECT_0
 
+def end_held(held):
+    """Cleanup: ends each process whose handle is in held and waits for its end, so no file it holds keeps a run folder."""
+    k = win_kernel32()
+    for h in held:
+        k.TerminateProcess(h, 1)
+        has_ended(h, TREE_CAP)
+        k.CloseHandle(h)
+
+def win_hang_output(case, d, before_sleep="", extra_env=None):
+    """The Windows run of an output-shape hang case (the POSIX run is run_hang_case): verdict runs a silent child that it stops at
+    N = HANG_WIN_N s, with its log in d. -> (verdict's rc, its output text). The child and verdict are held, and ended at cleanup,
+    so a red run leaves no process running and no file open."""
+    child, script, out = (os.path.join(d, name) for name in ("child.pid", "fx.py", "out.txt"))
+    with open(script, "w", encoding="utf-8") as f:
+        f.write(HANG_WIN_NOTE + "import subprocess, sys, time\n" + "note(%r)\n" % child + before_sleep + "time.sleep(60)\n")
+    env = dict(os.environ)
+    for name in ("VERDICT_HEARTBEAT", "STALL_WATCH_BEAT", "VERDICT_FULL_LOG", "VERDICT_LOG", "VERDICT_HANG_SECONDS"):
+        env.pop(name, None)  # the caller's values must not reach these runs (rule: set or strip each variable the code reads)
+    env["VERDICT_HANG_SECONDS"] = str(HANG_WIN_N)
+    env["VERDICT_LOG"] = os.path.join(d, "v.log")
+    env.update(extra_env or {})
+    with open(out, "wb") as fh:
+        proc = subprocess.Popen([sys.executable, V, sys.executable, script], stdin=subprocess.DEVNULL, stdout=fh,
+                                stderr=subprocess.STDOUT, env=env, creationflags=CNW)
+    held = [hold_process(proc.pid)]
+    case.addCleanup(end_held, held)
+    if not wait_for(child, HANG_WIN_STOP_CAP, proc): case.fail("fixture: the child never wrote its pid, so the case cannot reach its subject")
+    held.append(hold_process(int(read_text(child))))
+    try:
+        proc.wait(timeout=HANG_WIN_STOP_CAP)
+    except subprocess.TimeoutExpired:
+        case.fail("verdict did not stop a hang within %d s with VERDICT_HANG_SECONDS=%d" % (HANG_WIN_STOP_CAP, HANG_WIN_N))
+    return proc.returncode, read_text(out)
+
 
 def end_held(handles):
     """Ends each process a case still holds, by its handle, and closes the handle. Cleanup only: never a pid found by name."""
@@ -2648,11 +2695,7 @@ class WindowsHangStop(unittest.TestCase):
 
     def end_held_processes(self):
         """Cleanup: ends each process the case holds and waits for its end, so no file it holds keeps the run folder."""
-        k = win_kernel32()
-        for h in self.held:
-            k.TerminateProcess(h, 1)
-            has_ended(h, TREE_CAP)
-            k.CloseHandle(h)
+        end_held(self.held)
         self.held = []
 
     def script(self, d, name, body):
