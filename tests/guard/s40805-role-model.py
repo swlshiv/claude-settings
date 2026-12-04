@@ -1621,4 +1621,32 @@ add("prior-work: a builder spawn whose Prior work line names a number beside a b
     config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_REUSED))
 
 
+# --------------------------------------------------------------------------- prior test (rule spawn-searches-existing-tests)
+# A test-author Agent spawn names the prior test it searched, on a line of its own: `Prior test: <path>::<case> (extended)`,
+# or `Prior test: none found`. The line is a literal here, not a guard constant: the rule is new, so a read at import would
+# crash every case on the old code (EXPLORE_MARKER is the same choice). Each spawn below also carries PW_NONE, so the Prior
+# work line never refuses it and only the Prior test line can. A builder and a reviewer name no prior test: the controls.
+PT_RULE = "spawn-searches-existing-tests"
+PT_LINE = "Prior test:"
+PT_NONE = "Prior test: none found"
+PT_EXTENDED = "Prior test: tests/guard/s40805-role-model.py::prior-work (extended)"
+PT_BRIEF = "Write the failing cases."
+add("prior-test: a test-author spawn with no Prior test line is refused", "deny", PT_RULE, carries=PT_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("test-author", "haiku", PT_BRIEF + "\n" + PW_NONE))
+add("prior-test: a test-author spawn whose Prior test line is bare is refused", "deny", PT_RULE, carries=PT_LINE,
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("test-author", "haiku", PT_BRIEF + "\n" + PW_NONE + "\n" + PT_LINE))
+# A line inside a ``` fence is a quoted example and names no prior test.
+add("prior-test: a test-author spawn whose only Prior test line sits inside a fence is refused", "deny", PT_RULE,
+    carries=PT_LINE, config=ROLE_REAL_CFG, tool="Agent",
+    **role_input("test-author", "haiku", PT_BRIEF + "\n" + PW_NONE + "\n```\n" + PT_EXTENDED + "\n```"))
+add("prior-test: a test-author spawn whose Prior test line names the test it extended is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("test-author", "haiku", PT_BRIEF + "\n" + PW_NONE + "\n" + PT_EXTENDED))
+add("prior-test: a test-author spawn whose Prior test line says none found is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("test-author", "haiku", PT_BRIEF + "\n" + PW_NONE + "\n" + PT_NONE))
+add("prior-test: a builder spawn with no Prior test line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE))
+add("prior-test: a reviewer spawn with no Prior test line is allowed", "allow",
+    config=ROLE_REAL_CFG, tool="Agent", **role_input("reviewer", "sonnet", "Round 2 of 3. Review the diff.\n" + PW_NONE))
+
+
 # --------------------------------------------------------------------------- the simulator boot rules
