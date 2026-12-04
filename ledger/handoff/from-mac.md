@@ -1,3 +1,11 @@
+## 04:52 CST Dec 4: PR 4247 merged as d079f1a64 (load-brake-cpu-home, owner ruling 92a)
+
+- One per-CPU home: `judge_cpu` in hooks/guard_load_brake.py (row load-per-cpu-darwin, 4.0 per CPU) now drives bin/sim-lease and hooks/compile_queue.py. The fixed sim-lease bars (5-min 100, 1-min 60, slot-2 60) are retired; main's --avoid and cap lock kept. The guard refuses busy background Agent/Task/Workflow starts at 4.0 per CPU (ruling B1 a). An unreadable compile-queue store still waits for the CPU. Decision machine-load-brake records 92a.
+- Agents: builder sonnet x4 (caps, round 2, main merge, non-Mac CI fix); test-author haiku x2; reviewer haiku (round 1 FAIL: F1 test env leak, F2 unreadable store skipped wait, F3-F5 nits); fix checks sonnet x3 PASS.
+- CI red once on Linux/Windows (darwin stand-ins not honoured off Mac); fixed: sim-lease judges with the darwin row (Mac-only tool), compile queue's skip path runs the CPU wait.
+- Filed: notes owed in the next Mac notes batch (compile_queue skip path repeats queue_off's CI test; prose judge: machine-load-brake.md:10 unbacked). Owed: triage ruled-store entry superseding load-def-memory-disk-309a. Follow-up: lint/test_sim_test.sh sysctl stub lacks hw.ncpu (load-100 cases host-dependent), comments :33/:784/:934, test_sim_lease.py:475-505 names.
+- Pace: 10 h 18 min from first lane commit (18:33 CST Dec 3) to merge (04:51 CST); 92 agents in the window, 10 at most at once; 146 min with no agent; 0 load-brake refusals.
+
 ## 02:13 CST Dec 4: PR 4272 merged as 17c83b8c0 (cheap-lints-skip-is-pass)
 
 - bin/cheap-lints: a skip now counts as a pass, the same as merge.py. Exit 0 needs no fail, no unknown and at least one pass; a skip-only run exits 2. Applies the owner's Q15a (14:41 CST Nov 30, decision lanes-run-no-full-ci-job).
