@@ -50,18 +50,19 @@ try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
 except ImportError:  # a hook never dies for a missing helper (it lands a moment after the hook in an install)
     _nowindow = subprocess
-import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 READER_PARTS = ("mods", "session-board", "hooks", "receiver-state.mjs")
 OK_SHAPE = {"ok": (True, False)}
-# THE TIME BUDGET. The board read (READER_TIMEOUT, plus up to 5 s for kill_tree) then the busy call run beside the
-# wording call, after RULINGS_TIMEOUT = 5 s for the past-ruling read (one shared deadline). Both model calls, and the
-# join that waits for the wording call, take the command-hook-timeout row (ruling 86e), the same row as the settings.json
-# PreToolUse entry for this hook. This judge fails open on a timeout, as it does on the app's own cut, so no margin is
-# kept under that cut, and the longest path may reach it.
+# THE TIME BUDGET. The board read (READER_TIMEOUT, plus up to 5 s for kill_tree) then the busy call
+# (MODEL_TIMEOUT) run beside the wording call (WORDING_TIMEOUT, joined 5 s later at most), so the
+# longest path is 12 + 5 + 25 = 42 s, plus RULINGS_TIMEOUT = 5 s for the past-ruling read before them (one
+# shared deadline) = 47 s plus start-up. These inner limits stay below the settings.json PreToolUse entry's
+# "timeout", which takes the command-hook-timeout row (600 s): the wording check can hold a refusal while the
+# busy call runs, so a cut at the app's limit would lose that refusal.
 READER_TIMEOUT = 12
-MODEL_TIMEOUT = limits.limit("command-hook-timeout")  # the busy call and the wording call alike
+MODEL_TIMEOUT = 25
 RULINGS_TIMEOUT = 5  # one deadline for the whole past-ruling read (ref list, then one grep of about 150 small files)
+WORDING_TIMEOUT = 30  # a prompt hook's default timeout
 WORDING_MODEL = "claude-sonnet-5-5"  # at the model's default effort (docs/decisions/agent-model-cap.md)
 RULE = "parallelism-no-mid-task-talk"
 # The cite names the record, not the rule: the deny prefix already carries the rule id once.
@@ -341,14 +342,14 @@ def main():
                       "an owner override lifts this refusal." % (slug, rid), PAST_RULE)
     answers = {}
     wording = threading.Thread(target=ask, daemon=True, args=(answers, "wording", build_wording_prompt(tool_input, message)),
-                               kwargs={"model": WORDING_MODEL, "timeout": MODEL_TIMEOUT, "effort": None})
+                               kwargs={"model": WORDING_MODEL, "timeout": WORDING_TIMEOUT, "effort": None})
     wording.start()
     try:
         if plain and receiver_state(to) == "busy":
             ask(answers, "busy", build_prompt(to, message), timeout=MODEL_TIMEOUT)
     except Exception as exc:
         answers["busy"] = (None, "%s: %s" % (type(exc).__name__, exc))
-    wording.join(MODEL_TIMEOUT)
+    wording.join(WORDING_TIMEOUT + 5)
     answers.setdefault("wording", (None, "the wording call did not return"))
     reasons, judged = [], []
     for key, label in (("wording", "sendmessage wording judge"), ("busy", "sendmessage state judge")):

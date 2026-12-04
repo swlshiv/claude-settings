@@ -279,8 +279,8 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
     for grant_model_ask. `role` is None, one role, or a sorted list of 2 or more roles. `said` is the owner's words, for
     the file and the log; `log` False writes the file and no log line. The file keeps `model`, `at`, `said` and, for an ask
     with no length of its own, `end` "report": the hold then ends at the session's next report, or at `until`, whichever
-    comes first. `timing` opens the log line's detail: the durations of the model call that read the ask
-    (call_judge.AskedModel), or "" for none. Returns ("opus" or "model", until, role, end, model)."""
+    comes first. `timing` ends the log line's detail, after the owner's words (the log cuts the field at its end, so the
+    words stay first): the durations of the model call that read the ask (call_judge.AskedModel), or "" for none. Returns ("opus" or "model", until, role, end, model)."""
     number, unit = length
     until = _length_end(at, number, unit)
     ends = until.astimezone(timezone.utc).isoformat()
@@ -299,7 +299,7 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
         detail += " (or the next report)"
     if said:
         detail += ": " + said[:LOG_REASON_MAX].encode("utf-8", "replace").decode("utf-8")
-    _log(session_id, "opus-grant", "%s %s" % (timing, detail) if timing else detail)
+    _log(session_id, "opus-grant", "%s %s" % (detail, timing) if timing else detail)
     return result
 
 

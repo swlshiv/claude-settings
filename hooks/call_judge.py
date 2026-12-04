@@ -408,13 +408,14 @@ UNVETTED_REMEDY = (
     "The owner then reads it marked as unchecked.")
 
 
-def unvetted(payload, tool, args, rule, why, units):
+def unvetted(payload, tool, args, rule, why, units, verdict=None):
     """The check could not run. Refuse with the Unvetted remedy, unless every question's own text carries the
-    `Unvetted:` line (a session cannot write it ahead of time to skip a check that can run)."""
+    `Unvetted:` line (a session cannot write it ahead of time to skip a check that can run). A model answer that was
+    no usable verdict passes its `verdict`, so the line carries that call's durations."""
     import question_form
     if all(question_form.has_unvetted(marker) for marker, _ in units):
         return 0
-    return refuse(payload, tool, args, rule, UNVETTED_REMEDY % why)
+    return refuse(payload, tool, args, rule, UNVETTED_REMEDY % why, verdict)
 
 
 FORM_ITEM_REASON = re.compile(r"\W*(?:item\s*)?[1-7]\b", re.I)
@@ -533,7 +534,7 @@ def main():
         reason = reason if isinstance(reason, str) and reason.strip() else fallback
         cite = question_form.ruling_cite(reason, ids) if units else ""
         if cite == "bogus":  # the answer cites a record the model was not shown: no usable verdict
-            return unvetted(payload, tool, args, rule, "the review cited a record that was not in the list", units)
+            return unvetted(payload, tool, args, rule, "the review cited a record that was not in the list", units, verdict)
         # A form refusal (item 1 to 7) keeps its rule and its text, whatever ids it names.
         past = bool(cite) and not form_refusal(verdict, reason)
         if past:
