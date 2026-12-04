@@ -724,6 +724,7 @@ class KeptNameTests(Fixture):
         rows_ = {term: list(names) for term, _homes, names in load_check().rows(text)}
         self.assertIn("review record", rows_.get("review log", []), "scope: the review log row lacks 'review record'")
         self.put("GLOSSARY.md", text)
+        return text
 
     def problems_of(self, out, rel):
         """The problems the check gives for one changed file, without the prefix. The temp tree holds no homes of
@@ -757,6 +758,18 @@ class KeptNameTests(Fixture):
             "a = P.parse_args()\nif a.review_record:\n    pass\n")
         self.assertEqual(self.problems_of(out, "merge/merge_probe.py"), [],
                          "the kept flag's attribute a.review_record was flagged")
+
+    def test_a_stamp_call_in_an_mjs_file_passes_by_the_real_glossary(self):
+        """The Verified line row keeps `stamp` as the name of the tool in actions/stamp, so a stamp call in an .mjs
+        file passes. A kept name unflags nothing else: `gate` in the same file still refuses."""
+        kept = "`stamp` stays as the name of the tool in actions/stamp"
+        text = self.real_glossary()
+        row = next(line for line in text.splitlines() if line.startswith("| Verified line |"))
+        self.assertIn(kept, row, "scope: the Verified line row does not keep `stamp` as the tool's name")
+        _code, out = self.change("actions/probe_call.mjs", "stamp(root, config);\nconst g = 'gate';\n")
+        found = self.problems_of(out, "actions/probe_call.mjs")
+        self.assertTrue(found, out)
+        self.assertTrue(all(p.startswith("actions/probe_call.mjs:2:") for p in found), found)
 
     def test_a_kept_flag_read_as_an_attribute_of_any_object_passes(self):
         code, out = self.change(
