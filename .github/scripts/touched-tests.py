@@ -105,7 +105,7 @@ NEEDS_SETUP = {
     "skills/waiting-page/tests/test_check_designs.mjs": "needs Playwright and Chromium; runs in checks-waiting-page on Linux only",
     "lint/test_shoot.mjs": "needs Playwright and Chromium; runs in checks-shoot on Linux only",
     "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",
-    "lint/test_sim_test.sh": "fakes every macOS tool but runs long; runs in the checks job (shell_macos flag) on a pull request, and in shell-macos and shell-macos-2",
+    "lint/test_sim_test.sh": "fakes every macOS tool but runs long; runs in the checks-rest job (shell_macos flag) on a pull request, and in shell-macos and shell-macos-2",
 }
 
 # Suites a Linux job of checks.yml runs after setup the draft Linux leg does not do (glob -> reason). The leg skips them on Linux only.

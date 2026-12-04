@@ -99,7 +99,8 @@ if [ -n "$files" ]; then
       hooks/*|lint/_transcript.py|lint/_clause.py|lint/search_claims.py|lint/test_clause.py|lint/guard_log_report.py|lint/ste_lint.py|lint/ui_suffixes.py|lint/report_guard.py|lint/ruling_census.py|lint/test_report_guard.py|lint/test_report_guard_route.py|lint/test_report_guard_stamped.py|lint/test_report_guard_landing.py|lint/test_report_guard_remedy.py|lint/test_report_guard_refusal.py|lint/test_report_guard_handoff.py|lint/test_report_guard_cannot.py|lint/test_report_guard_review.py|lint/test_ruling_census.py|lint/check_unknown_reads_contract.py)
         on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; hooks/compile_queue.py) on="$on $S " ;; esac
         # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so most hooks modules (the closure
-        # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS); a hooks/ edit sets $S, as that suite may read it.
+        # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS); a hooks/ edit sets $S, as that suite may read it. The suite runs in
+        # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2.
         case "$f" in hooks/test_*) ;; hooks/*) on="$on $S " ;; esac ;;
       # bin/claude-janitor: test_install_src reads it.
       bin/claude-janitor) on="$on $W $S $R $Z $X code guard sweep " ;;
@@ -156,6 +157,12 @@ if [ -n "$files" ]; then
       # Docs: nothing runs on them but the lints in `checks`. (hooks/*.md, the precompact prompt, matches hooks/* above.)
       *.md) ;;
       *) on="$on $ALL " ;;
+    esac
+    # The sim-test suite also reads these lint/ and janitor/ files (the closure lint/test_ci_scope.py walks as SIM_SUITE_ROOTS follows
+    # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
+    # list, not lint/* or janitor/*: those folders hold files the suite never reads. The walk fails on a file missing here.
+    case "$f" in
+      janitor/sweep.py|janitor/temp_sweep.py|lint/_clause.py|lint/_guard_sections.py|lint/_transcript.py|lint/check_record_slugs.py|lint/check_red_run.py|lint/guard_log_report.py|lint/layout.py|lint/report_guard.py|lint/rule_audit.py|lint/ruled_store.py|lint/search_claims.py) on="$on $S " ;;
     esac
     # shoot also covers the files the waiting page export suite (skills/waiting-page/test_export_page.py) imports, lazy
     # imports included: page_check.py reaches the guard family (guard_merge.py imports ci_wake.py and lint/check_red_run.py; guard_stream.py imports merge_options.py), question_form.py, _nowindow.py, report_guard.py and its lint/_clause.py and lint/search_claims.py;
