@@ -1837,14 +1837,19 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     order = sorted(range(1, len(steps) + 1), key=lambda n: cheap_suite[n - 1])  # stable: the no-suite steps first, each group in workflow order
     off = 0  # named steps that did not run and are no failure, as merge reads them: an action this runner cannot run, a step the scope job skips
     start_bad = tally["FAIL"] + tally["unknown"]
+    suite_bad, last_suite = 0, None  # suite_bad: failures the suite steps run so far made; last_suite: the failure count before the suite step the last turn handled
     try:
         for n in order:
             step = steps[n - 1]
             name = names[n - 1]
+            if last_suite is not None:  # a suite's own failure is no cheaper check failing: only a no-suite step's failure stops the later suites
+                suite_bad += tally["FAIL"] + tally["unknown"] - off - last_suite
+                last_suite = None
             if wanted and name not in wanted:
                 continue
             if cheap_suite[n - 1]:
-                if tally["FAIL"] + tally["unknown"] - off > start_bad:
+                last_suite = tally["FAIL"] + tally["unknown"] - off
+                if last_suite - suite_bad > start_bad:
                     print("%-15s %s: %s" % ("not run", name, CHEAPER_FAILED))
                     continue
                 if hold_suites:
