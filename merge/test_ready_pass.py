@@ -11,6 +11,8 @@ Cases:
 - ClashReadFirst.test_a_clean_clash_read_runs_every_ready_check (control): a clean clash read runs each ready check once.
 - ClashReadFirst.test_a_failing_no_suite_check_starts_no_suite_and_prints_not_run_lines (red on the old code): a no-suite check that
   fails stops the pass before any suite check starts; each suite check and `debt retire` print one `not run` line.
+- ClashReadFirst.test_a_stopped_pass_whose_only_row_is_the_clash_refuses_and_prints_no_pass_line (red on the branch head): a first run that
+  reads fail or unknown with a held suite and no row left prints no pass line and refuses.
 - ClashReadFirst.test_when_the_no_suite_checks_pass_the_suites_run (control): with every no-suite check passing, the suites run.
 - ClashReadFirst.test_cheap_lints_rows_keep_their_order_after_a_failing_no_suite_check (pin): pre_ready_rows with no pre, the call
   bin/cheap-lints makes, runs every row in the order given and never passes --cheap-first.
@@ -80,24 +82,26 @@ def steps_of(call):
     return [call[i + 1] for i, a in enumerate(call) if a == "--step"]
 
 
-def fake_ci_job_run(calls, started=None, suites=(), fails=()):
+def fake_ci_job_run(calls, started=None, suites=(), fails=(), held_state=None):
     """Stands for merge.ci_job_run: records each call's argv and each step it starts (started). A step in `fails` FAILs, the rest PASS.
     With --cheap-first, the steps not in `suites` run first, and a suite step does not start once a no-suite step has failed: it prints
     one `not run` line instead, as bin/ci-job does. With --hold-suites as well, a suite step that no failure stopped starts none: it prints
-    one `held` line, and the caller runs it in a later call. Without the options the steps run in the order given."""
+    one `held` line, and the caller runs it in a later call. Without the options the steps run in the order given.
+    held_state: the state a run reads when it printed a held line and no step failed, with no FAIL line to name it."""
     def run(wt, *args, raw=None, **_kw):
         calls.append(list(args))
         names = steps_of(args)
         cheap_first = "--cheap-first" in args
         hold = "--hold-suites" in args
         order = [s for s in names if s not in suites] + [s for s in names if s in suites] if cheap_first else names
-        lines, failed = [], False
+        lines, failed, held_printed = [], False, False
         for s in order:
             if cheap_first and s in suites and failed:
                 lines.append(NOT_RUN_LINE % s)
                 continue
             if hold and s in suites:
                 lines.append(HELD_LINE % ("held", s))
+                held_printed = True
                 continue
             if started is not None:
                 started.append(s)
@@ -107,6 +111,8 @@ def fake_ci_job_run(calls, started=None, suites=(), fails=()):
             raw.extend(lines)
         if failed:
             return "fail", [l for l in lines if l.startswith("FAIL")], [], False
+        if held_state and held_printed:
+            return held_state, [], [], False
         return "pass", [], [], False
     return run
 
@@ -122,9 +128,9 @@ class ReadyPassCase(unittest.TestCase):
         self.addCleanup(cm.__exit__, None, None, None)
         self.wt = make_repo(self.case)
 
-    def run_with(self, action, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=()):
-        """Runs action(wt, checks, pre) on the repo with the ci-job run, the clash read and the debt read stubbed. suites and fails are
-        the fake's (fake_ci_job_run). -> a namespace: result (what action returned), refusal (the Stop it raised, or None), calls (ci-job
+    def run_with(self, action, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=(), held_state=None):
+        """Runs action(wt, checks, pre) on the repo with the ci-job run, the clash read and the debt read stubbed. suites, fails and held_state
+        are the fake's (fake_ci_job_run). -> a namespace: result (what action returned), refusal (the Stop it raised, or None), calls (ci-job
         argv lists), started (the steps the fake started, in order), clash_calls, debt_calls, printed (every say line)."""
         calls, clash_calls, debt_calls, printed, started = [], [], [], [], []
 
@@ -141,7 +147,7 @@ class ReadyPassCase(unittest.TestCase):
 
         result, refusal = None, None
         with contextlib.ExitStack() as stack:
-            stack.enter_context(mock.patch.object(merge, "ci_job_run", fake_ci_job_run(calls, started, suites, fails)))
+            stack.enter_context(mock.patch.object(merge, "ci_job_run", fake_ci_job_run(calls, started, suites, fails, held_state)))
             stack.enter_context(mock.patch.object(merge, "clash_verdict", clash_stub))
             stack.enter_context(mock.patch.object(merge, "debt_verdict", debt_stub))
             stack.enter_context(mock.patch.object(merge, "say", say_spy))
@@ -152,9 +158,10 @@ class ReadyPassCase(unittest.TestCase):
         return types.SimpleNamespace(result=result, refusal=refusal, calls=calls, started=started, clash_calls=clash_calls,
                                      debt_calls=debt_calls, printed=printed)
 
-    def run_pass(self, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=()):
+    def run_pass(self, pre=None, clash=("pass", "open-PR clash", ""), checks=CHECKS, suites=(), fails=(), held_state=None):
         """merge.run_ready_checks, the draft step's entry, on the repo (run_with)."""
-        return self.run_with(lambda wt, names, pre_: merge.run_ready_checks(wt, 7, "main", names, pre=pre_), pre, clash, checks, suites, fails)
+        return self.run_with(lambda wt, names, pre_: merge.run_ready_checks(wt, 7, "main", names, pre=pre_), pre, clash, checks, suites, fails,
+                             held_state)
 
     def fast_checks_action(self, wt, names, _pre):
         """merge --fast-checks on the repo: the dry merge is the repo itself, and its drop is a no-op. Its refusal text goes to stderr, kept out of the run."""
@@ -192,6 +199,16 @@ class ClashReadFirst(ReadyPassCase):
             self.assertIn(NOT_RUN_LINE % name, run.printed, "no `not run` line for %r: %r" % (name, run.printed))
         self.assertEqual(run.debt_calls, [], "the debt retire check ran after a no-suite check failed")
         self.assertIs(type(run.refusal), merge.LintFail, "the pass did not refuse with a LintFail: %r" % run.refusal)
+
+    def test_a_stopped_pass_whose_only_row_is_the_clash_refuses_and_prints_no_pass_line(self):  # the lone-clash branch of run_ready_checks
+        pre = (self.wt, None, {"head": "h1", "body": ""})
+        for state in ("fail", "unknown"):
+            with self.subTest(state=state):
+                run = self.run_pass(pre=pre, checks=[SUITE], suites=(SUITE,), held_state=state)
+                self.assertEqual(run.started, [], "scope: the held suite started: %r" % run.started)
+                passed = [l for l in run.printed if l.startswith(READY_PREFIX) and " pass on " in l]
+                self.assertEqual(passed, [], "a first run that read %s, with no row left but the clash, printed a pass line: %r" % (state, run.printed))
+                self.assertIsInstance(run.refusal, merge.Stop, "a first run that read %s, with no row left but the clash, did not refuse: %r" % (state, run.refusal))
 
     def test_when_the_no_suite_checks_pass_the_suites_run(self):  # the control
         pre = (self.wt, None, {"head": "h1", "body": ""})
