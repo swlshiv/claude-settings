@@ -47,6 +47,7 @@ import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
 sys.path.insert(0, HERE)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 MODULE_PATH = os.environ.get("REPLY_JUDGE_UNDER_TEST") or os.path.join(HERE, "reply_judge.py")
 SETTINGS_PATH = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(REPO_ROOT, "settings.json")
@@ -3073,10 +3074,7 @@ class CostTests(unittest.TestCase):
     def setUpClass(cls):
         cls.base = os.path.join(ROOT, "cost")  # a subfolder of this run's ROOT: the run removes ROOT, not this
         os.makedirs(cls.base, exist_ok=True)
-        spec = importlib.util.spec_from_file_location("reply_judge_cost", MODULE_PATH)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        cls.model_timeout = module.MODEL_TIMEOUT
+        cls.model_timeout = limits.limit("reply-judge-model-seconds")  # the hook reads this row at call time
 
     @classmethod
     def tearDownClass(cls):
@@ -3099,18 +3097,15 @@ class CostTests(unittest.TestCase):
     def test_a_judged_stop_costs_one_model_call_and_no_child(self):
         run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], self.model_timeout)
+        self.assertEqual(run["models"][0]["timeout"], self.model_timeout,
+                         "the one call waits %r s, want the limit the limits file rules" % run["models"][0]["timeout"])
+        self.assertEqual(run["models"][0]["timeout"], 45,
+                         "the one call waits %r s, want the ruled 45 s (owner ruling 21:54 CST Dec 3, 2026)"
+                         % run["models"][0]["timeout"])
         self.assertEqual(run["children"], [], "the judge starts no child of its own")
         self.assertEqual(run["out"].strip(), "", "an allow prints nothing")
         self.assertEqual(len(run["files"]), 1, "a judged allow writes the counter only; got %r" % run["files"])
         self.assertTrue(run["files"][0].startswith("state/reply-judge/"), run["files"])
-
-    def test_a_judged_stop_waits_the_ruled_45_seconds_for_its_one_call(self):
-        run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
-        self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
-        self.assertEqual(run["models"][0]["timeout"], 45,
-                         "the one call waits %r s, want the ruled 45 s (owner ruling 21:54 CST Dec 3, 2026)"
-                         % run["models"][0]["timeout"])
 
     def test_the_reply_judge_settings_row_allows_the_ruled_50_seconds(self):
         row = cost_probe.settings_timeout("reply_judge.py", "Stop")
