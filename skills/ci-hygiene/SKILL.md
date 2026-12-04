@@ -20,7 +20,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    each time: CPU use, and what else ran. A time taken under load does not compare with one taken
    on a quiet machine.
 2. **Check what exists.** Read the current workflow and the log before you build a speedup. The
-   CI step may already run in parallel, or be cached.
+   CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job earns its pull only by the container-pays test in decision `ci-container-earns-its-pull`.
 3. **Run slow checks only on their inputs.** Run a slow check after a change to the files it reads.
    Detect the change with `git diff` against the base commit. Add a nightly full run and a manual
    trigger. If detection cannot read the diff, run the check. That fails safe. A check that cannot
@@ -220,7 +220,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
 18. **Profile before you refactor test setup.** Compare setup time to test-body time. If the saving is
     under 20%, stop.
 19. **Run one scope job first.** Make it a cheap Linux job named `scope`. Every other job needs it.
-    A scope skip sits on the CI step that runs the suite or lint. The three macOS jobs carry their
+    A scope skip sits on the CI step that runs the suite or lint. The five macOS jobs carry their
     event guard (daily and dispatch only) and the flag in a job-level `if:`, because a step-level skip still starts a runner and bills its setup
     minutes (step 13), macOS most. Decision `same-check-kinds` (every repo runs the same check kinds)
     and decision `main-branch-protection` (the branch protection on main) hold the rule. The rollup fails a

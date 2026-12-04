@@ -1,0 +1,1 @@
+- kill-commit-overclaims-mutants: The kill commit 51cd95f56d (on main) says a hidden-as-owned mutant "turns both rows red". That holds only for a guard-side mutant (hooks/guard_kill.py:431). A mutant in hooks/proc_env.py:113 is caught by test_proc_env U1 and U2 instead. On main; no PR head. Seen: 2026-12-03 x1

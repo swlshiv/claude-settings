@@ -108,7 +108,7 @@ Merging covers how a pull request reaches main: who may merge, the merge tool's 
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 201d12d9e0d6c8bd190d6ef03a2cd1d441a4d330
+Built from records commit 8b0e897a4165c925f8882095b1164d4f55cc10d0
 
 - owner, 2026-11-18T21:17:51-06:00: `"986 blind agents opinion is approved"` — store handed-in-push-fourth-way, step handed-in-push-needs-record
 - owner, 2026-11-16T14:57:50-06:00: `"yes this overrides that order. you'd be merging them yourself since it was your work that coordinator spawned for you, now ofc if coordinator merges it or someone else does that's fine, but you are also being held responsible to seeing it through to main (And should attempt the merge yourslef)"` — store own-triage-merges-page-prs, step page-recommend-and-waiting-on
@@ -208,7 +208,7 @@ Built from records commit 201d12d9e0d6c8bd190d6ef03a2cd1d441a4d330
 - record, no date: A PR may merge onto a red main; UNKNOWN still refuses, ruling text: `Owner ruling Q5 v (chat, 10:42 CST Nov 20, 2026):…` — no-merge-onto-red-main, no step
 - record, 2026-11-07: Every open PR has one next act, ruling text: `Owner, 2026-11-07 12:22 CST, in chat to the coordinator.` — pr-ledger, no step
 - record, 2026-11-01: A pull request carries its review record on the PR, ruling text: `Owner, 2026-11-01 04:26 CST, waiting-page item 113 a.` — pr-review-record, no step
-- record, 2026-11-16: A private repo runs no GitHub-hosted job, except the degen pilot, so the merge tool merges with no required check, ruling text: `` Owner ruling, 11:20 CST, Nov 16, 2026, word for word: `… `` — private-repos-no-ci, no step
+- record, 2026-12-03: How CI works in a private (paid) repo, ruling text: `This record says how CI works in a private (paid) repo, under the owner's 2026-12-03 ruling, which replaces the Nov 16 and Nov 28 rulings on hosted CI.` — private-repos-no-ci, no step
 - record, 2026-11-21: A ready mark by MCP needs a ready pass on the head, ruling text: `` Question: may a session mark a pull request ready by the GitHub MCP update tool (draft false) when `merge <pr> --ready` has not passed its ready checks on that … `` — ready-mcp-mark-guard, no step
 - record, 2026-11-14: One records index page, rebuilt by the merge tool before ready, ruling text: `` Each repo that keeps records has one generated index page, `docs/records.md`. `` — records-index-at-merge, no step
 - record, 2026-11-02: "Child repos." — session-tiers, no step
@@ -254,6 +254,7 @@ Built from records commit 201d12d9e0d6c8bd190d6ef03a2cd1d441a4d330
 - record, no date: "Lost line." — silent-undo-check-design, no step
 - record, no date: "Refs read." — silent-undo-check-design, no step
 - record, no date: "Revived note." — silent-undo-check-design, no step
+- record, no date: "Lost quote." — silent-undo-check-design, no step
 - record, no date: "Body rule." — silent-undo-check-design, no step
 - record, no date: "Why the body." — silent-undo-check-design, no step
 - record, no date: "Verdict." — silent-undo-check-design, no step

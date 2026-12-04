@@ -1353,6 +1353,17 @@ class SectionClashTests(unittest.TestCase):
     def test_an_empty_folder_gives_no_fault(self):
         self.assertEqual(_guard_sections.faults(_guard_sections.read(self.folder)), [])
 
+    def test_a_section_file_with_crlf_line_ends_reads_its_header_number(self):
+        # The texts of git's blobs keep each line's CRLF, so the header's line end is \r\n here, not \n.
+        read = _guard_sections.from_texts([("s1-x.py", "# section 43880\r\nbody\r\n")])
+        self.assertEqual([name for name, _, _ in read], ["s1-x.py"], "scope: the reader does not read the one file it was given")
+        self.assertEqual(read[0][1], 43880, "a section file with CRLF line ends reads no header number: HEADER needs a bare LF after the number")
+
+    def test_control_a_section_file_with_lf_line_ends_reads_its_header_number(self):  # control: green on the old code
+        read = _guard_sections.from_texts([("s1-x.py", "# section 43880\nbody\n")])
+        self.assertEqual([name for name, _, _ in read], ["s1-x.py"], "scope: the reader does not read the one file it was given")
+        self.assertEqual(read[0][1], 43880, "a section file with LF line ends reads no header number")
+
     def test_the_message_keeps_the_text_the_runner_looks_for(self):
         # hooks/test_guard.py reads the stop of a duplicate number by this text, so the new tail must follow it.
         texts = runner_clash_texts()

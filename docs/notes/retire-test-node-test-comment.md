@@ -1,0 +1,1 @@
+- retire-test-node-test-comment: On PR 4220's head (the exit-77 Retire tests), lint/test_check_debt_retire.py lines 36 and 591 say a .mjs Retire span runs under `node --test`. The check now runs plain `node`. Seen: 2026-12-03 x1
