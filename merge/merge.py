@@ -8839,7 +8839,9 @@ def integration_branch(name):
 
 def is_integration_pr(info):
     """True when PR `info` (its "branch" and "body") is a batch integration PR: its body holds a freeze block and its branch is the integration branch
-    of that block's batch name. A body parse_freeze cannot read is not one: the PR is read as a lane PR."""
+    of that block's batch name. A body parse_freeze cannot read, or a body that is None (unread), is not one: the PR is read as a lane PR, so an unread body never skips a draft run."""
+    if info.get("body") is None:
+        return False
     try:
         block = parse_freeze(info["body"])
     except Stop:
