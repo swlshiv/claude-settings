@@ -52,7 +52,7 @@ Lane picks the owner may reverse:
 
 - In Bypass mode no prompt is raised, so the PermissionRequest entry never runs. An agent's MCP call that the PreToolUse matcher does not name then runs unguarded, the session-start tool included. Only the agent files stop it, for the twelve roles above.
 - The remote-session read tools that are not outward pass the guard. Outside Bypass mode, a prompt for one that no allow entry covers is refused.
-- Unmeasured: whether PermissionRequest input carries `agent_id` for a subagent. The owner's live test settles it. If the key is absent, the hook stays silent and an agent's prompt shows unanswered.
+- Unmeasured: whether PermissionRequest input carries `agent_id` for an agent. The owner's live test settles it. If the key is absent, the hook stays silent and an agent's prompt shows unanswered.
 
 Kind: process
 Home: hooks/guard.py

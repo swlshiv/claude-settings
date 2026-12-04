@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""At a permission request, answers allow for a guarded delete of a safe, bound path (Bash, bypass mode), and denies an agent's MCP call. Prints nothing otherwise.
+"""At a permission request, answers allow for a guarded delete of a safe, bound path (Bash, bypass mode), and refuses an agent's MCP call. Prints nothing otherwise.
 
 An MCP tool (`tool_name` starting `mcp__`) is judged first, before any read of the command. A call by an agent (a
-non-empty `agent_id`) gets deny with AGENT_NO_MCP_REASON, with no allow-list read: a prompt only appears when no allow
+non-empty `agent_id`) gets a deny decision with AGENT_NO_MCP_REASON, with no allow-list read: a prompt only appears when no allow
 entry covers the call, and an agent cannot answer it (rule agent-no-mcp-tools in hooks/guard.py, decision
 agent-no-remote-tools). A main session's call, an empty `agent_id`, or a call that an active override for that rule
 lifts prints nothing, so the normal prompt shows.
@@ -80,14 +80,17 @@ def allowed(command: str, cwd: str) -> bool:
     return deletes > 0 and used == set(bound)   # a stray binding (IFS, PATH, T=) can redirect the rm
 
 
-def mcp_denied(data: dict) -> bool:
+def mcp_refused(data: dict) -> bool:
     """True for an agent's MCP call that no override for rule agent-no-mcp-tools lifts. A failed override read is no lift,
-    as in guard_core.refuse."""
+    as in guard_core.refuse. A lift is logged the way refuse() logs it, through guard_core.record."""
     if not data.get("agent_id"):
         return False
     try:
         import override
-        if override.take(data.get("session_id"), data.get("agent_id"), override.now(), MCP_RULE) in override.LIFTS:
+        lifted = override.take(data.get("session_id"), data.get("agent_id"), override.now(), MCP_RULE)
+        if lifted in override.LIFTS:
+            guard.set_log_session(data.get("session_id"))
+            guard.record(data["tool_name"], lifted, MCP_RULE, data["tool_name"])
             return False
     except Exception:
         pass
@@ -99,7 +102,7 @@ def main() -> None:
         data = json.load(sys.stdin)
         tool = data.get("tool_name")
         if isinstance(tool, str) and tool.startswith("mcp__"):
-            if mcp_denied(data):
+            if mcp_refused(data):
                 print(json.dumps(REFUSE_MCP))
             return
         command, cwd = data["tool_input"]["command"], data["cwd"]
