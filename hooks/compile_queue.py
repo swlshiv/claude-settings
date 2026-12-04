@@ -1008,9 +1008,10 @@ def queued(args, cmd, wait_s):
     asked = time.monotonic()
     try:
         try:
+            left = wait_for_cpu(wait_s)  # the CPU wait does not depend on the slot: an unread store waits too
             if unread:
                 raise unread
-            grant = acquire(store, host, nslots, entry, wait_for_cpu(wait_s))
+            grant = acquire(store, host, nslots, entry, left)
             slot, kind = grant.slot, grant.kind
             owned = kind in ("taken", "takeover")
         except StoreUnread as err:
