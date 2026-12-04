@@ -1,0 +1,1 @@
+- never-covers-flags-ignored: On PR 4221's head (read-only merge modes from one constant), docs/decisions/auto-mode-owner-acts.md line 204 says the Never covers sentence refuses `--base-red-ok` and `--undo-check-unknown-ok`. The `*` rules admit those flags, and the merge tool ignores them outside `--confirm`. The sentence should say "ignored", not "refused". Seen: 2026-12-03 x1

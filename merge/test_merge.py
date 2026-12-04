@@ -117,6 +117,10 @@ def tree_listed(cwd, path):
 
 def put(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if isinstance(text, bytes):  # the bytes as given, so a case writes its line ends the same on every platform
+        with open(path, "wb") as f:
+            f.write(text)
+        return
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
 
@@ -2051,10 +2055,11 @@ class ClaudeMdFlag(Env):
 
     def unreadable(self, fail):
         """Patch merge.sh so the PR-paths read fails: `fail(args)` returns (rc, text) or raises. -> the list of args it saw.
-        Only the `--name-only` diff with a `...` range is the PR-paths read. The head-config read is `--name-status`, so it runs for real."""
+        Only the `--name-only` diff with a `...` range and no pathspec is the PR-paths read (merge.py, the rule-file check's read). The head-config read is
+        `--name-status`, and the section read (section_clash, `-- tests/guard`) is scoped, so both run for real."""
         real_sh, seen = merge.sh, []
         def stub(args, cwd=None, input=None, env=None, stdout_only=False, **kw):  # kw: other sh calls of the run pass more keywords (boot_stamp passes timeout on macOS); the real sh takes them
-            if "diff" in args and "--name-only" in args and any("..." in a for a in args):
+            if "diff" in args and "--name-only" in args and "--" not in args and any("..." in a for a in args):
                 seen.append(args)
                 return fail(args)
             return real_sh(args, cwd=cwd, input=input, env=env, stdout_only=stdout_only, **kw)
@@ -9739,14 +9744,17 @@ class DebtRetire(Env):
     """A PR that closes a debt (deletes the debt file) runs that debt's Retire check on the PR head before preview or confirm
     lets it through. The fixture debt names tests/test_retire_target.py, which exits with the code each case gives it."""
 
-    def pr_on_debt(self, test_exit, closes=True, retire=RETIRE_TEST, test_text=None):
+    def pr_on_debt(self, test_exit, closes=True, retire=RETIRE_TEST, test_text=None, page=False):
         """main gains a debt file. feat is cut from that main, adds the pending record and the test, and then either deletes
-        the debt (closes) or edits it in place. feat is cut from main after the debt lands, so no main commit is a reversal of it."""
+        the debt (closes) or edits it in place. feat is cut from main after the debt lands, so no main commit is a reversal of it.
+        page: main's records page is written with the debt's row, as the merge tool writes it, so feat's page cites the debt."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", "main", "origin/main")
         put(os.path.join(o, ".claude/layout-extras.json"), json.dumps({"kinds": {}, "rolled-out": True}))
         put(os.path.join(o, "docs/debts/retire-target.md"), DEBT_FIXTURE % retire)
+        if page:
+            sh(o, sys.executable, merge.RECORDS, "--root", o, "--records-only")
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main: a debt"); sh(o, "git", "push", "-q", "origin", "main")
         put(os.path.join(o, "main-moves.txt"), "main moves on\n")  # feat is cut from a later main, so the debt commit is not one it left
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", "main: moves on"); sh(o, "git", "push", "-q", "origin", "main")
@@ -11834,6 +11842,10 @@ def page(*names):
 
 def put_lf(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    if isinstance(text, bytes):  # the bytes as given, so a case writes its line ends the same on every platform
+        with open(path, "wb") as f:
+            f.write(text)
+        return
     with open(path, "w", newline="\n") as f:
         f.write(text)
 
@@ -11897,12 +11909,15 @@ class RecordsEnv(Env):
         head_takes_base(self)
 
     def on(self, branch, files, msg="records"):
-        """Push one commit to origin/<branch> from the second clone, as a person or another run would."""
+        """Push one commit to origin/<branch> from the second clone, as a person or another run would. A None value removes that path."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", branch, f"origin/{branch}")
         for rel, text in files.items():
-            put_lf(os.path.join(o, rel), text)
+            if text is None:
+                sh(o, "git", "rm", "-q", rel)
+            else:
+                put_lf(os.path.join(o, rel), text)
         sh(o, "git", "add", "-A"); sh(o, "git", "commit", "-qm", msg); sh(o, "git", "push", "-q", "origin", branch)
 
     def main_debt_conflicts(self):
@@ -12141,6 +12156,163 @@ class ClaimCollision(RecordsEnv):
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "a claim main does not hold did not merge on its second confirm: %s" % out)
         self.assertEqual(self.log1("%(trailers:key=Record-claim,valueonly)", "origin/main^2").strip(), "D-002")
+
+SECTION_ON_MAIN = "tests/guard/s43880-hook-timeout-row.py"  # main holds section 43880; its header and its name carry the number
+SECTION_HEAD_TAKEN = "tests/guard/s43880-agent-tree-scratch.py"  # the head adds a second file with section 43880
+SECTION_HEAD_FREE = "tests/guard/s43881-agent-tree-scratch.py"  # the control: the head adds a number main does not hold
+SECTION_RENAMED_TO = "tests/guard/s43880-hook-timeout-renamed.py"  # the rename of SECTION_ON_MAIN: the same number, another name
+
+def section_text(number):
+    """A guard test section file: its first line names its number, as hooks/test_guard.py reads it."""
+    return "# section %d\n" % number
+
+def section_crlf(number):
+    """section_text with CRLF line ends, as bytes: what a Windows editor saves, and what git keeps when core.autocrlf is false."""
+    return section_text(number).replace("\n", "\r\n").encode("utf-8")
+
+class ClaimSectionNumber(RecordsEnv):
+    """A guard test section file carries its number in its name and in its header. The claim numbers only pending records (the --claim pass of
+    actions/stamp/stamp.mjs), and this repo's stamp config lists no kinds, so no claim touches a section file. The duplicate check reads the
+    head's own tree. A head cut before main took a number passes it, and the merge tool merges a head that merges cleanly with the tip of
+    main (decision merge-needs-current-base). So two heads that each take 43880 can both merge. Each case names its cause in its first assert."""
+
+    def setUp(self):
+        super().setUp()
+        self.kinds_off()  # this repo's stamp config lists no kinds: the claim has nothing to number
+
+    def no_newline_translation(self):
+        """Each clone keeps the line ends a case writes: core.autocrlf false, so the runner's own git config turns no CRLF into LF."""
+        for repo in (self.co, self.other):
+            sh(repo, "git", "config", "core.autocrlf", "false")
+
+    def cut_head_and_land_main(self, head_file, head_number, text=section_text, main_text=section_text):
+        """The head adds head_file, then main lands SECTION_ON_MAIN from the second clone, as another head's merge does after this one was cut.
+        `text` and `main_text` are the file texts of the head's section file and main's, each a function of the number: section_text, or section_crlf.
+        Scope first: main holds its file, the head holds its own and not main's. -> the refs before the run."""
+        self.on("feat", {head_file: text(head_number)}, "guard section for the head")
+        self.main_moves({SECTION_ON_MAIN: main_text(43880)})
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "fixture: main does not hold section 43880")
+        self.assertIn(head_file, self.tree_names("origin/feat"), "fixture: the head does not add its own section file")
+        self.assertNotIn(SECTION_ON_MAIN, self.tree_names("origin/feat"), "fixture: the head already holds main's section file")
+        return self.refs()
+
+    def test_a_head_adding_a_section_number_main_holds_is_refused_before_the_merge(self):
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "a head that adds section 43880 merged after main took section 43880: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged over main's section 43880: %s" % out)
+        self.assertIn("43880", out, "the refusal does not name section 43880: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name the file main holds: %s" % out)
+        self.assertTrue(audit.cites(out, CITE_HOMES), "the refusal prints no decision or rule cite: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def blob_size(self, ref, path):
+        """The stored size in bytes of path at ref in the fixture clone: 17 for a CRLF section file, 16 for an LF one."""
+        return int(sh(self.co, "git", "cat-file", "-s", "%s:%s" % (ref, path)))
+
+    def assert_crlf_head_refused(self, refs_before):
+        """The refusal a head adding section 43880 gets when main holds 43880, as the CRLF cases read it. Scope: the run refuses, then names."""
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when main's section file holds 43880 as CRLF bytes: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged over main's section 43880 held as CRLF bytes: %s" % out)
+        self.assertIn("43880", out, "the refusal does not name section 43880: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, out, "the refusal does not name the file main holds: %s" % out)
+        self.assertTrue(audit.cites(out, CITE_HOMES), "the refusal prints no decision or rule cite: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def test_a_crlf_head_adding_a_section_number_main_holds_is_refused_before_the_merge(self):
+        self.no_newline_translation()
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880, text=section_crlf, main_text=section_crlf)
+        self.assertEqual(self.blob_size("origin/main", SECTION_ON_MAIN), len(section_crlf(43880)), "fixture: main's section file is not the CRLF bytes of 43880")
+        self.assertEqual(self.blob_size("origin/feat", SECTION_HEAD_TAKEN), len(section_crlf(43880)), "fixture: the head's section file is not the CRLF bytes of 43880")
+        self.assert_crlf_head_refused(refs_before)
+
+    def test_a_lf_head_adding_a_section_number_main_holds_as_crlf_is_refused_before_the_merge(self):  # the measured Windows shape: main's file is CRLF
+        self.no_newline_translation()
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880, text=section_text, main_text=section_crlf)
+        self.assertEqual(self.blob_size("origin/main", SECTION_ON_MAIN), len(section_crlf(43880)), "fixture: main's section file is not the CRLF bytes of 43880")
+        self.assertEqual(self.blob_size("origin/feat", SECTION_HEAD_TAKEN), len(section_text(43880)), "fixture: the head's section file is not the LF bytes of 43880")
+        self.assert_crlf_head_refused(refs_before)
+
+    def test_control_a_head_adding_a_free_section_number_merges(self):  # control: green on the old code
+        self.cut_head_and_land_main(SECTION_HEAD_FREE, 43881)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head with a free section number did not merge: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head with a free section number did not merge: %s" % out)
+        self.assertIn(SECTION_HEAD_FREE, self.tree_names("origin/main"), "the merge did not land the head's section file")
+
+    def fail_section_read(self):
+        """The section clash's read of the head's added section files exits 128: a read that cannot run. Only that call fails; the merge's
+        other reads run as git gives them. -> the calls it hit, read by the caller after the run."""
+        real = merge.git  # the claim-push wrapper of setUp, so its hook still runs
+        folder = os.path.dirname(SECTION_ON_MAIN)
+        hits = []
+        def git(cwd, *a, **k):
+            if a[:5] == ("diff", "--name-only", "--no-renames", "-z", "--diff-filter=A") and a[-1] == folder:
+                hits.append(a)
+                return 128, "fatal: simulated read failure"
+            return real(cwd, *a, **k)
+        patch = unittest.mock.patch.object(merge, "git", git)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return hits
+
+    def test_a_head_adding_a_section_number_is_refused_when_its_section_read_fails(self):
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        hits = self.fail_section_read()
+        rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(hits, "fixture: the section read never ran, so no read failed: %s" % out)
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when its section read failed: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged when its section read failed: %s" % out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the failed read as UNKNOWN: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def test_a_head_adding_a_section_number_is_refused_when_the_guard_runner_is_missing(self):  # F7: no section folder, so the clash is unknown, never clear
+        refs_before = self.cut_head_and_land_main(SECTION_HEAD_TAKEN, 43880)
+        with unittest.mock.patch("rule_audit.section_dir", return_value=None) as section_dir:  # the runner hooks/test_guard.py names no folder
+            rc, out = self.run_merge_once("7", "--confirm")
+        self.assertTrue(section_dir.called, "fixture: the clash check never asked for the section folder, so the runner was never read: %s" % out)
+        self.assertEqual(rc, 1, "a head adding section 43880 merged when the guard runner is missing: %s" % out)
+        self.assertFalse(getattr(self.host, "merged", False), "the head merged when the guard runner is missing: %s" % out)
+        self.assertRegex(out, "UNKNOWN", "the refusal does not report the missing runner as UNKNOWN: %s" % out)
+        self.assertIn("hooks/test_guard.py", out, "the refusal does not name the missing guard runner: %s" % out)
+        self.assert_refused_untouched(rc, out, refs_before)
+
+    def head_changes_main_section(self, files, msg):
+        """main takes SECTION_ON_MAIN, then feat merges main in and commits `files` (a None value removes its path). So the head's merge base holds
+        the file, and the commit changes a file the base holds. -> the name-status lines of the head against main, read as scope before the run."""
+        self.main_moves({SECTION_ON_MAIN: section_text(43880)})
+        o = self.other
+        sh(o, "git", "fetch", "-q", "origin"); sh(o, "git", "checkout", "-q", "-B", "feat", "origin/feat")
+        sh(o, "git", "merge", "-q", "--no-edit", "origin/main"); sh(o, "git", "push", "-q", "origin", "feat")
+        self.on("feat", files, msg)
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return sorted(sh(self.co, "git", "diff", "--name-status", "--no-renames", "origin/main...origin/feat", "--", os.path.dirname(SECTION_ON_MAIN)).splitlines())
+
+    def test_a_head_that_renames_a_section_file_keeping_its_number_merges(self):  # control: the file the head renamed away is no clash
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: None, SECTION_RENAMED_TO: section_text(43880)}, "rename the section file, keeping its number")
+        self.assertEqual(lines, sorted(["D\t%s" % SECTION_ON_MAIN, "A\t%s" % SECTION_RENAMED_TO]), "fixture: the head is not the rename: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a rename that keeps section 43880 was refused, so the file it renamed away still counts as held: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a rename that keeps section 43880 did not merge: %s" % out)
+        self.assertIn(SECTION_RENAMED_TO, self.tree_names("origin/main"), "the merge did not land the renamed section file")
+
+    def test_a_head_that_deletes_a_section_file_merges(self):  # control
+        # a delete drops lines main holds, so the silent-undo check refuses it unless the commit says so (lint/check_silent_undo.py)
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: None}, "delete the section file\n\nDrops-lines: %s -- the head deletes its section file on purpose" % SECTION_ON_MAIN)
+        self.assertEqual(lines, ["D\t%s" % SECTION_ON_MAIN], "fixture: the head does not delete the section file: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head that deletes a section file was refused: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head that deletes a section file did not merge: %s" % out)
+        self.assertNotIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "the merge kept the deleted section file")
+
+    def test_a_head_that_only_edits_a_section_file_merges(self):  # control: an edit of a file the base holds is no added file
+        lines = self.head_changes_main_section({SECTION_ON_MAIN: section_text(43880) + "# the edit keeps the number\n"}, "edit the section file")
+        self.assertEqual(lines, ["M\t%s" % SECTION_ON_MAIN], "fixture: the head does not edit the section file: %s" % lines)
+        rc, out = self.run_merge("7", "--confirm")
+        self.assertEqual(rc, 0, "a head that only edits a section file was refused: %s" % out)
+        self.assertTrue(getattr(self.host, "merged", False), "a head that only edits a section file did not merge: %s" % out)
+        self.assertIn(SECTION_ON_MAIN, self.tree_names("origin/main"), "the merge lost the edited section file")
 
 class ResumedPageStale(RecordsEnv):
     """A resumed claim whose records page is current on its own tree, but stale for the merge with main. Confirm proves the merge result after
@@ -21045,12 +21217,58 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 0, out)
         self.assertIn(MERGE_CALL, self.calls(), "the proven head was refused above a draft's skipped own run")
 
+    def test_a_ready_head_whose_run_skipped_beside_a_passing_foreign_check_merges_above_a_green_proof(self):  # pin, main today: a ready head is not a draft, and its foreign row does not block a green proof
+        self.workflow_base(parent_rows=[("all-jobs-passed", "pass", "")])  # the carried proof is green
+        self.set(checks_seq=[[("all-jobs-passed", "skipping", ""), ("checks", "skipping", ""), ("dependabot", "pass", "")]], runs_seq=[[], [("checks", "completed", "skipped")]])
+        rc, out = self.local_go()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(MERGE_CALL, self.calls(), "a ready head with a skipped run and a passing foreign check was refused above a green proof:\n" + out)
+
+    def test_a_ready_head_whose_run_skipped_with_no_proof_is_refused_as_no_check_ran(self):  # pin, main today: no foreign row, no proof, the "no check ran" refusal
+        self.workflow_base()
+        self.set(checks_seq=[[("all-jobs-passed", "skipping", ""), ("checks", "skipping", "")]], runs_seq=[[], [("checks", "completed", "skipped")]])
+        rc, out = self.local_go()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no check ran", out, "a ready head with every check skipped and no proof was not refused as no check ran:\n" + out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_ready_head_whose_run_skipped_beside_a_passing_foreign_check_with_no_proof_is_refused_as_pending(self):  # pin, main today: the foreign row turns the refusal to "pending", which names a run that never starts
+        self.workflow_base()
+        self.set(checks_seq=[[("all-jobs-passed", "skipping", ""), ("checks", "skipping", ""), ("dependabot", "pass", "")]], runs_seq=[[], [("checks", "completed", "skipped")]])
+        rc, out = self.local_go()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("a check is pending: all-jobs-passed", out, "a ready head with a passing foreign check and no proof was not refused as pending:\n" + out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
     def test_a_draft_whose_checks_and_run_all_skipped_is_marked_ready(self):
         """Red on the branch head: a draft's head reads NO_CHECK_RAN with "workflow checks: skipped, no job ran" (its checks and its run both skip).
         head_check_red counts that pair as red, so draft_step stops before the ready mark. The stamp is a list, as a repo with a required job has."""
         rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "skipping", ""), ("checks", "skipping", "")], runs=[("checks", "completed", "skipped")])
         self.assertEqual(rc, 0, out)
         self.assertEqual(marked, [7], "the draft whose checks and run all skipped did not go ready:\n" + out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_draft_whose_run_skipped_beside_a_passing_foreign_check_is_marked_ready(self):
+        """Red on the branch head: a draft's run skipped every job, as the draft guard means, and its head held one passing check row
+        from another app (dependabot). classify adds NO_CHECK_RAN only when no row passed, so that row removed it, and the lone "workflow checks:
+        skipped, no job ran" entry reads red, which head_check_red does not exempt. The draft is not a failure, so it must go ready."""
+        rc, out, marked = self.local_draft_go(checks=[("checks", "skipping", ""), ("dependabot", "pass", "")], runs=[("checks", "completed", "skipped")],
+                                              required=("checks",))
+        self.assertEqual(marked, [7], "the draft whose run skipped beside a passing foreign check did not go ready:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_draft_whose_run_skipped_with_no_other_check_is_marked_ready(self):  # pin: the draft's own skipped checks and run, with no other row
+        rc, out, marked = self.local_draft_go(checks=[("checks", "skipping", "")], runs=[("checks", "completed", "skipped")], required=("checks",))
+        self.assertEqual(marked, [7], "the draft whose every check and run skipped did not go ready:\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_draft_whose_run_skipped_beside_a_passing_foreign_and_a_failed_check_stays_a_draft(self):  # pin, must stay red: a failing row is red beside the foreign pass
+        rc, out, marked = self.local_draft_go(checks=[("checks", "skipping", ""), ("dependabot", "pass", ""), ("lint", "fail", "")],
+                                              runs=[("checks", "completed", "skipped")], required=("checks",))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint: fail", out, "the refusal does not name the failed check:\n" + out)
+        self.assertEqual(marked, [], "a draft with a failed check beside a passing foreign check was marked ready:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls())
 
     def test_a_draft_with_a_failed_check_beside_a_skipped_run_stays_a_draft(self):  # control: a failed check is red beside the skipped pair
@@ -21646,7 +21864,8 @@ def bash_rule_matches(rule, command):
 
 class CloudAllow(unittest.TestCase):
     """merge/cloud_allow.json holds the `merge --confirm` and `merge --role` allow rules that only a cloud session's settings.json gets
-    (install.sh's cloud_settings function). A local settings.json is a link to the repo's settings.json and gets none."""
+    (install.sh's cloud_settings function). A local settings.json is a link to the repo's settings.json, which holds only the read-only
+    merge rules (class RepoMergeRules), and gets none of these."""
 
     def allow(self):
         with open(CLOUD_ALLOW_FILE, encoding="utf-8") as f:
@@ -21740,16 +21959,170 @@ class CloudAllow(unittest.TestCase):
         self.assertIn('ln -sfn "$SRC/settings.json"', local, "the local branch does not reach the link block")
         assert_local_branch_names_no_rules_file(self, text)
 
-    def test_the_repo_settings_json_has_no_merge_allow_rule(self):
-        # The repo's settings.json is what a local session reads (a link to it). Not matched on a bare "merge": `Bash(gh pr merge:*)` is there.
+
+# The repo's settings.json holds merge-tool allows only for the read-only modes that hooks/merge_options.py names, and never a rule that
+# admits a merging act: a session that reads the repo's file through its link must not get a merge from it. A `--reviewed *` or
+# `* --review-record *` rule also matches a command with --confirm in it. merge.py refuses those combinations at parse time, so no
+# merge runs; the checks below count the merging acts that run a merge, not those refusals.
+REPO_MERGE_SHIMS = ("~/.claude/bin/merge", "bin/merge")
+MERGING_ACTS = ("--confirm", "--express", "--ready", "--unlock", "--draft-idle")
+
+def rule_command(rule):
+    """-> the command word of a `Bash(...)` rule, up to its first space or colon: `~/.claude/bin/merge` for
+    `Bash(~/.claude/bin/merge --reviewed *)`, and `bin/merge` for `Bash(bin/merge:*)`."""
+    return re.split(r"[ :]", rule[len("Bash("):-1], maxsplit=1)[0]
+
+def is_merge_tool_rule(rule):
+    """True when a rule runs the merge tool: its command word's basename is `merge` (a shim, any path to one, or a bare `merge`),
+    or the rule names the script. `gh pr merge:*` has the command word `gh`, so it is no merge-tool rule."""
+    return rule_command(rule).rsplit("/", 1)[-1] == "merge" or "merge.py" in rule
+
+def merge_rule_fault(rule, read_only):
+    """-> the one cause a merge-tool rule fails the ruling on, or None. The first cause in this order is the one returned.
+    read_only is the read-only modes the caller reads from hooks/merge_options.py MERGE_READ_ONLY_MODES."""
+    if "merge.py" in rule:
+        return "names merge.py"
+    if rule_command(rule) not in REPO_MERGE_SHIMS:
+        return "its command word is not the home shim"
+    for act in MERGING_ACTS:
+        if act in rule:
+            return f"admits the merging act {act}"
+    if not any(re.search(rf"\s{re.escape(mode)}(\s|\)|$)", rule) for mode in read_only):
+        return "names no read-only mode, so it admits every merge-tool command"
+    return None
+
+class RepoMergeRules(unittest.TestCase):
+    """The repo's settings.json, which a local session reads through its link, holds merge-tool allows only for the read-only modes.
+    Each case reads the repo's file or a synthetic list, and each failure names one cause."""
+
+    def repo_allow(self):
         with open(os.path.join(REPO_ROOT, "settings.json"), encoding="utf-8") as f:
-            allow = json.load(f).get("permissions", {}).get("allow", [])
+            return json.load(f).get("permissions", {}).get("allow", [])
+
+    def read_only_modes(self):
+        """-> the read-only modes, hooks/merge_options.py MERGE_READ_ONLY_MODES: the one home the rule checks read. The constant is
+        asserted present, not imported, so a missing one fails the case that reads it, with its cause."""
+        modes = getattr(merge_options, "MERGE_READ_ONLY_MODES", None)
+        self.assertIsNotNone(modes, "hooks/merge_options.py names no MERGE_READ_ONLY_MODES: the read-only modes have no home")
+        return tuple(modes)
+
+    def test_the_repo_settings_json_admits_only_read_only_merge_modes(self):
+        allow = self.repo_allow()
         self.assertTrue(allow)
+        read_only = self.read_only_modes()
         for rule in allow:
+            if not is_merge_tool_rule(rule):
+                continue
             with self.subTest(rule=rule):
-                for needle in ("merge.py", "bin/merge", "--confirm"):
-                    self.assertNotIn(needle, rule)
-                self.assertFalse(rule.startswith("Bash(merge"), rule)
+                fault = merge_rule_fault(rule, read_only)
+                self.assertIsNone(fault, f"{rule}: {fault}")
+
+    def test_every_flag_in_a_merge_tool_rule_is_a_merge_option(self):
+        """Each --flag a merge-tool rule names is an option hooks/merge_options.py MERGE_OPTIONS lists. A dead flag, such as the removed
+        --batch-label, passes every other case here: the tool refuses it, so the rule admits a command that never runs."""
+        merge_rules = [rule for rule in self.repo_allow() if is_merge_tool_rule(rule)]
+        self.assertTrue(merge_rules, "settings.json holds no merge-tool rule: the scan reached nothing")  # scope before subject
+        for rule in merge_rules:
+            for flag in re.findall(r"--[a-z][a-z-]*", rule):
+                with self.subTest(rule=rule, flag=flag):
+                    self.assertIn(flag, merge_options.MERGE_OPTIONS, f"{rule} names {flag}, which merge_options.MERGE_OPTIONS does not list")
+
+    def test_no_merge_tool_rule_pairs_a_read_only_mode_with_confirm(self):
+        merge_rules = [rule for rule in self.repo_allow() if is_merge_tool_rule(rule)]
+        self.assertTrue(merge_rules, "settings.json holds no merge-tool rule: the scan reached nothing")  # scope before subject
+        read_only = self.read_only_modes()
+        for rule in merge_rules:
+            with self.subTest(rule=rule):
+                paired = [mode for mode in read_only if re.search(rf"\s{re.escape(mode)}(\s|\)|$)", rule)]
+                confirm = re.search(r"\s--confirm(\s|\)|$)", rule)
+                self.assertFalse(paired and confirm, f"{rule} pairs --confirm with read-only {paired}")
+
+    def test_the_read_only_modes_hold_each_listed_mode(self):
+        """The read-only modes hold each mode the owner's read-only merge form lists (decision auto-mode-owner-acts): the reads and checks
+        that merge no pull request. --lane-lint stays, because settings.json still allows it."""
+        modes = self.read_only_modes()
+        for mode in ("--fast-checks", "--idle-lanes", "--review-tally", "--release-check", "--touches", "--main-run",
+                     "--reviewed", "--review-record", "--lane-lint"):
+            with self.subTest(mode=mode):
+                self.assertIn(mode, modes, f"the read-only modes do not hold {mode}")
+
+    def test_the_read_only_modes_leave_out_audit_prs_and_batch_label(self):
+        """--audit-prs accepts --write, so it is no read-only mode; --batch-label is a dead flag the tool lacks."""
+        modes = self.read_only_modes()
+        for mode in ("--audit-prs", "--batch-label"):
+            with self.subTest(mode=mode):
+                self.assertNotIn(mode, modes, f"the read-only modes hold {mode}")
+
+    def test_every_read_only_mode_is_a_merge_option(self):
+        modes = self.read_only_modes()
+        self.assertTrue(modes, "the read-only modes are empty: the rule checks would pass every rule")  # scope before subject
+        for mode in modes:
+            with self.subTest(mode=mode):
+                self.assertIn(mode, merge_options.MERGE_OPTIONS, f"the read-only modes hold {mode}, which the tool does not list")
+
+    def test_no_merging_act_reaches_a_rule(self):
+        """Models the harness matcher (bash_rule_matches). A bare merge with a PR number, and each merging act with the PR number before
+        it or after it, is admitted by no Bash rule. No probe pairs an act with a read-only mode: that combination is refused."""
+        allow = [rule for rule in self.repo_allow() if rule.startswith("Bash(")]
+        for shim in REPO_MERGE_SHIMS:
+            probes = [f"{shim} 185"] + [probe for act in MERGING_ACTS for probe in (f"{shim} 185 {act}", f"{shim} {act} 185")]
+            for command in probes:
+                with self.subTest(command=command):
+                    admitted = [rule for rule in allow if bash_rule_matches(rule, command)]
+                    self.assertEqual(admitted, [], f"a rule admits {command!r}")
+
+    def test_each_merging_act_is_a_real_merge_option(self):
+        """The acts are checked against merge.build_parser(), so a misspelt act cannot pass as a flag no rule would ever need to admit."""
+        options = merge.build_parser()._option_string_actions
+        for act in MERGING_ACTS:
+            with self.subTest(act=act):
+                self.assertIn(act, options, f"{act} is not an option of merge.build_parser()")
+
+    def test_a_read_only_mode_rule_is_clean(self):
+        read_only = self.read_only_modes()
+        for rule in ("Bash(bin/merge --reviewed *)", "Bash(~/.claude/bin/merge --lane-lint *)",
+                     "Bash(bin/merge * --review-record)", "Bash(~/.claude/bin/merge * --review-record *)"):
+            with self.subTest(rule=rule):
+                self.assertIsNone(merge_rule_fault(rule, read_only))
+
+    def test_control_a_plain_reviewed_read_still_parses_and_matches_a_merge_tool_rule(self):
+        """The control for the --out cases in merge/test_ledger_out.py: `bin/merge --reviewed 4221` parses, and a merge-tool rule still admits it."""
+        merge_rules = [rule for rule in self.repo_allow() if is_merge_tool_rule(rule)]
+        self.assertTrue(merge_rules, "settings.json holds no merge-tool rule: the scan reached nothing")  # scope before subject
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                merge.build_parser().parse_args(["--reviewed", "4221"])
+        except SystemExit:
+            self.fail("merge's parser refuses `bin/merge --reviewed 4221`")
+        self.assertTrue(any(bash_rule_matches(rule, "bin/merge --reviewed 4221") for rule in merge_rules),
+                        "no merge-tool rule admits bin/merge --reviewed 4221: the plain read is refused")
+
+    def test_a_merging_act_rule_is_flagged_on_the_act(self):
+        for rule, act in (("Bash(bin/merge --confirm *)", "--confirm"), ("Bash(~/.claude/bin/merge * --confirm *)", "--confirm"),
+                          ("Bash(~/.claude/bin/merge --express *)", "--express"), ("Bash(~/.claude/bin/merge --ready *)", "--ready"),
+                          ("Bash(~/.claude/bin/merge --unlock)", "--unlock"), ("Bash(~/.claude/bin/merge --draft-idle *)", "--draft-idle")):
+            with self.subTest(rule=rule):
+                self.assertEqual(merge_rule_fault(rule, ()), f"admits the merging act {act}")  # () : the act is named before the read-only set is read
+
+    def test_a_bare_or_script_rule_is_flagged(self):
+        read_only = self.read_only_modes()
+        for rule, cause in (("Bash(merge *)", "its command word is not the home shim"),
+                            ("Bash(bin/merge *)", "names no read-only mode, so it admits every merge-tool command"),
+                            ("Bash(~/.claude/bin/merge *)", "names no read-only mode, so it admits every merge-tool command"),
+                            ("Bash(bin/merge:*)", "names no read-only mode, so it admits every merge-tool command"),
+                            ("Bash(/home/example/.claude/bin/merge --confirm *)", "its command word is not the home shim"),
+                            ("Bash(./bin/merge --confirm *)", "its command word is not the home shim"),
+                            ("Bash(python3 merge/merge.py *)", "names merge.py")):
+            with self.subTest(rule=rule):
+                self.assertEqual(merge_rule_fault(rule, read_only), cause)
+
+    def test_gh_pr_merge_is_not_a_merge_tool_rule(self):
+        self.assertFalse(is_merge_tool_rule("Bash(gh pr merge:*)"))
+        self.assertTrue(is_merge_tool_rule("Bash(bin/merge --reviewed *)"))
+
+    def test_a_dot_slash_shim_rule_is_a_merge_tool_rule(self):
+        """`./bin/merge` names the merge tool, so a rule for it is checked like the others."""
+        self.assertTrue(is_merge_tool_rule("Bash(./bin/merge --confirm *)"))
 
 # ------------------------------------------------------------------ the review record
 # The review record is a comment on the pull request. `merge <pr> --review-record` prints it, a lane posts it, and `merge --reviewed` reads
@@ -30215,7 +30588,7 @@ class ProseJudge(ProseJudgeFixture):
         real_git, reached = merge.git, []
 
         def added_read_fails(cwd, *a, **kw):
-            if "--diff-filter=A" in a:
+            if "--diff-filter=A" in a and a[-1] != os.path.dirname(SECTION_ON_MAIN):  # the section read (section_clash, `-- tests/guard`) also adds files: it runs for real
                 reached.append(a)
                 return 1, "the added-paths read failed"
             return real_git(cwd, *a, **kw)
@@ -30796,6 +31169,89 @@ class DraftReady(CloudSession):
         self.assertIn("pass open-PR clash", text, "scope: the open-PR clash is not a pass: " + text)
         self.assertIn("pass debt retire", text, "the debt-close lint did not pass a close whose Retire check holds: " + text)
         self.assertEqual(rc, 0, "the pre-ready run exited %s, not 0, with a passing debt close: %s" % (rc, text))
+
+    def spy_rebuilds(self, events):
+        """merge.rebuild_records appends ("rebuild",) to `events` at each rebuild of the records page, then runs the real rebuild."""
+        real = merge.rebuild_records
+        def rebuild(wt):
+            events.append(("rebuild",))
+            return real(wt)
+        patch = unittest.mock.patch.object(merge, "rebuild_records", rebuild)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def page_citing_close(self):
+        """PR 7 is a draft that deletes retire-target, whose Retire test exits 1. The head's records page still cites that debt."""
+        self.ready_checks_on_main()
+        DebtRetire.pr_on_debt(self, 1, page=True)
+        self.host.draft = True
+        self.assertIn("retire-target", sh(self.co, "git", "show", "origin/feat:docs/records.md"), "fixture: the head's records page does not cite the debt the close deletes")
+
+    def run_draft_on_close(self, route, events):
+        """`merge 7 <route>` on page_citing_close's draft, with each page rebuild, debt check and push logged in `events`. -> (rc, out, ran)."""
+        DebtRetire.spy_checks(self, events)
+        DebtRetire.spy_pushes(self, events)
+        self.spy_rebuilds(events)
+        with self.ready_check_answers("pass") as ran:
+            rc, out = self.run_merge("7", route)
+        return rc, out, ran
+
+    def assert_page_pushed_before_the_debt_refusal(self, route):
+        self.page_citing_close()
+        events = []
+        rc, out, ran = self.run_draft_on_close(route, events)
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertIn("fail debt retire", out, "scope: the debt-close lint did not refuse the close: " + out)
+        self.assertEqual(rc, 1, "scope: the draft exited %s, not 1: %s" % (rc, out))
+        rebuilds = [i for i, e in enumerate(events) if e == ("rebuild",)]
+        checks = [i for i, e in enumerate(events) if e == ("check", "debt")]
+        self.assertTrue(rebuilds and checks, f"scope: the run did not both rebuild the page and run the debt check (run order: {events})")
+        self.assertLess(rebuilds[0], checks[0], f"the records page was rebuilt after the debt-close check refused (run order: {events})")
+        pushes = [i for i, e in enumerate(events) if e == ("push", "feat")]
+        self.assertTrue(pushes, f"the rebuilt records page was not pushed before the debt-close lint refused, so the head keeps its cite of the deleted debt (run order: {events})")
+        self.assertLess(pushes[0], checks[0], f"the rebuilt records page was pushed after the debt-close check refused (run order: {events})")
+
+    def test_ready_pushes_the_rebuilt_page_before_the_debt_retire_refusal(self):
+        self.assert_page_pushed_before_the_debt_refusal("--ready")
+
+    def test_confirm_on_a_draft_pushes_the_rebuilt_page_before_the_debt_retire_refusal(self):
+        self.assert_page_pushed_before_the_debt_refusal("--confirm")
+
+    def assert_failing_close_still_refused(self, route):
+        """The debt-close lint's verdict holds whatever the order: the draft refuses, stays a draft, and nothing merges."""
+        self.page_citing_close()
+        rc, out, ran = self.run_draft_on_close(route, [])
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertIn("fail debt retire", out, "the debt-close lint did not refuse a close whose Retire test is red: " + out)
+        self.assertEqual(rc, 1, "the draft exited %s, not 1, with a red debt close: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [], "a draft whose debt close was refused was marked ready: " + out)
+        self.assertTrue(self.host.draft, "a draft whose debt close was refused left draft: " + out)
+        self.assertFalse(getattr(self.host, "merged", False), "a draft whose debt close was refused was merged: " + out)
+
+    def test_a_failing_debt_close_still_refuses_ready_and_marks_nothing(self):  # control: green on the old code
+        self.assert_failing_close_still_refused("--ready")
+
+    def test_a_failing_debt_close_still_refuses_a_draft_confirm_and_marks_nothing(self):  # control: green on the old code
+        self.assert_failing_close_still_refused("--confirm")
+
+    def test_a_draft_that_deletes_no_debt_runs_rebuild_check_push_then_ready_as_today(self):  # control: green on the old code
+        """A draft that adds a debt and deletes none. Its head has no row for the debt, so the rebuild changes the page. The run is today's:
+        the rebuild, then the debt-close lint (it passes: nothing closes), then the push, then the ready mark."""
+        self.ready_checks_on_main()
+        self.lane(101, debt=True)
+        self.host.batch_pulls[101]["draft"] = True
+        events = []
+        DebtRetire.spy_checks(self, events)
+        DebtRetire.spy_pushes(self, events)
+        self.spy_rebuilds(events)
+        with self.ready_check_answers("pass") as ran:
+            rc, out, err = self.run_args("101", "--ready")
+        out += err
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        self.assertIn("pass debt retire", out, "scope: the debt-close lint did not pass a draft that closes nothing: " + out)
+        self.assertEqual(rc, 0, "the draft that deletes no debt exited %s, not 0: %s" % (rc, out))
+        self.assertEqual(events, [("rebuild",), ("check", "debt"), ("push", "lane-101")], f"the draft that deletes no debt ran in another order than today (run order: {events})")
+        self.assertEqual(self.host.readies, [101], "the draft that deletes no debt was not marked ready once: " + out)
 
     def test_ready_alone_marks_a_lane_draft_ready_once_and_merges_nothing(self):  # per-lane, from the Q2 pick: --ready is not batch-only
         self.lane(101)

@@ -127,8 +127,10 @@ a live collection with no marker, a folder that is no collection in either, a do
 Record branch check, --rebuild and --merge. A copy folder in a git checkout: each run fetches the record branch
 from `origin` first, and prints `unknown` (exit 2, no batch file) when the fetch fails, when the copy's commit (the last
 commit that changed the copy folder) is not the branch tip or an ancestor of it, or when the tip changed the copy folder
-after that commit, or when git cannot read it. A copy is in a checkout when its folder or a parent holds a `.git` entry;
-a copy with none is not checked. It also prints `unknown` when lint/layout.py cannot be found to name the record branch.
+after that commit, or when git cannot read it. A copy is in a checkout when its folder or a parent holds a `.git` entry.
+A copy with none prints `unknown` the same way (decision waiting-data-in-repo): it names the fix, to check out the record
+branch in its own worktree, and needs no git. It also prints `unknown` when lint/layout.py cannot be found to name the
+record branch.
 
 Cost: one python process, one read of each file, writes only for a changed doc. A --rebuild or --merge run adds a few git
 calls, one of them a fetch from origin. No timer.
@@ -1016,12 +1018,15 @@ def record_branch_of(top):
 
 
 def check_record_branch(copy):
-    """For a copy folder in a git checkout: Stop (unknown) unless the record branch fetches from origin, and the copy's
+    """For a copy folder: Stop (unknown) unless it is in a git checkout and the record branch fetches from origin, and the copy's
     commit (the last one that changed the folder) is the branch tip or an ancestor of it with no newer change to the
     folder on the tip. Every failed git read stops: a read that could not run is never clear. A copy with no `.git` entry
-    in its folder or a parent is not in a checkout, is not checked and runs as before."""
+    in its folder or a parent is in no checkout and stops (unknown) before any git runs: it has no commit to check, so a
+    rebuild or merge from it could set older answers over newer ones on the page (decision waiting-data-in-repo)."""
     if not in_checkout(copy):
-        return
+        raise Stop("unknown - the copy folder %s sits in no git checkout, so nothing shows it is the record branch's copy "
+                   "(decision waiting-data-in-repo). Check out the record branch in its own worktree and run on the copy "
+                   "folder there" % copy, UNKNOWN)
     code, top = git_out(copy, "rev-parse", "--show-toplevel")
     if code != 0 or not top:
         raise Stop("unknown - git could not place the copy folder %s in a checkout. Run the same rev-parse by hand and read "

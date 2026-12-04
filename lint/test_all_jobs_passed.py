@@ -5,8 +5,8 @@ Branch protection requires that one check (actions/all-jobs-passed). It fails on
 cancelled or was skipped, so every job all-jobs-passed needs must run on a non-draft pull_request. This file proves:
 all-jobs-passed needs exactly the jobs that run there, derived from the file and not from a copied list; only the shard
 jobs (test_windows_split.SHARD_VAR) and the macOS jobs (daily and dispatch only) stay off it; a needed job has no job-level
-if; the job's shape, its own if (non-draft pull_request only) and its checkout pin; scope skips only a draft PR; and
-ci-done needs all-jobs-passed.
+if; the job's shape, its own if (non-draft pull_request only) and its checkout pin; the action's pin form (`@stable` only,
+ruling 68b); scope skips only a draft PR; and ci-done needs all-jobs-passed.
 
 Stdlib only, no PyYAML. CHECKS_YML overrides the path (red runs on a scratch copy).
 Run with:  python3 lint/test_all_jobs_passed.py -v
@@ -23,13 +23,15 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
-from test_windows_split import ALL_JOBS_PASSED_JOB, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SUITE_FLAG, unwrap  # noqa: E402  the one home of the rollup job name, the shard list, the records-only skip and the suite flags
-from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, all_problems,  # noqa: E402  the one home of the rules
+from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
+from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, SHORT_RUN_CLAUSE, all_problems,  # noqa: E402  the one home of the rules
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
-                                   scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part)
+                                   scope_skips_problems, shape_problems, short_run_jobs, split_jobs, step_with, steps_problems, steps_part,
+                                   without_short_run)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
+import test_ci_scope as scope  # noqa: E402  the one home of the scope script's run (a scratch repo, then ci-scope.sh)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run folder (testing/tracked_tree.py)
@@ -174,7 +176,7 @@ class AllJobsPassedJob(unittest.TestCase):
 
 # R61 planned shape, built from the real checks.yml: the nightly-skip job with scope waiting on it (part 3). The helper returns a
 # file that already has its change as it is, so the cases hold after it lands.
-MAC_JOBS = ("shell-macos", "checks-macos", "checks-macos-b")
+MAC_JOBS = MACOS_JOBS  # the one home of the macOS job names (test_windows_split.py)
 SCOPE_IF = "    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}\n"
 SKIPD_SCOPE_IF = ("    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) "
                   "&& needs.nightly-skip.outputs.skip != 'true' }}\n    needs: nightly-skip\n")
@@ -204,9 +206,9 @@ def planned_nightly_skip(text):
 
 
 # checks-hooks' header and its job-level if in checks.yml. A case swaps that if line for its own, so the subject is the job's one if.
-# The if is the records-only skip alone: only the records file's own delta skips it (ruling own-830-c).
+# The if is the records-only skip, then the short-run clause (ruling MQa): only the records file's own delta skips it (ruling own-830-c).
 HOOKS_HEAD = "  checks-hooks:\n\n    runs-on: ubuntu-latest\n    needs: scope\n"
-HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + " }}\n"
+HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + " }}\n"
 
 
 # The delta clauses a job-level if may join after the records-only skip. skip_comment_delta is read by checks (its lint steps read the
@@ -269,6 +271,12 @@ class PushOffRollup(unittest.TestCase):
         self.assertEqual(off_problems(self.rollup_text(None)), [])
 
 
+def scope_outputs(paths):
+    """-> the outputs ci-scope.sh writes for a pull request whose changed files are `paths`: test_ci_scope.run, the one home of the
+    scratch repo and the script's env, so the script reads a real diff (a SCOPE_FILES run with no base reads as unreadable, all on)."""
+    return scope.run(paths)
+
+
 class DeltaClausesOnTheRealWorkflow(unittest.TestCase):
     """Each lint job's job-level if on checks.yml names its delta clauses (DELTA_CLAUSES, the one home of the forms), so a comment-only or
     record-folder delta starts that job. The rules above read synthetic files; this reads the real one."""
@@ -283,15 +291,40 @@ class DeltaClausesOnTheRealWorkflow(unittest.TestCase):
                 self.assertIn(form, unwrap(jobs[name]["if"]) or "", f"{name}'s job-level if does not name its delta clauses: {jobs[name]['if']}")
 
     # Named failure: checks-hooks or checks-rest reads a delta clause, so a decision, notes or debts file starts it on the record-folder
-    # skip. Their job-level if is main's form: the records-only skip alone.
+    # skip. Their job-level if is main's form: the records-only skip alone, then the short-run clause (ruling MQa), which comes off here.
     def test_checks_hooks_and_checks_rest_take_the_records_only_skip_alone(self):
         with open(CHECKS, encoding="utf-8") as f:
             jobs = all_jobs(f.read())
         for name in ("checks-hooks", "checks-rest"):
             with self.subTest(job=name):
                 self.assertIn(name, jobs, f"{name} is not a job of checks.yml")
-                self.assertEqual(unwrap(jobs[name]["if"]), RECORDS_ONLY_CONDITION,
+                self.assertEqual(unwrap(without_short_run(jobs[name]["if"])), RECORDS_ONLY_CONDITION,
                                  f"{name}'s job-level if is not the records-only skip alone: {jobs[name]['if']}")
+
+    # Own-830-c claim: a CLAUDE.md change keeps checks-hooks and checks-rest running. The test above peels the short-run clause off, so
+    # it never reads the clause's value. This reads the script's own output for a CLAUDE.md pull request. Scope first: no test flag is
+    # on, the case the short run must not take. Then each job's if must run on that output.
+    def test_a_claude_md_change_keeps_checks_hooks_and_checks_rest(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            jobs = all_jobs(f.read())
+        outs = scope_outputs(["CLAUDE.md"])
+        self.assertEqual(scope.flags_on(outs), [], f"scope: CLAUDE.md turns a test flag on, so the case proves nothing: {outs}")
+        for name in ("checks-hooks", "checks-rest"):
+            with self.subTest(job=name):
+                self.assertTrue(eval_with(jobs[name]["if"], "pull_request", outs),
+                                f"{name} skips on a CLAUDE.md pull request: records_only_short_run is {outs.get(SHORT_RUN_OUTPUT)!r}, "
+                                f"so its job-level if {jobs[name]['if']} reads false")
+
+    # Control, green on the old code: a debts-only pull request is a short run, so the same two ifs skip both jobs. Scope first.
+    def test_a_debts_only_pr_skips_checks_hooks_and_checks_rest_on_the_short_run(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            jobs = all_jobs(f.read())
+        outs = scope_outputs(["docs/debts/x.md"])
+        self.assertEqual(outs.get(SHORT_RUN_OUTPUT), "true", f"scope: a debts-only pull request reads as no short run: {outs}")
+        for name in ("checks-hooks", "checks-rest"):
+            with self.subTest(job=name):
+                self.assertFalse(eval_with(jobs[name]["if"], "pull_request", outs),
+                                 f"{name} runs on a debts-only short run: {jobs[name]['if']}")
 
 
 class MacOnceByBatchRollup(unittest.TestCase):
@@ -325,18 +358,20 @@ class MacOnceByBatchRollup(unittest.TestCase):
     def test_a_macos_job_whose_if_runs_on_a_pull_request_is_flagged(self):
         # Control: an if that is true on a pull_request makes its macOS job needed, and all-jobs-passed does not name it, so the rules refuse it.
         # The line swapped is shell-macos's own if, asserted present first, so the swap cannot be a no-op.
+        # shell-macos-2 carries the same if, so the swap is scoped to shell-macos's own block.
         jobs = all_jobs(self.text)
         old_if = jobs["shell-macos"]["if"]
         line = "    if: " + old_if + "\n"
-        self.assertEqual(self.text.count(line), 1, "shell-macos's if line is not in checks.yml: this case must follow it")
-        swapped = self.text.replace(line, "    if: ${{ github.event_name != 'push' }}\n", 1)
+        block = job_block(self.text, "shell-macos")
+        self.assertEqual(block.count(line), 1, "shell-macos's if line is not in its job block: this case must follow it")
+        swapped = self.text.replace(block, block.replace(line, "    if: ${{ github.event_name != 'push' }}\n", 1), 1)
         self.assertTrue(needs_problems(swapped) or off_problems(swapped), "a macOS job whose if runs on a pull_request passes the rules")
 
     def test_a_flag_reading_job_level_if_on_a_job_with_no_macos_role_is_flagged(self):
         # Control: a job-level if that reads a scope flag is refused on a needed job that is no macOS job.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true' }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true'" + SHORT_RUN_CLAUSE + " }}\n", 1)
         self.assertTrue(off_problems(text) or needs_problems(text), "a flag-reading job-level if on an unnamed job passes the rollup rules")
 
 
@@ -351,9 +386,9 @@ DAILY_DEFECTS = [
      "      - checks-waiting-page\n      - shell-macos\n"),
     ("a scope-skips input naming a macOS job", "all-jobs-passed", "          needs: ${{ toJSON(needs) }}\n",
      "          needs: ${{ toJSON(needs) }}\n          scope-skips: '{\"shell-macos\":[\"shell_macos\"]}'\n"),
-    ("the old scope skip restored on shell-macos", None, SHELL_MACOS_IF,
+    ("the old scope skip restored on shell-macos", "shell-macos", SHELL_MACOS_IF,
      "    if: ${{ github.event_name != 'push' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}\n"),
-    ("shell-macos's if runs on a pull_request", None, SHELL_MACOS_IF, "    if: ${{ github.event_name != 'push' }}\n"),
+    ("shell-macos's if runs on a pull_request", "shell-macos", SHELL_MACOS_IF, "    if: ${{ github.event_name != 'push' }}\n"),
 ]
 
 
@@ -443,7 +478,7 @@ class DailyOnlyWiring(unittest.TestCase):
         # Control: a needed job with a job-level if that is no macOS job is refused, since all-jobs-passed would read its skip as red.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push' }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push'" + SHORT_RUN_CLAUSE + " }}\n", 1)
         clean = all_problems(self.text)
         self.assertTrue([p for p in all_problems(text) if p not in clean], "a needed job with a job-level if passes the rules")
 
@@ -466,7 +501,11 @@ class AllJobsPassedFixtures(unittest.TestCase):
 # A child repo's workflow: the generic rules, read through `--workflow PATH`. CHILD_GOOD passes them and each
 # CHILD_MUTATIONS entry breaks one. It has no scope job, no ci-done and no checkout step. Its all-jobs-passed `if` means
 # GOOD's, with the terms in another order, so the rule must read the meaning and not the text.
-CHILD_PIN = "3b5d2f1a9c8e7f60b4a2d1c0e9f8a7b6c5d4e3f2"
+# The shared action is pinned to `@stable` (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts @stable only). The
+# 40-hex demand was stale (ruling 68b, owner, 09:29 CST Dec 3 2026), and a full commit id is not approved, so CHILD_SHA
+# is a refused pin. CHILD_PIN is the ref the valid child pins.
+CHILD_PIN = "stable"
+CHILD_SHA = "3b5d2f1a9c8e7f60b4a2d1c0e9f8a7b6c5d4e3f2"
 CHILD_IF = "    if: ${{ !github.event.pull_request.draft && always() && github.event_name == 'pull_request' }}\n"
 NEEDED_JOB = "      - test-mac # the mac job\n"
 CHILD_GOOD = """name: checks
@@ -528,9 +567,11 @@ RUN_FOLDER = None  # set by setUpModule, so a `--workflow` run makes no folder o
 def setUpModule():
     global RUN_FOLDER
     RUN_FOLDER = _test_temp.run_folder()
+    scope.setUpModule()  # the scope run's own run folder (test_ci_scope.run makes its scratch repos under it)
 
 
 def tearDownModule():
+    scope.tearDownModule()
     if RUN_FOLDER and os.path.isdir(RUN_FOLDER):
         tracked_tree.rm_tree(RUN_FOLDER)  # test-temp-standard: teardown removes the run folder
 
@@ -622,6 +663,35 @@ class ChildWorkflow(unittest.TestCase):
         self.assertIn("test-mac", out, "the printed problem does not name test-mac: " + out)
 
 
+class ActionPinForm(unittest.TestCase):
+    """Ruling 68b (owner, 12:27 CST Dec 3 2026): the lint accepts `@stable` only. A tag, `@main`, a short sha or a branch is
+    refused, and a full commit id is refused too: the owner did not approve it."""
+
+    def test_the_action_pinned_to_stable_passes(self):
+        self.assertIn("all-jobs-passed@stable", CHILD_GOOD, "the valid child does not pin the action to @stable")
+        code, out = child_check(CHILD_GOOD)
+        self.assertEqual(code, 0, "the action pinned to @stable: exit %d, want 0: %s" % (code, out))
+        self.assertEqual(child_problems(CHILD_GOOD), [], "the action pinned to @stable has problems under child_problems")
+
+    def test_the_action_pinned_to_a_40_hex_commit_fails(self):
+        text = CHILD_GOOD.replace("all-jobs-passed@" + CHILD_PIN, "all-jobs-passed@" + CHILD_SHA, 1)
+        self.assertNotEqual(text, CHILD_GOOD, "the 40-hex case matches nothing in the valid child")
+        code, out = child_check(text)
+        self.assertEqual(code, 1, "the action pinned to a 40-hex commit: exit %d, want 1: %s" % (code, out))
+        self.assertNotIn("Traceback", out, "the 40-hex pin crashes the reader")
+        self.assertIn(CHILD_SHA, out, "the output does not name the 40-hex commit: " + out)
+
+    def test_any_other_ref_fails(self):
+        for label, ref in (("a tag", "v1.2.0"), ("@main", "main"), ("a short sha", CHILD_SHA[:7]), ("a branch", "feature/x")):
+            with self.subTest(ref=label):
+                text = CHILD_GOOD.replace("all-jobs-passed@" + CHILD_PIN, "all-jobs-passed@" + ref, 1)
+                self.assertNotEqual(text, CHILD_GOOD, "%s: the case matches nothing in the valid child" % label)
+                code, out = child_check(text)
+                self.assertEqual(code, 1, "%s: exit %d, want 1: %s" % (label, code, out))
+                self.assertNotIn("Traceback", out, "%s: a crash also exits 1" % label)
+                self.assertIn(ref, out, "%s: the output does not name the ref %s: %s" % (label, ref, out))
+
+
 # The action step must carry neither continue-on-error nor its own if: either lets the required check pass while the
 # action is skipped or fails. Each false alarm is a valid child with one layout changed, and the rules must pass it.
 # Input that is not UTF-8 must exit 2 with a message, not with a traceback.
@@ -710,7 +780,9 @@ class ShardsRunWithTheirFlagFalse(unittest.TestCase):
                     self.assertFalse(eval_with(expr, "pull_request", {"records_only_skip": "false"}),
                                      f"{name} runs on a ready pull_request; the ruling takes a Windows shard off it: if {expr}")
                     continue
-                self.assertTrue(eval_with(expr, "pull_request", {flag: "false", "records_only_skip": "false"}, default="true"),
+                # The short run output is read too: false here, so the case still reads the flags alone.
+                self.assertTrue(eval_with(expr, "pull_request", {flag: "false", "records_only_skip": "false", SHORT_RUN_OUTPUT: "false"},
+                                          default="true"),
                                 f"{name} is skipped at job level on a ready pull_request with {flag} false: if {expr}")
 
     def test_a_ready_pull_request_run_with_the_thirteen_shards_skipped_passes_the_rollup(self):
@@ -836,6 +908,55 @@ class LintJobsNeeded(unittest.TestCase):
         needed = needs_of(job_block(self.text, FAN_IN)) or []
         for job in self.family():
             self.assertIn(job, needed, "lint job %s is not in %s's needs: its red would post no comment" % (job, FAN_IN))
+
+
+# The rollup on a records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). The heavy jobs the rollup needs skip on the short run,
+# and check.sh passes those skips. The lint family and the debt retire job still run, so a failed or skipped one reads red.
+class ShortRunRollup(unittest.TestCase):
+    def setUp(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            self.text = f.read()
+        self.needed = needs_of(job_block(self.text, ALL_JOBS_PASSED_JOB)) or []
+        self.heavy = short_run_heavy_jobs(self.text)
+        self.lint = [*LINT_FAMILY, CHECKS_DEBT_JOB]
+        self.skips = scope_skips_input(self.text)
+        self.assertIsNotNone(self.skips, f"{ALL_JOBS_PASSED_JOB} has no scope-skips input, so a short run reads red")
+
+    def needs_json(self, short="true", skipped=(), failed=None):
+        """toJSON(needs) of one run: every needed job succeeds, scope carries the two outputs the rollup reads, and the named jobs skip or fail."""
+        needs = {name: {"result": "success"} for name in self.needed}
+        needs["scope"] = {"result": "success", "outputs": {"records_only_skip": "false", SHORT_RUN_OUTPUT: short}}
+        for name in skipped:
+            needs[name]["result"] = "skipped"
+        if failed is not None:
+            needs[failed]["result"] = "failure"
+        return needs
+
+    def test_a_short_run_with_the_heavy_jobs_skipped_passes_the_rollup(self):
+        # Named failure: the rollup reads a heavy job's skip on a short run as red, so every short run goes red.
+        self.assertTrue(self.heavy, "scope: the rollup needs no heavy job, so the case has no skip to pass")
+        code, out = check_sh(self.needs_json(skipped=self.heavy), self.skips)
+        self.assertEqual(code, 0, f"the rollup refuses a short run whose heavy jobs skip: {out}")
+
+    def test_a_short_run_with_a_failed_lint_job_fails_the_rollup(self):
+        for name in self.lint:
+            with self.subTest(lint=name):
+                self.assertIn(name, self.needed, f"{ALL_JOBS_PASSED_JOB} does not need {name}, so its failure is no verdict")
+                code, out = check_sh(self.needs_json(skipped=self.heavy, failed=name), self.skips)
+                self.assertNotEqual(code, 0, f"a failed {name} passes a short run: {out}")
+
+    def test_a_short_run_with_a_skipped_lint_job_fails_the_rollup(self):
+        # Named failure: check.sh passes a skipped lint job on a short run. No lint job carries the short-run clause, so its skip stays red.
+        for name in self.lint:
+            with self.subTest(lint=name):
+                self.assertIn(name, self.needed, f"{ALL_JOBS_PASSED_JOB} does not need {name}, so its skip is no verdict")
+                self.assertNotIn(name, short_run_jobs(self.text), f"scope: {name} carries the short-run clause, so its skip is a heavy skip")
+                code, out = check_sh(self.needs_json(skipped=[*self.heavy, name]), self.skips)
+                self.assertNotEqual(code, 0, f"a skipped {name} passes a short run: {out}")
+
+    def test_heavy_jobs_skipped_without_a_short_run_still_fail(self):
+        code, out = check_sh(self.needs_json(short="false", skipped=self.heavy), self.skips)
+        self.assertNotEqual(code, 0, f"heavy jobs skip without a short run and pass the rollup: {out}")
 
 
 if __name__ == "__main__":

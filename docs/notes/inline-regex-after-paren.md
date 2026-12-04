@@ -1,0 +1,1 @@
+- inline-regex-after-paren: On PR 4211's head (commit 4741b1eb20, not yet on main), hooks/guard_mask_script.py regex_ok reads "/" after ")", "return" or "typeof" as division. So a regex literal that holds a quote can blank later code: `return /"/.test(x)` followed by a real execSync reads as allow. Rare in a one-liner. On PR 4211's head, unmerged. Seen: 2026-12-03 x1

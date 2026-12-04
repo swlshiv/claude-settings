@@ -925,12 +925,16 @@ MUTATIONS = [
      '    if False:\n        return "live-session", None\n    edited = ',
      'test_a_live_session_inside_the_worktree_keeps_everything'),
 
+    # Linux only. On macOS the shared process table is on (sweep.table_is_shared), so the re-read before a
+    # removal (agent_end_reap.py, the table_is_shared branch) repeats this check on a fresh read and still
+    # keeps the folder: the mutant is equivalent there and survives. Where sharing is off, this is the only
+    # read, and this case kills the mutant.
     ('build dirs: a live build run from another tree\'s root loses its folder',
      'agent_end_reap',
      '    if any(sweep._cwd_under_checkout(c, path) for c in cwds):\n        return "process-in-worktree"',
      '    if False:\n        return "process-in-worktree"',
      'test_a_live_build_with_its_cwd_at_the_worktree_root_keeps_every_build_folder',
-     "posix"),
+     "linux"),
 
     ('build dirs: an uncommitted edit under 30 minutes old no longer keeps the folders',
      'agent_end_reap',

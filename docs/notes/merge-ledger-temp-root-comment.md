@@ -1,0 +1,1 @@
+- merge-ledger-temp-root-comment: PR 4225 (merged): the comment at merge/merge.py:9243, by the `--ledger` `--out` check, says "the temp root" (singular), but that check takes two roots, gettempdir and /tmp (commit ca44e56e54). Seen: 2026-12-03 x1

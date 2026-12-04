@@ -5148,7 +5148,8 @@ class ScopeLint(Job):
     SCOPE_SKIP_TEXT = "CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)"  # if_held's text; merge.py reads the same words
     SCOPE_SKIP_LINE = "--step named it, but it did not run (skipped): " + SCOPE_SKIP_TEXT
     ALWAYS_ROWS = ("Rules and records move together", "Silent undo check", "Code check")  # gated on the event or on !cancelled(): no scope flag
-    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite")
+    SCOPE_SKIPPED_ROWS = ("Comment narration check", "Windows split guard", "Mutant anchor census", "project-ops skill scaffold suite",
+                          "Time-pinned new-finding check")  # bare step names, as ready_by_job gives them (the entry's job is dropped)
 
     def scoped(self, names, *steps):
         """ci-job with --step NAME for each of `names`, --scoped and --base main: the ready pass's run of those steps on the lane's diff."""
@@ -5255,7 +5256,7 @@ class ScopeLint(Job):
         self.assertEqual((rc, by_step(lines).get("flag code")), (0, "PASS"), out)
         self.assertTrue(self.ran("code"), out)
 
-    def test_a_docs_decisions_diff_skips_exactly_four_ready_rows(self):  # the real checks.yml, planned: the four skips a docs-only PR gets
+    def test_a_docs_decisions_diff_skips_exactly_the_scope_skipped_ready_rows(self):  # the real checks.yml: the rows a docs-only PR skips
         self.commit_base(self.real_script())
         self.lane({"docs/decisions/x.md": "a decision\n"})
         self.assertEqual(self.flags_of_script()["code"], "false", "scope: the script sets code true for a docs/decisions diff")
@@ -5270,7 +5271,7 @@ class ScopeLint(Job):
                     skipped.append(name)
         self.assertEqual(missing, [], "scope: the ready pass's plan printed no line for these rows\n" + text)
         self.assertEqual(sorted(skipped), sorted(self.SCOPE_SKIPPED_ROWS),
-                         "scope: a docs/decisions diff skips other ready rows than the four\n" + text)
+                         "scope: a docs/decisions diff skips other ready rows than SCOPE_SKIPPED_ROWS\n" + text)
 
     def test_the_always_rows_of_the_real_checks_yml_read_no_scope_flag(self):
         self.commit_base(self.real_script())
@@ -6088,10 +6089,11 @@ class LintPythonPin(Job):
 
 BIN_CI_JOB = os.path.join(HERE, "..", "bin", "ci-job")
 # The scope flags ci-scope.sh writes for a delta of one path no case arm names: every suite flag on, and the skip outputs false.
+# records_only_short_run is a skip output too: bin/ci-job's SCOPE_APART must name it, or it reads as a flag off.
 UNMAPPED_FLAGS = {**{n: "true" for n in ("checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos",
                                          "pointer_windows", "code", "guard", "sweep", "mods", "shoot", "checks_windows_sweep",
                                          "checks_guard", "windows_guard", "mutation_report")},
-                  "records_only_skip": "false", "skip_comment_delta": "false"}
+                  "records_only_skip": "false", "records_only_short_run": "false", "skip_comment_delta": "false"}
 # The same delta when the script maps it: only `code` is on, and every other flag and skip output is off.
 MAPPED_FLAGS = {**{n: "false" for n in UNMAPPED_FLAGS}, "code": "true"}
 

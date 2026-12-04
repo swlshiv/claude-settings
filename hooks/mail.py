@@ -28,7 +28,7 @@ import _nowindow  # noqa: E402  the one home of a no-window child start
 REF = "refs/heads/mail"
 # The git bounds of one moved turn start, in seconds. They sum to 10: each step may run its full bound.
 REMOTE_BOUND, FETCH_BOUND, GREP_BOUND, LOG_BOUND = 3, 4, 2, 1
-TRANSFER_BOUND = 30  # bin/mail's own git calls, which no prompt waits on
+TRANSFER_BOUND = 30  # every git call of bin/mail send, read, take and wait, and the grep and log of open_messages for read and wait: no prompt waits on them. The turn start passes GREP_BOUND and LOG_BOUND
 LOG_LIMIT = "200"  # commits the age lookup may walk
 HEADER = re.compile(r"^Msg (\S+) from (\S+) to (\S+) kind (\S+) re (\S+) try (\d+)")
 SAFE = re.compile(r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
@@ -165,8 +165,9 @@ def ensure_cache(cache):
         handle.write("ref: %s\n" % REF)
 
 
-def remote_tip(env, run=None, bound=REMOTE_BOUND):
-    """The remote mail ref's sha, or None when the store has no mail ref yet."""
+def remote_tip(env, run=None, *, bound):
+    """The remote mail ref's sha, or None when the store has no mail ref yet. `bound` is the ls-remote timeout, and every
+    caller names it: REMOTE_BOUND for a read a prompt waits on, TRANSFER_BOUND for one no prompt waits on."""
     out = must(["ls-remote", env["MAILBOX_REPO"], REF], env, timeout=bound, run=run)
     return out.split()[0] if out.strip() else None
 
@@ -176,9 +177,9 @@ def fetch(env, timeout=TRANSFER_BOUND, run=None):
     must(["fetch", "--quiet", "--no-tags", env["MAILBOX_REPO"], "+%s:%s" % (REF, REF)], env, cache_path(env), timeout, run=run)
 
 
-def sync(env, remote_bound=REMOTE_BOUND):
+def sync(env, remote_bound):
     """Bring the cache to the remote tip. Returns the tip, or None for an empty store. `remote_bound` is the ls-remote
-    timeout: a caller no prompt waits on passes TRANSFER_BOUND."""
+    timeout, and every caller names it: bin/mail send, read and take pass TRANSFER_BOUND, since no prompt waits on them."""
     tip = remote_tip(env, bound=remote_bound)
     if tip:
         fetch(env)
@@ -300,12 +301,12 @@ def own_addrs(session_id, cwd, env):
     return ([base + "/" + session_id] if session_id and safe(session_id) else []) + [base]
 
 
-def open_messages(env, tip, addrs, run=None):
+def open_messages(env, tip, addrs, run=None, *, grep_bound, log_bound):
     """[{id, addr, from, kind, re, sent}] for each file directly under mail/<addr>/ at `tip`. Two git processes. A repo
     address is a path prefix of its session addresses, so grep's hits are filtered to the folders named."""
     cache = cache_path(env)
     paths = ["mail/%s/" % addr for addr in addrs]
-    code, out, err = (run or git)(["grep", "-I", "--no-color", "-e", "^Msg ", tip, "--"] + paths, env, cache, GREP_BOUND)
+    code, out, err = (run or git)(["grep", "-I", "--no-color", "-e", "^Msg ", tip, "--"] + paths, env, cache, grep_bound)
     if code not in (0, 1):  # 1 is no match
         raise MailError(reason(err))
     found = {}
@@ -319,7 +320,7 @@ def open_messages(env, tip, addrs, run=None):
         # The age is a courtesy: a slow or failed lookup leaves "age unknown" and never hides the mail.
         try:
             rows = must(["log", "-n", LOG_LIMIT, "--format=@%ct", "--name-only", "--diff-filter=A", "--no-renames", tip,
-                         "--"] + paths, env, cache, LOG_BOUND, run=run).splitlines()
+                         "--"] + paths, env, cache, log_bound, run=run).splitlines()
         except MailError:
             rows = []
         for row in rows:
@@ -376,14 +377,14 @@ def turn_start_lines(payload, env):
         addrs = own_addrs((payload or {}).get("session_id"), (payload or {}).get("cwd"), env)
         if not addrs:
             return []
-        tip = remote_tip(env)
+        tip = remote_tip(env, bound=REMOTE_BOUND)
         if not tip:
             return []
         path = listing_path(env, addrs)
         saved = read_listing(path)
         if saved.get("tip") != tip:
             fetch(env, FETCH_BOUND)
-            saved = {"tip": tip, "messages": open_messages(env, tip, addrs)}
+            saved = {"tip": tip, "messages": open_messages(env, tip, addrs, grep_bound=GREP_BOUND, log_bound=LOG_BOUND)}
             tmp = "%s.%d" % (path, os.getpid())
             with open(tmp, "w", encoding="utf-8", newline="\n") as handle:
                 json.dump(saved, handle)
@@ -550,11 +551,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
         give_up = clock() + BASELINE_RETRY_SECONDS
         while True:
             try:
-                tip = remote_tip(env, run_git)
+                tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
                 seen = set()
                 if tip:
                     fetch(env, run=run_git)
-                    seen = {m["id"] for m in open_messages(env, tip, addrs, run_git)}
+                    seen = {m["id"] for m in open_messages(env, tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND)}
                 break
             except MailError as error:
                 if clock() >= give_up:
@@ -569,11 +570,11 @@ def wait(env, addrs, *, clock, sleep, run_git=None, pid_alive=None, start_time=N
             if not still_mine():
                 break
             try:
-                now_tip = remote_tip(env, run_git)
+                now_tip = remote_tip(env, run_git, bound=TRANSFER_BOUND)
                 if not now_tip or now_tip == tip:
                     continue
                 fetch(env, run=run_git)
-                fresh = [m for m in open_messages(env, now_tip, addrs, run_git) if m["id"] not in seen]
+                fresh = [m for m in open_messages(env, now_tip, addrs, run_git, grep_bound=TRANSFER_BOUND, log_bound=TRANSFER_BOUND) if m["id"] not in seen]
                 tip = now_tip
                 if fresh:
                     for message in fresh[:WAKE_MAX_NAMED]:
