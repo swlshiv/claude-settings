@@ -2713,9 +2713,9 @@ LIFT_PASSED_REASON = (
 
 
 def lift_passed_hit(tool: str, cwd: str) -> str:
-    """The settings file whose cap lift is past its deadline, for an Agent or Task spawn, else "". The reader is
+    """The settings file whose cap lift is past its deadline, for an Agent, Task or Workflow spawn, else "". The reader is
     guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
-    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS else ""
+    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS or tool == "Workflow" else ""
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:

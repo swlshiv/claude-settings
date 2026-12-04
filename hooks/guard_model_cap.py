@@ -12,6 +12,7 @@ import re
 from datetime import datetime, timezone
 
 from shared_names import PROJECT_FROZEN_FILES
+from cap_deadline import expiry_of, instant_of
 from guard_core import (
     POWERSHELL_CALL, _resolved, basename, cap_safe, nested_script, refuse, segment_tokens, split_segments,
     strip_heredoc_bodies,
@@ -227,15 +228,16 @@ def cap_ask_reason(change: str, where: str) -> str:
 # THE LIFT PAST ITS DEADLINE, read before a spawn. `_agentCapUntil` is the field config_watch judges (its module doc says why it
 # sits outside `env`). config_watch starts only for a .json Edit or Write, so an expired lift can stand until the next shell
 # call or Stop. This reader gives the spawn the same answer for the one state that matters: a model key above Sonnet in a
-# project settings file, and a deadline in the past. It is a second reader of the field, kept small and in this module because
-# config_watch imports the whole guard when it loads, and a spawn must not pay that second import. A file it cannot read, a cap at
-# Sonnet, and a deadline it cannot parse give "": config_watch's own sweep judges those.
-EXPIRY_FIELD = "_agentCapUntil"
+# project settings file, and a deadline in the past. Where the field sits (top level, the old name, inside `env`) and what instant
+# it names come from hooks/cap_deadline.py, the one reader config_watch uses too; that module imports no guard code, so a spawn
+# does not pay config_watch's import of the whole guard. A file it cannot read, a cap at Sonnet, and a deadline it cannot parse
+# give "": config_watch's own sweep judges those.
 
 
 def lift_past_deadline(cwd) -> str:
-    """The first project settings file of `cwd` that sets a model key above Sonnet and holds an `_agentCapUntil`
-    deadline in the past, else "". Reads the two files PROJECT_FROZEN_FILES names, once each; never raises."""
+    """The first project settings file of `cwd` that sets a model key above Sonnet (the Agent cap or the Workflow cap) and
+    holds a deadline in the past, else "". The deadline is read as config_watch reads it: `_agentCapUntil`, its old name, or
+    either inside `env`. Reads the two files PROJECT_FROZEN_FILES names, once each; never raises."""
     if not isinstance(cwd, str) or not cwd:
         return ""
     for name in PROJECT_FROZEN_FILES:
@@ -248,14 +250,9 @@ def lift_past_deadline(cwd) -> str:
             raised = any(not isinstance(value, str) or value.strip().lower() != "sonnet"
                          for key, value in env.items()
                          if isinstance(key, str) and AGENT_CAP_KEY.fullmatch(key) and not key.endswith("_FORCE"))
-            until = parsed.get(EXPIRY_FIELD) if isinstance(parsed, dict) else None
-            if not raised or not isinstance(until, str):
-                continue
-            text = until.strip()
-            text = text[:-1] + "+00:00" if text[-1:] in ("Z", "z") else text
-            deadline = datetime.fromisoformat(text)
-            deadline = deadline if deadline.tzinfo else deadline.replace(tzinfo=timezone.utc)
-            if deadline < datetime.now(timezone.utc):
+            _where, until = expiry_of(parsed)
+            deadline = instant_of(until) if raised and until is not None else None
+            if deadline is not None and deadline < datetime.now(timezone.utc):
                 return path
         except Exception:
             continue

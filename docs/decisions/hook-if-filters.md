@@ -4,6 +4,8 @@
 
 Owner, 2026-10-21, widened at 14:46 CST on 2026-12-03. The `if` field of a Claude Code hook filters three hooks, each by a form the probe below proved, built from the constant the hook's own check reads: `config_watch` on Edit and Write, `ci_wake` on Bash and PowerShell, and `reread_check` on Read. The owner's words on 2026-12-03: "look into it yeah", and "i mean take out the risk then just build well?". The `prose_judge` and `sim_boot_record` hooks stay unfiltered in this step. The `ste_gate` hook is removed (`ste-guard-fixes-not-nags`). A guard that silently skips is not worth the saving (`guard-hooks-fail-closed`, a guard whose script is missing refuses the call).
 
+The `stall_watch` Windows gate (plan step 2) landed in the wrapper change merged on 2026-12-03, so it is not in this step.
+
 Reopen a filter for `prose_judge` or `sim_boot_record` only when both are true:
 
 - The Windows process-churn fixes have landed.
@@ -38,18 +40,24 @@ A handler run is one hook start. Counted from the handlers `settings.json` runs 
 | Call | Starts before | Starts after |
 |---|---|---|
 | Edit or Write of a file that is not `.json` | 3 (guard, `prose_judge`, `config_watch`) | 2 |
-| Edit or Write of a watched settings file inside the cwd | 3 | 4 (both extension cases match inside the cwd, so `config_watch` runs twice) |
+| Edit or Write of a watched settings file inside the cwd | 3 | 4 (both extension cases match inside the cwd, so `config_watch` starts twice; one start exits at once, see "The handler pair") |
 | Read of a file that is not `.md` | 1 | 0 |
 | Read of a `.md` file | 1 | 1 |
 | Bash with no `ready` in the command | 6 | 5 |
 | Bash with `ready` in the command | 6 | 6 |
 | PowerShell with no `ready` | 3 | 2 |
 
-Each start costs about three process starts, which is unmeasured. The two `config_watch` runs on a watched write read as safe from the code (its baseline write fails open, and a revert restores the same content); two runs at once were not measured.
+Each start costs about three process starts, which is unmeasured.
+
+## The handler pair
+
+Inside the cwd both `config_watch` handlers match a `.json` path of either case, and both would sweep the cwd's settings files and write the same baseline `.tmp`. Each handler therefore passes its own argument: `--ext json` for the lower handler, `--ext JSON` for the upper one. `declines` in `hooks/config_watch.py` reads it before any sweep. The lower handler acts unless the path, as the call spelled it, ends in a literal `.JSON`. The upper handler acts only if it does. So exactly one acts per call. A call outside the cwd reaches only the handler whose case matches, and that handler acts (a `SETTINGS.JSON` reaches the upper handler, which acts). A start with no `--ext`, the Bash, PowerShell and MultiEdit handler, always acts, and so does an `--ext` value the file does not know. The two handlers stay two registrations because the probe's duplicate rule counts the command plus the `if` as the identity (probe (e)), and the added argument keeps the commands apart as well. `hooks/test_config_watch.py` runs each handler with the arguments its command passes, for `settings.json`, `settings.JSON`, `Settings.Json` inside the cwd and `SETTINGS.JSON` outside it.
 
 ## The expiry at spawn
 
-`config_watch` starts only for a `.json` Edit or Write, so a lift past its `_agentCapUntil` deadline can stand until the next shell call or Stop. The guard reads the deadline before an Agent or Task spawn (`lift_passed_hit` in `hooks/guard.py`, reading `lift_past_deadline` in `hooks/guard_model_cap.py`): a spawn under a model key above Sonnet whose deadline has passed is refused under the rule `agent-model-cap`. The reader is a second reader of the field, kept in the guard's own module: `config_watch` imports the whole guard when it loads, and a spawn must not pay that second import. It costs two file reads, about 0.06 ms measured on this PC.
+`config_watch` starts only for a `.json` Edit or Write, so a lift past its `_agentCapUntil` deadline can stand until the next shell call or Stop. The guard reads the deadline before an Agent, Task or Workflow spawn (`lift_passed_hit` in `hooks/guard.py`, reading `lift_past_deadline` in `hooks/guard_model_cap.py`): a spawn under a model key above Sonnet (the Agent cap or the Workflow cap, `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL`) whose deadline has passed is refused under the rule `agent-model-cap`. A live deadline allows the spawn, wherever it sits.
+
+The deadline has one reader, `hooks/cap_deadline.py` (`expiry_of`, `expiry_location`, `instant_of`). `config_watch` and the guard both call it, so the field's name, the old name `_subagentCapUntil` (read until its end day, as on main), the misplaced deadline inside `env`, and the ISO-8601 reading are one edit. The module is stdlib only and imports no guard code, and it rides in the guard set (`hooks/guard-set.txt`) because `guard_model_cap` imports it. `config_watch` imports the whole guard when it loads, which a spawn must not pay: importing the module alone loads neither `config_watch` nor a guard module, and costs about 1.5 ms beside the `json` and `datetime` imports the guard already holds (measured on this PC, five runs, 1.5 to 4.5 ms). The two file reads of a spawn check cost about 0.06 ms (measured on this PC).
 
 ## How it goes live
 
