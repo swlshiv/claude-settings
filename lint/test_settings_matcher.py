@@ -7,7 +7,7 @@ the guard's agent-model-floor never sees those calls.
 It also pins the page-tool names in settings.json's permissions.allow: cloud page writes must not ask,
 and ArtifactComments posts visible text, so it stays asking.
 """
-import ast, glob, json, os, re, sys, unittest
+import ast, fnmatch, glob, json, os, re, sys, unittest
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")
 
@@ -988,6 +988,164 @@ class McpGuardStarts(unittest.TestCase):
         entries = pre_tool_entries()
         guard_hits = [index for index in guard_entry_indexes() if pre_tool_covers(entries[index].get("matcher"), IOS_CONTROL_TOOL)]
         self.assertEqual(len(guard_hits), 1, "the guard entry covers %s %d times, not once" % (IOS_CONTROL_TOOL, len(guard_hits)))
+
+
+# Each MCP name a guard file writes in a string. The scan reads string literals by ast, so a comment never counts,
+# while a docstring or an f-string counts as the code it sits in. The guard entry's matcher must list each name by
+# exact name: a regex matcher lists none, and a tool the matcher does not list never reaches the guard that judges it.
+MCP_NAME = re.compile(r"mcp__[\w-]+__[\w-]+")
+ANSWERED_CLAIMS = os.path.join(HOOKS, "answered_claims.py")
+
+
+def mcp_names_in_source(source):
+    """The mcp__<server>__<tool> names in the string literals of one source text. A placeholder such as mcp__server
+    or mcp__server__* holds no tool name, so it matches nothing."""
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.update(MCP_NAME.findall(node.value))
+    return found
+
+
+def guard_code_mcp_names():
+    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, mapped to the files that name it."""
+    found = {}
+    for path in sorted(glob.glob(os.path.join(HOOKS, "guard*.py"))) + [ANSWERED_CLAIMS]:
+        with open(path, encoding="utf-8") as f:
+            for name in mcp_names_in_source(f.read()):
+                found.setdefault(name, set()).add(os.path.basename(path))
+    return found
+
+
+def unlisted_mcp_names(names, matcher):
+    """The names the matcher's |-list does not spell out exactly. A regex matcher spells none, so it lists none."""
+    listed = matcher.split("|")
+    return sorted(name for name in names if name not in listed)
+
+
+class GuardCodeNamesListed(unittest.TestCase):
+    """Every MCP name a guard file writes is an exact name in the guard entry's plain matcher list. The catch-all that
+    matched all of them was removed, so a name the list lacks never reaches the guard that judges it."""
+
+    def test_every_mcp_name_in_guard_code_is_listed(self):
+        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of answered_claims.py.
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        found = guard_code_mcp_names()
+        files = set().union(*found.values())
+        self.assertIn("guard_merge.py", files, "the scan reads no MCP name from guard_merge.py")
+        self.assertIn("answered_claims.py", files, "the scan reads no MCP name from answered_claims.py")
+        # start_session is judged after the call, so no PreToolUse matcher lists it (StartSessionNotPreToolUse).
+        names = set(found) - {START_SESSION}
+        for name in unlisted_mcp_names(names, matchers[0]):
+            with self.subTest(name=name):
+                self.fail("the guard matcher does not list %s, which %s names"
+                          % (name, ", ".join(sorted(found[name]))))
+
+    def test_the_list_check_takes_exact_names_only(self):
+        # A control for the check: a name the |-list spells is listed, and a regex that matches it does not list it.
+        self.assertEqual(unlisted_mcp_names({"mcp__a__b"}, "Bash|mcp__a__b"), [])
+        self.assertEqual(unlisted_mcp_names({"mcp__a__c"}, "Bash|mcp__a__b"), ["mcp__a__c"])
+        self.assertEqual(unlisted_mcp_names({"mcp__a__b"}, "mcp__a__.*"), ["mcp__a__b"])
+        self.assertEqual(unlisted_mcp_names(set(), "Bash"), [])
+
+    def test_name_scan_reads_strings_and_not_comments(self):
+        # Each line is a string or a comment a scanner could misread: a comment opener inside a string, a multi-line
+        # string, a lone quote in text, an f-string, a name in a comment, and placeholders that name no tool.
+        sample = "\n".join([
+            'TOOL = "mcp__planted__in_a_string"',
+            'HASH = "# mcp__planted__hash_opener"',
+            'SLASH = "// mcp__planted__slash_opener"',
+            'BLOCK = "/* mcp__planted__block_opener"',
+            'TEXT = "don\'t mcp__planted__after_lone_quote"',
+            'MULTI = """',
+            'mcp__planted__multi_line',
+            '"""',
+            'FSTR = f"{1} mcp__planted__in_fstring"',
+            '# mcp__planted__in_a_comment',
+            'CODE = 1  # mcp__planted__in_trailing_comment',
+            'PREFIX = "mcp__planted__"',
+            'GLOB = "`mcp__planted__*`"',
+            'SHORT = "mcp__planted"',
+        ])
+        self.assertEqual(mcp_names_in_source(sample), {
+            "mcp__planted__in_a_string", "mcp__planted__hash_opener", "mcp__planted__slash_opener",
+            "mcp__planted__block_opener", "mcp__planted__after_lone_quote", "mcp__planted__multi_line",
+            "mcp__planted__in_fstring"})
+
+    def test_scan_of_empty_source_finds_nothing(self):
+        self.assertEqual(mcp_names_in_source(""), set())
+
+
+# The outward MCP servers a design agent withholds in disallowedTools. The designer draws with the built-in browser
+# pane, so the browser server is the one MCP server a design agent keeps.
+OUTWARD_MCP = (
+    "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
+    "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
+)
+BROWSER_SAMPLES = ("mcp__Claude_Browser", "mcp__Claude_Browser__navigate")
+AGENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
+DESIGN_AGENTS = ("designer.md", "design-reviewer.md")
+
+
+def withheld_by(denied, pattern):
+    """True when the disallowedTools tokens withhold the server that a `mcp__<server>__*` pattern names, by the glob
+    or by the bare server name."""
+    return pattern in denied or pattern[: -len("__*")] in denied
+
+
+def browser_withheld(denied):
+    """The tokens that withhold the built-in browser pane: a glob that matches its tool name or its bare server name."""
+    return sorted({token for token in denied for sample in BROWSER_SAMPLES if fnmatch.fnmatchcase(sample, token)})
+
+
+def agent_reader():
+    """The frontmatter readers, each taken from its one home: lint/check_agent_models.py and hooks/guard.py."""
+    for folder in (os.path.dirname(os.path.abspath(__file__)), HOOKS):
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+    import check_agent_models
+    return check_agent_models, load_hook("guard_frontmatter", GUARD_SOURCE)
+
+
+class DesignAgentsWithholdOutward(unittest.TestCase):
+    """Each design agent file withholds the outward MCP servers and keeps the browser pane. The list is read from each
+    file's disallowedTools, never copied from it."""
+
+    def denied(self, agent):
+        agents, guard = agent_reader()
+        with open(os.path.join(AGENTS_DIR, agent), encoding="utf-8") as f:
+            keys = guard.frontmatter_keys(agents.frontmatter(f.read()) or [])
+        # Scope first: the file is the role it names, it has the list, and the list sits on its key's line.
+        self.assertEqual(agents.scalar(keys.get("name", "")), agent[: -len(".md")], "%s: its name is not its file" % agent)
+        self.assertIn("disallowedTools", keys, "%s has no disallowedTools key in its frontmatter" % agent)
+        self.assertIsNone(agents.unread_list(keys), "%s: its disallowedTools list sits below its key" % agent)
+        return agents.tokens(agents.scalar(keys["disallowedTools"]))
+
+    def test_each_design_agent_withholds_each_outward_server(self):
+        for agent in DESIGN_AGENTS:
+            denied = self.denied(agent)
+            for pattern in OUTWARD_MCP:
+                with self.subTest(agent=agent, server=pattern):
+                    self.assertTrue(withheld_by(denied, pattern),
+                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
+
+    def test_no_design_agent_withholds_the_browser_pane(self):
+        for agent in DESIGN_AGENTS:
+            with self.subTest(agent=agent):
+                self.assertEqual(browser_withheld(self.denied(agent)), [],
+                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
+
+    def test_the_withheld_checks_take_synthetic_lists(self):
+        # Controls on the two checks, so neither passes on nothing: no token withholds a server from an empty list,
+        # every outward pattern is withheld by its own list, a bare server name withholds it, and a glob withholds
+        # the browser pane while a glob for another server does not.
+        self.assertFalse(any(withheld_by([], pattern) for pattern in OUTWARD_MCP))
+        self.assertTrue(all(withheld_by(list(OUTWARD_MCP), pattern) for pattern in OUTWARD_MCP))
+        self.assertTrue(withheld_by(["mcp__github"], "mcp__github__*"))
+        self.assertEqual(browser_withheld(["mcp__*"]), ["mcp__*"])
+        self.assertEqual(browser_withheld(["mcp__github__*"]), [])
+        self.assertEqual(browser_withheld([]), [])
 
 
 if __name__ == "__main__":
