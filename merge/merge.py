@@ -20,8 +20,11 @@
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
                           (the 3600 s lint bound applies), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
                           After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
-                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. Otherwise (a stale or unread file, where a failed
-                          fetch is unread, or a fresh file whose report holds an unknown line, alone or beside a lane or a hold) one line says the idle-lanes pass is owed and names `merge --idle-lanes`, and the merged step's lane (its record's `lane`,
+                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
+                          (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
+                          says the idle-lanes pass is owed and names `merge --idle-lanes`; a stale file whose report holds no lane line prints nothing. A read that fails (an unfetched, missing or
+                          unreadable file, a report that reads unknown, or an unknown line with no lane line) prints one `could not read` line that names what it could not read, never the owed line.
+                          After each of these but a fully read fresh report, the merged step's lane (its record's `lane`,
                           else the session link at the foot of the PR body) prints as `check this lane`, never as a lane to archive. A lane still working prints
                           no line (a step still doing under it holds it unless a Step trailer on main shows that step landed). The merged steps are those of
                           `commit^1..commit` and of the base's tip before the merge to the merge, so a rebase merge names each lane. A session in the file's keepSessions, read at any age, prints a `hold (` line. With no roadmap branch on origin it prints nothing.
@@ -9055,11 +9058,11 @@ def idle_lanes_read(live, repo_dir=None):
     return (1 if unread else 0), any(x.startswith("unknown (") for x in entries)
 
 LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
-IDLE_COUNT = re.compile(r"^merge: (\d+) lanes to archive\b")  # the report's own count line; no lane line and no hold line starts so
+IDLE_NOT_LANE = ("merge:", "hold (", "unknown (")  # the report's summary, hold and unknown lines; every other line is a lane or joint line
 # The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
 IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
 IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report holds an unknown line, so it is only partly read (above). "
-                    "Fix what the line above names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
+                    "Fix what the unknown line names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
 IDLE_UNREAD = "merge: could not read %s (%s). No lane list was made from it, so no idle lane is named here. Read the live file again. " + IDLE_CITE
 IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/roadmap"
 
@@ -9067,9 +9070,8 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
     """After a landed merge onto the default branch: read the live file on origin/roadmap and print by what its list of idle lanes holds
     (decision session-tiers, the idle-lanes pass). The list is the one `merge --idle-lanes` builds, in memory, never written.
     A file read after the merge commit's time prints the command's report; nothing more follows a report read in full. A file read before
-    the merge (stale) prints one owed line when its list holds a lane to archive (the count line says N above zero), and nothing when it
-    holds none. A report read in part (an unknown line beside a lane) prints the owed line too when N is above zero, else one could-not-read
-    line. A read that fails prints one could-not-read line that names what it could not read, never the owed line: the file or origin,
+    the merge (stale) prints one owed line when its list holds a lane line (a lane to archive, a joint line, or a lane flagged HOLD; a hold line is no lane line), and
+    nothing when it holds none. A report read in part (an unknown line beside a lane line) prints the owed line too, else one could-not-read line. A read that fails prints one could-not-read line that names what it could not read, never the owed line: the file or origin,
     a readAt or merge time that gives no order, a file with no sessions list or read over 60 minutes before the merge (the report reads
     unknown), a report that reads unknown. A repo whose origin has no roadmap branch has no live file and prints nothing.
     After every path but a fully read fresh report, the lanes to check from the merged step's record follow (idle_lanes_to_check); a kept
@@ -9123,7 +9125,7 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
             with contextlib.redirect_stdout(report):
                 code, partial = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
             lines = report.getvalue().splitlines()
-            lanes = next((int(m.group(1)) for m in map(IDLE_COUNT.match, lines) if m), 0)
+            lanes = sum(1 for x in lines if not x.startswith(IDLE_NOT_LANE))  # a lane flagged HOLD is a lane line, though the count line leaves it out
             if lines and (fresh or code or (partial and not lanes)):  # a line that says "above" has the report's unknown line above it
                 say(*lines)
             if code:
