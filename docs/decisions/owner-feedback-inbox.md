@@ -90,8 +90,8 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   ref, shared by all misses; its time limit grows with the misses, up to `ruling_home.SLOW_BATCH_TIMEOUT_CAP`. A process keeps
   each answer a successful read gave; a failed read keeps nothing. When a repo's batch fails (a timeout or a
   missing git), the Stop remembers it: each home of that repo that needs a git answer stands the check down
-  with no further git start, as main's per-item reads did. A home of the wrong form is still reported. The verdict differs from main on a failed fast read alone: it falls to the slow path,
-  where main read False. The earlier cost
+  with no further git start, as main's per-item reads did. A home of the wrong form is still reported. The verdict differs from main in two cases. A failed fast read falls to the slow path,
+  where main read False. A batch that runs past its time limit, while main's one-path reads would each have fit (about 10 misses under load), stands that repo's missed homes down: they pass with a system message, where main would report them. The earlier cost
   grew with the item count, and the all-refs `cat-file` took about 3 s over 3,745 refs: 155 kills of the 60 s
   Stop hook in 6 hours on Dec 3, 2026. The proof is a count of starts, not a clock (`CostTests` in
   `hooks/test_feedback_inbox.py`).
