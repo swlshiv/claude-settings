@@ -59,6 +59,9 @@ K8 = "- K8 keep the big plan, see plan-big.md | roles | queued | PR none"
 K9_DONE = "- K9 shipped the thing: PR 4100 merged 2026-12-01"
 K7 = "- K7 retire the old check | roles | queued | PR none"
 HANDOFF_PLAN = "Plans: ledger/group-plans/plan-a.md (K2)"
+DECISION = "docs/decisions/memory-is-never-a-rulings-only-home.md"  # committed on the repo's HEAD, outside the base tree
+DECISION_SLUG = "memory-is-never-a-rulings-only-home"
+DECISION_TEXT = b"# decision\n"
 FAKE_MERGE = '''import os
 import sys
 
@@ -173,17 +176,22 @@ def line_no(data, needle):
     raise RuntimeError("fixture: %r is not in the file" % needle)
 
 
-def make_repo(base, reviewed_out, rc):
-    """A fixture repo: the base files committed, and a fake merge tool at merge/merge.py that prints reviewed_out
+def make_repo(base, reviewed_out, rc, repo_only=None):
+    """A fixture repo: the base files committed (the base tree the check reads), then repo_only files committed on top,
+    so they sit on the repo's HEAD and not in the base tree. A fake merge tool at merge/merge.py prints reviewed_out
     and exits rc. The tool logs each argv to merge/argv.log, so a case counts its reads."""
     repo = fresh("repo")
     git(repo, "init", "-q")
     git(repo, "config", "user.name", "ledger-test")
     git(repo, "config", "user.email", "ledger-test@example.invalid")
     write_files(repo, base)
-    git(repo, "add", "--", "README.md", "ledger")
+    git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "base")
     base_tree = git(repo, "rev-parse", "HEAD^{tree}")
+    if repo_only:
+        write_files(repo, repo_only)
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "repo")
     write_files(repo, {"merge/merge.py": FAKE_MERGE.encode("utf-8"),
                        "merge/reviewed.out": reviewed_out,
                        "merge/reviewed.rc": str(rc).encode("utf-8")})
@@ -201,8 +209,8 @@ def merge_reads(repo):
 class Fixture:
     """One base tree in a fixture repo, and one head ledger folder to judge against it."""
 
-    def __init__(self, base, head, open_prs=(4232,), rc=0, reviewed_out=None):
-        self.repo, self.base_tree = make_repo(base, reviewed_out or reviewed(open_prs), rc)
+    def __init__(self, base, head, open_prs=(4232,), rc=0, reviewed_out=None, repo_only=None):
+        self.repo, self.base_tree = make_repo(base, reviewed_out or reviewed(open_prs), rc, repo_only)
         self.folder = fresh("head")
         write_files(self.folder, head)
 
@@ -231,7 +239,7 @@ class LedgerCase(unittest.TestCase):
                          % (len(expected), expected, describe(problems)))
         left = list(problems)
         for rule, path, line in expected:
-            match = [p for p in left if p.rule == rule and (path is None or p.path == path)
+            match = [p for p in left if (rule is None or p.rule == rule) and (path is None or p.path == path)
                      and (line is None or p.line == line)]
             self.assertTrue(match, "no %s refusal at %s:%s; got %s" % (rule, path, line, describe(problems)))
             left.remove(match[0])
@@ -428,10 +436,11 @@ class RatchetTests(LedgerCase):
                                        OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K8)})
         self.assertClean(Fixture(base, head).check())
 
-    def test_done_sheet_over_cap_with_grown_long_line_passes(self):
-        # The done sheet is exempt from L4: its line and its size may both grow.
-        base = with_files(clean(), **{DONE.replace("/", "__"): b"w" * 2099 + b"\n" + sized(88000 - 2100)})
-        head = with_files(clean(), **{DONE.replace("/", "__"): b"w" * 2199 + b"\n" + sized(88500 - 2200)})
+    def test_done_sheet_over_cap_with_new_long_line_passes(self):
+        # The done sheet is exempt from L4: it may take a new long line and grow past the cap, and its base lines stay.
+        done = b"w" * 2099 + b"\n" + sized(88000 - 2100)
+        base = with_files(clean(), **{DONE.replace("/", "__"): done})
+        head = with_files(clean(), **{DONE.replace("/", "__"): done + b"w" * 2199 + b"\n"})
         self.assertClean(Fixture(base, head).check())
 
     def test_owner_decisions_over_cap_grown_passes(self):
@@ -479,7 +488,7 @@ class IdTests(LedgerCase):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
         for reason in ("PR 4100 merged", "decision memory-is-never-a-rulings-only-home", "owner 18:21 CST Dec 3"):
             with self.subTest(reason=reason):
-                fx = Fixture(self.base_with_k7(), head)
+                fx = Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT})
                 self.assertClean(fx.check(dropped=["K7=" + reason]))
 
     def test_dropped_without_cite_refused_and_a_cited_reason_clears_it(self):
