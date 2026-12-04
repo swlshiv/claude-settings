@@ -921,15 +921,28 @@ PY_WRAP = ("import os, subprocess, sys\n"
            "    handle.write('%d\\n' % grand.pid)\n"
            "os.replace(tmp, pid_file)\n"
            "sys.exit(grand.wait())\n")
-# STOP_LANDED_BODY sets the stop flag just before the run starts its child, the grant-to-start window. The run TERMs the child at once.
-# The queue and what it starts ignore TERM (an ignored signal survives exec), so only the KILL after KILL_GRACE_S ends them.
-STOP_LANDED_BODY = ("import signal\n"
-                    "_real_run_cmd = q.run_cmd\n"
-                    "def _run_cmd_stop_landed(cmd, slot, cost=None):\n"
-                    "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                    "    q._child['got'] = signal.SIGTERM\n"
-                    "    return _real_run_cmd(cmd, slot, cost)\n"
-                    "q.run_cmd = _run_cmd_stop_landed\n")
+# STOP_LANDED_BODY sends a real TERM to the run just after its Popen has started the child, before run_cmd keeps the child. The child
+# starts ignoring TERM (an ignored signal survives exec), so only the KILL after KILL_GRACE_S ends it and its grandchild. The queue's
+# subprocess is swapped for a stand-in whose Popen does this, once; the stand-in is put back before the stop is sent.
+STOP_LANDED_BODY = ("import os, signal, subprocess\n"
+                    "class _StopOnStart:\n"
+                    "    def __getattr__(self, name):\n"
+                    "        return getattr(subprocess, name)\n"
+                    "    def Popen(self, *args, **kwargs):\n"
+                    "        handler = signal.getsignal(signal.SIGTERM)\n"
+                    "        signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                    "        try:\n"
+                    "            proc = subprocess.Popen(*args, **kwargs)\n"
+                    "        finally:\n"
+                    "            signal.signal(signal.SIGTERM, handler)\n"
+                    "        q.subprocess = subprocess\n"
+                    "        tmp = os.environ['STOP_CHILD_FILE'] + '.tmp'\n"
+                    "        with open(tmp, 'w', encoding='utf-8') as handle:\n"
+                    "            handle.write('%d\\n' % proc.pid)\n"
+                    "        os.replace(tmp, os.environ['STOP_CHILD_FILE'])\n"
+                    "        os.kill(os.getpid(), signal.SIGTERM)\n"
+                    "        return proc\n"
+                    "q.subprocess = _StopOnStart()\n")
 # LAUNCH runs one case's call in a child Python process: the queue module as q, argparse, the lease module (a case may patch it).
 LAUNCH = ("import argparse, sys\n"
           "sys.path.insert(0, %(hooks)r)\n"
@@ -1709,16 +1722,24 @@ class CompileGiveBackTest(CompileCase):
 
     @unittest.skipIf(os.name == "nt", TREE_SKIP)
     def test_a_stop_landing_as_the_child_starts_leaves_the_grandchild_to_the_kill_after_the_grace(self):
-        """The grant-to-start window: the stop lands as the run starts its child, so the run TERMs the child at once. The child and its
-        grandchild ignore TERM, so the KILL after KILL_GRACE_S must reach the grandchild too (the same pids the TERM reached)."""
+        """The grant-to-start window: a real TERM lands in the run after Popen has started its child and before run_cmd keeps the child
+        (STOP_LANDED_BODY sends it). The child and its grandchild ignore TERM, so the run must keep the child and end it with TERM and the
+        KILL after KILL_GRACE_S, which must reach the grandchild too (the same pids the TERM reached). A run that ends at the stop leaves
+        the started child running."""
         self.need_queue()
         self.slots(1)
-        holder = self.spawn("S", [], self.tree_cmd("S"), via="main", body=STOP_LANDED_BODY)
+        child_file = os.path.join(self.base, "S.child")
+        holder = self.spawn("S", [], self.tree_cmd("S"), via="main", body=STOP_LANDED_BODY, env={"STOP_CHILD_FILE": child_file})
+        self.wait_until(lambda: os.path.exists(child_file), "the run never started its child")
+        child = int(read_text(child_file).split()[0])
+        self.addCleanup(kill_quiet, child)
         self.wait_for("S-start")
-        self.assertIsNone(holder.poll(), "scope: the run ended before its grandchild started, so the KILL had no grandchild to reach")
+        self.assertTrue(alive(child), "scope: the child the stop landed on is not running before the run ends")
         rc = self.finish(holder)
+        self.assertFalse(alive(child), "the run ended while the child it started ran on: the stop that landed as the child started did not end it")
         self.assertEqual(rc, 143, "control: the run did not end 143 after its stop: rc=%s %s" % (rc, self.text("S")))
         self.assert_grandchild_gone("S", "the KILL after the grace reached the child but not its grandchild, which ran on")
+
 
 
 class CompileSlotCountTest(CompileCase):
