@@ -80,6 +80,8 @@ if [ -n "$files" ]; then
       # The sim-test suite imports the guard family through bin/sim-lease (hooks/guard_load_brake.py and what it imports), so each
       # guard_*.py edit also sets $S: shell_macos names every edit that can change that suite's result.
       hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code guard sweep " ;;
+      # janitor/mutate_sweep.py imports it, so sweep stays on. No sim-test module reads it, so $S stays off.
+      hooks/mutate_shared.py) on="$on $W $R $Z $X code guard sweep " ;;
       # settings.json: the same jobs, plus merge/test_merge.py (CloudAllow reads it).
       settings.json) on="$on $M $W $R $Z $X code guard sweep " ;;
       landed-dirs.txt) on="$on $W $R $Z $X $S code guard " ;;
@@ -158,12 +160,12 @@ if [ -n "$files" ]; then
     # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so some hooks modules (the closure
     # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS, plus config_watch.py and launch_guard.py, SHELL_MACOS_SUITE_FILES). It runs in
     # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2. Each hooks/ file it reads sets $S,
-    # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. The four data files are read at run
-    # time by modules in the list (ci_wait_cap.json, limits.json, precompact_handoff_prompt.md, route_rows.json). The guard family
+    # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. The five data files are read at run
+    # time by modules in the list (cc_compaction_baseline.json, ci_wait_cap.json, limits.json, precompact_handoff_prompt.md, route_rows.json). The guard family
     # (hooks/guard.py, guard_*.py, guard-set.txt) takes $S in its own arm above. The walk fails on a file missing here, and on a module
     # outside the list that sets $S.
     case "$f" in
-      hooks/_nowindow.py|hooks/agent_brief.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/cap_deadline.py|hooks/ci_wait_cap.py|hooks/ci_wake.py|hooks/compile_queue.py|hooks/config_watch.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/git_bash.py|hooks/git_reads.py|hooks/hook_text.py|hooks/launch_guard.py|hooks/lease.py|hooks/limits.py|hooks/local_time.py|hooks/mail.py|hooks/merge_options.py|hooks/override.py|hooks/own_session.py|hooks/precompact_handoff.py|hooks/proc_env.py|hooks/question_form.py|hooks/reply_judge.py|hooks/required_check.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|hooks/session_role.py|hooks/shared_names.py|hooks/sim_boot_record.py|hooks/stale_install.py|hooks/stall_watch.py|hooks/wait_common.py|hooks/ci_wait_cap.json|hooks/limits.json|hooks/precompact_handoff_prompt.md|hooks/route_rows.json) on="$on $S " ;;
+      hooks/_nowindow.py|hooks/agent_brief.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/cap_deadline.py|hooks/ci_wait_cap.py|hooks/ci_wake.py|hooks/compile_queue.py|hooks/config_watch.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/git_bash.py|hooks/git_reads.py|hooks/hook_text.py|hooks/launch_guard.py|hooks/lease.py|hooks/limits.py|hooks/local_time.py|hooks/mail.py|hooks/merge_options.py|hooks/override.py|hooks/own_session.py|hooks/precompact_handoff.py|hooks/proc_env.py|hooks/question_form.py|hooks/reply_judge.py|hooks/required_check.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|hooks/session_role.py|hooks/shared_names.py|hooks/sim_boot_record.py|hooks/stale_install.py|hooks/stall_watch.py|hooks/wait_common.py|hooks/cc_compaction_baseline.json|hooks/ci_wait_cap.json|hooks/limits.json|hooks/precompact_handoff_prompt.md|hooks/route_rows.json) on="$on $S " ;;
     esac
     # The sim-test suite also reads these lint/ and janitor/ files (the closure lint/test_ci_scope.py walks as SIM_SUITE_ROOTS follows
     # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
