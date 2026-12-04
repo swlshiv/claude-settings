@@ -1998,3 +1998,39 @@ i'll probably be off this device and on the mac again while yall remain running 
 ```
 ?
 ```
+### 2026-12-03 19:30 CST (UTC-06:00)
+```
+Stall check-in for agent a2c47dfeaea6de7c4 ("Red tests for ledger push check", the test author on branch ledger-push-check): if it has not reported, read the last records of its transcript, then stop it or tell the owner.
+```
+### 2026-12-03 21:06 CST (UTC-06:00)
+```
+Stall check-in for agent a22d277625559d3e9 ("Red tests for hats PR 1", the test author on branch hats-triage-lease-proof): if it has not reported, read the last records of its transcript, then stop it or tell the owner.
+```
+### 2026-12-03 21:30 CST (UTC-06:00)
+```
+Stall check-in for agent a7bec2d8fc18d3f8a ("Red tests for idle-lanes owed line", the test author on branch idle-lanes-owed-line): if it has not reported, read the last records of its transcript, then stop it or tell the owner.
+```
+### 2026-12-03 21:32 CST (UTC-06:00)
+```
+Stall check-in for agent a3f84a6b97fb22c55 ("Build hats PR 1 triage lease", the builder on branch hats-triage-lease-proof): if it has not reported, read the last records of its transcript, then stop it or tell the owner.
+```
+### 2026-12-03 22:25 CST (UTC-06:00)
+```
+Stall check-in for agent acff2763fadc70a36 ("Hats PR 1 test follow-ups", the test author on branch hats-triage-lease-proof): if it has not reported, read the last records of its transcript, then stop it or tell the owner.
+```
+### 2026-12-03 22:37 CST (UTC-06:00)
+```
+Stall check-in for agent a7bec2d8fc18d3f8a ("Red tests for idle-lanes owed line", the test author on branch idle-lanes-owed-line): if it has not reported, read the last records of its transcript, then stop it or tell the owner.
+```
+### 2026-12-03 23:14 CST (UTC-06:00)
+```
+Stall check-in for agent ad0fb4cc155773f44 ("Build idle-lanes owed line change", the builder on branch idle-lanes-owed-line, PR 4261): if it has not reported, read the last records of its transcript, then stop it or tell the owner.
+```
+### 2026-12-03 23:29 CST (UTC-06:00)
+```
+CI check-in for PR 4251 (the staleness check, head 7e0aa7c11): read its run status by REST; on green run `~/.claude/bin/merge 4251 --confirm`; on red return it to draft and fix; if still running, set one more check-in.
+```
+### 2026-12-03 23:35 CST (UTC-06:00)
+```
+CI check-in for PR 4252 (the feedback-guard home reads, head 4f531a538): read its run status by REST; on green, and once PR 4251 has merged, run `~/.claude/bin/merge 4252 --confirm`; on red return it to draft and fix; if still running, set one more check-in.
+```
