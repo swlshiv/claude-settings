@@ -486,12 +486,15 @@ def workflow_opus_override_check():
 role_model_refuse("role-model: builder with no model is denied when the default is unset",
           "builder", None, "Fix the failing case.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,),
           env=UNSET_DEFAULT)
+# general-purpose and claude pin sonnet on the live config, so these three run on the unpinned config, where no agent file
+# pins them and the default alone decides.
 role_model_refuse("role-model: general-purpose with no model is denied when the default is unset",
-          "general-purpose", None, "Find the file.", carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+          "general-purpose", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,),
+          env=UNSET_DEFAULT)
 role_model_refuse("role-model: claude with no model is denied when the default is unset",
-          "claude", None, "Find the file.", carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+          "claude", None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
 role_model_refuse("role-model: a spawn with no role and no model is denied when the default is unset",
-          None, None, "Find the file.", carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
+          None, None, "Find the file.", config=ROLE_UNPINNED_CFG, carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
 role_model_refuse("role-model: a Task builder with no model is denied when the default is unset",
           "builder", None, "Fix the failing case.", tool="Task", config=ROLE_UNPINNED_CFG,
           carries=(ROLE_DEFAULT_REMEDY,), env=UNSET_DEFAULT)
@@ -506,6 +509,12 @@ role_model_allow("role-model: test-author with no model is allowed when the defa
            "test-author", None, "Write the failing cases.", env=UNSET_DEFAULT)
 role_model_allow("role-model: Explore with no model is allowed when the default is unset (its file pins haiku)",
            "Explore", None, "Audit the glossary for meaning drift.", env=UNSET_DEFAULT)
+# The live config pins sonnet in general-purpose.md and claude.md, so a no-model spawn of either is allowed with the default
+# unset: the pin serves the model, not the default.
+role_model_allow("role-model: general-purpose with no model is allowed when the default is unset (its file pins sonnet)",
+           "general-purpose", None, "Find the file.", env=UNSET_DEFAULT)
+role_model_allow("role-model: claude with no model is allowed when the default is unset (its file pins sonnet)",
+           "claude", None, "Find the file.", env=UNSET_DEFAULT)
 
 # ---- E: a decision file that cannot be read fails open. The spawn passes, and the rule never denies.
 role_model_allow("role-model: a missing decision file fails open for test-author on sonnet",
@@ -1543,6 +1552,8 @@ WINDOWS_CHECKERS = {
     wsl_split_tag_keeps_backslash_case,
     process_start_ms_case,
     process_start_ms_windows_case,
+    process_start_ms_windows_exited_case,
+    process_start_ms_windows_exit_code_unreadable_case,
     session_is_live_case,
     session_is_live_backwards_clock_step_case,
     worktree_live_session_unreadable_case,

@@ -149,7 +149,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: swlshiv/claude-settings/actions/all-jobs-passed@<full-sha>  # <version>
+      - uses: swlshiv/claude-settings/actions/all-jobs-passed@stable
         with:
           needs: ${{ toJSON(needs) }}
 ```
@@ -225,7 +225,8 @@ bin/ste-changed origin/main
 
 Move the pin in a lane of its own (decision `action-pins-follow-sessions`, pins follow the session's
 tools). Ask before moving a zizmor pin: the no-question grant covers ste-lint pins only. Other
-pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
+pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if any,
+bumps them is set per repo.
 
 This repo's `.github/dependabot.yml` ignores every version update for `github-actions`, so only a
 security fix opens a PR (decision `dependabot-security-only`, Dependabot runs security updates only):
