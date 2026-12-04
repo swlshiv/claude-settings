@@ -256,7 +256,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `notes-merge-union` | Owner pick, waiting-page item 904, pick a (2026-11-15 19:13 CST): the old notes file, `docs/debts/notes.md`, takes deletes only. | [`docs/decisions/notes-merge-union.md`](../docs/decisions/notes-merge-union.md) |
 | `octopus-push-refused` | Rule `octopus-push` in `hooks/guard.py` refuses a `git push` whose new commits hold a merge with more than two parents. | [`docs/decisions/octopus-push-refused.md`](../docs/decisions/octopus-push-refused.md) |
 | `one-layout-every-repo` | Every repo keeps each kind of file in the same place. | [`docs/decisions/one-layout-every-repo.md`](../docs/decisions/one-layout-every-repo.md) |
-| `one-shared-record-stamp` | One shared parser in claude-settings handles every repo's record format. | [`docs/decisions/one-shared-record-stamp.md`](../docs/decisions/one-shared-record-stamp.md) |
+| `one-shared-record-stamp` | One shared parser in claude-settings numbers every repo's records, in two shapes: the number in frontmatter, or in frontmatter and the filename. | [`docs/decisions/one-shared-record-stamp.md`](../docs/decisions/one-shared-record-stamp.md) |
 | `opt-in-ci-templates-composite` | Eight templates any repo can adopt live in one home and one shape: a composite action under `actions/<name>/`, or a plain file where the template is no CI step. | [`docs/decisions/opt-in-ci-templates-composite.md`](../docs/decisions/opt-in-ci-templates-composite.md) |
 | `option-keys-are-letters` | The waiting page shows an option by its position, as a letter: the first option is A, the second B (`skills/waiting-page/page.html`, symbol `letterOf`). | [`docs/decisions/option-keys-are-letters.md`](../docs/decisions/option-keys-are-letters.md) |
 | `opus-grant-expires` | An Opus agent is enabled for one repository, on the owner's grant in chat (`roles-opus-override-guarded`). | [`docs/decisions/opus-grant-expires.md`](../docs/decisions/opus-grant-expires.md) |
@@ -416,6 +416,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](../docs/decisions/start-session-not-pretooluse.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](../docs/decisions/two-worktrees-one-branch.md) |
 | `usage-brake` | Owner, 2026-11-26 13:57 CST, the newest words. | [`docs/decisions/usage-brake.md`](../docs/decisions/usage-brake.md) |
+| `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](../docs/decisions/windows-shell-job-keeper.md) |
 
 ## Debts
 
@@ -551,6 +552,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lint-hang-default-unmeasured` | Lane lint gives each suite the 600 s hang default through `bin/ci-job`, and no `--lint-unknown-ok` reason lifts a hang. | [`docs/debts/lint-hang-default-unmeasured.md`](../docs/debts/lint-hang-default-unmeasured.md) |
 | `lint-past-bash-cap` | Cloud `./bin/verdict ./bin/ci-job checks --lint` took 630-649 s over 2 runs on 2026-11-07 (514-547 s over 4 runs on 2026-11-06). | [`docs/debts/lint-past-bash-cap.md`](../docs/debts/lint-past-bash-cap.md) |
 | `lint-skips-far-shell-suites` | A shell or Node suite that a change breaks is still passed over by lane lint when the change touches neither the suite nor a path it names. | [`docs/debts/lint-skips-far-shell-suites.md`](../docs/debts/lint-skips-far-shell-suites.md) |
+| `linux-leg-false-reds-setup` | A suite whose checks.yml job installs setup (npm ci, tsc on PATH, full git history), when a lane touches it, goes red falsely on the draft Linux leg. | [`docs/debts/linux-leg-false-reds-setup.md`](../docs/debts/linux-leg-false-reds-setup.md) |
 | `list-lines-base-share-untested` | Dropping the half-share test in `base_items_of` passes all 50 cases of `lint/test_check_list_lines.py`. | [`docs/debts/list-lines-base-share-untested.md`](../docs/debts/list-lines-base-share-untested.md) |
 | `list-lines-boundary-untested` | Changing the `per_line` test from `crowded(n)` to `n >= LIMIT` passes all 50 cases of `lint/test_check_list_lines.py`. | [`docs/debts/list-lines-boundary-untested.md`](../docs/debts/list-lines-boundary-untested.md) |
 | `list-lines-check-unwired` | The list-lines check runs in CI only as its own fixture suite. | [`docs/debts/list-lines-check-unwired.md`](../docs/debts/list-lines-check-unwired.md) |
@@ -629,7 +631,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `red-run-chain-ignores-trailer` | The red-run push guard lane (slug red-run-push-guard, PR #3400) covers it. | [`docs/debts/red-run-chain-ignores-trailer.md`](../docs/debts/red-run-chain-ignores-trailer.md) |
 | `red-run-chain-merge-main-tests` | After a conflicted merge of main, the index holds main's incoming test lines. | [`docs/debts/red-run-chain-merge-main-tests.md`](../docs/debts/red-run-chain-merge-main-tests.md) |
 | `red-run-new-amend-hint` | A test commit made in the same call as the refused push is flagged `new`. | [`docs/debts/red-run-new-amend-hint.md`](../docs/debts/red-run-new-amend-hint.md) |
-| `red-run-none-passes-new-case` | `Red-run: none: <reason>` passes on any commit that adds test lines. | [`docs/debts/red-run-none-passes-new-case.md`](../docs/debts/red-run-none-passes-new-case.md) |
+| `red-run-none-passes-new-case` | The check refuses `Red-run: none` beside `Case: new:`. | [`docs/debts/red-run-none-passes-new-case.md`](../docs/debts/red-run-none-passes-new-case.md) |
 | `red-run-trailer-flag-skipped` | `git commit -m m --trailer "Red-run: none: x" && git push` is refused, though the commit's message gets a valid Red-run trailer from `--trailer`. | [`docs/debts/red-run-trailer-flag-skipped.md`](../docs/debts/red-run-trailer-flag-skipped.md) |
 | `refresh-lock-untested` | The SessionStart refresh holds a lock directory in the config dir. | [`docs/debts/refresh-lock-untested.md`](../docs/debts/refresh-lock-untested.md) |
 | `refresh-no-main-fallback` | When origin has no `stable` branch, an existing cloud clone or mirror keeps its old files with a WARN, and the own-checkout fetch leaves the checkout as it is. | [`docs/debts/refresh-no-main-fallback.md`](../docs/debts/refresh-no-main-fallback.md) |
@@ -684,6 +686,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-checks-after` | Handoff-unread no longer refuses a `start_session` call. | [`docs/debts/start-session-checks-after.md`](../docs/debts/start-session-checks-after.md) |
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](../docs/debts/start-session-load-unbraked.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](../docs/debts/stops-holds-reword-gap.md) |
+| `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](../docs/debts/suite-cap-default-slow-pc.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](../docs/debts/sweep-reaps-local-stable.md) |
 | `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](../docs/debts/taskstop-leaves-tree.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](../docs/debts/time-pinned-first-line-only.md) |

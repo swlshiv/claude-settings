@@ -211,14 +211,18 @@ REFUSE_OPEN = ('q._WinTimes.open_process = lambda self, pid: (_ for _ in ()).thr
                'sys.exit(q.main(sys.argv[1:]))')
 REFUSE_JOIN = ('q._WinTimes.join_new_job = lambda self: (_ for _ in ()).throw(OSError(5, "test: nested job refused")); '
                'sys.exit(q.main(sys.argv[1:]))')
-# A stop reaches the run during Popen: the child starts, then the stop is raised from inside the start, as a signal raises it there.
-STOP_IN_POPEN = ('real = q.subprocess.Popen; '
-                 'q.subprocess.Popen = lambda cmd, env=None: (real(cmd, env=env), q._on_signal(15, None))[0]; '
+# A stop lands during Popen, after the child has started: run_cmd holds it, TERMs the child and waits. The parent ignores TERM across
+# the start, so the child inherits the ignore on its exec and the held stop's TERM cannot end it before it has used its CPU. The patch
+# takes **kw as subprocess.run does: kill_tree's `ps` read passes text= through it.
+STOP_IN_POPEN = ('import signal; real = q.subprocess.Popen; '
+                 'q.subprocess.Popen = lambda cmd, **kw: (signal.signal(signal.SIGTERM, signal.SIG_IGN), real(cmd, **kw), '
+                 'q._on_signal(signal.SIGTERM, None))[1]; '
                  'q.host_hash = lambda: "abcd1234"; q.start_time = lambda pid: "start"; '
                  'store = type("Store", (), {"give": lambda self, *a: None}); '
                  'q.default_store = store; '
                  'q.acquire = lambda *a, **k: q.Grant("compile-abcd1234-1", "taken"); '
                  'import argparse; sys.exit(q.queued(argparse.Namespace(repo_dir=None, remote=None, work="lint"), sys.argv[1:], 5))')
+UNREAD_CPU = "q.CpuMeter.close = lambda self, _c=q.CpuMeter.close: dict(_c(self), cpu=None, src=''); "  # the meter reads no CPU
 SAMPLE_LOG = ("t=2026-01-01T00:00:00Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
               "t=2026-01-01T00:00:01Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=0.50 wall_s=1.00\n"
               "t=2026-01-01T00:00:02Z slot=- waited=0 kind=skip exit=0 work=lint cpu_s=- wall_s=0.00\n"
@@ -296,14 +300,27 @@ class JobEscapeTest(CompileCpuCase):
 
 
 class StopDuringStartTest(CompileCpuCase):
-    """A stop that lands during Popen: the child may have started, so the line never says it used no CPU."""
+    """A stop that lands during Popen is held and the child is waited, so its CPU is read: a 0.00 for a started child is a lost meter,
+    and a child whose CPU is unread logs a dash."""
 
-    def test_a_stop_during_popen_never_logs_zero_cpu_for_a_started_child(self):
-        code = "import sys; sys.path.insert(0, %r); import compile_queue as q; %s" % (HERE, STOP_IN_POPEN)
+    def held_stop_line(self, prelude):
+        """The queue run with a stop landing during Popen, after `prelude`. Returns the last log line's fields."""
+        code = "import sys; sys.path.insert(0, %r); import compile_queue as q; %s%s" % (HERE, prelude, STOP_IN_POPEN)
         subprocess.run([sys.executable, "-c", code, sys.executable, "-c", BUSY_SRC], env=clean_env(self.config),
                        stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8", errors="replace", timeout=HANG_S)
-        fields = self.last_run("the stop during Popen")
-        self.assertNotEqual(fields.get("cpu_s"), "0.00", "cpu_s=0.00 for a child that started before the stop: the run's meter never closed")
+        return self.last_run("the stop during Popen")
+
+    @unittest.skipUnless(os.name == "posix", "the held child is kept to its own CPU by the TERM the parent ignores: Windows "
+                         "TerminateProcess ends a child at once, so its CPU would be the start-up alone")
+    def test_a_stop_during_popen_never_logs_zero_cpu_for_a_started_child(self):
+        """The child burns 0.5 s of CPU before it ends, and the held stop waits for all of it: the reading is above the floor. With the
+        CPU unread, the same stop logs `-`, never 0.00."""
+        fields = self.held_stop_line("")
+        self.assertEqual(fields.get("kind"), "taken", "kind=%s: the stop was not held, so the run did not reach its child" % fields.get("kind"))
+        self.assert_cpu_logged(fields, "the busy loop of the child the held stop let run to its end")
+        unread = self.held_stop_line(UNREAD_CPU)
+        self.assertEqual(unread.get("cpu_s"), "-", "cpu_s=%s with the CPU unread: a child whose CPU is unknown logs a number"
+                         % unread.get("cpu_s"))
 
 
 class WaitsAndWorkTest(CompileCpuCase):

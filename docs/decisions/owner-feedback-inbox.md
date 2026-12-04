@@ -165,7 +165,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   items are well-formed, open items whose ids the turn state's `judged` list lacks; a state file
   from before the key counts the items already there as judged. One call per Stop covers all of
   them, through `decision_watch.invoke_model` (`claude-haiku-5-5`, 45 s, no effort; the Stop hook's
-  timeout is 60 s). Candidates are cut to 300 characters each, at most 400, roadmap first. Each
+  timeout is the `command-hook-timeout` row, 600 s, by ruling 86e, owner, 01:38 CST Dec 4, 2026: "86e approved and we follow up later". The 45 s is `REPEAT_TIMEOUT`, whose timeout leaves a note that repeats were not checked (the app's own cut leaves none), so it stays under the hook's timeout until the owner answers on the margin). Candidates are cut to 300 characters each, at most 400, roadmap first. Each
   source has its own share, so one cannot crowd out the rest: 200 roadmap steps, 100 backlog lines,
   100 inbox blocks. Within a source the share keeps the front: roadmap steps not marked done come
   first, todo and notes lines go newest (last) line first, and inbox blocks newest first. They are: steps at `refs/remotes/origin/roadmap` (one `git grep`,

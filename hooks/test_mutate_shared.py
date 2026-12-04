@@ -59,6 +59,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "lint"))
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 import mutate_guard  # noqa: E402
 import mutate_shared  # noqa: E402
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.py), read for the checkout's spawn row
 import mutate_sweep  # noqa: E402
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py), the seam the timeout cases shrink
 sys.path.insert(0, os.path.join(os.path.dirname(HOOKS), "testing"))
@@ -291,8 +292,9 @@ class GuardTreeTests(unittest.TestCase):
 
 
 class GuardTreeImportsTests(unittest.TestCase):
-    """The copy a mutation test runs must import: config_watch.py and guard_core.py need shared_names,
-    and a copy without it dies on the import, a kill with no bearing on the mutation."""
+    """The copy a mutation test runs must import and must read what its modules read: config_watch.py and guard_core.py
+    need shared_names, and a copy without it dies on the import, a kill with no bearing on the mutation. limits.py reads
+    limits.json beside itself, so a copy without that file fails every limit read."""
 
     def test_copied_guard_and_watch_import_from_the_tree_alone(self):
         dest = tempfile.mkdtemp()
@@ -304,6 +306,16 @@ class GuardTreeImportsTests(unittest.TestCase):
                 [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import " + module, dest],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, module + ": " + result.stderr[-300:])
+        # call_judge's spawn check reads the command-hook-timeout row through limits.json beside it. A copy without that
+        # file fails the read, and the judge fails open, so every mutant of its layout is judged on a broken copy.
+        result = subprocess.run(
+            [sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import call_judge; "
+             "print(call_judge.spawn_timeout())", dest],
+            capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0,
+                         "call_judge's copy cannot read its spawn limit row: " + result.stderr[-300:])
+        self.assertEqual(float(result.stdout), float(limits.limit(limits.COMMAND_HOOK_ROW)),
+                         "call_judge's copy reads a different spawn limit than the checkout: %r" % result.stdout)
 
 
 MOCKUP_HOME_ARM = "mockup-home: the refuse arm is dropped"  # the label prefix of the mockup-home guard mutant

@@ -1,0 +1,1 @@
+- tsc-response-file-rationale: code_check.py:357 says tsc reads no response file. The PR 4296 round-1 review reports that tsc 5.9.3 reads `tsc @args.txt` with the same diagnostics, so that rationale is false. The tsconfig route still holds; fix the rationale. Seen: 2026-12-04 x1

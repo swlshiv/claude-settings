@@ -35,6 +35,7 @@ MODULE_PATH = os.environ.get("DECISION_WATCH_UNDER_TEST") or os.path.join(HERE, 
 _spec = importlib.util.spec_from_file_location("decision_watch_under_test", MODULE_PATH)
 dw = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dw)
+import limits  # noqa: E402  the fixed limits, read by row id (hooks/limits.py)
 
 ROOT = tempfile.mkdtemp(prefix="decision_watch_cases_", dir=_test_temp.run_folder())
 FAILED = []
@@ -1307,9 +1308,10 @@ def _invoke_with(fake_run, *args, **kwargs):
         dw.subprocess.run = real
 
 
-def _envelope(result_text):
+def _envelope(result_text, **fields):
+    """A model envelope: the result text, plus any fields the envelope carries beside it (such as the durations)."""
     def fake_run(argv, **kwargs):
-        return _FakeCompletedProcess(0, json.dumps({"result": result_text}), "")
+        return _FakeCompletedProcess(0, json.dumps(dict(fields, result=result_text)), "")
     return fake_run
 
 
@@ -1318,12 +1320,17 @@ def _timeout_run(argv, **kwargs):
 
 
 def case_invoke_model_return_shape_pinned():
-    # reply_judge calls invoke_model: its (verdict | None, error | None) return must not move.
+    # reply_judge calls invoke_model: its (verdict | None, error | None) return must not move. Ruling 86e: the envelope's
+    # duration_ms and duration_api_ms come back in the verdict dict, and the return stays two values.
     with scratch_config("invoke_signature"):
         ok = _invoke_with(_envelope(ALLOW_JSON))
+        timed = _invoke_with(_envelope(ALLOW_JSON, **cost_probe.ENVELOPE_DURATIONS))
         bad = _invoke_with(_timeout_run)
     check("invoke_model return: success is (verdict, None)", ok == ({"verdict": "ALLOW"}, None), ok)
     check("invoke_model return: failure is (None, error text)", bad[0] is None and bool(bad[1]), bad)
+    check("invoke_model durations: the verdict dict carries the envelope's duration_ms and duration_api_ms, two-value return",
+          isinstance(timed, tuple) and len(timed) == 2 and timed[1] is None
+          and timed[0] == dict({"verdict": "ALLOW"}, **cost_probe.ENVELOPE_DURATIONS), timed)
 
 
 def case_parse_verdict_default_shape():
@@ -2014,6 +2021,18 @@ def case_unread_zone_less_line_reads_as_local_under_cst():
 # made and removed inside the call. Once per call, on success, timeout and start failure alike.
 # A stub of _nowindow.run would count no child start, so each case starts the fake claude for real.
 
+# The isolation folder _judge_isolation makes is named with this prefix. The sweep cases leave leftover folders under it.
+JUDGE_FOLDER_PREFIX = "decision_watch_judge_"
+# The synthetic clock's now: a fixed epoch, so no case reads the real time. Leftover folder ages are set against it.
+FAKE_NOW = 1800000000.0
+
+
+def judge_ages():
+    """(old, young) leftover folder ages in seconds: old is past the command-hook-timeout row, young is well inside it."""
+    row = limits.limit("command-hook-timeout")
+    return 2 * row, row // 2
+
+
 class CostTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -2089,6 +2108,96 @@ class CostTests(unittest.TestCase):
         self.assertIsNone(verdict)
         self.assertTrue(error, "a start failure is an error, not a verdict")
         self.assert_one_claude_and_clean(log)
+
+    # The isolation sweep. A judge call the app kills never runs its `finally`, so its isolation folder, which holds a copy
+    # of the login credential, stays in the temp root. The next call removes the leftover folders with the judge prefix
+    # whose age is past the command-hook-timeout row. These cases stub the model call, so the only starts counted are the
+    # sweep's own, and the clock is FAKE_NOW.
+
+    def judge_leftover(self, name, age):
+        folder = os.path.join(self.sub, name)
+        cred = os.path.join(folder, "config", dw.CREDENTIALS_FILENAME)
+        write(cred, '{"leftover": "credential"}')
+        for path in (cred, os.path.dirname(cred), folder):  # the folders last: a write inside a folder moves its mtime
+            os.utime(path, (FAKE_NOW - age, FAKE_NOW - age))
+        return folder
+
+    def invoke_on_fake_clock(self):
+        """One judge call, its model call stubbed to an ALLOW reply, the clock at FAKE_NOW: (verdict, error, stub)."""
+        reply = _FakeCompletedProcess(0, json.dumps({"result": json.dumps({"verdict": "ALLOW"})}), "")
+        stub = cost_probe.StubRun(result=reply)
+        with mock.patch.object(dw._nowindow, "run", stub), mock.patch("time.time", return_value=FAKE_NOW):
+            verdict, error = dw.invoke_model("P")
+        return verdict, error, stub
+
+    def test_judge_sweep_removes_an_old_leftover_folder(self):
+        old, _young = judge_ages()
+        leftover = self.judge_leftover(JUDGE_FOLDER_PREFIX + "old", old)
+        self.invoke_on_fake_clock()
+        self.assertFalse(os.path.exists(leftover),
+                         "an old leftover judge folder survives a later call: the sweep did not remove it")
+
+    def test_judge_sweep_keeps_a_young_leftover_folder(self):
+        _old, young = judge_ages()
+        leftover = self.judge_leftover(JUDGE_FOLDER_PREFIX + "young", young)
+        self.invoke_on_fake_clock()
+        self.assertTrue(os.path.isdir(leftover),
+                        "a young judge folder, which may be another session's live call, was removed")
+
+    def test_judge_sweep_leaves_other_prefixes_alone(self):
+        old, _young = judge_ages()
+        other = self.judge_leftover("other_tool_old", old)
+        self.invoke_on_fake_clock()
+        self.assertTrue(os.path.isdir(other),
+                        "an old folder without the judge prefix was removed: the sweep reaches past its own folders")
+
+    def test_judge_sweep_survives_a_folder_it_cannot_remove(self):
+        old, _young = judge_ages()
+        locked = self.judge_leftover(JUDGE_FOLDER_PREFIX + "locked", old)
+        stale = self.judge_leftover(JUDGE_FOLDER_PREFIX + "stale", old)
+        real_rmtree = shutil.rmtree
+
+        def refuse_locked(path, *args, **kwargs):
+            if os.path.abspath(path) != os.path.abspath(locked):
+                return real_rmtree(path, *args, **kwargs)
+            if kwargs.get("ignore_errors"):
+                return None  # a removal that fails quietly leaves the folder where it is
+            raise PermissionError("held open by another process")
+
+        with mock.patch.object(shutil, "rmtree", refuse_locked):
+            verdict, error, _stub = self.invoke_on_fake_clock()
+        self.assertEqual((verdict, error), ({"verdict": "ALLOW"}, None),
+                         "a leftover folder that cannot be removed fails the judge: %r" % ((verdict, error),))
+        self.assertFalse(os.path.exists(stale),
+                         "after one leftover folder could not be removed, the next old one was not swept")
+
+    def test_judge_sweep_starts_no_child_process(self):
+        old, _young = judge_ages()
+        self.judge_leftover(JUDGE_FOLDER_PREFIX + "old", old)
+        with cost_probe.children() as log:
+            _verdict, _error, stub = self.invoke_on_fake_clock()
+        self.assertEqual(log.argvs, [], "the sweep starts a child process: %r" % (log.argvs,))
+        self.assertEqual(len(stub.calls), 1,
+                         "one judge call makes one model run through _nowindow; it made %d" % len(stub.calls))
+
+    def test_judge_sweep_lists_the_temp_root_once(self):
+        old, young = judge_ages()
+        self.judge_leftover(JUDGE_FOLDER_PREFIX + "old", old)
+        self.judge_leftover(JUDGE_FOLDER_PREFIX + "young", young)
+        root = os.path.abspath(self.sub)
+        listed = []
+
+        def counted(real):
+            def listing(path=".", *args, **kwargs):
+                if isinstance(path, str) and os.path.abspath(path) == root:
+                    listed.append(path)
+                return real(path, *args, **kwargs)
+            return listing
+
+        with mock.patch.object(os, "listdir", counted(os.listdir)), mock.patch.object(os, "scandir", counted(os.scandir)):
+            self.invoke_on_fake_clock()
+        self.assertEqual(len(listed), 1,
+                         "one judge call lists the temp root %d times; the sweep makes one listing" % len(listed))
 
 
 def main():

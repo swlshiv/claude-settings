@@ -5,8 +5,9 @@ Run: python3 lint/test_hook_platform_exit.py -v
 Each case runs the row's command string from settings.json (never a copy) through `sh -c`, with PATH
 set to one folder of stubs. A stub python records each start. Where the script does nothing, the row
 must exit 0, silent, with no python start. Where it works, the row must reach python.
-- stall_watch --hook: does nothing off posix (hook() returns at once). --stop has no posix check, so
-  its row must still reach python on Windows.
+- stall_watch --hook: on MINGW a foreground call exits before python; a background call reaches python
+  with the payload, so the hook can give it the shell-job keeper prefix. Off MINGW the row reaches python.
+  --stop has no posix check, so its row must still reach python on Windows.
 - sim_boot_record (Pre and Post rows): does nothing without xcrun.
 - ci_wake: watches only a `gh pr ready` call in the COMMAND (ci_wake.triggers). The row reads the
   payload first. It starts python for `gh pr ready`, with runs of spaces or tabs between the words,
@@ -19,7 +20,7 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   The cloud's ready route (ci-wake-mcp-ready): an MCP update_pull_request call with draft false also
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
   true starts none, even when its body holds the ready words.
-- stall_watch: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
+- stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
   pythons report os.name "posix".
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
@@ -49,6 +50,11 @@ STUB_PYTHON = '#!/bin/sh\necho "$0 $*" >> "$STUB_LOG"\ncat > "$STUB_LOG.stdin"\n
 
 
 MCP_READY = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
+
+# The payloads a PreToolUse Bash row gets: a background call, and two foreground ones (no key, or false).
+BACKGROUND = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1", "run_in_background": True}})
+FOREGROUND = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1"}})
+FOREGROUND_FALSE = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1", "run_in_background": False}})
 
 
 def script_entries(script):
@@ -128,8 +134,15 @@ class StallWatch(Quiet):
         self.assertEqual(len(hits), 1, "want one %s row" % flag)
         return hits[0]
 
-    def test_hook_row_exits_before_python_off_posix(self):
-        self.assert_does_nothing(run_row(self.row("--hook"), self.script, platform="nt"))
+    def test_hook_row_on_mingw_starts_python_only_for_a_background_call(self):
+        row = self.row("--hook")
+        for payload in (FOREGROUND, FOREGROUND_FALSE):
+            with self.subTest(payload=payload):
+                self.assert_does_nothing(run_row(row, self.script, payload=payload, platform="nt"))
+        with self.subTest(payload=BACKGROUND):
+            result = run_row(row, self.script, payload=BACKGROUND, platform="nt")
+            self.assert_reaches_python(result, self.script, "--hook")
+            self.assertEqual(result[2], BACKGROUND.encode("utf-8"), "the row did not hand python the payload")
 
     def test_hook_row_reaches_python_on_posix(self):
         self.assert_reaches_python(run_row(self.row("--hook"), self.script), self.script, "--hook")
@@ -175,10 +188,12 @@ class SimBootRecord(Quiet):
 class CiWake(Quiet):
     script = "ci_wake.py"
 
-    def command(self):
-        found = rows(self.script)
-        self.assertEqual(len(found), 1)
-        return found[0][1]
+    def command(self, tool="Bash"):
+        """The ci_wake row the harness runs for this tool: the one whose PostToolUse matcher covers it."""
+        found = [cmd for ev, matcher, cmd in script_entries(self.script)
+                 if ev == "PostToolUse" and re.fullmatch(matcher, tool)]
+        self.assertEqual(len(found), 1, "want one ci_wake row for %s" % tool)
+        return found[0]
 
     def assert_watch(self, command, tool, want=True):
         """The row's own script must (not) watch this command, or the row case built on it proves nothing."""
@@ -219,7 +234,7 @@ class CiWake(Quiet):
             with self.subTest(command=command, description=description):
                 self.assert_watch(command, tool, want=False)
                 payload = self.payload(command, tool, description=description)
-                self.assert_does_nothing(run_row(self.command(), self.script, payload))
+                self.assert_does_nothing(run_row(self.command(tool), self.script, payload))
 
     def test_ready_only_in_tool_response_starts_no_python(self):
         # The phrase itself in the response must not start python either: the row reads tool_name and tool_input only.
@@ -237,7 +252,7 @@ class CiWake(Quiet):
                 with self.subTest(command=command, tool=tool, response_first=first):
                     self.assert_watch(command, tool)
                     payload = self.payload(command, tool, out, first)
-                    result = run_row(self.command(), self.script, payload)
+                    result = run_row(self.command(tool), self.script, payload)
                     self.assert_reaches_python(result, self.script)
                     self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -267,7 +282,7 @@ class CiWake(Quiet):
             with self.subTest(command=command, tool=tool):
                 self.assert_watch(command, tool)
                 payload = self.payload(command, tool)
-                result = run_row(self.command(), self.script, payload)
+                result = run_row(self.command(tool), self.script, payload)
                 self.assert_reaches_python(result, self.script)
                 self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -280,7 +295,7 @@ class CiWake(Quiet):
                     self.assert_watch(command, tool)
                     payload = self.payload(command, tool, "ok", first, compact=True)
                     self.assertIn('"tool_name":"%s"' % tool, payload)
-                    result = run_row(self.command(), self.script, payload)
+                    result = run_row(self.command(tool), self.script, payload)
                     self.assert_reaches_python(result, self.script)
                     self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -340,7 +355,7 @@ class CiWake(Quiet):
         # call. This call passes the draft false pattern, because its draft field is false.
         payload = self.mcp_payload({"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 12,
                                     "draft": False})
-        result = run_row(self.command(), self.script, payload)
+        result = run_row(self.command(MCP_READY), self.script, payload)
         self.assert_reaches_python(result, self.script)
         self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -356,7 +371,7 @@ class CiWake(Quiet):
         self.assertTrue(any(re.fullmatch(m, MCP_READY) for m in self.post_matchers()),
                         "no ci_wake matcher covers %s" % MCP_READY)
         payload = self.mcp_payload(tool_input, compact=compact)
-        return payload, run_row(self.command(), self.script, payload)
+        return payload, run_row(self.command(MCP_READY), self.script, payload)
 
     def test_mcp_ready_call_without_draft_starts_no_python(self):
         # The draft pattern reads tool_input, not the ready words in the body, so a call that marks no
