@@ -33,6 +33,7 @@ Each entry keeps `$defaults`, the classifier's built-in exceptions.
 | `mcp__claude-code-remote__add_repo` (`settings.json` `permissions.allow`) | Attach a GitHub repo to the session | this record |
 | `mcp__claude-code-remote__archive_session` (`settings.json` `permissions.allow`) | Archive a session in the owner's account | this record |
 | `mcp__claude-code-remote__send_message` (`settings.json` `permissions.allow`) | Any `send_message` call. No bound is checked (see Send message allow rule) | this record |
+| `Bash(python3 -c '*)` and `Bash(node -e '*)` (`settings.json` `permissions.allow`) | A `python3 -c` or `node -e` call with a single-quoted body, matched with no space before the `*`. The guard reads the code inside first | `inline-code-guard` |
 
 This table states what each entry covers, not what the cloud does. What the cloud does with these acts is stated by route rows (`GLOSSARY.md`). The rows between the markers are planned to be generated from `hooks/route_rows.json`. No generator exists yet.
 

@@ -70,7 +70,7 @@ The clash read runs first (2026-12-01). When the pre-ready run has an open-PR cl
 
 The time-pinned new-finding check (incident 2026-12-03 05:05 CST, CI run 47089744295). A pull request passed its local ready pass and was marked ready. Then step `Time-pinned new-finding check` of job `checks-3` failed in that run on five fixed numbers on lines its diff adds (`hooks/compile_queue.py`). The step's script is `lint/find_time_pinned.py`. The local ready checks did not run that step. `checks-3:Time-pinned new-finding check` is one of this repo's ready checks in `merge.readyChecks`, so the ready pass runs it. Mistake: Claude adds a fixed number on a new line, in normal work. Harm: a lost ready pass, a ready mark, and a CI cycle (about 13 min of checks-3 in that run). Cost: about 28 s per ready pass (the script's local median, 5 samples on a loaded PC, 05:20 CST Dec 3). The ci-job start is unmeasured. A docs-only diff skips the step through the scope flag.
 
-Why: a full local run per lane proves again what the batch run proves, and costs a lane its time. A fixture that copies a changed file is caught by the batch run, and the fixtures now copy what git tracks, so a new shared module no longer breaks them.
+Why: a full local run per lane proves again what the batch run proves, and costs a lane its time. A fixture that copies a changed file is caught by the batch run, and the fixtures now copy what git tracks, so a new shared module no longer breaks them. A case that extends the case that covers the behaviour (decision `test-practices` P12, extend before add) sits in a suite the lane's diff picks, so the lane's lint proves it without a full run.
 
 Check: `lint/test_ci_job.py` class `ScopeLint`
 
