@@ -18,15 +18,13 @@ try:
     import _nowindow  # the one home of a no-window child start; a flat hooks/ file, also a guard-set member (the install lists name it)
 except ImportError:  # install-hooks-whole: the install lists land the helper with the guard; a failed landing or an older install can lack it, and the guard still judges
     _nowindow = subprocess
-# A timeout ends git's whole process tree (a git child can keep the pipe open on Windows). Plain subprocess.run takes no `tree`, so the fallback passes none.
-_TREE = {} if _nowindow is subprocess else {"tree": True}
 
 from shared_names import config_dir  # noqa: E402  the one home, shared with the config watch
 
 
 def _git(where: str, *args, stdin=None):
     """One git read on `where`. `stdin` is text fed to git (a `--stdin` read); None leaves stdin alone."""
-    extra = dict(_TREE) if stdin is None else {"input": stdin, **_TREE}
+    extra = {} if stdin is None else {"input": stdin}
     try:
         return _nowindow.run(
             ["git", "-C", where, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, **extra
@@ -52,7 +50,7 @@ def fetch_remote(where: str, remote: str, timeout: int = 10, prune: bool = False
         try:
             done = _nowindow.run(
                 ["git", "-C", where, "fetch", "--quiet", *(("--prune",) if prune else ()), *flags, remote], capture_output=True, encoding="utf-8",
-                errors="replace", timeout=timeout, env=env, **_TREE,
+                errors="replace", timeout=timeout, env=env,
             )
         except Exception:
             return False
