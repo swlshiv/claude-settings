@@ -325,10 +325,28 @@ if [ "$delta_ok" = true ]; then
 else
   skip_comment=false
 fi
-# records_only_short_run: true when no test flag is on (ruling MQa). Only a pull request gets it, so a push keeps every job it ran before.
+# records_only_short_run: true when no test flag is on and every changed file sits in a records folder, docs/debts/ or docs/notes/ (ruling
+# MQa; owner pick RS, 20:43 CST Dec 3, 2026: folders, so CLAUDE.md, docs/map/, docs/decisions/, docs/records.md and any other path take the
+# full run). Only a pull request gets it, so a push keeps every job it ran before. The folder names come from lint/layout.json (kinds
+# debts and notes); an unreadable layout or diff leaves short=false.
 short=true
 [ -n "${on// /}" ] || short=false
 for t in $on; do case " $TESTS " in *" $t "*) short=false ;; esac; done
+if [ "$short" = true ]; then
+  rec_dirs=$(python3 -I -c 'import json,sys; k=json.load(open(sys.argv[1]))["kinds"]; print(k["debts"]["path"]); print(k["notes"]["path"])' "$(dirname "${BASH_SOURCE[0]}")/../../lint/layout.json" 2>/dev/null) || rec_dirs=""
+  rec_debts=${rec_dirs%%$'\n'*}
+  rec_notes=${rec_dirs##*$'\n'}
+  if [ -z "$files" ] || [ -z "$rec_debts" ] || [ -z "$rec_notes" ] || [ "$rec_debts" = "$rec_notes" ]; then
+    short=false
+  else
+    while IFS= read -r f; do
+      case "$f" in
+        "$rec_debts"/*|"$rec_notes"/*) ;;
+        *) short=false ;;
+      esac
+    done <<< "$files"
+  fi
+fi
 [ "${EVENT:-}" = pull_request ] || short=false
 echo "CI scope: event=${EVENT:-} range=${range:-none} on=$on"
 for n in $ALL windows_guard; do
