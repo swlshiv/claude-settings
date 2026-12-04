@@ -562,7 +562,7 @@ class Homes:
             for root, rel in places:  # a repo whose read fails is skipped; a readable one still decides
                 try:
                     reason = self._form_reason(layout, item_id, kind, root, rel, grant)  # reads no git
-                    if reason is None:  # only a home that needs a git answer stands down on a failed batch
+                    if reason is None:  # only a home that needs a git answer stands down on a failed read
                         self._read_ok(root)
                         reason = self._judge(layout, item_id, kind, root, rel, grant)
                     reasons.append(reason)
@@ -605,11 +605,11 @@ class Homes:
 
     def prefetch(self, blocks):
         """Reads every home the Stop will check in one go, so each later `value_resolves` answers from the
-        memo. Per repo at most 3 git starts for a batch that completes: one cat-file for the homes on main or
+        memo. Per repo at most 3 git starts when every read completes: one cat-file for the homes on main or
         the record branch, then one for-each-ref and one all-refs cat-file for the rest, however many items.
         Beyond that, one rev-parse per distinct folder an absolute home names. A home the per-item check
         would not reach (a bad form) is not read. A git that cannot answer ends the prefetch: a repo whose
-        batch fails is remembered, and its homes stand the Stop down without a second git start."""
+        read fails is remembered, and its homes stand the Stop down without a second git start."""
         try:
             import layout  # lint/layout.py, the one home of where each kind lives
         except ImportError:

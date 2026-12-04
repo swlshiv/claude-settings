@@ -88,7 +88,7 @@ INDEX_FILE = "MEMORY.md"
 FILE_TOOLS = ("Write", "Edit", "MultiEdit")
 GIT_TIMEOUT = 10
 # Worst case per root: fast read 10 s + for-each-ref 10 s + slow read min(10 s x misses, this cap) = at most 50 s.
-# Two roots pass the Stop's 60 s limit (100 s) only when both slow reads run to their cap; a timeout ends that root's prefetch.
+# Two roots can pass the Stop's 60 s limit when their reads run slow; a timeout ends that root's prefetch.
 SLOW_BATCH_TIMEOUT_CAP = 3 * GIT_TIMEOUT
 FENCE_MARKERS = ("```", "~~~")
 WRAP_CHARS = ("`", '"', "'")
