@@ -1154,8 +1154,6 @@ jobs:
       - name: Handoff wave-2 fixture suite
         if: ${{ success() && needs.scope.outputs.records_only_skip != 'true' }}
         run: python3 hooks/test_handoff_wave2.py
-        env:
-          PYTHONUNBUFFERED: "1"
 
       - name: Decision watch fixture suite
         if: ${{ (needs.scope.outputs.code == 'true') && needs.scope.outputs.records_only_skip != 'true' }}
@@ -2365,8 +2363,6 @@ jobs:
       - name: Handoff wave-2 fixture suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
         run: python3 hooks/test_handoff_wave2.py
-        env:
-          PYTHONUNBUFFERED: "1"
 
       - name: Decision watch fixture suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
@@ -3690,8 +3686,6 @@ jobs:
       - name: Handoff wave-2 fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_handoff_wave2.py
-        env:
-          PYTHONUNBUFFERED: "1"
 
       - name: Decision watch fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
