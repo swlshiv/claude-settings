@@ -36,7 +36,12 @@ FLEET = dict(FLEET_PAIRS)
 TWIN = "5E7A0004-0000-4000-8000-0000000000A4"  # a second device named iPhone Duo, for the doubled-name case
 
 UNAME_SH = '#!/bin/sh\necho "${SIM_LEASE_TEST_UNAME:-Darwin}"\n'
-SYSCTL_SH = '#!/bin/sh\necho read >> "$SIM_LEASE_TEST_LOADLOG"\ncat "$SIM_LEASE_TEST_LOAD"\n'
+# `sysctl -n hw.ncpu` answers the case's CPU count (SIM_LEASE_TEST_NCPU), fixed per case, so the per-CPU load never reads the host.
+# Only the load read is logged: the count is not a load read.
+SYSCTL_SH = ('#!/bin/sh\n'
+             'case "$*" in *hw.ncpu*) cat "$SIM_LEASE_TEST_NCPU"; exit 0;; esac\n'
+             'echo read >> "$SIM_LEASE_TEST_LOADLOG"\n'
+             'cat "$SIM_LEASE_TEST_LOAD"\n')
 # Every call is logged. A case that writes SIM_LEASE_TEST_XCRUN_RC makes the call exit with that code; the list is printed
 # from SIM_LEASE_TEST_DEVICES either way.
 XCRUN_SH = ('#!/bin/sh\necho "$*" >> "$SIM_LEASE_TEST_XCRUN_LOG"\n'
@@ -110,6 +115,7 @@ class LeaseCase(unittest.TestCase):
         self.ps_dir = os.path.join(base, "ps")
         self.load_file = os.path.join(base, "loadavg")
         self.load_log = os.path.join(base, "load_reads")
+        self.ncpu_file = os.path.join(base, "ncpu")
         self.devices = os.path.join(base, "devices.json")
         self.xcrun_log = os.path.join(base, "xcrun_calls")
         self.xcrun_rc = os.path.join(base, "xcrun_rc")
@@ -121,11 +127,17 @@ class LeaseCase(unittest.TestCase):
                 f.write(text)
             os.chmod(path, 0o755)
         self.set_load("0.50", "0.50", "0.50")
+        self.set_ncpu(10)
         self.set_fleet(FLEET_PAIRS)
 
     def set_load(self, one, five, fifteen):
         with open(self.load_file, "w") as f:
             f.write("{ %s %s %s }\n" % (one, five, fifteen))
+
+    def set_ncpu(self, count):
+        """The CPU count `sysctl -n hw.ncpu` answers. Each case sets its own; the setUp default is 10."""
+        with open(self.ncpu_file, "w") as f:
+            f.write("%d\n" % count)
 
     def set_fleet(self, pairs):
         """The device list the xcrun shim prints for `simctl list devices -j`: (name, udid) PAIRS."""
@@ -168,6 +180,7 @@ class LeaseCase(unittest.TestCase):
         env.update(HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg,
                    PATH=self.shims + os.pathsep + os.environ.get("PATH", ""), SIM_LEASE_POLL="1",
                    SIM_LEASE_TEST_LOAD=self.load_file, SIM_LEASE_TEST_LOADLOG=self.load_log,
+                   SIM_LEASE_TEST_NCPU=self.ncpu_file,
                    SIM_LEASE_TEST_PS=self.ps_dir, SIM_LEASE_TEST_REAL_PS=REAL_PS,
                    SIM_LEASE_TEST_DEVICES=self.devices, SIM_LEASE_TEST_XCRUN_LOG=self.xcrun_log,
                    SIM_LEASE_TEST_XCRUN_RC=self.xcrun_rc)
@@ -633,6 +646,38 @@ class Concurrency(LeaseCase):
                              "two concurrent duo takes are not granted slots 1 and 2 (round %d)" % n)
             self.give(a.pid)
             self.give(b.pid)
+
+
+class PerCpuLoadTest(LeaseCase):
+    """A grant reads the 5-minute load per CPU: the load over the CPU count (`sysctl -n hw.ncpu`, faked per case). The
+    limit is the darwin row load-per-cpu-darwin, 4.0 (owner B1 a, 18:02 CST Dec 3 2026), and over is at or above it.
+    Both the load and the CPU count are faked, so no case reads this host's load or CPUs."""
+
+    def test_a_take_is_refused_at_a_per_cpu_load_of_4_0(self):
+        self.set_ncpu(10)
+        self.set_load("0.50", "40.00", "0.50")
+        for device in ("duo", "pro"):
+            with self.subTest(device=device):
+                holder = self.spawn()
+                r = self.take(device, holder.pid, wait=2)
+                self.assertEqual(r.returncode, 1,
+                                 "a %s take is granted at a 5-minute load of 40.00 on 10 CPUs (4.0 per CPU, the darwin "
+                                 "row's limit): it must be refused" % device)
+                self.assertEqual(r.stdout.strip(), "", "a refused %s take prints a slot" % device)
+
+    def test_control_a_take_is_granted_just_under_a_per_cpu_load_of_4_0(self):
+        self.set_ncpu(10)
+        self.set_load("0.50", "39.90", "0.50")
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"),
+                         "a duo take is refused at 3.99 per CPU (39.90 on 10 CPUs), under the darwin row's limit of 4.0")
+
+    def test_control_the_load_is_divided_by_the_cpu_count(self):
+        self.set_ncpu(20)
+        self.set_load("0.50", "40.00", "0.50")
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"),
+                         "a duo take is refused at 2.0 per CPU (40.00 on 20 CPUs): the reading is not the load per CPU")
 
 
 if __name__ == "__main__":
