@@ -105,7 +105,7 @@ def silent(name, command=None, tool="Bash", raw=None, mode=BYPASS, real_home=Fal
 
 
 def mcp_payload(tool, tool_input=None, agent_id=AGENT_ID, agent_type=GENERAL, session=SESSION):
-    """One PermissionRequest payload for an MCP tool, with the agent fields the docs name when a subagent asks. A None id or type
+    """One PermissionRequest payload for an MCP tool, with the agent fields the docs name when an agent asks. A None id or type
     leaves that key out. The mode is `default`: an agent's prompt is the case that matters."""
     body = {
         "session_id": session,
@@ -123,7 +123,7 @@ def mcp_payload(tool, tool_input=None, agent_id=AGENT_ID, agent_type=GENERAL, se
     return json.dumps(body)
 
 
-def deny(name, tool, tool_input=None, agent_id=AGENT_ID, agent_type=GENERAL, grants=()):
+def refuse(name, tool, tool_input=None, agent_id=AGENT_ID, agent_type=GENERAL, grants=()):
     """An agent's MCP call: the hook prints the deny with AGENT_NO_MCP_REASON and nothing else, exit 0."""
     CASES.append({"name": name, "kind": "deny", "stdin": mcp_payload(tool, tool_input, agent_id, agent_type),
                   "real_home": False, "grants": grants})
@@ -335,14 +335,14 @@ MCP_TOOL = "mcp__someserver__tool"  # a server no allow entry names
 REMOTE_READ = REMOTE_SERVER + "__list_sessions"  # a remote read tool; its outward siblings are refused by agent-no-remote-tools
 LISTED_MCP = "mcp__Claude_Browser__navigate"  # a server the allow list names: still denied for an agent, the allow list is not read
 MCP_INPUT = {"query": "x"}
-deny("rm-prompt: an agent's call to an unnamed MCP tool is denied with the agent reason", MCP_TOOL, MCP_INPUT)
-deny("rm-prompt: an agent's call to a remote read tool is denied with the agent reason", REMOTE_READ)
-deny("rm-prompt: an agent with agent_id and no agent_type is denied", MCP_TOOL, MCP_INPUT, agent_type=None)
-deny("rm-prompt: an agent's call to a server the allow list names is denied too", LISTED_MCP, {"url": "about:blank"})
-deny("rm-prompt: an agent's MCP call with no tool_input.command is denied and does not crash", MCP_TOOL, {})
-deny("rm-prompt: an agent's MCP call is denied when the only override is for another session", MCP_TOOL, MCP_INPUT,
+refuse("rm-prompt: an agent's call to an unnamed MCP tool is denied with the agent reason", MCP_TOOL, MCP_INPUT)
+refuse("rm-prompt: an agent's call to a remote read tool is denied with the agent reason", REMOTE_READ)
+refuse("rm-prompt: an agent with agent_id and no agent_type is denied", MCP_TOOL, MCP_INPUT, agent_type=None)
+refuse("rm-prompt: an agent's call to a server the allow list names is denied too", LISTED_MCP, {"url": "about:blank"})
+refuse("rm-prompt: an agent's MCP call with no tool_input.command is denied and does not crash", MCP_TOOL, {})
+refuse("rm-prompt: an agent's MCP call is denied when the only override is for another session", MCP_TOOL, MCP_INPUT,
      grants=((OTHER_SESSION, 0),))
-deny("rm-prompt: an agent's MCP call is denied once its timed override has ended", MCP_TOOL, MCP_INPUT,
+refuse("rm-prompt: an agent's MCP call is denied once its timed override has ended", MCP_TOOL, MCP_INPUT,
      grants=((SESSION, -30),))
 # GREEN CONTROLS: each prints nothing on the old hook too. Each keeps the new branch from answering a call the owner must answer.
 silent("rm-prompt: a main session's MCP call gets no answer", raw=mcp_payload(MCP_TOOL, MCP_INPUT, agent_id=None, agent_type=None))
@@ -383,13 +383,13 @@ def run(stdin_text, real_home=False, grants=()):
     return result.returncode, result.stdout, result.stderr
 
 
-def deny_output():
+def refusal_output():
     """The one deny the agent's MCP call gets: the reason is hooks/guard_rule9.py's, and no interrupt is named."""
     return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
                                    "decision": {"behavior": "deny", "message": AGENT_NO_MCP_REASON}}}
 
 
-def check_deny(out):
+def check_refusal(out):
     """Name the one cause that makes the output not the deny: nothing printed, not one JSON object, or a field that is wrong."""
     if not out.strip():
         return False, "expected a deny, got no output"
@@ -397,7 +397,7 @@ def check_deny(out):
         parsed = json.loads(out)
     except ValueError:
         return False, "expected one JSON object, got %r" % out[:120]
-    if parsed == deny_output():
+    if parsed == refusal_output():
         return True, "deny with the agent reason, exit 0"
     block = parsed.get("hookSpecificOutput") or {}
     decision = block.get("decision") or {}
@@ -424,7 +424,7 @@ def check(case):
             return False, "expected no output, got %s" % out.strip()[:120]
         return True, "no output, exit 0"
     if case["kind"] == "deny":
-        return check_deny(out)
+        return check_refusal(out)
     try:
         parsed = json.loads(out)
     except ValueError:
