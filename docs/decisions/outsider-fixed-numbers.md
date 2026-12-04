@@ -107,8 +107,8 @@ Each of these waits for its own record or for the owner:
 - Measured floors and ratchets, such as `RULE_FLOOR`. Other floors still wait.
 - `LOAD_LIMIT`.
 - The handoff's 10,000 tokens. Owner, 2026-12-02 13:25 CST: "wait on changing this for now".
-- Hook timeouts other than the guard's, and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
-  time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`.
+- Hook timeouts other than the guard's and the judge hooks', and CI job caps. They wait on decision `hang-stop` (the CI and lint hang stop), whose owner ruling reads "no arbitrary
+  time limits, only hangs" (owner, 2026-11-23 10:49 CST). The guard's PreToolUse timeout is settled for now by 58b (2026-12-02 20:56 CST): 600 s, the `command-hook-timeout` row in `hooks/limits.json`. The re-check it owes is debt `guard-hook-600s-recheck`. The judge hooks are settled by ruling 86e (owner, 01:38 CST Dec 4, 2026, "86e approved and we follow up later"): each command hook that makes a model-judge call takes the same row, as do the inner limits of the judges that fail open on a timeout (prose judge, SendMessage state judge, the spawn check of the call judge, the reply judge). The `local_time` hook on UserPromptSubmit keeps its present value until the owner answers its question. The inner limits of the judges that fail closed, and the margin under the row, wait for the owner's answer on the margin.
 
 ## Why and harm
 

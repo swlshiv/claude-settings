@@ -75,9 +75,11 @@ SPAWN_RULE, QUESTION_RULE = "spawn-judge", "question-judge"
 # and the code rules question_form.chat_hit names) is the question reviewer's.
 SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses a brief that breaks the spawn rules)"
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
-# THE TIME BUDGET. One model call per hook run, so the longest path is the question call's 60 s plus
-# start-up. The settings.json PreToolUse entry for this hook carries "timeout": 70.
-SPAWN_MODEL, SPAWN_TIMEOUT = "claude-sonnet-5-5", 30
+# THE TIME BUDGET. One model call per hook run. The spawn call fails open on a timeout, as it does on the app's kill, so
+# it takes the command-hook-timeout row whole (ruling 86e; spawn_timeout, read when the call runs) and the settings.json
+# PreToolUse entry for this hook takes the same row. The question call fails closed (an Unvetted refusal), so its 60 s
+# stays below that entry until the owner's answer on a margin.
+SPAWN_MODEL, SPAWN_LIMIT_ROW = "claude-sonnet-5-5", "command-hook-timeout"
 QUESTION_MODEL, QUESTION_TIMEOUT = "claude-opus-5-5", 60  # both at the model's default effort
 
 # The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 30, so OPUS_ASK_TIMEOUT plus
@@ -231,7 +233,7 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
 
 # tool name -> (prompt, model, timeout, rule, fallback reason)
 JUDGES = {
-    "Agent": (SPAWN_PROMPT, SPAWN_MODEL, SPAWN_TIMEOUT, SPAWN_RULE,
+    "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads spawn_timeout() for this call
               "the spawn brief breaks roles-brief-contents or the Explore row of agent-model-cap "
               "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
               + "` on the brief's first non-blank line)."),
@@ -242,6 +244,13 @@ JUDGES = {
 }
 # The ArtifactData actions that write an item. Any other action exits before a heavy import.
 PAGE_WRITE_ACTIONS = ("set", "update", "str_replace", "batch")
+
+
+def spawn_timeout():
+    """The spawn call's limit: the command-hook-timeout row. Read inside main's try, so an unreadable limits file fails the
+    spawn judge open with one stderr line and touches no question call."""
+    import limits
+    return limits.limit(SPAWN_LIMIT_ROW)
 
 
 def writes_an_item(args):
@@ -304,6 +313,13 @@ def _ask_judge(head, text, what):
         return False
 
 
+class AskedModel(str):
+    """The model family `model_ask` read: a str that also holds `timing`, the matched-field prefix of the call's durations
+    (decision_watch.with_durations), which the override's grant line opens with. A caller that reads only the family
+    sees a plain str."""
+    timing = ""
+
+
 def model_ask(text):
     """The model family the owner chose in the prompt `text`, when the model says it is his own present choice of one model
     for the agents (MODEL_ASK_PROMPT); False for a plain no; None for an error, a timeout, an odd answer or a yes that names no
@@ -316,7 +332,10 @@ def model_ask(text):
         family = str(verdict.get("model")).strip().lower()
         if family not in MODEL_FAMILIES:
             raise ValueError("the answer names no model of the list")
-        return family
+        from decision_watch import with_durations
+        asked = AskedModel(family)
+        asked.timing = with_durations(verdict)
+        return asked
     except Exception as exc:
         print("call judge: model ask reads as an error: %s" % " ".join(str(exc).split()), file=sys.stderr)
         return None
@@ -360,8 +379,9 @@ def explore_off_model(tool, args):
     return "sonnet" not in model and "opus" not in model
 
 
-def refuse(payload, tool, args, rule, reason):
-    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits."""
+def refuse(payload, tool, args, rule, reason, verdict=None):
+    """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits. A refusal the model
+    gave passes its `verdict`, whose durations open the line's matched field (decision_watch.with_durations)."""
     reason = reason.strip()
     if reason.startswith(rule):
         reason = reason[len(rule):].lstrip(" :-")
@@ -372,7 +392,8 @@ def refuse(payload, tool, args, rule, reason):
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
         guard_core.set_override_veto(lambda: vetoed)
-        guard_core.refuse(tool, "deny", rule, text, "")
+        from decision_watch import with_durations
+        guard_core.refuse(tool, "deny", rule, text, with_durations(verdict))
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
@@ -455,6 +476,8 @@ def main():
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
         prompt, model, timeout, rule, fallback = JUDGES[tool]
+        if timeout is None:
+            timeout = spawn_timeout()
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
         if tool == "AskUserQuestion":
@@ -523,7 +546,7 @@ def main():
                 return 0
         if units and not past and past_ruling_item(verdict, reason):
             reason = question_form.NO_RULING_NAMED_TEXT  # an item-8 answer that names no listed ruling: none of its words go in
-        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason)
+        return refuse(payload, tool, args, question_form.PAST_RULING_RULE if past else rule, reason, verdict)
     return 0
 
 

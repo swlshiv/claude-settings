@@ -31,7 +31,24 @@ def invoke_model(*args, **kwargs):
 RULE = "prose-judge"
 RULE_CITE = ("(decision rulings-declare-kind, each ruling in a decision record declares its kind) "
              "(rule speak-rewrite-superseded-in-place, superseded text is rewritten in place)")
-MODEL_TIMEOUT = 40  # the settings.json row allows 45
+# The call's limit is the app's own limit for a command hook, the same row the settings.json entry takes (ruling 86e). This
+# judge fails open on a timeout, as it does on the app's kill, so it keeps no margin under the kill.
+# The row is read when the call runs, so a path the judge skips loads no module, and an unreadable limits file fails open
+# in main's try (the same path as a model error).
+MODEL_LIMIT_ROW = "command-hook-timeout"
+
+
+def model_timeout():
+    import limits  # the one reader of the fixed limits (hooks/limits.json)
+    return limits.limit(MODEL_LIMIT_ROW)
+
+
+def __getattr__(name):  # PEP 562: pj.MODEL_TIMEOUT reads the row on demand
+    if name == "MODEL_TIMEOUT":
+        return model_timeout()
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
+
+
 OK_SHAPE = {"ok": (True, False)}
 
 COMMON = (
@@ -62,16 +79,18 @@ def is_prose(path):
     return "decisions" in parts[:-1]
 
 
-def refuse(payload, tool, reason):
+def refuse(payload, tool, reason, verdict=None):
     """Refuse through guard_core.refuse(), which lets an owner override lift it. refuse() exits, so its
-    exit is returned to main()'s caller as the hook's exit code."""
+    exit is returned to main()'s caller as the hook's exit code. The refusal line's matched field opens with the
+    durations of `verdict`, the model's answer (decision_watch.with_durations)."""
     text = reason + " " + RULE_CITE  # the one text both the refuse() path and the fallback print carry
     try:
         import guard_core
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
         guard_core.set_override_veto(lambda: False)  # a prose rule is no act that no override lifts
-        guard_core.refuse(tool, "deny", RULE, text, "")
+        import decision_watch  # loaded by the model call that gave the verdict
+        guard_core.refuse(tool, "deny", RULE, text, decision_watch.with_durations(verdict))
     except SystemExit as done:
         return done.code or 0
     except Exception:  # no guard_core: no override can be read, so the refusal stands
@@ -94,7 +113,7 @@ def main():
         else:
             change = "content: %s" % args.get("content")
         prompt = "Judge this edit to a file: %s\n%s\nfile_path: %s\n%s" % (tool, RULES[tool], path, change)
-        verdict, error = invoke_model(prompt, timeout=MODEL_TIMEOUT, shape=OK_SHAPE)
+        verdict, error = invoke_model(prompt, timeout=model_timeout(), shape=OK_SHAPE)
     except Exception as exc:
         print("prose judge failed open: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
         return 0
@@ -105,7 +124,7 @@ def main():
         reason = verdict.get("reason")
         if not isinstance(reason, str) or not reason.strip():
             reason = "prose judge: the edit breaks speak-rewrite-superseded-in-place."
-        return refuse(hook, tool, reason)
+        return refuse(hook, tool, reason, verdict)
     return 0
 
 

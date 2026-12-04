@@ -1228,7 +1228,7 @@ def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", sessio
 
 # ---------------------------------------------------------------------------- repeats
 REPEAT_MODEL = "claude-haiku-5-5"
-REPEAT_TIMEOUT = 45  # the settings.json row allows 60
+REPEAT_TIMEOUT = 45  # stays under the settings.json row (the command-hook-timeout row): a timeout here leaves a note, the app's cut leaves none
 REPEAT_CUT = 300  # characters of one candidate in the prompt
 REPEAT_MAX = 400  # candidates in the prompt: roadmap, backlog, inbox blocks; open steps and newest first
 REPEAT_SHARES = {"roadmap": 200, "backlog": 100, "inbox": 100}  # per source, so one cannot crowd out the rest

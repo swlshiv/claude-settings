@@ -3418,7 +3418,7 @@ REVIEW_HISTORY_RE = re.compile(
 REVIEW_CLAUSE_SPLIT_RE = re.compile(r"[,;]|--")
 REVIEW_PR_RE = re.compile(r"(?<![\w&])#(\d+)\b|\bPRs?\s*#?(\d+)\b|/pull/(\d+)\b", re.I)
 REVIEW_READ_TIMEOUT = 30  # seconds for one gh read
-REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's 80 s timeout (settings.json); the question and relay checks run outside this budget
+REVIEW_CHECK_BUDGET = 70  # seconds for the whole review check of one reply, under the Stop hook's timeout, the command-hook-timeout row (settings.json); the question and relay checks run outside this budget
 REVIEW_NO_PR = (
     "Review-record guard: a line of this reply claims a review PASS but names no pull request. Name it as #<n> on that "
     "line, and give it a review record for its live head (`merge <pr> --review-record ...`, then post the record on the PR)."
@@ -3834,10 +3834,10 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
     try:
         # Cost: one appended guard.log line per refusal, no new file and no process. Reader: the guard cull
         # (lint/guard_log_report.py), which weighs the false alarms of rule past-ruling. A log that cannot be
-        # written never turns the refusal into an Unvetted one.
+        # written never turns the refusal into an Unvetted one. The line's matched field holds the model call's durations.
         import guard_core
         guard_core.set_log_session(session)
-        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, "")
+        guard_core.record("Stop", "deny", question_form.PAST_RULING_RULE, decision_watch.with_durations(verdict))
     except Exception as exc:
         print("past-ruling log line not written: %s: %s" % (type(exc).__name__, exc), file=sys.stderr)
     return RELAY_RULE_REASON % text

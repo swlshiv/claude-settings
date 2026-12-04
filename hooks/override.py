@@ -274,12 +274,13 @@ def opus_role(word):
     return None
 
 
-def _write_opus(session_id, path, at, length, role, said, model, end=None, log=True):
+def _write_opus(session_id, path, at, length, role, said, model, end=None, log=True, timing=""):
     """Write the held model's pass file for `length` = (number, unit) from `at` and log it: the one home of the file's shape,
     for grant_model_ask. `role` is None, one role, or a sorted list of 2 or more roles. `said` is the owner's words, for
     the file and the log; `log` False writes the file and no log line. The file keeps `model`, `at`, `said` and, for an ask
     with no length of its own, `end` "report": the hold then ends at the session's next report, or at `until`, whichever
-    comes first. Returns ("opus" or "model", until, role, end, model)."""
+    comes first. `timing` opens the log line's detail: the durations of the model call that read the ask
+    (call_judge.AskedModel), or "" for none. Returns ("opus" or "model", until, role, end, model)."""
     number, unit = length
     until = _length_end(at, number, unit)
     ends = until.astimezone(timezone.utc).isoformat()
@@ -298,7 +299,7 @@ def _write_opus(session_id, path, at, length, role, said, model, end=None, log=T
         detail += " (or the next report)"
     if said:
         detail += ": " + said[:LOG_REASON_MAX].encode("utf-8", "replace").decode("utf-8")
-    _log(session_id, "opus-grant", detail)
+    _log(session_id, "opus-grant", "%s %s" % (timing, detail) if timing else detail)
     return result
 
 
@@ -727,6 +728,7 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
     length, roles = scope
     said = " ".join(text.split())
     end = None if _ask_lengths(text) else HOLD_END_REPORT  # a length he states is his; with none, the report ends it
+    timing = getattr(family, "timing", "")  # the ask's durations, when the judge is call_judge.model_ask
     context = [] if roles or family not in ABOVE_SONNET else _context_prompts(found, prompt, seed)
     if context:
         # No scope means every role, so that file goes down first: the prompt hook's timeout can kill the process in the
@@ -737,9 +739,9 @@ def grant_model_ask(session_id, prompt, at, judge=None, transcript=None, source=
         try:
             roles = _scoped_roles(scope_judge, text, context)
         except BaseException:  # an interrupt or an exit during the read: log the every-role hold that stands
-            _write_opus(session_id, path, at, length, None, said, family, end)
+            _write_opus(session_id, path, at, length, None, said, family, end, timing=timing)
             raise
-    return _write_opus(session_id, path, at, length, _file_role(roles), said, family, end)
+    return _write_opus(session_id, path, at, length, _file_role(roles), said, family, end, timing=timing)
 
 
 # One prose line that is the whole keyword form (an override line inside a prose message counts):

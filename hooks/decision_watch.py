@@ -693,6 +693,19 @@ class EachPlace(tuple):
 PLACES = {"places": EachPlace()}
 
 
+DURATION_FIELDS = ("duration_ms", "duration_api_ms")  # the envelope's own timers, milliseconds
+
+
+def with_durations(verdict, matched=""):
+    """The `matched` field of a guard.log line with the verdict's two durations in front, as `duration_ms=N duration_api_ms=N`,
+    then `matched`. The log cuts the field at its end, so the durations go first. A verdict with no durations (a
+    judge that timed out, or a stub) leaves `matched` as it was. The one home of the format: each judge's line calls it."""
+    if not isinstance(verdict, dict) or not all(type(verdict.get(field)) is int for field in DURATION_FIELDS):
+        return matched
+    timing = " ".join("%s=%d" % (field, verdict[field]) for field in DURATION_FIELDS)
+    return "%s %s" % (timing, matched) if matched else timing
+
+
 def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE, effort="xhigh"):
     """Run the judgment prompt through `claude -p`, isolated. Return (verdict_dict, error).
 
@@ -704,6 +717,7 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     `shape` is the caller's accepted answer: one key and the values it may hold. The default
     is this hook's own ALLOW/FLAG verdict. `hooks/reply_judge.py` passes `{"ok": (True, False)}`.
     `effort` None passes no --effort, so the model runs at its default, as a prompt hook does.
+    A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
     """
     try:
         root, env = _judge_isolation()
@@ -746,7 +760,13 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     text = envelope.get("result") if isinstance(envelope, dict) else None
     if not isinstance(text, str):
         return None, REPLY_OUTPUT_ERROR + " carried no result text"
-    return parse_verdict(text, shape)
+    verdict, error = parse_verdict(text, shape)
+    if verdict is not None:
+        for field in DURATION_FIELDS:  # the judge's own words are data: only the envelope's numbers stand in these keys
+            verdict.pop(field, None)
+            if type(envelope.get(field)) is int:
+                verdict[field] = envelope[field]
+    return verdict, error
 
 
 def parse_verdict(text, shape=VERDICT_SHAPE):
