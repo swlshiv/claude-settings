@@ -11,6 +11,10 @@ The last two classes: the code-check step from a copied install, and a step quie
 PinnedHarness: --pinned runs a remote claude-settings harness from the tree at its pinned sha, never the local copy.
 StepMaps reads a step's with: and env: values: a block scalar as its lines, an inline comment dropped.
 StepSelect: --step runs only the named steps; a name no step has is one unknown line, exit 2.
+  --cheap-first (the ready pass): the named steps whose run names no python test file run first, in workflow order; a step that
+  names one (a suite, or a `python3 lint/test_*.py` step) is held behind them. It does not start once one of them has failed, and
+  prints one `not run` line. --hold-suites (with --cheap-first): a held step that no cheap step stopped prints one `held` line and
+  does not start. A failed suite holds no later suite back: only a failed no-suite step does. Without the options the steps keep workflow order.
 SuiteSteps: --lint runs a CI step that runs a hooks/merge/lint suite only when the selector picks it for the diff; a selector
   that cannot run exits 2.
   SuiteSteps also covers a multi-line step with a preamble line, a suite with an argument, a suite that reaches a changed
@@ -790,6 +794,107 @@ class StepSelect(Job):
                                       args=("--step", "push", "--base", "origin/main"))
         self.assertEqual((rc, self.verdicts(lines)), (2, ["unknown"]), out)
         self.assertFalse(os.path.exists(os.path.join(self.root, "push.txt")), out)
+
+    # --cheap-first: a suite step is one whose run names a python test file, in any folder (bin/ci-job decides). Every other step is no
+    # suite. A case that passes the option reads a bin/ci-job without it as its usage line, so it fails as a missing name.
+    SUITE_RAN = "suite-ran.txt"  # the file the suite below writes when it starts
+
+    def write_suite(self):
+        os.makedirs(os.path.join(self.root, "merge"), exist_ok=True)
+        with open(os.path.join(self.root, "merge", "test_suite.py"), "w", encoding="utf-8", newline="\n") as f:
+            f.write("open(%r, 'w').close()\n" % self.SUITE_RAN)
+
+    def suite_ran(self):
+        return os.path.exists(os.path.join(self.root, self.SUITE_RAN))
+
+    def test_cheap_first_runs_the_no_suite_step_before_the_suite_listed_ahead_of_it(self):
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Suite", "python3 merge/test_suite.py"), step("Cheap", "true"),
+                                      args=("--step", "Suite", "--step", "Cheap", "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual([name for name, _, _ in verdicts(lines)], ["Cheap", "Suite"], out)
+        self.assertTrue(self.suite_ran(), out)
+        self.assertEqual(rc, 0, out)
+
+    def test_cheap_first_stops_before_the_suite_once_a_no_suite_step_fails(self):
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Suite", "python3 merge/test_suite.py"), step("Cheap", "exit 1"),
+                                      args=("--step", "Suite", "--step", "Cheap", "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "FAIL", out)  # scope: the no-suite step ran, and failed
+        self.assertFalse(self.suite_ran(), "the suite started after the no-suite step failed: " + out)
+        self.assertTrue(any(re.fullmatch(r"not run\s+Suite: a cheaper ready check failed first", ln) for ln in lines), out)
+        self.assertEqual(rc, 1, out)
+
+    def test_cheap_first_alone_a_failed_suite_names_no_later_suite_as_held_behind_a_cheaper_check(self):  # the no-hold mode
+        self.write_test_file("merge/test_first.py", "first-ran.txt", 1)  # a suite that fails
+        self.write_test_file("merge/test_later.py", "later-ran.txt", 0)  # a suite after it, in workflow order
+        rc, lines, out = self.run_job(step("Cheap", "true"), step("First", "python3 merge/test_first.py"),
+                                      step("Later", "python3 merge/test_later.py"),
+                                      args=("--step", "Cheap", "--step", "First", "--step", "Later", "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "PASS", out)  # scope: the no-suite step ran and passed, so no cheaper check failed
+        self.assertEqual(by_step(lines).get("First"), "FAIL", out)  # scope: a suite failed
+        later = step_line(lines, "Later")
+        self.assertNotEqual(later, "", "no line names Later, so it neither ran nor was named: " + out)
+        self.assertNotIn("a cheaper ready check failed first", later,
+                         "Later reads a cheaper check failed, but the only failure was the suite First: " + out)
+        self.assertEqual(rc, 1, out)
+
+    RETIRED, SPLIT = "Retired names, one word per meaning", "Windows split guard"  # the two lint test files the ready pass names
+    RETIRED_RAN, SPLIT_RAN = "retired-ran.txt", "split-ran.txt"  # the file each of them writes when it starts
+
+    def write_test_file(self, rel, ran, code):
+        """A python test file at `rel` that writes `ran` when it starts and exits `code`, so a case reads whether it ran."""
+        os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
+        with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write("import sys\nopen(%r, 'w').close()\nsys.exit(%d)\n" % (ran, code))
+
+    def write_lint_tests(self, split_code=1):
+        """lint/test_retired_names.py passes and lint/test_windows_split.py exits split_code. Each writes its file when it starts, so a case reads whether it ran."""
+        self.write_test_file("lint/test_retired_names.py", self.RETIRED_RAN, 0)
+        self.write_test_file("lint/test_windows_split.py", self.SPLIT_RAN, split_code)
+
+    def lint_tests_ran(self):
+        return [ran for ran in (self.RETIRED_RAN, self.SPLIT_RAN) if os.path.exists(os.path.join(self.root, ran))]
+
+    def test_a_lint_test_file_step_is_a_suite_that_a_failed_cheap_step_stops(self):  # a lint test file is a suite: a failed no-suite step holds it back
+        self.write_lint_tests()
+        rc, lines, out = self.run_job(step("Cheap", "exit 1"), step(self.RETIRED, "python3 lint/test_retired_names.py"),
+                                      step(self.SPLIT, "python3 lint/test_windows_split.py"),
+                                      args=("--step", "Cheap", "--step", self.RETIRED, "--step", self.SPLIT, "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "FAIL", out)  # scope: the no-suite step ran, and failed
+        self.assertEqual(self.lint_tests_ran(), [], "a lint test file started after a no-suite step failed: " + out)
+        for name in (self.RETIRED, self.SPLIT):
+            self.assertTrue(any(re.fullmatch(r"not run\s+%s: a cheaper ready check failed first" % re.escape(name), ln) for ln in lines),
+                            "no `not run` line for %r: %s" % (name, out))
+        self.assertEqual(rc, 1, out)
+
+    def test_hold_suites_holds_each_test_file_step_and_runs_the_no_test_steps(self):  # the ready pass's first run
+        self.write_lint_tests(split_code=0)  # both pass: a held step is no failure, so only the hold decides what starts
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Cheap", "true"), step("Suite", "python3 merge/test_suite.py"),
+                                      step(self.RETIRED, "python3 lint/test_retired_names.py"),
+                                      step(self.SPLIT, "python3 lint/test_windows_split.py"),
+                                      args=("--step", "Cheap", "--step", "Suite", "--step", self.RETIRED, "--step", self.SPLIT,
+                                            "--cheap-first", "--hold-suites"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --hold-suites: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "PASS", out)  # scope: the no-suite step ran, and passed
+        for name in ("Suite", self.RETIRED, self.SPLIT):
+            self.assertTrue(any(re.fullmatch(r"held\s+%s: held until the cheaper ready checks of every job have passed" % re.escape(name), ln)
+                                for ln in lines), "no `held` line for %r: %s" % (name, out))
+        self.assertEqual(self.lint_tests_ran(), [], "a held lint test file started: " + out)
+        self.assertFalse(self.suite_ran(), "a held suite started: " + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_without_the_option_the_named_steps_run_in_workflow_order(self):  # the control
+        self.write_suite()
+        rc, lines, out = self.run_job(step("Suite", "python3 merge/test_suite.py"), step("Cheap", "exit 1"),
+                                      args=("--step", "Suite", "--step", "Cheap"))
+        self.assertEqual([name for name, _, _ in verdicts(lines)], ["Suite", "Cheap"], out)
+        self.assertTrue(self.suite_ran(), out)
+        self.assertEqual(rc, 1, out)
 
 
 class SteAction(Job):

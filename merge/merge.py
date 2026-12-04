@@ -20,13 +20,18 @@
                           Cost per draft-step ready: one ci-job run per job of the list, and one worktree; the run time is unmeasured for a step subset
                           (the 3600 s lint bound applies), and a head that lacks the default base's tip adds one merge commit, one more local `git merge` start and one push even when its page is current (a head that holds the tip with a current page pushes none; any head pushes at most once). No new file but ci-job's own log.
                           After a landed merge onto the default branch (never a refused one, never a merge onto another base) it fetches origin/roadmap and reads
-                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. Otherwise (a stale or unread file, where a failed
-                          fetch is unread, or a fresh file whose report holds an unknown line, alone or beside a lane or a hold) one line says the idle-lanes pass is owed and names `merge --idle-lanes`, and the merged step's lane (its record's `lane`,
+                          roadmap/live/live.json. A readAt later than the merge commit's time prints the `merge --idle-lanes` report. A report with a lane line
+                          (a lane to archive, a joint line, or a lane flagged HOLD) beside an unknown line, and a stale file (read before the merge) whose report holds a lane line, then print one line that
+                          says the idle-lanes pass is owed and names `merge --idle-lanes`; a stale file whose report is read in full and holds no lane line prints nothing. A read that fails (a missing or
+                          unreadable file, a file read over the roadmap build's STALE_LIVE_MINUTES before the merge, for which no report is built, a report that reads unknown, or an unknown line with no lane line,
+                          whose hold and unknown lines print without the count line) prints one `could not read` line that names what it could not read, never the owed line.
+                          A failed fetch of origin/roadmap prints that line and nothing after it.
+                          After each of these but a fully read fresh report and a failed fetch, the merged step's lane (its record's `lane`,
                           else the session link at the foot of the PR body) prints as `check this lane`, never as a lane to archive. A lane still working prints
                           no line (a step still doing under it holds it unless a Step trailer on main shows that step landed). The merged steps are those of
                           `commit^1..commit` and of the base's tip before the merge to the merge, so a rebase merge names each lane. A session in the file's keepSessions, read at any age, prints a `hold (` line. With no roadmap branch on origin it prints nothing.
-                          None of this changes the exit code. Cost: one fetch, one git show of the live file and one of the merge commit's time. A fresh file then
-                          runs the full idle-lanes report (the roadmap build's record-branch and main reads, unmeasured). The owed path instead reads the merge's log (a second log for the range since the base's tip), then the step
+                          None of this changes the exit code. Cost: one fetch, one git show of the live file and one of the merge commit's time. A fresh file, and a stale one within the limit, then
+                          run the full idle-lanes report (the roadmap build's record-branch and main reads, unmeasured); a file stale by its age alone runs none. The owed path instead reads the merge's log (a second log for the range since the base's tip), then the step
                           records in three git ls-tree, one git cat-file and one git log of the default branch for the Step trailers, and one open-pulls read only for a lane no earlier test skipped. No file, timer or new process beyond those
                           reads (merge/test_merge.py ConfirmIdleLanes pins that each git call is a read and that no file is made).
                           On a ready PR a stale records page with no claim to make or resume is healed by --confirm itself, on the default base (page item 926 a, 14:32 CST, for "none"): it merges the base in when the base gained a record, pushes one page commit, waits on no
@@ -4318,13 +4323,11 @@ def mutate_report_counts(out):
 MUTATE_LOAD_MAX_FACTOR = 4.0  # most a shard's cap grows under load: a stuck run still ends in bounded time (unmeasured; a first value)
 
 def mutate_load_per_cpu():
-    """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The brake's readings
-    (hooks/guard_load_brake.py read_load) hold memory and disk only, and the brake never reads the load average; the cap stretch here is no brake, it
+    """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The one reader is the brake's
+    (hooks/guard_load_brake.py read_load_per_cpu); the cap stretch here is no brake, it
     refuses nothing. A shard's cap is a wall-clock time measured on an idle machine, so a loaded one needs the load average to size it."""
-    try:
-        return os.getloadavg()[1] / (os.cpu_count() or 1)
-    except (AttributeError, OSError):
-        return None
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, and only the cap stretch and the combine train need it
+    return guard_load_brake.read_load_per_cpu()
 
 def mutate_cap_factor(load):
     """How many times a shard's cap stretches under `load` per CPU: 1 at or below one run per CPU, then the load itself, to MUTATE_LOAD_MAX_FACTOR."""
@@ -5921,6 +5924,13 @@ ACTION_NOT_RUN_DETAIL = re.compile(r"--step named it, but it did not run \(not r
 # The detail bin/ci-job's if_held prints for a listed step that `--step --scoped` skips because .github/scripts/ci-scope.sh reads its flag false for the diff, wrapped by the same --step line.
 # The copy is of that text (same reason as above); only these exact words read as the scope skip.
 SCOPE_SKIP_DETAIL = re.compile(r"--step named it, but it did not run \(skipped\): (CI's scope job skips it for this diff \(\.github/scripts/ci-scope\.sh\))")
+# The ready pass's two phases (decision lanes-run-no-full-ci-job): bin/ci-job decides which named step is a suite, so the first run of each job passes it `--cheap-first --hold-suites`.
+# It runs the job's no-suite steps, then prints `held NAME: <READY_HELD_DETAIL>` for each suite step, or `not run NAME: <READY_CHEAPER_FAILED_DETAIL>` once a no-suite step did not pass.
+# The two details are copies of bin/ci-job's SUITE_HELD and CHEAPER_FAILED (the two files share no import).
+READY_CHEAP_FLAGS = ("--cheap-first", "--hold-suites")
+READY_CHEAPER_FAILED_DETAIL = "a cheaper ready check failed first"
+READY_HELD_DETAIL = "held until the cheaper ready checks of every job have passed"
+CHEAP_UNSTARTED_LINE = re.compile(r"^(?:not run|held)\s+(.+): (?:%s|%s)$" % (re.escape(READY_CHEAPER_FAILED_DETAIL), re.escape(READY_HELD_DETAIL)))
 
 def step_skip(detail):
     """-> the skip text (`an action (uses: X); CI runs it`, or `CI's scope job skips it for this diff (.github/scripts/ci-scope.sh)`) when the first line of an unknown row's `detail` is ci-job's detail for a listed
@@ -6049,14 +6059,17 @@ def base_read_phrases(wt, base, failing, body=None):
 def pre_ready_rows(wt, n, base, checks, pre, body=None):
     """The pre-ready run. When `pre` is (root, host, info), it reads the open-PR clash of the PR's head info["head"] first (clash_verdict). A clash that fails or reads unknown prints its row and one
     `not run NAME: the open-PR clash read failed first` line per ready check and for `debt retire`, and returns at once, before any ci-job run: -> ([that row], (the clash verdict, [], [])). The state is that verdict, fail or unknown, so a caller that reads only the state cannot pass it; run_ready_checks refuses on the row.
-    Otherwise it runs one ci-job run per job of `merge.readyChecks` `checks` in the tree `wt` (ready_job_groups), then, when `pre` is given, the debt-close lint of the head (it reads the head through `wt`'s git), once. Prints one verdict line per check, `pass NAME`, `skip NAME: why` (a listed action step this tool cannot run, or a listed step CI's scope job skips for this diff, step_skip; counted only when another listed step passes), `fail NAME: why` or `unknown NAME: why`, all before any
+    Otherwise it runs one ci-job run per job of `merge.readyChecks` `checks` in the tree `wt` (ready_job_groups), then, when `pre` is given, the debt-close lint of the head (it reads the head through `wt`'s git), once.
+    The ready pass (`pre` given, and not the read-only run of fast_checks) runs in two phases (decision lanes-run-no-full-ci-job, the two phases): each job's first run passes `--cheap-first --hold-suites`, so bin/ci-job runs only that job's no-suite steps and holds its suite steps.
+    When every no-suite step of every job passed, each job with held suite steps gets a second run of those steps alone. Otherwise no suite step and no debt-close lint runs: the row lines are followed by one `not run NAME: a cheaper ready check failed first` line per suite check and one for `debt retire`.
+    A run with no `pre` (bin/cheap-lints) or a `pre` whose fourth item is False (fast_checks) passes neither option and runs each job once, in the order given. Prints one verdict line per check, `pass NAME`, `skip NAME: why` (a listed action step this tool cannot run, or a listed step CI's scope job skips for this diff, step_skip; counted only when another listed step passes), `fail NAME: why` or `unknown NAME: why`, all before any
     refusal; NAME is the declared entry. A `fail` line also names its base read, `fail NAME (passes on <sha9>: this change broke it): why`, `(also fails on <sha9>)` or `(base not read: <reason>)` (base_read_phrases); the row stays a fail whatever it says.
     -> (rows, (state, lines, log)): rows of (verdict, name, detail), and the jobs' ci_job_run answers combined: state fail over unknown over pass, lines and log joined.
     Each job's steps are read from that job's own lines, so a step name two jobs hold reads only its own job.
     The head run is scoped (`ci-job --scoped`): a row whose scope flag reads false for this diff is a `skip` line, as CI skips it; the base read of a failing check is not.
     Each job's run gets the PR body (info["body"], else `body`, which a run with no `pre` passes) as PR_BODY, which the records-and-rules step (actions/claude-md-cites, a ready check by name) reads; with no body it reads unknown when it finds a gap.
-    Cost of the six cheap checks (Hook catalog check, Retired names, Silent undo check, Ruling kind check, the Skill model rows and Project-ops roles fixture suites), measured through bin/ci-job on one machine, one run each: 1.4 s, 3.9 s, 2.4 s, 0.3 s, 7.1 s and 14.9 s, 30.0 s in all, no run past 20 s (the Glossary fixture suite, 112.4 s, is left out of the list). The Code check step (actions/code-check/code_check.py, ruff, mypy, ShellCheck and the comment check) is listed too: 13.6 s with the pinned tools cached, 0.2 s on a cached rerun (one local run, 14:33 CST Nov 24 2026); a first run on a machine with no cached tools is unmeasured. It joins the checks job's one ci-job run as one more step; it needs pipx, and with pipx absent it reads unknown. A machine with pipx but no cached tools and no network reads fail, not unknown: code_check.py names only a missing pipx or npx as "could not start". They join the checks job's one ci-job run, so they add no ci-job start; each step is one bin/verdict start and one shell, as every named step is. The silent-undo and ruling-kind steps read the base and head sha ci-job sets, the catalog step reads GITHUB_BASE_REF. No gh call and no GitHub read (merge/test_lane_lint.py test_six_cheap_checks_share_one_ci_job_start_and_read_no_github).
-    Cost: one ci-job run per job (a ready check that names a local action adds no run of its own: its three probe steps are three bin/verdict starts and shells inside that run, a git diff, and one live GitHub read per Facts claim, which reads unknown when it fails), one debt-close lint (a scratch worktree and one Retire test run per closed debt), one cross_measure; for failing checks only, one worktree of the base and one more ci-job run per failing check (base_read_phrases), none for a pass; no file but ci-job's log and the temporary worktrees."""
+    Cost of the six cheap checks (Hook catalog check, Retired names, Silent undo check, Ruling kind check, the Skill model rows and Project-ops roles fixture suites), measured through bin/ci-job on one machine, one run each: 1.4 s, 3.9 s, 2.4 s, 0.3 s, 7.1 s and 14.9 s, 30.0 s in all, no run past 20 s (the Glossary fixture suite, 112.4 s, is left out of the list). The Code check step (actions/code-check/code_check.py, ruff, mypy, ShellCheck and the comment check) is listed too: 13.6 s with the pinned tools cached, 0.2 s on a cached rerun (one local run, 14:33 CST Nov 24 2026); a first run on a machine with no cached tools is unmeasured. It joins the checks job's one ci-job run as one more step; it needs pipx, and with pipx absent it reads unknown. A machine with pipx but no cached tools and no network reads fail, not unknown: code_check.py names only a missing pipx or npx as "could not start". They join the checks job's own ci-job runs (its first run, or its second when the step runs a test file): the checks job starts ci-job twice in the ready pass, and the six add no start beyond those two; each step is one bin/verdict start and one shell, as every named step is. The silent-undo and ruling-kind steps read the base and head sha ci-job sets, the catalog step reads GITHUB_BASE_REF. No gh call and no GitHub read (merge/test_lane_lint.py test_six_cheap_checks_start_the_checks_job_twice_and_read_no_github).
+    Cost: one ci-job run per job; in the ready pass, with both jobs' first phases passing, each job that holds steps starts ci-job twice, and a first-phase miss adds no start (a ready check that names a local action adds no run of its own: its three probe steps are three bin/verdict starts and shells inside that run, a git diff, and one live GitHub read per Facts claim, which reads unknown when it fails), one debt-close lint (a scratch worktree and one Retire test run per closed debt), one cross_measure; for failing checks only, one worktree of the base and one more ci-job run per failing check (base_read_phrases), none for a pass; no file but ci-job's log and the temporary worktrees."""
     clash = None
     if pre:
         root, host, info, *act = pre  # a fourth item False is the read-only run (fast_checks): an idle red clash is read, never drafted
@@ -6064,18 +6077,50 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None):
         if clash[0] != "pass":  # the cheap read comes first: a counted clash refuses before any ci-job run is spent
             say(f"{clash[0]} {clash[1]}" + (f": {clash[2]}" if clash[2] else ""), *[f"not run {name}: the open-PR clash read failed first" for name in [*checks, "debt retire"]])
             return [clash], (clash[0], [], [])
-    rows, states, lines, log, held = [], [], [], [], []  # held: each job's ci-job state and rows before a skip is read
-    for job, group in ready_job_groups(checks).items():
-        raw = []
-        args = [job, "--pinned", *[a for _, bare in group for a in ("--step", bare)], "--base", f"origin/{base}", "--scoped"]  # scoped: a row CI's scope job skips for this diff is skipped here; the base read and combine_train stay unscoped
-        state, job_lines, job_log, _ = ci_job_run(wt, *args, raw=raw, pr_body=pre[2].get("body") if pre else body)  # the records-and-rules check reads the body; a body that is None is unread, and its probe reads unknown
+    body_ = pre[2].get("body") if pre else body  # the records-and-rules check reads the body; a body that is None is unread, and its probe reads unknown
+    cheap_first = bool(pre) and (pre[3] if len(pre) > 3 else True)  # the ready pass only: the cheap-lints rows and --fast-checks (a fourth item False) keep their order
+    groups = ready_job_groups(checks)
+
+    def job_args(job, group, *flags):  # scoped: a row CI's scope job skips for this diff is skipped here; the base read and combine_train stay unscoped
+        return [job, "--pinned", *[a for _, bare in group for a in ("--step", bare)], "--base", f"origin/{base}", "--scoped", *flags]
+
+    def job_outcome(group, raw, state):
+        """-> (state, rows, (state, rows) as read before the skip read) of one job's `group` of checks, from its ci-job answers."""
         job_rows = [(v, declared, d) for (v, _, d), (declared, _) in zip(step_verdicts(raw, [bare for _, bare in group], state), group)]
         skips = [i for i, (v, _, d) in enumerate(job_rows) if v == "unknown" and step_skip(d)]
         # An unknown job whose every unknown line is a listed action step the tool cannot run, and whose other rows all pass, reads as a pass with those steps skipped.
         skippable = state == "unknown" and skips and len([l for l in raw if l.startswith("unknown")]) == len(skips) and all(v in ("pass", "unknown") for v, _, _ in job_rows)
-        held.append((state, job_rows))
         if skippable:
-            state, job_rows = "pass", [("skip", n_, step_skip(d)) if i in skips else (v, n_, d) for i, (v, n_, d) in enumerate(job_rows)]
+            return "pass", [("skip", n_, step_skip(d)) if i in skips else (v, n_, d) for i, (v, n_, d) in enumerate(job_rows)], (state, job_rows)
+        return state, job_rows, (state, job_rows)
+
+    runs = {}  # job -> [ci-job stdout lines, state, FAIL or unknown lines, log, the declared checks ci-job did not start (held, or not run behind a failed no-suite check)]
+    for job, group in groups.items():
+        raw = []
+        state, job_lines, job_log, _ = ci_job_run(wt, *job_args(job, group, *(READY_CHEAP_FLAGS if cheap_first else ())), raw=raw, pr_body=body_)
+        by_bare = dict((bare, declared) for declared, bare in group)
+        unstarted = [by_bare[m.group(1)] for m in map(CHEAP_UNSTARTED_LINE.match, raw) if m and m.group(1) in by_bare]
+        runs[job] = [raw, state, job_lines, job_log, unstarted]
+    missed = []  # the declared suite checks that no run started because a no-suite check of some job did not pass
+    stopped = False
+    if cheap_first:  # no suite check of any job starts before every no-suite check of every job has passed
+        stopped = any(job_outcome([e for e in group if e[0] not in runs[job][4]], runs[job][0], runs[job][1])[0] != "pass" for job, group in groups.items())
+        if stopped:
+            missed = [d for r in runs.values() for d in r[4]]
+        else:
+            for job, group in groups.items():
+                held_group = [e for e in group if e[0] in runs[job][4]]
+                if held_group:
+                    raw = []
+                    state, job_lines, job_log, _ = ci_job_run(wt, *job_args(job, held_group), raw=raw, pr_body=body_)
+                    r = runs[job]
+                    r[0], r[2], r[3], r[4] = r[0] + raw, r[2] + job_lines, r[3] + job_log, []
+                    r[1] = "fail" if "fail" in (r[1], state) else "unknown" if "unknown" in (r[1], state) else "pass"
+    rows, states, lines, log, held = [], [], [], [], []  # held: each job's ci-job state and rows before a skip is read
+    for job, group in groups.items():
+        raw, state, job_lines, job_log, unstarted = runs[job]
+        state, job_rows, before = job_outcome([e for e in group if e[0] not in unstarted], raw, state)
+        held.append(before)
         states.append(state)
         lines += job_lines
         log += job_log
@@ -6083,16 +6128,17 @@ def pre_ready_rows(wt, n, base, checks, pre, body=None):
     if any(v == "skip" for v, _, _ in rows) and not any(v == "pass" for v, _, _ in rows):  # every listed step is unrunnable: nothing ran, so nothing passed
         states, rows = [s_ for s_, _ in held], [r for _, job_rows in held for r in job_rows]
     state = "fail" if "fail" in states else "unknown" if "unknown" in states else "pass"
-    where = {declared: (job, bare) for job, group in ready_job_groups(checks).items() for declared, bare in group}
-    based = base_read_phrases(wt, base, [(name, *where[name]) for v, name, _ in rows if v == "fail" and name in where], pre[2].get("body") if pre else body)  # a failing row names its base; the row stays fail
+    where = {declared: (job, bare) for job, group in groups.items() for declared, bare in group}
+    based = base_read_phrases(wt, base, [(name, *where[name]) for v, name, _ in rows if v == "fail" and name in where], body_)  # a failing row names its base; the row stays fail
     if pre:
-        rows += [debt_verdict(wt, base, pre[1], pre[2]), clash]
-    say(*[f"{v} {name}" + (f" ({based[name]})" if v == "fail" and name in based else "") + (f": {d}" if d else "") for v, name, d in rows])
+        rows += [clash] if stopped else [debt_verdict(wt, base, pre[1], pre[2]), clash]  # a stopped pass runs no debt retire
+    say(*[f"{v} {name}" + (f" ({based[name]})" if v == "fail" and name in based else "") + (f": {d}" if d else "") for v, name, d in rows],
+        *[f"not run {name}: {READY_CHEAPER_FAILED_DETAIL}" for name in [*missed, *(["debt retire"] if pre else [])] if stopped])
     return rows, (state, lines, log)
 
 def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, and run --confirm again.", pre=None, pushed=None):
     """The ready checks of the draft step: run the repo's `merge.readyChecks` through ci-job in the tree `wt`, which holds what the step
-    would push (the merge of the head with the base, for a PR whose base is not the default branch: open_merge_worktree). One ci-job run per job.
+    would push (the merge of the head with the base, for a PR whose base is not the default branch: open_merge_worktree). One ci-job run per job, and a second for each job that lists a suite check, which runs only when every no-suite check of every job passed (pre_ready_rows).
     Returns on a pass; a FAIL or an unknown raises Stop, and no flag lifts it. `checks` is a non-empty list.
     A listed action step this tool cannot run, and a listed step CI's scope job skips for this diff (step_skip), are skipped, each with one `skip` line and a count on the pass line (READY_PASS_SKIPPED_FMT), when another listed step passes.
     `remedy` is the route the refusal names: the draft step's by default.
@@ -6102,7 +6148,7 @@ def run_ready_checks(wt, n, base, checks, remedy="Fix it on the branch, push, an
     A clash that is not a pass refuses before any ci-job run: its row and the `not run` lines are the whole output. Otherwise every verdict line is printed before the refusal."""
     rows, (state, lines, log) = pre_ready_rows(wt, n, base, checks, pre)
     short = git(wt, "rev-parse", "--short=9", "HEAD")[1]
-    lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME  # pre_ready_rows stopped at the clash row: no job ran, so the bad-row refusal below names it
+    lone_clash = len(rows) == 1 and rows[0][1] == CLASH_ROW_NAME and rows[0][0] != "pass"  # pre_ready_rows stopped at a clash row that is no pass: no job ran, so the bad-row refusal below names it. A stopped cheap phase whose only row is a passing clash is no lone clash: its state refuses
     if state != "pass" and not lone_clash:
         message = "\n".join([f"the ready checks of {short} against {base} {'FAIL' if state == 'fail' else 'are unknown, not a pass'}:", *lines, *log,
                              f"#{n} stays a draft and {pushed or 'nothing was pushed'}. {remedy} {READY_CHECKS_CITE}"])
@@ -6335,7 +6381,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
     A conflict, a Record-claim head and a base other than the default push no merge. A failed merge, check or push leaves the pull request a draft.
     Takes no lock, claims no number and merges no pull request: a claim stays at the ready confirm.
     A repo that declares merge.readyChecks also runs them first, on the tree the step would push, before any push and before the
-    ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, in one worktree."""
+    ready mark, on every path (the ready checks, decision lanes-run-no-full-ci-job). One ci-job run per job, and a second for a job that lists a suite check, in one worktree; the no-suite checks run first."""
     base = info["base"]
     red = head_check_red(host.head_state(n, info["head"]), draft=True)  # a head that will not merge never goes ready; before any push. A draft skips its run, so a skipped run is no red here
     if red:
@@ -9040,8 +9086,9 @@ def idle_lanes(live, repo_dir=None):
     return idle_lanes_read(live, repo_dir)[0]
 
 def idle_lanes_read(live, repo_dir=None):
-    """merge --idle-lanes -> (exit code, whether the printed report holds an `unknown (` line). A report with an unknown line beside a lane or
-    a hold exits 0 and is only partly read; idle_lanes_after_merge reads the flag to print its owed line.
+    """merge --idle-lanes -> (exit code, whether the printed report holds an `unknown (` line, the number of lane lines). A report with an unknown line beside a lane or
+    a hold exits 0 and is only partly read; idle_lanes_after_merge reads the flag and the lane count to print its owed line. The count includes a lane
+    flagged HOLD, which the summary's "N lanes to archive" leaves out.
     The report prints lane lines (a lane to archive; a lane whose handoff is not on the record branch ends with
     HOLD and counts only in the summary's "M held", not in "N lanes to archive") and `hold (` lines (a lane not to archive
     now: no cs-step tag, a step off the record branch with no Step trailer on main, or a step still doing under the lane;
@@ -9055,21 +9102,21 @@ def idle_lanes_read(live, repo_dir=None):
     prints a `hold (kept: ...)` line. Each `unknown (` line ends with IDLE_UNKNOWN_FIX unless it already says to read the live file again. `repo_dir` is the -C checkout (None: the one the process stands in)."""
     if not live:
         print("merge: --idle-lanes needs --live FILE, the publisher's live-work file. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     try:
         build = load_roadmap_build()
     except Exception as e:
         print(f"merge: cannot load the roadmap build {IDLE_BUILD}: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     c, root = sh(["git", "rev-parse", "--show-toplevel"], cwd=repo_dir)
     if c:
         print("merge: not in a git checkout. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     try:
         entries = build.idle_lanes_report(root, live)
     except (Exception, SystemExit) as e:
         print(f"merge: the roadmap build could not read the lanes: {type(e).__name__}: {e}. No list was made.", file=sys.stderr)
-        return 1, False
+        return 1, False, 0
     holds = [x for x in entries if x.startswith("hold (")]
     lanes = [x for x in entries if not x.startswith("unknown (") and x not in holds]
     handoff_held = [x for x in lanes if build.IDLE_HOLD_MARK in x]  # lanes whose handoff is not on the record branch
@@ -9086,20 +9133,35 @@ def idle_lanes_read(live, repo_dir=None):
     # No unknown line ends bare: each names what to fix and to read the live file again, so a reader never meets a dead end. The checks above read the raw entries.
     entries = [x + IDLE_UNKNOWN_FIX if x.startswith("unknown (") and not IDLE_FIX_NAMED.search(x) else x for x in entries]
     say(*entries)
-    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries)
+    return (1 if unread else 0), any(x.startswith("unknown (") for x in entries), len(lanes)
 
 LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
+# The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
+IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
+IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report holds an unknown line, so it is only partly read (above). "
+                    "Fix what the unknown line names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
+IDLE_UNREAD = "merge: could not read %s (%s). No lane list was made from it, so no idle lane is named here. Read the live file again. " + IDLE_CITE
+IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/roadmap"
 
 def idle_lanes_after_merge(root, commit, host, n, body, before=None):
-    """After a landed merge onto the default branch: print the `merge --idle-lanes` report when the live file on origin/roadmap was read after the
-    merge commit's time and reads as a list. Otherwise (stale, missing, unreadable, origin unreadable, or a fresh file whose report holds an
-    unknown line, alone or beside a lane or a hold, so it is not fully read) print one line saying the pass is owed, which names `merge --idle-lanes`, then the
-    lanes to check from the merged step's record (idle_lanes_to_check). `before` is the base's tip before the merge, or None. A repo whose origin has no roadmap branch has no live file and owes no pass:
-    it prints nothing. The live file is passed in memory, never written. Never raises and never moves the exit code: the merge has landed.
-    Cost: one fetch, one git show of the live file, one of the merge commit's time. Fresh path: the full idle-lanes report's reads (unmeasured).
-    Owed path: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one git cat-file,
-    and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
-    owed = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
+    """After a landed merge onto the default branch: read the live file on origin/roadmap and print by what its list of idle lanes holds
+    (decision session-tiers, the idle-lanes pass). The list is the one `merge --idle-lanes` builds, in memory, never written.
+    A failed fetch of origin/roadmap prints one could-not-read line and returns; a repo whose origin has no roadmap branch has no live file,
+    prints nothing and returns. Every other path then runs the checks after it (idle_lanes_to_check), except a fully read fresh report.
+    A file read after the merge commit's time prints the command's report, and nothing more follows a report read in full.
+    A file read before the merge (stale) prints one owed line when its list holds a lane line (a lane to archive, a joint line, or a lane
+    flagged HOLD; a hold line is no lane line), and nothing when it is read in full and holds none. A report read in part (an unknown line
+    beside a lane line) prints the owed line too. A report read in part with no lane line, fresh or stale, prints its hold and unknown lines
+    without the count line, then one could-not-read line. A read that fails prints one could-not-read line that names what it could not read,
+    never the owed line: the file, a readAt or merge time that gives no order, a file read over the build's STALE_LIVE_MINUTES before the merge
+    (no report is built for it), a file with no sessions list or any other report that reads unknown (the report's lines print above).
+    After every path but a fully read fresh report, the lanes to check from the merged step's record follow (idle_lanes_to_check); a kept
+    session's hold line may print there. `before` is the base's tip before the merge, or None. Never raises and never moves the exit code:
+    the merge has landed.
+    Cost: one fetch, one git show of the live file, one of the merge commit's time, then the full report's reads for a file within the limit,
+    a stale one's too (decision session-tiers holds the measure). A file stale by its age alone builds no report.
+    The checks after it: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one
+    git cat-file, and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
     try:
         try:
             fetch_branch(root, "roadmap", IDLE_CITE)
@@ -9108,48 +9170,67 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
             lc, listed = git(root, "ls-remote", "--heads", "origin", "refs/heads/roadmap")
             if lc == 0 and not listed.strip():
                 return
-            say(owed % "unread (the fetch of origin/roadmap failed)")
+            say(IDLE_UNREAD % ("the live file on origin/roadmap", "the fetch of origin/roadmap failed"))
             return
         c, text = git(root, "show", f"refs/remotes/origin/roadmap:{LIVE_PATH}")
         c2, merged_at = git(root, "show", "-s", "--format=%cI", commit)
         raw = None  # the live file parsed, or None when it could not be read
         if c:
-            why = "unread (git could not read the file)"
+            why = "git shows no such file"
         else:
             try:
                 raw = json.loads(text)
             except ValueError:
-                why = "unread (the file is not JSON)"
+                why = "the file is not JSON"
             else:
-                why = None if isinstance(raw, dict) else "unread (the file is not a JSON object)"
+                why = None if isinstance(raw, dict) else "the file is not a JSON object"
                 raw = raw if isinstance(raw, dict) else None
+        fresh = False  # read after the merge commit's time
         if raw is not None:
             try:
                 read_at = datetime.datetime.fromisoformat(raw["readAt"].replace("Z", "+00:00"))
                 landed = datetime.datetime.fromisoformat(merged_at) if not c2 else None
             except (ValueError, TypeError, KeyError, AttributeError):
                 read_at = landed = None
-                why = "unread (its readAt or the merge commit's time is not an ISO time)"
+                why = "its readAt or the merge commit's time is not an ISO time"
             if why is None and landed is None:
-                why = "unread (git could not read the merge commit's time)"
+                why = "git gave no merge commit time"
             elif why is None and read_at.tzinfo is None:
-                why = "unread (its readAt has no time zone)"
-            elif why is None and read_at <= landed:
-                why = "stale (read before this merge landed)"
-        if why is None:
-            code, partial = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
-            if code == 0 and not partial:
-                return
-            # The fresh file read unknown, wholly (a bad shape, an unread build) or beside a lane or a hold: the lines above say why, and a bare
-            # unknown names no command that fixes it. A partly read report owes the pass too, so the reader runs it again once the file is fixed.
-            reads = "reads unknown" if code else "holds an unknown line, so it is only partly read"
-            say(f"merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report {reads} (above). "
-                "Fix what the line above names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
+                why = "its readAt has no time zone"
+            elif why is None:
+                fresh = read_at > landed
+                # The build calls a file stale past STALE_LIVE_MINUTES (whole minutes, as live_age_minutes counts them) and reads its list unknown. Say so
+                # here, before the report, which costs most of a run. The build counts from now, which is never before the merge's time, so this
+                # never calls a file stale that the build would read as fresh.
+                limit = load_roadmap_build().STALE_LIVE_MINUTES
+                minutes = int((landed - read_at).total_seconds() // 60)
+                if minutes > limit:
+                    why = f"it was read {minutes} minutes before this merge landed, past the roadmap build's {limit}-minute limit"
+        if why is not None:
+            say(IDLE_UNREAD % ("the live file on origin/roadmap", why))
         else:
-            say(owed % why)
+            # The report prints as the command prints it, caught so a stale file's report lines stay unprinted when its list is read in full.
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                code, partial, lanes = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
+            lines = report.getvalue().splitlines()
+            if partial and not lanes and not code and lines:
+                lines = lines[:-1]  # the summary is the report's last line; a "0 lanes to archive" count beside an unknown line would read as a clear list
+            if lines and (fresh or code or (partial and not lanes)):  # a line that says "above" has the report's unknown line above it
+                say(*lines)
+            if code:
+                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report reads unknown, above"))
+            elif lanes and not fresh:
+                say(IDLE_OWED % "stale (read before this merge landed)")
+            elif lanes and partial:
+                say(IDLE_OWED_PARTLY)
+            elif partial:
+                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report holds an unknown line, above"))
+            elif fresh:
+                return  # a fully read report is printed and nothing is owed
         idle_lanes_to_check(root, commit, host, n, body, raw, before)
     except Exception as e:
-        say(owed % f"unread ({type(e).__name__}: {e})")
+        say(IDLE_UNREAD % ("the live file on origin/roadmap", f"{type(e).__name__}: {e}"))
 
 def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
     """The owed path's second source: each step the merge landed (Step trailers on the merge's commits) names a lane in its record on
