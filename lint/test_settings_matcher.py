@@ -1640,5 +1640,61 @@ class KeepRolesWithholdRemoteDesktop(AgentWithholds, unittest.TestCase):
         self.assertEqual(browser_withheld(["mcp__remote-devices"]), ["mcp__remote-devices"])
 
 
+# PermissionRequest entries (hooks/rm_prompt_answer.py answers a Bash prompt in bypass mode, and an agent's mcp__ prompt with a deny,
+# decision agent-no-remote-tools). One entry answers Bash; a second entry, matcher exactly mcp__.*, routes every mcp__ prompt to the
+# same wrapper. No PermissionRequest matcher alternates with `|`.
+PERMISSION_BASH_MATCHER = "Bash"
+PERMISSION_MCP_MATCHER = "mcp__.*"
+RM_HOOK = "rm_prompt_answer.py"
+
+
+def permission_rows():
+    """(matcher, command) for each command hook in a PermissionRequest group of settings.json. A settings file with no such event gives no rows."""
+    with open(SETTINGS, encoding="utf-8") as f:
+        groups = json.load(f).get("hooks", {}).get("PermissionRequest", [])
+    return [(group.get("matcher"), hook.get("command", ""))
+            for group in groups for hook in group.get("hooks", []) if hook.get("type") == "command"]
+
+
+def rm_prompt_matchers(rows):
+    """The matchers of the rows whose command runs rm_prompt_answer.py, in file order."""
+    return [matcher for matcher, command in rows if RM_HOOK in script_names(command)]
+
+
+def alternation_matchers(rows):
+    """The matchers that alternate with `|`. A matcher with no `|` names one tool or one regex, so no row is listed for it."""
+    return [matcher for matcher, _command in rows if matcher is not None and "|" in matcher]
+
+
+class PermissionRequestMatchers(unittest.TestCase):
+    def test_bash_entry_runs_rm_prompt_answer(self):
+        matchers = rm_prompt_matchers(permission_rows())
+        self.assertEqual(matchers.count(PERMISSION_BASH_MATCHER), 1,
+                         "want one PermissionRequest entry, matcher %r, running %s; the rows that run it have matchers %r"
+                         % (PERMISSION_BASH_MATCHER, RM_HOOK, matchers))
+
+    def test_mcp_entry_runs_rm_prompt_answer_under_exact_mcp_star(self):
+        matchers = rm_prompt_matchers(permission_rows())
+        self.assertEqual(matchers.count(PERMISSION_MCP_MATCHER), 1,
+                         "want one PermissionRequest entry, matcher exactly %r, running %s; the rows that run it have matchers %r"
+                         % (PERMISSION_MCP_MATCHER, RM_HOOK, matchers))
+
+    def test_no_permission_request_matcher_alternates(self):
+        rows = permission_rows()
+        self.assertTrue(rows, "no PermissionRequest entries in settings.json: the scan reads nothing")
+        self.assertEqual(alternation_matchers(rows), [], "a PermissionRequest matcher alternates with |")
+
+    def test_alternation_scan_flags_a_pipe_matcher(self):
+        # A control for the scan: a pipe matcher is listed, and the two single matchers and a missing matcher are not.
+        rows = [("Bash|mcp__.*", "c"), ("mcp__.*", "c"), ("Bash", "c"), (None, "c")]
+        self.assertEqual(alternation_matchers(rows), ["Bash|mcp__.*"])
+
+    def test_rm_prompt_scan_names_only_the_rm_hook(self):
+        # A control for the scan: a row that runs another script is not an rm_prompt_answer row.
+        rows = [("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/rm_prompt_answer.py"; exec "$c" "$g"'),
+                ("Bash", 'g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/other_hook.py"; exec "$c" "$g"')]
+        self.assertEqual(rm_prompt_matchers(rows), ["Bash"])
+
+
 if __name__ == "__main__":
     unittest.main()

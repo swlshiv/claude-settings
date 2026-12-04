@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""At a permission request for Bash in bypass mode, answers allow for a guarded delete of a safe, bound path. Prints nothing for any other command.
+"""At a permission request, answers allow for a guarded delete of a safe, bound path (Bash, bypass mode), and refuses an agent's MCP call. Prints nothing otherwise.
+
+An MCP tool (`tool_name` starting `mcp__`) is judged first, before any read of the command. A call by an agent (a
+non-empty `agent_id`) gets a deny decision with AGENT_NO_MCP_REASON, with no allow-list read: a prompt only appears when no allow
+entry covers the call, and an agent cannot answer it (rule agent-no-mcp-tools in hooks/guard.py, decision
+agent-no-remote-tools). A main session's call, an empty `agent_id`, or a call that an active override for that rule
+lifts prints nothing, so the normal prompt shows.
 
 Decision rm-on-a-variable-needs-a-guard (an rm on a variable needs a guard).
 It answers allow only when all of these hold, and prints nothing otherwise:
@@ -18,7 +24,17 @@ import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-import guard  # noqa: E402
+
+MCP_RULE = "agent-no-mcp-tools"
+# Said when guard.py or guard_rule9.py will not import, so AGENT_NO_MCP_REASON is out of reach.
+FALLBACK_MCP_REASON = ("An agent's MCP call is refused: the guard that judges it will not import. Ask the main session "
+                       "to make the call, or to fix hooks/guard.py.")
+
+
+def refuse_mcp(message: str) -> dict:
+    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                   "decision": {"behavior": "deny", "message": message}}}
+
 
 ALLOW = {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
                                 "decision": {"behavior": "allow"}}}
@@ -69,9 +85,41 @@ def allowed(command: str, cwd: str) -> bool:
     return deletes > 0 and used == set(bound)   # a stray binding (IFS, PATH, T=) can redirect the rm
 
 
+def mcp_refused(data: dict) -> bool:
+    """True for an agent's MCP call that no override for rule agent-no-mcp-tools lifts. A failed override read is no lift,
+    as in guard_core.refuse. A lift is logged the way refuse() logs it, through guard_core.record."""
+    if not data.get("agent_id"):
+        return False
+    try:
+        import override
+        lifted = override.take(data.get("session_id"), data.get("agent_id"), override.now(), MCP_RULE)
+        if lifted in override.LIFTS:
+            guard.set_log_session(data.get("session_id"))
+            guard.record(data["tool_name"], lifted, MCP_RULE, data["tool_name"])
+            return False
+    except Exception:
+        pass
+    return True
+
+
 def main() -> None:
+    global guard
     try:
         data = json.load(sys.stdin)
+        tool = data.get("tool_name")
+        is_mcp = isinstance(tool, str) and tool.startswith("mcp__")
+        try:
+            import guard  # inside this try, so a broken guard module is no uncaught exit 1
+            from guard_rule9 import AGENT_NO_MCP_REASON  # the one refusal text an agent's MCP call gets
+        except Exception:
+            # Refuse only an agent's MCP call, which cannot answer its own prompt; every other call keeps the normal prompt.
+            if is_mcp and data.get("agent_id"):
+                print(json.dumps(refuse_mcp(FALLBACK_MCP_REASON)))
+            return
+        if is_mcp:
+            if mcp_refused(data):
+                print(json.dumps(refuse_mcp(AGENT_NO_MCP_REASON)))
+            return
         command, cwd = data["tool_input"]["command"], data["cwd"]
         if (data.get("permission_mode") == "bypassPermissions" and data.get("tool_name") == "Bash"
                 and isinstance(command, str) and isinstance(cwd, str) and cwd
