@@ -957,7 +957,7 @@ test("config: format \"heading\" is refused, and the message names the fix", () 
     assert.match(refusal.message, /format "heading" is retired/);
     assert.match(refusal.message, /"frontmatter"/);
     assert.match(refusal.message, /"frontmatter\+filename"/);
-    assert.match(refusal.message, /older commit/);
+    assert.doesNotMatch(refusal.message, /\bpin\b|older commit/, "the heading format is retired, so the refusal offers no pin to an older commit");
   }));
 
 test("claim CLI: needs --base, prints the trailer line, and exits 1 on an unreadable base", () =>
