@@ -1213,5 +1213,14 @@ class VerdictWrapLegs(unittest.TestCase):
                                  "the %s leg wraps the file that names the skip value, or does not wrap %s" % (leg, plain))
 
 
+class RunJobCap(unittest.TestCase):
+    """The run job keeps its sixty-minute cap: the net under each leg's hang stop, which replaces no leg's job cap."""
+
+    def test_the_run_job_keeps_its_sixty_minute_cap(self):
+        m = re.search(r"^    timeout-minutes:[ \t]*(\d+)", job_block(read_lane(), "run") or "", re.M)
+        self.assertIsNotNone(m, "the run job has no job-level timeout-minutes, so no net under the hang stop")
+        self.assertEqual(m.group(1), "60", "the run job cap is %s minutes, want 60 (the net under the hang stop)" % m.group(1))
+
+
 if __name__ == "__main__":
     unittest.main()
