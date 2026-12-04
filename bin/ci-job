@@ -172,7 +172,7 @@
 # and no others, once per process: no count cap, so the store grows with the saves of 7 days. That prune lists the folder once and stats each file in it
 # (0.03 s for a store of 5000 saved passes on one Mac, one sample, not pinned); later saves of the process write their own file only. No timer, no lasting
 # process. CI_JOB_NO_CACHE=1 turns the cache off.
-import ast, concurrent.futures, hashlib, importlib.util, json, os, posixpath, re, shlex, shutil, subprocess, sys, tempfile, threading, time
+import concurrent.futures, hashlib, importlib.util, json, os, posixpath, re, shlex, shutil, subprocess, sys, tempfile, threading, time
 BIN = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "hooks"))
 sys.path.insert(0, os.path.join(os.path.dirname(BIN), "lint"))
@@ -181,6 +181,7 @@ from tree_export import export_tree  # noqa: E402  the one home of the export of
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (never the WSL launcher)
 from pin_note import ENV as PIN_NOTE_ENV, MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's names (hooks/pin_note.py)
 from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pattern (hooks/action_pin.py)
+import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
 SELECTOR_LIMIT = 60  # seconds the --lint-suites selector may run (about 10 s on this repo's 123 suites) before it reads unknown
@@ -869,17 +870,13 @@ def tree_key(top):
 
 
 def lint_files():
-    """The files bin/ste-changed names in its LINT_FILES (the files the ste-lint CI step runs), read from its source, never copied here.
-    () when that source cannot be read or holds no such tuple: those files are then not keyed, and bin/ itself still is."""
+    """The files the ste-lint CI step runs: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by pin_files
+    (hooks/pin_files.py, the one home of both) from this install, never copied here.
+    () when that source cannot be read or holds no such tuples: those files are then not keyed, and bin/ itself still is."""
     try:
-        with open(os.path.join(BIN, "ste-changed"), encoding="utf-8") as f:
-            tree = ast.parse(f.read())
-        for node in tree.body:
-            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LINT_FILES" for t in node.targets):
-                return tuple(v for v in ast.literal_eval(node.value) if isinstance(v, str))
+        return pin_files.from_source(os.path.join(BIN, "ste-changed"), os.path.dirname(BIN))
     except (OSError, SyntaxError, ValueError):
-        pass
-    return ()
+        return ()
 
 
 def tool_roots():

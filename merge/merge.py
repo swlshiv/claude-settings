@@ -328,6 +328,7 @@ import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
+import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
 
 class Stop(Exception):
     """A refusal. The message is the whole report."""
@@ -4154,21 +4155,15 @@ TOOL_TREE_SKIP_DIRS = frozenset({"__pycache__", ".git"})  # bytecode and git sta
 TOOL_KEY_ENV = ("TREE_CITES",)  # env the checks job reads that changes its verdict: actions/ste-lint/run.sh runs tree mode on TREE_CITES=true
 
 def tool_lint_files():
-    """The files bin/ste-changed's LINT_FILES names, as tree-relative paths: the one home of what the CI lint step runs. Read from that file's source with
-    ast, since the script runs its own start-up on import. A file that cannot be read or parsed, or a LINT_FILES that is not a tuple of strings, raises
-    OSError (tool_key then reads None, and no result is read or saved)."""
+    """The files the CI lint step runs, as tree-relative paths: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by
+    pin_files (hooks/pin_files.py, the one home of both), from the tool's own tree. bin/ste-changed is read as source, since the script runs its own
+    start-up on import. A file that cannot be read or parsed, or a LINT_ENTRIES or LINT_HAND that is not a tuple of strings, raises OSError
+    (tool_key then reads None, and no result is read or saved)."""
     path = os.path.join(TOOL_ROOT, "bin", "ste-changed")
     try:
-        with open(path, encoding="utf-8") as f:
-            module = ast.parse(f.read())
-        for node in module.body:
-            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LINT_FILES" for t in node.targets):
-                names = ast.literal_eval(node.value)
-                if isinstance(names, (tuple, list)) and all(isinstance(n, str) for n in names):
-                    return list(names)
+        return list(pin_files.from_source(path, TOOL_ROOT))
     except (SyntaxError, ValueError) as e:
-        raise OSError(f"LINT_FILES of {path} cannot be read: {e}")
-    raise OSError(f"{path} holds no LINT_FILES tuple of strings")
+        raise OSError(f"LINT_FILES of {path} cannot be built: {e}")
 
 def tool_files():
     """Every file the checks job runs from the tool's tree, as sorted paths: each file under the lint/, actions/, hooks/, bin/ and merge/ folders (whole
