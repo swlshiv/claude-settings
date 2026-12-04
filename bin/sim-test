@@ -73,14 +73,26 @@
 # AppIntentsLiveEntityService stay on. The whole step is one background child that this tool polls once a second, for at
 # most SIM_TEST_NOISE_WAIT s (default 90); on expiry it stops the child and goes on to xcodebuild. INT and TERM stop the
 # child at once. Best effort: a failed bootstatus or spawn, or an expiry, changes no exit code, prints nothing and
-# stops no loop. A missing list file is a silent no-op. The reuse path runs no step.
+# stops no loop. A missing list file makes no disable call. The reuse path runs no disable call.
+# The reuse and hold paths run the same bootstatus on the run's UDID (a reused phone may still be booting), inside the same
+# bounded child, before the pref step; no disable call follows it.
+# Pref step (sim-keys-up-pref-check): on the own-boot, reuse and hold paths, before xcodebuild or CMD, after the noise step
+# on an own boot, it runs `xcrun simctl spawn UDID defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled`
+# on the run's UDID, so on-screen keys come up in keys-up UI tests. Unless the answer is 0 (false), it runs one `defaults
+# write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false` on that UDID; a failed or empty read writes
+# too. It shares the noise step's one background child, poll loop and SIM_TEST_NOISE_WAIT bound. Best effort: a failed or
+# hanging call, or an expiry, changes no exit code and prints nothing; xcodebuild still runs. A refusal makes no such call.
+# It never writes a plist on disk, the host's defaults or ConnectHardwareKeyboard (measured 02:01 CST Dec 4: the host key
+# has no effect, and a spawn write takes effect on a booted phone with no reboot).
 # Cost per run: child processes xcrun, sed, grep, head, mkdir, cat, rm and rmdir; after its own boot only, python3
 # (hooks/sim_boot_record.py --record: one simctl list and two ps, one line appended to sim-boots.jsonl); mv and find on a
 # takeover; one sleep per poll; one grep per new SpringBoard report; and xcodebuild. A reuse run lists the booted devices
 # twice (before and under the device's lock). An own boot adds two sim-lease processes (take, give), one more simctl list
 # and one more rm (the PosterBoard store; no file written); one xcrun bootstatus and one xcrun spawn per label of the
 # list on an own boot, writing nothing, with one sleep per second while that step runs, for at most SIM_TEST_NOISE_WAIT s,
-# and one pgrep if it is stopped; a waiting take costs one sysctl and one ps per poll there, and writes leases.json (see
+# and one pgrep if it is stopped; every path adds one xcrun spawn read of the pref, and one spawn write unless it reads
+# false, in that same child (a reuse run and a hold run start the child too, with one sleep per second while it runs);
+# a waiting take costs one sysctl and one ps per poll there, and writes leases.json (see
 # the header of sim-lease). A run whose every booted device of its role is in use adds one `sim-lease take --wait 0` (one
 # python3, one sysctl, one ps per lease, writes leases.json) before it waits. One folder listing per poll while the child
 # runs (a waiting run also reads the held lock every poll). A hold adds no process: its polls cost the same, for at most
@@ -172,20 +184,42 @@ record_boot() {
   python3 "$self_dir/../hooks/sim_boot_record.py" --record "$booted_by_me" >/dev/null 2>&1 || true
 }
 
-# noise_off: wait for the device this run booted to finish booting, then disable each label of bin/sim-noise-services on
-# it. Every label is tried; a failed bootstatus or spawn, or a missing list file, is silent and changes nothing. The
-# caller runs it as a background child and waits, so INT and TERM act at once (see stop_child).
+# noise_off: disable each label of bin/sim-noise-services on the device this run booted. Every label is tried; a failed
+# spawn, or a missing list file, is silent and changes nothing. Own boot only; pre_run_step waits for the boot first.
 noise_off() {
   local label list
   list="$self_dir/sim-noise-services"
   [ -f "$list" ] || return 0
-  xcrun simctl bootstatus "$booted_by_me" >/dev/null 2>&1 </dev/null || true
   while IFS= read -r label || [ -n "$label" ]; do
     label=${label#"${label%%[![:space:]]*}"}
     label=${label%%[[:space:]]*}
     case $label in ''|'#'*) continue ;; esac
     xcrun simctl spawn "$booted_by_me" launchctl disable "user/foreground/$label" >/dev/null 2>&1 </dev/null || true
   done < "$list"
+  return 0
+}
+
+# keys_pref: make sure the keyboard does not auto-minimize on the run's device, so on-screen keys come up in keys-up UI
+# tests. It reads the pref through spawn and writes false unless the read says 0; a failed or empty read writes too. The
+# write goes through spawn, never to the plist on disk: cfprefsd on a booted phone can overwrite a host-side write.
+# Silent; a failure changes nothing. exec makes the xcrun the step child's own child, so stop_child reaches it.
+keys_pref() {
+  local v
+  v=$(exec xcrun simctl spawn "$udid" defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled 2>/dev/null </dev/null) || v=
+  [ "$v" = 0 ] && return 0
+  xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool false >/dev/null 2>&1 </dev/null || true
+  return 0
+}
+
+# pre_run_step: the background child that runs before xcodebuild or the hold's CMD. It waits for the run's device with
+# bootstatus on every path (a reused phone may still be booting), then on an own boot runs noise_off; then keys_pref.
+# The caller polls it, bounded by NOISE_WAIT.
+pre_run_step() {
+  xcrun simctl bootstatus "$udid" >/dev/null 2>&1 </dev/null || true
+  if [ -n "$own_boot" ]; then
+    noise_off
+  fi
+  keys_pref
   return 0
 }
 
@@ -449,18 +483,18 @@ if [ -n "$own_boot" ]; then
   xcrun simctl boot "$udid" || { booted_by_me=; exit 1; }
   drop_cap # the device is booted and its lock is held: the next run's list counts it
   record_boot
-  noise_step=1
-  noise_off &
-  child=$!
-  noise_end=$((SECONDS + NOISE_WAIT))
-  while kill -0 "$child" 2>/dev/null; do
-    if [ "$SECONDS" -ge "$noise_end" ]; then stop_child; break; fi
-    sleep 1
-  done
-  wait "$child" 2>/dev/null
-  child=
-  noise_step=
 fi
+noise_step=1
+pre_run_step &
+child=$!
+noise_end=$((SECONDS + NOISE_WAIT))
+while kill -0 "$child" 2>/dev/null; do
+  if [ "$SECONDS" -ge "$noise_end" ]; then stop_child; break; fi
+  sleep 1
+done
+wait "$child" 2>/dev/null
+child=
+noise_step=
 echo "sim-test: using $udid"
 diag=(-collect-test-diagnostics never)
 for arg in "$@"; do [ "$arg" = -collect-test-diagnostics ] && diag=(); done
