@@ -335,7 +335,8 @@ class DerivedFlags(unittest.TestCase):
 # lists the repo files the suite reaches. Each of them must set `shoot` alone.
 EXPORT_SUITE = "skills/waiting-page/test_export_page.py"
 # The four folders the suite's modules put on sys.path. A bare module name resolves to a file in one of them, and any other
-# name (a stdlib module, a function) resolves to nothing, so the walk counts repo files only.
+# name (a stdlib module, a function) resolves to nothing, so the walk counts repo files only. The sim-test closure (SIM_SUITE_ROOTS)
+# puts the same folders on sys.path, so its walk reads this list too.
 EXPORT_SUITE_DIRS = ("skills/waiting-page", "lint", "hooks", "janitor")
 # Run or read by the suite, never imported, so the walk cannot reach them. lint/layout.json is read at run time by
 # lint/layout.py artifacts(), which the export calls.
@@ -771,15 +772,23 @@ class Scope(FlagAsserts, unittest.TestCase):
     # bin/sim-lease is in GUARD_READ_FILES, so the guard suite reads it and an edit also sets `guard`. Otherwise the flags
     # of bin/sim-test above. Named failure: without the guard arm the set lacks `guard`, and the guard suite skips a change
     # to the lease it reads.
-    # The suite's other reads: every file its run imports (SIM_SUITE_ROOTS, walked by import_closure: sim-lease loads the brake,
-    # and the brake imports the guard family) and the files of SIM_SUITE_FILES. Each one's own edit must set shell_macos.
+    # The suite's other reads: every file its run imports (SIM_SUITE_ROOTS, walked by import_closure over EXPORT_SUITE_DIRS, the folders
+    # the closure puts on sys.path: sim-lease adds hooks/, hooks/guard_core.py adds lint/ and janitor/, hooks/guard.py adds
+    # skills/waiting-page/) and the files of SIM_SUITE_FILES. Each one's own edit must set shell_macos.
     # Named failure: a hooks/ arm sets no shell_macos, so a change to that file skips the job that runs the suite that imports it.
-    # Cost: one scope run per file (about 60 for the brake's closure).
+    # A walk over hooks/ alone misses the lint/ and janitor/ files the closure imports, and their edits set no shell_macos.
+    # Cost: one scope run per file (about 89 for the closure).
     def test_sim_lease_edit_turns_on_the_macos_shell_job_and_guard(self):
         self.assertEqual(self.true_set(run(["bin/sim-lease"], existing=["bin/sim-lease"])), {"shell_macos", "code", "guard"})
-        reached = import_closure(REPO, SIM_SUITE_ROOTS, ("hooks",)) | set(SIM_SUITE_FILES)
+        closure = import_closure(REPO, SIM_SUITE_ROOTS, EXPORT_SUITE_DIRS)
+        reached = closure | set(SIM_SUITE_FILES)
         self.assertIn("hooks/guard_load_brake.py", reached, "the walk from sim-lease does not reach the brake")
         self.assertIn("hooks/_nowindow.py", reached, "the walk does not reach the module copy_tool copies")
+        self.assertIn("lint/_transcript.py", reached, "the walk does not follow lint/, which the closure puts on sys.path")
+        # Over-reach guard on the import walk only (SIM_SUITE_FILES names suite files on purpose): hooks/test_* sets no
+        # shell_macos, so a test file the closure imports would read as a miss below.
+        self.assertEqual([p for p in closure if os.path.basename(p).startswith("test_")], [],
+                         "the walk reaches a test file, which the test-file arms do not flag, so it would read as a miss")
         misses = sorted(p for p in reached if "shell_macos" not in self.true_set(run([p], existing=[p])))
         self.assertEqual(misses, [], "the sim-test suite reads these files, and an edit to each sets no shell_macos")
 
