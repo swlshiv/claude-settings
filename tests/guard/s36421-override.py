@@ -65,8 +65,9 @@ OV_GRANT_CHILD = (
     "call_judge.model_ask = judge\n"
     "call_judge.override_ask = lambda text: False\n"
     "at = datetime.fromisoformat(sys.argv[4])\n"
-    "if override.grant(sys.argv[2], sys.argv[3], at) is None:\n"  # the hook's order: the keyword grant, then the model ask
-    "    override.grant_model_ask(sys.argv[2], sys.argv[3], at)\n"
+    "if override.grant(sys.argv[2], sys.argv[3], at) is None:\n"  # the hook's order (local_time.grant_override): the keyword
+    "    if override.grant_model_ask(sys.argv[2], sys.argv[3], at) is None:\n"  # grant, the model ask, then the plain override
+    "        override.grant_override_ask(sys.argv[2], sys.argv[3], at)\n"  # ask, which the stub judges no
 )
 
 
