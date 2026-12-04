@@ -62,6 +62,11 @@ HANDOFF_PLAN = "Plans: ledger/group-plans/plan-a.md (K2)"
 DECISION = "docs/decisions/memory-is-never-a-rulings-only-home.md"  # committed on the repo's HEAD, outside the base tree
 DECISION_SLUG = "memory-is-never-a-rulings-only-home"
 DECISION_TEXT = b"# decision\n"
+OWNER_A = 'Owner, 18:21 CST Dec 3: "approved".'
+OWNER_B = 'Owner, 18:21 CST Dec 3: "approved for now".'
+K4 = "- K4 read the plan, see `plan-b.md` | roles | queued | PR none"
+K5_OLD = "- K5 old five-field line | owner | queued | answer"
+K6_DONE = "- K6 shipped the other thing: PR 4101 merged 2026-12-01"
 FAKE_MERGE = '''import os
 import sys
 
@@ -147,12 +152,17 @@ def item(length, id_="K2"):
     return head + "w" * (length - len(head) - len(tail)) + tail
 
 
+def long_line(opening, length):
+    """One plan line of exactly `length` bytes that starts with `opening`."""
+    return (opening + "w" * (length - len(opening)) + "\n").encode("utf-8")
+
+
 def clean():
     return {
         "README.md": b"# made-up ledger\n",
         OPEN: sheet("made-up open sheet", K1, K2, N3),
         DONE: sheet("made-up done sheet", K9_DONE),
-        GRIPES: sheet("made-up owner decisions", 'Owner, 18:21 CST Dec 3: "approved".'),
+        GRIPES: sheet("made-up owner decisions", OWNER_A),
         PLAN_A: b"# plan a\n",
         RESTART: b"# restart one\n",
     }
@@ -204,6 +214,24 @@ def merge_reads(repo):
         return []
     with open(path, encoding="utf-8") as handle:
         return [line.strip() for line in handle if line.strip()]
+
+
+def started_by(call):
+    """-> (call's result, the program name of each process the call started), counted by a Popen that wraps the real one."""
+    starts = []
+    real_popen = subprocess.Popen
+
+    class Counting(real_popen):
+        def __init__(self, args, *rest, **kw):
+            starts.append(os.path.basename(str(args[0] if isinstance(args, (list, tuple)) else args)))
+            super().__init__(args, *rest, **kw)
+
+    subprocess.Popen = Counting
+    try:
+        result = call()
+    finally:
+        subprocess.Popen = real_popen
+    return result, starts
 
 
 class Fixture:
@@ -286,6 +314,32 @@ class ShapeTests(LedgerCase):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, "```")})
         self.assertRefusals(Fixture(clean(), head).check(), [("SHAPE", OPEN, line_no(head[OPEN], "```"))])
 
+    def test_shape_remedy_names_dropped_and_owner_sheet(self):
+        # K5 is an id at the base too, so L5 counts it. The SHAPE remedy must name the way out that L5 accepts.
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K5_OLD)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K5_OLD)})
+        ps = Fixture(base, head).check()
+        self.assertRefusals(ps, [("SHAPE", OPEN, line_no(head[OPEN], "K5 old")), ("L5", OPEN, None)])
+        shape = next(p for p in ps if p.rule == "SHAPE")
+        self.assertIn("--dropped", shape.remedy, "the SHAPE remedy must name --dropped: %s" % shape.remedy)
+        self.assertIn("owner-decisions", shape.remedy, "the SHAPE remedy must name the owner-decisions sheet: %s" % shape.remedy)
+
+    def test_shape_remedy_path_passes_with_owner_dropped(self):
+        # The remedy's own path: the words move to the owner-decisions sheet, the line goes, and --dropped names the id.
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K5_OLD)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A,
+                                                                         "Owner, 18:21 CST Dec 3: K5 old five-field line, answer kept.")})
+        self.assertClean(Fixture(base, head).check(dropped=["K5=owner 18:21 CST Dec 3"]))
+
+    def test_hash_line_that_is_not_a_heading_refused(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, "#3354 closed", K2, N3)})
+        self.assertRefusals(Fixture(clean(), head).check(), [("SHAPE", OPEN, line_no(head[OPEN], "#3354 closed"))])
+
+    def test_double_hash_heading_passes(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, "## Queue", K2, N3)})
+        self.assertClean(Fixture(clean(), head).check())
+
 
 class ScannerTests(LedgerCase):
     def test_pipe_in_body_passes_and_pr_is_read_from_the_tail(self):
@@ -321,6 +375,13 @@ class AllowedSetTests(LedgerCase):
         head = dict(clean())
         head["ledger/handoff/" + names[0]] = b"# listed\n"
         self.assertClean(Fixture(clean(), head).check())
+
+    def test_folder_without_readme_refused_by_the_check(self):
+        files = dict(clean())
+        del files["README.md"]
+        ps = Fixture(files, files).check()
+        self.assertTrue(ps, "a folder with no README.md passed the check")
+        self.assertTrue(all(p.path == "README.md" for p in ps), "a refusal must name README.md: %s" % describe(ps))
 
 
 class PlanTests(LedgerCase):
@@ -387,6 +448,32 @@ class PrReadTests(LedgerCase):
         ps = Fixture(clean(), clean(), reviewed_out=b"not json\n").check()
         self.assertRefusals(ps, [("UNKNOWN", None, None)])
 
+    def test_this_repo_pr_written_with_its_repo_part_is_judged(self):
+        # A PR of this repo written as <repo>#<n> is judged like a bare number. This repo is claude-settings.
+        for field in ("swlshiv/claude-settings#3354", "claude-settings#3354"):
+            with self.subTest(field=field):
+                head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
+                    "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR " + field, N3)})
+                self.assertRefusals(Fixture(clean(), head).check(), [("L3", OPEN, line_no(head[OPEN], "- K2"))])
+
+    def test_this_repo_open_pr_written_with_its_repo_part_passes(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
+            "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR claude-settings#4232", N3)})
+        self.assertClean(Fixture(clean(), head).check())
+
+    def test_dropped_pr_field_while_id_open_refused(self):
+        # The base names PR 3354, which is not open. The head drops the field and the id stays open.
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
+            "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR 3354", N3)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
+            "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR none", N3)})
+        self.assertRefusals(Fixture(base, head).check(), [("L3", OPEN, line_no(head[OPEN], "- K2"))])
+
+    def test_dropped_open_pr_field_passes(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
+            "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR none", N3)})
+        self.assertClean(Fixture(clean(), head).check())
+
 
 class RatchetTests(LedgerCase):
     def test_grown_long_line_refused(self):
@@ -447,6 +534,26 @@ class RatchetTests(LedgerCase):
         base = with_files(clean(), **{GRIPES.replace("/", "__"): sized(88000)})
         head = with_files(clean(), **{GRIPES.replace("/", "__"): sized(88500)})
         self.assertClean(Fixture(base, head).check())
+
+    def test_plan_line_cut_with_new_opening_words_passes(self):
+        # A plan line cut from 3,000 to 2,500 bytes, with new opening words, shrank, so it passes.
+        base = with_files(clean(), **{PLAN_A.replace("/", "__"): long_line("old plan opening, one", 3000)})
+        head = with_files(clean(), **{PLAN_A.replace("/", "__"): long_line("new plan opening, two", 2500)})
+        self.assertClean(Fixture(base, head).check())
+
+    def test_plan_long_line_split_into_lower_excess_passes(self):
+        # One 2,300-byte line (300 over the cap) becomes two 2,100-byte lines (200 over in all): the excess shrank.
+        base = with_files(clean(), **{PLAN_A.replace("/", "__"): long_line("split plan", 2300)})
+        head = with_files(clean(), **{PLAN_A.replace("/", "__"): long_line("split plan, first half", 2100)
+                                                              + long_line("split plan, second half", 2100)})
+        self.assertClean(Fixture(base, head).check())
+
+    def test_plan_summed_excess_grown_by_new_long_line_refused(self):
+        # A new 2,050-byte line adds 50 bytes of excess over the cap, so the summed excess grew.
+        base = with_files(clean(), **{PLAN_A.replace("/", "__"): long_line("grow plan", 2100)})
+        head = with_files(clean(), **{PLAN_A.replace("/", "__"): long_line("grow plan", 2100)
+                                                              + long_line("grow plan, extra", 2050)})
+        self.assertRefusals(Fixture(base, head).check(), [("L4", PLAN_A, None)])
 
 
 class IdTests(LedgerCase):
@@ -509,9 +616,85 @@ class IdTests(LedgerCase):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
         self.assertRefusals(Fixture(base, head).check(), [("L5", OPEN, None)])
 
+    def test_done_cite_decision_not_a_file_refused(self):
+        # A decision cite names a decision file. "the decision was" and an unknown slug name none.
+        for line in ("- K7 retire the old check: the decision was made", "- K7 retire the old check: decision no-such-record"):
+            with self.subTest(line=line):
+                head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                               DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, line)})
+                fx = Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT})
+                self.assertRefusals(fx.check(), [("CITE", DONE, line_no(head[DONE], "- K7"))])
+
+    def test_dropped_decision_not_a_file_refused(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        for reason in ("decision was made", "decision no-such-record"):
+            with self.subTest(reason=reason):
+                fx = Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT})
+                self.assertRefusals(fx.check(dropped=["K7=" + reason]), [("CITE", None, None)])
+
+    def test_done_cite_with_real_decision_passes(self):
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                       "- K7 retire the old check: decision " + DECISION_SLUG)})
+        self.assertClean(Fixture(self.base_with_k7(), head, repo_only={DECISION: DECISION_TEXT}).check())
+
+    def test_dropped_id_still_open_refused(self):
+        # K1 is open at the base and at the head, so a --dropped for it names an id that is not gone.
+        ps = Fixture(clean(), clean()).check(dropped=["K1=owner 18:21 CST Dec 3"])
+        self.assertRefusals(ps, [(None, None, None)])
+        self.assertIn("K1", ps[0].message)
+
+
+class AppendOnlyTests(LedgerCase):
+    def assertRefusedOnlyAt(self, problems, path):
+        self.assertTrue(problems, "expected a refusal at %s, got none" % path)
+        self.assertTrue(all(p.path == path for p in problems), "expected refusals only at %s, got %s" % (path, describe(problems)))
+        for p in problems:
+            self.assertTrue(p.remedy, "%s prints no remedy" % p.rule)
+
+    def test_deleted_done_sheet_refused(self):
+        head = dict(clean())
+        del head[DONE]
+        self.assertRefusedOnlyAt(Fixture(clean(), head).check(), DONE)
+
+    def test_deleted_owner_decisions_sheet_refused(self):
+        head = dict(clean())
+        del head[GRIPES]
+        self.assertRefusedOnlyAt(Fixture(clean(), head).check(), GRIPES)
+
+    def test_deleted_owner_line_refused(self):
+        base = with_files(clean(), **{GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_B)})
+        head = with_files(clean(), **{GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_B)})
+        self.assertRefusedOnlyAt(Fixture(base, head).check(), GRIPES)
+
+    def test_deleted_done_line_refused(self):
+        base = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, K6_DONE)})
+        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE)})
+        self.assertRefusedOnlyAt(Fixture(base, head).check(), DONE)
+
+    def absent_plan_case(self):
+        """The base has plan-b.md, and the open sheet names it at the base and at the head. The head lacks the file."""
+        base = with_files(clean(), **{PLAN_B.replace("/", "__"): b"# plan b\n",
+                                       OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K4)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K4)})
+        return base, head
+
+    def test_absent_base_plan_refused(self):
+        base, head = self.absent_plan_case()
+        self.assertRefusedOnlyAt(Fixture(base, head).check(), PLAN_B)
+
+    def test_absent_base_plan_with_named_drop_passes(self):
+        base, head = self.absent_plan_case()
+        self.assertClean(Fixture(base, head).check(dropped=["ledger/group-plans/plan-b.md=owner 18:21 CST Dec 3"]))
+
+    def test_absent_base_plan_dropped_without_cite_refused(self):
+        base, head = self.absent_plan_case()
+        self.assertTrue(Fixture(base, head).check(dropped=["ledger/group-plans/plan-b.md=no reason"]),
+                        "a --dropped for a removed plan with no cite passed")
+
 
 class HandoffTests(LedgerCase):
-    def handoff_case(self, records, handoff_lines=(HANDOFF_PLAN,)):
+    def handoff_case(self, records, handoff_lines=(HANDOFF_PLAN,), name="sess-1.jsonl"):
         """A fixture whose config dir holds the session handoff and its transcript. The config dir stays set until the
         case ends, so a second check (the remedy's) reads the same transcript."""
         fx = Fixture(clean(), clean())
@@ -521,7 +704,7 @@ class HandoffTests(LedgerCase):
         handoff = os.path.join(config, "handoffs", "sess-1.md")
         os.makedirs(os.path.dirname(handoff), exist_ok=True)
         self.write_handoff(handoff, handoff_lines)
-        transcript = os.path.join(config, "projects", "made-up", "sess-1.jsonl")
+        transcript = os.path.join(config, "projects", "made-up", name)
         os.makedirs(os.path.dirname(transcript), exist_ok=True)
         with open(transcript, "w", encoding="utf-8") as handle:
             for rec in records(fx.path(PLAN_A)):
@@ -571,6 +754,19 @@ class HandoffTests(LedgerCase):
         fx, handoff = self.handoff_case(lambda plan: [text_rec("user", "ledger/group-plans/plan-a.md")])
         self.assertRefusals(fx.check(handoff=handoff), [("HANDOFF", handoff, 3)])
 
+    def test_transcript_of_another_session_refused(self):
+        # The pointer is read only in another session's transcript. This session's own transcript holds no read.
+        fx, handoff = self.handoff_case(lambda plan: [BOUNDARY, read_rec(plan)], name="other-session.jsonl")
+        other = os.path.join(os.path.dirname(os.path.dirname(handoff)), "projects", "made-up", "other-session.jsonl")
+        ps = fx.check(handoff=handoff, transcript=other)
+        self.assertTrue(ps, "a transcript named for another session satisfied the handoff pointer")
+        self.assertTrue(all(p.path == handoff for p in ps), "refusals must name the handoff: %s" % describe(ps))
+
+    def test_transcript_named_for_this_session_passes(self):
+        fx, handoff = self.handoff_case(lambda plan: [BOUNDARY, read_rec(plan)])
+        own = os.path.join(os.path.dirname(os.path.dirname(handoff)), "projects", "made-up", "sess-1.jsonl")
+        self.assertClean(fx.check(handoff=handoff, transcript=own))
+
 
 def read_rec(path):
     return {"type": "assistant", "message": {"role": "assistant", "content": [
@@ -590,26 +786,26 @@ BOUNDARY = {"type": "system", "subtype": "compact_boundary", "content": "Convers
 
 
 class CostTests(LedgerCase):
+    def assertOneGitAndOneRead(self, starts):
+        git_starts = [s for s in starts if s.startswith("git")]
+        self.assertEqual(len(git_starts), 1, "a push must start exactly one git process, got %s" % starts)
+        self.assertEqual(len(starts) - len(git_starts), 1, "a push must start one merge-tool read, got %s" % starts)
+
     def test_clean_push_starts_one_git_and_reads_the_merge_tool_once(self):
         fx = Fixture(clean(), clean())
-        starts = []
-        real_popen = subprocess.Popen
-
-        class Counting(real_popen):
-            def __init__(self, args, *rest, **kw):
-                starts.append(os.path.basename(str(args[0] if isinstance(args, (list, tuple)) else args)))
-                super().__init__(args, *rest, **kw)
-
-        subprocess.Popen = Counting
-        try:
-            ps = fx.check()
-        finally:
-            subprocess.Popen = real_popen
+        ps, starts = started_by(fx.check)
         self.assertClean(ps)
-        git_starts = [s for s in starts if s.startswith("git")]
-        self.assertEqual(len(git_starts), 1, "a clean push must start exactly one git process, got %s" % starts)
-        self.assertEqual(len(starts) - len(git_starts), 1, "a clean push must start one merge-tool read, got %s" % starts)
+        self.assertOneGitAndOneRead(starts)
         self.assertEqual(merge_reads(fx.repo), ["--reviewed --json"], "the merge tool is read once, with --reviewed --json")
+
+    def test_decision_cite_read_joins_the_one_git_process(self):
+        # A dropped reason that names a decision reads the decision file in the same git batch: no second git process.
+        base = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K7)})
+        head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3)})
+        fx = Fixture(base, head, repo_only={DECISION: DECISION_TEXT})
+        ps, starts = started_by(lambda: fx.check(dropped=["K7=decision " + DECISION_SLUG]))
+        self.assertClean(ps)
+        self.assertOneGitAndOneRead(starts)
 
 
 class CliTests(LedgerCase):
@@ -648,6 +844,15 @@ class CliTests(LedgerCase):
         self.assertEqual(done.returncode, 0, "a clean push must exit 0: %s" % (done.stdout + done.stderr).decode("utf-8", "replace"))
         self.assertNotEqual(after, before, "a clean push must advance the branch")
         self.assertEqual(git(origin, "rev-parse", after + "^"), before, "the new commit must sit on the base")
+
+    def test_folder_without_readme_exits_as_a_refusal_not_a_crash(self):
+        head = dict(clean())
+        del head["README.md"]
+        done, before, after, _ = self.cli(head, push=False)
+        out = (done.stdout + done.stderr).decode("utf-8", "replace")
+        self.assertNotEqual(done.returncode, 0, "a folder with no README.md must exit non-zero, got %d" % done.returncode)
+        self.assertNotIn("Traceback", out, "a folder with no README.md must refuse in the check, not crash: %s" % out)
+        self.assertIn("README.md", out, "the refusal must name README.md: %s" % out)
 
 
 if __name__ == "__main__":
