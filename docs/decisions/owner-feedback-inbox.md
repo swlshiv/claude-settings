@@ -82,11 +82,16 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   nothing on `stop_hook_active`, so it cannot loop, but it still counts that turn's messages and
   judges repeats (the Repeats bullet). When the session's
   folder is in no git repo, or the layout cannot be read, it checks no ruling or task home and says so
-  in one line. Cost: the homes of one Stop (ruling, task and closed note) take at most 3 git starts beyond
-  the root read, however many items. A `git cat-file` reads every home on `refs/heads/main` and
-  `refs/remotes/origin/main` at once (a `step:<slug>` reads the record branch ref, `override.STEP_REF`). Only
-  the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every ref, shared by all
-  misses. A process keeps each answer a successful read gave; a failed read keeps nothing. The earlier cost
+  in one line. Cost: the homes of one Stop (ruling, task and closed note) take, per repo, at most 3 git
+  starts for a batch that completes, however many items, plus one `git rev-parse` per distinct folder an
+  absolute home names. The Stop's root reads (one per repo top) come first. A `git cat-file` reads every home on
+  `refs/heads/main` and `refs/remotes/origin/main` at once (a `step:<slug>` reads the record branch ref,
+  `override.STEP_REF`). Only the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every
+  ref, shared by all misses; its time limit grows with the misses, up to 30 s. A process keeps each answer a
+  successful read gave; a failed read keeps nothing. When a repo's batch fails (a timeout or a missing git),
+  the Stop remembers it: that repo's homes stand the check down with no further git start, as main's
+  per-item reads did. The verdict differs from main on a failed fast read alone: it falls to the slow path,
+  where main read False. The earlier cost
   grew with the item count, and the all-refs `cat-file` took about 3 s over 3,745 refs: 155 kills of the 60 s
   Stop hook in 6 hours on Dec 3, 2026. The proof is a count of starts, not a clock (`CostTests` in
   `hooks/test_feedback_inbox.py`).

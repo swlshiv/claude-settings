@@ -36,12 +36,14 @@ already-recorded ruling cannot make it cry wolf (item 8;
 spent, because the reader learns to scroll past it."
 
 RESOLUTION, A FIXED NUMBER OF GIT PROCESSES PER RUN. `resolve_values` asks about every home: value of
-a run at once with one `git cat-file --batch-check` call fed `<ref>:<path>` lines on stdin, never one
+a run at once (this hook makes one call per run; a caller with a loop of its own makes one call too)
+with one `git cat-file --batch-check` call fed `<ref>:<path>` lines on stdin, never one
 process per ref or per value, and reads the type back for each: only a `blob` answer resolves, so a
 directory (`tree`) never does. That first call reads only the fast refs (main, origin/main, and the
 record branch for a step path). A value that misses there costs one `git for-each-ref` listing every
 `refs/heads` and `refs/remotes` ref and one more `cat-file` over all refs, shared by every missed
-value. A process keeps each answer a successful git read gave; a failed read keeps none. All calls run
+value; that read's time limit grows with the missed values, up to SLOW_BATCH_TIMEOUT_CAP. A process
+keeps each answer a successful git read gave; a failed read keeps none. All calls run
 with `--literal-pathspecs`, so a value like `*` or `:(glob)**` is looked up as a literal path, never
 expanded. A deleted path resolves through no ref.
 
@@ -85,6 +87,7 @@ MEMORY_DIRNAME = "memory"
 INDEX_FILE = "MEMORY.md"
 FILE_TOOLS = ("Write", "Edit", "MultiEdit")
 GIT_TIMEOUT = 10
+SLOW_BATCH_TIMEOUT_CAP = 3 * GIT_TIMEOUT  # the most one all-refs read may run: it must end well inside the Stop's 60 s limit
 FENCE_MARKERS = ("```", "~~~")
 WRAP_CHARS = ("`", '"', "'")
 FS_NAME_CHAR = re.compile(r"[A-Za-z0-9_.\-]")
@@ -357,18 +360,20 @@ def is_git_work_tree(path):
         current = parent
 
 
-def _run_git(cwd, args, input_text=None):
+def _run_git(cwd, args, input_text=None, timeout=None):
     """Run one git call, `--literal-pathspecs` always set. Return the finished process.
 
     Raises _GitFailure only when git itself could not be trusted to answer at all: the binary
-    is missing, or the call timed out. A plain non-zero exit is returned to the caller like
-    any other result, never raised here -- see _list_refs and _resolve_value for which of
-    those callers turns a non-zero exit into a stand-down and which reads it as "no answer".
+    is missing, or the call timed out (after `timeout` seconds, GIT_TIMEOUT when None). A plain
+    non-zero exit is returned to the caller like any other result, never raised here -- see
+    _list_refs and _batch_types for which of those callers turns a non-zero exit into a
+    stand-down and which reads it as "no answer".
     """
     try:
         return _nowindow.run(
             ["git", "--literal-pathspecs", "-C", cwd] + args,
-            input=input_text, capture_output=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT,
+            input=input_text, capture_output=True, encoding="utf-8", errors="replace",
+            timeout=timeout or GIT_TIMEOUT,
         )
     except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
         raise _GitFailure(str(exc)) from exc
@@ -387,32 +392,22 @@ def _list_refs(cwd):
     return [line for line in run.stdout.splitlines() if line.strip()]
 
 
-def _batch_types(cwd, pairs):
+def _batch_types(cwd, pairs, timeout=None):
     """The object type git names for each `<ref>:<path>` of `pairs` [(ref, path)], in order, or None when the
     read failed. One `git cat-file --batch-check=%(objecttype)` process answers for every pair: it is fed the
     pairs on stdin and prints exactly one line per input line. The custom format prints the bare type
     (`blob`, `tree`, ...) for a found object, and `<input> missing` for a miss, so a whole-line `== "blob"`
     test is exact: a value like `nothere blob` echoed in a miss line never ends in the bare word.
-    A non-zero exit, or an answer that is not one line per pair, is a failed read, never a miss."""
+    A non-zero exit, or an answer that is not one line per pair, is a failed read, never a miss. `timeout` is
+    the call's limit in seconds, GIT_TIMEOUT when None; a timeout raises _GitFailure (see _run_git)."""
     stdin_text = "".join("%s:%s\n" % pair for pair in pairs)
-    run = _run_git(cwd, ["cat-file", "--batch-check=%(objecttype)"], input_text=stdin_text)
+    # Only a limit other than the default is passed on, so a one-path read runs exactly as it always did.
+    extra = {"timeout": timeout} if timeout and timeout != GIT_TIMEOUT else {}
+    run = _run_git(cwd, ["cat-file", "--batch-check=%(objecttype)"], input_text=stdin_text, **extra)
     if run.returncode != 0:
         return None
     lines = run.stdout.splitlines()
     return [ln.strip() for ln in lines] if len(lines) == len(pairs) else None
-
-
-def _resolve_value(cwd, refs, git_path):
-    """True when ANY ref's tree holds a blob (never a tree/directory) at `git_path`.
-
-    One cat-file call answers for every ref at once rather than one process per ref. A non-zero
-    exit, or an object of any type but `blob` or missing outright, reads as "this value does not
-    resolve" -- never a stand-down: see the module docstring.
-    """
-    if not refs:
-        return False
-    types = _batch_types(cwd, [(ref, git_path) for ref in refs])
-    return types is not None and "blob" in types
 
 
 MAIN_REFS = ("refs/heads/main", "refs/remotes/origin/main")
@@ -484,7 +479,9 @@ def resolve_values(values, cwd):
     answers = {path: True for path in paths if path not in missed}
     if missed:
         refs = _list_refs(cwd)  # a repo git cannot read raises _GitFailure: see _list_refs
-        types = _batch_types(cwd, [(ref, path) for path in missed for ref in refs]) if refs else []
+        # The all-refs read takes seconds per path over thousands of refs, so its limit grows with the paths it reads.
+        limit = min(GIT_TIMEOUT * len(missed), SLOW_BATCH_TIMEOUT_CAP)
+        types = _batch_types(cwd, [(ref, path) for path in missed for ref in refs], timeout=limit) if refs else []
         for index, path in enumerate(missed):
             answers[path] = types is not None and "blob" in types[index * len(refs):(index + 1) * len(refs)]
             if types is not None:  # a failed cat-file stores nothing
@@ -502,14 +499,14 @@ def value_resolves(value, cwd):
 
 # ------------------------------------------------------------------ per-file check
 
-def check_file(full_path, display_name, cwd):
-    """Return [(display_name, section_label), ...] for each section of `full_path` that has
-    no home: line, or whose home: value does not resolve."""
+def file_homes(full_path, display_name):
+    """Return [(display_name, section_label, home value or None), ...] for each written section of
+    `full_path`: None when the section has no home: line."""
     with open(full_path, "r", encoding="utf-8") as f:
         text = f.read()
     frontmatter_home = _frontmatter_home(text)
     body_text = strip_frontmatter(text)
-    findings = []
+    sections = []
     for index, (heading, body) in enumerate(split_sections(body_text)):
         if not any(line.strip() for line, _fenced in body):
             continue
@@ -521,13 +518,17 @@ def check_file(full_path, display_name, cwd):
             if m:
                 home_value = m.group(1)
                 break
-        if home_value is None:
-            findings.append((display_name, _section_label(heading)))
-            continue
-        home_value = _unwrap(home_value.strip())
-        if not value_resolves(home_value, cwd):
-            findings.append((display_name, _section_label(heading)))
-    return findings
+        if home_value is not None:
+            home_value = _unwrap(home_value.strip())
+        sections.append((display_name, _section_label(heading), home_value))
+    return sections
+
+
+def check_homes(sections, cwd):
+    """Return [(display_name, section_label), ...] for each of `sections` (file_homes rows) that has no
+    home: line, or whose home: value does not resolve. One resolve_values call reads every value."""
+    resolved = resolve_values([value for _name, _label, value in sections if value is not None], cwd)
+    return [(name, label) for name, label, value in sections if value is None or not resolved[value]]
 
 
 # ------------------------------------------------------------------ orchestration
@@ -563,13 +564,13 @@ def run(hook):
     if not written:
         return ""
 
-    findings = []
+    sections = []
     for name in candidate_names:
         if name not in written:
             continue
         full = os.path.join(memory_dir, name)
         try:
-            findings.extend(check_file(full, name, cwd))
+            sections.extend(file_homes(full, name))
         except (OSError, UnicodeDecodeError):
             # This one file could not be read (not UTF-8, permission denied, vanished
             # since find_memory_files listed it, ...). Skip only it, per the FAIL OPEN
@@ -577,6 +578,7 @@ def run(hook):
             # findings this turn, and must never itself stand the whole hook down either.
             continue
 
+    findings = check_homes(sections, cwd)
     if not findings:
         return ""
 

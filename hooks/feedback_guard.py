@@ -22,8 +22,9 @@ a turn end in these cases:
     reported as "<path> is not a tracked <kind> home", with the homes listed (kind_homes). A task item,
     open or closed, may instead name `step:<slug>`: it passes when roadmap/data/steps/<slug>.json is a blob
     on some ref, resolved as a closed note's step home is (Homes._held). A ruling never names a step. Cost:
-    the rev-parse, for-each-ref and cat-file reads a closed note runs, inside the Stop process, once per
-    task item homed to a step. When the cwd is in no git repo, or the layout cannot be read, these homes
+    the Stop's homes share the reads of Homes.prefetch (a ruling, a task and a closed note alike), inside the
+    Stop process: per repo at most 3 git starts, plus one rev-parse per distinct folder an absolute home names,
+    however many items. When the cwd is in no git repo, or the layout cannot be read, these homes
     pass unchecked and a systemMessage says so;
   - an open page item (`[page] -> page:<n>`: the owner answers waiting-page item n; checked in
     every block that holds one, burst or not; a `[closed]` one is never checked) has a home that is not
@@ -106,8 +107,8 @@ a turn end in these cases:
     whole token after the home, with trailing text allowed (CLOSED_TOKEN), or by `[closed]` at the
     line end. A closed `[question] -> answered` is never checked. Risk kind: likely risk. F88 (a
     closed note with no step, record or answer behind it) is the related incident, not a measured
-    one. Cost: git rev-parse, for-each-ref and cat-file, inside the Stop process, per closed note
-    homed to a file or a step. When the cwd is in no git repo, the check passes and a systemMessage
+    one. Cost: the shared reads of Homes.prefetch, inside the Stop process: per repo at most 3 git
+    starts, plus one rev-parse per distinct folder an absolute home names, however many closed notes. When the cwd is in no git repo, the check passes and a systemMessage
     says so;
   - an open standing item has an id that is not a whole token in the handoff;
   - audit-hold-defer (decision owner-feedback-inbox; decision precompact-handoff, item 16). While the compaction-audit hold
@@ -468,10 +469,28 @@ class Homes:
         self._filed = None  # (numbers or None, branch, folder), read once per Stop
         self._top = None  # (the cwd's repo top or None,), read once per Stop
         self._templated = {}  # (branch, slug) -> whether the step file holds TEMPLATE_DIR, read once per Stop
+        self._roots = {}  # folder -> its repo top or None, one rev-parse per folder per Stop
+        self._unread = {}  # repo top -> the _GitFailure its prefetch hit; its homes stand down as main's per-item reads do
 
     def _root(self, where):
-        run = ruling_home._run_git(where, ["rev-parse", "--show-toplevel"])
-        return os.path.realpath(run.stdout.strip()) if run.returncode == 0 and run.stdout.strip() else None
+        if where not in self._roots:  # a read that fails raises before this stores anything
+            run = ruling_home._run_git(where, ["rev-parse", "--show-toplevel"])
+            self._roots[where] = os.path.realpath(run.stdout.strip()) if run.returncode == 0 and run.stdout.strip() else None
+        return self._roots[where]
+
+    def _absolute_place(self, found):
+        """(repo top, repo-relative path) of an absolute path, or None when its folder is in no git repo."""
+        parent = os.path.dirname(found)
+        root = self._root(parent) if os.path.isdir(parent) else None
+        if root is None:
+            return None
+        return root, os.path.relpath(os.path.realpath(found), root).replace(os.sep, "/")
+
+    def _read_ok(self, root):
+        """Raises the failure the Stop's prefetch of `root` hit. Main reads each home in its own git call, so a git
+        that cannot answer there stands the check down."""
+        if root in self._unread:
+            raise self._unread[root]
 
     def _repos(self):
         """The repo tops a relative home is judged in: the one the inbox sidecar binds (where the session worked)
@@ -490,11 +509,10 @@ class Homes:
         when it is in no repo. A relative path gives one pair per repo of `_repos`; none, with no error,
         when the session's folder and the Stop's cwd are both in none: the check stands down."""
         if os.path.isabs(found):
-            parent = os.path.dirname(found)
-            root = self._root(parent) if os.path.isdir(parent) else None
-            if root is None:
+            place = self._absolute_place(found)
+            if place is None:
                 return [], "names %s, which is in no git repo" % found
-            return [(root, os.path.relpath(os.path.realpath(found), root).replace(os.sep, "/"))], None
+            return [place], None
         roots = self._repos()
         if not roots:
             self._stand_down("the session's folder is in no git repo", closed)
@@ -512,6 +530,7 @@ class Homes:
         held, read, failed = not places, not places, None
         for root, rel in places:  # a repo git cannot read is skipped; a readable one still decides
             try:
+                self._read_ok(root)
                 held = ruling_home.value_resolves(rel, root) or held
                 read = True
             except ruling_home._GitFailure as e:
@@ -542,6 +561,7 @@ class Homes:
             reasons, failed = [], None
             for root, rel in places:  # a repo whose read fails is skipped; a readable one still decides
                 try:
+                    self._read_ok(root)
                     reasons.append(self._judge(layout, item_id, kind, root, rel, grant))
                 except (layout.LayoutError, ruling_home._GitFailure) as e:
                     failed = failed or e
@@ -582,15 +602,28 @@ class Homes:
 
     def prefetch(self, blocks):
         """Reads every home the Stop will check in one go, so each later `value_resolves` answers from the
-        memo: one cat-file for the homes on main or the record branch, and the all-refs read once for the
-        rest, however many items. It reads only a home the per-item check would reach (a relative path whose
-        form passes), so a bad-form home costs no all-refs read. A read that cannot run is left to the per-item
-        check, which stands the Stop down."""
+        memo. Per repo at most 3 git starts for a batch that completes: one cat-file for the homes on main or
+        the record branch, then one for-each-ref and one all-refs cat-file for the rest, however many items.
+        Beyond that, one rev-parse per distinct folder an absolute home names. A home the per-item check
+        would not reach (a bad form) is not read. A git that cannot answer ends the prefetch: a repo whose
+        batch fails is remembered, and its homes stand the Stop down without a second git start."""
         try:
             import layout  # lint/layout.py, the one home of where each kind lives
         except ImportError:
             return
-        wanted = {}  # repo top -> homes to read
+        try:
+            wanted = self._wanted_homes(layout, blocks)  # repo top -> homes to read
+        except ruling_home._GitFailure:
+            return  # the per-item reads meet the same failure and stand the check down
+        for root, paths in wanted.items():
+            try:
+                ruling_home.resolve_values(paths, root)
+            except ruling_home._GitFailure as failure:
+                self._unread[root] = failure
+
+    def _wanted_homes(self, layout, blocks):
+        """{repo top: homes} for each ruling, task and closed-note home that the per-item check reads from git."""
+        wanted = {}
         for b in blocks:
             grant = is_grant(norm(b["text"]))
             for ln in b["items"]:
@@ -604,27 +637,27 @@ class Homes:
                     form = not step
                 elif it[3] and it[1].startswith("[note]"):  # a closed note: the file or step a close names
                     word = home_word(it[1])
-                    if PAGE_HOME.fullmatch(word) or word in (NOT_A_GRANT, NOT_PAGE_FORM)                             or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY:
+                    if (PAGE_HOME.fullmatch(word) or word in (NOT_A_GRANT, NOT_PAGE_FORM)
+                            or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY):
                         continue
                     step = step_home(it[1])
                     path, kind, form = STEP_PATH % step.group(1) if step else home_path(it[1]), None, False
                 else:
                     continue
-                if os.path.isabs(path):
-                    continue  # an absolute path is located in its own repo, per item
-                rel = os.path.normpath(path).replace(os.sep, "/")
-                for root in self._repos():
+                if os.path.isabs(path):  # an absolute path is read in its own repo
+                    place = self._absolute_place(path)
+                    places = [place] if place else []
+                else:
+                    rel = os.path.normpath(path).replace(os.sep, "/")
+                    places = [(root, rel) for root in self._repos()]
+                for root, rel in places:
                     try:
                         if form and self._form_reason(layout, "", kind, root, rel, grant):
                             continue
                     except layout.LayoutError:
                         continue
-                    wanted.setdefault(root, []).append(path)
-        for root, paths in wanted.items():
-            try:
-                ruling_home.resolve_values(paths, root)
-            except ruling_home._GitFailure:
-                pass
+                    wanted.setdefault(root, []).append(rel)
+        return wanted
 
     def closed_problem(self, item_id, rest):
         """None when a closed note's home is a page, a not-a-grant or not-page-form verdict, a `step:<slug>` whose step file
