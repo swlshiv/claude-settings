@@ -31781,10 +31781,25 @@ class DraftReady(CloudSession):
         """-> the paths that commit `sha` changes, against its first parent."""
         return sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
 
+    def tracked_names(self, sha):
+        """-> the paths commit `sha` tracks. The commit lands on origin by a push, so origin is fetched first."""
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return sh(self.co, "git", "ls-tree", "-r", "--name-only", sha).split()
+
+    def verified_runs(self, sha):
+        """-> the generator runs that the ready pass's Verified line of commit `sha` names, in the order written. None when the commit
+        carries no such line, or more than one."""
+        end = " -> each exited 0 and the tree changed"
+        lines = [line for line in self.commit_message(sha).splitlines() if line.startswith("Verified: ") and line.endswith(end)]
+        return lines[0][len("Verified: "):-len(end)].split("; ") if len(lines) == 1 else None
+
     def test_a_ready_pass_rebuilds_a_stale_catalog_in_one_commit_and_the_catalog_check_then_passes(self):
         self.use_fake_generator()
         self.hook_catalog_check_on_main()
         head = self.lane(101, files={"hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n"})
+        tracked = self.tracked_names(head)
+        self.assertIn(merge.CATALOG_PAGE, tracked, "scope: the head tracks no catalog, so the pass names no catalog run: " + str(tracked))
+        self.assertNotIn(CONCEPT_PAGE, tracked, "scope: the head tracks a concept page, so the pass may name a concept run: " + str(tracked))
         self.host.batch_pulls[101]["draft"] = True
         with self.ready_check_answers("pass", generator=True) as ran:
             rc, out = self.run_merge("101", "--confirm")
@@ -31795,7 +31810,8 @@ class DraftReady(CloudSession):
         self.assertEqual(len(pushed), 1, "the ready pass pushed more than one commit for its pages: %s" % pushed)
         self.assertEqual(self.parents(pushed[-1]), [head], "the page commit does not stack on the lane's head: " + out)
         message = self.commit_message(pushed[-1])
-        self.assertIn(merge.VERIFIED_PAGES, message, "the ready pass's commit for two generated pages does not carry the pass's Verified line: " + message)
+        plain = "python3 lint/" + os.path.basename(REAL_GENERATOR)  # the plain run: the catalog's own write, as rebuild_pages starts it
+        self.assertEqual(self.verified_runs(pushed[-1]), [merge._GENERATOR, plain], "the ready pass's Verified line does not name exactly the runs it made (records, then the catalog): " + message)
         self.assertIn(f"Drops-lines: {merge.CATALOG_PAGE} -- ", message, "the ready pass's commit does not drop the rebuilt catalog's lines: " + message)
         self.assertEqual(rc, 0, "the draft with a rebuilt catalog exited %s, not 0: %s" % (rc, out))
         self.assertEqual(self.host.readies, [101], "the catalog check did not let the draft go ready once: " + out)
@@ -31830,6 +31846,9 @@ class DraftReady(CloudSession):
         concept_store(self, "Keep the merge pilot small.")
         self.hook_catalog_check_on_main()
         head = self.lane(101, files={CONCEPT_PAGE: concept_page_text()})
+        tracked = self.tracked_names(head)
+        self.assertIn(CONCEPT_PAGE, tracked, "scope: the head tracks no concept page, so the pass names no concept run: " + str(tracked))
+        self.assertNotIn(merge.CATALOG_PAGE, tracked, "scope: the head tracks a catalog, so the pass may name a catalog run: " + str(tracked))
         self.host.batch_pulls[101]["draft"] = True
         with self.ready_check_answers("pass", generator=True) as ran:
             rc, out = self.run_merge("101", "--confirm")
@@ -31841,7 +31860,8 @@ class DraftReady(CloudSession):
         self.assertEqual(self.parents(pushed[-1]), [head], "the page commit does not stack on the lane's head: " + out)
         message = self.commit_message(pushed[-1])
         self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass's commit drops the concept page's lines, which its silent-undo check does not need: " + message)
-        self.assertIn(merge.VERIFIED_PAGES, message, "the ready pass's commit for a concept page does not carry the pass's Verified line: " + message)
+        concept = "python3 lint/" + os.path.basename(REAL_GENERATOR) + " --concepts"  # the concept write, as rebuild_pages starts it
+        self.assertEqual(self.verified_runs(pushed[-1]), [merge._GENERATOR, concept], "the ready pass's Verified line does not name exactly the runs it made (records, then the concept pages): " + message)
         self.assertEqual(rc, 0, "the draft with a rebuilt concept page exited %s, not 0: %s" % (rc, out))
         self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
 
