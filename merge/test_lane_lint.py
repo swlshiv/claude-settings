@@ -6066,11 +6066,11 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         self.posts = []
         self.host.post_comment = lambda n, body: self.posts.append((n, body))  # the fake host's seam, recorded for each case
 
-    def lane_streams(self, *argv, host=None):
+    def lane_streams(self, *argv, host=None, ambient=None):
         """-> (rc, stdout, stderr) of merge in the lane checkout, outside the cloud as LaneLint runs it. host None is the fake. The caller's GH_TOKEN and
-        GITHUB_TOKEN are unset, so a case sees only the token its fake gh seeds."""
+        GITHUB_TOKEN are unset, so a case sees only the token its fake gh seeds. `ambient` ({name: value}) sets more of the parent's environment for this run."""
         out, err = io.StringIO(), io.StringIO()
-        with self.cloud(CLAUDE_CODE_REMOTE=None, GH_TOKEN=None, GITHUB_TOKEN=None):
+        with self.cloud(**{"CLAUDE_CODE_REMOTE": None, "GH_TOKEN": None, "GITHUB_TOKEN": None, **(ambient or {})}):
             try:
                 rc = self.run_merge(*argv, host=host, stdout=out, stderr=err)[0]
             except SystemExit as e:
@@ -6130,6 +6130,32 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         self.assertIn(f"Head: {head}", lines, "the comment does not name the head the lint read:\n" + body)
         self.assertIn("Result: PASS", lines, "the comment does not say PASS:\n" + body)
 
+    def token_leaks(self, out, err):
+        """-> the places the owner token reached in one run: stdout, stderr, the argv of each gh call, the --input file of a call, the calls log,
+        each posted body, and each file under this case's folder. [] when it reached none."""
+        marker, labels = self.OWNER_TOKEN, self.call_labels()
+        posted = "\n".join(p["body"] for p in (tm.GhHalf.gh_state(self, "posted") or []))
+        places = {"stdout": out, "stderr": err, "the argv of each gh call": "\n".join(json.dumps(c["argv"]) for c in labels),
+                  "calls.log": tm.GhHalf.calls(self), "the posted body": posted}
+        leaked = [name for name, text in places.items() if marker in text]
+        if any(c["input_has_token"] for c in labels):
+            leaked.append("the --input file of a gh call")
+        return leaked + ["a file under this case's folder: " + p for p in self.files_with(marker)]
+
+    def failed_pass_post(self, post_fail):
+        """The lane-lint PASS as the real Host, with the owner's token seeded and its post refused with `post_fail` (the text the fake gh prints).
+        -> (rc, stdout, stderr). Scope first: the one post went out under the owner's token, and the lint named that it was not posted."""
+        tm.install_gh_shim(self)
+        self.seed_owner_token(checks_seq=[[("touched", "pass", "")]], post_fail=post_fail)
+        self.use_ci_job(PASSING, 0)
+        tmp = os.path.join(self.t, "tmp-seen")  # the product's temp files land here, so token_leaks reads them
+        os.makedirs(tmp)
+        with unittest.mock.patch.object(tempfile, "tempdir", tmp):
+            rc, out, err = self.lane_streams("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(self.post_labels(), ["owner"], "precondition: the refused post did not carry the owner's token:\n" + out + err)
+        self.assertIn("was not posted", out, "the refused post named no reason it was not posted:\n" + out + err)
+        return rc, out, err
+
     def test_a_pass_posts_one_comment_naming_the_marker_the_head_and_the_verdict(self):
         head = self.head("feat")
         self.use_ci_job(PASSING, 0)
@@ -6172,6 +6198,16 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         lines = [l for l in out.splitlines() if "will not count" in l]
         self.assertTrue(any(GH_DEFAULT_LOGIN in l for l in lines), "no line says the PASS will not count and names %s:\n%s" % (GH_DEFAULT_LOGIN, out))
 
+    def test_when_the_token_read_fails_on_the_owners_own_login_no_line_says_it_will_not_count(self):  # red on the old code: the line prints whatever the active login; its green control is the case above, whose active login is not the owner's
+        tm.install_gh_shim(self)
+        tm.GhHalf.set(self, login=GH_DEFAULT_LOGIN, checks_seq=[[("touched", "pass", "")]], label_calls=True)  # the active login is the owner's; no owner token is seeded, so the read fails
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.post_labels(), ["none"], "precondition: the PASS post did not go under the active login with no token:\n" + out)
+        lines = [l for l in out.splitlines() if "will not count" in l]
+        self.assertEqual(lines, [], "the active login is the owner's, so the PASS counts, and a line still says it will not:\n" + out)
+
     def test_the_owner_token_reaches_no_stream_argv_file_or_comment_body(self):  # the scope (the owner-token post) is checked first; the leak checks below it are a guard, green on the old code, which posts with no token
         tm.install_gh_shim(self)
         self.seed_owner_token(checks_seq=[[("touched", "pass", "")]])
@@ -6182,15 +6218,45 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
             rc, out, err = self.lane_streams("--lane-lint", "7", host=merge.Host())
         self.assertEqual(rc, 0, out + err)
         self.assertEqual(self.post_labels(), ["owner"], "precondition: the PASS post did not carry the owner's token, so there is no token to keep out:\n" + out)
-        marker, labels = self.OWNER_TOKEN, self.call_labels()
-        posted = "\n".join(p["body"] for p in (tm.GhHalf.gh_state(self, "posted") or []))
-        places = {"stdout": out, "stderr": err, "the argv of each gh call": "\n".join(json.dumps(c["argv"]) for c in labels),
-                  "calls.log": tm.GhHalf.calls(self), "the posted body": posted}
-        leaked = [name for name, text in places.items() if marker in text]
-        if any(c["input_has_token"] for c in labels):
-            leaked.append("the --input file of a gh call")
+        leaked = self.token_leaks(out, err)
         self.assertEqual(leaked, [], "the owner token reached: " + ", ".join(leaked))
-        self.assertEqual(self.files_with(marker), [], "the owner token was written to a file under this case's folder")
+
+    def test_a_refused_post_that_echoes_the_owner_token_keeps_it_out_of_every_stream(self):  # control: green on the old code, since a 4xx's text is scrubbed before its Stop
+        rc, out, err = self.failed_pass_post(tm.rest_err(422, f"Validation Failed {self.OWNER_TOKEN}"))
+        self.assertEqual(rc, 0, out + err)
+        leaked = self.token_leaks(out, err)
+        self.assertEqual(leaked, [], "a refused post that echoed the owner token let it reach: " + ", ".join(leaked))
+
+    def test_a_network_stop_on_the_post_that_echoes_the_owner_token_keeps_it_out_of_every_stream(self):  # red on the old code: a network stop skips the scrub, and lane_lint prints the stop
+        rc, out, err = self.failed_pass_post(tm.rest_err(502, f"Bad Gateway {self.OWNER_TOKEN}"))
+        self.assertEqual(rc, 0, out + err)
+        leaked = self.token_leaks(out, err)
+        self.assertEqual(leaked, [], "a network stop on the post that echoed the owner token let it reach: " + ", ".join(leaked))
+
+    def test_a_rejected_owner_token_retries_the_post_once_under_the_active_login_and_says_it_will_not_count(self):  # red on the old code: the refused post is not retried
+        tm.install_gh_shim(self)
+        self.seed_owner_token(checks_seq=[[("touched", "pass", "")]], post_rejects_token=True)  # GitHub answers 401 to a post that carries the owner's token
+        head = self.head("feat")
+        self.use_ci_job(PASSING, 0)
+        rc, out = self.lane("--lane-lint", "7", host=merge.Host())
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.post_labels(), ["owner", "none"], "a post GitHub refused for the owner's token did not retry once under the active login:\n" + out)
+        posted = [(p["n"], p["body"]) for p in (tm.GhHalf.gh_state(self, "posted") or [])]
+        self.assert_pass_comment(posted, head, out)
+        lines = [l for l in out.splitlines() if "will not count" in l]
+        self.assertTrue(any(GH_DEFAULT_LOGIN in l for l in lines), "the retried PASS posted under the active login, and no line says it will not count and names %s:\n%s" % (GH_DEFAULT_LOGIN, out))
+
+    def test_the_token_read_takes_no_gh_token_from_the_parent_environment(self):  # red on the old code: `gh auth token --user` inherits the parent's GH_TOKEN
+        tm.install_gh_shim(self)
+        self.seed_owner_token(checks_seq=[[("touched", "pass", "")]])
+        self.use_ci_job(PASSING, 0)
+        ambient = "ambient-gh-token-4e8b13c9"  # a GH_TOKEN the parent holds, and not the owner's: the token read must not carry it
+        rc, out, err = self.lane_streams("--lane-lint", "7", host=merge.Host(), ambient={"GH_TOKEN": ambient})
+        self.assertEqual(rc, 0, out + err)
+        reads = [c for c in self.call_labels() if c["argv"][:2] == ["auth", "token"]]
+        self.assertEqual(len(reads), 1, "precondition: the owner's token was read once, by `gh auth token --user`:\n" + out + err)
+        self.assertEqual(reads[0]["label"], "none", "`gh auth token --user` ran with GH_TOKEN from the parent environment, not with none:\n" + out + err)
+        self.assertEqual(self.post_labels(), ["owner"], "the owner's token read did not reach the PASS post:\n" + out + err)
 
     def test_a_fail_posts_no_comment_and_refuses(self):  # control: green on the old code
         self.use_ci_job(FAILING, 1)
@@ -6224,8 +6290,8 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
         rc, out = self.lane("--lane-lint", "7", host=merge.Host())
         self.assertEqual(rc, 0, "a PASS whose comment failed to post did not exit 0:\n" + out)
         self.assertTrue(pass_lines(out), "a PASS whose comment failed to post printed no PASS line:\n" + out)
-        reasons = [l for l in out.splitlines() if "lane-lint" in l.lower() and "comment" in l.lower() and not l.startswith("PASS:")]
-        self.assertTrue(reasons, "a PASS whose comment failed to post printed no reason line that names the lane-lint comment:\n" + out)
+        reasons = [l for l in out.splitlines() if "was not posted" in l]
+        self.assertTrue(reasons, "a PASS whose comment failed to post printed no reason line that says the lane-lint comment was not posted:\n" + out)
         printed = out[out.index(reasons[0]):]  # the reason on, where the comment body to post by hand must print
         for part in (LANE_LINT_MARKER, "PR: #7", f"Head: {head}", "Result: PASS"):
             self.assertIn(part, printed, "a failed post printed no `%s` line of the comment body to post by hand, after the reason:\n%s" % (part, out))
