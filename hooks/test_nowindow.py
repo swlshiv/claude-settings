@@ -16,8 +16,8 @@ Pins the contract that lint/test_no_window_spawn.py relies on:
   input=None. A no-window child cannot use an inherited console stdin. The suite patches fstat(0) for the type.
 - Elsewhere the wrapper adds no creationflags key. The kwargs reach subprocess unchanged.
 - ShellJob (Windows only, SKIP elsewhere): the shell-job keeper on Git Bash, end to end. The hook rewrites a
-  background Bash call, the rewrite runs in Git Bash, and the test ends the shell alone. Each child and
-  grandchild must end with it. Controls: a release then a quick exit keeps a daemon; a keeper killed mid-run
+  background Bash call, the rewrite runs in Git Bash, and the test ends the Git launcher alone, then the real
+  shell alone. Each child and grandchild must end with it. A stub python first on PATH must not stop the keeper. Controls: a release then a quick exit keeps a daemon; a keeper killed mid-run
   kills nothing; a failed keeper runs the original with its return code; the hook writes no file under TEMP.
 """
 import ast
@@ -25,6 +25,7 @@ import contextlib
 import importlib.util
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -371,6 +372,7 @@ class GhStartsResolve(unittest.TestCase):
 STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 KEEPER = os.path.join(HERE, "_nowindow.py")
 WAIT_BOUND = 30.0  # the test's own bound on a wait: a condition is polled, never slept for
+BAD_PID = 2147483640  # no process has this pid: the keeper's OpenProcess fails on it
 HOLD = 3.0  # a negative check: the pid must stay alive for this window (polled)
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 ERROR_ACCESS_DENIED = 5
@@ -511,30 +513,74 @@ class ShellJob(unittest.TestCase):
         with open(os.path.join(self.dir, "out.txt"), "rb") as f:
             return f.read().decode("utf-8", "replace")
 
-    def stub_python_folder(self):
-        """A folder whose python and python3 exit 1, so the keeper cannot start."""
+    def stub_python_folder(self, marker=None):
+        """A folder whose python and python3 exit 1, so the keeper cannot start. With marker, each stub first writes a
+        line to that file, so a case can tell that a stub ran."""
         stubs = os.path.join(self.dir, "stubs")
         os.makedirs(stubs)
         for name in ("python", "python3"):
             path = os.path.join(stubs, name)
+            touch = "echo stub-ran >> %s\n" % shlex.quote(self.posix(marker)) if marker else ""
             with open(path, "w", encoding="utf-8", newline="\n") as f:
-                f.write("#!/bin/sh\nexit 1\n")
+                f.write("#!/bin/sh\n" + touch + "exit 1\n")
             os.chmod(path, 0o755)
         return stubs
 
-    def test_ending_the_shell_alone_ends_every_child(self):
+    def test_ending_the_launcher_alone_ends_every_child(self):
+        # Ends Git's bin\bash.exe launcher, not the shell it started: the keeper waits on the launcher too.
         rewritten = self.hook_rewrite(self.original("hold"))
         self.assertIsNotNone(rewritten, "the hook rewrote no background command on nt: no keeper prefix")
         proc = self.start_shell(rewritten)
         self.assertTrue(wait_for(self.pids_written), "the rewritten command never started its child")
         parent, child = self.read_pids()
         self.assertTrue(pid_alive(parent) and pid_alive(child), "scope: a child is not alive before the stop")
-        proc.kill()  # TerminateProcess on the shell alone, no /T
+        proc.kill()  # TerminateProcess on the Git launcher alone, no /T
         proc.wait(timeout=WAIT_BOUND)
         wait_for(lambda: not pid_alive(parent) and not pid_alive(child))
-        self.assertFalse(pid_alive(parent), "the python parent survived the death of its shell")
-        self.assertFalse(pid_alive(child), "the python child survived the death of its shell")
+        self.assertFalse(pid_alive(parent), "the python parent survived the death of its Git launcher")
+        self.assertFalse(pid_alive(child), "the python child survived the death of its Git launcher")
         self.assertEqual(os.listdir(self.tmp), [], "the rewritten job wrote a file under TEMP")
+
+    def test_ending_the_real_shell_alone_ends_every_child(self):
+        # The shell writes its own Windows pid first (/proc/$$/winpid, the pid the keeper gets). The case ends that
+        # process, the child of the Git launcher, and not the launcher. Red on the pre-keeper commit 14eb536, where no
+        # keeper joins the shell to its job; the fallback runs the original unchanged there.
+        shellpid = os.path.join(self.dir, "shellpid.txt")
+        original = "cat /proc/$$/winpid > %s\n%s" % (shlex.quote(self.posix(shellpid)), self.original("hold"))
+        rewritten = self.hook_rewrite(original) or original
+        proc = self.start_shell(rewritten)
+        self.assertTrue(wait_for(self.pids_written), "the command never started its child")
+        parent, child = self.read_pids()
+        self.assertTrue(wait_for(lambda: os.path.exists(shellpid) and os.path.getsize(shellpid) > 0), "the shell never wrote its pid")
+        with open(shellpid, encoding="utf-8") as f:
+            shell = int(f.read().strip())
+        self.pids.append(shell)
+        _rows, kids, _err = load_helper().win_process_table()
+        self.assertIn(str(shell), kids.get(str(proc.pid), []), "scope: the real shell is not the child of its Git launcher")
+        self.assertTrue(pid_alive(shell) and pid_alive(parent) and pid_alive(child),
+                        "scope: the shell or a child is not alive before the stop")
+        os.kill(shell, signal.SIGTERM)  # TerminateProcess on the real shell alone, no /T
+        wait_for(lambda: not pid_alive(shell) and not pid_alive(parent) and not pid_alive(child))
+        self.assertFalse(pid_alive(parent), "the python parent survived the death of its real shell")
+        self.assertFalse(pid_alive(child), "the python child survived the death of its real shell")
+        self.assertEqual(os.listdir(self.tmp), [], "the rewritten job wrote a file under TEMP")
+
+    def test_a_stub_python_first_on_path_still_ends_every_child(self):
+        # The rewrite must run the hook's own interpreter, not `python` from PATH. The stub is first on PATH and
+        # exits at once; the working python is behind it. The marker says a stub ran (the cause of a red).
+        rewritten = self.hook_rewrite(self.original("hold"))
+        self.assertIsNotNone(rewritten, "the hook rewrote no background command on nt: no keeper prefix")
+        marker = os.path.join(self.dir, "stub-ran.txt")
+        proc = self.start_shell(rewritten, path_front=(self.stub_python_folder(marker),))
+        self.assertTrue(wait_for(self.pids_written), "the rewritten command never started its child")
+        parent, child = self.read_pids()
+        self.assertTrue(pid_alive(parent) and pid_alive(child), "scope: a child is not alive before the stop")
+        self.assertFalse(os.path.exists(marker), "the rewrite ran `python` from PATH (a stub), not the hook's own interpreter")
+        proc.kill()  # TerminateProcess on the Git launcher alone, as the launcher case does
+        proc.wait(timeout=WAIT_BOUND)
+        wait_for(lambda: not pid_alive(parent) and not pid_alive(child))
+        self.assertFalse(pid_alive(parent), "the python parent survived its shell: no keeper joined the shell to its job")
+        self.assertFalse(pid_alive(child), "the python child survived its shell: no keeper joined the shell to its job")
 
     def test_release_then_quick_exit_keeps_a_daemon(self):
         # Holds on main too: with no keeper the command runs unchanged, and nothing ends the daemon.
@@ -552,6 +598,16 @@ class ShellJob(unittest.TestCase):
         code = proc.wait(timeout=WAIT_BOUND)
         self.assertIn("ran", self.output(), "the original did not run after the keeper failed to start")
         self.assertEqual(code, 7, "the original's return code was not kept after the keeper failed")
+        # The keeper is given a pid that does not exist: it prints an error and exits, and the original still runs.
+        rewritten = self.hook_rewrite("echo ran; exit 7")
+        self.assertIsNotNone(rewritten, "scope: the hook rewrote no background command on nt")
+        self.assertFalse(pid_alive(BAD_PID), "scope: the bad pid %d is alive" % BAD_PID)
+        command, named = re.subn(r"\$\(cat /proc/\$\$/winpid\)", str(BAD_PID), rewritten)
+        self.assertEqual(named, 1, "scope: the rewrite names the shell's pid %d times, want once" % named)
+        proc = self.start_shell(command)
+        code = proc.wait(timeout=WAIT_BOUND)
+        self.assertIn("ran", self.output(), "the original did not run after the keeper got a pid that does not exist")
+        self.assertEqual(code, 7, "the original's return code was not kept after the keeper got a pid that does not exist")
 
     def test_the_hook_writes_no_file_on_nt(self):
         # Holds on main too: a non-posix background call makes no file under TEMP. The job makes its own files when it runs.

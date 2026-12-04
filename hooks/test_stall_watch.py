@@ -645,9 +645,16 @@ def stall_report_lists_lock_path():
     return problems
 
 
+def interpreter_form(word):
+    """A program word as one form: quotes off, forward slashes, lower case, and an MSYS drive (/c/) read as C:/."""
+    word = word.strip("'\"").replace("\\", "/").lower()
+    m = re.match(r"^/([a-z])/", word)
+    return m.group(1) + ":/" + word[3:] if m else word
+
+
 @case
 def non_posix_hook_rewrites_only_a_background_call():
-    """5. on a non-posix os.name a foreground call prints nothing; a background call gets the keeper prefix with the original unquoted; posix control prints the rewrite"""
+    """5. on a non-posix os.name a foreground call prints nothing; a background call gets the keeper prefix with the original unquoted, run by the hook's own interpreter; posix control prints the rewrite"""
     rc, out, err = hook("echo hi", os_name="nt", background=False)
     problems = expect(rc == 0, f"hook exit {rc} on nt for a foreground call, want 0: {err.strip()[:200]}")
     problems += expect(out.strip() == "", f"hook printed on nt for a foreground call: {out.strip()[:120]!r}")
@@ -660,6 +667,11 @@ def non_posix_hook_rewrites_only_a_background_call():
     if command:
         problems += expect("echo hi" in command and "'echo hi'" not in command,
                            "the nt rewrite does not carry the original unquoted: %r" % command[:200])
+        m = re.search(r"\bcoproc\s+(\S+)", command)
+        problems += expect(m is not None, "scope: the nt keeper prefix names no coproc program: %r" % command[:200])
+        if m is not None:
+            problems += expect(interpreter_form(m.group(1)) == interpreter_form(PY),
+                               "the keeper prefix runs %r, not the hook's own interpreter %r" % (m.group(1), PY))
     else:
         problems += ["hook printed no updatedInput.command on nt for a background call"]
     rc, out, err = hook("echo hi", os_name="posix")
