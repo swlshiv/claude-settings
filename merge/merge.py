@@ -1376,14 +1376,15 @@ class Host:
     branch = "<branch>"  # the head branch of the last pr() read: the remedy of a "no check ran" red names it
     before_wait = None  # lock.extend_for, set by confirm once the lock is held: runs before each rate wait. No gh call has one before
 
-    def gh(self, args, cwd=None, idempotent=False, landed=None):
-        """-> (code, output). The one home of every Host `gh` call. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
+    def gh(self, args, cwd=None, idempotent=False, landed=None, token=None):
+        """-> (code, output). The one home of every Host `gh` call. `token`, when given, is that one call's GH_TOKEN, set in the child's environment and nowhere else. A network error on a GET, or on a call marked `idempotent`, is retried NET_RETRIES times with
         `self.pause`; after that NetStop. Any other write is sent once on a 5xx or network error, unless the caller gives `landed` (retry_net checks it first); a rate limit retries any method. Any other failure returns at once. `self.net_retries` counts the retries
         of the last call. A call that passes `-i` gets the reply with its header block, for a caller that reads a header. ponytail: no retry inside `shared_deadline` (the guard's hard hook budget has no room for a pause)."""
         raw = []
+        env = {**os.environ, "GH_TOKEN": token} if token else None
 
         def call():
-            c, out = sh(["gh", *args], cwd=cwd, stdout_only=True)
+            c, out = sh(["gh", *args], cwd=cwd, stdout_only=True, env=env)
             raw[:] = [out]
             return c, out
         c, out, self.net_retries = retry_net(call, self.pause, NET_RETRIES if _READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, net_method(args), idempotent, landed)
@@ -1439,8 +1440,8 @@ class Host:
     def _repo_args(self):
         return ["-R", self.repo] if self.repo else []
 
-    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True):
-        """-> (code, output) of one REST call, through Host.gh so its retries hold. The repo is Host.repo, else the repo of the working directory.
+    def api(self, rel, *extra, method="GET", fields=None, body=None, idempotent=False, landed=None, bulk=False, memo=True, token=None):
+        """-> (code, output) of one REST call, through Host.gh so its retries hold. `token` is that one call's GH_TOKEN (Host.gh). The repo is Host.repo, else the repo of the working directory.
         `fields` go out as -f fields: a GET must say -X GET, or gh sends them as a POST body. A query value never goes in the route, because the
         Windows .cmd shim of gh lets cmd.exe split an argument at '&'.
         `body` (a dict) goes out as JSON through `--input <tempfile>`, for a value that can hold a newline: the same shim cuts an argument there.
@@ -1464,7 +1465,7 @@ class Host:
             return c, out if wants_headers else split_headers(out)[1]
         if keep and bulk:
             self.refuse_bulk(rel or "(repo)")
-        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed)) if v}
+        opts = {k: v for k, v in (("idempotent", idempotent), ("landed", landed), ("token", token)) if v}
         if body is None:
             c, out = self.gh([*args, *extra], self.cwd, **opts)
         else:
@@ -1666,10 +1667,30 @@ class Host:
         """-> {PR number: [(body, created_at, updated_at) of each review record comment, oldest first]}: the records half of issue_comments."""
         return self.issue_comments(since)[0]
 
+    post_as = None  # a login: the next post_comment goes out with that login's token. lane_lint sets it around the PASS post alone, so no other post carries one
+
+    def login_token(self, login):
+        """-> `login`'s token from gh's own store (`gh auth token --user <login>`), or None when it cannot be read. It is read per post and held in no file, log or printed line; the active account is never switched."""
+        try:
+            c, out = sh(["gh", "auth", "token", "--user", login], cwd=self.cwd, stdout_only=True)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        tok = out.strip()
+        return tok if c == 0 and tok and len(tok.split()) == 1 else None
+
     def post_comment(self, n, body):
-        """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop."""
-        c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body})
+        """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop.
+        With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read posts under the active login and says
+        so: only the owner's login counts as a lane-lint PASS (LANE_LINT_MEMBER)."""
+        token = None
+        if self.post_as:
+            token = self.login_token(self.post_as)
+            if token is None:
+                say(f"merge: no token for {self.post_as} could be read (`gh auth token --user {self.post_as}`), so the comment on #{n} posts under the active login. "
+                    f"A lane-lint PASS posted that way will not count; only {self.post_as}'s comment does.")
+        c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=token)
         if c:
+            out = out.replace(token, "***") if token else out
             raise Stop(f"posting the comment on #{n} failed {LANE_LINT_CITE}: {out}")
 
     def set_pr_state(self, m, state, by, merged=False):
@@ -4849,11 +4870,14 @@ def lane_lint(root, target, host, base="", unknown_ok="", with_prs=(), touched_t
         say(f"PASS: lint of {short} against {base} passes{named}{counts}{'; ' + mutate if mutate else ''}. {tail}", *pin_notes, *report_lines)
         if target.isdigit():  # a ref or commit has no pull request to carry the comment
             n = int(target)
+            host.post_as = GH_DEFAULT_LOGIN  # only the owner's login counts as a PASS; a fake host takes the attribute and ignores it
             try:
                 host.post_comment(n, lint_body(n, head))
             except Stop as e:  # the lint stands; only the proof on the PR is missing, so say how to get it
                 say(f"merge: the lane-lint comment was not posted on #{n}: {' '.join(str(e).split())} The join and `merge --reviewed` read no PASS for {short} until it is. "
                     f"Run `merge --lane-lint {n}` again, or post this comment on #{n} as the repo's owner:", *lint_body(n, head).splitlines())
+            finally:
+                host.post_as = None  # the reopen note below is no PASS: it never carries the owner's token
             if is_integration_pr(info):  # after the proof, so a refused reopen still leaves the PASS on the pull request. The lanes close after the PR merges (close_members_after_merge), never here
                 reopen_dropped(host, n, info)
         return 0
