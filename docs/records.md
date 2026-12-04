@@ -279,6 +279,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `premise-format` | A premise is a statement, not a fact. | [`docs/decisions/premise-format.md`](../docs/decisions/premise-format.md) |
 | `process-args-guard` | The guard refuses a shell command that prints the full arguments of other processes (rule `process-args`): | [`docs/decisions/process-args-guard.md`](../docs/decisions/process-args-guard.md) |
 | `prompt-rule-ids-have-anchors` | Question: does every rule id that a judge prompt names have a home anchor? | [`docs/decisions/prompt-rule-ids-have-anchors.md`](../docs/decisions/prompt-rule-ids-have-anchors.md) |
+| `public-paths-no-scrub` | Owner, 2026-12-03, 17:04 CST, on a proposed scrub: "like this is a cry wolf scenario + unnecessary work". | [`docs/decisions/public-paths-no-scrub.md`](../docs/decisions/public-paths-no-scrub.md) |
 | `push-skip-on-proven-tree` | Which Windows tests a ready pull request runs is decided in decision `windows-prs-run-marked-tests`, not here. | [`docs/decisions/push-skip-on-proven-tree.md`](../docs/decisions/push-skip-on-proven-tree.md) |
 | `question-form` | Owner steer, 2026-10-30 12:50 CDT: a question to the owner has one form and one guard, for the chat question box (`AskUserQuestion`) and for a waiting-page item write. | [`docs/decisions/question-form.md`](../docs/decisions/question-form.md) |
 | `question-reviewer-agent-hook` | Owner rulings, 2026-10-22 10:18 CDT: | [`docs/decisions/question-reviewer-agent-hook.md`](../docs/decisions/question-reviewer-agent-hook.md) |
