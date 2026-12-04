@@ -1,15 +1,59 @@
-# The hook `if` field filters only the config watch
+# The hook `if` field filters three hooks, by forms the probe proved
 
 ## The ruling
 
-Owner, 2026-10-21. The `if` field of a Claude Code hook filters only `config_watch`, by exact file names. The `prose_judge` suffix filter is parked. The `ste_gate` hook is removed (`ste-guard-fixes-not-nags`). A guard that silently skips is not worth the saving (`guard-hooks-fail-closed`, a guard whose script is missing refuses the call).
+Owner, 2026-10-21, widened at 14:46 CST on 2026-12-03. The `if` field of a Claude Code hook filters three hooks, each by a form the probe below proved, built from the constant the hook's own check reads: `config_watch` on Edit and Write, `ci_wake` on Bash and PowerShell, and `reread_check` on Read. The owner's words on 2026-12-03: "look into it yeah", and "take out the risk then just build well". The `prose_judge` and `sim_boot_record` hooks stay unfiltered in this step. The `ste_gate` hook is removed (`ste-guard-fixes-not-nags`). A guard that silently skips is not worth the saving (`guard-hooks-fail-closed`, a guard whose script is missing refuses the call).
 
-Reopen the suffix filters only when both are true:
+Reopen a filter for `prose_judge` or `sim_boot_record` only when both are true:
 
 - The Windows process-churn fixes have landed.
 - The memory monitor runs again, and the shell starts on Edit and Write still look significant.
 
-PR #551 was the first lane for this ruling. It was closed unmerged on 2026-10-26 and held tests only (read from the step plan; not re-read here). The lane is now step `hook-if-filters`, branch `hook-if-filters`. The owner (2026-12-03, 14:46 CST) asked to build it well, with the miss risk removed: act 0 is the probe below, and a filter is written only in a form this section proves.
+## The filters
+
+A bad `if` never runs its hook and prints nothing (probe (a)), so each filter is a form the probe measured, and the hook keeps its own in-code check. A filter that is too wide costs one start. A filter that is too narrow misses a call. Each form below is wide on purpose.
+
+| Hook | Matcher | `if` | Built from | Unfiltered route kept |
+|---|---|---|---|---|
+| `config_watch` | `^Edit$` | `Edit(*.json)`, `Edit(*.JSON)` | the extension of each name in `WATCHED_NAMES` (`hooks/config_watch.py`), in both cases | Bash, PowerShell and MultiEdit: a script or `cp` changes a watched file without naming it |
+| `config_watch` | `^Write$` | `Write(*.json)`, `Write(*.JSON)` | the same | the same |
+| `ci_wake` | `Bash` | `Bash(*ready*)` | `READY_WORD` (`hooks/ci_wake.py`), which `ready_call` and the hook's own text check read | the MCP route (`mcp__github__update_pull_request`) |
+| `ci_wake` | `PowerShell` | `PowerShell(*ready*)` | the same | the same |
+| `reread_check` | `Read` | `Read(*.md)` | the suffix of `precompact_handoff.handoff_path` | none: its own check picks the Read of the session's handoff |
+
+Why the extension form for `config_watch`: a path outside the cwd reaches the hook as the call spelled it and matches case-sensitively (probe (d)). A name glob such as `Edit(*settings.json)` misses a call that spells the file `SETTINGS.JSON`, and the hook would never see the write. The extension in both cases covers that spelling. The hook's own name check (`WATCHED_NAMES`, `watched_paths`) still decides what it acts on, so a `.json` file that is not watched costs one start and nothing else.
+
+Why `*ready*` for `ci_wake`: a narrow `Bash(gh pr ready *)` missed `-R o/r` before `pr`, a `.exe` path, `bash -c` and `timeout 5` (probe (c)). `*ready*` matched every shape `ci_wake.triggers` acts on. The hook's own check is now a case-sensitive test for `READY_WORD`, as the Bash `if` is, because `ready_call` reads only a lower-case `ready`. A `ready` spelled `re""ady` reaches neither the filter nor the hook's text check, and `triggers` reads quote-split text only after the check.
+
+Left out, with the reason:
+
+- NotebookEdit. A NotebookEdit on a path named `settings.json` reaches no hook at all (probe (d2)), so a notebook call cannot write a watched file. Its row leaves the `config_watch` matcher.
+- A `Settings.Json` mixed-case spelling outside the cwd. Neither extension case matches it. The guard asks at PreToolUse for a write to a settings file that changes the cap, and the Stop run of `config_watch` sweeps every turn, so a miss stays visible.
+- A `.MD` spelling of the handoff, which the hook compares case-insensitively. A miss shows as a Stop refusal that names the handoff.
+
+## The counts
+
+A handler run is one hook start. Counted from the handlers `settings.json` runs for a call, before this step and after it:
+
+| Call | Starts before | Starts after |
+|---|---|---|
+| Edit or Write of a file that is not `.json` | 3 (guard, `prose_judge`, `config_watch`) | 2 |
+| Edit or Write of a watched settings file inside the cwd | 3 | 4 (both extension cases match inside the cwd, so `config_watch` runs twice) |
+| Read of a file that is not `.md` | 1 | 0 |
+| Read of a `.md` file | 1 | 1 |
+| Bash with no `ready` in the command | 6 | 5 |
+| Bash with `ready` in the command | 6 | 6 |
+| PowerShell with no `ready` | 3 | 2 |
+
+Each start costs about three process starts, which is unmeasured. The two `config_watch` runs on a watched write read as safe from the code (its baseline write fails open, and a revert restores the same content); two runs at once were not measured.
+
+## The expiry at spawn
+
+Edit and Write no longer start `config_watch` on every call, so a lift past its `_agentCapUntil` deadline is read by the next shell call or Stop. The guard also reads it before an Agent or Task spawn (`lift_passed_hit` in `hooks/guard.py`, reading `config_watch.lift_past_deadline`): a spawn under a lift whose deadline has passed is refused under the rule `agent-model-cap`.
+
+## How it goes live
+
+`~/.claude/settings.json` is a symlink into the live checkout (`claude-settings-live`), so the change is live for new sessions when that checkout moves to the merge. A running session keeps the hooks it loaded. Prove it live with two reads of a new session's `--debug hooks` log after the merge: `config_watch` does not start on a `.py` Edit, and it does start on a `.claude\settings.json` Edit.
 
 ## Probe facts (Claude Code 2.1.334, 2026-12-03)
 
@@ -60,7 +104,7 @@ Grammar (docs, read 2026-12-03: the hooks page, the `if` row of common fields an
 - A case-variant path outside the cwd misses a lowercase suffix. A call with `SETTINGS.JSON` on an on-disk `settings.json` outside the cwd ran `Edit(*SETTINGS.JSON)`, `Edit(*.JSON)` and `Edit(*\SETTINGS.JSON)`, and did not run `Edit(*settings.json)`. The hook receives the path as the call spelled it, not as the disk spells it. Measured on PostToolUse Edit. The same variant inside the cwd ran `Edit(*settings.json)` and `Edit(settings.json)`.
 - An `Edit(...)` rule did not fire for Write, and the reverse.
 - `Edit(//C:/...)` and a relative backslash pattern (`sub\dir\file.txt`) never matched.
-- For `config_watch`, `Edit(*settings.json)` and `Edit(*settings.local.json)` matched in and outside the cwd for a path spelled in lower case (a case-variant path outside the cwd misses, above). The same pair is needed per tool, for Write and NotebookEdit.
+- For `config_watch`, `Edit(*settings.json)` and `Edit(*settings.local.json)` matched in and outside the cwd for a path spelled in lower case (a case-variant path outside the cwd misses, above). The build uses the extension in both cases instead (see "The filters").
 
 (d2) NotebookEdit and MultiEdit in `if`. Measured on Pre and Post, with an all-tools handler beside the tool handlers to show which calls reach hooks.
 
@@ -72,6 +116,14 @@ Grammar (docs, read 2026-12-03: the hooks page, the `if` row of common fields an
 
 - The same command with the same `if` ran once. Measured in one group, in two groups, under matchers `Bash` and `Bash|Edit`, and across two settings files.
 - The same command with two different `if` values ran twice. A handler with `if` and the same command without it ran twice.
+
+(f) The final filters, run through the same harness against the matchers and `if` forms `settings.json` carries, on a call per row (Claude Code 2.1.334, 2026-12-03):
+
+- A matcher `^Edit$` and a matcher `^Write$` (an anchored regex) started their handlers, the same as a matcher `Edit` and `Write` did.
+- Inside the cwd, an Edit of `settings.json`, of `SETTINGS.JSON` and of `settings.local.json` ran both `Edit(*.json)` and `Edit(*.JSON)`. A Write of `settings.json` ran both `Write` forms. The match is case-insensitive there, so the handler with each case ran: two starts.
+- Outside the cwd, an Edit of `settings.json` ran only `Edit(*.json)`, and an Edit of `SETTINGS.JSON` ran only `Edit(*.JSON)`. A Write of `SETTINGS.JSON` ran only `Write(*.JSON)`.
+- An Edit of `app.py`, a Write of `n.txt` and a Read of `app.py` started neither the `config_watch` handlers nor the `Read(*.md)` handler. A Read of `n.md` started `Read(*.md)`.
+- A Bash `ls` started the unfiltered `config_watch` handler and not `Bash(*ready*)`. A Bash `echo gh -R nosuch/nosuch pr ready 12` started both.
 
 Not settled:
 

@@ -368,6 +368,7 @@ EXPIRY_FIELD = "_agentCapUntil"
 OLD_EXPIRY_FIELD = "_subagentCapUntil"
 OLD_NAME_ENDS = "2026-11-09"
 EXPIRY_MAX_AHEAD_HOURS = 24
+EXPIRY_PASSED = "already passed"   # what expiry_problem returns for a deadline in the past; the guard's spawn check reads it
 
 
 # A `_FORCE` key is an on/off flag (decision `agent-model-cap`), so these values set no model.
@@ -474,7 +475,7 @@ def expiry_problem(content, clock=None) -> str:
         clock = datetime.now(timezone.utc)
     ahead = (deadline - clock).total_seconds()
     if ahead < 0:
-        return "already passed"
+        return EXPIRY_PASSED
     if ahead > EXPIRY_MAX_AHEAD_HOURS * 3600:
         return "more than 24 hours ahead"
     return ""
@@ -665,6 +666,20 @@ def lift_candidate(content) -> bool:
         return True  # a cap name outside the env block: the guard's text scan reads it
     return any(not isinstance(env.get(key), str) or env[key].strip().lower() != "sonnet"
                for key in _MODEL_KEYS if key in env)
+
+
+def lift_past_deadline(cwd) -> str:
+    """The first watched file of `cwd` that holds a cap lift whose `_agentCapUntil` has passed, else "".
+
+    The guard calls it before an Agent or Task spawn, so an expired lift stops the spawn without waiting for
+    the next shell call or Stop. A file that is missing, unreadable, set at Sonnet, or lacking a deadline
+    gives "": the watch's own sweep judges those.
+    """
+    for path in watched_paths(cwd):
+        content = read_file(path)
+        if content is not None and lift_candidate(content) and expiry_problem(content) == EXPIRY_PASSED:
+            return path
+    return ""
 
 
 def unchanged(payload, clock=None) -> bool:
