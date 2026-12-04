@@ -1,0 +1,1 @@
+- uncited-windows-rest-72pct: PR 4239 (records page pushed before the debt-retire check), prose judge: the old-notes entry `windows-rest-72pct` in docs/debts/notes.md is unbacked. Its cite, merge.py:1369, is the batch-brake assignment and says nothing about a 70% warning. Seen: 2026-12-03 x1
