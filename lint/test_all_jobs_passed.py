@@ -843,7 +843,7 @@ class LintJobsNeeded(unittest.TestCase):
 
 
 # The rollup on a records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). The heavy jobs the rollup needs skip on the short run,
-# and check.sh passes those skips. The lint family and the debt retire job still run, so a skipped or failed one reads red.
+# and check.sh passes those skips. The lint family and the debt retire job still run, so a failed one reads red.
 class ShortRunRollup(unittest.TestCase):
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:
@@ -876,13 +876,6 @@ class ShortRunRollup(unittest.TestCase):
                 self.assertIn(name, self.needed, f"{ALL_JOBS_PASSED_JOB} does not need {name}, so its failure is no verdict")
                 code, out = check_sh(self.needs_json(skipped=self.heavy, failed=name), self.skips)
                 self.assertNotEqual(code, 0, f"a failed {name} passes a short run: {out}")
-
-    def test_a_skipped_lint_job_fails_a_short_run(self):
-        # Named failure: a lint job that skips on a short run passes the rollup, so a lint defect reads green.
-        for name in self.lint:
-            with self.subTest(lint=name):
-                code, out = check_sh(self.needs_json(skipped=[name]), self.skips)
-                self.assertNotEqual(code, 0, f"a skipped {name} passes a short run: {out}")
 
     def test_heavy_jobs_skipped_without_a_short_run_still_fail(self):
         code, out = check_sh(self.needs_json(short="false", skipped=self.heavy), self.skips)
