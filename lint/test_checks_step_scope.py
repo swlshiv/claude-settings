@@ -594,7 +594,7 @@ ALLOWED = {
     "skills/waiting-page/test_stale_pages.py": (["CLAUDE.md"], "written into a temp claude folder"),
 }
 
-ENTRY = re.compile(r"(?:^|[\s;&|(])(?:python3?|bash|node)\s+(?!-)([^\s'\"]+)", re.M)
+ENTRY = re.compile(r"(?:^|[\s;&|(])(?:python3?|bash|node)\s+(?:-u\s+)?(?!-)([^\s'\"]+)", re.M)  # -u, unbuffered, is the one flag read through
 MD_TOKEN = re.compile(r"[\w.\-/]*\.md\b")
 CODE_TOKEN = re.compile(r"[\w.\-/]*\.(?:py|sh|mjs)\b")
 # A read a step's run makes: a call that runs a process, opens a file or joins a path. A name in its arguments is a read.
