@@ -4540,7 +4540,8 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.assertTrue(verdict_line(out, "fail", "debt retire"), "the pre-ready run printed no `fail debt retire` line for a closed debt with a red Retire check: " + out)
         self.assertEqual(rc, 1, "a closed debt with a red Retire check did not refuse the pre-ready run: " + out)
         self.assertEqual(self.host.readies, [], "a draft that closes a red-retire debt was marked ready: " + out)
-        feat_after = self.head("feat")  # the page goes first, even when the retire check refuses: feat moves, so the scope is checked before its commit
+        feat_after = self.head("feat")  # the page goes first, even when the retire check refuses: the refusal names that push, at feat's new head
+        self.assertIn("only the rebuilt records page was pushed, to feat at %s, before the checks ran" % feat_after[:9], out, "the refusal does not name the records page push to feat at its new head: " + out)
         self.assertNotEqual(feat_after, feat_before, "the pre-ready run did not push the rebuilt records page to feat beside a red Retire check: " + out)
         self.assertEqual(self.refs_but(self.refs(), "feat"), self.refs_but(refs_before, "feat"), "the pre-ready run moved a ref other than feat beside a red Retire check: " + out)
         self.assertEqual(self.log1("%P", feat_after).split(), [feat_before], "feat's new commit does not have the old feat as its only parent: " + out)
