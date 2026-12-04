@@ -392,6 +392,15 @@ sh("inline other-checkout control: python joins a cd into the own checkout from 
    "python3 -c 'import os; os.system(\"cd \" + \"" + slash(GITWT) + "\" + \" && " + VCS + " status\")'",
    "allow", cwd=GITWT)
 
+# --- kill: a name bound to a pkill literal and then changed with `+=` holds no text, so the bound-literal reading does not
+# apply (rule machine-wide-kill; _py_shell_lines counts an augmented assignment as a second binding). The control is the same
+# bound literal run with no `+=`, which is refused. The `+=` row pins the gap: the text built by `+=` is allowed.
+FAMILY = "kill"
+sh("inline kill bound, no +=: a pkill literal bound to a name, then run by os.system, refused",
+   r"""python3 -c 'import os; c = "pkill -f node"; os.system(c)'""", "deny", "machine-wide-kill", cwd=NOGIT)
+sh("inline kill bound then +=: a name changed with += holds no text, so the bound pkill is not read, allowed (pins the gap)",
+   r"""python3 -c 'import os; c = "pkill -f node"; c += " ; ls"; os.system(c)'""", "allow", cwd=NOGIT)
+
 # Controls: inline code that runs ls, or prints a file's text with no delete and no env read, stays allowed. The
 # mkdtemp rmtree control is the existing row above.
 FAMILY = "misc"
