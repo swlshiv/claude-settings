@@ -160,12 +160,12 @@ if [ -n "$files" ]; then
     # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so some hooks modules (the closure
     # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS, plus config_watch.py and launch_guard.py, SHELL_MACOS_SUITE_FILES). It runs in
     # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2. Each hooks/ file it reads sets $S,
-    # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. The five data files are read at run
-    # time by modules in the list (cc_compaction_baseline.json, ci_wait_cap.json, limits.json, precompact_handoff_prompt.md, route_rows.json). The guard family
-    # (hooks/guard.py, guard_*.py, guard-set.txt) takes $S in its own arm above. The walk fails on a file missing here, and on a module
-    # outside the list that sets $S.
+    # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. cc_compaction_baseline.json is read at run
+    # time by a module the suite reads. The guard family (hooks/guard.py, guard_*.py, guard-set.txt) and every file hooks/guard-set.txt
+    # names take $S in the guard arm above, so the list holds only the files outside that manifest. The walk fails on a file missing
+    # here or in the manifest, and on a module outside both that sets $S.
     case "$f" in
-      hooks/_nowindow.py|hooks/agent_brief.py|hooks/answered_claims.py|hooks/call_judge.py|hooks/cap_deadline.py|hooks/ci_wait_cap.py|hooks/ci_wake.py|hooks/compile_queue.py|hooks/config_watch.py|hooks/decision_watch.py|hooks/feedback_guard.py|hooks/git_bash.py|hooks/git_reads.py|hooks/hook_text.py|hooks/launch_guard.py|hooks/lease.py|hooks/limits.py|hooks/local_time.py|hooks/mail.py|hooks/merge_options.py|hooks/override.py|hooks/own_session.py|hooks/precompact_handoff.py|hooks/proc_env.py|hooks/question_form.py|hooks/reply_judge.py|hooks/required_check.py|hooks/reread_check.py|hooks/route_match.py|hooks/ruling_home.py|hooks/session_role.py|hooks/shared_names.py|hooks/sim_boot_record.py|hooks/stale_install.py|hooks/stall_watch.py|hooks/wait_common.py|hooks/cc_compaction_baseline.json|hooks/ci_wait_cap.json|hooks/limits.json|hooks/precompact_handoff_prompt.md|hooks/route_rows.json) on="$on $S " ;;
+      hooks/compile_queue.py|hooks/config_watch.py|hooks/launch_guard.py|hooks/sim_boot_record.py|hooks/cc_compaction_baseline.json) on="$on $S " ;;
     esac
     # The sim-test suite also reads these lint/ and janitor/ files (the closure lint/test_ci_scope.py walks as SIM_SUITE_ROOTS follows
     # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
