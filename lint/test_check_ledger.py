@@ -462,7 +462,7 @@ class PrReadTests(LedgerCase):
         self.assertClean(Fixture(clean(), head).check())
 
     def test_dropped_pr_field_while_id_open_refused(self):
-        # The base names PR 3354, which is not open. The head drops the field and the id stays open.
+        # The base's PR field names a closed PR of this repo. The head drops the field and the id stays open.
         base = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
             "made-up open sheet", K1, "- K2 fix the gadget, see plan-a.md | guard split | in build | PR 3354", N3)})
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
