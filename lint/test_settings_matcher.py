@@ -1083,7 +1083,10 @@ OUTWARD_MCP = (
     "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
     "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
 )
-BROWSER_SAMPLES = ("mcp__Claude_Browser", "mcp__Claude_Browser__navigate")
+# The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
+# (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.
+BROWSER_SAMPLES = ("mcp__Claude_Browser", "mcp__Claude_Browser__navigate", "mcp__remote-devices",
+                   "mcp__remote-devices__Claude_Browser__navigate")
 AGENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
 DESIGN_AGENTS = ("designer.md", "design-reviewer.md")
 
@@ -1198,6 +1201,49 @@ class GuideAndCatchAllAgents(AgentWithholds, unittest.TestCase):
         self.assertTrue(withheld_by([agents.REMOTE_SERVER], remote))
         self.assertEqual(browser_withheld(["mcp__Claude_Browser__*"]), ["mcp__Claude_Browser__*"])
         self.assertEqual(browser_withheld(list(OUTWARD_MCP) + [remote]), [])
+
+
+# The four keep roles keep the browser panes, and each withholds the remote desktop's computer tools, which drive the
+# owner's desktop. The roles come from the lint's MCP_KEEPING_ROLES, never a copy.
+REMOTE_DESKTOP_SAMPLES = ("mcp__remote-devices__computer_batch", "mcp__remote-devices__computer_screenshot")
+
+
+def samples_withheld(denied, samples):
+    """The samples that some disallowedTools token withholds, as the harness matches a token: a glob matches a name it covers."""
+    return [sample for sample in samples if any(fnmatch.fnmatchcase(sample, token) for token in denied)]
+
+
+class KeepRolesWithholdRemoteDesktop(AgentWithholds, unittest.TestCase):
+    """Each keep role withholds the remote desktop's computer tools and keeps the rest of the remote server, the cloud
+    browser pane. Each list is read from its file's disallowedTools, never copied from it."""
+
+    def test_each_keep_role_withholds_each_remote_desktop_computer_tool(self):
+        agents, _ = agent_reader()
+        for role in agents.MCP_KEEPING_ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(samples_withheld(self.denied(role + ".md"), REMOTE_DESKTOP_SAMPLES),
+                                 list(REMOTE_DESKTOP_SAMPLES),
+                                 "%s.md does not withhold mcp__remote-devices__computer_* in disallowedTools" % role)
+
+    def test_each_keep_role_keeps_the_remote_browser_pane(self):
+        agents, _ = agent_reader()
+        for role in agents.MCP_KEEPING_ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(browser_withheld(self.denied(role + ".md")), [],
+                                 "%s.md withholds the remote browser pane in disallowedTools" % role)
+
+    def test_the_remote_desktop_and_pane_checks_take_synthetic_lists(self):
+        # Controls on the two checks, so neither passes on nothing: an empty list withholds no computer tool, a glob for them
+        # withholds each one and not the pane, a partial name withholds none, and a deny of the whole remote server withholds
+        # the pane, which fails the keep check.
+        self.assertEqual(samples_withheld([], REMOTE_DESKTOP_SAMPLES), [])
+        self.assertEqual(samples_withheld(["mcp__remote-devices__computer_*"], REMOTE_DESKTOP_SAMPLES),
+                         list(REMOTE_DESKTOP_SAMPLES))
+        self.assertEqual(samples_withheld(["mcp__remote-devices__*"], REMOTE_DESKTOP_SAMPLES), list(REMOTE_DESKTOP_SAMPLES))
+        self.assertEqual(samples_withheld(["mcp__remote-devices__compute"], REMOTE_DESKTOP_SAMPLES), [])
+        self.assertEqual(browser_withheld(["mcp__remote-devices__computer_*"]), [])
+        self.assertEqual(browser_withheld(["mcp__remote-devices__*"]), ["mcp__remote-devices__*"])
+        self.assertEqual(browser_withheld(["mcp__remote-devices"]), ["mcp__remote-devices"])
 
 
 if __name__ == "__main__":
