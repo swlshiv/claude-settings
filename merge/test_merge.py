@@ -1601,6 +1601,24 @@ class ConfirmIdleLanes(Env):
                          "scope: the reason's second line does not print: %r" % report)
         self.assert_no_owed_line(rc, out, err)
 
+    def test_a_stale_hold_beside_an_unknown_line_prints_one_could_not_read_line_and_no_owed_line(self):
+        # A kept session's hold line and the unknown line of a row the report cannot read print, and no lane line does. The list is
+        # only partly read with no lane to archive, so the pass says once that it could not read, never that a pass is owed.
+        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
+                                  "cs-archive-ready:a/b", status_bucket=roadmap.BUCKET_COMPLETED)
+        keep = [{"id": "session_a", "reason": "kept for a reader"}]
+        rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [IDLE_LANE, bad], keep=keep)
+        report = self.report_for(self.live_text)
+        self.assertTrue([line for line in report if line.startswith("hold (kept: kept for a reader; lane session_a)")],
+                        "scope: the kept hold does not print: %r" % report)
+        self.assertTrue([line for line in report if line.startswith("unknown (archive slug")], "scope: no unknown line prints: %r" % report)
+        self.assertEqual([line for line in report if line.startswith("session_")], [], "scope: a lane line prints: %r" % report)
+        self.assert_landed(rc, out, err)
+        self.assertEqual([line for line in out + err if "owed" in line], [], "a partly read list with no lane printed the owed line: %r" % (out + err))
+        could = [line for line in out + err if "could not read" in line]
+        self.assertEqual(len(could), 1, "a partly read list with no lane did not print one could-not-read line: %r" % (out + err))
+        self.assertRegex(could[0], r"could not read the (idle lanes in the )?live file", "the could-not-read line names no list: %r" % could[0])
+
     def test_read_at_equal_to_the_merge_time_prints_the_owed_line(self):
         # The boundary: "later than" is strict, so a readAt at the merge commit's own second is owed.
         rc, out, err = self.confirm(live_at=lambda at: live_json(at.isoformat(), IDLE_LANE))
