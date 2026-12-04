@@ -635,6 +635,10 @@ test("glossFirstUse: a gloss already there is never doubled, and a heading line 
 test("glossFirstUse: a backticked cite keeps its tick before the gloss", () =>
   assert.equal(glossRun("`D-two-thing` ok\n"), "`D4` (A paren tick title with many) ok\n"));
 
+// A list after a comma on the heading path. Nothing above covers it, and the shared glossFirstUses reads it the same way.
+test("glossFirstUse: a cite followed by a comma and 'and' gains its gloss", () =>
+  assert.equal(glossRun("D-two-thing, and more.\n"), "D4 (A paren tick title with many), and more.\n"));
+
 test("glossFirstUse: a flat-file kind has no gloss", () =>
   withTempDir((root) => {
     headingTree(root);
@@ -2369,12 +2373,14 @@ test("unclaimed (frontmatter): a config entry missing a required field is a conf
 
 // glossFirstUse. A claimed decision cite gains its gloss at first use in a paragraph, in the files the glob
 // names. The gloss is the title's first six words, with ( ) and backticks dropped. With `second`, a second
-// pending decision sits beside it. In that fixture other-thing takes D-001 and two-thing takes D-002.
-const fmGlossRun = (claude, title = "A (paren) `tick` title with many more words", { second = false } = {}) =>
+// pending decision sits beside it. In that fixture other-thing takes D-001 and two-thing takes D-002. With
+// `earlier`, a numbered D-001 is in the tree and no other record is pending, so two-thing takes D-002.
+const fmGlossRun = (claude, title = "A (paren) `tick` title with many more words", { second = false, earlier = false } = {}) =>
   withTempDir((root) => {
     initRepo(root);
     write(root, "docs/decisions/two-thing.md", pendingRec("two-thing", "02", title));
     if (second) write(root, "docs/decisions/other-thing.md", pendingRec("other-thing", "03", "Other thing"));
+    if (earlier) write(root, "docs/decisions/old-thing.md", rec(1, "old-thing"));
     write(root, "docs/specs/a.md", "[[two-thing]] here.\n");
     write(root, "CLAUDE.md", claude);
     const base = fmExample();
@@ -2384,7 +2390,7 @@ const fmGlossRun = (claude, title = "A (paren) `tick` title with many more words
     const result = stamp(root, config);
     assert.deepEqual(result.problems, []);
     assert.equal(result.assigned.length, second ? 2 : 1, "scope: the pending decisions must be numbered, or their cites are not judged");
-    assert.equal(read(root, "docs/specs/a.md"), `${second ? "D-002" : "D-001"} here.\n`, "a file outside glossFirstUse gets the bare id");
+    assert.equal(read(root, "docs/specs/a.md"), `${second || earlier ? "D-002" : "D-001"} here.\n`, "a file outside glossFirstUse gets the bare id");
     return read(root, "CLAUDE.md");
   });
 
@@ -2456,8 +2462,27 @@ const FM_GLOSS_ROWS = [
     run: rehearsalGlossRun,
     claude: "Rehearsal: see D-rehearsal-decision, DEBT-rehearsal-debt and C-rehearsal-code, and docs/decisions/_rehearsal-decision.md.\n",
     want: "Rehearsal: see D1 (Rehearsal decision), DEBT1 (Rehearsal debt) and C1 (Rehearsal code), and D1.\n" },
+  // The word boundary of `and` and `or`: a word that only starts with them is a title, not a list. The
+  // capitalised "Android" can never match the lowercase `and`, so the lowercase row is the one that bites the
+  // boundary-less mutant; both are pinned.
+  { name: "guard: a comma then 'Android notes' is a title, not 'and', stays unglossed",
+    claude: "[[two-thing]], Android notes here.\n",
+    want: "D-001, Android notes here.\n" },
+  { name: "guard: a comma then 'android notes' is a title, not 'and', stays unglossed",
+    claude: "[[two-thing]], android notes here.\n",
+    want: "D-001, android notes here.\n" },
+  { name: "guard: a comma then 'order of work' is a title, not 'or', stays unglossed",
+    claude: "[[two-thing]], order of work here.\n",
+    want: "D-001, order of work here.\n" },
+  { name: "red: a comma then 'or else' is a list, so the cite gains its gloss",
+    claude: "[[two-thing]], or else here.\n",
+    want: "D-001 (A paren tick title with many), or else here.\n" },
+  // An earlier record's id typed after the comma is not a list: it is not claimed in this run, so main's skip stays.
+  { name: "guard: a comma then an earlier record's id, not claimed in this run, stays unglossed", earlier: true,
+    claude: "[[two-thing]], D-001 here.\n",
+    want: "D-002, D-001 here.\n" },
 ];
-const runRow = (row) => (row.run ? row.run(row.claude) : fmGlossRun(row.claude, undefined, { second: row.second }));
+const runRow = (row) => (row.run ? row.run(row.claude) : fmGlossRun(row.claude, undefined, { second: row.second, earlier: row.earlier }));
 for (const row of FM_GLOSS_ROWS) {
   test(`glossFirstUse (frontmatter): ${row.name}`, () => assert.equal(runRow(row), row.want));
 }
