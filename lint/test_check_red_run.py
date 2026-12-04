@@ -128,9 +128,10 @@ class Fixture(unittest.TestCase):
         self.serial += 1
         return "lint/test_widgets_%d.py" % self.serial
 
-    def commit(self, subject, files, red=None, verified=VERIFIED):
+    def commit(self, subject, files, red=None, verified=VERIFIED, case=None):
         """Write files (a None value deletes one), commit them, return the full sha. `red` is the Red-run line.
-        `verified` is the Verified line: the default is a valid one, and None leaves the line out."""
+        `verified` is the Verified line: the default is a valid one, and None leaves the line out. `case` is the
+        Case line, such as `Case: extended <path>::<case>`; None leaves it out."""
         for rel, text in files.items():
             path = os.path.join(self.tree, *rel.split("/"))
             if text is None:
@@ -141,7 +142,7 @@ class Fixture(unittest.TestCase):
                 f.write(text)
         if files:
             self.git("add", "--", *files)  # only the named paths join the commit
-        body = ([red] if red else []) + ([verified] if verified else []) + ATTRIBUTION
+        body = ([red] if red else []) + ([case] if case else []) + ([verified] if verified else []) + ATTRIBUTION
         self.git("commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", "-",
                  input=subject + "\n\n" + "\n".join(body) + "\n")
         return self.git("rev-parse", "HEAD")
@@ -255,6 +256,11 @@ class CheckCase(Fixture):
                 self.base()
                 self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=red)
                 self.assertClean()
+        # A new case is allowed with a real red run: the Case line says it is new, the Red-run line shows it red.
+        self.base()
+        self.commit("add widget tests", {self.new_test_path(): TEST_TEXT}, red=GOOD,
+                    case="Case: new: none covers widget resolution")
+        self.assertClean()
 
     def test_none_with_a_reason_passes(self):
         self.base()
@@ -285,6 +291,71 @@ class CheckCase(Fixture):
                 rel = self.new_test_path()
                 sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=red)
                 self.assertFlagged(sha, "add widget tests", rel)
+
+    def test_extended_case_that_exists_passes(self):
+        # Green on the old code, which reads no Case line: the control beside the refusals below. test_widget is an
+        # uncalled module function, so it passes only under exists_only (no live-call proof).
+        self.base()
+        rel = self.new_test_path()
+        self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended %s::test_widget" % rel)
+        self.assertClean()
+
+    def test_extended_case_that_is_missing_is_flagged(self):
+        self.base()
+        rel = self.new_test_path()
+        cited = rel + "::test_missing"
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        self.assertEqual(rc, 1, "a Case line that names no case passed:\n" + out)
+        self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                        "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
+
+    def test_new_case_with_none_is_flagged(self):
+        self.base()
+        rel = self.new_test_path()
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red="Red-run: none: skipped the red run",
+                          case="Case: new: none covers widget resolution")
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        self.assertEqual(rc, 1, "a new case with Red-run none passed:\n" + out)
+        self.assertTrue(any(sha[:7] in line and "Case" in line for line in out.splitlines()),
+                        "no line names %s with the Case and none conflict:\n%s" % (sha[:7], out))
+
+    def test_commit_without_a_case_line_is_observed(self):
+        self.base()
+        rel = self.new_test_path()
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD)
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        self.assertEqual(rc, 0, "a missing Case line set the exit code:\n" + out)
+        self.assertTrue(any("OBSERVE" in line and sha[:7] in line and "Case" in line for line in out.splitlines()),
+                        "no OBSERVE line names %s with its missing Case line:\n%s" % (sha[:7], out))
+
+    def test_case_id_that_is_not_py_is_not_flagged(self):
+        self.base()
+        rel = self.new_test_path()
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD,
+                          case="Case: extended docs/widgets.txt::a case")
+        rc, out = self.lint()
+        self.assertNotIn("Traceback", out, out)
+        self.assertEqual(rc, 0, out)
+        self.assertFalse(any("FAIL" in line and sha[:7] in line for line in out.splitlines()), out)
+
+    def test_case_that_only_the_disk_holds_is_flagged(self):
+        # copy_tracked puts the non-suite files of lint/ on disk, but the commits add only the files a case names.
+        # A Case line resolves in the commit's tree, never on disk.
+        self.base()
+        rel = self.new_test_path()
+        cited = "lint/_test_temp.py::run_folder"
+        sha = self.commit("add widget tests", {rel: TEST_TEXT}, red=GOOD, case="Case: extended " + cited)
+        self.assertTrue(os.path.isfile(os.path.join(self.tree, "lint", "_test_temp.py")),
+                        "scope: the cited file must be on disk")
+        self.assertFalse(self.has_file(sha, "lint/_test_temp.py"), "scope: the commit's tree lacks the file")
+        rc, out = self.lint()
+        self.assertEqual(rc, 1, "a Case line that resolves only on disk passed:\n" + out)
+        self.assertTrue(any(sha[:7] in line and cited in line for line in out.splitlines()),
+                        "no line names %s with the cited %s:\n%s" % (sha[:7], cited, out))
 
     def test_commit_that_only_deletes_test_lines_passes(self):
         rel = "lint/test_trim.py"
