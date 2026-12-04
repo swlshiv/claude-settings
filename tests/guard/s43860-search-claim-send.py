@@ -134,12 +134,13 @@ sc_allow("a template Sheet check line with placeholders is no claim", SC_BODY + 
 sc_allow("a none of a PR in a send is no claim: the PR has no conflicts", SC_BODY + "\nThe PR has no conflicts.")
 
 
-# Counts the opens of one transcript that the guard makes on a send, with both open functions wrapped. It has the shape
-# of OPEN_PROBE in hooks/test_guard_protected.py, which this family does not import: importing that module opens a run
-# folder of its own at import time.
+# Counts the opens of one transcript that the guard makes, and the child processes it starts, with both open functions and
+# subprocess.Popen wrapped. The starts go to their own log, so the open count never counts a start. It has the shape of
+# OPEN_PROBE in hooks/test_guard_protected.py, which this family does not import: importing that module opens a run folder
+# of its own at import time.
 SC_READ_PROBE = r"""
-import builtins, io, os, runpy, sys
-guard, log, target = sys.argv[1], sys.argv[2], sys.argv[3]
+import builtins, io, os, runpy, subprocess, sys
+guard, log, target, starts = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 sys.path.insert(0, os.path.dirname(guard))
 real = builtins.open
 def counting(file, *args, **kwargs):
@@ -149,35 +150,54 @@ def counting(file, *args, **kwargs):
     return real(file, *args, **kwargs)
 builtins.open = counting
 io.open = counting
+real_popen = subprocess.Popen
+class CountingPopen(real_popen):
+    def __init__(self, args, *rest, **kwargs):
+        with real(starts, "a", encoding="utf-8") as handle:
+            handle.write(str(args) + "\n")
+        real_popen.__init__(self, args, *rest, **kwargs)
+subprocess.Popen = CountingPopen
 sys.argv = [guard]
 runpy.run_path(guard, run_name="__main__")
 """
 
 
-def guard_opens(tool_name, tool_input, transcript):
-    """(verdict, reason, opens) of one call of `tool_name` with `tool_input`, whose transcript_path is `transcript`: the
-    guard's verdict, and how many times the guard opened that transcript during the run. The send family and the gripe
-    family (check-before-add) both read it, so one probe serves both."""
-    materialize_for({"cwd": NOGIT, "transcript": transcript, "tool_input": tool_input})
+def _probe_lines(path):
+    """How many lines a probe log holds: 0 when the guard wrote none."""
+    if not os.path.exists(path):
+        return 0
+    with open(path, encoding="utf-8") as handle:
+        return len(handle.read().splitlines())
+
+
+def guard_probe(tool_name, tool_input, transcript, config=None):
+    """(verdict, reason, opens, starts) of one call of `tool_name` with `tool_input`, whose transcript_path is `transcript`,
+    under the config folder `config` (CFG when None): the guard's verdict, how many times the guard opened that transcript,
+    and how many child processes it started, during one run. The send family, the gripe family (check-before-add) and the
+    prior-work family all read it, so one probe serves them."""
+    materialize_for({"cwd": NOGIT, "transcript": transcript, "tool_input": tool_input, "config": config})
     folder = tempfile.mkdtemp(dir=ROOT)
     os.makedirs(CFG, exist_ok=True)
     log = os.path.join(folder, "opens.txt")
+    starts = os.path.join(folder, "starts.txt")
     payload = json.dumps({"tool_name": tool_name, "tool_input": tool_input, "cwd": NOGIT, "transcript_path": transcript})
     env = dict(os.environ)
     for name in ("CLAUDE_CODE_SESSION_ID", "CS_SESSION_ROLE", "CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_PROJECT_DIR",
                  "CLAUDE_SCRATCHPAD_BASE", "CLAUDE_CODE_REMOTE"):
         env.pop(name, None)
-    env["CLAUDE_CONFIG_DIR"] = CFG
+    env["CLAUDE_CONFIG_DIR"] = config or CFG
     env["CLAUDE_GUARD_ROOT_PID"] = str(os.getpid())
-    done = subprocess.run([sys.executable, "-c", SC_READ_PROBE, GUARD, log, os.path.basename(transcript)],
+    done = subprocess.run([sys.executable, "-c", SC_READ_PROBE, GUARD, log, os.path.basename(transcript), starts],
                           input=payload, capture_output=True, text=True, env=env, timeout=120)
     if done.returncode:
-        return "error", "exit %d: %s" % (done.returncode, done.stderr.strip()[-200:]), 0
+        return "error", "exit %d: %s" % (done.returncode, done.stderr.strip()[-200:]), 0, 0
     verdict, reason = read_decision(done.stdout)
-    opened = 0
-    if os.path.exists(log):
-        with open(log, encoding="utf-8") as handle:
-            opened = len(handle.read().splitlines())
+    return verdict, reason, _probe_lines(log), _probe_lines(starts)
+
+
+def guard_opens(tool_name, tool_input, transcript):
+    """(verdict, reason, opens) of one call, as guard_probe reads it: the search-claim family's view, without the starts."""
+    verdict, reason, opened, _ = guard_probe(tool_name, tool_input, transcript)
     return verdict, reason, opened
 
 

@@ -19,7 +19,9 @@ import shutil  # noqa: E402
 import tempfile  # noqa: E402
 
 PRIOR_WORK_RULE = "spawn-searches-existing-builds"
-PRIOR_WORK_DEFAULT = "Prior work: none found"
+# A named line, not a none: a none must rest on a search of the session (rule spawn-searches-existing-builds), and most cases
+# here carry a transcript that holds none. Any text that names something passes without a read.
+PRIOR_WORK_DEFAULT = "Prior work: fixture default, no real build"
 PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNORECASE)
 
 
