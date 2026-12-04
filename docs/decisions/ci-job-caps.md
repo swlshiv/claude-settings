@@ -27,11 +27,11 @@ Owner, 2026-10-27, roadmap step c95 (the cap rule):
 - A job that ends at its cap with no red test step is re-capped or split, never left (skill `ci-hygiene`, step 5).
 - A cap rises only with a measured figure in the comment beside it. This item is suspended while the stopgap holds, and comes back when roadmap step `time-pinned-tests-go` (time-pinned tests are gone) closes (owner, 2026-11-01 18:44 CST, above).
 
-## The hang stop (built for five steps)
+## The hang stop (built for nine steps)
 
-Decision `hang-stop` (the hang stop) holds the rule the consultant reads into the owner's 2026-11-23 ruling R2: a run is stopped only on a hang, never on time. Built for the five steps it names: no step cap, `VERDICT_HANG_SECONDS` 600, and the job cap is their net. Other steps keep their caps. Job caps stay as the last net for a busy-loop hang and for action steps.
+Decision `hang-stop` (the hang stop) holds the rule the consultant reads into the owner's 2026-11-23 ruling R2: a run is stopped only on a hang, never on time. Built for the nine steps it names, the six long CI steps in `checks.yml` and the three leg steps of the `run` job in `lane-touched-tests.yml`: no step cap, `VERDICT_HANG_SECONDS` 600, and the job cap is their net. The `run` job cap stays 60 min. Other steps keep their caps. Job caps stay as the last net for a busy-loop hang and for action steps.
 
-The 2026-10-27 bullet above still applies to every step outside the five and to each job cap: a job that ends at its cap with no red test step is re-capped or split, never left.
+The 2026-10-27 bullet above still applies to every step outside the nine and to each job cap: a job that ends at its cap with no red test step is re-capped or split, never left.
 
 In lane lint, a HANG line is the step's verdict line, even when the step logged a PASS, SKIP or FAIL line.
 

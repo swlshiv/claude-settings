@@ -147,6 +147,9 @@ jobs:
           FILES: ${{ matrix.files }}
           # The Windows map of path to interpreter.
           COMMANDS: ${{ needs.touched.outputs.commands_windows }}
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
         run: |
           set -u
           # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
@@ -162,26 +165,33 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant; the case that pins this step reads it from bin/ci-job.
+          skip=mutate
+          verdict="$PWD/bin/verdict"
+          wrap=()
           run_one() {
             case "$1" in
-              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "${cmd[@]}" "${1##*/}") ;;
-              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               # 77 is a skip: on Windows the PowerShell step below runs it.
               *.test.ps1) if [ "$RUNNER_OS" = Windows ]; then return 77; fi; echo "no PowerShell step on $RUNNER_OS"; return 1 ;;
-              *.py) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              *.sh) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
           }
           failed=0
           while IFS=$'\t' read -r f c; do
+            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
             echo "::group::$f"
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -194,6 +204,9 @@ jobs:
           FILES: ${{ matrix.files }}
           # The macOS map of path to interpreter: this step runs only the files the selector listed for macOS.
           COMMANDS: ${{ needs.touched.outputs.commands_macos }}
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
         run: |
           set -u
           # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
@@ -209,24 +222,31 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant; the case that pins this step reads it from bin/ci-job.
+          skip=mutate
+          verdict="$PWD/bin/verdict"
+          wrap=()
           run_one() {
             case "$1" in
-              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "${cmd[@]}" "${1##*/}") ;;
-              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              *.py) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              *.sh) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
           }
           failed=0
           while IFS=$'\t' read -r f c; do
+            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
             echo "::group::$f"
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
@@ -239,6 +259,9 @@ jobs:
           FILES: ${{ matrix.files }}
           # This shard's map of path to interpreter: the matrix entry holds only the files of this shard.
           COMMANDS: ${{ matrix.commands }}
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
         run: |
           set -u
           # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
@@ -254,26 +277,33 @@ jobs:
               *) echo "no runner for the command '$1'"; return 1 ;;
             esac
           }
+          # Each file runs through bin/verdict, which stops it only on a hang: no new output byte and no CPU for VERDICT_HANG_SECONDS.
+          # A file whose path holds bin/ci-job's HANG_DEFAULT_SKIP is a mutation suite, quiet for longer than that stop: it runs bare,
+          # as bin/ci-job runs it (decision hang-stop). skip is that constant; the case that pins this step reads it from bin/ci-job.
+          skip=mutate
+          verdict="$PWD/bin/verdict"
+          wrap=()
           run_one() {
             case "$1" in
-              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "${cmd[@]}" "${1##*/}") ;;
-              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              mods/*.test.mjs|mods/*.test.js|mods/*/test_*.mjs|mods/*/check.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "${1##*/}") ;;
+              *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              test_*.mjs) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               # 77 is a skip: the Windows PowerShell step runs a PowerShell test; this step has none.
               *.test.ps1) return 77 ;;
-              *.py) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              *.sh) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
+              *.py) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
+              *.sh) pick_cmd "$2" && ${wrap[@]+"${wrap[@]}"} "${cmd[@]}" "$1" ;;
               *) echo "no runner for $1"; return 1 ;;
             esac
           }
           failed=0
           while IFS=$'\t' read -r f c; do
+            case "$f" in *"$skip"*) wrap=(); wrapped= ;; *) wrap=("$verdict"); wrapped=1 ;; esac
             echo "::group::$f"
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 
