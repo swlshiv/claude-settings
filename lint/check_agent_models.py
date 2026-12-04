@@ -40,11 +40,12 @@ _spec.loader.exec_module(_guard)
 HAIKU_ROLES = tuple(role.lower() for role in _guard.HAIKU_ROLES)
 LANE_EFFORT = _guard.LANE_EFFORT
 REMOTE_SERVER = _guard.REMOTE_SERVER
-# Every MCP tool, as an agent file's `disallowedTools` writes it. The designer and the design-reviewer keep the MCP tools of
-# the browser pane (agents/designer.md), so they withhold the remote server alone. The guard still refuses an agent's
-# simulator call (rule agent-no-mcp-tools).
+# Every MCP tool, as an agent file's `disallowedTools` writes it. The designer, the design-reviewer and the two catch-all
+# agents (general-purpose, claude) keep the built-in
+# browser pane (agents/designer.md), so they withhold the outward servers (the remote server and the others their files
+# list) and not `mcp__*`. The guard still refuses an agent's simulator call (rule agent-no-mcp-tools).
 MCP_GLOB = "mcp__*"
-MCP_KEEPING_ROLES = ("designer", "design-reviewer")
+MCP_KEEPING_ROLES = ("designer", "design-reviewer", "general-purpose", "claude")
 LANE_RECORD = os.path.join(*layout.path(ROOT, "decisions").split("/"), "agent-model-cap.md")
 LANE_ROW = re.compile(r"^\|\s*lane\b[^|]*\|[^|]*\|\s*([^|]*?)\s*\|\s*$", re.M)
 MODEL_KEY = re.compile(r"^model\s*:\s*(.*)$", re.IGNORECASE)
@@ -129,9 +130,9 @@ def pin_missing_problem(text: str) -> str:
 
 
 def session_tools_problem(text: str) -> str:
-    """Why the agent can reach an MCP tool it may not, or "" when it cannot. Every role but the two in MCP_KEEPING_ROLES
+    """Why the agent can reach an MCP tool it may not, or "" when it cannot. Every role but the four in MCP_KEEPING_ROLES
     withholds every MCP tool (rule agent-no-mcp-tools): `disallowedTools` holds MCP_GLOB, or `tools` is an allow-list with
-    no MCP name. The two keep the browser pane and the simulator, so they withhold the claude-code-remote server alone:
+    no MCP name. The four keep the browser pane and the simulator, so this check requires the claude-code-remote server withheld:
     `disallowedTools` names the whole server (`<server>__*` or the bare name), or `tools` is an allow-list with no entry
     for it. MCP_GLOB covers the server too. A deny of one remote tool leaves the rest reachable, so it does not count."""
     keys = _guard.frontmatter_keys(frontmatter(text) or [])
