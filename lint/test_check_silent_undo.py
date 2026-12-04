@@ -1538,13 +1538,43 @@ def undo_outcome(wt):
     return "clean", ""
 
 
-def landed_pr_repo(revert=True):
+def undo_outcome_and_fetches(wt):
+    """(class name, message, steps): undo_outcome(wt), and the step of each fetch that deepen_shallow ran on wt, in order."""
+    import merge
+    steps, real = [], merge.git_fetch_retry_lock
+
+    def record(root, *args):
+        steps.append(args[0])  # deepen_shallow calls git_fetch_retry_lock(wt, step, *refs)
+        return real(root, *args)
+    with unittest.mock.patch.object(merge, "git_fetch_retry_lock", record):
+        kind, msg = undo_outcome(wt)
+    return kind, msg, steps
+
+
+def add_empty_commits(r, branch, n):
+    """`n` empty commits on `branch`, the first cut from main's tip. One fast-import stream writes them all: a 600-commit
+    history costs one git start."""
+    if not n:
+        return
+    stream = []
+    for i in range(n):
+        msg = "filler %d\n" % i
+        stream.append("commit refs/heads/%s\ncommitter t <t@t> 1700000000 +0000\ndata %d\n%s" % (branch, len(msg), msg))
+        if i == 0:
+            stream.append("from refs/heads/main\n")
+    subprocess.run(["git", "fast-import", "--quiet"], input="".join(stream).encode(), cwd=r.dir, check=True, capture_output=True)
+
+
+def landed_pr_repo(revert=True, fillers=0):
     """PR 1 has landed on main, and branch `lane` is cut from main after that. With `revert`, lane reverts the merge, which puts
-    Card back: a silent undo of main's work. Without it, lane only edits other.txt. lane is pushed; the checkout is on lane."""
+    Card back: a silent undo of main's work. Without it, lane only edits other.txt. lane is pushed; the checkout is on lane.
+    With `fillers`, lane first takes that many empty commits, so the revert sits `fillers` + 2 commits past the merge."""
     r = base_repo()
     land_pr_on_main(r)
     merged = r.sh("rev-parse", "main")
-    r.sh("checkout", "-q", "-b", "lane")
+    r.sh("branch", "lane")
+    add_empty_commits(r, "lane", fillers)
+    r.sh("checkout", "-q", "lane")
     r.commit("tidy other", other_txt="other v2\n")
     if revert:
         r.sh("revert", "--no-edit", "-m", "1", merged)
@@ -1628,6 +1658,37 @@ class ShallowDeepen(unittest.TestCase):
         kind, msg = undo_outcome(sh)
         self.assertEqual(kind, "Dropped", "the clone once unshallowed does not read the undo; the read is %s: %s" % (kind, msg))
         self.assertIn("app.txt", msg, "the unshallowed clone's refusal does not name app.txt: %s" % msg)
+
+    def test_a_revert_past_the_first_deepen_step_is_read_after_the_second(self):
+        """The revert sits 62 commits past the merge: past --deepen=50, short of the whole history. The second step (--deepen=500)
+        must run and reach the merge. The clone must not need --unshallow for it."""
+        r = landed_pr_repo(revert=True, fillers=60)
+        span = int(r.sh("rev-list", "--count", "main..lane"))
+        self.assertTrue(50 < span <= 550, "premise: the revert is %d commits past the merge, not past the first step and within both" % span)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg, steps = undo_outcome_and_fetches(sh)
+        deepen = [s for s in steps if s.startswith("--deepen=")]
+        self.assertGreaterEqual(len(deepen), 2, "the second deepen step did not run; the fetches were %s" % steps)
+        self.assertNotIn("--unshallow", steps, "the clone needed --unshallow; the second deepen step did not reach the merge: %s" % steps)
+        self.assertEqual(kind, "Dropped", "the clone past the first step does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+        control = undo_outcome(r.dir)[0]
+        self.assertEqual(control, "Dropped", "control: the whole clone of the same fixture does not read the undo; it reads %s" % control)
+
+    def test_a_revert_past_both_deepen_steps_is_read_after_unshallow(self):
+        """The revert sits 602 commits past the merge, past --deepen=50 and --deepen=500 together, so only --unshallow reaches it."""
+        r = landed_pr_repo(revert=True, fillers=600)
+        span = int(r.sh("rev-list", "--count", "main..lane"))
+        self.assertGreater(span, 550, "premise: the revert is %d commits past the merge, not past both deepen steps" % span)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        kind, msg, steps = undo_outcome_and_fetches(sh)
+        self.assertIn("--unshallow", steps, "the --unshallow step did not run; the fetches were %s" % steps)
+        self.assertEqual(kind, "Dropped", "the clone once unshallowed does not read the undo; the read is %s: %s" % (kind, msg))
+        self.assertIn("app.txt", msg, "the refusal does not name the reverted file: %s" % msg)
+        control = undo_outcome(r.dir)[0]
+        self.assertEqual(control, "Dropped", "control: the whole clone of the same fixture does not read the undo; it reads %s" % control)
 
 
 class OctopusUndoCheck(MainLineDrop, unittest.TestCase):
