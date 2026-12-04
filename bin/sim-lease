@@ -22,14 +22,16 @@ cannot be read (non-zero exit, bad JSON) refuses the take: exit 1, one stderr li
 (the owner's `simctl rename` or `create`; this tool runs neither), no lease, no queue place. The grant records the
 device's `udid` in the lease entry; the guard reads it from there. A device's iOS runtime is whatever it is on.
 
-Limits on every grant: the 5-minute load is under 100 and the 1-minute load is under 60.
-  duo: slot 1 when it is free; slot 2 only while slot 1 is held and the 5-minute load is under 60.
+Limit on every grant: the load brake's CPU limit (owner ruling 92a, 01:43 CST Dec 4 2026; decision machine-load-brake). The 5-minute
+load per CPU (the `sysctl` load over `sysctl -n hw.ncpu`) must be under the row load-per-cpu-darwin of hooks/limits.json, which
+hooks/guard_load_brake.py judge_cpu reads; this tool holds no load number and does not judge the 1-minute load.
+  duo: slot 1 when it is free; slot 2 only while slot 1 is held.
   pro: the pro slot, while it is free. A held duo or pro never refuses the other device; only the load brake limits
        a grant (ruling sims-load-brake-only).
 The queue is strict FIFO: only its head is granted, so a later take never passes an earlier one.
 Reaping, on every call: a lease or waiter whose pid is dead, or whose `ps -o lstart=` start time differs from the one
 recorded at take, is dropped. A holder that dies therefore never needs to give.
-Load: `sysctl -n vm.loadavg` only. No-op: when `uname -s` is not Darwin, or CI or GITHUB_ACTIONS equals `true`,
+Load: `sysctl -n vm.loadavg` and, once per take, `sysctl -n hw.ncpu` (os.cpu_count() when that is unreadable). No-op: when `uname -s` is not Darwin, or CI or GITHUB_ACTIONS equals `true`,
 take prints `none` (with --udid too) and exits 0, give exits 0, and no file is written. On Darwin, a no-op take also prints one stderr
 line saying no lease was taken. Any other CI value, such as `false` or empty, is not a no-op.
 Start times: `ps` runs with TZ=UTC, so a start time recorded under one TZ matches the same process read under another.
@@ -56,9 +58,6 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(__file__))), "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
-MAX_5MIN = 100.0   # a grant needs the 5-minute load under this
-MAX_1MIN = 60.0    # a grant needs the 1-minute load under this
-SLOT2_5MIN = 60.0  # slot 2 needs the 5-minute load under this
 # The name of the device each slot boots: the one home of the phone names (this table).
 # A take looks each name up in the device list (resolve) and records the id it finds in the lease; the guard matches a
 # lease to an MCP launch by that recorded id (hooks/guard.py sim_lease_holds), and `take --udid` prints it.
@@ -101,6 +100,23 @@ def read_load():
     except ValueError:
         return None
     return tuple(parts[:3])
+
+
+def read_ncpu():
+    """The CPU count of `sysctl -n hw.ncpu`, or os.cpu_count() (at least 1) when that is unreadable."""
+    try:
+        count = int(out(["sysctl", "-n", "hw.ncpu"]))
+    except ValueError:
+        count = 0
+    return count if count > 0 else (os.cpu_count() or 1)
+
+
+def cpu_over(load, ncpu):
+    """True when the 5-minute load per CPU is at or over the brake's limit. The limit and the verdict come from the brake's one home
+    (hooks/guard_load_brake.py judge_cpu, this tool's word is `wait`). Imported here, not at the top: that module reaches this
+    file's own reader (guard_simulator)."""
+    import guard_load_brake
+    return guard_load_brake.judge_cpu(float(load[1]) / ncpu, "sim-lease")["action"] == "wait"
 
 
 def read_devices():
@@ -218,27 +234,25 @@ class State:
         return next((e for e in self.data["leases"] if e["pid"] == pid), None)
 
 
-def decide(data, entry, load):
+def decide(data, entry, load, ncpu):
     """The slot for entry (`1`, `2` or `pro`) when it may be granted now, else None."""
-    if load is None or data["queue"][0]["pid"] != entry["pid"]:
-        return None
-    one, five = float(load[0]), float(load[1])
-    if five >= MAX_5MIN or one >= MAX_1MIN:
+    if load is None or data["queue"][0]["pid"] != entry["pid"] or cpu_over(load, ncpu):
         return None
     held = {e["slot"] for e in data["leases"]}
     if entry["device"] == "pro":
         return None if "pro" in held else "pro"
     if "1" not in held:
         return "1"
-    if "2" not in held and five < SLOT2_5MIN:
+    if "2" not in held:
         return "2"
     return None
 
 
-def describe(data, load):
+def describe(data, load, ncpu):
     holders = ", ".join("slot %s pid %s (%s)" % (e["slot"], e["pid"], e["device"]) for e in data["leases"]) or "none"
     waiters = ", ".join("pid %s (%s)" % (e["pid"], e["device"]) for e in data["queue"]) or "none"
-    shown = "unreadable" if load is None else "1-min %s 5-min %s 15-min %s" % load
+    shown = ("unreadable" if load is None else
+             "1-min %s 5-min %s 15-min %s (%.2f per CPU on %d CPUs)" % (load + (float(load[1]) / ncpu, ncpu)))
     return "holders: %s; waiting: %s; load %s" % (holders, waiters, shown)
 
 
@@ -270,6 +284,7 @@ def cmd_take(args):
     # A TERM or INT while waiting leaves through the finally block, which drops the queue place.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     deadline = time.monotonic() + wait
+    ncpu = read_ncpu()
     granted = False
     try:
         while True:
@@ -283,14 +298,14 @@ def cmd_take(args):
                 if not any(e["pid"] == pid for e in st.data["queue"]):
                     st.data["queue"].append(entry)
                 load = read_load()
-                slot = decide(st.data, entry, load)
+                slot = decide(st.data, entry, load, ncpu)
                 if slot:
                     st.data["queue"] = [e for e in st.data["queue"] if e["pid"] != pid]
                     st.data["leases"].append(dict(entry, slot=slot, udid=ids[slot]))
                     granted = True
                     print(shown(slot, args, ids[slot]))
                     return 0
-                last = describe(st.data, load)
+                last = describe(st.data, load, ncpu)
             now = time.monotonic()
             if now >= deadline:
                 print("sim-lease: no %s lease for pid %d after %ds; %s" % (args.device, pid, wait, last),
