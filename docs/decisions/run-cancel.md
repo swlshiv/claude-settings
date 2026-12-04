@@ -6,14 +6,14 @@ Question: may a session cancel a CI run? Answer: not in three cases. The cancel 
 
 Pick: the Mac lane's and the Sim Manager's pick after a refuter consult, not an owner ruling; the owner was told at 02:57 CST Dec 4, 2026 and may overrule.
 
-- The guard refuses a session's cancel when one of these holds:
+- The guard refuses a session's cancel when one of these holds (hooks/guard_run_cancel.py verdict_of):
   - Every job of the run is completed. Nothing is left to cancel.
   - The run is on the default branch. `skills/ci-hygiene/SKILL.md`, step 4, says never cancel a run on the default branch.
-  - A job is in progress, and its latest finished CI step ended within `HANG_SECONDS_DEFAULT` seconds of the cancel. The guard reads that constant by name from `hooks/_nowindow.py`, the one home of the hang stop (decision `hang-stop`). It copies no value. A job that finished a CI step inside that window has not yet met the repo's own hang definition.
+  - A job is in progress, and its latest finished CI step ended within `HANG_SECONDS_DEFAULT` seconds of the cancel. The guard reads that constant by name from `hooks/_nowindow.py` (hooks/_nowindow.py HANG_SECONDS_DEFAULT), the one home of the hang stop (decision `hang-stop`). It copies no value. A job that finished a CI step inside that window has not yet met the repo's own hang definition.
 - Scope: three Bash or PowerShell forms, `gh run cancel <id>`, a `gh api` POST to `.../actions/runs/<id>/cancel`, and the `force-cancel` form. Also the MCP call `mcp__github__actions_run_trigger` with method `cancel_workflow_run`. A label add and a push are not cancels, so the rule does not refuse them.
 - The guard makes one REST read of the run's jobs (`actions/runs/<id>/jobs`) per cancel, one REST call per 100 jobs. The response carries each job's branch, CI steps and finish time, so the read decides.
 - A failed read passes. This follows the push guard (rule `ready-pr-push`, ruling `handed-in-push-fourth-way`, 21:17 CST Nov 18). It is part of the same pick, not an owner ruling. The pass prints one stderr line, and that line never reaches Claude (`hooks/guard_core.py` says Claude does not see the stderr of a hook that exits 0). The read's deadline is `hooks/guard_merge.py: READY_PUSH_LIST_SECONDS = 10`, which other guard_merge reads share.
-- A typed override from the owner (glossary term `override`, decision `owner-override`) lifts the refusal. The guard refuses or passes. It never asks (decision `guards-never-ask`, the record that guards do not ask).
+- A typed override from the owner (glossary term `override`, decision `owner-override`) lifts the refusal. The guard refuses or passes (hooks/guard_run_cancel.py judge). It never asks (decision `guards-never-ask`, the record that guards do not ask).
 
 ## Incident, risk and cost
 
@@ -30,10 +30,10 @@ Pick: the Mac lane's and the Sim Manager's pick after a refuter consult, not an 
 - A label add or a push that starts a run in the same concurrency group (incident 2).
 - A cancel made outside the session, by a person in the GitHub page or by another tool. The guard sees only the session's own calls.
 - A failed read passes, so a moving run can be cancelled while the read fails.
-- A cancel whose run id is a shell variable, such as `gh run cancel $VAR`. The guard reads only a digit id, so the cancel is not matched and passes unread.
-- A cancel by `curl` or `Invoke-RestMethod` to the cancel route. The guard reads only the forms named under Scope, so these pass unread.
+- A cancel whose run id is a shell variable, such as `gh run cancel $VAR`. The guard reads only a digit id (hooks/guard_run_cancel.py cancel_of), so the cancel is not matched and passes unread.
+- A cancel by `curl` or `Invoke-RestMethod` to the cancel route. The guard reads only the forms named under Scope (hooks/guard_run_cancel.py cancel_of), so these pass unread.
 - A run with no job in progress, but a job queued after a job that just completed. The moving-run test needs a job in progress, so this run passes.
-- A cancel on a named repo whose default branch is not `main` or `master`, such as through the MCP form. The fallback names only `main` and `master` (`hooks/guard_push_delete.py: DEFAULT_BRANCH_FALLBACK = ("main", "master")`), and a named repo adds no local default, so a run on another default branch passes.
+- A cancel on a named repo whose default branch is not `main` or `master`, such as through the MCP form. The fallback, `hooks/guard_push_delete.py` `DEFAULT_BRANCH_FALLBACK`, names only the usual defaults, and a named repo adds no local default, so a run on another default branch passes.
 
 Kind: build
 Plan: docs/decisions/run-cancel.md#the-ruling (all)

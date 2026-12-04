@@ -41,7 +41,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    as a new queued run replacing the pending one, are at
    https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/control-the-concurrency-of-workflows-and-jobs.
    That page does not say whether a run that skips every job joins its group. The draft-run rule above
-   assumes it does.
+   assumes that it does. That assumption is unmeasured.
 5. **Cap each job's time.** Caps are generous on purpose, as a stopgap, until the repo's
    time-pinned tests are gone. Decision `ci-job-caps` (each job's cap)
    holds the rule, the table and how to measure again. A new job's provisional cap
