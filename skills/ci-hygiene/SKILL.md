@@ -20,7 +20,7 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    each time: CPU use, and what else ran. A time taken under load does not compare with one taken
    on a quiet machine.
 2. **Check what exists.** Read the current workflow and the log before you build a speedup. The
-   CI step may already run in parallel, or be cached.
+   CI step may already run in parallel, or be cached. A `container:` or `services:` key on a Linux job earns its pull only by the container-pays test in decision `ci-container-earns-its-pull`.
 3. **Run slow checks only on their inputs.** Run a slow check after a change to the files it reads.
    Detect the change with `git diff` against the base commit. Add a nightly full run and a manual
    trigger. If detection cannot read the diff, run the check. That fails safe. A check that cannot
