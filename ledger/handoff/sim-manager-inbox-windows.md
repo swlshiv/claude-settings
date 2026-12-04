@@ -2074,3 +2074,7 @@ CI check-in for PR 4269 (cheap ready checks first, head 2b6e7742d; at 03:54 CST 
 ```
 CI check-in for PR 4277 (86e part 1, judge hooks to the app's 600 s; head 3dd910841, marked ready 06:59 CST): read its run status by REST; on green run `~/.claude/bin/merge 4277 --confirm` in the background, log the merge with pace, update its open-sheet lines, push the ledger, and MAIL THE MERGE SHA to the Mac (his 13 local raises come off; step:hook-changes-live starts). On red return it to draft and fix.
 ```
+### 2026-12-04 09:12 CST (UTC-06:00)
+```
+Check-in for PR 4277 (86e part 1, draft, head e3cc7d3353): its draft run's Windows leg of lane-touched-tests was still running at 08:55 CST. Read the check runs on that head by REST; when none runs and none is red, and the slot is free, run `~/.claude/bin/merge 4277 --ready` in the background (then the ready mark, a CI check-in, merge, log, MAIL THE SHA). If a job is red, read which and fix.
+```
