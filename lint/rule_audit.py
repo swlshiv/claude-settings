@@ -256,6 +256,8 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
         return f"test id {test_id!r} is not `path::name`."
     if exists_only and path.endswith(".py"):
         raw, name = name, re.sub(r"\[[^\]]*\]$", "", name.replace("::", "."))
+    if exists_only and (os.path.isabs(path) or ".." in path.replace("\\", "/").split("/")):
+        return f"test file `{path}` is not a path inside the tree."  # the existence read never leaves `root`
     full = os.path.join(root, path)
     if not os.path.exists(full):
         return f"test file `{path}` does not exist."

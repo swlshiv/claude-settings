@@ -237,11 +237,18 @@ def cited_problem(root, rev, cited):
     `git show` for a plain cite; one more `git archive` for hooks/test_guard.py."""
     import rule_audit  # beside this file; imported on the first Case trailer, so a copy without it fails only here
     path = cited.partition("::")[0]
+    if not _safe(path):
+        return "the cited path is absolute or leaves the tree"
+    if not path or path.endswith("/"):
+        return "the cited path names a directory, not a test file"
     with tempfile.TemporaryDirectory() as into:
-        if _extract(root, rev, path, into) is not None and path == "hooks/test_guard.py":
-            folder = rule_audit.section_dir(into)
-            if folder:
-                _extract_folder(root, rev, folder, into)
+        try:
+            if _extract(root, rev, path, into) is not None and path == "hooks/test_guard.py":
+                folder = rule_audit.section_dir(into)
+                if folder:
+                    _extract_folder(root, rev, folder, into)
+        except (OSError, tarfile.TarError) as err:  # a cite that names a tree entry that is no file
+            return "the cited path could not be read as a test file: %s" % err
         return rule_audit.citation_problem(cited, into, exists_only=True)
 
 
@@ -250,7 +257,8 @@ def case_gaps(root, rows, head="HEAD"):
     commit's parent tree lacks, or a new case beside `Red-run: none`. An observe is a commit with no valid Case trailer.
     Judges nothing when head's tree lacks the check file, and skips a commit whose parent's tree lacks it, so a commit from
     before the check landed is not judged. A revert and a commit with no valid Red-run trailer are not judged. A read git
-    cannot finish (or a copy with no rule_audit) stops the loop with one OBSERVE line, and the fails found so far stay."""
+    cannot finish (or a copy with no rule_audit, or a file or archive read that fails) stops the loop with one OBSERVE line, and the
+    fails found so far stay. A cite that is absolute, leaves the tree or names a directory is one FAIL. It raises nothing."""
     fails, observes = [], []
     try:
         if not rows or not check_landed(root, head):
@@ -269,7 +277,7 @@ def case_gaps(root, rows, head="HEAD"):
                 if problem:
                     fails.append("check_red_run: FAIL: %s %s: Case extended %s is not in the parent tree: %s"
                                  % (sha[:7], subject, cited, problem))
-    except (Unknown, ImportError) as err:  # an unread Case trailer fails nothing, as with Verified
+    except (Unknown, ImportError, OSError, tarfile.TarError) as err:  # an unread Case trailer fails nothing, as with Verified
         observes.append("check_red_run: OBSERVE: the Case trailer read could not run, so it is unknown: " + str(err))
     return fails, observes
 
@@ -362,7 +370,7 @@ def main(args):
         observed = verified_gaps(root, rows)
     except Unknown as err:  # observe mode fails nothing: an unread Verified line never sets the exit code
         observed = ["check_red_run: OBSERVE: the Verified line read could not run, so it is unknown: " + str(err)]
-    case_bad, case_observed = case_gaps(root, rows)  # never raises: an unread Case trailer is one OBSERVE line
+    case_bad, case_observed = case_gaps(root, rows)  # never raises: an unread Case trailer is one OBSERVE line, a cite git cannot read is one FAIL
     for line in bad + case_bad + observed + case_observed:
         print(line)
     if bad:
