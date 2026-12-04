@@ -1,3 +1,18 @@
+## #4295 merged 9cb29499d, 12:43 CST Dec 4 (Mac lane)
+
+step:tests-extend-first-prior-test-line, the owner's 09:55 ask ("don't redesign the wheel"). lint/check_red_run.py now reads a `Case:` trailer on each test commit:
+- `Case: extended <path>::<case>` must name a case in the commit's parent tree. A missing case FAILs.
+- `Case: new: none covers <behaviour>` beside `Red-run: none` FAILs.
+- A commit with no Case trailer prints OBSERVE only.
+- Absolute, `..` and directory cites FAIL. The check never raises, and keeps earlier FAILs.
+It reuses `citation_problem` (lint/rule_audit.py) through a new `exists_only` mode, built so step:cite-resolver-one-home (owner 98c, 10:11) can call it. That mode handles pytest `::Cls::test_m` and `[param]`, and non-.py files by literal name, with no node start. Cost: at most 2 git starts per cite.
+Records: decision red-run-trailer-on-test-commits item 10 (with Known limits: a substring match for non-.py; a case anywhere in the parent tree passes); a test-practices line by P12; agents/test-author.md; a GLOSSARY "Case trailer" row; test-practices joins the building concept. The note red-run-fresh-prose-new-case is deleted. Debt red-run-none-passes-new-case is narrowed: a commit with no Case trailer and `Red-run: none` still passes.
+
+- Agents: Plan (opus), refuter (opus, REVISE → route taken), test-author ×3, builder ×3, reviewer round 1 FAIL (haiku), round 2 PASS (sonnet), fix check PASS (sonnet).
+- Pace: 2 h 27 min from first lane commit (10:16) to merge. 19 agents, at most 2 at once. 14 min with no agent running (CI waits). Load-brake refusals: none.
+- Open nits, for a note: F13, a directory cite with no trailing slash passes (git show prints the tree listing); F14, the rule_audit absolute-path layer is unpinned on its own; F15, the "OBSERVE" wording vs a FAIL in the inner handler; F16, lint/test_rule_audit.py:663 says "Case line".
+- From now on, Mac test-author briefs ask for a `Case:` trailer on each test commit.
+
 ## #4293 merged 6eefb9962, 11:14 CST Dec 4 (Mac lane)
 
 13 files the sim-test suite reads outside hooks/ now set the shell_macos scope flag, so an edit to any of them runs the suite on the pull request. The files: janitor/sweep.py, janitor/temp_sweep.py, and 11 lint/ modules. The scope test now walks every folder on the suite's import path (lint/test_ci_scope.py), and the stale comments in ci-scope.sh, touched-tests.py and test_sim_test.sh are fixed. The two notes it made stale (sim-suite-walk-hooks-only, sim-suite-comments-checks-rest) are deleted.
