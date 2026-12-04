@@ -1249,8 +1249,8 @@ class VerdictWrapLegs(unittest.TestCase):
                                  % (leg, got, want))
 
 
-# Each job's job-level timeout-minutes on main, written out here as the expected set. None is no cap. The run job's cap is
-# gone (owner ruling 102a, 15:30 CST Dec 4, 2026), so GitHub's 360-minute job limit is its only net under the hang stop.
+# Each job's job-level timeout-minutes, written out here as the expected set. None is no cap: the run job has none, so
+# GitHub's own job limit is its only net under the hang stop (decision ci-job-caps).
 EXPECTED_JOB_CAPS = {"touched": "5", "run": None}
 
 
