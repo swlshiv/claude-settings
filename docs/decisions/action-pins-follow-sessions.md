@@ -22,7 +22,7 @@ Outcome protected: a lane never loses a CI run, or its place in the batch, to a 
 
 ## Safety holes, named
 
-- (a) Only `ste-lint` and `zizmor` pins are checked. `code-check` runs in place under `bin/ci-job` too, and its pin can drift unseen (debt `code-check-pin-drift`). `stamp`, `readme-links`, `all-jobs-passed`, `ci-alarm` and `ruling-kind` pins can drift unseen as well; they have no local twin.
+- (a) Only `ste-lint` and `zizmor` pins are checked. `code-check` runs in place under `bin/ci-job` too, and its pin can drift unseen (debt `code-check-pin-drift`). `stamp`, `readme-links`, `ci-alarm` and `ruling-kind` pins can drift unseen as well; they have no local twin. `all-jobs-passed` has no pin to drift: it takes `@stable` (decision `all-jobs-passed-pins-stable`).
 - (b) A session that never runs `bin/ste-changed` before a push still meets the old pin in CI. The rule covers that red.
 - (c) Moving each child repo's pins waits for the owner's plan for each repo (step c76, child-repo part).
 - (d) Any byte change in an action's `PINNED` files (`LINT_FILES` for ste-lint) is drift, a comment edit too. The line says a line can pass here and fail CI, not that one will.
