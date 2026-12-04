@@ -5678,7 +5678,16 @@ def case_fixture_git_has_no_wall_clock_bound():
     check(name + ": no call times out", not timed_out, "; ".join(timed_out))
 
 
+def case_repeat_check_keeps_its_inner_limit():
+    """Control (ruling 86e). The repeat check is fail-closed: a timeout leaves a note that repeats are not checked. Ruling
+    86e moves the fail-open judges only, so this limit keeps its value until the owner's margin answer (PR 2)."""
+    import feedback_guard
+    check("repeat check: REPEAT_TIMEOUT keeps its 45 s inner limit", feedback_guard.REPEAT_TIMEOUT == 45,
+          "REPEAT_TIMEOUT is %r" % (feedback_guard.REPEAT_TIMEOUT,))
+
+
 CASES = (
+    case_repeat_check_keeps_its_inner_limit,
     case_every_owner_message_is_captured,
     case_notices_are_never_captured,
     case_agent_hand_back_is_never_captured,
