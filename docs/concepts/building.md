@@ -5,6 +5,7 @@ Building covers four principles: one home per capability, a port keeps behaviour
 ## Members
 
 - record: shared-savings-mandate
+- record: test-practices
 - record: port-keeps-behaviour
 - record: recovery-independent-of-state
 - record: uniform-over-variants

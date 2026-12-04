@@ -40,12 +40,23 @@ judged. `gaps` and `judge`, which the push guard calls, never read a Verified li
 finish prints one OBSERVE line and keeps the exit code at what the Red-run read gave. Renaming the check file turns the
 Verified read off.
 
+Case line (the CLI only): each non-merge, non-revert commit that adds test lines also says which case it touches:
+
+    Case: extended <path>::<case>                   the case exists in the commit's own tree (git's tree, never the disk)
+    Case: new: none covers <behaviour>              no case covers it; the commit needs a real Red-run, never `Red-run: none`
+
+An extended case that the tree lacks, and a new case beside `Red-run: none`, are FAIL lines that set exit 1. A commit
+with no valid Case line prints `check_red_run: OBSERVE: <sha> <subject>: no valid Case line` and fails nothing. The
+cite is resolved by `citation_problem(exists_only=True)` in lint/rule_audit.py, the one home of that read. It judges a commit only
+when its parent's tree and <head>'s tree both hold this file, as `judge` does. `gaps` and `judge` never read a Case line.
+
 Exit 0: clean. Exit 1: a commit is named with its short sha, subject and test path. Exit 2: UNKNOWN, because git
 could not read the range or no base was given. Unknown is never 0 here: a green exit on an unread range would hide a gap.
 """
 import os
 import re
 import sys
+import tempfile
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
@@ -56,6 +67,8 @@ NONE = re.compile(r"^Red-run: none: \s*\S.*$")
 VERIFIED = re.compile(r"^Verified: \S.*? -> \S.*$")
 VERIFIED_NONE = re.compile(r"^Verified: none: \s*\S.*$")
 VERIFIED_ROLLOUT = "verified-trailer-rollout-1"  # a check file that holds this string reads Verified lines (git grep of a rev's file)
+CASE_EXTENDED = re.compile(r"^Case: extended (\S+?)::(\S.*?)\s*$")
+CASE_NEW = re.compile(r"^Case: new: none covers \S.*$")
 FIELD = "\x1f"
 START = "\x01"  # opens each commit in the log output, so a commit's header and its file rows split apart
 MAX_PATHS = 5
@@ -72,6 +85,8 @@ REMEDY = (
     "`git cherry-pick <sha>..<old head>`, `git push -u origin <new branch>`, "
     "then open a replacement PR.",
 )
+CASE_REMEDY = ("check_red_run: a Case line names a case that exists in the commit: `Case: extended <path>::<case>`, "
+               "or `Case: new: none covers <behaviour>` with a real Red-run line.")
 
 
 class Unknown(Exception):
@@ -97,6 +112,20 @@ def has_trailer(message):
 def has_verified(message):
     """True when a line of the message is a valid Verified line: a command with `->` and a verdict, or none with a reason."""
     return any(VERIFIED.match(line.rstrip()) or VERIFIED_NONE.match(line.rstrip()) for line in message.splitlines())
+
+
+def case_lines(message):
+    """(cited ids of the `Case: extended` lines, True when a `Case: new: none covers` line is there). Both empty
+    and False when the message has no valid Case line."""
+    extended, new = [], False
+    for line in message.splitlines():
+        line = line.rstrip()
+        found = CASE_EXTENDED.match(line)
+        if found:
+            extended.append(found.group(1) + "::" + found.group(2))
+        elif CASE_NEW.match(line):
+            new = True
+    return extended, new
 
 
 def commits(root, base, head, exclude, is_test_rel, remotes=""):
@@ -149,6 +178,57 @@ def verified_gaps(root, rows, head="HEAD"):
     return ["check_red_run: OBSERVE: %s %s: no valid Verified line" % (sha[:7], subject)
             for sha, parent, subject, message, _paths in rows
             if parent is not None and not REVERT.search(message) and not has_verified(message) and rollout_landed(root, parent)]
+
+
+def _extract(root, rev, rel, into):
+    """Write the file `rel` of `rev`'s tree under `into`, when the tree holds it. A path that leaves the tree is not written."""
+    parts = rel.replace("\\", "/").split("/")
+    if rel.startswith("/") or ".." in parts or not git(root, "ls-tree", "--name-only", rev, "--", rel).strip():
+        return
+    dest = os.path.join(into, *parts)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    with open(dest, "w", encoding="utf-8", newline="") as f:
+        f.write(git(root, "show", rev + ":" + rel))
+
+
+def cited_problem(root, rev, cited):
+    """Why the case `cited` (`path::case`) is not in `rev`'s tree, or None when it is. The file is written from the
+    tree into a temp folder, so the read never sees the disk. The guard runner's section files go with it."""
+    import rule_audit  # beside this file; imported on the first Case line, so a copy without it fails only here
+    path = cited.partition("::")[0]
+    with tempfile.TemporaryDirectory() as into:
+        _extract(root, rev, path, into)
+        if path == "hooks/test_guard.py":
+            folder = rule_audit.section_dir(into)
+            for rel in git(root, "ls-tree", "-r", "--name-only", rev, "--", folder).split("\n") if folder else ():
+                if rel:
+                    _extract(root, rev, rel, into)
+        return rule_audit.citation_problem(cited, into, exists_only=True)
+
+
+def case_gaps(root, rows, head="HEAD"):
+    """(fails, observes) from the Case lines of the commits of `rows` that add test lines. A fail is an extended case the
+    commit's tree lacks, or a new case beside `Red-run: none`. An observe is a commit with no valid Case line. Judges
+    nothing when head's tree lacks the check file, and skips a commit whose parent's tree lacks it, so a commit from
+    before the check landed is not judged. A revert and a commit with no valid Red-run trailer are not judged. Raises Unknown when git cannot say."""
+    fails, observes = [], []
+    if not rows or not check_landed(root, head):
+        return fails, observes
+    for sha, parent, subject, message, paths in rows:
+        if parent is None or not paths or REVERT.search(message) or not has_trailer(message) or not check_landed(root, parent):
+            continue  # a commit with no valid Red-run trailer is a FAIL already
+        extended, new = case_lines(message)
+        if not extended and not new:
+            observes.append("check_red_run: OBSERVE: %s %s: no valid Case line" % (sha[:7], subject))
+        if new and any(NONE.match(line.rstrip()) for line in message.splitlines()):
+            fails.append("check_red_run: FAIL: %s %s: a Case new line beside `Red-run: none` (a new case needs a real red run)"
+                         % (sha[:7], subject))
+        for cited in extended:
+            problem = cited_problem(root, sha, cited)
+            if problem:
+                fails.append("check_red_run: FAIL: %s %s: Case extended %s is not in the commit's tree: %s"
+                             % (sha[:7], subject, cited, problem))
+    return fails, observes
 
 
 def check_landed(root, rev):
@@ -239,11 +319,17 @@ def main(args):
         observed = verified_gaps(root, rows)
     except Unknown as err:  # observe mode fails nothing: an unread Verified line never sets the exit code
         observed = ["check_red_run: OBSERVE: the Verified line read could not run, so it is unknown: " + str(err)]
-    for line in bad + observed:
+    try:
+        case_bad, case_observed = case_gaps(root, rows)
+    except (Unknown, ImportError) as err:  # an unread Case line fails nothing, as with Verified
+        case_bad, case_observed = [], ["check_red_run: OBSERVE: the Case line read could not run, so it is unknown: " + str(err)]
+    for line in bad + case_bad + observed + case_observed:
         print(line)
     if bad:
         print("\n".join(REMEDY))
-    return 1 if bad else 0
+    if case_bad:
+        print(CASE_REMEDY)
+    return 1 if bad or case_bad else 0
 
 
 if __name__ == "__main__":
