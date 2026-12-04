@@ -359,6 +359,29 @@ def pre_tool_covers(matcher, tool):
 
 
 START_SESSION = "mcp__ccd_session__start_session"
+START_SESSION_WORD = START_SESSION.split("__")[-1]
+PLAIN_LIST = re.compile(r"[A-Za-z0-9_|, -]+")
+
+
+# The desktop app reads a regex PreToolUse matcher as possibly reaching start_session, whether or not it matches. Owner,
+# 18:30 CST Dec 3, 2026: with only the `|mcp__(?!...)` alternative removed, a Bypass session started a side session with
+# no card; with it present, the card shows. Decision start-session-not-pretooluse. The covers scan above judges by
+# match, so a regex that matches nothing passes it. The two scans below judge the form and the name instead.
+def plain_list_fault(matcher):
+    """The one reason a PreToolUse matcher is not a plain |-separated list of exact tool names, or None when it is one.
+    An absent matcher, "" and "*" cover every tool; any other matcher with a character outside PLAIN_LIST is a regex."""
+    if matcher in (None, ""):
+        return "absent or empty"
+    if matcher == "*":
+        return "*"
+    if PLAIN_LIST.fullmatch(matcher) is None:
+        return "a regex"
+    return None
+
+
+def names_start_session(matcher):
+    """True when the matcher text names the tool in any form, a negative lookahead included."""
+    return matcher is not None and START_SESSION_WORD in matcher
 
 
 class StartSessionNotPreToolUse(unittest.TestCase):
@@ -389,6 +412,42 @@ class StartSessionNotPreToolUse(unittest.TestCase):
         for matcher, want in cases:
             with self.subTest(matcher=matcher):
                 self.assertEqual(pre_tool_covers(matcher, START_SESSION), want)
+
+    def test_no_pretooluse_matcher_names_start_session(self):
+        entries = pre_tool_entries()
+        self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
+        for index, entry in enumerate(entries):
+            matcher = entry.get("matcher")
+            with self.subTest(entry=index):
+                self.assertFalse(names_start_session(matcher),
+                                 "PreToolUse entry %d matcher %r names start_session" % (index, matcher))
+
+    def test_every_pretooluse_matcher_is_a_plain_name_list(self):
+        entries = pre_tool_entries()
+        self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
+        for index, entry in enumerate(entries):
+            matcher = entry.get("matcher")
+            fault = plain_list_fault(matcher)
+            with self.subTest(entry=index):
+                self.assertIsNone(fault, "PreToolUse entry %d matcher %r is %s, not a plain |-list of exact tool names"
+                                  % (index, matcher, fault))
+
+    def test_plain_list_forms_are_read_each_way(self):
+        # A control for the two scans above: each form gets the fault and the name verdict it should, so neither is vacuous.
+        cases = (
+            (None, "absent or empty", False),
+            ("", "absent or empty", False),
+            ("*", "*", False),
+            ("Bash|Edit", None, False),
+            ("Bash|PowerShell|mcp__claude-code-remote__create_session", None, False),
+            ("Bash|mcp__ccd_session__start_session", None, True),
+            ("mcp__ccd_session__.*", "a regex", False),
+            ("mcp__(?!ccd_session__start_session$).*", "a regex", True),
+        )
+        for matcher, fault, names in cases:
+            with self.subTest(matcher=matcher):
+                self.assertEqual(plain_list_fault(matcher), fault)
+                self.assertEqual(names_start_session(matcher), names)
 
 
 # The prose judge: ONE command hook on Edit and Write. It decides by path, in code, and calls the
