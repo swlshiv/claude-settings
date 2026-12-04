@@ -1,0 +1,1 @@
+- override-guard-record-untested: PR 4262 (agent MCP prompt hook, head cd8ef714d, merged or not), fix verifier F8: no test asserts the guard.record call when an owner override lifts the agent MCP refusal. hooks/test_rm_prompt_answer.py never reads guard.log, so deleting that call stays green. Seen: 2026-12-03 x1
