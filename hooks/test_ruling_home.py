@@ -700,22 +700,42 @@ def main_repo(name):
     return repo
 
 
-def git_reads_during(fn):
-    """(fn's result, [(verb, input lines)]) for each for-each-ref and cat-file fn makes. A for-each-ref
-    has no input lines; a cat-file's input lines are its `<ref>:<path>` lines."""
+def git_calls_during(fn):
+    """(fn's result, [(verb, input lines, limit)]) for each for-each-ref and cat-file fn makes, in order. A for-each-ref
+    has no input lines; a cat-file's input lines are its `<ref>:<path>` lines. The limit is the seconds the caller
+    passed, GIT_TIMEOUT when it passed none (_batch_types passes none for the default limit)."""
     seen = []
     real_run_git = rh._run_git
 
-    def counting_run_git(cwd, args, input_text=None):
+    def counting_run_git(cwd, args, input_text=None, timeout=None):
         if args and args[0] in ("for-each-ref", "cat-file"):
-            seen.append((args[0], [ln for ln in (input_text or "").splitlines() if ln]))
-        return real_run_git(cwd, args, input_text=input_text)
+            limit = timeout if timeout is not None else rh.GIT_TIMEOUT
+            seen.append((args[0], [ln for ln in (input_text or "").splitlines() if ln], limit))
+        return real_run_git(cwd, args, input_text=input_text, timeout=timeout)
 
     rh._run_git = counting_run_git
     try:
         return fn(), seen
     finally:
         rh._run_git = real_run_git
+
+
+def git_reads_during(fn):
+    """(fn's result, [(verb, input lines)]) for each for-each-ref and cat-file fn makes: git_calls_during without
+    the limits, so a case that reads only verbs and lines sees what it always saw."""
+    result, calls = git_calls_during(fn)
+    return result, [(verb, lines) for verb, lines, _ in calls]
+
+
+def all_refs_reads(calls):
+    """(input lines, limit) of each cat-file after a for-each-ref: the all-refs reads of the slow path, in order."""
+    reads, listed = [], False
+    for verb, lines, limit in calls:
+        if verb == "for-each-ref":
+            listed = True
+        elif verb == "cat-file" and listed:
+            reads.append((lines, limit))
+    return reads
 
 
 def case_value_on_main_skips_the_all_refs_batch():
@@ -819,6 +839,64 @@ def case_failed_read_is_not_cached_as_missing():
         rh._run_git = real_run_git
     check("failed_read: a later read of the same home answers from git, not from the failed read",
           resolved is True, resolved)
+
+
+def case_failed_slow_read_is_not_cached_as_missing():
+    """The twin of case_failed_read_is_not_cached_as_missing. That case fails the fast read, which never reaches the
+    slow read's store. Here the value sits on a side branch only, so the fast read misses and the all-refs read fails:
+    the failed read answers False for its value and stores nothing, so the next read answers from git."""
+    repo = main_repo("case_failed_slow_read_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "checkout", "-q", "-b", "side-slow")
+    write(os.path.join(repo, "only-here.md"), "side\n")
+    commit_all(repo, "side only")
+    _git(repo, "checkout", "-q", "main")
+    state = {"listed": False, "injected": False}
+    real_run_git = rh._run_git
+
+    def fail_first_all_refs_read(cwd, args, input_text=None, timeout=None):
+        if args and args[0] == "for-each-ref":
+            state["listed"] = True
+        if args and args[0] == "cat-file" and state["listed"] and not state["injected"]:
+            state["injected"] = True
+            return subprocess.CompletedProcess(args, 128, stdout="", stderr="fatal: simulated read failure")
+        return real_run_git(cwd, args, input_text=input_text, timeout=timeout)
+
+    rh._run_git = fail_first_all_refs_read
+    try:
+        first = rh.value_resolves("only-here.md", repo)
+        check("failed_slow_read: scope, the injected all-refs cat-file failure was reached", state["injected"], state)
+        check("failed_slow_read: the failed all-refs read answers False for its value", first is False, first)
+        resolved = rh.value_resolves("only-here.md", repo)
+    finally:
+        rh._run_git = real_run_git
+    check("failed_slow_read: a later read of the same home answers from git, not from the failed read",
+          resolved is True, resolved)
+
+
+def case_slow_read_limit_grows_with_misses_then_caps():
+    """The all-refs read's limit is GIT_TIMEOUT per missed value, capped at SLOW_BATCH_TIMEOUT_CAP (resolve_values).
+    One missed value keeps the default limit. Each count is its own repo, so no memo answer carries over."""
+    for misses, want in ((1, 10), (2, 20), (3, 30), (4, 30)):
+        repo = main_repo("case_slow_limit_%d_repo" % misses)
+        write(os.path.join(repo, "x.md"), "hello\n")
+        commit_all(repo)
+        side = "side-limit-%d" % misses
+        _git(repo, "checkout", "-q", "-b", side)
+        values = ["limit-%d-%d.md" % (misses, i) for i in range(misses)]
+        for value in values:
+            write(os.path.join(repo, value), "side\n")
+        commit_all(repo, "side only")
+        _git(repo, "checkout", "-q", "main")
+        resolved, calls = git_calls_during(lambda: rh.resolve_values(values, repo))
+        reads = all_refs_reads(calls)
+        check("slow_limit %d: scope, one all-refs cat-file names the side branch's ref" % misses,
+              len(reads) == 1 and any(ln.startswith("refs/heads/%s:" % side) for ln in reads[0][0]), calls)
+        check("slow_limit %d: the all-refs cat-file's limit is %d" % (misses, want),
+              [limit for _, limit in reads] == [want], [limit for _, limit in reads])
+        check("slow_limit %d: every value resolves on the side branch" % misses,
+              len(resolved) == misses and all(resolved.values()), resolved)
 
 
 # --------------------------------------------------------------------------- main(), end to end
@@ -968,6 +1046,8 @@ def main():
     case_step_homed_value_skips_the_all_refs_batch()
     case_default_branch_not_main_still_resolves()
     case_failed_read_is_not_cached_as_missing()
+    case_failed_slow_read_is_not_cached_as_missing()
+    case_slow_read_limit_grows_with_misses_then_caps()
     case_main_silent_no_memory_folder()
     case_main_blocks()
     case_main_missing_git_binary_stands_down()
