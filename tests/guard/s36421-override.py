@@ -8,8 +8,9 @@ FAMILY = "override"
 # override.take(session_id, agent_id, rule, now). The override file is
 # <config dir>/state/override/<session_id>.json, {"kind": "once" or "timed", "until": ISO-8601}.
 #
-# What an override does: it covers only the session that typed it. An agent's call spends only a timed
-# override. A valid override lets the act through, so the normal permission flow runs. A lift prints one line on
+# What an override does: a blanket one-act override covers only the session that typed it, and an agent's call
+# spends only a timed override or a scoped one-act grant of its rule (owner ruling, 2026-12-03 22:15 CST, question 85
+# option 85a). A valid override lets the act through, so the normal permission flow runs. A lift prints one line on
 # stdout: a PreToolUse JSON object whose hookSpecificOutput.additionalContext names the lifted rule and says override,
 # with no permissionDecision, so the normal permission flow runs (decision `owner-override`, an owner override
 # lets a refused or asked act through). It also logs one line with decision
@@ -253,8 +254,8 @@ def ov_home(name):
 
 
 def ov_offer_check(kind):
-    """A liftable refusal ends with the override line: the main session names `override` and `override 15m`, an
-    agent's call names `override 15m`, and the Opus spawn refusal names `override` and no keyword form (one rule)."""
+    """A liftable refusal ends with the override line: the main session's and an agent's call name `override <rule>` and
+    no blanket `override 15m`, and the Opus spawn refusal names `override` and no keyword form (one rule)."""
     def check():
         config, session = ov_config("offer-" + kind), "ov-offer-" + kind
         if kind == "opus":
@@ -265,7 +266,7 @@ def ov_offer_check(kind):
         else:
             agent = OV_AGENT if kind == "agent" else None
             got, reason = ov_kill(config, session, 0, agent)
-            want, rule, words = "deny", "machine-wide-kill", ("override 15m",)
+            want, rule, words = "deny", "machine-wide-kill", ("override machine-wide-kill",)
             expected = ov_home("offer")
             expected = expected(rule, agent_id=agent) if expected else None
         if got != want:
@@ -279,8 +280,8 @@ def ov_offer_check(kind):
             # A literal pin: the expected line comes from the module under test, so a mutant that drops the Opus line would
             # match its own generic line. The owner-facing sentence itself must be in the refusal.
             return False, "the Opus refusal's offer line is not the one-rule line: %s" % reason[-120:]
-        if kind == "main" and reason.count("override") < 2:
-            return False, "the main session's refusal names one override word, want `override` and `override 15m`"
+        if kind != "opus" and "override 15m" in reason:
+            return False, "the refusal offers a blanket `override 15m`, which the scoped line does not name: %s" % reason[-120:]
         if not expected:
             return False, "override.offer is missing, so the line cannot be read from its home"
         if not reason.rstrip().endswith(expected.strip()):
