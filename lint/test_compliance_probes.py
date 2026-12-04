@@ -4041,7 +4041,9 @@ def lines_run(root, base):
     env = dict(os.environ)
     for key in ("BASE_SHA", "HEAD_SHA", "PR_BODY", "GITHUB_EVENT_PATH"):
         env.pop(key, None)
-    done = subprocess.run([sys.executable, PROBES, "lines", root, "--base", base], env=env, capture_output=True, text=True)
+    # The probe writes UTF-8 on every platform (_force_utf8_streams), so decode UTF-8, not the locale (cp1252 on Windows).
+    done = subprocess.run([sys.executable, PROBES, "lines", root, "--base", base], env=env, capture_output=True,
+                          encoding="utf-8", errors="replace")
     return done.returncode, done.stdout, done.stderr
 
 
