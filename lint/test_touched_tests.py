@@ -790,6 +790,41 @@ class Selector(SelectorBase):
         self.assertIn(f"line {self.line_of(text, 'PYTHONPATH')}", stderr,
                       f"the exit does not name the env-prefixed python3 run line: {stderr}")
 
+    # A Linux job's shell reads `VAR=value command`, so its env words are read past. The leg runs the interpreter without them.
+    def test_a_linux_env_prefix_before_node_selects_the_test_with_node(self):
+        a = "lint/test_x.mjs"
+        text = dedent("""\
+            name: fixture checks
+            on: pull_request
+            jobs:
+              linux:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: NODE_PATH="$PWD/x" node lint/test_x.mjs
+            """)
+        outputs, _ = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
+        self.assertEqual(entries.get("ubuntu-latest"), [a],
+                         f"the Linux job's env-prefixed test is not in its ubuntu-latest entry: {outputs['matrix']}")
+        self.assertEqual(self.commands_of(outputs, "commands_linux"), {a: "node"},
+                         "commands_linux does not name the env-prefixed Linux test with the interpreter after the variables")
+
+    def test_a_linux_env_prefix_with_no_interpreter_exits_1_naming_its_line(self):  # control: green on the old code, which exits 1 on any env word
+        a = "lint/test_x.mjs"
+        text = dedent("""\
+            name: fixture checks
+            on: pull_request
+            jobs:
+              linux:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: FOO=1 ./run lint/test_x.mjs
+            """)
+        stderr = self.exits_1(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assertIn(f"line {self.line_of(text, 'FOO=1')}", stderr,
+                      f"the exit does not name the Linux run line that has no interpreter: {stderr}")
+
     def test_a_cd_prefix_before_node_exits_1_naming_its_line(self):
         a = "lint/test_z.mjs"
         text = dedent("""\
