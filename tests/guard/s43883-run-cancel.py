@@ -8,9 +8,13 @@ from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the one hang definitio
 #
 # REFUSED: every job is completed (nothing to cancel); a job in progress whose step finished within HANG_SECONDS_DEFAULT (the
 # run is moving: incident 1 cancelled duo-ui 37 s after its flat-pass step finished, 24 s into its next step); a run on the default
-# branch. ALLOWED: a job in progress whose last step finished 2 h before the cancel; a failed jobs read (rests on owner question 95,
-# the recommended default); quoted and heredoc text that only mentions the command. UNGUARDED GAP (allowed, pinned): a cancel in the
-# middle of a long step whose last step ended past the window passes, because the rule reads the last step end, not the step's age.
+# branch. Every form in RUNC_BASH is refused, which covers a gh api cancel whose options before the route take a value (-H, --jq,
+# -q, -t, -f, -F, --input), a backslash line break before the route, and a -f or -F field with no -X (an implicit POST). The refusal
+# of a moving run names the window as time since a step finished, and never says the run counts as hung.
+# ALLOWED: a job in progress whose last step finished 2 h before the cancel; a failed jobs read (rests on owner question 95,
+# the recommended default); quoted and heredoc text that only mentions the command; a run view, rerun, list, watch, and a GET of
+# the cancel route, each with no read of the run. UNGUARDED GAP (allowed, pinned): a cancel in the middle of a long step whose
+# last step ended past the window passes, because the rule reads the last step end, not the step's age.
 #
 # THE WINDOW. HANG_SECONDS_DEFAULT is the one hang definition (hooks/_nowindow.py). The window's use here is a pick that decision
 # run-cancel records, made after a refuter consult (question 95). The premise check below stops the run if a case's age sits on the
@@ -18,21 +22,22 @@ from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the one hang definitio
 #
 # THE CLOCK. Every case runs with LOCAL_TIME_NOW set to RUNC_NOW, the instant the cancel lands, so the guard's "now" is the
 # hook clock (local_time.clock) and no verdict reads the real time. The steps are cut from RUNC_NOW: 37 s and 24 s before it for
-# incident 1, 2 h before it for the allowed cases.
+# incident 1, 2 h before it for the allowed cases. GH_REPO is unset for every case, so a repo is named only by the command itself.
 #
-# THE FIXTURES. One make_fake_gh stand-in per jobs state (its `jobs=` option, section 442). RUNC_COUNT is the call log of the
-# cost pin: one line per gh call of a fake that names it. RUNC_BROKEN answers every call with text that is not JSON.
+# THE FIXTURES. One make_fake_gh stand-in per jobs state (its `jobs=` option, section 442). RUNC_COUNT is the call log: one line
+# per gh call of a fake that names it, holding that call's argv. The cost pin, the repo check and the zero-read controls read it.
+# RUNC_BROKEN answers every call with text that is not JSON.
 #
 # NAMES. The helpers take the RUNC_ and _runc_ prefixes: RC_ is taken by the red-run commit section (s43410).
 
 RUNC_RULE = "run-cancel"
 RUNC_RUN = 98765                                   # the run every case cancels
 RUNC_NOW = "2026-12-04T06:49:42+00:00"             # the cancel's instant: incident 1's cancel landed at 06:49:42Z
-RUNC_ENV = {"LOCAL_TIME_NOW": RUNC_NOW}            # the hook clock, for every case in this section
+RUNC_ENV = {"LOCAL_TIME_NOW": RUNC_NOW, "GH_REPO": None}  # the hook clock; None unsets the runner's own GH_REPO for every case
 RUNC_MCP = "mcp__github__actions_run_trigger"
 RUNC_MCP_INPUT = {"method": "cancel_workflow_run", "owner": "y", "repo": "x", "run_id": RUNC_RUN}
 RUNC_DIR = os.path.join(ROOT, "run-cancel")
-RUNC_COUNT = os.path.join(RUNC_DIR, "gh-calls.log")          # the cost pin's call log: one line per gh call of a fake that names it
+RUNC_COUNT = os.path.join(RUNC_DIR, "gh-calls.log")          # the call log: one line per gh call of a fake that names it, its argv as JSON
 RUNC_FLIGHT = os.path.join(RUNC_DIR, "gh-in-flight")          # incident 1: duo-ui in progress, a step ended 37 s before the cancel
 RUNC_DONE = os.path.join(RUNC_DIR, "gh-all-done")             # every job completed, 2 h before the cancel
 RUNC_DEFAULT = os.path.join(RUNC_DIR, "gh-default-branch")    # a job in progress, its last step ended 2 h before, on main
@@ -40,6 +45,8 @@ RUNC_OLD = os.path.join(RUNC_DIR, "gh-step-old")              # the same job on 
 RUNC_BROKEN = os.path.join(RUNC_DIR, "gh-broken")             # the jobs read answers text that is not JSON
 RUNC_GAP = os.path.join(RUNC_DIR, "gh-unguarded-gap")         # a long step in progress, its last step ended 2 h before: the Unguarded gap
 RUNC_OWNER_Q = "rests on owner question 95"
+RUNC_JOBS = "actions/runs/%d/jobs" % RUNC_RUN
+RUNC_REPO_JOBS = "repos/y/x/" + RUNC_JOBS                     # the route a cancel of y/x's run reads: the named repo, not the folder's
 
 # GitHub's times. 06:49:42Z is the cancel; 04:49:42Z is 2 h before it.
 RUNC_T_FLAT_END = "2026-12-04T06:49:05Z"      # the flat-pass step ended 37 s before the cancel
@@ -55,10 +62,22 @@ if not all(age < HANG_SECONDS_DEFAULT for age in RUNC_AGES_INSIDE_S) or RUNC_AGE
     sys.exit("fixture setup failed: the run-cancel ages sit on the wrong side of HANG_SECONDS_DEFAULT (%s s) in hooks/_nowindow.py"
              % HANG_SECONDS_DEFAULT)
 
-# (command, label) for the three Bash forms. Each is one cancel; the label names it in a case's name.
+# (command, label) for each Bash form. Each is one cancel; the label names it in a case's name. The options that take a value sit
+# before the route, as a session writes them. The -f and -F forms with no -X are an implicit POST, which gh sends.
 RUNC_BASH = (("gh run cancel %d" % RUNC_RUN, "gh run cancel"),
              ("gh api -X POST repos/y/x/actions/runs/%d/cancel" % RUNC_RUN, "gh api cancel"),
-             ("gh api -X POST repos/y/x/actions/runs/%d/force-cancel" % RUNC_RUN, "gh api force-cancel"))
+             ("gh api -X POST repos/y/x/actions/runs/%d/force-cancel" % RUNC_RUN, "gh api force-cancel"),
+             ("gh api --method POST -H \"Accept: application/vnd.github+json\" /repos/y/x/actions/runs/%d/cancel" % RUNC_RUN,
+              "gh api -H before the route"),
+             ("gh api -X POST --jq .id repos/y/x/actions/runs/%d/cancel" % RUNC_RUN, "gh api --jq before the route"),
+             ("gh api -X POST -q .id repos/y/x/actions/runs/%d/cancel" % RUNC_RUN, "gh api -q before the route"),
+             ("gh api -X POST -t \"{{.id}}\" repos/y/x/actions/runs/%d/cancel" % RUNC_RUN, "gh api -t before the route"),
+             ("gh api -X POST -f note=stuck repos/y/x/actions/runs/%d/cancel" % RUNC_RUN, "gh api -f before the route"),
+             ("gh api -X POST --input body.json repos/y/x/actions/runs/%d/cancel" % RUNC_RUN, "gh api --input before the route"),
+             ("gh api -X POST \\\n  -H \"Accept: application/vnd.github+json\" \\\n  repos/y/x/actions/runs/%d/cancel" % RUNC_RUN,
+              "gh api with backslash line breaks"),
+             ("gh api repos/y/x/actions/runs/%d/cancel -f note=stuck" % RUNC_RUN, "gh api -f with no -X, an implicit POST"),
+             ("gh api repos/y/x/actions/runs/%d/cancel -F note=stuck" % RUNC_RUN, "gh api -F with no -X, an implicit POST"))
 
 
 def _runc_step(number, name, status, conclusion, started, completed):
@@ -119,16 +138,21 @@ def _build_run_cancel():
 lazy_fixture([RUNC_FLIGHT, RUNC_DONE, RUNC_DEFAULT, RUNC_OLD, RUNC_BROKEN, RUNC_GAP], _build_run_cancel)
 
 
-def runc_bash(name, command, expected, fake, cwd=RPR_NOSEL):
-    """A Bash cancel, or a quoted mention, judged on one fake's jobs. A deny names the run-cancel rule."""
-    sh(name, command, expected, rule=RUNC_RULE if expected == "deny" else None, cwd=cwd, env_path=_rpr_env(fake), env=RUNC_ENV)
+def runc_bash(name, command, expected, fake, cwd=RPR_NOSEL, **kw):
+    """A Bash cancel, or a quoted mention, judged on one fake's jobs. A deny names the run-cancel rule. `kw` holds carries or lacks."""
+    sh(name, command, expected, rule=RUNC_RULE if expected == "deny" else None, cwd=cwd, env_path=_rpr_env(fake), env=RUNC_ENV, **kw)
 
 
-def runc_mcp(name, expected, fake):
+def runc_mcp(name, expected, fake, **kw):
     """The MCP cancel_workflow_run call, judged on one fake's jobs. It names the run through its own input, not a command."""
     add(name, expected, rule=RUNC_RULE if expected == "deny" else None, tool=RUNC_MCP, cwd=RPR_NOSEL,
-        env_path=_rpr_env(fake), env=RUNC_ENV, **RUNC_MCP_INPUT)
+        env_path=_rpr_env(fake), env=RUNC_ENV, **kw, **RUNC_MCP_INPUT)
 
+
+# THE REMEDY of a refusal of a moving run (RUNC_FLIGHT). The window is the time since a step finished. The refusal never tells the
+# session that the run counts as hung, or that it may cancel once the window passes. Fragments only: the whole text is not pinned.
+RUNC_REMEDY = {"carries": (("since a step finished", "since its last step finished"),),
+               "lacks": ("counts as hung", "newest step end", "may cancel", "can cancel")}
 
 # REFUSED. Each scenario is refused in every form, and each is red on the old code: the old guard lets every cancel through.
 RUNC_SCENARIOS = (
@@ -140,9 +164,10 @@ RUNC_SCENARIOS = (
 
 def _runc_refused():
     for scenario, fake in RUNC_SCENARIOS:
+        remedy = RUNC_REMEDY if fake == RUNC_FLIGHT else {}
         for command, label in RUNC_BASH:
-            runc_bash("run-cancel: %s, %s, is refused" % (label, scenario), command, "deny", fake)
-        runc_mcp("run-cancel: the MCP cancel_workflow_run call, %s, is refused" % scenario, "deny", fake)
+            runc_bash("run-cancel: %s, %s, is refused" % (label, scenario), command, "deny", fake, **remedy)
+        runc_mcp("run-cancel: the MCP cancel_workflow_run call, %s, is refused" % scenario, "deny", fake, **remedy)
 
 
 _runc_refused()
@@ -176,11 +201,9 @@ runc_bash("run-cancel: Unguarded gap, gh run cancel in the middle of a long step
           RUNC_BASH[0][0], "allow", RUNC_GAP)
 
 
-# THE COST PIN. Each cancel form makes exactly one gh call, on a run that is moving and on one that is not. Why: the guard reads
-# the run's jobs once, steps included. A second read (a run view, a job list) would double the cost of every cancel the guard sees.
-def _runc_reads(command, fake, tool_input=None):
-    """(the gh calls the guard made for one cancel, its verdict). A Bash cancel names `command`; the MCP call names `tool_input`.
-    The call log is RUNC_COUNT, reset first."""
+def _runc_log(command, fake, tool_input=None):
+    """(the argv of each gh call the guard made for one cancel, its verdict, the reason it printed). A Bash cancel names `command`;
+    the MCP call names `tool_input`. The call log is RUNC_COUNT, reset first."""
     materialize(fake)
     if os.path.exists(RUNC_COUNT):
         os.remove(RUNC_COUNT)
@@ -189,12 +212,25 @@ def _runc_reads(command, fake, tool_input=None):
     if tool_input is not None:
         case["tool"] = RUNC_MCP
         case["tool_input"] = dict(tool_input)
-    got, _reason = decide(case)
-    calls = 0
+    got, reason = decide(case)
+    rows = []
     if os.path.exists(RUNC_COUNT):
         with open(RUNC_COUNT, encoding="utf-8") as log:
-            calls = len([line for line in log if line.strip()])
-    return calls, got
+            rows = [json.loads(line) for line in log if line.strip()]
+    return rows, got, reason
+
+
+def _runc_run_reads(rows):
+    """The calls in `rows` that read a run: any argv token that names a run's route."""
+    return [row for row in rows if any("actions/runs/" in token for token in row)]
+
+
+# THE COST PIN. Each cancel form makes exactly one gh call, on a run that is moving and on one that is not. Why: the guard reads
+# the run's jobs once, steps included. A second read (a run view, a job list) would double the cost of every cancel the guard sees.
+def _runc_reads(command, fake, tool_input=None):
+    """(the gh calls the guard made for one cancel, its verdict). A Bash cancel names `command`; the MCP call names `tool_input`."""
+    rows, got, _reason = _runc_log(command, fake, tool_input)
+    return len(rows), got
 
 
 def runc_cost_case():
@@ -219,3 +255,66 @@ def runc_cost_case():
 RUNC_COST_LABEL = "run-cancel: a cancel makes exactly one gh call, whatever its form and whatever the verdict"
 LOG_FAMILY[RUNC_COST_LABEL] = FAMILY
 LOG_CHECKS = LOG_CHECKS + ((RUNC_COST_LABEL, runc_cost_case),)
+
+
+# THE READ'S REPO. A cancel of a named repo's run reads that repo's jobs. `-R y/x` after the verb is the control: the guard already
+# reads it. `GH_REPO=y/x` before the verb parses to no repo, so its read goes to the folder's own repo, which may hold another run
+# with the same id. Each form is refused on the moving run first, so the read is one the guard made for a refused cancel.
+RUNC_REPO_FORMS = (("gh run cancel %d -R y/x" % RUNC_RUN, "gh run cancel -R y/x"),
+                   ("GH_REPO=y/x gh run cancel %d" % RUNC_RUN, "GH_REPO=y/x gh run cancel"))
+
+
+def runc_repo_case():
+    """The jobs read of a named repo's run targets that repo's route. Why: a read that names no repo reads run 98765 from the
+    folder's own repo, so a cancel of y/x's run could judge another repo's run."""
+    for command, label in RUNC_REPO_FORMS:
+        rows, got, _reason = _runc_log(command, RUNC_FLIGHT)
+        if got != "deny":
+            return False, "%s on a moving run is %s, want deny before its read is checked" % (label, got)
+        routes = [token for row in rows for token in row if token.endswith(RUNC_JOBS)]
+        if not routes:
+            return False, "%s made no jobs read, want one of %s" % (label, RUNC_REPO_JOBS)
+        if not any(route.startswith(RUNC_REPO_JOBS) for route in routes):
+            return False, "%s read %s, want %s" % (label, routes[0], RUNC_REPO_JOBS)
+    return True, "a cancel of a named repo's run reads that repo's jobs, for -R and for GH_REPO"
+
+
+RUNC_REPO_LABEL = "run-cancel: a cancel of a named repo's run reads that repo's jobs, for -R and for GH_REPO=y/x"
+LOG_FAMILY[RUNC_REPO_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((RUNC_REPO_LABEL, runc_repo_case),)
+
+
+# THE FALSE-ALARM CONTROLS. Each form here is allowed and reads no run: a run's view, rerun and list, and a GET of the cancel route.
+# They are judged on the moving run, so a guard that read them as a cancel would refuse them. Why: a guard that refuses these is
+# ignored on the day it is right, and each look at a run would cost a read it does not need.
+RUNC_QUIET = (("gh run view %d" % RUNC_RUN, "gh run view"),
+              ("gh run rerun %d" % RUNC_RUN, "gh run rerun"),
+              ("gh run list", "gh run list"),
+              ("gh api /repos/y/x/actions/runs/1/cancel", "gh api GET of the cancel route"))
+# `gh run watch` is a wait, which the waiter guard refuses on its own rule. This control asserts only that run-cancel does not refuse
+# it, and that it reads no run.
+RUNC_WATCH = ("gh run watch %d" % RUNC_RUN, "gh run watch")
+
+
+def runc_quiet_case():
+    """Each view, rerun, list, GET of the cancel route and watch makes no read of a run, and run-cancel does not refuse it. Why: a
+    refusal or a read on these forms would cost a call on every look at a run, and a false refusal teaches the session to route
+    around the guard."""
+    for command, label in RUNC_QUIET:
+        rows, got, _reason = _runc_log(command, RUNC_FLIGHT)
+        if got != "allow":
+            return False, "%s on a moving run is %s, want allow" % (label, got)
+        if _runc_run_reads(rows):
+            return False, "%s made a read of the run, want none" % label
+    command, label = RUNC_WATCH
+    rows, got, reason = _runc_log(command, RUNC_FLIGHT)
+    if printed_rule(reason) == RUNC_RULE:
+        return False, "%s is refused by run-cancel, want it not refused by run-cancel: %s" % (label, reason[:90])
+    if _runc_run_reads(rows):
+        return False, "%s made a read of the run, want none" % label
+    return True, "a run view, rerun, list, GET of the cancel route or watch reads no run and is not a cancel"
+
+
+RUNC_QUIET_LABEL = "run-cancel: a run view, rerun, list, GET of the cancel route or watch reads no run and is not a cancel"
+LOG_FAMILY[RUNC_QUIET_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((RUNC_QUIET_LABEL, runc_quiet_case),)
