@@ -6,7 +6,7 @@ Swift, .entitlements and zsh files have rows and zsh skips ShellCheck, an Xcode 
 standard's table is whole (every layer runs or has a one-line reason). The comment check reads only added
 lines; with no base it is skipped with a reason, and with a base outside the clone it is unknown, never red.
 Every package.json and package-lock.json in the repo states the typescript version lint/code_check_standard.json pins, exactly, and no overrides or resolutions entry names typescript at another version.
-A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red.
+A .mjs file's broken or extensionless relative import, and TS-only syntax in it, is red; its builtin, bare, JSON, .cjs and type-error imports, a JSDoc type, and npm notice lines on stderr are not; a .js or .cjs file is not checked, and a clean .mjs with no tsc on PATH is red. The tsc command that names many tracked .mjs files stays under CMD_LIMIT, the cmd.exe line length, so the file list cannot fail on Windows.
 The tools run from PATH (CODE_CHECK_TOOLS=path), so ruff, mypy, shellcheck (the --pins specs, via pipx) and
 astro-check (the tools/ lockfile, via npm ci, bin on PATH) must be installed. Without astro-check the Astro tests
 skip and say so, except under CI, where they fail."""
@@ -42,6 +42,9 @@ NEEDS_ASTRO = unittest.skipUnless(shutil.which("astro-check") or os.environ.get(
                                   "astro-check not on PATH; npm ci in actions/code-check/tools (CI does)")
 NEEDS_TSC = unittest.skipUnless(shutil.which("tsc") or os.environ.get("CI"),
                                 "tsc not on PATH; npm ci --ignore-scripts --prefix actions/code-check/tools (CI does)")
+# cmd.exe runs a .cmd shim (npx.cmd on Windows) only up to 8191 characters. A tsc line that names every tracked .mjs file
+# fails past it with "The command line is too long." and no file name in its output.
+CMD_LIMIT = 8191
 with open(STANDARD, encoding="utf-8") as f:
     TS_PIN = json.load(f)["tools"]["typescript"]
 REPO = os.path.normpath(os.path.join(HERE, "..", ".."))
@@ -588,6 +591,40 @@ class CodeCheck(unittest.TestCase):
         self.assertIn("javascript typecheck: mjs-imports pass", out, out)
         self.assertEqual(rc, 0, out)
 
+    def test_mjs_command_line_stays_under_the_shim_limit(self):
+        # Shape only, no tsc and no files on disk: the command run_mjs_imports builds for many .mjs files, with the launcher
+        # CI and the action use (CODE_CHECK_TOOLS unset). Every command must stay under CMD_LIMIT, so the file list does not
+        # ride on it. A fix that chunks the list passes here; one that drops files is for the verdict case to catch.
+        names = mjs_names(300)
+        self.assertGreater(len(" ".join(names)), CMD_LIMIT, "fixture too small to probe the limit")
+        plan = mjs_plan(names)
+        self.assertIsNotNone(plan)
+        longest = max(len(subprocess.list2cmdline(cmd)) for cmd in mjs_commands(plan))
+        self.assertLess(longest, CMD_LIMIT,
+                        "the tsc command for %d .mjs files is %d characters, over the %d cmd.exe allows: the file list rides on the command line"
+                        % (len(names), longest, CMD_LIMIT))
+
+    def test_mjs_plan_for_few_or_no_files_is_short_or_none(self):
+        # The control for the case above: a few .mjs files stay under the limit, and a list with no .mjs file plans nothing.
+        few = mjs_plan(mjs_names(3))
+        self.assertIsNotNone(few)
+        for cmd in mjs_commands(few):
+            self.assertLess(len(subprocess.list2cmdline(cmd)), CMD_LIMIT)
+        self.assertIsNone(mjs_plan(["b.cjs", "lib/a.js"]))
+
+    @NEEDS_TSC
+    def test_mjs_verdict_is_the_same_with_many_files(self):
+        # End to end: a broken import in the file that sorts last is named with TS2307, with few tracked .mjs files and with
+        # many. On Windows the long list alone reads "printed no diagnostics", which names no file.
+        broken = {".code-check.json": config([]), "zz_broken.mjs": 'import { x } from "./gone.mjs";\nexport default x;\n'}
+        many = dict(broken)
+        many.update({n: "export const v = 1;\n" for n in mjs_names(300)})
+        for label, files in (("few", broken), ("many", many)):
+            with self.subTest(files=label):
+                rc, out = check(files)
+                self.assertEqual(rc, 1, out)
+                self.assertTrue(one_line_with(out, "zz_broken.mjs", "TS2307"), out)
+
 
 NARRATED = "# fixed on 2026-10-28\n"
 NARRATED_FN = "def add(a: int, b: int) -> int:\n    # fixed on 2026-10-28\n    return a + b\n"
@@ -597,6 +634,24 @@ WHY_FN = ("def add(a: int, b: int) -> int:\n"
 
 def one_line_with(out, *needles):
     return any(all(n in row for n in needles) for row in out.splitlines())
+
+
+def mjs_names(n):
+    """n tracked .mjs paths under one deep folder. At n=300 their joined paths pass CMD_LIMIT."""
+    return ["src/modules/feature_%03d/component_%03d.mjs" % (i // 10, i) for i in range(n)]
+
+
+def mjs_plan(names):
+    """The mjs-imports plan run_mjs_imports builds over names, with CODE_CHECK_TOOLS unset: the npx launch the action uses."""
+    with mock.patch.dict(os.environ):
+        os.environ.pop("CODE_CHECK_TOOLS", None)
+        return code_check.run_mjs_imports({"std": code_check.load_standard(), "files": names, "found": {}, "modules": []})
+
+
+def mjs_commands(plan):
+    """The command lines of a plan: one, or a list of them when a plan splits its files. execute reads the same two shapes."""
+    cmd = plan[1]
+    return cmd if cmd and isinstance(cmd[0], list) else [cmd]
 
 
 def path_with(*tools):
