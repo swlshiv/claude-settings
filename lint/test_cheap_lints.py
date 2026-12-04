@@ -17,6 +17,8 @@ bin/cheap-lints runs the repo's merge.readyChecks (.github/stamp.json) through m
   Class BaseRun holds these cases; its base is the merge base of HEAD and origin/main in the case's own repo, the commit the change started from.
 - `--diff <base>` runs only the rows of merge.readyDiffChecks, through the same path as the plain form. With no such key it is
   unknown; with no base it is a usage error. Class DiffFlag holds these cases.
+- A row CI's scope job skips (`skip NAME`) counts as a pass, as the ready pass counts it: a run whose rows pass or skip exits 0.
+  Beside a fail it exits 1, and beside an unknown it exits 2. Class TimePinnedReady holds these cases, on a docs-only lane.
 
 Each case builds a fixture repo in its own folder of the run folder. The repo has a two-job workflow of one-line
 Python steps and a stamp.json that names the case's checks. The CheapLints cases never read the real checks.yml;
@@ -667,9 +669,14 @@ def checks_step(name, job="checks"):
     return steps[0]
 
 
+def fixture_step(name):
+    """The raw text of the step named `name` in WORKFLOW's job checks: one of the fixture's own steps, stub or fixed."""
+    return next(st for st in ws.step_blocks(ws.job_block(WORKFLOW, "checks")) if ws.step_key(st, "name") == name)
+
+
 def records_stub():
     """The records step's raw text, from WORKFLOW: the one fixture's stub, which passes only when PR_BODY is set."""
-    return next(st for st in ws.step_blocks(ws.job_block(WORKFLOW, "checks")) if ws.step_key(st, "name") == RECORDS_STEP)
+    return fixture_step(RECORDS_STEP)
 
 
 def real_ready_checks():
@@ -854,13 +861,15 @@ TIME_PINNED_FIXED = "hooks/compile_queue.py"  # the file that CI's run failed on
 TIME_PINNED_LINE = "timeout = 30\n"  # a number bound to a name with a time word: a fixed number (find_time_pinned.py, Fixed numbers)
 
 
-def time_pinned_case(case, lane_files):
+def time_pinned_case(case, lane_files, fixture_steps=(), extra_checks=()):
     """A fixture repo for the checks-3 ready row. origin/main holds the records stub in job checks, the real Time-pinned new-finding check in
     job checks-3 (checks.yml), and what that step and its scope read. The lane adds `lane_files` (path -> text). The stamp lists the real
-    readyChecks entries that this fixture's steps name, in the repo's own order. -> the repo path."""
+    readyChecks entries that this fixture's steps name, in the repo's own order, then `extra_checks`. `fixture_steps` are names of WORKFLOW's
+    steps, added to job checks after the records stub. -> the repo path."""
     workflow = ("name: time-pinned fixture\non: pull_request\njobs:\n  checks:\n    runs-on: ubuntu-latest\n    steps:\n"
-                + records_stub() + "  checks-3:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-3"))
-    ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)])
+                + records_stub() + "".join(fixture_step(name) for name in fixture_steps)
+                + "  checks-3:\n    runs-on: ubuntu-latest\n    steps:\n" + checks_step(TIME_PINNED_STEP, job="checks-3"))
+    ready_json = config_text([name for name in real_ready_checks() if name in (RECORDS_STEP, TIME_PINNED)] + list(extra_checks))
     repo = make_fixture(case, ready_json, workflow=workflow)
     for rel in TIME_PINNED_FILES:
         dst = os.path.join(repo, rel)
@@ -884,9 +893,9 @@ class TimePinnedReady(unittest.TestCase):
     failed this step on five fixed numbers in hooks/compile_queue.py (lines 100, 101, 102, 153 and 440). This case guards that mistake.
     It is not a decision of record. Each case asserts its row by name and its verdict: a case with no row printed is no pass."""
 
-    def run_on(self, lane_files):
+    def run_on(self, lane_files, **options):
         case = new_case()
-        return ready_run(case, time_pinned_case(case, lane_files), False, keep_path=True)
+        return ready_run(case, time_pinned_case(case, lane_files, **options), False, keep_path=True)
 
     def test_a_fixed_number_on_an_added_line_fails_the_ready_run(self):  # the incident's case: the pass must fail before the ready mark
         rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE})
@@ -906,11 +915,28 @@ class TimePinnedReady(unittest.TestCase):
         self.assertEqual(rc, 0, "a ready run whose checks all pass did not exit 0: %r" % lines)
 
     def test_a_docs_only_lane_gets_the_scope_skip_on_the_time_pinned_row(self):  # CI's scope job skips the step for a .md-only diff
-        rc, lines = self.run_on({"docs/timing.md": "a note\n"})  # rc is not read: cheap-lints exits 2 on any row that is not a pass
+        rc, lines = self.run_on({"docs/timing.md": "a note\n"})
         skips = [line for line in lines if line.startswith("skip %s:" % TIME_PINNED)]
         self.assertTrue(skips, "the ready run printed no `skip %s` row for a docs-only lane: %r" % (TIME_PINNED, lines))
         self.assertIn("CI's scope job skips it for this diff", skips[0], "the skip row names another reason: %r" % skips[0])
         self.assertNotIn(("fail", TIME_PINNED), verdicts(lines), "the step failed on a docs-only lane: %r" % lines)
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "premise: the records row did not pass beside the skip: %r" % lines)
+        self.assertEqual(rc, 0, "exit %d for a docs-only lane whose rows pass or skip, want 0: a CI-scope skip counts as a pass, as the ready "
+                                "pass counts it (decision lanes-run-no-full-ci-job)" % rc)
+
+    def test_a_failing_check_beside_a_scope_skip_exits_one(self):  # control: a skip never hides a fail. It passes on the old code too
+        rc, lines = self.run_on({"docs/timing.md": "a note\n"}, fixture_steps=("Fail one",), extra_checks=("Fail one",))
+        self.assertTrue(any(line.startswith("skip %s:" % TIME_PINNED) for line in lines), "premise: no skip row for the docs-only lane: %r" % lines)
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "premise: the records row did not pass beside the skip: %r" % lines)
+        self.assertIn(("fail", "Fail one"), verdicts(lines), "no `fail Fail one` row beside the scope skip: %r" % lines)
+        self.assertEqual(rc, 1, "exit %d for a failing row beside a scope skip, want 1: the skip must not hide the fail" % rc)
+
+    def test_an_unknown_check_beside_a_scope_skip_exits_two(self):  # control: unknown stays 2 beside a skip. It passes on the old code too
+        rc, lines = self.run_on({"docs/timing.md": "a note\n"}, extra_checks=("checks-4:Absent step",))
+        self.assertTrue(any(line.startswith("skip %s:" % TIME_PINNED) for line in lines), "premise: no skip row for the docs-only lane: %r" % lines)
+        self.assertIn(("pass", RECORDS_STEP), verdicts(lines), "premise: the records row did not pass beside the skip: %r" % lines)
+        self.assertIn(("unknown", "checks-4:Absent step"), verdicts(lines), "no `unknown` row for the absent step: %r" % lines)
+        self.assertEqual(rc, 2, "exit %d for an unknown row beside a scope skip, want 2: an unknown is never a pass" % rc)
 
     def test_the_records_row_of_the_same_fixture_passes(self):  # control: the fixture and the runner read the listed records step
         rc, lines = self.run_on({TIME_PINNED_FIXED: TIME_PINNED_LINE})
