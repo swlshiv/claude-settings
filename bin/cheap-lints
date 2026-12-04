@@ -23,7 +23,7 @@
 # Cost: one bin/ci-job run per job of the list (one process per check), one ci-job log; no push, no timer. Only a failing check adds a temporary
 # worktree of the merge base and one git merge-base, and one more ci-job run of that check; a passing check adds none.
 # Windows: bin\cheap-lints.cmd. Checkout: this file's clone, else the one the global CLAUDE.md names (as bin/ste-changed).
-import json, os, re, sys
+import json, os, re, subprocess, sys
 
 MERGE = os.path.join("merge", "merge.py")
 DIFF_KEY = "readyDiffChecks"  # the stamp.json merge key `--diff` reads: the rows that go red from the change's own lines
@@ -40,6 +40,27 @@ def find_root():
     except ImportError:
         pointed = ""
     return pointed if pointed and os.path.isfile(os.path.join(pointed, MERGE)) else None
+
+
+def print_owed_lines(_nowindow, root, top, base):
+    """Under the records step's not-run line, print the `Rules checked: <record> - no change` lines the change owes, as the lines mode of
+    lint/compliance_probes.py reads them (its probe_lines is the one reader). Informational: it changes no verdict and no exit code, and a
+    base that cannot be read prints one note, never a failure. The probe prints UTF-8, so the dash reaches a Windows pipe whole."""
+    probes = os.path.join(root, "lint", "compliance_probes.py")
+    try:
+        done = _nowindow.run([sys.executable, probes, "lines", top, "--base", "origin/" + base], capture_output=True, encoding="utf-8",
+                             errors="replace", timeout=120)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        print("not read owed Rules checked lines: %s" % type(e).__name__)
+        return
+    if done.returncode != 0:
+        print("not read owed Rules checked lines: origin/%s cannot be read" % base)
+        return
+    owed = [line for line in done.stdout.splitlines() if line.startswith("Rules checked:")]
+    if owed:
+        import guard_core  # noqa: E402  the one home of a UTF-8 stdout (hooks/guard_core.py)
+        guard_core._force_utf8_streams()
+        print(chr(10).join(owed))
 
 
 def main(argv):
@@ -97,6 +118,7 @@ def main(argv):
         kept = [c for c in checks if (merge.READY_JOB_PREFIX.match(c).group(2) if merge.READY_JOB_PREFIX.match(c) else c) != merge.RECORDS_STEP]
         if len(kept) != len(checks):
             print("not run %s: no PR body (PR_BODY is not set); merge --ready runs it with the body" % merge.RECORDS_STEP)
+            print_owed_lines(_nowindow, root, top, base)
         checks = kept
     if not checks:  # every named row was scoped out: a run of zero rows proves nothing, so it is unknown, never "0 of 0 pass"
         print("unknown cheap-lints: no row left to run after the scoped-out steps, so nothing ran")
