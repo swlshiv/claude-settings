@@ -282,17 +282,12 @@ def make_stubs(root):
 
 
 def make_exe_stubs(root):
-    """This PC's shape, with Windows file names: the WindowsApps folder holds the python3.exe and python.exe aliases, each
-    printing ALIAS and exiting 9, and the real folder holds one python.exe that prints REAL."""
-    alias_dir = os.path.join(root, "WindowsApps")
+    """This PC's shape, with a Windows file name: a real folder holding python.exe, which prints REAL. Returns the folder."""
     real_dir = os.path.join(root, "real")
-    for d, names, body in ((alias_dir, ("python3.exe", "python.exe"), "echo ALIAS\nexit 9"),
-                           (real_dir, ("python.exe",), "echo REAL")):
-        for name in names:
-            path = os.path.join(d, name)
-            write_file(path, "#!/bin/sh\n%s\n" % body)
-            os.chmod(path, 0o755)
-    return alias_dir, real_dir
+    path = os.path.join(real_dir, "python.exe")
+    write_file(path, "#!/bin/sh\necho REAL\n")
+    os.chmod(path, 0o755)
+    return real_dir
 
 
 # Git for Windows' bin/sh.exe puts /usr/bin (the real uname) ahead of PATH. A row that calls uname would
@@ -307,6 +302,10 @@ def run_launcher(h, script, path_value, cwd=None):
 
 
 TOOLS = "TOOLS"  # the PATH entry that stands for the stubs' folder (stub_tools)
+PATH_EMPTY = "PATH set but empty"  # a layout marker: PATH is "", the whole variable
+PATH_UNSET = "PATH unset"  # a layout marker: no PATH variable, so the shell's own default PATH applies
+DIR_SUFFIX = "/"  # a layout name ending in this is a folder of that name, which the walks must skip
+NOEXEC_SUFFIX = "!"  # a layout name ending in this is a file with no exec bit (no shebang: Git Bash reads it as not executable)
 
 
 def stub_tools(folder):
@@ -331,9 +330,16 @@ def run_text(command, script, path_value, cwd=None):
     """run_launcher for any command text, so main's walk runs on the same stubs as a live wrapper. path_value lists the PATH
     folders joined by os.pathsep. An empty entry is an empty PATH field, and TOOLS marks where the stubs' folder goes (last
     when absent). cwd is the folder the shell starts in. PATH is ':' joined in Git Bash form. A ';' list loses its empty
-    fields in the shell's conversion, and so does cygpath -up, so the empty field would never reach the walk."""
+    fields in the shell's conversion, and so does cygpath -up, so the empty field would never reach the walk. path_value None
+    unsets PATH, and "" sets it empty (pick_path). Both run with no tools folder and no PATH_FIRST prefix: that prefix would
+    set PATH from STUB_PATH, and the shell's own PATH is what these states test."""
     with tempfile.TemporaryDirectory(dir=run_dir()) as cfg:
         write_file(os.path.join(cfg, script))
+        if path_value is None or path_value == "":
+            env = {"CLAUDE_CONFIG_DIR": cfg, "OSTYPE": "linux-gnu"}
+            if path_value == "":  # Windows hands the shell an env PATH of "" as "=", so the empty PATH is set in the shell
+                command = "PATH=; export PATH; " + command
+            return run_sh(command, env, PAYLOAD, cwd=cwd)
         tools = stub_tools(os.path.join(cfg, "tools"))
         entries = path_value.split(os.pathsep)
         fields = [tools if entry == TOOLS else entry for entry in entries]
@@ -351,12 +357,17 @@ def launcher_real_ok(r):
 
 
 def case_launcher(h, script, alias_first, exe=False):
-    """exe names the stubs as Windows names them (make_exe_stubs): the PATH holds python.exe files, and a skipped alias
-    must not hide the real python.exe in the next folder. Without exe, the plain names of make_stubs."""
+    """Without exe: make_stubs' plain names, the real python alone, or the WindowsApps alias ahead of it when alias_first.
+    The alias holds python3 only, so the walk skips it and its second name, python, reaches the real one. exe: the one real
+    python.exe alone, as Windows names it (make_exe_stubs). An alias that holds both names, ahead of the real one, is a parity
+    row (PARITY_WINDOWS_FIXTURES): the walk skips a name at the alias and searches no later folder for it, so it picks nothing."""
     def check():
-        with tempfile.TemporaryDirectory() as stubs:
-            alias_dir, real_dir = make_exe_stubs(stubs) if exe else make_stubs(stubs)
-            path = os.pathsep.join([alias_dir, real_dir]) if alias_first else real_dir
+        with tempfile.TemporaryDirectory(dir=run_dir()) as stubs:
+            if exe:
+                path = make_exe_stubs(stubs)
+            else:
+                alias_dir, real_dir = make_stubs(stubs)
+                path = os.pathsep.join([alias_dir, real_dir]) if alias_first else real_dir
             r = run_launcher(h, script, path)
         return launcher_real_ok(r)
     return check
@@ -369,21 +380,31 @@ MAIN_WALK = ('g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py"; [ -f
              'case "$c" in */WindowsApps/*) continue;; esac; exec "$c" "$g" --stop; done; exit 0')
 
 # PATH layouts for the parity rows: (name, [(folder, names)] in PATH order, the pick main's walk makes).
-# WindowsApps holds the Store aliases. A pick is the stub's line: "PICK <folder>/<name>", or "" for no stub. A stub file
-# named python3.exe is labelled python3, since Git Bash's `command -v` and an exec'd .exe drop the extension.
-# The empty rows: "" is an empty PATH field, the current folder, whose names go in the cwd folder the walks run from. The
-# python3 there is the only one on the PATH. TOOLS goes last unless a layout places it; on the trailing row it goes first,
-# since a last TOOLS would turn the empty field into a middle one.
+# WindowsApps holds the Store aliases. A pick is the stub's line: "PICK <folder>/<name>", or "" for no stub. A name with
+# DIR_SUFFIX is a folder of that name; a name with NOEXEC_SUFFIX is a file with no exec bit. "" is an empty PATH field, the
+# current folder, whose names go in the cwd folder the walks run from. TOOLS goes last unless a layout places it; on the
+# trailing empty-field row it goes first, since a last TOOLS would turn the empty field into a middle one.
+# PATH_EMPTY and PATH_UNSET replace the whole PATH. The cwd folder's stubs are still made, and the walks run from it. Bash
+# searches the cwd for an empty PATH, as it does for an empty field, and for the unset PATH, whose default ends in ".". The
+# cwd also holds an xcrun stub, so sim_boot_record's `command -v xcrun` gate passes wherever PATH reaches the cwd.
 PARITY_FIXTURES = [
-    ("alias first then real python", [("WindowsApps", ("python3.exe", "python.exe")), ("real", ("python.exe",))], ""),
-    ("real python3 first", [("real", ("python3.exe", "python.exe")), ("WindowsApps", ("python3.exe", "python.exe"))],
-     "PICK real/python3"),
-    ("python3 only", [("real", ("python3.exe",))], "PICK real/python3"),
-    ("python only", [("real", ("python.exe",))], "PICK real/python"),
-    ("none", [("empty", ())], ""),
+    ("no python on PATH", [("empty", ())], ""),
     ("empty leading field", [("", ("python3",)), ("A", ())], "PICK cwd/python3"),
     ("empty middle field", [("A", ()), ("", ("python3",)), ("B", ())], "PICK cwd/python3"),
     ("empty trailing field", [(TOOLS, ()), ("A", ()), ("", ("python3",))], "PICK cwd/python3"),
+    ("folder named python3 first", [("D", ("python3" + DIR_SUFFIX,)), ("real", ("python3",))], "PICK real/python3"),
+    ("non-executable python3 first", [("N", ("python3" + NOEXEC_SUFFIX,)), ("real", ("python3",))], "PICK real/python3"),
+    ("PATH set but empty", [(PATH_EMPTY, ()), ("", ("python3", "xcrun"))], "PICK cwd/python3"),
+]
+# Windows only. The exe rows need the .exe names Windows gives. The unset row runs on Windows only: bash's default PATH
+# holds /usr/bin, which on Linux or macOS often has a python3 that would win over the cwd stub, which is last on that PATH.
+PARITY_WINDOWS_FIXTURES = [
+    ("python.exe: alias first hides real", [("WindowsApps", ("python3.exe", "python.exe")), ("real", ("python.exe",))], ""),
+    ("python.exe: real python3 first", [("real", ("python3.exe", "python.exe")), ("WindowsApps", ("python3.exe", "python.exe"))],
+     "PICK real/python3"),
+    ("python3.exe only", [("real", ("python3.exe",))], "PICK real/python3"),
+    ("python.exe only", [("real", ("python.exe",))], "PICK real/python"),
+    ("PATH unset", [(PATH_UNSET, ()), ("", ("python3", "xcrun"))], "PICK cwd/python3"),
 ]
 
 
@@ -397,34 +418,61 @@ def stub_label(folder, name):
 def make_pick_stubs(root, layout):
     """Stubs for one PATH layout, in PATH order. A WindowsApps stub prints ALIAS and exits 9. Any other stub prints PICK
     and its label (stub_label). The cwd folder is made even when no row uses it. Returns the PATH entries in order: a
-    folder, "" for the empty field, or TOOLS."""
+    folder, "" for the empty field, or a marker (TOOLS, PATH_EMPTY, PATH_UNSET)."""
     os.makedirs(os.path.join(root, "cwd"), exist_ok=True)
     entries = []
     for folder, names in layout:
-        if folder == TOOLS:
-            entries.append(TOOLS)
+        if folder in (TOOLS, PATH_EMPTY, PATH_UNSET):
+            entries.append(folder)
             continue
         d = os.path.join(root, "cwd") if folder == "" else os.path.join(root, folder)
         os.makedirs(d, exist_ok=True)
         entries.append("" if folder == "" else d)
         for name in names:
-            path = os.path.join(d, name)
-            label = stub_label(folder, name)
-            body = 'echo "ALIAS %s"\nexit 9' % label if folder == "WindowsApps" else 'echo "PICK %s"' % label
-            write_file(path, "#!/bin/sh\n%s\n" % body)
-            os.chmod(path, 0o755)
+            if name.endswith(DIR_SUFFIX):
+                os.makedirs(os.path.join(d, name[:-len(DIR_SUFFIX)]), exist_ok=True)
+                continue
+            noexec = name.endswith(NOEXEC_SUFFIX)
+            file_name = name[:-len(NOEXEC_SUFFIX)] if noexec else name
+            label = stub_label(folder, file_name)
+            if folder == "WindowsApps":
+                body = 'echo "ALIAS %s"\nexit 9' % label
+            else:
+                body = 'echo "PICK %s"' % label
+            path = os.path.join(d, file_name)
+            if noexec:  # no shebang: Git Bash and Linux both see a file with no exec bit as not runnable
+                write_file(path, body + "\n")
+                os.chmod(path, 0o644)
+            else:
+                write_file(path, "#!/bin/sh\n%s\n" % body)
+                os.chmod(path, 0o755)
     return entries
+
+
+def pick_path(entries):
+    """The PATH value a layout's entries make, for run_text: None when PATH is unset, "" when it is set and empty."""
+    if PATH_UNSET in entries:
+        return None
+    if PATH_EMPTY in entries:
+        return ""
+    return os.pathsep.join(entries)
 
 
 def case_same_pick(layout, expect):
     """On one PATH layout, each live python launcher picks what main's walk picks. The pick is the stub's line, so a
     launcher that runs no stub, or another one, differs. Exit codes are not compared: a guard exits 2 with no python
     and an advisory hook exits 0. Main's pick is checked against the fixture's own expectation first, so a harness that
-    runs nothing for both cannot pass the parity. The walks run from the cwd folder, which holds the empty field's stubs."""
+    runs nothing for both cannot pass the parity. The walks run from the cwd folder, which holds the empty field's stubs.
+    An empty PATH is read back from the shell as "[]" before the pick, so an empty pick cannot come from a PATH that
+    arrived some other way."""
     def check():
         with tempfile.TemporaryDirectory(dir=run_dir()) as stubs:
-            path = os.pathsep.join(make_pick_stubs(stubs, layout))
+            path = pick_path(make_pick_stubs(stubs, layout))
             cwd = os.path.join(stubs, "cwd")
+            if path == "":
+                seen = run_text('printf "[%s]" "${PATH-UNSET}"', "hooks/stall_watch.py", path, cwd).stdout
+                if seen != "[]":
+                    return False, "the shell sees PATH as %r, not empty" % seen
             want = run_text(MAIN_WALK, "hooks/stall_watch.py", path, cwd).stdout.strip()
             if want != expect:
                 return False, "main's walk picks %r, the fixture expects %r" % (want, expect)
@@ -1102,8 +1150,10 @@ def build_cases():
     if os.name == "nt":  # exe stubs use Windows file names; a POSIX [ -x ] test never finds python.exe
         for i, s, h in launcher_wrappers():
             cases.append(("launcher exe control %s: real python.exe alone runs REAL" % i, case_launcher(h, s, False, exe=True)))
-        for name, layout, expect in PARITY_FIXTURES:
-            cases.append(("launcher exe same pick as main, %s" % name, case_same_pick(layout, expect)))
+        for name, layout, expect in PARITY_WINDOWS_FIXTURES:
+            cases.append(("launcher same pick as main, %s" % name, case_same_pick(layout, expect)))
+    for name, layout, expect in PARITY_FIXTURES:
+        cases.append(("launcher same pick as main, %s" % name, case_same_pick(layout, expect)))
     cases.append(("launcher alias-only guards: exit 2 with no-python remedy, no ALIAS", check_alias_only_guards))
     cases.append(("launcher alias-only advisory: exit 0, no ALIAS", check_alias_only_advisory))
     cases.append(("no advisory entry carries onFailure", check_advisory_no_onfailure))
