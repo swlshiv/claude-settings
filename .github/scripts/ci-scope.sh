@@ -79,7 +79,9 @@ if [ -n "$files" ]; then
       hooks/guard_test_*) on="$on $R $Z $X code guard " ;;
       # The sim-test suite imports the guard family through bin/sim-lease (hooks/guard_load_brake.py and what it imports), so each
       # guard_*.py edit also sets $S: shell_macos names every edit that can change that suite's result.
-      hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt|hooks/mutate_shared.py) on="$on $W $R $Z $X $S code guard sweep " ;;
+      hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt) on="$on $W $R $Z $X $S code guard sweep " ;;
+      # janitor/mutate_sweep.py imports it, so sweep stays on. No sim-test module reads it, so $S stays off.
+      hooks/mutate_shared.py) on="$on $W $R $Z $X code guard sweep " ;;
       # settings.json: the same jobs, plus merge/test_merge.py (CloudAllow reads it).
       settings.json) on="$on $M $W $R $Z $X code guard sweep " ;;
       landed-dirs.txt) on="$on $W $R $Z $X $S code guard " ;;
@@ -97,11 +99,7 @@ if [ -n "$files" ]; then
       # guard_log_report.py: decision_watch imports it at run time, as it does _transcript.py.
       # _clause.py and search_claims.py: report_guard.py imports them, and test_clause.py is _clause.py's suite.
       hooks/*|lint/_transcript.py|lint/_clause.py|lint/search_claims.py|lint/test_clause.py|lint/guard_log_report.py|lint/ste_lint.py|lint/ui_suffixes.py|lint/report_guard.py|lint/ruling_census.py|lint/test_report_guard.py|lint/test_report_guard_route.py|lint/test_report_guard_stamped.py|lint/test_report_guard_landing.py|lint/test_report_guard_remedy.py|lint/test_report_guard_refusal.py|lint/test_report_guard_handoff.py|lint/test_report_guard_cannot.py|lint/test_report_guard_review.py|lint/test_ruling_census.py|lint/check_unknown_reads_contract.py)
-        on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; hooks/compile_queue.py) on="$on $S " ;; esac
-        # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so most hooks modules (the closure
-        # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS); a hooks/ edit sets $S, as that suite may read it. The suite runs in
-        # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2.
-        case "$f" in hooks/test_*) ;; hooks/*) on="$on $S " ;; esac ;;
+        on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; esac ;;
       # bin/claude-janitor: test_install_src reads it.
       bin/claude-janitor) on="$on $W $S $R $Z $X code guard sweep " ;;
       janitor/*) on="$on $R $Z $X code sweep " ;;
@@ -158,6 +156,16 @@ if [ -n "$files" ]; then
       # Docs: nothing runs on them but the lints in `checks`. (hooks/*.md, the precompact prompt, matches hooks/* above.)
       *.md) ;;
       *) on="$on $ALL " ;;
+    esac
+    # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so some hooks modules (the closure
+    # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS, plus config_watch.py and launch_guard.py, SHELL_MACOS_SUITE_FILES). It runs in
+    # checks-rest on pull requests (step "sim-test fixture suite") and in shell-macos and shell-macos-2. Each hooks/ file it reads sets $S,
+    # in the list below, not by a hooks/* arm: that would start the suite for modules it never reads. cc_compaction_baseline.json is read at run
+    # time by a module the suite reads. The guard family (hooks/guard.py, guard_*.py, guard-set.txt) and every file hooks/guard-set.txt
+    # names take $S in the guard arm above, so the list holds only the files outside that manifest. The walk fails on a file missing
+    # here or in the manifest, and on a module outside both that sets $S.
+    case "$f" in
+      hooks/compile_queue.py|hooks/config_watch.py|hooks/launch_guard.py|hooks/sim_boot_record.py|hooks/cc_compaction_baseline.json) on="$on $S " ;;
     esac
     # The sim-test suite also reads these lint/ and janitor/ files (the closure lint/test_ci_scope.py walks as SIM_SUITE_ROOTS follows
     # lint/ and janitor/ too), so each also sets $S. A second case, so the flags each path sets above stay as they are. An explicit
@@ -346,7 +354,8 @@ short=true
 [ -n "${on// /}" ] || short=false
 for t in $on; do case " $TESTS " in *" $t "*) short=false ;; esac; done
 if [ "$short" = true ]; then
-  rec_dirs=$(python3 -I -c 'import json,sys; k=json.load(open(sys.argv[1]))["kinds"]; print(k["debts"]["path"]); print(k["notes"]["path"])' "$(dirname "${BASH_SOURCE[0]}")/../../lint/layout.json" 2>/dev/null) || rec_dirs=""
+  # newline=chr(10): Python on Windows prints "\r\n", and the first folder name would keep a "\r" (command substitution strips the last) and match no path.
+  rec_dirs=$(python3 -I -c 'import json,sys; sys.stdout.reconfigure(newline=chr(10)); k=json.load(open(sys.argv[1]))["kinds"]; print(k["debts"]["path"]); print(k["notes"]["path"])' "$(dirname "${BASH_SOURCE[0]}")/../../lint/layout.json" 2>/dev/null) || rec_dirs=""
   rec_debts=${rec_dirs%%$'\n'*}
   rec_notes=${rec_dirs##*$'\n'}
   if [ -z "$files" ] || [ -z "$rec_debts" ] || [ -z "$rec_notes" ] || [ "$rec_debts" = "$rec_notes" ]; then

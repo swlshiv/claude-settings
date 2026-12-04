@@ -493,10 +493,6 @@ approved_case("a file with no lift above Sonnet and a stray _agentCapUntil does 
 approved_case("an approved lift with _agentCapUntil misplaced inside env is revoked, "
               "and says where it belongs",
               cap_json_until_in_env("opus", "1", VALID_UNTIL), "wrong_place")
-# The field's old name is read until its end day, so a deadline written before the rename counts.
-approved_case("an approved lift with a valid, current _subagentCapUntil (the old name) is NOT "
-              "reverted", cap_json(model="opus", force="1", extra={"_subagentCapUntil": VALID_UNTIL}),
-              "valid")
 
 chain_case("a second approved lift keeps the ORIGINAL pre-lift content as prior, so a later "
            "revert never installs the first lift's own content")
@@ -591,14 +587,6 @@ def workflow_under_passed_lift(project):
 def workflow_under_passed_sonnet(project):
     write(project.settings, cap_json(model="sonnet", until=SPAWN_PASSED_UNTIL, key=WORKFLOW_KEY))
     decision = project.pre("Workflow", WORKFLOW_CALL)
-    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
-
-
-@case("an Agent spawn under a lift whose old-name deadline (_subagentCapUntil) has passed is refused",
-      "spawn", kind="old_name_passed")
-def spawn_under_old_name_passed(project):
-    write(project.settings, cap_json(model="opus", force="1", extra={"_subagentCapUntil": SPAWN_PASSED_UNTIL}))
-    decision = project.pre("Agent", SPAWN_CALL)
     return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
 
 
@@ -746,7 +734,6 @@ def expectation(entry, result):
                     "allowed a spawn under a lift past its deadline: nothing reads _agentCapUntil before a spawn")
         missed = {
             "workflow_passed": "allowed a Workflow spawn under an expired lift: a Workflow call is not read",
-            "old_name_passed": "allowed an Agent spawn under an expired _subagentCapUntil lift: the old name is not read",
             "env_passed": "allowed an Agent spawn under a lift whose expired deadline sits in env: an env deadline is not read",
         }
         if entry["kind"] in missed:
