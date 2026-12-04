@@ -120,8 +120,8 @@
 # runs as it does under --lint (its one line, its steps in place, PR_BODY and the base read as there). The merge's ready checks
 # run its declared merge.readyChecks this way. Exit codes as below.
 # --cheap-first (only with --step; else a usage error, exit 2) runs the named steps that are no suite first, then the named suite steps. A suite step is one whose
-# run: names a python test file outside lint/ and actions/ (suite_paths: this file is the one home of that reading); a `python3 lint/test_<name>.py` line is a
-# lint command (LINT_CMD), so its step is no suite. When a no-suite step FAILs or reads unknown, no suite step starts: each prints `not run  NAME: a cheaper ready
+# run: names a python test file in any folder (runs_test_file: this file is the one home of that reading); a `python3 lint/test_<name>.py` line is held with the suites, and
+# a lint command that is no test file is not. When a no-suite step FAILs or reads unknown, no suite step starts: each prints `not run  NAME: a cheaper ready
 # check failed first`, and the run exits as the failure says. A named step that is not run here (an action it cannot run, a step CI's scope job skips) is no failure
 # of its own, as merge reads it. --hold-suites (only with --cheap-first) also starts no suite step when every no-suite step passed: each prints
 # `held  NAME: held until the cheaper ready checks of every job have passed`, which is no verdict, and the caller runs those steps in a later run. Merge's ready pass
@@ -1304,19 +1304,31 @@ def simple_command(ln):
     return (env, tokens) if tokens else None
 
 
-def pick_line(ln):
-    """The repo path of the suite a run: line runs when it is `[NAME=value ...] python3 <folder>/test_<name>.py`, arguments allowed, and no lint
-    command (a `python3 lint/...` or `python3 actions/...` line is a lint step's, which --lint always runs), else None."""
+def test_file_line(ln):
+    """The repo path of the test file a run: line runs when it is `[NAME=value ...] python3 <folder>/test_<name>.py`, arguments allowed, in any folder
+    (a lint test file too), else None."""
     cmd = simple_command(ln)
     if not cmd or len(cmd[1]) < 2 or cmd[1][0] != "python3" or not PICK_PATH.fullmatch(cmd[1][1]):
         return None
-    return None if LINT_CMD.fullmatch(" ".join(cmd[1])) else cmd[1][1]
+    return cmd[1][1]
+
+
+def pick_line(ln):
+    """The repo path of the suite a run: line runs when it is `[NAME=value ...] python3 <folder>/test_<name>.py`, arguments allowed, and no lint
+    command (a `python3 lint/...` or `python3 actions/...` line is a lint step's, which --lint always runs), else None."""
+    path = test_file_line(ln)
+    return None if path is None or LINT_CMD.fullmatch(" ".join(simple_command(ln)[1])) else path
 
 
 def suite_paths(step):
     """The suites a CI step runs that the selector can pick: the path of each of its run: lines that is a python test file (pick_line). Any
     other line of the step stays in it, so a picked step runs whole, as CI runs it."""
     return [p for ln in run_lines(step) if (p := pick_line(ln))]
+
+
+def runs_test_file(step):
+    """True when a CI step has a run: line that runs a python test file, a lint test file too: the steps --cheap-first holds back with the suites."""
+    return any(test_file_line(ln) for ln in run_lines(step))
 
 
 def repo_path(word, folder):
@@ -1821,7 +1833,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     kept_logs = False
     futures, logs = {}, {}  # by step index: the queued run, and its log
     told = False  # a `runs in CI` line was printed in this pass: the job's suite steps are read, not skipped unread
-    cheap_suite = [cheap_first and not kind[i] and bool(suite_paths(st)) for i, st in enumerate(steps)]  # the named suite steps --cheap-first runs last (a local action is no suite)
+    cheap_suite = [cheap_first and not kind[i] and runs_test_file(st) for i, st in enumerate(steps)]  # the named suite steps --cheap-first runs last (a local action is no suite)
     order = sorted(range(1, len(steps) + 1), key=lambda n: cheap_suite[n - 1])  # stable: the no-suite steps first, each group in workflow order
     off = 0  # named steps that did not run and are no failure, as merge reads them: an action this runner cannot run, a step the scope job skips
     start_bad = tally["FAIL"] + tally["unknown"]
