@@ -2062,3 +2062,11 @@ Stall check-in for agent aa3aee854fbffb3de (test author fixing PR 4256's two red
 ```
 CI check-in for PR 4256 (hats PR 1, the triage lease proof, head 17e44866f, marked ready 02:24 CST): read its run status by REST; on green run `~/.claude/bin/merge 4256 --confirm`, log the merge with pace, delete its open-sheet lines, push the ledger and mail the Mac; on red return it to draft and fix; if still running, set one more check-in.
 ```
+### 2026-12-04 03:54 CST (UTC-06:00)
+```
+CI check-in for PR 4269 (cheap ready checks first, head 2b6e7742d, marked ready 03:25 CST): read its run status by REST; on green run `~/.claude/bin/merge 4269 --confirm`, log the merge with pace, update its open-sheet lines, push the ledger and mail the Mac; then start the second PR of the rebuild step (89a). On red return it to draft and fix; if still running, set one more check-in.
+```
+### 2026-12-04 04:10 CST (UTC-06:00)
+```
+CI check-in for PR 4269 (cheap ready checks first, head 2b6e7742d; at 03:54 CST three jobs still ran, none red): read its run status by REST; on green run `~/.claude/bin/merge 4269 --confirm`, log the merge with pace, update its open-sheet lines, push the ledger and mail the Mac; then start the second PR of the rebuild step (89a). On red return it to draft and fix.
+```
