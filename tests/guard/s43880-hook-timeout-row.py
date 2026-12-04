@@ -24,6 +24,7 @@ JUDGE_EXCLUDED = {
     ("hooks/local_time.py", "UserPromptSubmit"): "the app's own default for this event is 30 s, and the owner has not "
                                                  "answered Q2: a typed prompt would be held for 600 s",
 }
+EXCLUDED_PRESENT_TIMEOUT = 30  # the excluded hook's present value, kept until the owner answers Q2 (control)
 
 
 def timeout_guard_hooks():
@@ -60,9 +61,23 @@ def judge_hooks():
     return found
 
 
+def excluded_timeouts():
+    """(script, event, timeout) of each JUDGE_EXCLUDED hook as settings.json holds it now, in JUDGE_EXCLUDED's order."""
+    with open(os.path.join(REPO, "settings.json"), encoding="utf-8") as handle:
+        hooks = json.load(handle)["hooks"]
+    found = []
+    for script, event in JUDGE_EXCLUDED:
+        for entry in hooks.get(event, []):
+            for hook in entry.get("hooks", []):
+                if hook.get("type") == "command" and script in (hook.get("command") or ""):
+                    found.append((script, event, hook.get("timeout")))
+    return found
+
+
 def timeout_row_case():
     """The PreToolUse guard.py hook's timeout, and each judge hook's timeout, equal the command-hook-timeout row. The guard
-    is one hook (ruling 58b); the judge hooks are every command hook the model table names (ruling 86e)."""
+    is one hook (ruling 58b); the judge hooks are every command hook the model table names (ruling 86e). The excluded
+    hook keeps its present value (control)."""
     import limits  # the one reader of hooks/limits.json (hooks/limits.py)
     timeouts = timeout_guard_hooks()
     if len(timeouts) != 1:
@@ -81,6 +96,10 @@ def timeout_row_case():
         if timeout != want:
             return False, ("the %s %s hook's timeout is %r in settings.json, not the %s row's %r (ruling 86e)"
                            % (script, event, timeout, TIMEOUT_ROW, want))
+    for script, event, timeout in excluded_timeouts():
+        if timeout != EXCLUDED_PRESENT_TIMEOUT:
+            return False, ("the %s %s hook is excluded from the row and keeps its present %r s, but settings.json has %r s "
+                           "(kept until the owner answers Q2)" % (script, event, EXCLUDED_PRESENT_TIMEOUT, timeout))
     return True, ("the PreToolUse guard.py hook and the %d judge hooks take the %s row, %r s"
                   % (len(judges), TIMEOUT_ROW, want))
 
