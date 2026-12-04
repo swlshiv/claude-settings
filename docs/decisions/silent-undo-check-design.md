@@ -120,7 +120,7 @@ way out that does not depend on the check is the reason flag
 ruling, Cockpit item 178 a, 2026-11-03 22:31 CST). Each lift is printed and written to the merge
 commit message as `Reason flag: --undo-check-unknown-ok: <reason>`. It never excuses a finding.
 
-The merge tool deepens a shallow clone itself before it runs the check, and the flag stays only for git older than 2.38: a shallow clone it could not deepen refuses even with the flag (owner ruling M2 a, "approved", 17:31 CST Dec 3, 2026, typed in the Mac lane's chat).
+The merge tool deepens a shallow clone itself before it runs the check. Of the cases the check cannot run (git older than 2.38, a shallow clone; an octopus merge is read pairwise), the flag lifts only git older than 2.38: a shallow clone the tool could not deepen refuses even with the flag. Other unreadable reads (a failed git read, no upstream) are unchanged (owner ruling M2 a, "approved", 17:31 CST Dec 3, 2026, typed in the Mac lane's chat).
 
 Kind: process
 Home: lint/check_silent_undo.py
