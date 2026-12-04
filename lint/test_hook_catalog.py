@@ -3516,7 +3516,7 @@ class GeneratedPageSet(unittest.TestCase):
     def test_is_generated_page_accepts_the_two_pages_and_each_concept_page_and_no_other_path(self):
         predicate = getattr(hook_catalog, "is_generated_page", None)
         self.assertIsNotNone(predicate, "lint/hook_catalog.py has no is_generated_page predicate, so merge.py has no home to ask")
-        for rel in ("docs/records.md", "docs/catalog.md", "docs/concepts/merge-pilot.md"):
+        for rel in ("docs/records.md", "docs/catalog.md", "docs/concepts/merge-pilot.md", "docs\\catalog.md", "docs\\concepts\\merge-pilot.md"):  # the backslash spellings: a Windows path reads the same page
             self.assertTrue(predicate(rel), "is_generated_page refuses %s, which the generator writes" % rel)
         for rel in ("docs/concepts/README.md", "docs/concepts/sub/merge-pilot.md", "docs/decisions/merge-pilot.md", "docs/notes.md",
                     "docs/catalog.md.bak", "notes.txt"):
