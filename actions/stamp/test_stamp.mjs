@@ -644,6 +644,19 @@ test("glossFirstUse: a flat-file kind has no gloss", () =>
     assert.equal(read(root, "CLAUDE.md"), "C1\n");
   }));
 
+// A null cite.glossFirstUse in a heading config loads as unset, as on main: the heading format defaults
+// it to [], so no file gets a gloss. The shared config check must not refuse null before that default.
+test("glossFirstUse: a heading config with a null glossFirstUse loads as unset", () =>
+  withTempDir((root) => {
+    const config = JSON.parse(JSON.stringify(headingConfig()));
+    config.cite.glossFirstUse = null;
+    write(root, "nulled.json", JSON.stringify(config));
+    let loaded;
+    assert.doesNotThrow(() => { loaded = loadConfig(join(root, "nulled.json")); },
+      "a heading config's null cite.glossFirstUse must load, as on main");
+    assert.deepEqual(loaded.cite.glossFirstUse, [], "a null cite.glossFirstUse must read as unset, that is []");
+  }));
+
 test("heading: a malformed pending heading is refused and nothing is written", () =>
   withTempDir((root) => {
     headingTree(root);
