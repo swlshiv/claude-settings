@@ -303,7 +303,8 @@ def run_launcher(h, script, path_value, cwd=None):
 
 TOOLS = "TOOLS"  # the PATH entry that stands for the stubs' folder (stub_tools)
 PATH_EMPTY = "PATH set but empty"  # a layout marker: PATH is "", the whole variable
-PATH_UNSET = "PATH unset"  # a layout marker: no PATH variable, so the shell's own default PATH applies
+PATH_UNSET = "PATH unset"  # a layout marker: no PATH variable in the shell (run_text unsets it)
+PICK_FROM_MAIN = None  # an expected pick that main's walk gives, run in the same shell (case_same_pick), not a typed line
 DIR_SUFFIX = "/"  # a layout name ending in this is a folder of that name, which the walks must skip
 NOEXEC_SUFFIX = "!"  # a layout name ending in this is a file with no exec bit (no shebang: Git Bash reads it as not executable)
 
@@ -332,12 +333,15 @@ def run_text(command, script, path_value, cwd=None):
     when absent). cwd is the folder the shell starts in. PATH is ':' joined in Git Bash form. A ';' list loses its empty
     fields in the shell's conversion, and so does cygpath -up, so the empty field would never reach the walk. path_value None
     unsets PATH, and "" sets it empty (pick_path). Both run with no tools folder and no PATH_FIRST prefix: that prefix would
-    set PATH from STUB_PATH, and the shell's own PATH is what these states test."""
+    set PATH from STUB_PATH, and the shell's own PATH is what these states test. Bash fills an absent env PATH with its own
+    default, so None runs `unset PATH` in the shell first: only then is `${PATH+x}` empty."""
     with tempfile.TemporaryDirectory(dir=run_dir()) as cfg:
         write_file(os.path.join(cfg, script))
         if path_value is None or path_value == "":
             env = {"CLAUDE_CONFIG_DIR": cfg, "OSTYPE": "linux-gnu"}
-            if path_value == "":  # Windows hands the shell an env PATH of "" as "=", so the empty PATH is set in the shell
+            if path_value is None:
+                command = "unset PATH; " + command
+            else:  # Windows hands the shell an env PATH of "" as "=", so the empty PATH is set in the shell
                 command = "PATH=; export PATH; " + command
             return run_sh(command, env, PAYLOAD, cwd=cwd)
         tools = stub_tools(os.path.join(cfg, "tools"))
@@ -385,8 +389,9 @@ MAIN_WALK = ('g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py"; [ -f
 # current folder, whose names go in the cwd folder the walks run from. TOOLS goes last unless a layout places it; on the
 # trailing empty-field row it goes first, since a last TOOLS would turn the empty field into a middle one.
 # PATH_EMPTY and PATH_UNSET replace the whole PATH. The cwd folder's stubs are still made, and the walks run from it. Bash
-# searches the cwd for an empty PATH, as it does for an empty field, and for the unset PATH, whose default ends in ".". The
-# cwd also holds an xcrun stub, so sim_boot_record's `command -v xcrun` gate passes wherever PATH reaches the cwd.
+# searches the cwd for an empty PATH, as it does for an empty field. An unset PATH takes the shell's own default, which
+# differs by machine, so its row takes main's pick from main's walk run in that shell (PICK_FROM_MAIN), not a typed line.
+# The cwd also holds an xcrun stub, so sim_boot_record's `command -v xcrun` gate passes wherever PATH reaches the cwd.
 PARITY_FIXTURES = [
     ("no python on PATH", [("empty", ())], ""),
     ("empty leading field", [("", ("python3",)), ("A", ())], "PICK cwd/python3"),
@@ -395,16 +400,15 @@ PARITY_FIXTURES = [
     ("folder named python3 first", [("D", ("python3" + DIR_SUFFIX,)), ("real", ("python3",))], "PICK real/python3"),
     ("non-executable python3 first", [("N", ("python3" + NOEXEC_SUFFIX,)), ("real", ("python3",))], "PICK real/python3"),
     ("PATH set but empty", [(PATH_EMPTY, ()), ("", ("python3", "xcrun"))], "PICK cwd/python3"),
+    ("PATH unset", [(PATH_UNSET, ()), ("", ("python3", "xcrun"))], PICK_FROM_MAIN),
 ]
-# Windows only. The exe rows need the .exe names Windows gives. The unset row runs on Windows only: bash's default PATH
-# holds /usr/bin, which on Linux or macOS often has a python3 that would win over the cwd stub, which is last on that PATH.
+# Windows only. The exe rows need the .exe names Windows gives.
 PARITY_WINDOWS_FIXTURES = [
     ("python.exe: alias first hides real", [("WindowsApps", ("python3.exe", "python.exe")), ("real", ("python.exe",))], ""),
     ("python.exe: real python3 first", [("real", ("python3.exe", "python.exe")), ("WindowsApps", ("python3.exe", "python.exe"))],
      "PICK real/python3"),
     ("python3.exe only", [("real", ("python3.exe",))], "PICK real/python3"),
     ("python.exe only", [("real", ("python.exe",))], "PICK real/python"),
-    ("PATH unset", [(PATH_UNSET, ()), ("", ("python3", "xcrun"))], "PICK cwd/python3"),
 ]
 
 
@@ -462,19 +466,27 @@ def case_same_pick(layout, expect):
     """On one PATH layout, each live python launcher picks what main's walk picks. The pick is the stub's line, so a
     launcher that runs no stub, or another one, differs. Exit codes are not compared: a guard exits 2 with no python
     and an advisory hook exits 0. Main's pick is checked against the fixture's own expectation first, so a harness that
-    runs nothing for both cannot pass the parity. The walks run from the cwd folder, which holds the empty field's stubs.
+    runs nothing for both cannot pass the parity. A PICK_FROM_MAIN row types no pick: main's pick is main's walk run in the
+    same shell, and that run must exit 0. The walks run from the cwd folder, which holds the empty field's stubs.
     An empty PATH is read back from the shell as "[]" before the pick, so an empty pick cannot come from a PATH that
-    arrived some other way."""
+    arrived some other way. An unset PATH is read back as "[]" from `${PATH+x}`, for the same reason."""
     def check():
         with tempfile.TemporaryDirectory(dir=run_dir()) as stubs:
             path = pick_path(make_pick_stubs(stubs, layout))
             cwd = os.path.join(stubs, "cwd")
+            if path is None:
+                seen = run_text('printf "[%s]" "${PATH+x}"', "hooks/stall_watch.py", path, cwd).stdout
+                if seen != "[]":
+                    return False, "the shell sees PATH as set (%r), not unset" % seen
             if path == "":
                 seen = run_text('printf "[%s]" "${PATH-UNSET}"', "hooks/stall_watch.py", path, cwd).stdout
                 if seen != "[]":
                     return False, "the shell sees PATH as %r, not empty" % seen
-            want = run_text(MAIN_WALK, "hooks/stall_watch.py", path, cwd).stdout.strip()
-            if want != expect:
+            main = run_text(MAIN_WALK, "hooks/stall_watch.py", path, cwd)
+            want = main.stdout.strip()
+            if main.returncode != 0:
+                return False, "main's walk did not run: exit %d: %s" % (main.returncode, main.stderr.strip()[:120])
+            if expect != PICK_FROM_MAIN and want != expect:
                 return False, "main's walk picks %r, the fixture expects %r" % (want, expect)
             wrappers = launcher_wrappers()
             differ = []
