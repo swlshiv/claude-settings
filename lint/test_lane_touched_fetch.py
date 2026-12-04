@@ -21,6 +21,7 @@ other line of any workflow may name the variable or a self-hosted runner, except
 
     python3 lint/test_lane_touched_fetch.py
 """
+import ast
 import importlib.util
 import json
 import os
@@ -49,8 +50,13 @@ import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run 
 from workflow_steps import disables, drop_comment, job_block, run_body, step_blocks, step_env, step_key  # noqa: E402  the one home of the step parser
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py); a bare "bash" can be the WSL launcher on Windows
+import _nowindow  # noqa: E402  the one home of the hang stop's default (HANG_SECONDS_DEFAULT, hooks/_nowindow.py)
+from test_windows_split import yaml_scalar  # noqa: E402  the one home of the scalar reader (a step env value's quotes and comment)
 
 RUN_FOLDER = None  # set by setUpModule
+CI_JOB = os.path.join(ROOT, "bin", "ci-job")  # HANG_DEFAULT_SKIP is read from this file, never copied
+HANG_SECONDS = str(_nowindow.HANG_SECONDS_DEFAULT)  # the value each leg's step gives VERDICT_HANG_SECONDS (no number of its own)
+FULL_LOG = "1"  # the value each leg's step gives VERDICT_FULL_LOG
 
 # Fixtures: the selector's lists. The full-size lists reach the largest matrix a PR could give (P8); the empty lists the smallest.
 WIN_ONE = ["lint/test_win_00.py"]
@@ -234,9 +240,30 @@ def run_steps():
     return step_blocks(job_block(read_lane(), "run"))
 
 
-def run_step(step, env_values, runner_os):
-    """(process, recorded lines) of one run step's script, with `python` and `python3` as recording stubs. Each recorded
-    line is `<interpreter> <file>`, so a run shows which interpreter ran which file."""
+VERDICT_STUB = """#!/bin/sh
+# A recording stand-in for bin/verdict: it logs the step's two verdict settings and the command it wraps, then runs that command.
+# The command named by STUB_HANG_FILE stops with exit 124 instead, as a hang does.
+for last; do :; done
+printf '%s|%s|%s\\n' "$VERDICT_HANG_SECONDS" "$VERDICT_FULL_LOG" "$*" >> "$STUB_VERDICT_RECORD"
+if [ -n "$STUB_HANG_FILE" ] && [ "$last" = "$STUB_HANG_FILE" ]; then exit 124; fi
+exec "$@"
+"""
+
+
+def read_lines(path):
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        return f.read().splitlines()
+
+
+def run_step(step, env_values, runner_os, hang=None):
+    """(process, recorded lines, verdict calls) of one run step's script. `python` and `python3` are recording stubs: a
+    recorded line is `<interpreter> <file>`, so a run shows which interpreter ran which file. `bin/verdict` in the step's
+    folder is a recording stub (VERDICT_STUB) that passes its command through: each verdict call is (VERDICT_HANG_SECONDS,
+    VERDICT_FULL_LOG, the command it wrapped), so a file that runs through bin/verdict shows here. `hang` names the command
+    the verdict stub stops with exit 124. The caller's VERDICT_* variables never reach the step, and each step value reads as
+    the runner gives it (its quotes and comment gone)."""
     folder = fresh_dir()
     bindir = os.path.join(folder, "stubs")
     os.makedirs(bindir)
@@ -245,17 +272,21 @@ def run_step(step, env_values, runner_os):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write('#!/bin/sh\nprintf \'%s %s\\n\' "$(basename "$0")" "$*" >> "$RECORD_FILE"\n')
         os.chmod(path, 0o755)
+    os.makedirs(os.path.join(folder, "bin"))
+    verdict = os.path.join(folder, "bin", "verdict")
+    with open(verdict, "w", encoding="utf-8", newline="\n") as f:
+        f.write(VERDICT_STUB)
+    os.chmod(verdict, 0o755)
     record = os.path.join(folder, "record.txt")
-    env = dict(os.environ)
-    env.update(env_values)
-    env.update(RUNNER_OS=runner_os, RECORD_FILE=record, PATH=bindir + os.pathsep + os.environ.get("PATH", ""))
+    verdict_record = os.path.join(folder, "verdicts.txt")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VERDICT_")}
+    env.update({k: yaml_scalar(v) for k, v in env_values.items()})
+    env.update(RUNNER_OS=runner_os, RECORD_FILE=record, STUB_VERDICT_RECORD=verdict_record, STUB_HANG_FILE=hang or "",
+               GITHUB_WORKSPACE=folder, PATH=bindir + os.pathsep + os.environ.get("PATH", ""))
     proc = subprocess.run([find_git_bash() or "bash", "-c", with_this_python(run_body(step))], env=env, cwd=folder, capture_output=True,
                           text=True, timeout=HANG_GUARD)
-    recorded = []
-    if os.path.isfile(record):
-        with open(record, encoding="utf-8") as f:
-            recorded = f.read().splitlines()
-    return proc, recorded
+    calls = [tuple(line.split("|", 2)) for line in read_lines(verdict_record)]
+    return proc, read_lines(record), calls
 
 
 def named_run_step(text, name):
@@ -731,10 +762,12 @@ class RunStepBinding(unittest.TestCase):
         self.assertIsNotNone(entry, "the selector wrote no macos-latest entry for a macOS list")
         outputs = job_outputs(job_block(read_lane(), "touched"))
         env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
-        proc, recorded = run_step(bound[0], env_values, "macOS")
+        proc, recorded, calls = run_step(bound[0], env_values, "macOS")
         self.assertEqual(proc.returncode, 0, f"the macOS run step exits {proc.returncode}: {proc.stderr.strip()}")
         self.assertEqual(recorded, [f"{MAC_CMD} {f}" for f in MAC_FULL],
                          "the macOS run step runs other files or another interpreter than the listed macOS files")
+        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{MAC_CMD} {f}") for f in MAC_FULL],
+                         "the macOS run step does not run each listed file through bin/verdict with the hang stop and the full log")
 
     def test_the_macos_run_step_is_gated_to_macos(self):
         bound = [s for s in run_steps() if has_value(s, COMMANDS_MACOS)]
@@ -776,10 +809,12 @@ class RunStepBinding(unittest.TestCase):
         self.assertIsNotNone(entry, "the selector wrote no windows-latest entry for a Windows list")
         outputs = job_outputs(job_block(read_lane(), "touched"))
         env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bash[0]).items()}
-        proc, recorded = run_step(bash[0], env_values, "Windows")
+        proc, recorded, calls = run_step(bash[0], env_values, "Windows")
         self.assertEqual(proc.returncode, 0, f"the Windows run step exits {proc.returncode}: {proc.stderr.strip()}")
         self.assertEqual(recorded, [f"{WIN_CMD} {f}" for f in WIN_FULL],
                          "the Windows run step runs other files or another interpreter than the listed Windows files")
+        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{WIN_CMD} {f}") for f in WIN_FULL],
+                         "the Windows run step does not run each listed file through bin/verdict with the hang stop and the full log")
 
     def test_the_linux_run_step_reads_its_own_shards_commands_and_files(self):
         bound = [s for s in run_steps() if has_value(s, MATRIX_COMMANDS)]
@@ -794,10 +829,12 @@ class RunStepBinding(unittest.TestCase):
         self.assertIsNotNone(entry, f"the selector wrote no {LINUX_SHARD_1!r} entry for a Linux pick of five: {sel['matrix']}")
         outputs = job_outputs(job_block(read_lane(), "touched"))
         env_values = {k: resolve(v, sel, entry, outputs) for k, v in step_env(bound[0]).items()}
-        proc, recorded = run_step(bound[0], env_values, "Linux")
+        proc, recorded, calls = run_step(bound[0], env_values, "Linux")
         self.assertEqual(proc.returncode, 0, f"the Linux run step exits {proc.returncode}: {proc.stderr.strip()}")
         self.assertEqual(recorded, [f"{LINUX_CMD} {f}" for f in LINUX_SHARD_1_FILES],
                          "the Linux run step runs other files than its shard's list, or another interpreter")
+        self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{LINUX_CMD} {f}") for f in LINUX_SHARD_1_FILES],
+                         "the Linux run step does not run each file of its shard through bin/verdict with the hang stop and the full log")
 
 
 class ReaderIgnoresComments(unittest.TestCase):
