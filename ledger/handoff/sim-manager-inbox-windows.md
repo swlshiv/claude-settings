@@ -2213,3 +2213,32 @@ CI check-in for PR 4277 (86e part 1, marked ready 10:05 CST Dec 4, head f444c7b5
 ```
 CI check-in for PR 4277 (86e part 1, ready, head f444c7b50e): at 10:47 CST three check runs were still in progress (all-jobs-passed, run (windows-latest), run (ubuntu-latest, shard 2 of 2)), none red on the first page; the head has 114 check runs, so read BOTH pages (per_page=100, page 1 and 2). All done and none red: `~/.claude/bin/merge 4277 --confirm > confirm-4277.txt 2>&1` in the background, then log with pace, MAIL THE SHA to the Mac, and tell the guard-split lane (PR 4282 waits on it). Any red: `gh pr ready 4277 --undo`, read the job log, fix.
 ```
+### 2026-12-04 11:46 CST (UTC-06:00)
+- fb-1146-4 [question] -> answered (the simulator boot recorder fires on every Bash call on every machine; on Windows it exits in the shell; his words are on the open-sheet item step:warm-hook-process for plan 3) repeats roadmap:brake-same-everywhere
+- fb-1146-5 [question] -> answered (who allowed the 60-minute cap: his Nov 1 and Nov 10 stopgap rulings, no figure named; the hang stop was built for five steps only; question 99 asked, naming decision hang-stop) repeats roadmap:brake-same-everywhere
+- fb-1146-6 [question] -> answered (a per-system route is allowed when forced; the shared fork-free wrapper goes first; the split comes back after its measure) repeats roadmap:brake-same-everywhere
+- fb-1146-7 [note] -> noted (record all process and git starts live in one generated place, like the pages and the limits table; on the open-sheet item step:warm-hook-process: extend the generated hook catalog in plan 3) repeats roadmap:brake-same-everywhere
+```
+<!-- reply 4 -->
+> and the simulator boot recorder (2, though it does nothing on this PC).
+
+thers a sim boot recorder that's always  on ?? huh??
+
+<!-- reply -->
+> s cut at its 60-minute cap, so
+
+who allowed this cap ? i thought we lifted all caps on loads we know how to determine have hung?
+
+<!-- reply -->
+> The plan dropped the "start with no shell" step for good: no single Python name works on Windows, Mac and cloud. Its replacement is a wrapper that finds Python without starting an extra process, which the plan counts as the biggest single cut.
+
+but couldn't there have been a route where windows takes this path mac takes this cloud takes this if it's necessary ofr it to work, or are u saying there may be a shared route that still works that we can try first? cuz ik we allow splits when we are forced to, it's just not preferred right
+
+<!-- reply -->
+> Your 09:26 ask about git starts: the plan counted only the guard's git. The refuter listed more that nobody has counted: in the turn-end hooks, the prompt hook, and two interface mods that start 3 git processes at each turn end. The third plan must list them all.
+
+they shd frankly all be recorded live in one place kinda like how pages rae made automatically and how we have a table that points at our glossary of like limits defined by outsider vs us to fix? same ocncept here too right
+
+
+
+```
