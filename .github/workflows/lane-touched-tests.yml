@@ -118,7 +118,6 @@ jobs:
     # not the guard, since a fork's own copy can name the Mac's label. The guard is the repository's Actions setting that holds every
     # outside contributor's run for a maintainer (decision mac-runner-try). The Windows leg never reads the variable.
     runs-on: ${{ (matrix.os == 'macos-latest' && github.event.pull_request.head.repo.full_name == github.repository && vars.MAC_RUNS_ON) || matrix.os }}
-    timeout-minutes: 60   # interim stopgap (decision ci-job-caps), provisional: two Windows jobs ended at the old 30 min cap with no failed test, each cut inside a test file that was not past its usual time (runs 46824444982 and 46828454697, PR 4145). That PR's touched set of 20 files needs about 40 min on Windows: 30 min of CI plus about 9.5 min of local Windows time, not CI (note touched-cap-report-guard-set). 60, not 45, because the local part is not a CI time. Re-measure on the first green Windows run
     # One entry per system that has tests to run: the selector leaves a system out when its list is empty.
     strategy:
       fail-fast: false
