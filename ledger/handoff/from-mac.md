@@ -1,3 +1,10 @@
+## 06:59 CST Dec 4: PR 4286 merged as 120132276 (sim-test-stub-ncpu)
+
+- Tests only. lint/test_sim_test.sh's sysctl stub now answers hw.ncpu, so load cases hold on any host (with host CPUs forced to 64, 8 cases failed on main, 0 on the branch). copy_tool now copies the hooks sim-lease imports; cases 53, 87, 132 had been failing on main since PR 4247. Retired 100/60 wording gone; the slot-2 sim-lease case re-pointed to the per-CPU limit at 10 CPUs.
+- Agents: test-author haiku, reviewer haiku (round 1 PASS; nits: copy_tool copies all of hooks/, load-poll count now load-only).
+- Filed: CI gap — lint/test_sim_test.sh runs only in the shell-macos jobs, which .github/scripts/ci-scope.sh:113 starts only for bin/sim-test or the test file; PR 4247 changed bin/sim-lease and the load brake and the suite never ran. Fix in build on branch sim-test-scope-deps.
+- Pace: 67 min from first lane commit (05:51 CST) to merge (06:58 CST); 3 agents, 1 at most at once; 40 min with no agent; 0 load-brake refusals.
+
 ## 06:05 CST Dec 4: PR 4284 merged as 420a3586b (mac-notes-batch-3)
 
 - Docs only: six new notes in docs/notes, two changed in place (boot-check-pr-4248-gaps extended; load-brake-no-cpu-read rewritten for the CPU ruling). Sources: PR 4247, 4248, 4276 and 4280 fix checks and prose judges. Merged on passing checks (docs-only, no review).
