@@ -594,7 +594,7 @@ ALLOWED = {
     "skills/waiting-page/test_stale_pages.py": (["CLAUDE.md"], "written into a temp claude folder"),
 }
 
-ENTRY = re.compile(r"(?:^|[\s;&|(])(?:python3?|bash|node)\s+(?:-u\s+)?(?!-)([^\s'\"]+)", re.M)  # -u, unbuffered, is the one flag read through
+ENTRY = re.compile(r"(?:^|[\s;&|(])(?:python3?|bash|node)\s+(?!-)([^\s'\"]+)", re.M)
 MD_TOKEN = re.compile(r"[\w.\-/]*\.md\b")
 CODE_TOKEN = re.compile(r"[\w.\-/]*\.(?:py|sh|mjs)\b")
 # A read a step's run makes: a call that runs a process, opens a file or joins a path. A name in its arguments is a read.
@@ -1848,10 +1848,11 @@ WAVE2_STEP = "Handoff wave-2 fixture suite"
 WAVE2_JOBS = ("checks-hooks", "checks-macos", "checks-windows-rest")
 WAVE2_SCRIPT = "hooks/test_handoff_wave2.py"
 WAVE2_INTERPRETERS = ("python", "python3")  # the Linux and macOS jobs say python3, the Windows job says python
+WAVE2_UNBUFFERED_VAR = "PYTHONUNBUFFERED"  # the step's env name that makes python write each line as it prints
 
 
 class Wave2SuiteUnbuffered(unittest.TestCase):
-    """The wave-2 fixture suite runs with python's -u in each job that runs it, so each case line reaches the log as it prints and a hang
+    """The wave-2 fixture suite runs with PYTHONUNBUFFERED=1 in each job that runs it, so each case line reaches the log as it prints and a hang
     names its case (decision hang-stop, ruling R2)."""
 
     def setUp(self):
@@ -1865,27 +1866,19 @@ class Wave2SuiteUnbuffered(unittest.TestCase):
 
     def test_each_wave2_step_runs_python_unbuffered(self):
         for job in WAVE2_JOBS:
-            with self.subTest(job=job):
-                st = hang_step(self.text, job, WAVE2_STEP)
+            st = hang_step(self.text, job, WAVE2_STEP)
+            with self.subTest(job=job, check="step"):
                 self.assertIsNotNone(st, "%s has no step named %r" % (job, WAVE2_STEP))
+            st = st or ""
+            with self.subTest(job=job, check="env"):
+                self.assertEqual(yaml_scalar(ws.step_env(st).get(WAVE2_UNBUFFERED_VAR)), "1",
+                                 "%s: step %r does not set %s to \"1\", so a hang leaves no case name in the log"
+                                 % (job, WAVE2_STEP, WAVE2_UNBUFFERED_VAR))
+            with self.subTest(job=job, check="run"):
                 tokens = ws.drop_comment(ws.run_body(st) or "").split()
-                self.assertTrue(len(tokens) == 3 and tokens[0] in WAVE2_INTERPRETERS and tokens[1] == "-u" and tokens[2] == WAVE2_SCRIPT,
-                                "%s: step %r runs %r, want python -u %s (unbuffered, so a hang names its case)"
+                self.assertTrue(len(tokens) == 2 and tokens[0] in WAVE2_INTERPRETERS and tokens[1] == WAVE2_SCRIPT,
+                                "%s: step %r runs %r, want an interpreter and %s with no flag (PYTHONUNBUFFERED sets the output mode)"
                                 % (job, WAVE2_STEP, " ".join(tokens), WAVE2_SCRIPT))
-
-
-class EntriesReadPythonU(unittest.TestCase):
-    """The step reader names the script of a run that passes python -u, so a step with -u keeps its scoped entry. Its other flags stay unread."""
-
-    def test_python_u_run_names_its_script(self):
-        step = "      - name: wave-2\n        run: python3 -u hooks/test_handoff_wave2.py\n"
-        self.assertEqual(entries(step), ["hooks/test_handoff_wave2.py"],
-                         "a python3 -u run names no script, so its step drops out of the scoped entries")
-
-    def test_python_m_run_names_no_script(self):
-        # Control, green on the old reader: -m is no script path, so it stays unread.
-        step = "      - name: unit\n        run: python3 -m unittest discover -s lint\n"
-        self.assertEqual(entries(step), [], "a python3 -m run names a script it does not run")
 
 
 if __name__ == "__main__":
