@@ -8,7 +8,7 @@ debt with a one-line gist. Only the merge tool rebuilds the page. A branch never
 Until the cutover (decision `all-repos-switch-together`), the tool rebuilds the page on the integration branch before the branch goes ready. After it, the tool rebuilds the page on each lane branch before that PR merges. `merge <pr> --confirm`
 on a draft PR is that step (`draft_step`), and it never merges main. On the default base, it refuses a head that
 conflicts with the base or cannot be read (`holds_base`), and a head whose last commit carries a Record-claim (`head_claim`). It commits the page
-alone, pushes it, and stops: mark the PR ready, then run `--confirm` again. A head that lacks the tip but merges
+alone (the generated pages, one commit; see the paragraph "The ready pass rebuilds three generated pages" below), pushes it, and stops: mark the PR ready, then run `--confirm` again. A head that lacks the tip but merges
 cleanly is not refused. `merge <pr> --ready` runs the same step with `merge_main=True`. On the default base, it first
 merges origin/<base> into a head that lacks the tip and merges cleanly (`merge_base_in`; owner ruling
 `own-840-a-ready-merges-main-skip-page-commits`, page item 840 a, 2026-11-14 19:56 CST; ruling file on branch
@@ -16,11 +16,29 @@ merges origin/<base> into a head that lacks the tip and merges cleanly (`merge_b
 The batch runner readies a PR only with `merge <pr> --ready`, never by a bare MCP or `gh` mark.
 A mark that skips the step leaves the page unrebuilt. `--confirm` then refuses it and costs a second CI run (PR 3255 and PR 3472, 2026-11-15).
 The tool sends no GraphQL, so its own mark is always refused (`Host.ready`). A successful `--ready` exits 0 and prints "stays a draft (".
-So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main when the head lacks the tip, rebuild the page, run the declared ready checks, push when anything changed). Two: after the draft run of the head shows, the runner marks the PR ready by its session's route (route pr-ready-mcp-cloud). Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
+So the ready route has three steps, in this order. One: `merge <pr> --ready`, which does what its help text says (merge main when the head lacks the tip, rebuild the generated pages, run the declared ready checks, push when anything changed). Two: after the draft run of the head shows, the runner marks the PR ready by its session's route (route pr-ready-mcp-cloud). Three: `merge <pr> --confirm`. The tool's printed hint gives steps two and three (skill
 ci-hygiene). So the branch is final at ready, and the ready run is the merge run. The step claims no
 record numbers. It takes no merge lock. A PR that turns draft after the first read is the one case: the step runs
 under the lock that confirm already took, and releases it.
 The same two allow rules cover both steps, so no new rule is needed.
+
+The ready pass rebuilds three generated pages (owner, 23:38 and 23:40 CST Dec 3, 2026: "for sure approved" and "agreed", the tool rebuilds and
+no manual check; owner, 01:38 CST Dec 4, 2026, question 88, Mac key 89e: approved "do both, in order. 89a lands now: the tool rebuilds all three
+pages during the ready pass, each proven, so misses stop this week"). `draft_step` calls `rebuild_pages`: the records generator, the catalog
+generator, then the concept write (it writes only a page whose generated lines changed), in the merge worktree, and makes one commit with the
+subject `PAGE_SUBJECT` only when a page changed. This keeps main's call site for the records rebuild, read at `draft_step`: `--ready`, and
+`--confirm` on a draft. `heal_page` and the ready confirm still rebuild the records page alone, and `ready_page_state` and the guard
+`records-page-ready` still judge only the records page. The open-PR clash is read first, as before (`clash_verdict`). A page-only commit
+(`page_only`) is a commit whose files are all generated pages: `is_generated_page` and the constant `GENERATED_PAGES` in `lint/hook_catalog.py`
+(`docs/records.md`, `docs/catalog.md`, and each `docs/concepts/*.md` except its README). `page_is_generated` proves only the pages the commit
+touches. Records and catalog: byte for byte against the generator at that commit. A concept page: the text outside its block equals the parent's,
+and `concept_regenerated` (`lint/check_silent_undo.py`) accepts it (the recorded commits descend, the block is the render), never
+`--concepts --check` alone, which passes a hand edit outside the block. A page that fails its proof is not page-only, and the commit owes a fix
+verifier like any commit. The tool's commit carries a `Drops-lines` line for the records page and for the catalog, and the silent-undo check
+accepts no new commit shape. The relayed-yes grant in `.claude/CLAUDE.md` says "a page-only commit": its meaning widens with this ruling (the PR
+body asks the Sim Manager to put that to the owner).
+Cost (measured, one timing each on the PC, Dec 3, 2026): the catalog generator about 15 s and the concept write about 14 s per ready pass; the
+proof of a carried page commit up to about 29 s when it touches both; a records-only commit is unchanged (one records-only run, median 0.56 s).
 
 Take a ready PR on the default branch with no record number to claim or resume. Unless the base sets requiredChecks "none" (below), when its rebuilt page would
 change the tree, `--confirm` refuses before any wait, claim or push. The refusal and the preview name
