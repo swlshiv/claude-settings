@@ -1,3 +1,11 @@
+## 05:37 CST Dec 4: PR 4276 merged as adec6a435 (sim-keys-up-pref-check)
+
+- bin/sim-test now sets the simulator pref AutomaticMinimizationEnabled false before every run (own boot, reuse and hold), after a bounded bootstatus, in one bounded silent child; it never changes the exit code and never touches the host. Measured 02:01 CST on the 18 Pro and the Duo: a spawn write takes effect with no reboot (true = keys-up test red, false = green); reads 0.23-0.75 s (n=30); host ConnectHardwareKeyboard had no effect. Recorded as ruling 11 in decision sim-test-is-the-one-boot-path, plus the ios-apps boot bullet.
+- Agents: measure (general), test-author haiku x3, builder sonnet x3 (incl. main merge), record-writer haiku, reviewer haiku (round 1 FAIL: F1-F5), fix checks sonnet x2 PASS.
+- Filed (next Mac notes batch): bin/sim-test:92 cost line still says bootstatus on own boot only; no case pins bootstatus order on hold-on-reuse; cases 110/111/127 flake under load.
+- Follow-up: mailaudit debt docs/debts/duo-keys-minimize-pref.md can close against this merge (Mailaudit Triage). Next in lint/test_sim_test.sh: sysctl stub lacks hw.ncpu; comments :33/:784/:934; then the sim-test half of step:stop-kills-child-tree.
+- Pace: 3 h 14 min from first lane commit (02:22 CST) to merge (05:36 CST); 18 agents, 3 at most at once; 47 min with no agent; 0 load-brake refusals.
+
 ## 04:52 CST Dec 4: PR 4247 merged as d079f1a64 (load-brake-cpu-home, owner ruling 92a)
 
 - One per-CPU home: `judge_cpu` in hooks/guard_load_brake.py (row load-per-cpu-darwin, 4.0 per CPU) now drives bin/sim-lease and hooks/compile_queue.py. The fixed sim-lease bars (5-min 100, 1-min 60, slot-2 60) are retired; main's --avoid and cap lock kept. The guard refuses busy background Agent/Task/Workflow starts at 4.0 per CPU (ruling B1 a). An unreadable compile-queue store still waits for the CPU. Decision machine-load-brake records 92a.
