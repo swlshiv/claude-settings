@@ -759,9 +759,9 @@ class KeptNameTests(Fixture):
                          "the kept flag's attribute a.review_record was flagged")
 
     def test_a_stamp_call_in_an_mjs_file_passes_by_the_real_glossary(self):
-        """PR 4271: eight `stamp(root, config)` calls in an .mjs test failed. `stamp` is the record engine's exported
-        function name, which the repo cannot rename, and the Verified line row lists it as a "not" name. The control
-        file beside it refuses one avoided string, so the same run still reads .mjs files and flags an unkept name."""
+        """A `stamp(root, config)` call in an .mjs file passes. `stamp` is the record engine's exported function name,
+        which the repo cannot rename, and the Verified line row lists it as a "not" name. The control file beside it
+        refuses one avoided string, so the same run still reads .mjs files and flags an unkept name."""
         self.real_glossary()
         _code, out = self.change("actions/probe_call.mjs", "stamp(root, config);\n")
         self.assertEqual(self.problems_of(out, "actions/probe_call.mjs"), [],
