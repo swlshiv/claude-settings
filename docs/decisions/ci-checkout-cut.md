@@ -27,3 +27,6 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 The other 41 checkouts in `checks.yml` run suites over the head tree and keep the default depth. A suite that builds its own fixture repo reads that repo, not the checkout's history. The check on the cut is the PR run: a suite that needs history goes red there, and the fix is to name its reader and restore depth 0, never to weaken the test.
 
 A PR run skips the macOS and Windows jobs, so those jobs were traced by reading and not run. A dispatched full run after the merge proves them.
+
+Kind: process
+Home: skills/ci-hygiene/SKILL.md
