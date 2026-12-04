@@ -62,11 +62,14 @@ def _flags(kwargs):
     return kwargs
 
 
+_REAL_RUN = subprocess.run
+
+
 def run(*args, tree=False, **kwargs):
     """subprocess.run through the wrappers. `tree=True`, on Windows and with a timeout, ends the child's whole process tree when the timeout
     fires: subprocess.run kills the child alone, and its own children then point at a dead parent that taskkill /T can no longer walk from.
-    Elsewhere, and with no timeout, `tree` changes nothing."""
-    if tree and os.name == "nt" and kwargs.get("timeout") is not None:
+    Elsewhere, with no timeout, and while `subprocess.run` is patched, `tree` changes nothing: a faked run sees every call."""
+    if tree and os.name == "nt" and kwargs.get("timeout") is not None and subprocess.run is _REAL_RUN:
         return _run_tree(*args, **kwargs)
     return subprocess.run(*args, **_flags(kwargs))
 
