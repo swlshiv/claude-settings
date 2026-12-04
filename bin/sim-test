@@ -38,11 +38,11 @@
 # reruns the reuse and cap checks, then takes the granted device's lock (a held one: the lease goes back and the run waits
 # for it) before the boot: a simulator a dead holder left booted is reused (the lease goes back) or refused. A boot that fails shuts nothing down; a
 # TERM during the boot still records, then shuts it down.
-# Cap lock: the cap is exact across runs. After the grant and before that second list, a run takes the machine-wide lock
+# Cap lock: the cap is exact once the device lists as Booted when `simctl boot` returns (unmeasured on hardware). After the grant and before that second list, a run takes the machine-wide lock
 # folder state/sim-test.cap (same pid file, same dead-holder takeover as a device lock). It holds it through the list, the
 # cap check, the device's lock and `simctl boot`, and frees it as soon as that boot returns, so the next run's list counts
 # this device. A run that cannot take it in SIM_TEST_LOCK_WAIT s (the shared budget) exits 1 naming the holder pid, with no
-# boot and no xcodebuild. A reuse, a refusal and a lease wait take no cap lock, and it is never held across the tests: runs on
+# boot and no xcodebuild. A reuse before the lease and a lease wait take no cap lock; a reuse or refusal after the grant holds it briefly. It is never held across the tests: runs on
 # two devices still overlap.
 # On its own boot it deletes the PosterBoard store (`data/Library/Application Support/PRBPosterExtensionDataStore`) of the
 # leased device, which this run has not booted, before the boot (ruling 10 of decision sim-test-is-the-one-boot-path). The
