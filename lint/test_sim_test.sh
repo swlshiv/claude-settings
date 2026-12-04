@@ -355,7 +355,9 @@ rc_is() { [[ $rc -eq $1 ]]; }
 steps_are() { [[ "$(steps)" == "$1" ]]; }
 # dest_is UDID: a logged xcodebuild call names this destination. Its other arguments are not checked.
 dest_is() { grep -Fq -- "-destination platform=iOS Simulator,id=$1" "$calls"; }
-no_boot() { [[ "$(grep -c '^simctl boot' "$calls")" -eq 0 ]]; }
+# no_boot: no logged simctl boot call. The anchor takes `boot` followed by a space or the end of the line, so `simctl bootstatus`
+# (the wait for a reused phone, which boots nothing) is not a boot.
+no_boot() { [[ "$(grep -cE '^simctl boot( |$)' "$calls")" -eq 0 ]]; }
 no_simctl() { [[ "$(grep -c '^simctl ' "$calls")" -eq 0 ]]; }
 no_xcodebuild() { [[ "$(grep -c '^xcodebuild' "$calls")" -eq 0 ]]; }
 # no_device_in_xcodebuild: no logged xcodebuild call carries --device. The role flag is sim-test's, not xcodebuild's.
@@ -541,7 +543,7 @@ end_case "18 failed boot exits non-zero and runs no xcodebuild"
 
 fresh; booted "iPad Pro 13-inch" $OTHER; booted "Apple Watch Ultra 3" $THIRD; run
 need "exit is non-zero" test $rc -ne 0
-need "no boot" test "$(grep -c '^simctl boot' "$calls")" -eq 0
+need "no boot" no_boot
 need "no xcodebuild call" test "$(grep -c ^xcodebuild "$calls")" -eq 0
 need "names the first booted device" grep -Fq "iPad Pro 13-inch ($OTHER)" "$work/run.out"
 need "names the second booted device" grep -Fq "Apple Watch Ultra 3 ($THIRD)" "$work/run.out"
@@ -589,7 +591,7 @@ sig_case TERM; end_case "20 TERM after its own boot still shuts the simulator do
 fresh; hold_lock $$; run SIM_TEST_LOCK_WAIT=1
 need "scope: no run names DUO2, the other Duo, so the held lock is not bypassed" no_call_names "$DUO2"
 need "exit is non-zero" test $rc -ne 0
-need "no simctl boot" test "$(grep -c '^simctl boot' "$calls")" -eq 0
+need "no simctl boot" no_boot
 need "no xcodebuild call" test "$(grep -c ^xcodebuild "$calls")" -eq 0
 need "stderr names the holder's pid" grep -Fq "$$" "$work/run.err"
 need "lock folder kept" test -d "$lockdir"
@@ -703,7 +705,7 @@ end_case "39 control: 3 new reports not named SpringBoard do not stop the run"
 fresh; booted "iPhone Duo" $DUO1; run STUB_CRASH=3 STUB_HANG_SECS=4
 need "exit is non-zero" test $rc -ne 0
 need "xcodebuild was stopped: no xc_finished" test ! -e "$work/xc_finished"
-need "no simctl boot" test "$(grep -c '^simctl boot' "$calls")" -eq 0
+need "no simctl boot" no_boot
 need "no shutdown" no_shutdown
 need "stop line says it was left running" crash_line_has "left"
 need "stderr has crash" crash_msg
@@ -721,7 +723,7 @@ end_case "42 lock folder with no pid, older than 60 s: taken over"
 fresh; /bin/mkdir -p "$lockdir"; run SIM_TEST_LOCK_WAIT=1
 need "scope: no run names DUO2, the other Duo" no_call_names "$DUO2"
 need "exit is non-zero" test $rc -ne 0
-need "no simctl boot" test "$(grep -c '^simctl boot' "$calls")" -eq 0
+need "no simctl boot" no_boot
 need "no xcodebuild call" test "$(grep -c ^xcodebuild "$calls")" -eq 0
 need "lock folder kept" test -d "$lockdir"
 end_case "43 lock folder with no pid, younger than 60 s: still held, refused"
@@ -839,7 +841,7 @@ need "lease released after the run" lease_released
 end_case "47 own boot: the lease is held while simctl boot runs, and released after the run"
 
 fresh; set_load "{ 0.50 100.00 0.50 }"; run SIM_LEASE_WAIT=2
-need "no boot" test "$(grep -c '^simctl boot' "$calls")" -eq 0
+need "no boot" no_boot
 need "no xcodebuild call" test "$(grep -c ^xcodebuild "$calls")" -eq 0
 need "waited: the load was read at least twice" load_polls_at_least 2
 need "exit code is 1" rc_is 1
