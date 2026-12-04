@@ -83,7 +83,39 @@ def is_worktree(where: str):
     return own != common
 
 
+# The common-directory answers of ONE guard call, keyed by the resolved start path. None means off: the janitor, the
+# merge tool and the lints import this file too, run long, and delete worktrees, so they never memoize. Only the guard's
+# `main()` turns it on (`memo_common_dir`), for its own one-call process, so a cwd or clone change between calls
+# cannot serve a stale value.
+_common_dir_memo = None
+
+
+def memo_common_dir():
+    """Turn on the per-process memo of `_common_dir` answers. The guard's `main()` calls it once per hook process."""
+    global _common_dir_memo
+    if _common_dir_memo is None:
+        _common_dir_memo = {}
+
+
 def _common_dir(where: str):
+    """`_read_common_dir` through the guard's per-call memo, when the guard turned it on. Only a read that answered is
+    kept, so a git that failed once is asked again."""
+    memo = _common_dir_memo
+    if memo is None or not where:
+        return _read_common_dir(where)
+    try:
+        key = os.path.normcase(os.path.realpath(where))
+    except Exception:
+        return _read_common_dir(where)
+    if key not in memo:
+        found = _read_common_dir(where)
+        if not found:
+            return found
+        memo[key] = found
+    return memo[key]
+
+
+def _read_common_dir(where: str):
     """Return the absolute, realpath'd git COMMON directory for `where`, or None when it could
     not be read. `git rev-parse --show-toplevel` answers `where` itself when `where` sits inside
     an ordinary checkout, but it answers the WORKTREE's own path when `where` sits inside a

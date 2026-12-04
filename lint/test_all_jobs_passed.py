@@ -5,8 +5,8 @@ Branch protection requires that one check (actions/all-jobs-passed). It fails on
 cancelled or was skipped, so every job all-jobs-passed needs must run on a non-draft pull_request. This file proves:
 all-jobs-passed needs exactly the jobs that run there, derived from the file and not from a copied list; only the shard
 jobs (test_windows_split.SHARD_VAR) and the macOS jobs (daily and dispatch only) stay off it; a needed job has no job-level
-if; the job's shape, its own if (non-draft pull_request only) and its checkout pin; scope skips only a draft PR; and
-ci-done needs all-jobs-passed.
+if; the job's shape, its own if (non-draft pull_request only) and its checkout pin; the action's pin form (`@stable` only,
+ruling 68b); scope skips only a draft PR; and ci-done needs all-jobs-passed.
 
 Stdlib only, no PyYAML. CHECKS_YML overrides the path (red runs on a scratch copy).
 Run with:  python3 lint/test_all_jobs_passed.py -v
@@ -468,7 +468,11 @@ class AllJobsPassedFixtures(unittest.TestCase):
 # A child repo's workflow: the generic rules, read through `--workflow PATH`. CHILD_GOOD passes them and each
 # CHILD_MUTATIONS entry breaks one. It has no scope job, no ci-done and no checkout step. Its all-jobs-passed `if` means
 # GOOD's, with the terms in another order, so the rule must read the meaning and not the text.
-CHILD_PIN = "3b5d2f1a9c8e7f60b4a2d1c0e9f8a7b6c5d4e3f2"
+# The shared action is pinned to `@stable` (ruling 68b, owner, 12:27 CST Dec 3 2026: the lint accepts @stable only). The
+# 40-hex demand was stale (ruling 68b, owner, 09:29 CST Dec 3 2026), and a full commit id is not approved, so CHILD_SHA
+# is a refused pin. CHILD_PIN is the ref the valid child pins.
+CHILD_PIN = "stable"
+CHILD_SHA = "3b5d2f1a9c8e7f60b4a2d1c0e9f8a7b6c5d4e3f2"
 CHILD_IF = "    if: ${{ !github.event.pull_request.draft && always() && github.event_name == 'pull_request' }}\n"
 NEEDED_JOB = "      - test-mac # the mac job\n"
 CHILD_GOOD = """name: checks
@@ -622,6 +626,35 @@ class ChildWorkflow(unittest.TestCase):
         for problem in problems:
             self.assertIn(problem, out, "the problem is not printed: " + problem)
         self.assertIn("test-mac", out, "the printed problem does not name test-mac: " + out)
+
+
+class ActionPinForm(unittest.TestCase):
+    """Ruling 68b (owner, 12:27 CST Dec 3 2026): the lint accepts `@stable` only. A tag, `@main`, a short sha or a branch is
+    refused, and a full commit id is refused too: the owner did not approve it."""
+
+    def test_the_action_pinned_to_stable_passes(self):
+        self.assertIn("all-jobs-passed@stable", CHILD_GOOD, "the valid child does not pin the action to @stable")
+        code, out = child_check(CHILD_GOOD)
+        self.assertEqual(code, 0, "the action pinned to @stable: exit %d, want 0: %s" % (code, out))
+        self.assertEqual(child_problems(CHILD_GOOD), [], "the action pinned to @stable has problems under child_problems")
+
+    def test_the_action_pinned_to_a_40_hex_commit_fails(self):
+        text = CHILD_GOOD.replace("all-jobs-passed@" + CHILD_PIN, "all-jobs-passed@" + CHILD_SHA, 1)
+        self.assertNotEqual(text, CHILD_GOOD, "the 40-hex case matches nothing in the valid child")
+        code, out = child_check(text)
+        self.assertEqual(code, 1, "the action pinned to a 40-hex commit: exit %d, want 1: %s" % (code, out))
+        self.assertNotIn("Traceback", out, "the 40-hex pin crashes the reader")
+        self.assertIn(CHILD_SHA, out, "the output does not name the 40-hex commit: " + out)
+
+    def test_any_other_ref_fails(self):
+        for label, ref in (("a tag", "v1.2.0"), ("@main", "main"), ("a short sha", CHILD_SHA[:7]), ("a branch", "feature/x")):
+            with self.subTest(ref=label):
+                text = CHILD_GOOD.replace("all-jobs-passed@" + CHILD_PIN, "all-jobs-passed@" + ref, 1)
+                self.assertNotEqual(text, CHILD_GOOD, "%s: the case matches nothing in the valid child" % label)
+                code, out = child_check(text)
+                self.assertEqual(code, 1, "%s: exit %d, want 1: %s" % (label, code, out))
+                self.assertNotIn("Traceback", out, "%s: a crash also exits 1" % label)
+                self.assertIn(ref, out, "%s: the output does not name the ref %s: %s" % (label, ref, out))
 
 
 # The action step must carry neither continue-on-error nor its own if: either lets the required check pass while the
