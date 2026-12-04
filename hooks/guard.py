@@ -821,6 +821,7 @@ while True:
             cap_change,
             write_content_parts,
             cap_ask_reason,
+            lift_past_deadline,
             PENDING_ASK,
             FORCED_PUSH_LABEL,
             ASK_ALONE_REASON,  # noqa: F401  re-export: guard.<name> and its cites keep binding
@@ -2712,15 +2713,9 @@ LIFT_PASSED_REASON = (
 
 
 def lift_passed_hit(tool: str, cwd: str) -> str:
-    """The settings file whose cap lift is past its deadline, for an Agent or Task spawn, else "". The deadline reader
-    is config_watch's (the one home); a file it cannot read gives "" and leaves the call to that watch's own sweep."""
-    if tool not in SPAWN_TOOLS or not isinstance(cwd, str) or not cwd:
-        return ""
-    try:
-        import config_watch
-        return config_watch.lift_past_deadline(cwd)
-    except Exception:
-        return ""
+    """The settings file whose cap lift is past its deadline, for an Agent or Task spawn, else "". The reader is
+    guard_model_cap's lift_past_deadline; a file it cannot read gives "" and leaves the call to config_watch's own sweep."""
+    return lift_past_deadline(cwd) if tool in SPAWN_TOOLS else ""
 
 
 def opus_spawn_hit(tool: str, tool_input) -> tuple:
@@ -3861,7 +3856,7 @@ def judge(payload) -> None:
                opus_model,
                spawn_role=opus_role or "general-purpose", spawn_model=opus_model)
 
-    # 9d2. A spawn under a cap lift whose deadline has passed (decision agent-model-cap). config_watch reads the deadline.
+    # 9d2. A spawn under a cap lift whose deadline has passed (decision agent-model-cap).
     expired = lift_passed_hit(tool, cwd)
     if expired:
         refuse(tool, "deny", "agent-model-cap", LIFT_PASSED_REASON % cap_safe(expired, CAP_MAX_PATH), expired)

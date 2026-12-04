@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Owner, 2026-10-21, widened at 14:46 CST on 2026-12-03. The `if` field of a Claude Code hook filters three hooks, each by a form the probe below proved, built from the constant the hook's own check reads: `config_watch` on Edit and Write, `ci_wake` on Bash and PowerShell, and `reread_check` on Read. The owner's words on 2026-12-03: "look into it yeah", and "take out the risk then just build well". The `prose_judge` and `sim_boot_record` hooks stay unfiltered in this step. The `ste_gate` hook is removed (`ste-guard-fixes-not-nags`). A guard that silently skips is not worth the saving (`guard-hooks-fail-closed`, a guard whose script is missing refuses the call).
+Owner, 2026-10-21, widened at 14:46 CST on 2026-12-03. The `if` field of a Claude Code hook filters three hooks, each by a form the probe below proved, built from the constant the hook's own check reads: `config_watch` on Edit and Write, `ci_wake` on Bash and PowerShell, and `reread_check` on Read. The owner's words on 2026-12-03: "look into it yeah", and "i mean take out the risk then just build well?". The `prose_judge` and `sim_boot_record` hooks stay unfiltered in this step. The `ste_gate` hook is removed (`ste-guard-fixes-not-nags`). A guard that silently skips is not worth the saving (`guard-hooks-fail-closed`, a guard whose script is missing refuses the call).
 
 Reopen a filter for `prose_judge` or `sim_boot_record` only when both are true:
 
@@ -49,11 +49,11 @@ Each start costs about three process starts, which is unmeasured. The two `confi
 
 ## The expiry at spawn
 
-Edit and Write no longer start `config_watch` on every call, so a lift past its `_agentCapUntil` deadline is read by the next shell call or Stop. The guard also reads it before an Agent or Task spawn (`lift_passed_hit` in `hooks/guard.py`, reading `config_watch.lift_past_deadline`): a spawn under a lift whose deadline has passed is refused under the rule `agent-model-cap`.
+`config_watch` starts only for a `.json` Edit or Write, so a lift past its `_agentCapUntil` deadline can stand until the next shell call or Stop. The guard reads the deadline before an Agent or Task spawn (`lift_passed_hit` in `hooks/guard.py`, reading `lift_past_deadline` in `hooks/guard_model_cap.py`): a spawn under a model key above Sonnet whose deadline has passed is refused under the rule `agent-model-cap`. The reader is a second reader of the field, kept in the guard's own module: `config_watch` imports the whole guard when it loads, and a spawn must not pay that second import. It costs two file reads, about 0.06 ms measured on this PC.
 
 ## How it goes live
 
-`~/.claude/settings.json` is a symlink into the live checkout (`claude-settings-live`), so the change is live for new sessions when that checkout moves to the merge. A running session keeps the hooks it loaded. Prove it live with two reads of a new session's `--debug hooks` log after the merge: `config_watch` does not start on a `.py` Edit, and it does start on a `.claude\settings.json` Edit.
+`~/.claude/settings.json` is a symlink into the live checkout (`claude-settings-live`), so the change is live for new sessions once `stable` includes the merge. A running session keeps the hooks it loaded. Prove it live with two reads of a new session's `--debug hooks` log after the merge: `config_watch` does not start on a `.py` Edit, and it does start on a `.claude\settings.json` Edit.
 
 ## Probe facts (Claude Code 2.1.334, 2026-12-03)
 
