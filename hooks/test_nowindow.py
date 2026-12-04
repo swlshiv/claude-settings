@@ -192,10 +192,24 @@ class HelperContract(unittest.TestCase):
                 self.assertEqual(rec.call_args.kwargs.get("timeout"), 2)
                 self.assertNotIn("tree", rec.call_args.kwargs)
 
+    def stand_in_popen(self, communicate, returncode):
+        """A Popen stand-in for the tree path: communicate returns `communicate`, or raises it when it is an exception, and poll() reports the child alive while returncode is None."""
+        proc = mock.MagicMock(name="proc", pid=4242, returncode=returncode, args=["x"])  # MagicMock: subprocess.run uses `with Popen(...)`
+        proc.__enter__.return_value = proc
+        proc.poll.return_value = returncode
+        if isinstance(communicate, BaseException):
+            proc.communicate.side_effect = communicate
+        else:
+            proc.communicate.return_value = communicate
+        return mock.Mock(name="Popen", return_value=proc)
+
     def test_posix_never_calls_taskkill(self):
-        """On POSIX, run(tree=True) keeps tree= away from subprocess.run, and kill_tree never reaches taskkill_tree."""
-        rec = self.recorder("run")
-        with on_platform(False), mock.patch.object(self.h, "taskkill_tree") as taskkill:
+        """run(tree=True) with a timeout: on POSIX it keeps tree= away from subprocess.run and kill_tree never reaches taskkill_tree.
+        On simulated Windows a patched subprocess.run gets the call with no tree key, and a timed-out tree call ends the tree with taskkill_tree."""
+        # subprocess.run is patched inside each block below and not after it, so the Windows control row runs the real one.
+        rec = mock.Mock(name="run", return_value="ret-run")
+        with on_platform(False), mock.patch.object(subprocess, "run", rec), \
+                mock.patch.object(self.h, "taskkill_tree") as taskkill:
             self.h.run(["x"], timeout=2, tree=True)
             self.assertNotIn("tree", rec.call_args.kwargs, "tree= reached subprocess.run on POSIX")
             proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -206,6 +220,27 @@ class HelperContract(unittest.TestCase):
             except subprocess.TimeoutExpired:
                 self.fail("kill_tree did not end its process on POSIX")
             self.assertEqual(taskkill.call_count, 0, "kill_tree called taskkill_tree on POSIX")
+
+        # Simulated Windows. Each row is its own subTest, so one row's failure does not hide the other's result.
+        with self.subTest(row="red: a patched subprocess.run gets the tree=True call with no tree key"):
+            rec = mock.Mock(name="run", return_value="ret-run")
+            popen = self.stand_in_popen(("", ""), returncode=0)  # stood in so a red is an assert, not a missing child
+            with on_platform(True), mock.patch.object(subprocess, "run", rec), mock.patch.object(subprocess, "Popen", popen):
+                self.h.run(["x"], tree=True, timeout=2)
+            self.assertEqual(rec.call_count, 1,
+                             "subprocess.run got %d calls: on Windows a tree=True call with a timeout never reaches subprocess.run" % rec.call_count)
+            self.assertNotIn("tree", rec.call_args.kwargs, "tree= reached subprocess.run on Windows")
+            self.assertEqual(rec.call_args.kwargs.get("timeout"), 2)
+
+        with self.subTest(row="control: a timed-out tree call ends the tree with taskkill_tree"):
+            # subprocess.run is not patched here: the timed-out call runs on the real path, and only Popen is stood in.
+            popen = self.stand_in_popen(subprocess.TimeoutExpired(["x"], 2), returncode=None)
+            with on_platform(True), mock.patch.object(subprocess, "Popen", popen), \
+                    mock.patch.object(self.h, "taskkill_tree") as taskkill:
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    self.h.run(["x"], tree=True, timeout=2)
+            self.assertEqual(taskkill.call_count, 1,
+                             "taskkill_tree ran %d times for a timed-out tree call" % taskkill.call_count)
 
 
 class BashLookupOnWindows(unittest.TestCase):
