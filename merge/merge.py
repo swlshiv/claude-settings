@@ -9055,17 +9055,29 @@ def idle_lanes_read(live, repo_dir=None):
     return (1 if unread else 0), any(x.startswith("unknown (") for x in entries)
 
 LIVE_PATH = "roadmap/live/live.json"  # triage commits the live file here on origin's roadmap branch at each batch merge
+IDLE_COUNT = re.compile(r"^merge: (\d+) lanes to archive\b")  # the report's own count line; no lane line and no hold line starts so
+# The owed line names the command. The could-not-read line deliberately does not (see IDLE_UNKNOWN_FIX) and never says "owed".
+IDLE_OWED = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
+IDLE_OWED_PARTLY = ("merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report holds an unknown line, so it is only partly read (above). "
+                    "Fix what the line above names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
+IDLE_UNREAD = "merge: could not read %s (%s). No lane list was made from it, so no idle lane is named here. Read the live file again. " + IDLE_CITE
+IDLE_LIST_UNREAD = "the idle lanes in the live file on origin/roadmap"
 
 def idle_lanes_after_merge(root, commit, host, n, body, before=None):
-    """After a landed merge onto the default branch: print the `merge --idle-lanes` report when the live file on origin/roadmap was read after the
-    merge commit's time and reads as a list. Otherwise (stale, missing, unreadable, origin unreadable, or a fresh file whose report holds an
-    unknown line, alone or beside a lane or a hold, so it is not fully read) print one line saying the pass is owed, which names `merge --idle-lanes`, then the
-    lanes to check from the merged step's record (idle_lanes_to_check). `before` is the base's tip before the merge, or None. A repo whose origin has no roadmap branch has no live file and owes no pass:
-    it prints nothing. The live file is passed in memory, never written. Never raises and never moves the exit code: the merge has landed.
-    Cost: one fetch, one git show of the live file, one of the merge commit's time. Fresh path: the full idle-lanes report's reads (unmeasured).
-    Owed path: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one git cat-file,
-    and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
-    owed = "merge: the idle-lanes pass is owed: the live file on origin/roadmap is %s. Run merge --idle-lanes --live FILE once triage has read it. " + IDLE_CITE
+    """After a landed merge onto the default branch: read the live file on origin/roadmap and print by what its list of idle lanes holds
+    (decision session-tiers, the idle-lanes pass). The list is the one `merge --idle-lanes` builds, in memory, never written.
+    A file read after the merge commit's time prints the command's report; nothing more follows a report read in full. A file read before
+    the merge (stale) prints one owed line when its list holds a lane to archive (the count line says N above zero), and nothing when it
+    holds none. A report read in part (an unknown line beside a lane) prints the owed line too when N is above zero, else one could-not-read
+    line. A read that fails prints one could-not-read line that names what it could not read, never the owed line: the file or origin,
+    a readAt or merge time that gives no order, a file with no sessions list or read over 60 minutes before the merge (the report reads
+    unknown), a report that reads unknown. A repo whose origin has no roadmap branch has no live file and prints nothing.
+    After every path but a fully read fresh report, the lanes to check from the merged step's record follow (idle_lanes_to_check); a kept
+    session's hold line may print there. `before` is the base's tip before the merge, or None. Never raises and never moves the exit code:
+    the merge has landed.
+    Cost: one fetch, one git show of the live file, one of the merge commit's time, then the full report's reads, a stale file's too (unmeasured).
+    The checks after it: one log of the merge (a second only when its range cannot be read), the step records in three git ls-tree and one
+    git cat-file, and one open-pulls read only for a lane no earlier test skipped. One more `git ls-remote` only when the fetch fails."""
     try:
         try:
             fetch_branch(root, "roadmap", IDLE_CITE)
@@ -9074,48 +9086,59 @@ def idle_lanes_after_merge(root, commit, host, n, body, before=None):
             lc, listed = git(root, "ls-remote", "--heads", "origin", "refs/heads/roadmap")
             if lc == 0 and not listed.strip():
                 return
-            say(owed % "unread (the fetch of origin/roadmap failed)")
+            say(IDLE_UNREAD % ("the live file on origin/roadmap", "the fetch of origin/roadmap failed"))
             return
         c, text = git(root, "show", f"refs/remotes/origin/roadmap:{LIVE_PATH}")
         c2, merged_at = git(root, "show", "-s", "--format=%cI", commit)
         raw = None  # the live file parsed, or None when it could not be read
         if c:
-            why = "unread (git could not read the file)"
+            why = "git shows no such file"
         else:
             try:
                 raw = json.loads(text)
             except ValueError:
-                why = "unread (the file is not JSON)"
+                why = "the file is not JSON"
             else:
-                why = None if isinstance(raw, dict) else "unread (the file is not a JSON object)"
+                why = None if isinstance(raw, dict) else "the file is not a JSON object"
                 raw = raw if isinstance(raw, dict) else None
+        fresh = False  # read after the merge commit's time
         if raw is not None:
             try:
                 read_at = datetime.datetime.fromisoformat(raw["readAt"].replace("Z", "+00:00"))
                 landed = datetime.datetime.fromisoformat(merged_at) if not c2 else None
             except (ValueError, TypeError, KeyError, AttributeError):
                 read_at = landed = None
-                why = "unread (its readAt or the merge commit's time is not an ISO time)"
+                why = "its readAt or the merge commit's time is not an ISO time"
             if why is None and landed is None:
-                why = "unread (git could not read the merge commit's time)"
+                why = "git gave no merge commit time"
             elif why is None and read_at.tzinfo is None:
-                why = "unread (its readAt has no time zone)"
-            elif why is None and read_at <= landed:
-                why = "stale (read before this merge landed)"
-        if why is None:
-            code, partial = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
-            if code == 0 and not partial:
-                return
-            # The fresh file read unknown, wholly (a bad shape, an unread build) or beside a lane or a hold: the lines above say why, and a bare
-            # unknown names no command that fixes it. A partly read report owes the pass too, so the reader runs it again once the file is fixed.
-            reads = "reads unknown" if code else "holds an unknown line, so it is only partly read"
-            say(f"merge: the idle-lanes pass is owed: the live file on origin/roadmap is fresh but its report {reads} (above). "
-                "Fix what the line above names in the live file, then run merge --idle-lanes --live FILE. " + IDLE_CITE)
+                why = "its readAt has no time zone"
+            elif why is None:
+                fresh = read_at > landed
+        if why is not None:
+            say(IDLE_UNREAD % ("the live file on origin/roadmap", why))
         else:
-            say(owed % why)
+            # The report prints as the command prints it, caught so a stale file's report lines stay unprinted when its list is read in full.
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                code, partial = idle_lanes_read(raw, root)  # its exit code is the report's own; the merge's code stays as it was
+            lines = report.getvalue().splitlines()
+            lanes = next((int(m.group(1)) for m in map(IDLE_COUNT.match, lines) if m), 0)
+            if lines and (fresh or code or (partial and not lanes)):  # a line that says "above" has the report's unknown line above it
+                say(*lines)
+            if code:
+                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report reads unknown, above"))
+            elif lanes and not fresh:
+                say(IDLE_OWED % "stale (read before this merge landed)")
+            elif lanes and partial:
+                say(IDLE_OWED_PARTLY)
+            elif partial:
+                say(IDLE_UNREAD % (IDLE_LIST_UNREAD, "its report holds an unknown line, above"))
+            elif fresh:
+                return  # a fully read report is printed and nothing is owed
         idle_lanes_to_check(root, commit, host, n, body, raw, before)
     except Exception as e:
-        say(owed % f"unread ({type(e).__name__}: {e})")
+        say(IDLE_UNREAD % ("the live file on origin/roadmap", f"{type(e).__name__}: {e}"))
 
 def idle_lanes_to_check(root, commit, host, n, body, raw, before=None):
     """The owed path's second source: each step the merge landed (Step trailers on the merge's commits) names a lane in its record on
