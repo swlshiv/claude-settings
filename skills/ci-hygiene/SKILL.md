@@ -242,6 +242,11 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
     A direct push, an admin merge, a tree mismatch and any read error run everything. A schedule or
     dispatch run never skips. A suite a narrowed PR run left out is not run on main until a later change touches it. Decision
     `push-skip-on-proven-tree` (a push skips on a proven tree). See `snippets.md`, section 20.
+21. **Check out the head tree only, unless a step reads history.** A job takes `fetch-depth: 0` only
+    when one of its steps reads history or another branch (a base diff, `merge-base`, `git log`,
+    a ref such as `origin/main`; a suite that skips its rows on a shallow clone counts, since it stays green), and a comment above its checkout names that reader. Every other
+    job keeps the default depth, which fetches one commit. Full history costs 27 to 62 s per job here, and the repo has
+    thousands of branches. Decision `ci-checkout-cut` (checkout depth follows the reader).
 
 ## Public repos
 
@@ -377,3 +382,6 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
     is a yes. A `version:` in another step is not the zizmor pin. A step
     that runs the shared action (`actions/zizmor@<sha>` or `$/actions/zizmor`) is also a yes: its
     `run.sh` holds the pin. No version and no shared action is a no.
+16. Does each `fetch-depth: 0` name the step that reads history? Run
+    `grep -n -B4 "fetch-depth: 0" .github/workflows/*.yml`. A checkout with no reader named is a no
+    (step 21).
