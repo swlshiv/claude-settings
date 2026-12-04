@@ -1307,9 +1307,10 @@ def _invoke_with(fake_run, *args, **kwargs):
         dw.subprocess.run = real
 
 
-def _envelope(result_text):
+def _envelope(result_text, **fields):
+    """A model envelope: the result text, plus any fields the envelope carries beside it (such as the durations)."""
     def fake_run(argv, **kwargs):
-        return _FakeCompletedProcess(0, json.dumps({"result": result_text}), "")
+        return _FakeCompletedProcess(0, json.dumps(dict(fields, result=result_text)), "")
     return fake_run
 
 
@@ -1318,12 +1319,17 @@ def _timeout_run(argv, **kwargs):
 
 
 def case_invoke_model_return_shape_pinned():
-    # reply_judge calls invoke_model: its (verdict | None, error | None) return must not move.
+    # reply_judge calls invoke_model: its (verdict | None, error | None) return must not move. Ruling 86e: the envelope's
+    # duration_ms and duration_api_ms come back in the verdict dict, and the return stays two values.
     with scratch_config("invoke_signature"):
         ok = _invoke_with(_envelope(ALLOW_JSON))
+        timed = _invoke_with(_envelope(ALLOW_JSON, **cost_probe.ENVELOPE_DURATIONS))
         bad = _invoke_with(_timeout_run)
     check("invoke_model return: success is (verdict, None)", ok == ({"verdict": "ALLOW"}, None), ok)
     check("invoke_model return: failure is (None, error text)", bad[0] is None and bool(bad[1]), bad)
+    check("invoke_model durations: the verdict dict carries the envelope's duration_ms and duration_api_ms, two-value return",
+          isinstance(timed, tuple) and len(timed) == 2 and timed[1] is None
+          and timed[0] == dict({"verdict": "ALLOW"}, **cost_probe.ENVELOPE_DURATIONS), timed)
 
 
 def case_parse_verdict_default_shape():
