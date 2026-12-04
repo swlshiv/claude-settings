@@ -2896,20 +2896,21 @@ RECORD_WRITER_TIER = "triage"
 DEFAULT_RECORD_BRANCH = "roadmap"
 RECORD_DECISION_CITE = "(decision session-tiers, the triage session is the only writer of the record branch)"  # glossary-ok: session-tiers is the decision's file name
 RECORD_CITE = (
-    "own turn, then retry. Before this session asks the owner to push a commit, run `git fetch origin <record "
+    "Before this session asks the owner to push a commit, run `git fetch origin <record "
     "branch>`, then `git merge-base --is-ancestor <commit> origin/<record branch>`: exit 0 means the commit is "
     "already there, so ask the owner only when it is not. "
     + RECORD_DECISION_CITE
 )
 RECORD_REASON = (
-    "roadmap-one-writer: the repo's record branch has one writer, the triage session, and this session's own "
-    "record does not prove it is triage. Send the step change to the triage session (list_sessions, tag "
-    "cs-build:triage, same cs-repo). A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
+    "roadmap-one-writer: the repo's record branch has one writer, the triage session, and this session does not "
+    "hold the triage hat. To take the hat, run `~/.claude/bin/lease take triage` (it needs no relaunch and no tag), then "
+    "retry. When the hat is held, run `~/.claude/bin/lease show triage`: it names the holder, so send the step change to "
+    "that session. A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
     "form: fetch the record branch's origin tip (a single-branch clone widens its fetch refspec first), then rebase "
     "the commits onto that tip, with no merge commit, since a pull's merge commit is refused. Make each commit in its "
     "own call first, then retry the handoff push in a later call: a push chained after a commit is read before that "
-    "commit exists. If this session is triage: run get_session (no argument) alone in its "
+    "commit exists. "
     + RECORD_CITE
 )
 
@@ -2955,22 +2956,42 @@ def _own_proved_tags(transcript: str):
     return None
 
 
+LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
+
+
+def _lease_proves(role: str, session_id: str, root) -> bool:
+    """True when lease/<role> on the checkout's origin is live and held by the hook payload's own session id. The payload's id, never the
+    guard process's environment id: a lease held under another id proves nothing for this call. Any failed read (lease.Unknown), no id
+    or no checkout is False. Cost: lease.holds, at most 4 git starts (ls-remote, fetch and its one retry, log) and a 10 s budget."""
+    if role != RECORD_WRITER_TIER or not session_id or not root or not os.path.isdir(root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
+        return False
+    try:
+        import lease
+        return lease.holds(root, LEASE_REMOTE, role, session_id)
+    except Exception:
+        return False
+
+
 def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None) -> bool:
     """True when the own newest get_session record lists cs-build:<role> and no set_session_tags call
     follows it. A session with no cloud id is local: it is proved when the launcher's role file for its own id (the hook payload's id,
-    local_session_id) names `role` and the repo of the checkout at `root`. Fails closed: no id, no transcript or any read error is False."""
+    local_session_id) names `role` and the repo of the checkout at `root`. Triage is also proved by a live lease/triage on the checkout's
+    origin that holds the payload's id (_lease_proves), read last and only when the tag or the role file did not prove it. Fails closed: no id,
+    no transcript or any read error is False."""
     try:
         from override import remote_session_id
         own_id = remote_session_id()
         if not own_id:
             import git_reads
-            return _local_role_proves(session_id, (role,), git_reads.github_repo(root) if root and os.path.isdir(root) else None)
-        if transcript:
+            if _local_role_proves(session_id, (role,), git_reads.github_repo(root) if root and os.path.isdir(root) else None):
+                return True
+        elif transcript:
             tags, tagged_after = _own_session_read(transcript, own_id)
-            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags
+            if tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags:
+                return True
     except Exception:
         pass
-    return False
+    return _lease_proves(role, session_id, root)
 
 
 def _open_substitutions(text: str) -> int:
