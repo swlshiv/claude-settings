@@ -112,11 +112,11 @@ def entries_running(settings, script):
     return [h for _ev, h in hook_entries(settings) if needle in command_of(h)]
 
 
-def run_sh(cmd, env, stdin="{}", shell=None):
+def run_sh(cmd, env, stdin="{}", shell=None, cwd=None):
     exe = shell or SH
     if exe is None:
         raise RuntimeError("no sh on PATH; these tests need Git Bash on Windows")
-    return subprocess.run([exe, "-c", cmd], env=env, capture_output=True, text=True, input=stdin, timeout=60)
+    return subprocess.run([exe, "-c", cmd], env=env, capture_output=True, text=True, input=stdin, timeout=60, cwd=cwd)
 
 
 def remedy_ok(r, reason):
@@ -300,24 +300,49 @@ def make_exe_stubs(root):
 PATH_FIRST = 'if command -v cygpath >/dev/null 2>&1; then PATH=$(cygpath -up "$STUB_PATH"); export PATH; fi; '
 
 
-def run_launcher(h, script, path_value):
+def run_launcher(h, script, path_value, cwd=None):
     """Run one wrapper with the script present, so the python loop is reached. Rows that exit before
     python where their hook does nothing (xcrun missing, MINGW uname) get stubs that make it work."""
-    return run_text(command_of(h), script, path_value)
+    return run_text(command_of(h), script, path_value, cwd)
 
 
-def run_text(command, script, path_value):
-    """run_launcher for any command text, so main's walk runs on the same stubs as a live wrapper."""
-    with tempfile.TemporaryDirectory() as cfg:
+TOOLS = "TOOLS"  # the PATH entry that stands for the stubs' folder (stub_tools)
+
+
+def stub_tools(folder):
+    """xcrun and uname stand-ins in folder. uname says Linux, so a MINGW gate passes and the python loop is reached."""
+    for name, body in (("xcrun", "exit 0"), ("uname", "echo Linux")):
+        path = os.path.join(folder, name)
+        write_file(path, "#!/bin/sh\n%s\n" % body)
+        os.chmod(path, 0o755)
+    return folder
+
+
+def cyg_path(path):
+    """A Windows path as Git Bash names it, C:\\x as /c/x. The walks read PATH with ':' between folders, and a drive's colon
+    would split one; a path with no drive comes back as it is."""
+    drive, rest = os.path.splitdrive(path)
+    if not drive:
+        return path
+    return "/%s%s" % (drive[0].lower(), rest.replace("\\", "/"))
+
+
+def run_text(command, script, path_value, cwd=None):
+    """run_launcher for any command text, so main's walk runs on the same stubs as a live wrapper. path_value lists the PATH
+    folders joined by os.pathsep. An empty entry is an empty PATH field, and TOOLS marks where the stubs' folder goes (last
+    when absent). cwd is the folder the shell starts in. PATH is ':' joined in Git Bash form. A ';' list loses its empty
+    fields in the shell's conversion, and so does cygpath -up, so the empty field would never reach the walk."""
+    with tempfile.TemporaryDirectory(dir=run_dir()) as cfg:
         write_file(os.path.join(cfg, script))
-        tools = os.path.join(cfg, "tools")
-        for name, body in (("xcrun", "exit 0"), ("uname", "echo Linux")):
-            write_file(os.path.join(tools, name), "#!/bin/sh\n%s\n" % body)
-            os.chmod(os.path.join(tools, name), 0o755)
-        path = os.pathsep.join([path_value, tools])
+        tools = stub_tools(os.path.join(cfg, "tools"))
+        entries = path_value.split(os.pathsep)
+        fields = [tools if entry == TOOLS else entry for entry in entries]
+        if TOOLS not in entries:
+            fields.append(tools)
+        path = ":".join(cyg_path(f) for f in fields)
         # The shell names Linux, to match the stub uname. A gate that reads OSTYPE sees Linux too, not this PC's cygwin.
         env = {"CLAUDE_CONFIG_DIR": cfg, "PATH": path, "STUB_PATH": path, "OSTYPE": "linux-gnu"}
-        return run_sh(PATH_FIRST + command, env, PAYLOAD)
+        return run_sh(PATH_FIRST + command, env, PAYLOAD, cwd=cwd)
 
 
 def launcher_real_ok(r):
@@ -344,8 +369,11 @@ MAIN_WALK = ('g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py"; [ -f
              'case "$c" in */WindowsApps/*) continue;; esac; exec "$c" "$g" --stop; done; exit 0')
 
 # PATH layouts for the parity rows: (name, [(folder, names)] in PATH order, the pick main's walk makes).
-# WindowsApps holds the Store aliases. A pick is the stub's line: "PICK <folder>/<name>", or "" for no stub. Git Bash's
-# `command -v` and the $0 of an exec'd .exe drop the extension, so the names here carry none.
+# WindowsApps holds the Store aliases. A pick is the stub's line: "PICK <folder>/<name>", or "" for no stub. A stub file
+# named python3.exe is labelled python3, since Git Bash's `command -v` and an exec'd .exe drop the extension.
+# The empty rows: "" is an empty PATH field, the current folder, whose names go in the cwd folder the walks run from. The
+# python3 there is the only one on the PATH. TOOLS goes last unless a layout places it; on the trailing row it goes first,
+# since a last TOOLS would turn the empty field into a middle one.
 PARITY_FIXTURES = [
     ("alias first then real python", [("WindowsApps", ("python3.exe", "python.exe")), ("real", ("python.exe",))], ""),
     ("real python3 first", [("real", ("python3.exe", "python.exe")), ("WindowsApps", ("python3.exe", "python.exe"))],
@@ -353,41 +381,57 @@ PARITY_FIXTURES = [
     ("python3 only", [("real", ("python3.exe",))], "PICK real/python3"),
     ("python only", [("real", ("python.exe",))], "PICK real/python"),
     ("none", [("empty", ())], ""),
+    ("empty leading field", [("", ("python3",)), ("A", ())], "PICK cwd/python3"),
+    ("empty middle field", [("A", ()), ("", ("python3",)), ("B", ())], "PICK cwd/python3"),
+    ("empty trailing field", [(TOOLS, ()), ("A", ()), ("", ("python3",))], "PICK cwd/python3"),
 ]
-ALIAS_BODY = 'd=${0%/*}; echo "ALIAS ${d##*/}/${0##*/}"\nexit 9'
-PICK_BODY = 'd=${0%/*}; echo "PICK ${d##*/}/${0##*/}"'
+
+
+def stub_label(folder, name):
+    """The line a stub prints: its folder and its file name with .exe off. The empty field's folder is labelled cwd. A
+    label is fixed per file, so a launcher that reaches the file by another path (./python3, or a full path) prints the same line."""
+    file_name = name[:-4] if name.endswith(".exe") else name
+    return "%s/%s" % ("cwd" if folder == "" else folder, file_name)
 
 
 def make_pick_stubs(root, layout):
-    """Stubs for one PATH layout, in PATH order. A WindowsApps stub prints ALIAS and exits 9. Any other stub prints
-    PICK with its folder and file, so the line shows which file a launcher ran."""
-    dirs = []
+    """Stubs for one PATH layout, in PATH order. A WindowsApps stub prints ALIAS and exits 9. Any other stub prints PICK
+    and its label (stub_label). The cwd folder is made even when no row uses it. Returns the PATH entries in order: a
+    folder, "" for the empty field, or TOOLS."""
+    os.makedirs(os.path.join(root, "cwd"), exist_ok=True)
+    entries = []
     for folder, names in layout:
-        d = os.path.join(root, folder)
+        if folder == TOOLS:
+            entries.append(TOOLS)
+            continue
+        d = os.path.join(root, "cwd") if folder == "" else os.path.join(root, folder)
         os.makedirs(d, exist_ok=True)
-        dirs.append(d)
+        entries.append("" if folder == "" else d)
         for name in names:
             path = os.path.join(d, name)
-            write_file(path, "#!/bin/sh\n%s\n" % (ALIAS_BODY if folder == "WindowsApps" else PICK_BODY))
+            label = stub_label(folder, name)
+            body = 'echo "ALIAS %s"\nexit 9' % label if folder == "WindowsApps" else 'echo "PICK %s"' % label
+            write_file(path, "#!/bin/sh\n%s\n" % body)
             os.chmod(path, 0o755)
-    return dirs
+    return entries
 
 
 def case_same_pick(layout, expect):
     """On one PATH layout, each live python launcher picks what main's walk picks. The pick is the stub's line, so a
     launcher that runs no stub, or another one, differs. Exit codes are not compared: a guard exits 2 with no python
     and an advisory hook exits 0. Main's pick is checked against the fixture's own expectation first, so a harness that
-    runs nothing for both cannot pass the parity."""
+    runs nothing for both cannot pass the parity. The walks run from the cwd folder, which holds the empty field's stubs."""
     def check():
-        with tempfile.TemporaryDirectory() as stubs:
+        with tempfile.TemporaryDirectory(dir=run_dir()) as stubs:
             path = os.pathsep.join(make_pick_stubs(stubs, layout))
-            want = run_text(MAIN_WALK, "hooks/stall_watch.py", path).stdout.strip()
+            cwd = os.path.join(stubs, "cwd")
+            want = run_text(MAIN_WALK, "hooks/stall_watch.py", path, cwd).stdout.strip()
             if want != expect:
                 return False, "main's walk picks %r, the fixture expects %r" % (want, expect)
             wrappers = launcher_wrappers()
             differ = []
             for i, s, h in wrappers:
-                got = run_launcher(h, s, path).stdout.strip()
+                got = run_launcher(h, s, path, cwd).stdout.strip()
                 if got != want:
                     differ.append("%s picks %r" % (i, got))
         return not differ, "main's walk picks %r; %d of %d wrappers differ: %s" % (
