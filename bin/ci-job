@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]...: run every step of one workflow job here,
+# ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--cheap-first [--hold-suites]]: run every step of one workflow job here,
 # each through bin/verdict, and print one verdict per step. It runs on demand only: a lane never runs a full
 # job, because the batch CI run is the only full run (lanes-run-no-full-ci-job). The one exception is --lint.
 # --lint runs only the job's fast lint and check steps, chosen from the step commands in the workflow, never a
@@ -119,6 +119,14 @@
 # run (a false if:, a remote action) is also one `unknown` line, never a pass. A named local `uses:` action ($/actions/<name>)
 # runs as it does under --lint (its one line, its steps in place, PR_BODY and the base read as there). The merge's ready checks
 # run its declared merge.readyChecks this way. Exit codes as below.
+# --cheap-first (only with --step; else a usage error, exit 2) runs the named steps that are no suite first, then the named suite steps. A suite step is one whose
+# run: names a python test file outside lint/ and actions/ (suite_paths: this file is the one home of that reading); a `python3 lint/test_<name>.py` line is a
+# lint command (LINT_CMD), so its step is no suite. When a no-suite step FAILs or reads unknown, no suite step starts: each prints `not run  NAME: a cheaper ready
+# check failed first`, and the run exits as the failure says. A named step that is not run here (an action it cannot run, a step CI's scope job skips) is no failure
+# of its own, as merge reads it. --hold-suites (only with --cheap-first) also starts no suite step when every no-suite step passed: each prints
+# `held  NAME: held until the cheaper ready checks of every job have passed`, which is no verdict, and the caller runs those steps in a later run. Merge's ready pass
+# uses both, so that no suite step of any job starts before every no-suite step of every job has passed. Cost: no process of its own; a hold adds the one ci-job run
+# that the caller makes for the held steps.
 # --pinned is for merge's ready check: a step whose uses: is a remote `<owner>/claude-settings/actions/<code-check|zizmor>
 # @<40-hex sha>` runs that harness from a tree exported at the sha, so the child is judged by the code it pins, not the local
 # copy. The tree is `git archive <sha>` of the whole repo, from the clone beside this file, else the pointer checkout
@@ -196,7 +204,9 @@ PUNCT = ";&|<>"  # the shell's command separators and redirects: shlex gives eac
 ENV_WORD = re.compile(r"[A-Za-z_]\w*=")  # the start of an `NAME=value` word in front of a command
 SUITE_RUNNERS = {"sh", "bash", "node", "pwsh", "powershell", "python3", "python"}  # a command word whose operand may be a suite file (suite_files)
 TEST_FILE = re.compile(r"test_[\w.-]+|[\w.-]+\.test\.\w+|[\w.-]+-tests?\.\w+")  # the basename of a test file in any language: what a suite step's run: line names
-USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--scoped]"
+USAGE = "usage: ci-job <job> [--workflow <file>] [--base <ref>] [--plan] [--lint] [--pinned] [--step NAME]... [--scoped] [--cheap-first [--hold-suites]]"
+CHEAPER_FAILED = "a cheaper ready check failed first"  # the detail of a suite step that --cheap-first did not start; merge/merge.py READY_CHEAPER_FAILED_DETAIL is a copy (the two files share no import)
+SUITE_HELD = "held until the cheaper ready checks of every job have passed"  # the detail of a suite step that --hold-suites left for a later run; merge/merge.py READY_HELD_DETAIL is a copy
 EXPR = re.compile(r"\$\{\{\s*(.*?)\s*\}\}")
 BUILTINS = {"cd", "echo", "printf", "test", "[", "[[", "export", "set", "exit", "if", "then", "else", "elif", "fi",
             "for", "do", "done", "while", "until", "case", "esac", "true", "false", ":", "read", "local", "return",
@@ -1659,9 +1669,11 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     dry = "--plan" in args
     lint = "--lint" in args
     scoped = "--scoped" in args
+    cheap_first = "--cheap-first" in args
+    hold_suites = "--hold-suites" in args
     pinned = "--pinned" in args and not (dry or lint)
-    args = [a for a in args if a not in ("--plan", "--lint", "--pinned", "--scoped")]
-    if len(args) != 1 or (wanted and lint) or (scoped and not (wanted and opts["--base"])):
+    args = [a for a in args if a not in ("--plan", "--lint", "--pinned", "--scoped", "--cheap-first", "--hold-suites")]
+    if len(args) != 1 or (wanted and lint) or (scoped and not (wanted and opts["--base"])) or (cheap_first and not wanted) or (hold_suites and not cheap_first):
         print(USAGE)
         return 2
     job = args[0]
@@ -1809,11 +1821,23 @@ def main(argv, sibling=False, ran_suites=None, family=None):
     kept_logs = False
     futures, logs = {}, {}  # by step index: the queued run, and its log
     told = False  # a `runs in CI` line was printed in this pass: the job's suite steps are read, not skipped unread
+    cheap_suite = [cheap_first and not kind[i] and bool(suite_paths(st)) for i, st in enumerate(steps)]  # the named suite steps --cheap-first runs last (a local action is no suite)
+    order = sorted(range(1, len(steps) + 1), key=lambda n: cheap_suite[n - 1])  # stable: the no-suite steps first, each group in workflow order
+    off = 0  # named steps that did not run and are no failure, as merge reads them: an action this runner cannot run, a step the scope job skips
+    start_bad = tally["FAIL"] + tally["unknown"]
     try:
-        for n, step in enumerate(steps, 1):
+        for n in order:
+            step = steps[n - 1]
             name = names[n - 1]
             if wanted and name not in wanted:
                 continue
+            if cheap_suite[n - 1]:
+                if tally["FAIL"] + tally["unknown"] - off > start_bad:
+                    print("%-15s %s: %s" % ("not run", name, CHEAPER_FAILED))
+                    continue
+                if hold_suites:
+                    print("%-15s %s: %s" % ("held", name, SUITE_HELD))
+                    continue
             if (job, n - 1) in LIVE:  # a listed step the change reaches runs here, whatever its language (lint_suites); a sibling pass leaves it to the first
                 if sibling:
                     continue
@@ -1873,6 +1897,7 @@ def main(argv, sibling=False, ran_suites=None, family=None):
                 state, detail = "unknown", "a pull-request step, skipped for want of a base (pass --base)"
             if state != "run":
                 if wanted and state != "unknown":  # a named step that did not run proved nothing: never a pass
+                    off += state == "not run locally" or (state == "skipped" and detail.startswith("CI's scope job skips it"))
                     state, detail = "unknown", "--step named it, but it did not run (%s): %s" % (state, detail)
                 print("%-15s %s: %s" % (state, name, detail))
                 tally["unknown"] += state == "unknown"
