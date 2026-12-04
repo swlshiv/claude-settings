@@ -1123,12 +1123,16 @@ class McpTools(unittest.TestCase):
         self.assertEqual(role_verdict("builder", "disallowedTools: %s" % refuse), (0, ""),
                          "a full-size deny list that ends in the MCP glob is flagged")
 
-    def test_every_real_agent_file_except_the_design_pair_withholds_every_mcp_tool(self):
+    def test_every_real_agent_file_except_the_keep_roles_withholds_every_mcp_tool(self):
+        # The keep roles come from the lint's MCP_KEEPING_ROLES, never a copy. Scope first: each keep role has an agent file,
+        # so a misspelt role cannot exempt nothing and pass.
         folder = os.path.join(ROOT, "agents")
         files = sorted(name for name in os.listdir(folder) if name.endswith(".md"))
         self.assertTrue(files, "agents/ holds no agent file to read")
+        kept = sorted(name[:-len(".md")] for name in files if name[:-len(".md")] in C.MCP_KEEPING_ROLES)
+        self.assertEqual(kept, sorted(C.MCP_KEEPING_ROLES), "a keep role in MCP_KEEPING_ROLES has no agent file in agents/")
         for name in files:
-            if name[:-len(".md")] in DESIGN_ROLES:
+            if name[:-len(".md")] in C.MCP_KEEPING_ROLES:
                 continue
             with self.subTest(agent=name):
                 with open(os.path.join(folder, name), encoding="utf-8-sig") as handle:
@@ -1137,6 +1141,26 @@ class McpTools(unittest.TestCase):
                 self.assertTrue(withholds_every_mcp(keys),
                                 "agents/%s reaches an MCP tool: disallowedTools has no %s and it has no tools: allow-list "
                                 "with no MCP name" % (name, MCP_GLOB))
+
+    def test_each_keep_role_real_file_passes_the_lint_and_is_flagged_without_the_remote_server(self):
+        # The keep roles keep the browser pane, so the lint asks each one for the remote server withheld, and no more. Each
+        # real file passes main(). The same file with that one entry taken out is flagged, so a lint that passed every keep
+        # role would fail here.
+        folder = os.path.join(ROOT, "agents")
+        entry = "%s__*, " % REMOTE
+        for role in sorted(C.MCP_KEEPING_ROLES):
+            with self.subTest(role=role):
+                path = os.path.join(folder, "%s.md" % role)
+                with open(path, encoding="utf-8-sig") as handle:
+                    text = handle.read()
+                self.assertIn(entry, text, "fixture error: agents/%s.md does not list %s first" % (role, entry))
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    code = C.main([path])
+                self.assertEqual((code, out.getvalue()), (0, ""), "agents/%s.md is flagged by the lint: %r" % (role, out.getvalue()))
+                code, out = verdict("agents/%s.md" % role, text=text.replace(entry, "", 1))
+                self.assertEqual(code, 1, "agents/%s.md with no remote server withheld passes the lint: %r" % (role, out))
+                self.assertTrue(names(out, "%s.md" % role), "no line names %s.md: %r" % (role, out))
 
 
 def tearDownModule():
