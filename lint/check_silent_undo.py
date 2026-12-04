@@ -30,7 +30,9 @@ Four reads, one verdict. Design: docs/decisions/silent-undo-check-design.md.
               keeps a copy. An edit in place changes no count, so it does not keep a note. Cost, per run (notes paths
               from lint/layout.py, kind debt-notes): one `git ls-tree` of head names the paths head holds, and a path
               it lacks reads as no text with no more reads. A listed file is read through the run's one
-              `git cat-file --batch` process (class Blobs), which every other file and rev read of the run shares.
+              `git cat-file --batch` process (class Blobs), which the rev reads, the lost-line and restore reads, and the
+              lost-quote reads of the merged tree share. Three reads still use `git show`: a deleted record at upstream
+              (lost quote), and the records page and the concept pages (generated_page, concept_regenerated).
               A file with no note costs no more. A file with a note adds one `git log` of upstream..head over the file.
               When that log names a commit, the process reads each commit's file and its parent's, one commit at a
               time, so at most two texts are held; each side whose tree lacks the file adds one `git ls-tree`. The
@@ -460,13 +462,14 @@ class Blobs:
             raise Unknown("git cat-file ended early on %s" % shown)
         return head[0].decode("ascii", "replace"), head[1].decode("ascii", "replace"), data[:-1]
 
-    def get(self, rev, path):
+    def get(self, rev, path, errors="replace"):
+        """The blob's text. `errors` is how a byte that is no UTF-8 decodes: "replace" (the default), or "surrogateescape", which keeps each such byte distinct as `git show` through git() does."""
         if "\n" in path or "\r" in path:  # cat-file reads a line and strips a trailing CR
             return blob(self.cwd, rev, path)
         got = self.ask("%s:%s" % (rev, path), "%s:%s" % (rev[:9], path))
         if got is None:
             return absent(self.cwd, rev, path)
-        return got[2].decode("utf-8", "replace") if got[1] == "blob" else ""
+        return got[2].decode("utf-8", errors) if got[1] == "blob" else ""
 
     def commit(self, rev):
         """The full sha of the commit `rev` names, None when it names none: the answer of `git rev-parse --verify -q <rev>^{commit}`."""
@@ -810,7 +813,8 @@ def revived_notes(cwd, upstream, head, blobs=None):
         return found
     with borrowed(cwd, blobs) as blobs:
         for path in paths:
-            present = note_counts(blobs.get(head, path)) if path in listed else collections.Counter()
+            # head's text decodes as `git show` through git() did (surrogateescape): two slugs that differ in a non-UTF-8 byte stay two keys
+            present = note_counts(blobs.get(head, path, errors="surrogateescape")) if path in listed else collections.Counter()
             if not present:
                 continue
             # --full-history: a merge that brought the file back is TREESAME to the base's side, and default history
