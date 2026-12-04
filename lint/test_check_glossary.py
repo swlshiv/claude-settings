@@ -758,6 +758,19 @@ class KeptNameTests(Fixture):
         self.assertEqual(self.problems_of(out, "merge/merge_probe.py"), [],
                          "the kept flag's attribute a.review_record was flagged")
 
+    def test_a_stamp_call_in_an_mjs_file_passes_by_the_real_glossary(self):
+        """PR 4271: eight `stamp(root, config)` calls in an .mjs test failed. `stamp` is the record engine's exported
+        function name, which the repo cannot rename, and the Verified line row lists it as a "not" name. The control
+        file beside it refuses one avoided string, so the same run still reads .mjs files and flags an unkept name."""
+        self.real_glossary()
+        _code, out = self.change("actions/probe_call.mjs", "stamp(root, config);\n")
+        self.assertEqual(self.problems_of(out, "actions/probe_call.mjs"), [],
+                         "the stamp call was flagged: the Verified line's not name is the code's own function name")
+        _code, out = self.change("actions/probe_ctl.mjs", "const plain = 1;\nconst g = 'gate';\n")
+        found = self.problems_of(out, "actions/probe_ctl.mjs")
+        self.assertTrue(found, out)
+        self.assertTrue(all(p.startswith("actions/probe_ctl.mjs:2:") for p in found), found)
+
     def test_a_kept_flag_read_as_an_attribute_of_any_object_passes(self):
         code, out = self.change(
             "merge/merge_probe.py",
