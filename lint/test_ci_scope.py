@@ -786,6 +786,7 @@ class Scope(FlagAsserts, unittest.TestCase):
         self.assertIn("hooks/guard_load_brake.py", reached, "the walk from sim-lease does not reach the brake")
         self.assertIn("hooks/_nowindow.py", reached, "the walk does not reach the module copy_tool copies")
         self.assertIn("lint/_transcript.py", reached, "the walk does not follow lint/, which the closure puts on sys.path")
+        self.assertIn("janitor/sweep.py", reached, "the walk does not follow janitor/, which hooks/guard_core.py puts on sys.path")
         # Over-reach guard on the import walk only (SIM_SUITE_FILES names suite files on purpose): hooks/test_* sets no
         # shell_macos, so a test file the closure imports would read as a miss below.
         self.assertEqual([p for p in closure if os.path.basename(p).startswith("test_")], [],
