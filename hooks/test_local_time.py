@@ -1230,8 +1230,8 @@ def case_crlf_log_lines_bind_scoped_grants():
 
 def refuse_logged(cfg, rule, agent=None, age=SCOPED_RECENT, eol=LF):
     """One refusal of `rule` by the session (agent None) or by one of its agents, as refuse_here makes it, logged the way the
-    guard logs it: under the session id, with no field for the agent. Its stamp is `age` before OV_NOW, the clock the grant
-    reads, and its line ends `eol`. Returns (lifted, reason) as refuse_here does."""
+    guard logs it: under the session id, and for an agent's refusal with the agent id as a seventh field. Its stamp is `age`
+    before OV_NOW, the clock the grant reads, and its line ends `eol`. Returns (lifted, reason) as refuse_here does."""
     guard_core_module().set_log_session(OV_SESSION)
     lifted, reason = refuse_here(cfg, rule, agent=agent)
     with open(os.path.join(cfg, "guard.log"), encoding="utf-8", newline="") as handle:
@@ -1244,10 +1244,10 @@ def refuse_logged(cfg, rule, agent=None, age=SCOPED_RECENT, eol=LF):
     return lifted, reason
 
 
-# Which refusal a bare `override` binds to (owner question 90, pending; the pick is the default). The owner's words: "the
-# targeted bypass of the specific blocker". A bare `override` binds to the newest refusal the main session's own calls
-# made. An agent's refusal is lifted by `override <rule-id>` naming its rule. Both fixtures below are LF lines, so the
-# line ending (the CRLF cases above) does not decide these binds.
+# A bare `override` binds to the newest refusal the main session's own calls made, never an agent's. The owner ruled
+# this in the owner-override decision (option 91a, 01:43 CST Dec 4). The owner's words: "the targeted bypass of the
+# specific blocker". An agent's refusal is lifted by `override <rule-id>` naming its rule. Both fixtures below are LF
+# lines, so the line ending (the CRLF cases above) does not decide these binds.
 def case_bare_override_binds_to_the_sessions_own_refusal():
     # The session refused SCOPED_A, then an agent was refused SCOPED_B, newer. The bare `override` binds the session's own
     # rule A and no agent's refusal. The agent's B stays refused until `override <rule-id>` names it.
