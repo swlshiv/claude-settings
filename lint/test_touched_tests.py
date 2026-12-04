@@ -45,6 +45,15 @@ MACOS_KEY = re.compile(r"macos", re.IGNORECASE)
 NO_JOB_KEY = re.compile(r"\bno\b.*\bjob runs it", re.IGNORECASE)  # "no CI job runs it", or a worded "no Windows or macOS job runs it"
 # The per-OS output names: one JSON list for the Windows job and one for the macOS job.
 OS_KEYS = ("files_windows", "files_macos")
+# The suites a Linux job runs after setup the draft Linux leg does not do, each with the word its skip line must name for that setup.
+LINUX_SETUP_SUITES = {
+    "actions/code-check/test_action.py": "pinned tools",
+    "hooks/test_mutate_replay.py": "npm ci",
+    "hooks/test_mutate_js.py": "npm ci",
+    "lint/test_zero_case_runs.py": "tsc",
+    "lint/test_retired_names.py": "history",
+    "lint/test_check_comment_narration.py": "tsc",
+}
 CI_PATH = ".github/workflows/checks.yml"
 # The checks.yml the derivation cases commit in place of the real one. Each runner names one test: the Windows job
 # test_a, the Linux job test_b, the macOS job test_c. A test named by none of them is in no job.
@@ -822,20 +831,24 @@ class Selector(SelectorBase):
         outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
         self.assert_linux_leg_skips(outputs, stdout, a)
 
-    def test_a_code_check_suite_the_linux_leg_cannot_set_up_is_skipped_on_the_leg_with_its_reason(self):
-        # The suite needs the pinned tools its checks job installs (pipx pins, npm ci). The draft leg installs none of them.
-        a = "actions/code-check/test_action.py"
-        text = dedent("""\
-            name: fixture checks
-            on: pull_request
-            jobs:
-              checks:
-                runs-on: ubuntu-latest
-                steps:
-                  - run: python3 actions/code-check/test_action.py
-            """)
-        outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
-        self.assert_linux_leg_skips(outputs, stdout, a)
+    def test_each_known_setup_suite_is_skipped_on_the_leg_naming_its_setup(self):
+        # Each suite needs setup its checks job gives it and the draft leg does not. The leg skips it, and the skip line names that
+        # setup. hooks/test_mutate_ci.py is not listed: its profiles install nothing, and no case in it runs a typescript suite.
+        for suite, word in LINUX_SETUP_SUITES.items():
+            with self.subTest(suite=suite):
+                text = dedent(f"""\
+                    name: fixture checks
+                    on: pull_request
+                    jobs:
+                      checks:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - run: python3 {suite}
+                    """)
+                outputs, stdout = self.run_outputs(with_checks({suite: "old\n"}, text), {suite: "new\n"})
+                self.assert_linux_leg_skips(outputs, stdout, suite)
+                self.assertTrue(skipped_on(stdout, suite, re.compile(re.escape(word))),
+                                f"the Linux skip of {suite} does not name its setup ({word!r}): {stdout}")
 
     def test_a_linux_env_prefix_with_no_interpreter_exits_1_naming_its_line(self):  # control: green on the old code, which exits 1 on any env word
         a = "lint/test_x.mjs"
