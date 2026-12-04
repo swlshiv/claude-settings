@@ -24,6 +24,10 @@ The contract pinned here (hooks/sim_boot_record.py must match it):
     line is written in both cases, and carries the launchd_sim pid read AFTER the retry. An
     `xcodebuild -destination` boot is not checked. The hung-bootstatus timeout (90 s) is not
     pinned: it needs an environment seam, and the suite must not wait.
+    A two-display device (the iPhone Duo) fails `simctl io <UDID> screenshot` with no `--display`:
+    simctl exits 22 and says "Cannot choose between 2 displays". Its check takes the screenshot with
+    `--display=1`, so the device reads healthy when that passes and broken when it fails too. A
+    one-display device keeps the plain call.
   - a record line is {"udid", "name", "deviceTypeIdentifier", "runtime", "at", "launchd_pid",
     "launchd_start"}. `at` is ISO-8601 UTC. launchd_pid and launchd_start are the pid and the start
     time of the device's launchd_sim, as `ps` prints them, read when the device is booted.
@@ -56,6 +60,9 @@ from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "sim_boot_record.py")
+sys.path.append(os.path.join(HERE, "..", "lint"))  # appended: a lint module never shadows a hook module
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+RUN = _test_temp.run_folder()  # the run folder; removed when the process exits
 
 MCP = "mcp__Claude_Code_iOS_Simulator__control"
 RT = "com.apple.CoreSimulator.SimRuntime.iOS-26-0"
@@ -111,7 +118,7 @@ def fake_ps_script(rows, log, flag=None, rows_after=None):
 class SimBootRecordTests(unittest.TestCase):
 
     def setUp(self):
-        self.root = tempfile.mkdtemp(prefix="sim_boot_record_")
+        self.root = tempfile.mkdtemp(prefix="sim_boot_record_", dir=RUN)
         self.addCleanup(shutil.rmtree, self.root, True)
         self.cfg = os.path.join(self.root, "cfg")
         self.state = os.path.join(self.cfg, "state")
@@ -126,6 +133,9 @@ class SimBootRecordTests(unittest.TestCase):
         self.calls = os.path.join(self.root, "boot-check-calls.log")  # one "name UDID" per call
         self.plans = os.path.join(self.root, "plans")                 # <name>: one exit code per call
         self.booted_flag = os.path.join(self.root, "fake-boot-ran")
+        self.shot_args = os.path.join(self.root, "screenshot-args.log")  # the argv of each screenshot call
+        self.duo = []            # UDIDs of two-display devices (the iPhone Duo)
+        self.display_fails = []  # UDIDs whose `--display=` screenshot exits 1
         os.makedirs(self.plans)
         # A default `ps` with a launchd_sim row for each UDID, so a boot's record can name one.
         self.write_ps([(str(LAUNCHD_PIDS[u]), "1", "0", LAUNCHD_CMD + " " + u)
@@ -168,6 +178,8 @@ class SimBootRecordTests(unittest.TestCase):
         # Shell builtins only: the hook's PATH holds no grep or sed. A boot also makes the flag file the fake `ps` reads.
         script = (
             "#!/bin/sh\n"
+            "duo=' " + " ".join(self.duo) + " '\n"
+            "display1_fails=' " + " ".join(self.display_fails) + " '\n"
             "case \"$*\" in\n"
             "  \"simctl list devices\"*) echo read >> '" + self.reads + "'\n" + body + "  ;;\n"
             "  \"simctl bootstatus \"*|\"simctl io \"*|\"simctl shutdown \"*|\"simctl boot \"*)\n"
@@ -177,6 +189,14 @@ class SimBootRecordTests(unittest.TestCase):
             "    [ \"$name\" = boot ] && : > '" + self.booted_flag + "'\n"
             "    i=0; rc=0; [ -f '" + self.plans + "'/\"$name\" ] && while read -r v; do"
             " i=$((i+1)); [ $i -eq $n ] && rc=$v; done < '" + self.plans + "'/\"$name\"\n"
+            "    if [ \"$name\" = screenshot ]; then\n"
+            "      echo \"$*\" >> '" + self.shot_args + "'\n"
+            "      case \"$*\" in\n"
+            "        *--display=*) case \"$display1_fails\" in *\" $udid \"*) rc=1 ;; esac ;;\n"
+            "        *) case \"$duo\" in *\" $udid \"*)"
+            " echo 'Cannot choose between 2 displays' >&2; rc=22 ;; esac ;;\n"
+            "      esac\n"
+            "    fi\n"
             "    exit \"${rc:-0}\" ;;\n"
             "esac\n")
         with open(self.fake, "w", encoding="utf-8") as handle:
@@ -195,6 +215,24 @@ class SimBootRecordTests(unittest.TestCase):
             return []
         with open(self.calls, encoding="utf-8") as handle:
             return handle.read().splitlines()
+
+    def screenshot_argv(self):
+        """The argv of each `simctl io <UDID> screenshot` call the fake xcrun ran, in order."""
+        if not os.path.exists(self.shot_args):
+            return []
+        with open(self.shot_args, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
+    def fake_shot(self, *flags):
+        """Run the fake xcrun's `simctl io <UDID> screenshot` with FLAGS, as the check calls it, then
+        clear the fake's logs so the case's own calls start from zero."""
+        probe = os.path.join(self.root, "probe.png")
+        result = subprocess.run([self.fake, "simctl", "io", U1, "screenshot", *flags, probe],
+                                capture_output=True, text=True, timeout=30)
+        for log in (self.calls, self.shot_args):
+            if os.path.exists(log):
+                os.remove(log)
+        return result
 
     def post_raw(self, rows, tool=None, tool_input=None):
         """Like post, but returns the result and asserts only exit 0."""
@@ -634,6 +672,58 @@ class SimBootRecordTests(unittest.TestCase):
         self.assertIn("again", json.loads(result.stdout)["hookSpecificOutput"]
                       ["additionalContext"].lower())
 
+    def test_a_two_display_device_whose_display_one_screenshot_passes_reads_healthy(self):
+        self.duo = [U1]
+        self.set_devices(self.OFF)
+        # Scope first: this fake device has two displays, so its plain screenshot exits 22 and --display=1 passes.
+        plain = self.fake_shot()
+        self.assertEqual(plain.returncode, 22, "scope: the fake's plain screenshot of a Duo did not exit 22")
+        self.assertIn("Cannot choose between 2 displays", plain.stderr)
+        self.assertEqual(self.fake_shot("--display=1").returncode, 0,
+                         "scope: the fake's --display=1 screenshot of a Duo did not pass")
+        result = self.boot_and_check()
+        self.assertEqual(result.stdout, "",
+                         "a two-display device whose --display=1 screenshot passes was marked broken")
+        names = [c.split()[0] for c in self.check_calls()]
+        self.assertNotIn("shutdown", names, "a healthy two-display boot was shut down and booted again")
+        self.assertEqual([r["udid"] for r in self.read_records()], [U1],
+                         "a healthy two-display boot must leave exactly one record line")
+
+    def test_a_one_display_device_keeps_the_plain_screenshot_call_and_result(self):
+        self.set_devices(self.OFF)
+        self.assertEqual(self.fake_shot().returncode, 0,
+                         "scope: the fake's plain screenshot of a one-display device did not pass")
+        result = self.boot_and_check()
+        self.assertEqual(result.stdout, "", "a healthy one-display boot wrote to stdout")
+        self.assertEqual(self.check_calls(), ["bootstatus " + U1, "screenshot " + U1],
+                         "a one-display boot did not run the check it ran before")
+        shots = self.screenshot_argv()
+        self.assertEqual(len(shots), 1, "a one-display boot took more or fewer than one screenshot")
+        self.assertNotIn("--display", shots[0], "a one-display device got a --display flag")
+        self.assertEqual([r["udid"] for r in self.read_records()], [U1])
+
+    def test_a_two_display_device_that_fails_display_one_too_is_broken(self):
+        self.duo = [U1]
+        self.display_fails = [U1]
+        self.set_devices(self.OFF)
+        self.assertEqual(self.fake_shot().returncode, 22,
+                         "scope: the fake's plain screenshot of a Duo did not exit 22")
+        self.assertEqual(self.fake_shot("--display=1").returncode, 1,
+                         "scope: the fake's --display=1 screenshot of this Duo did not fail")
+        self.ps_with_retry_pid()
+        result = self.boot_and_check()
+        out = json.loads(result.stdout) if result.stdout else {}
+        self.assertEqual(out.get("decision"), "block",
+                         "a two-display device that fails --display=1 too was not reported broken")
+        reason = out.get("reason", "")
+        self.assertIn(U1, reason, "the reason does not name the UDID")
+        self.assertIn("broken", reason.lower())
+        names = [c.split()[0] for c in self.check_calls()]
+        self.assertEqual(names.count("shutdown"), 1, "more or fewer than one shutdown")
+        self.assertEqual(names.count("boot"), 1, "more or fewer than one boot")
+        self.assertEqual([r["udid"] for r in self.read_records()], [U1, U1],
+                         "a broken two-display device needs a record line before and after the retry")
+
     # ------------------------------------------------------------------ record mode (`--record <UDID>`)
     # bin/sim-test calls the hook as `sim_boot_record.py --record <UDID>` after its own boot. The mode
     # appends one record line for that device, read with the same devices() and launchd() as the hook
@@ -698,7 +788,7 @@ class SimBootRecordTests(unittest.TestCase):
 
     def tearDown_state(self):
         """Reset the fake's logs, plans, flag and records between sub-cases of one test."""
-        for path in (self.calls, self.booted_flag, self.records):
+        for path in (self.calls, self.booted_flag, self.records, self.shot_args):
             if os.path.exists(path):
                 os.remove(path)
         for name in os.listdir(self.plans):
