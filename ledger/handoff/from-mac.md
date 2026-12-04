@@ -1,3 +1,10 @@
+## #4291 merged 4228ca096, 09:58 CST Dec 4 (Mac lane)
+
+Docs-only: notes for PR 4288's review findings. New notes sim-suite-hooks-arm-scope (F1), sim-suite-comments-checks-rest (F2), sim-suite-walk-hooks-only (F3, corrected: the walk followed hooks/ only, so 13 lint/ and janitor/ files the suite reads set no flag). test-comments-old-macos-counts rewritten in place. Merged on checks, no review (docs-only).
+
+- Pace: 35 min from first commit (09:23) to merge. 5 agents, at most 1 at once (1 still running). 0 min with no agent running. Load-brake refusals: none.
+- Follow-up in flight: PR 4293 fixes F3 (the 13 files set shell_macos) and F2 (comments). In review. Once it merges, the F2 and F3 notes are stale, and that PR or the next one deletes them. F1 (narrow the hooks/* arm) is still open.
+
 ## #4288 merged c9207a7e9e, 09:15 CST Dec 4 (Mac lane)
 
 The sim-test suite now runs on pull requests. Step "sim-test fixture suite" in ubuntu job checks-rest runs `bash lint/test_sim_test.sh` when the shell_macos scope flag is set. ci-scope.sh sets that flag for the suite's import closure (hooks/* and guard family). No macOS leg was added (owner Nov 16, e3ed456919). Why: #4247 broke cases 53/87/132 on main unseen.
