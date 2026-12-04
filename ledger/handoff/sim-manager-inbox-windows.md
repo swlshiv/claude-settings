@@ -2246,3 +2246,15 @@ they shd frankly all be recorded live in one place kinda like how pages rae made
 ```
 Check-in: is the Code check fix (PR 4296, merge commit 4a691df868) on the stable branch of swlshiv/claude-settings? Read `gh api repos/swlshiv/claude-settings/compare/4a691df868...stable --jq '.status'` (ahead or identical means yes; behind means no; at 12:13 CST stable was bac74e8788, 3 behind). If yes: tell the q_max arbiter (SendMessage to local_cd8db30a-ca20-494c-b01f-90200c30f68f) that it can rerun its ready pass, and tell the owner in one line. If no: read main's newest push run state, and set one more check-in only if a run is in progress; if no run is moving stable, say why.
 ```
+### 2026-12-04 13:05 CST (UTC-06:00)
+```
+Check-in for PR 4285 (89e PR 2, draft, head 85935dd2ec, round 3 PASS, record posted as comment 7420696206): read its check runs by REST (both pages if over 100; at 12:37 CST only 4 had completed). When the draft run is done with none red, and the slot is free (PR 4298 and PR 4294 are ahead or in it; ask no one, just check that no pass was given out and not returned), run `~/.claude/bin/merge 4285 --ready > ready-4285.txt 2>&1` in the background, then Read its output, `gh pr ready 4285 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, mail the Mac. If a job is red or capped, read its log first.
+```
+### 2026-12-04 13:15 CST (UTC-06:00)
+```
+Check-in: is the Code check fix (PR 4296, merge commit 4a691df868) on the stable branch yet? At 12:41 CST stable was bac74e8788 (3 behind) and main's push run of `checks` on 4a691df868 was in progress since 12:03 CST. Read `gh api repos/swlshiv/claude-settings/compare/4a691df868...stable --jq '.status'`. If ahead or identical: SendMessage to the q_max arbiter local_cd8db30a-ca20-494c-b01f-90200c30f68f that it can rerun its ready pass, and tell the owner in one line. If still behind: read that push run's conclusion; if it failed, read which job and tell the owner; if still running, one more check-in.
+```
+### 2026-12-04 13:22 CST (UTC-06:00)
+```
+Check-in for PR 4285 (89e PR 2, draft, head 85935dd2ec, round 3 PASS, record posted as comment 7420696206), re-set because the 13:04 one fired during the handoff audit hold: read its check runs by REST (both pages if over 100). When the draft run is done with none red, and the slot is free (PR 4298 and PR 4294 are ahead or in it; ask no one, just check that no pass was given out and not returned), run `~/.claude/bin/merge 4285 --ready > ready-4285.txt 2>&1` in the background, then Read its output, `gh pr ready 4285 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, mail the Mac. If a job is red or capped, read its log first. If the handoff audit still holds, set this check-in again.
+```
