@@ -1131,6 +1131,22 @@ def case_scoped_grant_leaves_another_rule_unlifted_and_unspent():
     lifted, reason = refuse_here(cfg, SCOPED_A)
     check("scoped: that refusal of %s did not spend the grant for %s" % (SCOPED_B, SCOPED_A), lifted,
           "lifted %r; reason %r" % (lifted, reason[-160:]))
+    # The same for an agent's call: owner ruling, 2026-12-03 22:15 CST, question 85 option 85a (a one-use grant reaches agents).
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
+    check("scoped: agent: control: the grant lifts an agent's call of its own rule", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_B, agent="agent-1")
+    check("scoped: agent: a refusal of %s is not lifted by a grant for %s" % (SCOPED_B, SCOPED_A),
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1", at=OV_NOW + timedelta(minutes=1))
+    check("scoped: agent: that refusal of %s did not spend the grant for %s" % (SCOPED_B, SCOPED_A), lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
 
 
 def case_bare_override_binds_to_the_most_recent_refusal():
@@ -1157,10 +1173,11 @@ def case_bare_override_binds_to_the_most_recent_refusal():
           "lifted %r; reason %r" % (lifted, reason[-160:]))
 
 
-def case_one_act_grant_does_not_lift_an_agents_call():
-    # Today's reach: a one-act grant lifts only the session's own calls; an agent gets only the timed grant. The control
-    # first: the same grant lifts the owner's call, so the agent's refusal is not lifted for want of a grant. Green on
-    # main. The owner decides on agents later (question 85).
+def case_one_act_grant_lifts_an_agents_call():
+    # Owner ruling, 2026-12-03 22:15 CST, question 85 option 85a (a one-use grant reaches agents). A one-use grant
+    # lifts the next refusal of its rule by one of the session's agents, once, and is then spent. A repeat of the rule
+    # by that agent, or by the session after the agent's lift, is not lifted. The control first: the same grant lifts
+    # the owner's call, so the agent's lift is about the agent path alone.
     cfg = ov_cfg()
     seed_refusal(cfg, SCOPED_A)
     ov_type(cfg, "override " + SCOPED_A)
@@ -1170,8 +1187,20 @@ def case_one_act_grant_does_not_lift_an_agents_call():
     seed_refusal(cfg, SCOPED_A)
     ov_type(cfg, "override " + SCOPED_A)
     lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
-    check("one-act reach: an agent's call of that rule is not lifted by a one-act grant", not lifted and bool(reason),
+    check("one-act reach: an agent's call of that rule is lifted by a one-act grant", lifted,
           "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1", at=OV_NOW + timedelta(minutes=1))
+    check("one-act reach: the same agent's second refusal of that rule is not lifted: the grant is spent",
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
+    check("one-act reach: control: the agent's lift comes before the session's second refusal", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=1))
+    check("one-act reach: the session's second refusal of that rule after the agent's lift is not lifted",
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
 
 
 def case_one_grant_covers_a_repeat_of_its_rule_in_one_call():
@@ -1196,7 +1225,8 @@ def case_one_grant_covers_a_repeat_of_its_rule_in_one_call():
 
 def case_vetoed_rule_is_not_lifted_by_a_grant_for_it():
     # A grant that names a vetoed rule lifts nothing: the refusal prints the no-override line and names no rule, and the
-    # grant stays in its file. Green on main: the blanket one-act it stands for is never lifted either.
+    # grant stays in its file. The agent pass at the end holds the same for an agent's call. Owner ruling, 2026-12-03
+    # 22:15 CST, question 85 option 85a: a one-use grant reaches agents; a vetoed rule is never lifted.
     override, _ = hooks_modules()
     cfg = ov_cfg()
     seed_refusal(cfg, SCOPED_VETOED)
@@ -1211,6 +1241,22 @@ def case_vetoed_rule_is_not_lifted_by_a_grant_for_it():
     check("vetoed: the refusal offers no `override <rule-id>` line", ("override " + SCOPED_VETOED) not in reason,
           "reason %r" % reason[-160:])
     check("vetoed: the grant is still in its file after the refusal", bool(ov_pass_files(cfg)),
+          "files %r" % ov_files(cfg))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
+    check("vetoed: agent: control: the grant lifts an agent's call of a rule that is not vetoed", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_VETOED)
+    ov_type(cfg, "override " + SCOPED_VETOED)
+    lifted, reason = refuse_here(cfg, SCOPED_VETOED, vetoed=True, agent="agent-1")
+    check("vetoed: agent: a grant for the vetoed rule does not lift an agent's refusal", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    check("vetoed: agent: the agent's refusal prints the no-override line", override.NO_OVERRIDE in reason,
+          "reason %r" % reason[-160:])
+    check("vetoed: agent: the grant is still in its file after the agent's refusal", bool(ov_pass_files(cfg)),
           "files %r" % ov_files(cfg))
 
 
@@ -4599,7 +4645,7 @@ def suite_cases():
         case_scoped_one_act_lifts_its_rule_then_is_spent,
         case_scoped_grant_leaves_another_rule_unlifted_and_unspent,
         case_bare_override_binds_to_the_most_recent_refusal,
-        case_one_act_grant_does_not_lift_an_agents_call,
+        case_one_act_grant_lifts_an_agents_call,
         case_one_grant_covers_a_repeat_of_its_rule_in_one_call,
         case_vetoed_rule_is_not_lifted_by_a_grant_for_it,
         case_override_reason_goes_through_the_log_writer,
