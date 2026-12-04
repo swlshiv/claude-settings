@@ -146,7 +146,7 @@ jobs:
           FILES: ${{ matrix.files }}
           # The Windows map of path to interpreter.
           COMMANDS: ${{ needs.touched.outputs.commands_windows }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: |
@@ -205,7 +205,7 @@ jobs:
           FILES: ${{ matrix.files }}
           # The macOS map of path to interpreter: this step runs only the files the selector listed for macOS.
           COMMANDS: ${{ needs.touched.outputs.commands_macos }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: |
@@ -262,7 +262,7 @@ jobs:
           FILES: ${{ matrix.files }}
           # This shard's map of path to interpreter: the matrix entry holds only the files of this shard.
           COMMANDS: ${{ matrix.commands }}
-          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+          # No step cap: bin/verdict stops this step only on a hang, 600 s with no output and no CPU (decision hang-stop); the job has no cap of its own, so GitHub's job limit is the net (decision ci-job-caps).
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: |
