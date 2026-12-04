@@ -1077,19 +1077,20 @@ need "exit is non-zero" test $rc -ne 0
 need "no shutdown of a device it did not boot" no_shutdown
 end_case "79 failed own boot shuts nothing down"
 
-# Case 80: a dead holder's lock folder that also holds take.out, the file a holder leaves when it dies during its lease
-# take. The take over moves the whole folder, so no part of it may be left beside the lock.
+# Case 80: a dead holder's lock folder, and the take output that holder left, the file a holder writes during its lease take
+# (bin/sim-test: state/sim-test.take.<pid>). The take over moves the lock folder whole, so no part of it may be left beside
+# the lock, and the take output outside the folder must not stop the take over.
 # no_dead_folder: no sim-test.lock.dead.* folder is left beside the lock folder.
 no_dead_folder() { [ -z "$(ls -d "$lockdir".dead.* 2>/dev/null)" ]; }
 # no_rmdir_error: the tool wrote no rmdir error to stderr.
 no_rmdir_error() { ! grep -Fq rmdir "$work/run.err"; }
 dead=$(dead_pid)
-fresh; hold_lock "$dead"; : > "$lockdir/take.out"; run
+fresh; hold_lock "$dead"; : > "$work/home/.claude/state/sim-test.take.$dead"; run
 need "exit code" rc_is 0
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 need "no sim-test.lock.dead.* folder is left" no_dead_folder
 need "no rmdir error on stderr" no_rmdir_error
-end_case "80 dead holder's lock folder with take.out: taken over, no dead folder left, no rmdir error"
+end_case "80 dead holder's lock folder, its take output in state: taken over, no dead folder left, no rmdir error"
 
 # ---- Cases 81 to 87: the own-boot disable of the noise services, from bin/sim-noise-services beside the script ----
 # NOISE_LABELS is the expected list, written out here so the suite never reads the file it checks. Case 86 holds the file to it.
