@@ -16,12 +16,18 @@ Cases:
   bin/cheap-lints makes, runs every row in the order given and never passes --cheap-first.
 - ClashReadFirst.test_fast_checks_keeps_its_order_after_a_failing_no_suite_check (pin): merge --fast-checks runs its suites after a
   failing no-suite check, as before, and still runs debt retire.
+- CrossJobHold (red on the old code, c4c90374d0): with two jobs, no held step of either job starts before the first phase of both
+  jobs has passed; a first-phase miss in the second job starts no held step and prints one `not run` line per held step and for
+  `debt retire`; ci-job starts once per job, and once more per job with held steps, and none more on a miss.
+- StepsFollowCiJob.test_the_steps_run_follow_the_suites_ci_job_holds_not_the_names (red on the old code): merge passes --hold-suites on
+  the first run and starts the steps in the order ci-job's suites give, in either direction, so no name decides a step's phase.
 Temp files: each case's folder sits under this run's folder (lint/_test_temp.py); CLAUDE_CONFIG_DIR points into it, so no case
 reads or writes the real ~/.claude.
 """
 import contextlib
 import io
 import os
+from collections import Counter
 import shutil
 import subprocess
 import sys
@@ -45,6 +51,13 @@ NO_SUITE = "Rules and records move together"  # a no-suite check: its step runs 
 ONE_JOB = [SUITE, NO_SUITE]  # one job, `checks`, with the suite listed ahead of the no-suite check
 READY_PREFIX = merge.READY_PASS_FMT.split(" (")[0]  # "merge: the ready checks"
 NOT_RUN_LINE = "not run %s: a cheaper ready check failed first"  # the line each check the cheap-first stop did not run prints
+HELD_LINE = "%-15s %s: held until the cheaper ready checks of every job have passed"  # the line a suite step --hold-suites leaves prints
+LINT_SUITE = "lint:Retired names, one word per meaning"  # job lint's suite: a lint test file, which ci-job holds
+LINT_NO_SUITE = "lint:records page"  # job lint's no-suite check (CHECKS names it too)
+CROSS = [SUITE, NO_SUITE, LINT_SUITE, LINT_NO_SUITE]  # two jobs, checks and lint, each with one suite and one no-suite check
+CROSS_SUITES = ("check invariants", "Retired names, one word per meaning")  # the bare names ci-job holds in CROSS
+CROSS_FIRST = ("Rules and records move together", "records page")  # the bare names of CROSS that run in the first phase
+PAIR = ["Rules and records move together", "Retired names, one word per meaning"]  # one job, one no-suite and one lint test-file name
 
 
 def git(cwd, *args):
@@ -70,16 +83,21 @@ def steps_of(call):
 def fake_ci_job_run(calls, started=None, suites=(), fails=()):
     """Stands for merge.ci_job_run: records each call's argv and each step it starts (started). A step in `fails` FAILs, the rest PASS.
     With --cheap-first, the steps not in `suites` run first, and a suite step does not start once a no-suite step has failed: it prints
-    one `not run` line instead, as bin/ci-job does. Without the option the steps run in the order given."""
+    one `not run` line instead, as bin/ci-job does. With --hold-suites as well, a suite step that no failure stopped starts none: it prints
+    one `held` line, and the caller runs it in a later call. Without the options the steps run in the order given."""
     def run(wt, *args, raw=None, **_kw):
         calls.append(list(args))
         names = steps_of(args)
         cheap_first = "--cheap-first" in args
+        hold = "--hold-suites" in args
         order = [s for s in names if s not in suites] + [s for s in names if s in suites] if cheap_first else names
         lines, failed = [], False
         for s in order:
             if cheap_first and s in suites and failed:
                 lines.append(NOT_RUN_LINE % s)
+                continue
+            if hold and s in suites:
+                lines.append(HELD_LINE % ("held", s))
                 continue
             if started is not None:
                 started.append(s)
@@ -198,6 +216,52 @@ class ClashReadFirst(ReadyPassCase):
         self.assertEqual(len(run.debt_calls), 1, "--fast-checks did not run debt retire once: %d call(s)" % len(run.debt_calls))
         self.assertEqual([c for c in run.calls if "--cheap-first" in c], [], "--fast-checks passed --cheap-first to ci-job: %r" % run.calls)
         self.assertEqual([l for l in run.printed if l.startswith("not run ")], [], "--fast-checks printed a not-run line: %r" % run.printed)
+
+
+class CrossJobHold(ReadyPassCase):
+    """Two jobs, each with a suite and a no-suite check (CROSS). The ready pass holds every job's suites until the no-suite checks of both jobs passed."""
+
+    def cross_pass(self, checks=CROSS, fails=()):
+        return self.run_pass(pre=(self.wt, None, {"head": "h1", "body": ""}), checks=checks, suites=CROSS_SUITES, fails=fails)
+
+    def test_no_held_step_of_either_job_starts_before_the_first_phase_of_both_jobs_has_passed(self):
+        run = self.cross_pass()
+        self.assertIsNone(run.refusal, "a pass whose checks all passed refused: %s" % run.refusal)  # scope: the pass ran to its end
+        self.assertEqual(sorted(run.started[:2]), sorted(CROSS_FIRST), "a held step started before the first phase of both jobs passed: %r" % run.started)
+        self.assertEqual(sorted(run.started[2:]), sorted(CROSS_SUITES), "the held steps did not all start after the first phase: %r" % run.started)
+
+    def test_a_first_phase_miss_in_the_second_job_starts_no_held_step_and_prints_one_not_run_line_each(self):
+        run = self.cross_pass(fails=("records page",))
+        self.assertIn("records page", run.started, "scope: the second job's no-suite check did not run: %r" % run.started)
+        self.assertEqual(sorted(run.started), sorted(CROSS_FIRST), "a held step started behind the miss: %r" % run.started)
+        for name in (SUITE, LINT_SUITE, "debt retire"):
+            self.assertIn(NOT_RUN_LINE % name, run.printed, "no `not run` line for %r: %r" % (name, run.printed))
+        self.assertEqual(run.debt_calls, [], "the debt retire check ran after a first-phase miss")
+        self.assertIs(type(run.refusal), merge.LintFail, "the pass did not refuse with a LintFail: %r" % run.refusal)
+
+    def test_ci_job_starts_once_per_job_and_once_more_per_job_with_held_steps(self):
+        for label, checks, fails, want in (
+                ("a pass of both jobs", CROSS, (), {"checks": 2, "lint": 2}),
+                ("a first-phase miss in the second job", CROSS, ("records page",), {"checks": 1, "lint": 1}),
+                ("a job with no held step", [NO_SUITE, LINT_SUITE, LINT_NO_SUITE], (), {"checks": 1, "lint": 2})):
+            with self.subTest(label):
+                run = self.cross_pass(checks=checks, fails=fails)
+                self.assertEqual([c for c in run.calls if "--scoped" not in c], [], "scope: a call was not a head run, so it is no ci-job start of a check: %r" % run.calls)
+                self.assertEqual(dict(Counter(c[0] for c in run.calls)), want, "ci-job starts per job: %r" % run.calls)
+
+
+class StepsFollowCiJob(ReadyPassCase):
+    """The ready pass asks bin/ci-job for the phases and runs what ci-job holds. No name decides a step's phase: the fake's suites do."""
+
+    def test_the_steps_run_follow_the_suites_ci_job_holds_not_the_names(self):
+        rules, retired = PAIR
+        for held in ((retired,), (rules,)):
+            with self.subTest(held=held):
+                run = self.run_pass(pre=(self.wt, None, {"head": "h1", "body": ""}), checks=PAIR, suites=held)
+                first = run.calls[0] if run.calls else []
+                self.assertIn("--hold-suites", first, "merge did not pass --hold-suites on the first run: %r" % run.calls)
+                want = [n for n in PAIR if n not in held] + [n for n in PAIR if n in held]
+                self.assertEqual(run.started, want, "the steps did not start in the order ci-job's suites give: %r" % run.started)
 
 
 if __name__ == "__main__":
