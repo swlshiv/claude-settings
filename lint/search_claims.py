@@ -7,33 +7,44 @@ search ran. This module reads the session's tool calls and says which claims res
 - sheet_check_claim(body): the claim a reply line makes, or None. A template line (`<words>` placeholders) and a line
   with no arrow make none.
 - searches(records): each search call in `records` that ran and did not fail, as a Search.
-- backed(claim, found): True when a Search holds each word of every term of the claim and covers the open sheet.
+- backed(claim, found): True when a Search holds each word of every term of the claim and covers the open sheet. A claim
+  that says none is backed only by an item-search call whose printed last line is `0 hits in <stores> for <words>`.
 - every_state_pr_search(claim, found): True when a Search lists pull requests in every state with the claim's words.
+- item_stores(repo), search_stores(...), main(argv): the item-search tool (bin/item-search), the one search of the stores
+  that hold the repo's items. Its last line is the proof a none rests on.
 
 A search is a Grep call, a whole Read, or a shell grep (grep, egrep, fgrep, rg, ag, git grep, git log -S/-G/--grep,
 Select-String, findstr). A compound command is cut into segments first (hooks/guard_core.py split_segments, the one
 quote-aware cutter), and the path of a search may sit in a segment before it: `git show <ref>:<file> | grep -n x`.
-A grep that exits 1 found nothing, a valid none. Exit 2 and a failed call back nothing.
+A grep that exits 1 found nothing, but that backs no none: a grep matches the word as written, so it misses a word form
+("prune" and "pruning"). Exit 2 and a failed call back nothing.
 
-Cost: no file read here. The caller holds the records. A shell command is split and tokenised once, and only for a
-reply that carries a Sheet check line or asks a question that says none.
+Cost of the guard side: no file read here. The caller holds the records. A shell command is split and tokenised once, and
+only for a reply that carries a Sheet check line or asks a question that says none. Cost of the tool: one process per
+search, which reads each file of the stores once (see decision search-claim-matches-search).
 """
 import fnmatch
 import os
 import re
+import sys
 from collections import namedtuple
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))  # the layout module sits beside this file
+import layout  # noqa: E402  the one home of where records live (lint/layout.json)
 from _transcript import result_text, tool_results, tool_uses
 
 # One search: `words` is the set of word stems its pattern holds (None for a whole Read, which holds every word), `sheet`
 # says its path covers the open sheet, `pr_all` says it lists pull requests in every state, `lenient` says an exit code 1
-# is a valid none (a grep).
-Search = namedtuple("Search", "words sheet pr_all lenient")
+# is a valid result (a grep). Only an item-search call sets the last two: `roots` is the set of word roots it searched,
+# and `zero` says its printed last line was `0 hits`; `stores` is the tuple of store labels that line printed. Only a Search
+# with `zero` backs a none.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores", defaults=(None, False, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
 SHEET_LINE_RE = re.compile(
     r"^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?Sheet check(?:\*\*|__)?:(?:\*\*|__)?[ \t]*(?P<rest>\S.*)$", re.I)
+CUE_RE = re.compile(r"sheet check(?:\*\*|__)?:|\bno(?:ne)?\b", re.I)  # the cheap first test of a reply or a box: no match, no read
 PLACEHOLDER_RE = re.compile(r"<[^<>\n]+>")
 ARROW_RE = re.compile(r"->|→|=>")
 TERM_SPLIT_RE = re.compile(r"[,;|]|\s/\s|\b(?:and|or)\b", re.I)
@@ -64,6 +75,42 @@ def stem(word):
     """The word in lower case with one trailing s dropped, so "queues" and "queue" are one word."""
     word = word.lower()
     return word[:-1] if len(word) > 3 and word.endswith("s") else word
+
+
+ROOT_MIN = 4  # the shortest root: every root has four letters or more, so "need" (never cut to "ne") stays whole and never matches "new"
+ROOT_SUFFIXES = ("ing", "ed", "es", "er", "s", "e")
+NO_DOUBLE = "aeiou" + "lszf"  # a doubled letter that is the root's own ("call", "pass") is never undone
+VOWELS = "aeiou"
+
+
+def _lost_e(left):
+    """True when a suffix cut that left `left` (three letters) took a final e with it: a consonant, a vowel, a consonant
+    ("rul" of "ruling", "mak" of "making"), the last not w, x or y."""
+    return len(left) == ROOT_MIN - 1 and left[-1] not in VOWELS + "wxy" and left[-2] in VOWELS and left[-3] not in VOWELS
+
+
+def root(word):
+    """The root of `word` in lower case, for a word-form match, of ROOT_MIN letters or more. One suffix of ROOT_SUFFIXES is
+    cut when ROOT_MIN letters remain: "prune", "pruned" and "pruning" are "prun". A consonant the suffix doubled is undone
+    when ROOT_MIN letters still remain ("planning" is "plan"). A cut of ing or ed that leaves three letters took a final e
+    ("ruling" and "ruled" are "rule", "making" is "make"). "need" (cutting ed leaves two letters) and "new" stay whole."""
+    word = word.lower()
+    for suffix in ROOT_SUFFIXES:
+        if not word.endswith(suffix):
+            continue
+        left = word[:-len(suffix)]
+        if len(left) >= ROOT_MIN:
+            if suffix != "e" and left[-1] == left[-2] and left[-1] not in NO_DOUBLE and len(left) > ROOT_MIN:
+                left = left[:-1]
+            return left
+        if suffix in ("ing", "ed") and _lost_e(left):
+            return left + "e"
+    return word
+
+
+def roots_of(words):
+    """The set of roots of `words` (an iterable of words or plural stems)."""
+    return frozenset(root(stem(w)) for w in words)
 
 
 def words_of(text, drop_stop=False):
@@ -325,6 +372,67 @@ def _failed(is_error, text, lenient):
     return not (lenient and found and found.group(1) == "1")
 
 
+ITEM_TOOL = "item-search"
+IN_FLAG = "--in"  # item-search --in <path> <words>: search that file or folder too, and name it in the stores line
+# The last line item-search prints, always: `N hits in <stores> for <words>`. Read from a line start, so a hit line
+# (`path:line: text`) never reads as one.
+ITEM_LAST_RE = re.compile(r"^(?P<count>\d+) hits? in (?P<stores>.+?) for (?P<words>.+)$", re.M)
+PYTHON_NAME_RE = re.compile(r"(?:python[\d.]*|py)(?:\.exe)?$")
+PATH_SPLIT_RE = re.compile(r"[\\/]")
+
+
+def _item_words(tokens):
+    """The words an item-search segment searches, or None when the segment runs no item-search. The tool may be named by
+    path, with a .cmd or .py ending, or after python."""
+    if not tokens:
+        return None
+    name, rest = PATH_SPLIT_RE.split(tokens[0].lower())[-1], tokens[1:]
+    if PYTHON_NAME_RE.fullmatch(name):
+        while rest and rest[0].startswith("-"):
+            rest = rest[1:]
+        if not rest:
+            return None
+        name, rest = PATH_SPLIT_RE.split(rest[0].lower())[-1], rest[1:]
+    if re.sub(r"\.(?:cmd|exe|py)$", "", name) != ITEM_TOOL:
+        return None
+    words, skip = [], False
+    for token in rest:
+        if skip:
+            skip = False
+        elif token == IN_FLAG:
+            skip = True  # the next token is a path, not a word
+        elif not token.startswith("-"):
+            words.append(token)
+    return words
+
+
+def _item_searches(command, text):
+    """The Search of each item-search call in a shell `command` whose output is `text`. The printed last line of each call
+    gives its count and its stores: a store that is the open sheet (or the ledger folder) covers the sheet. The calls and
+    the printed lines pair in order; a count that does not pair, or a call whose output goes into a pipe, backs nothing."""
+    import guard_core  # the one quote-aware segment cutter
+    ends = []
+    segments = guard_core.split_segments(command, ends)
+    if len(ends) != len(segments):
+        ends = [""] * len(segments)
+    calls = []
+    for index, segment in enumerate(segments):
+        words = _item_words(_tokens(segment.replace("\\", "/"), guard_core))
+        if words is not None:
+            calls.append(None if ends[index] == "|" else words)
+    printed = ITEM_LAST_RE.findall(text)
+    if not calls or len(calls) != len(printed):
+        return []
+    found = []
+    for words, (count, stores, _) in zip(calls, printed):
+        if not words:
+            continue
+        labels = tuple(w.strip() for w in stores.split(", "))
+        found.append(Search(words_of(" ".join(words)), _names_sheet(labels), False, False,
+                            roots_of(words_of(" ".join(words), True)), int(count) == 0, labels))
+    return found
+
+
 def searches(records):
     """The Search of each search call in `records` whose result came back and did not fail."""
     results = {}
@@ -341,6 +449,11 @@ def searches(records):
             for search in _calls(use):
                 if not _failed(is_error, text, search.lenient):
                     found.append(search)
+            data = use.get("input")
+            if (use.get("name") in ("Bash", "PowerShell") and isinstance(data, dict)
+                    and isinstance(data.get("command"), str) and ITEM_TOOL in data["command"]
+                    and not _failed(is_error, text, False)):
+                found += _item_searches(data["command"], text)
     return found
 
 
@@ -364,12 +477,305 @@ def agent_searches(path):
     return found
 
 
+def _holds(term, search, none=False):
+    """True when `search` holds each word of `term`: as written, or, for an item-search call, as a word form. `none`: the
+    claim says none, so the search must be no wider than the term: every root the search held is a root of the term. A
+    0-hit search of "merge" shows that nothing holds "merge queue"; a 0-hit search of "merge queue" shows nothing about
+    "merge". A search with no roots (a grep, a Read) backs no none."""
+    if none:
+        return bool(search.roots) and search.roots <= roots_of(term)
+    return search.words is None or term <= search.words or (search.roots is not None and roots_of(term) <= search.roots)
+
+
 def backed(claim, found):
-    """True when every term of `claim` has a Search in `found` that covers the open sheet and holds each word of the term."""
-    return all(any(s.sheet and not s.pr_all and (s.words is None or term <= s.words) for s in found)
+    """True when every term of `claim` has a Search in `found` that covers the open sheet and holds each word of the term.
+    A claim that says none needs a Search whose printed last line was `0 hits` (item-search) and whose words are no wider
+    than the term (_holds): a grep that found nothing matched the word as written and may have missed a word form, so it
+    backs no none."""
+    return all(any(s.sheet and not s.pr_all and (s.zero or not claim.none) and _holds(term, s, claim.none) for s in found)
                for term in claim.terms)
+
+
+def covers_sentence(claim, sentence):
+    """True when a claim that says none names what `sentence` says none of: each root of one of its terms is a root of a
+    word of the sentence. A backed Sheet check none clears the prose none of that term only."""
+    have = roots_of(words_of(sentence))
+    return claim.none and any(roots_of(term) <= have for term in claim.terms)
+
+
+def covers_sheet_file(found, path, gripe=""):
+    """True when a Search in `found` is an item-search whose printed stores line names the sheet file at `path` (a store
+    with that file's name, any case, or the ledger folder when the sheet sits in a folder named ledger) and, when `gripe`
+    (the first line of a gripe, less its Check mark) is given, whose words share a root with it. A grep or a Read of the sheet is no
+    item-search and covers nothing here: the check wants the tool's search."""
+    path = path.replace("\\", "/")
+    name = path.rsplit("/", 1)[-1].lower()
+    in_ledger = path.rsplit("/", 2)[-2:-1] == ["ledger"]
+    have = roots_of(words_of(CHECK_MARK_RE.sub(" ", gripe), True))
+    for search in found:
+        if gripe and not (search.roots and search.roots & have):
+            continue
+        for label in search.stores or ():
+            label = label.replace("\\", "/")
+            if label.rsplit("/", 1)[-1].lower() == name or (in_ledger and SHEET_DIR_RE.search(label)):
+                return True
+    return False
+
+
+GRIPES_HEADING_RE = re.compile(r"^##[ \t]+Open gripes", re.I)  # a prefix: the sheet's heading goes on, `, not yet planned`
+FENCE_RE = re.compile(r"^ {0,3}(```|~~~)")
+CHECK_MARK_RE = re.compile(r"\bCheck:[ \t]*(?:new\b|(?:fits|changes)[ \t]+[A-Za-z0-9][\w./-]*)", re.I)
+
+
+def gripe_bullets(text):
+    """The top-level bullets (a line that starts `- `) under the `## Open gripes` heading of a sheet's `text`, to the next
+    `## ` heading, as (first line, whole bullet) pairs: the whole bullet adds the indented lines after its first. A
+    heading or a bullet inside a fence counts for nothing, and a `###` heading stays inside the section."""
+    bullets, inside, fenced = [], False, None
+    for line in text.splitlines():
+        fence = FENCE_RE.match(line)
+        if fenced:
+            fenced = None if fence and fence.group(1) == fenced else fenced
+            continue
+        if fence:
+            fenced = fence.group(1)
+        elif line.startswith("## "):
+            inside = bool(GRIPES_HEADING_RE.match(line))
+        elif inside and line.startswith("- ") and line[2:].strip():
+            bullets.append([line, line])
+        elif inside and bullets and line[:1] in (" ", "\t") and line.strip():
+            bullets[-1][1] += "\n" + line
+    return [(first, whole) for first, whole in bullets]
+
+
+def gripe_id(first):
+    """The id of a gripe's first line: the words before its first colon, lower case, with bold marks and white space cut. A
+    line with no colon, or a colon that opens it, has no id ("")."""
+    head, colon, _ = first[2:].partition(":") if first.startswith("- ") else first.partition(":")
+    return head.strip("*_` 	").lower() if colon else ""
+
+
+def added_gripes(before, after):
+    """The bullets that `after` adds to the Open gripes section of `before`, in order, as whole bullets. A bullet counts
+    by its first line, so a nested line added under an old bullet adds none. A first line that `before` also holds is kept.
+    Any other new first line is an add, unless it has the gripe id (gripe_id) of a bullet that `after` no longer holds, in
+    which case the two are one gripe reworded. A bullet with a new id, or with no id, is an add even when another bullet
+    went away in the same edit."""
+    left = [first for first, _ in gripe_bullets(before)]
+    new = []
+    for first, whole in gripe_bullets(after):
+        if first in left:
+            left.remove(first)
+        else:
+            new.append((first, whole))
+    fresh = []
+    for first, whole in new:
+        ident = gripe_id(first)
+        gone = next((old for old in left if ident and gripe_id(old) == ident), None)
+        if gone is None:
+            fresh.append(whole)
+        else:
+            left.remove(gone)
+    return fresh
 
 
 def every_state_pr_search(claims, found):
     """True when a Search in `found` lists pull requests in every state and holds each word of a term of one of `claims`."""
     return any(s.pr_all and term <= s.words for s in found if s.words for claim in claims for term in claim.terms)
+
+
+# ---- the item-search tool (bin/item-search): plain words over the stores that hold a repo's items
+
+def _kind_path(name):
+    """The layout's path of kind `name` (lint/layout.json), the one home of where a record lives."""
+    return layout.kinds()[name]["path"].strip("/")
+
+
+NOTES_STORE = _kind_path("notes")  # the folder of one-line notes; the past-rulings check (hooks/question_form.py) reads it by this name
+TODO_STORE = _kind_path("todo")
+DEFAULT_STORES = (_kind_path("decisions"), _kind_path("debts"), NOTES_STORE, TODO_STORE)
+REPO_STORES_FILE = ".claude/item-stores.txt"  # one repo-relative path per line; replaces DEFAULT_STORES when it exists
+USER_STORES_FILE = "item-stores.txt"  # in the config folder: one absolute path per line, added after the repo's stores
+STORE_SUFFIXES = (".md", ".txt")
+SHOWN_MAX = 40  # most hit lines printed; the last line still counts every hit  # time-pinned-ok: display only, the count line still counts every hit
+HIT_TEXT_MAX = 200  # time-pinned-ok: display only, cuts the printed text of a hit, the count line is unchanged
+Store = namedtuple("Store", "label path")  # label: what the stores line names; path: the file or folder to read
+
+
+def _repo_of(start):
+    """The folder that holds .git at or above `start` (a worktree's .git is a file), else `start`. No process starts."""
+    here = os.path.abspath(start)
+    while True:
+        if os.path.exists(os.path.join(here, ".git")):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return os.path.abspath(start)
+        here = parent
+
+
+def _config_dir():
+    return os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+
+
+def _listed(path):
+    """The non-blank, non-comment lines of a stores file, or [] when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
+    except OSError:
+        return []
+
+
+def user_store_paths():
+    """The lines of USER_STORES_FILE in the config folder (blank and `#` lines skipped), existing paths or not, or None
+    when that file does not exist. A file that cannot be read or decoded raises OSError or ValueError, so a caller can tell
+    it from an absent one. The one reader of this file: item_stores and the past-ruling check (hooks/question_form.py)
+    both call it."""
+    path = os.path.join(_config_dir(), USER_STORES_FILE)
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as handle:
+        return [line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")]
+
+
+def item_stores(repo):
+    """The Stores of `repo` that exist, in search order: the repo's own (the lines of REPO_STORES_FILE, else
+    DEFAULT_STORES), then the user's (user_store_paths, which is how a store outside the repo, such as the ledger sheet,
+    joins). A store that is missing is left out, so a stores line never names a place that was not read. The one reader of
+    the stores list."""
+    repo = os.path.abspath(repo)
+    own = os.path.join(repo, *REPO_STORES_FILE.split("/"))
+    listed = _listed(own) if os.path.isfile(own) else list(DEFAULT_STORES)
+    stores = [Store(rel.replace("\\", "/").rstrip("/"), os.path.join(repo, *rel.replace("\\", "/").split("/")))
+              for rel in listed]
+    try:
+        user = user_store_paths() or []
+    except (OSError, ValueError):
+        user = []
+    stores += [Store(line.replace("\\", "/"), line) for line in user if os.path.isabs(line)]
+    return [s for s in stores if os.path.exists(s.path)]
+
+
+def _store_files(path, failed=None):
+    """The text files of one store: the file itself, or each .md and .txt file under the folder, in name order. A folder
+    that cannot be listed adds its path to the list `failed` (when given)."""
+    if os.path.isfile(path):
+        return [path]
+    found = []
+    note = (lambda error: failed.append(error.filename or path)) if failed is not None else None
+    for folder, dirs, names in os.walk(path, onerror=note):
+        dirs.sort()
+        found += [os.path.join(folder, n) for n in sorted(names) if n.lower().endswith(STORE_SUFFIXES)]
+    return found
+
+
+def _word_pattern(word):
+    """The pattern of one search word. A root of ROOT_MIN letters or more matches any word that starts with it; a root that
+    ends in e ("rule") also matches the forms that lost it ("ruling", "ruled"). A shorter word matches itself, with an s or
+    es."""
+    base = root(stem(word))
+    if len(base) >= ROOT_MIN and base.endswith("e"):
+        return re.compile(r"\b" + re.escape(base[:-1]) + r"(?:e|ing|ed)\w*", re.I)
+    if len(base) >= ROOT_MIN:
+        return re.compile(r"\b" + re.escape(base) + r"\w*", re.I)
+    return re.compile(r"\b" + re.escape(base) + r"(?:s|es)?\b", re.I)
+
+
+def search_stores(words, stores, repo, unreadable=None):
+    """(hits, total) of a search: `hits` is up to SHOWN_MAX lines `path:line: text` of each line that holds a form of every
+    word of `words`, case ignored, in the order of the stores; `total` counts every hit. A file or folder that cannot be
+    read adds (its store, its path) to the list `unreadable` (when given): the caller drops that store from the stores
+    line, since the search did not cover it."""
+    patterns = [_word_pattern(w) for w in words]
+    shown, total = [], 0
+    prefix = os.path.abspath(repo).rstrip("\\/") + os.sep
+
+    def shown_of(path):
+        full = os.path.abspath(path)
+        return (os.path.relpath(full, repo) if full.startswith(prefix) else full).replace("\\", "/")
+
+    for store in stores:
+        failed = []
+        files = _store_files(store.path, failed)
+        if unreadable is not None:
+            unreadable += [(store, shown_of(path)) for path in failed]
+        for path in files:
+            shown_path = shown_of(path)
+            try:
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    lines = handle.read().splitlines()
+            except OSError:
+                if unreadable is not None:
+                    unreadable.append((store, shown_path))
+                continue
+            for number, line in enumerate(lines, 1):
+                if all(p.search(line) for p in patterns):
+                    total += 1
+                    if len(shown) < SHOWN_MAX:
+                        shown.append("%s:%d: %s" % (shown_path, number, line.strip()[:HIT_TEXT_MAX]))
+    return shown, total
+
+
+def _split_in(argv):
+    """(paths, rest): the values of each `--in <path>` (or `--in=<path>`) of `argv`, and the other arguments. A trailing
+    `--in` with no value is dropped."""
+    paths, rest, take = [], [], False
+    for arg in argv:
+        if take:
+            paths.append(arg)
+            take = False
+        elif arg == IN_FLAG:
+            take = True
+        elif arg.startswith(IN_FLAG + "="):
+            paths.append(arg[len(IN_FLAG) + 1:])
+        else:
+            rest.append(arg)
+    return paths, rest
+
+
+def main(argv):
+    """bin/item-search [--in <path>]... <words...>: print each hit, then always the last line `N hits in <stores> for
+    <words>`. Each `--in` path (a file or a folder) is searched after the stores and named in the stores line, so a
+    session with no stores file can name the file it needs. A path that does not exist prints `absent: <path>`, and a store
+    with a file that cannot be read prints `unreadable: <path>`; both are left out of the stores line: it was not read, so no
+    count covers it. Exit 0 on hits and on none, so the exit code never
+    tells one from the other; 2 for a call with no word or with no store at all."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    extra, rest = _split_in(argv)
+    words = re.findall(r"[a-z0-9]+", " ".join(rest).lower())
+    words = [w for w in words if w not in STOP_WORDS] or words
+    if not words:
+        print("usage: item-search [--in <path>]... <words...>", file=sys.stderr)
+        return 2
+    repo = _repo_of(os.getcwd())
+    stores = item_stores(repo)
+    for given in extra:
+        path = os.path.abspath(os.path.expanduser(given))
+        if not os.path.exists(path):
+            print("absent: %s" % given.replace("\\", "/"))
+        elif not any(os.path.normcase(os.path.abspath(s.path)) == os.path.normcase(path) for s in stores):
+            stores.append(Store(given.replace("\\", "/"), path))
+    if not stores:
+        print("item-search: no store of %s exists (looked for %s and the stores files)" % (repo, ", ".join(DEFAULT_STORES)),
+              file=sys.stderr)
+        return 2
+    failed = []
+    shown, total = search_stores(words, stores, repo, failed)
+    for line in shown:
+        print(line)
+    for _, path in failed:
+        print("unreadable: %s" % path)
+    if total > len(shown):
+        print("(%d more hits not shown)" % (total - len(shown)))
+    dropped = {store.path for store, _ in failed}
+    stores = [s for s in stores if s.path not in dropped]
+    if not stores:
+        print("item-search: no store could be read, so no count covers any", file=sys.stderr)
+        return 2
+    print("%d hits in %s for %s" % (total, ", ".join(s.label for s in stores), " ".join(words)))
+    return 0

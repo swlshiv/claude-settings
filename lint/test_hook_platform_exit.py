@@ -19,7 +19,8 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   The cloud's ready route (ci-wake-mcp-ready): an MCP update_pull_request call with draft false also
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
   true starts none, even when its body holds the ready words.
-- stall_watch: only a MINGW uname exits early. Cygwin and MSYS pythons report os.name "posix".
+- stall_watch: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
+  pythons report os.name "posix".
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
 import json
@@ -64,9 +65,9 @@ def rows(script):
     return [(ev, command) for ev, _matcher, command in script_entries(script)]
 
 
-def run_row(command, script, payload="{}", platform="posix", xcrun=True, rc=0, uname=None):
+def run_row(command, script, payload="{}", platform="posix", xcrun=True, rc=0, uname=None, msystem=None):
     """-> (CompletedProcess, [python starts], python's stdin bytes or None). Bytes in and out, so no
-    newline translation hides a change."""
+    newline translation hides a change. msystem sets the row's MSYSTEM; None leaves it unset."""
     if SH is None:
         raise RuntimeError("no sh on PATH; these tests need Git Bash on Windows")
     with tempfile.TemporaryDirectory() as root:
@@ -95,7 +96,10 @@ def run_row(command, script, payload="{}", platform="posix", xcrun=True, rc=0, u
                "FAKE_UNAME": uname or "Linux"}
         if platform == "nt":
             env.update(FAKE_UNAME=uname or "MINGW64_NT-10.0-26200", OS="Windows_NT", OSTYPE="msys")
-        done = subprocess.run([SH, "-c", PATH_FIRST + command], env=env, input=payload.encode("utf-8"),
+        # Git's bin/sh.exe sets MSYSTEM=MINGW64 at its start, so the shell line sets or clears it. (Same line as in
+        # hooks/test_wrappers.py: the two suites are standalone scripts.)
+        msystem_cmd = "unset MSYSTEM; " if msystem is None else "MSYSTEM=%s; export MSYSTEM; " % msystem
+        done = subprocess.run([SH, "-c", PATH_FIRST + msystem_cmd + command], env=env, input=payload.encode("utf-8"),
                               capture_output=True, timeout=60)
         calls = open(log).read().splitlines() if os.path.exists(log) else []
         seen = open(log + ".stdin", "rb").read() if os.path.exists(log + ".stdin") else None
@@ -138,7 +142,7 @@ class StallWatch(Quiet):
                     self.script, "--hook")
 
     def test_stop_row_still_reaches_python_off_posix(self):
-        self.assert_reaches_python(run_row(self.row("--stop"), self.script, platform="nt"),
+        self.assert_reaches_python(run_row(self.row("--stop"), self.script, platform="nt", msystem="MINGW64"),
                                    self.script, "--stop")
 
 
@@ -164,7 +168,8 @@ class SimBootRecord(Quiet):
         # The check is xcrun alone, not the platform.
         for ev, command in self.each_row():
             with self.subTest(event=ev):
-                self.assert_reaches_python(run_row(command, self.script, platform="nt"), self.script)
+                self.assert_reaches_python(run_row(command, self.script, platform="nt", msystem="MINGW64"),
+                                           self.script)
 
 
 class CiWake(Quiet):

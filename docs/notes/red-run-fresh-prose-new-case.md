@@ -1,0 +1,1 @@
+- red-run-fresh-prose-new-case: bin/red-run:3 and skills/fresh-prose/SKILL.md:33 say "a new case". Both predate the extend-before-add rule (decision `test-practices` P12, extend before add), so they should say "a case". Seen: 2026-12-03 x1
