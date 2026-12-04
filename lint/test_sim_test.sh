@@ -65,6 +65,8 @@
 #    AutomaticMinimizationEnabled -bool false` on that UDID. It shares the noise step's bounded child, poll loop and
 #    SIM_TEST_NOISE_WAIT bound. Best effort: a failed or hanging call changes no exit code, prints nothing, and xcodebuild
 #    still runs. A refusal makes no such call. It never writes a plist on disk, the host's defaults or ConnectHardwareKeyboard.
+#    On every one of those paths, bootstatus for the device runs before the first pref call (cases 118, 119, 92). Its own
+#    boot is the one place the tool boots it; the reuse path waits on the already booted device the same way.
 #  - Overlapping starts (case 113): every booted device counts toward the cap of 2, a device whose boot is still in flight
 #    included. Two runs that start together never leave more than 2 booted at once. The extra run is refused: main's lock
 #    wait ends in exit 1 with no boot.
@@ -179,7 +181,8 @@ SH
 # STUB_BOOTSTATUS_RC (default 0), and with STUB_BOOTSTATUS_HANG writes $RUN/bootstatus_started and sleeps like spawn.
 # A defaults read of com.apple.keyboard.preferences AutomaticMinimizationEnabled prints STUB_KEYS_VALUE (default 1) on stdout.
 # STUB_KEYS_RC makes that read exit with its code after one stderr line; STUB_KEYS_HANG holds it, writing $RUN/keys_started,
-# for STUB_KEYS_HANG_SECS (default 30). The defaults write prints nothing. STUB_SPAWN_* apply to every spawn, reads included.
+# for STUB_KEYS_HANG_SECS (default 30). STUB_KEYS_WRITE_RC makes the defaults write exit with that code after one stderr
+# line; otherwise the write prints nothing. STUB_SPAWN_* apply to every spawn, reads included.
 cat > "$stubs/xcrun" <<'SH'
 #!/bin/sh
 [ "$1" = simctl ] || exit 99
@@ -208,9 +211,11 @@ case "$1" in
     keys=
     case "$*" in
       *"defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled"*) keys=read ;;
+      *"defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled"*) keys=write ;;
     esac
     if [ -n "${STUB_SPAWN_HANG:-}" ]; then : > "$RUN/spawn_started"; sleep "${STUB_SPAWN_HANG_SECS:-30}"; fi
     if [ "$keys" = read ] && [ -n "${STUB_KEYS_HANG:-}" ]; then : > "$RUN/keys_started"; sleep "${STUB_KEYS_HANG_SECS:-30}"; fi
+    if [ "$keys" = write ] && [ -n "${STUB_KEYS_WRITE_RC:-}" ]; then echo "xcrun stub: keys write refused" >&2; exit "$STUB_KEYS_WRITE_RC"; fi
     [ -n "${STUB_SPAWN_RC:-}" ] && { echo "xcrun stub: simctl spawn refused" >&2; exit "$STUB_SPAWN_RC"; }
     if [ "$keys" = read ]; then
       [ -n "${STUB_KEYS_RC:-}" ] && { echo "xcrun stub: simctl keys read refused" >&2; exit "$STUB_KEYS_RC"; }
@@ -1256,18 +1261,29 @@ need "no disable call for a list of comments and blanks" no_spawn
 end_case "87 list file with a comment and a blank line: one label makes one call; comments and blanks alone make none"
 
 # ---- Cases 88 to 92: a signal during a hanging disable call or bootstatus, and the bootstatus call itself ----
+# pref_stub_pids: the pids of this run's xcrun stub while it runs the keyboard pref call (pgrep -f, pids only). The pattern
+# names this run's stub folder, so no other process counts. no_pref_stub: no such process is left.
+pref_stub_pids() { pgrep -f "$stubs/xcrun simctl spawn .*AutomaticMinimizationEnabled"; }
+no_pref_stub() { [[ -z $(pref_stub_pids) ]]; }
 # hang_then_signal SIG VAR MARKER: an own boot whose stub hangs when VAR is set. Once $work/MARKER shows the hang began, SIG
 # goes to the tool alone, as a caller's own kill does. The tool must end within 5 s (a ceiling of 10 polls, 0.5 s apart).
 # If it has not, the group is killed so the case can finish; the cleanup checks then fail on the held lock.
 # With reuse as the fourth argument the fixture is a booted Duo: no shutdown is expected, and the Duo is left running.
+# It sets pref_before (the pref stub's pids when the hang began) and pref_after (the pids still there once the tool ended).
 hang_then_signal() {
   fresh
+  pref_before='' pref_after=''
   if [[ ${4:-} == reuse ]]; then booted "iPhone Duo" $DUO1; fi
   start_tool "$2=1"
   need "the hang began (marker $3)" poll_for 20 test -e "$work/$3"
+  pref_before=$(pref_stub_pids)
   kill "-$1" "$tool_pid" 2>/dev/null
   need "the tool ends within 5 s of $1 (a ceiling of 10 polls, 0.5 s apart)" poll_for 10 tool_ended
   if ! tool_ended; then kill -KILL -- "-$tool_pid" 2>/dev/null; fi
+  # finish_tool kills the tool's whole process group, which would end a stub the tool left behind. So the pref stub is read first.
+  poll_for 10 no_pref_stub
+  pref_after=$(pref_stub_pids)
+  [[ -n $pref_after ]] && kill -KILL $pref_after 2>/dev/null
   finish_tool
   need "the lock is freed" lock_gone
   need "no xcodebuild call" no_xcodebuild
@@ -1312,7 +1328,8 @@ done
 end_case "91 a failing bootstatus (rc 1): all 17 disable calls are still attempted, and the exit status and xcodebuild are unchanged"
 
 hang_then_signal TERM STUB_BOOTSTATUS_HANG bootstatus_started
-end_case "92 TERM during a hanging bootstatus: the tool ends within 5 s, with the same cleanup, so a hanging bootstatus blocks no TERM"
+need "no pref call while bootstatus hangs" no_keys
+end_case "92 TERM during a hanging bootstatus: the tool ends within 5 s, with the same cleanup, no pref call is made, so a hanging bootstatus blocks no TERM"
 
 # ---- Cases 93 to 95: the whole noise step is bounded by SIM_TEST_NOISE_WAIT, and a prompt step changes nothing ----
 # no_noise_output: the run says nothing about the noise step: no spawn, bootstatus, launchctl, domain, bound or label.
@@ -1321,19 +1338,29 @@ no_noise_output() { no_spawn_output && ! grep -Eq 'bootstatus|noise' "$work/run.
 # at 15 s, so a red case stays bounded. The tool must end within 8 s (16 polls, 0.5 s apart) with xcodebuild run, xcodebuild's
 # exit code, the booted Duo shut down, the lock freed, and no output about the noise step.
 # With reuse as the fourth argument the fixture is a booted Duo: no boot and no shutdown, and the Duo is left running.
+# With hold as the fourth argument the run is `--hold -- CMD` on an own boot: CMD runs after the bounded step, and the tool
+# ends with CMD's exit code, 7, after the same cleanup as a test run (the Duo shut down, the lock freed).
 bounded_noise_case() {
   fresh
   if [[ ${4:-} == reuse ]]; then booted "iPhone Duo" $DUO1; fi
+  if [[ ${4:-} == hold ]]; then ARGS=(--hold -- "$hold_cmd"); fi
   start_tool SIM_TEST_NOISE_WAIT=2 "$1=1" "$2=15" STUB_RC=65
+  ARGS=(-scheme X)
   need "the hang began (marker $3)" poll_for 20 test -e "$work/$3"
   need "the tool ends within 8 s of the start of the hang (16 polls, 0.5 s apart)" poll_for 16 tool_ended
   if ! tool_ended; then kill -KILL -- "-$tool_pid" 2>/dev/null; fi
   finish_tool
-  need "exit code is xcodebuild's, 65" rc_is 65
-  if [[ ${4:-} == reuse ]]; then
+  if [[ ${4:-} == hold ]]; then
+    need "scope: the held child ran on the Duo" test "$(cat "$work/cmd_udid" 2>/dev/null)" = "$DUO1"
+    need "exit code is the child's, 7" rc_is 7
+    need "steps are boot shutdown: the child ran after the step, no xcodebuild" steps_are "boot shutdown "
+    need "the booted Duo is shut down" has_call "simctl shutdown $DUO1"
+  elif [[ ${4:-} == reuse ]]; then
+    need "exit code is xcodebuild's, 65" rc_is 65
     need "steps are run only: xcodebuild ran after the step" steps_are "run "
     need "the reused Duo is left running" no_shutdown
   else
+    need "exit code is xcodebuild's, 65" rc_is 65
     need "steps are boot run shutdown: xcodebuild ran after the step" steps_are "boot run shutdown "
     need "the booted Duo is shut down" has_call "simctl shutdown $DUO1"
   fi
@@ -1708,7 +1735,7 @@ need "sim-test kept at most the cap of 2 devices booted at once: a boot saw $pea
 need "run A exit 0" test "$a_rc" -eq 0
 end_case "117 a pro run beside an iPad, while a duo run's boot is in flight: the count under the cap lock refuses it at the cap, exit 1, no boot"
 
-# ---- Cases 118 to 129: the keyboard minimize pref (step sim-keys-up-pref-check). Before xcodebuild or CMD, on the own-boot,
+# ---- Cases 118 to 133: the keyboard minimize pref (step sim-keys-up-pref-check). Before xcodebuild or CMD, on the own-boot,
 # reuse and hold paths, the tool reads com.apple.keyboard.preferences AutomaticMinimizationEnabled on the run's UDID, and
 # writes it false when the answer is not false. The stub answers STUB_KEYS_VALUE (default 1, true: the state found on 01:17 CST Dec 4).
 # keys_reads, keys_writes: the logged reads and writes of the pref, on any device (keys_calls is with the noise helpers).
@@ -1739,28 +1766,39 @@ no_keys_output() { ! grep -Eq 'defaults|AutomaticMinimization|keyboard|keys read
 no_host_defaults() { [[ "$(grep -c '^host-defaults ' "$calls")" -eq 0 ]] && ! grep -Fq ConnectHardwareKeyboard "$calls"; }
 # no_keyboard_file: no file named for the keyboard under HOME or the devices root.
 no_keyboard_file() { [[ -z "$(find "$work/home" "$devdir" -iname '*keyboard*' 2>/dev/null)" ]]; }
+# bootstatus_before_pref UDID: a bootstatus call on UDID is logged, and it comes before the first pref call on any device.
+# Each first line is found by first_line; a missing call makes the check false.
+bootstatus_before_pref() {
+  local b p
+  b=$(first_line "^simctl bootstatus $1( |\$)")
+  p=$(first_line '^simctl spawn [^ ]+ defaults ')
+  [[ -n $b && -n $p && $b -lt $p ]]
+}
 
-# Case 118: own boot, answer 1. The read comes after the boot; one write follows, before xcodebuild. Two pref calls in all.
+# Case 118: own boot, answer 1. bootstatus comes first; the read comes after the boot; one write follows, before xcodebuild.
+# Two pref calls in all.
 fresh; run STUB_KEYS_VALUE=1
 need "scope: the pref was read once on the booted UDID" read_once_on "$DUO1"
+need "bootstatus came before the first pref call" bootstatus_before_pref "$DUO1"
 need "the read came after the boot call" read_after_boot "$DUO1"
 need "the pref was written once on the booted UDID" write_once_on "$DUO1"
 need "the write came before xcodebuild" write_before_run "$DUO1"
 need "exactly two pref calls: one read, one write" test "$(keys_calls)" -eq 2
 need "exit code 0" rc_is 0
 need "steps are boot run shutdown" steps_are "boot run shutdown "
-end_case "118 own boot, pref answer 1: one read after the boot, then one write -bool false on the booted UDID, before xcodebuild"
+end_case "118 own boot, pref answer 1: bootstatus first, then one read after the boot, then one write -bool false on the booted UDID, before xcodebuild"
 
-# Case 119: reuse path, answer 1. One read, then one write on the reused UDID, before xcodebuild; no boot.
+# Case 119: reuse path, answer 1. bootstatus comes first, then one read and one write on the reused UDID, before xcodebuild; no boot.
 fresh; booted "iPhone Duo" $DUO1; run STUB_KEYS_VALUE=1
 need "scope: the pref was read once on the reused UDID" read_once_on "$DUO1"
+need "bootstatus came before the first pref call on the reused UDID" bootstatus_before_pref "$DUO1"
 need "the pref was written once on the reused UDID" write_once_on "$DUO1"
 need "the write came before xcodebuild" write_before_run "$DUO1"
 need "exactly two pref calls: one read, one write" test "$(keys_calls)" -eq 2
 need "reuse: no boot" no_boot
 need "exit code 0" rc_is 0
 need "steps are run only" steps_are "run "
-end_case "119 reuse path, pref answer 1: one read, then one write -bool false on the reused UDID, before xcodebuild, with no boot"
+end_case "119 reuse path, pref answer 1: bootstatus first, then one read, then one write -bool false on the reused UDID, before xcodebuild, with no boot"
 
 # Case 120: --hold -- CMD on an own boot, answer 1. The read and the write both come before the child runs.
 fresh; ARGS=(--hold -- "$hold_cmd"); run STUB_KEYS_VALUE=1; ARGS=(-scheme X)
@@ -1806,19 +1844,26 @@ need "reuse: neither stream names the pref" no_keys_output
 end_case "123 a failed pref read: the exit code is xcodebuild's, 65, xcodebuild still runs, and no output names the pref (own boot and reuse)"
 
 # Case 124: TERM during a hanging pref read on an own boot. The tool ends at once with the same cleanup; no output names the pref.
+# The pref stub's process is checked as the signal lands: it must exist before TERM and be gone once the tool has ended.
 hang_then_signal TERM STUB_KEYS_HANG keys_started
+need "scope: the pref stub was running before TERM" test -n "$pref_before"
+need "no process still runs the pref read after TERM" test -z "$pref_after"
 need "no output names the pref" no_keys_output
-end_case "124 TERM during a hanging pref read: the tool ends within 5 s with the same cleanup, and no output names the pref"
+end_case "124 TERM during a hanging pref read: the tool ends within 5 s with the same cleanup, no pref process is left, and no output names the pref"
 
 # Case 125: INT during a hanging pref read on an own boot.
 hang_then_signal INT STUB_KEYS_HANG keys_started
+need "scope: the pref stub was running before INT" test -n "$pref_before"
+need "no process still runs the pref read after INT" test -z "$pref_after"
 need "no output names the pref" no_keys_output
-end_case "125 INT during a hanging pref read: the tool ends within 5 s with the same cleanup, and no output names the pref"
+end_case "125 INT during a hanging pref read: the tool ends within 5 s with the same cleanup, no pref process is left, and no output names the pref"
 
 # Case 126: TERM during a hanging pref read on a reused Duo: the tool ends at once, and the Duo is left running.
 hang_then_signal TERM STUB_KEYS_HANG keys_started reuse
+need "scope: the pref stub was running before TERM, on the reused Duo" test -n "$pref_before"
+need "no process still runs the pref read after TERM, on the reused Duo" test -z "$pref_after"
 need "no output names the pref" no_keys_output
-end_case "126 TERM during a hanging pref read on a reused Duo: the tool ends within 5 s, no xcodebuild, the Duo left running"
+end_case "126 TERM during a hanging pref read on a reused Duo: the tool ends within 5 s, no xcodebuild, the Duo left running, and no pref process is left"
 
 # Case 127: the hanging pref read is bounded by SIM_TEST_NOISE_WAIT on an own boot: xcodebuild runs and the tool ends in time.
 bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started
@@ -1841,6 +1886,55 @@ need "reuse, scope: the pref was written once on the reused UDID" write_once_on 
 need "reuse: no host defaults call, and no ConnectHardwareKeyboard in any call" no_host_defaults
 need "reuse: no keyboard file under HOME or the devices root" no_keyboard_file
 end_case "129 the host is untouched: no host defaults call, no ConnectHardwareKeyboard in any call, and no keyboard file under HOME or the devices root"
+
+# Case 130: --device pro, reuse, answer 1 (new: none covers the pref on the pro role). One read and one write -bool false, both
+# on the 18 Pro, the write before xcodebuild, no boot, and no pref call on any other device.
+fresh; booted "iPhone 18 Pro" $PRO; ARGS=(--device pro -scheme X); run STUB_KEYS_VALUE=1; ARGS=(-scheme X)
+need "scope: the pref was read once on the reused 18 Pro" read_once_on "$PRO"
+need "the pref was written once on the reused 18 Pro" write_once_on "$PRO"
+need "the write came before xcodebuild" write_before_run "$PRO"
+need "exactly two pref calls, both on the 18 Pro" test "$(keys_calls)" -eq 2
+need "reuse: no boot" no_boot
+need "exit code 0" rc_is 0
+need "steps are run only" steps_are "run "
+end_case "130 --device pro, reuse, pref answer 1: one read and one write -bool false on the 18 Pro, before xcodebuild, with no boot"
+
+# Case 131: the pref write fails and the read passes (new: none covers a failed write). The write is tried once; its failure
+# prints nothing and changes no exit code; xcodebuild still runs. The own-boot and reuse paths.
+fresh; run STUB_KEYS_VALUE=1 STUB_KEYS_WRITE_RC=1 STUB_RC=65
+need "scope: the pref write was tried once on the booted UDID" write_once_on "$DUO1"
+need "the pref read passed: one read on the booted UDID" read_once_on "$DUO1"
+need "exit code is xcodebuild's, 65" rc_is 65
+need "steps are boot run shutdown: xcodebuild still ran" steps_are "boot run shutdown "
+need "neither stream names the pref" no_keys_output
+fresh; booted "iPhone Duo" $DUO1; run STUB_KEYS_VALUE=1 STUB_KEYS_WRITE_RC=1 STUB_RC=65
+need "reuse, scope: the pref write was tried once on the reused UDID" write_once_on "$DUO1"
+need "reuse: exit code is xcodebuild's, 65" rc_is 65
+need "reuse: steps are run only: xcodebuild still ran" steps_are "run "
+need "reuse: neither stream names the pref" no_keys_output
+end_case "131 the pref write fails and the read passes: the write is tried once, its failure prints nothing and changes no exit code, and xcodebuild still runs (own boot and reuse)"
+
+# Case 132: bin/sim-noise-services missing beside the script on an own boot (new: none covers a missing list). bootstatus still
+# runs before the pref read, no disable call is made, and with bootstatus hanging the step is still bounded and xcodebuild runs.
+fresh; copy_tool "$work/nolist"; rm -f "$work/nolist/bin/sim-noise-services"
+saved_script=$script; script=$work/nolist/bin/sim-test
+run
+need "scope: bootstatus ran on the booted UDID" bootstatus_on_duo
+need "bootstatus came before the first pref call" bootstatus_before_pref "$DUO1"
+need "no disable call with no list file" no_spawn
+need "the pref was read once on the booted UDID" read_once_on "$DUO1"
+need "the pref was written once on the booted UDID" write_once_on "$DUO1"
+need "exit code 0" rc_is 0
+need "steps are boot run shutdown" steps_are "boot run shutdown "
+bounded_noise_case STUB_BOOTSTATUS_HANG STUB_BOOTSTATUS_HANG_SECS bootstatus_started
+script=$saved_script
+end_case "132 no bin/sim-noise-services on an own boot: bootstatus still runs before the pref read, no disable call is made, and a hanging bootstatus stays bounded with xcodebuild run"
+
+# Case 133: the hold path, own boot, a pref read that hangs with SIM_TEST_NOISE_WAIT=2 (new: none covers a hold hang). The held
+# CMD still runs after the bounded step, and the tool ends within 8 s with CMD's exit code.
+bounded_noise_case STUB_KEYS_HANG STUB_KEYS_HANG_SECS keys_started hold
+need "no output names the pref" no_keys_output
+end_case "133 --hold -- CMD, own boot, a pref read hangs with SIM_TEST_NOISE_WAIT=2: CMD runs after the bounded step, the tool ends within 8 s with exit code 7, the Duo is shut down, and no output names the pref"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail
