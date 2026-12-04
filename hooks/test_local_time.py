@@ -1055,7 +1055,7 @@ def timed_grant(rule=SCOPED_A):
 
 
 def case_offer_names_the_refused_rule():
-    # The line a refusal prints names the rule the owner's word lifts. It offers no blanket `override 15m` and no bare
+    # The line a refusal prints names the rule the owner's grant lifts. It offers no blanket `override 15m` and no bare
     # one-act `override`, for the owner's call or an agent's call.
     for name, agent in (("the owner's call", None), ("an agent's call", "agent-1")):
         lifted, reason = refuse_here(ov_cfg(), SCOPED_A, agent=agent)
