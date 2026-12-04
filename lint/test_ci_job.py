@@ -14,7 +14,7 @@ StepSelect: --step runs only the named steps; a name no step has is one unknown 
   --cheap-first (the ready pass): the named steps whose run names no python test file run first, in workflow order; a step that
   names one (a suite, or a `python3 lint/test_*.py` step) is held behind them. It does not start once one of them has failed, and
   prints one `not run` line. --hold-suites (with --cheap-first): a held step that no cheap step stopped prints one `held` line and
-  does not start. Without the options the steps keep workflow order.
+  does not start. A failed suite holds no later suite back: only a failed no-suite step does. Without the options the steps keep workflow order.
 SuiteSteps: --lint runs a CI step that runs a hooks/merge/lint suite only when the selector picks it for the diff; a selector
   that cannot run exits 2.
   SuiteSteps also covers a multi-line step with a preamble line, a suite with an argument, a suite that reaches a changed
@@ -826,20 +826,39 @@ class StepSelect(Job):
         self.assertTrue(any(re.fullmatch(r"not run\s+Suite: a cheaper ready check failed first", ln) for ln in lines), out)
         self.assertEqual(rc, 1, out)
 
+    def test_cheap_first_alone_a_failed_suite_names_no_later_suite_as_held_behind_a_cheaper_check(self):  # the no-hold mode
+        self.write_test_file("merge/test_first.py", "first-ran.txt", 1)  # a suite that fails
+        self.write_test_file("merge/test_later.py", "later-ran.txt", 0)  # a suite after it, in workflow order
+        rc, lines, out = self.run_job(step("Cheap", "true"), step("First", "python3 merge/test_first.py"),
+                                      step("Later", "python3 merge/test_later.py"),
+                                      args=("--step", "Cheap", "--step", "First", "--step", "Later", "--cheap-first"))
+        self.assertNotIn("usage: ci-job", out, "ci-job rejects --cheap-first: the option is not built")
+        self.assertEqual(by_step(lines).get("Cheap"), "PASS", out)  # scope: the no-suite step ran and passed, so no cheaper check failed
+        self.assertEqual(by_step(lines).get("First"), "FAIL", out)  # scope: a suite failed
+        later = step_line(lines, "Later")
+        self.assertNotEqual(later, "", "no line names Later, so it neither ran nor was named: " + out)
+        self.assertNotIn("a cheaper ready check failed first", later,
+                         "Later reads a cheaper check failed, but the only failure was the suite First: " + out)
+        self.assertEqual(rc, 1, out)
+
     RETIRED, SPLIT = "Retired names, one word per meaning", "Windows split guard"  # the two lint test files the ready pass names
     RETIRED_RAN, SPLIT_RAN = "retired-ran.txt", "split-ran.txt"  # the file each of them writes when it starts
 
+    def write_test_file(self, rel, ran, code):
+        """A python test file at `rel` that writes `ran` when it starts and exits `code`, so a case reads whether it ran."""
+        os.makedirs(os.path.dirname(os.path.join(self.root, rel)), exist_ok=True)
+        with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
+            f.write("import sys\nopen(%r, 'w').close()\nsys.exit(%d)\n" % (ran, code))
+
     def write_lint_tests(self, split_code=1):
         """lint/test_retired_names.py passes and lint/test_windows_split.py exits split_code. Each writes its file when it starts, so a case reads whether it ran."""
-        os.makedirs(os.path.join(self.root, "lint"), exist_ok=True)
-        for rel, ran, code in (("lint/test_retired_names.py", self.RETIRED_RAN, 0), ("lint/test_windows_split.py", self.SPLIT_RAN, split_code)):
-            with open(os.path.join(self.root, rel), "w", encoding="utf-8", newline="\n") as f:
-                f.write("import sys\nopen(%r, 'w').close()\nsys.exit(%d)\n" % (ran, code))
+        self.write_test_file("lint/test_retired_names.py", self.RETIRED_RAN, 0)
+        self.write_test_file("lint/test_windows_split.py", self.SPLIT_RAN, split_code)
 
     def lint_tests_ran(self):
         return [ran for ran in (self.RETIRED_RAN, self.SPLIT_RAN) if os.path.exists(os.path.join(self.root, ran))]
 
-    def test_a_lint_test_file_step_is_a_suite_that_a_failed_cheap_step_stops(self):  # re-pointed: both were no suite before
+    def test_a_lint_test_file_step_is_a_suite_that_a_failed_cheap_step_stops(self):  # a lint test file is a suite: a failed no-suite step holds it back
         self.write_lint_tests()
         rc, lines, out = self.run_job(step("Cheap", "exit 1"), step(self.RETIRED, "python3 lint/test_retired_names.py"),
                                       step(self.SPLIT, "python3 lint/test_windows_split.py"),
