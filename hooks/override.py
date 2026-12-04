@@ -301,10 +301,10 @@ def _recent_refusals(session_id, at):
         if len(fields) < 6 or fields[5] != session_id or fields[2] not in REFUSALS or fields[3] in found:
             continue
         try:
-            stamp = datetime.fromisoformat(fields[0])
+            logged_at = datetime.fromisoformat(fields[0])
         except ValueError:
             continue
-        if stamp.tzinfo is not None and -FUTURE_SLACK <= at - stamp <= ONCE_WINDOW:
+        if logged_at.tzinfo is not None and -FUTURE_SLACK <= at - logged_at <= ONCE_WINDOW:
             found.append(fields[3])
     return found
 
