@@ -577,7 +577,18 @@ def case_git_failure_for_one_value_keeps_other_findings():
 
 
 # --------------------------------------------------------------------------- decision item 5
-# A deleted path resolves through no ref. A local branch that is not pushed still counts.
+# A deleted path resolves through no ref. A local branch that is not pushed still counts. A ledger ref is no
+# home: a branch or remote-tracking ref with a `ledger` path segment, archived copies included, is dropped.
+
+def ref_holding(repo, ref, rel):
+    """Points `ref` at a commit that adds `rel` to main's tree and nothing else. The commit is made on a detached
+    HEAD, so no branch name is left behind that could hold the file."""
+    _git(repo, "checkout", "-q", "--detach")
+    write(os.path.join(repo, *rel.split("/")), "only on %s\n" % ref)
+    commit_all(repo, "add %s" % rel)
+    _git(repo, "update-ref", ref, "HEAD")
+    _git(repo, "checkout", "-q", "-")
+
 
 def case_deleted_path_and_unpushed_branch():
     repo = make_repo("case_branches_repo")
@@ -591,6 +602,12 @@ def case_deleted_path_and_unpushed_branch():
     commit_all(repo, "add only-on-side.md")
     _git(repo, "checkout", "-q", "-")
 
+    # One file per ledger ref, so each refusal has one cause. The last ref is a near name, not a ledger ref.
+    ref_holding(repo, "refs/heads/ledger/x", "ledger-head.md")
+    ref_holding(repo, "refs/remotes/origin/ledger/x", "ledger-remote.md")
+    ref_holding(repo, "refs/remotes/origin/archive/ledger/x", "ledger-archive.md")
+    ref_holding(repo, "refs/heads/ledger-notes", "ledger-notes.md")
+
     session_dir, memory_dir = new_session("case_branches")
     deleted_path = os.path.join(memory_dir, "deleted.md")
     side_path = os.path.join(memory_dir, "side.md")
@@ -601,11 +618,29 @@ def case_deleted_path_and_unpushed_branch():
         assistant_record(tool_use=write_tool_use(deleted_path)),
         assistant_record(tool_use=write_tool_use(side_path)),
     ]
+    ledger_rulings = {  # memory file: the home it names
+        "ledger-head-ruling.md": "ledger-head.md",
+        "ledger-remote-ruling.md": "ledger-remote.md",
+        "ledger-archive-ruling.md": "ledger-archive.md",
+        "ledger-near-ruling.md": "ledger-notes.md",
+    }
+    for name, home in ledger_rulings.items():
+        ruling_path = os.path.join(memory_dir, name)
+        write(ruling_path, "# Ruling\n\nhome: %s\n" % home)
+        records.append(assistant_record(tool_use=write_tool_use(ruling_path)))
     path = write_transcript(session_dir, records)
     hook = {"transcript_path": path, "cwd": repo}
     reason = rh.run(hook)
     check("deleted_path: blocks (deleted.md, not resolved)", "deleted.md" in reason, reason)
     check("unpushed_branch: side.md resolves, not named", "side.md" not in reason, reason)
+    check("ledger_head: a home only on refs/heads/ledger/x refuses, its memory file is named",
+          "ledger-head-ruling.md" in reason, reason)
+    check("ledger_remote: a home only on refs/remotes/origin/ledger/x refuses, its memory file is named",
+          "ledger-remote-ruling.md" in reason, reason)
+    check("ledger_archive: a home only on an archived ledger ref refuses, its memory file is named",
+          "ledger-archive-ruling.md" in reason, reason)
+    check("near_name_branch: a home on refs/heads/ledger-notes still resolves, not named",
+          "ledger-near-ruling.md" not in reason, reason)
 
 
 # ---------------------------------------------------------------------------
