@@ -53,9 +53,9 @@ Orchestrator's call, not an owner grant:
 
 ## The scope of a grant
 
-The owner's words at 21:57 CST on 2026-12-03 (Mac mail 6297b61d54e6, question 82, quoted above) are a question. They are not a design. The design below was worked out by the Sim Manager and a refuter, and accepted by the Sim Manager (2026-12-03, about 22:04 CST, mail to the lane). The owner did not type it. His own rulings on the design are his 20:28 CST words (above), option 85a, approved at 22:15 CST (above), and option 91a, which rules its binding (below).
+The owner's words at 21:57 CST on 2026-12-03 (Mac mail 6297b61d54e6, question 82, quoted above) are a question. They are not a design. The design below was worked out by the Sim Manager and a refuter, and relayed by the Sim Manager (2026-12-03). The owner did not type it. His own rulings on the design are his 20:28 CST words (above), option 85a, approved at 22:15 CST (above), and option 91a, which rules its binding (below).
 
-The design, the lane's and the Sim Manager's, except the binding that option 91a rules (below): a one-use grant for one rule lifts only the next refusal of that rule, within the one-act window. A bare `override` binds to the rule of this session's latest refusal. `override <rule-id>` needs a recent refusal of that rule.
+The design, the lane's and the Sim Manager's, except the binding that option 91a rules (below): a one-use grant for one rule lifts only the next refusal of that rule, within the one-act window. `override <rule-id>` needs a recent refusal of that rule.
 
 Owner, 2026-12-04 01:43 CST, typed on the Mac and relayed by Mac mail e0972f2f34e3 (inbox entry fb-0143-1), on question 90 (the Mac's key Q91), option 91a, as the Sim Manager's 01:27 CST text gave it:
 
@@ -73,19 +73,19 @@ What is true now:
 - Typed forms.
   - `override <rule-id>` is a one-act grant of that rule. `override <rule-id> <n>[m|h]` is a timed grant of that rule.
   - The id is accepted only when this session's guard.log holds a refusal of that rule within `ONCE_WINDOW` before the prompt (`_recent_refusal`). An unknown hyphenated id grants nothing, and no plain ask judges it.
-  - A bare `override`, or `override <reason>`, binds to the rule of the session's latest refusal in that window (`_write_once`). With no such refusal, it is the blanket one-act override. The plain one-act ask binds the same way.
+  - A bare `override`, or `override <reason>`, binds to the rule of the session's own newest refusal in `ONCE_WINDOW`. If only an agent was refused, it binds to the agent's newest refusal. With no refusal in `ONCE_WINDOW`, it is the blanket one-act override (`_write_once`, `_recent_refusal`). The plain one-act ask binds the same way.
   - `override <n>[m|h]` writes a blanket timed grant. So does a plain timed ask (`grant_override_ask`).
 - Lift. A scoped grant lifts only a refusal of its own rule (`_take_override`). A blanket grant lifts a refusal of any rule.
 - Reach. A scoped one-act grant lifts its rule's next refusal in the session or in one of its agents (owner, 2026-12-03 22:15 CST, question 85a). A timed grant, blanket or scoped, reaches agents. The blanket one-act override never reaches an agent.
 - Spend. A one-act grant is spent by its first lifted refusal (`_claim`). Within one call, a repeat refusal of its rule is lifted too (`take()`, `lifted`). A timed grant lifts every refusal of its rule until its end time. A grant is valid only before that end time.
-- Older readers. An older reader knows only `once` and `timed`. It reads a scoped file as UNREAD, so the refusal stands. `timed_live` reads only the blanket timed kind, so it ignores a scoped grant.
+- Older readers. An older reader knows only `once` and `timed`. It reads a scoped file as UNREAD, so the refusal stands. `timed_live(session_id, at, rule)` counts a live `timed-rule` file only when `rule` names its rule. The Opus-start audit passes `OPUS_RULE` (`agent-model-cap`), so a live timed grant scoped to that rule counts as the owner's grant. Without `rule`, it counts only the blanket `timed` kind. It only reads, and spends nothing.
 - Vetoed rules. The veto runs before a grant is taken (`refuse()`, `set_override_veto`). A call that holds an act `never_lifted` names takes no grant, spends none, and prints `NO_OVERRIDE`. See "Outside every override".
 - Known limit. A one-act grant that two sibling hooks both refuse is spent by the first lifted refusal, and the second refusal stands. A timed grant lifts both refusals it covers.
 
 ## The plain override ask
 
 - Owner ask, 2026-11-07 12:44 CST (page ask `ask-mw6r5ldefg`): a plain typed override ask, such as `override that for 15 minutes please` or `yes override that`, lifts a refusal, as the plain model ask does. Departs from: main, keyword forms only for `override` — adds a judged plain-word route.
-- `hooks/local_time.py` calls `override.grant_override_ask` after `grant()` and `grant_model_ask` granted nothing. It writes the same override file `grant()` writes: a blanket timed grant for a length in the words (`15m`, `15 minutes`, or a bare number right after a first word `override`, in minutes), else a one-act grant with the 10-minute window, bound to the latest refused rule when one is in that window (`_write_once`).
+- `hooks/local_time.py` calls `override.grant_override_ask` after `grant()` and `grant_model_ask` granted nothing. It writes the same override file `grant()` writes: a blanket timed grant for a length in the words (`15m`, `15 minutes`, or a bare number right after a first word `override`, in minutes), else a one-act grant with the 10-minute window, bound as a bare `override` is (see Typed forms above).
 - `grant()` defers to it only for a first word `override` whose rest is no whole keyword form and holds a length. A judge no or error keeps main's result: a reason form stays one-act, and `override 15m please` grants nothing. A judge error never widens one-act to timed.
 - It shares the model ask's gates (`_owner_ask`, one helper): the `source` check, a notice start, cut pasted and notice blocks (a `<cross-session-message>` block too), a fired-task block, a `promptSource` `system` record, and the cloud seed check. Its judge is `call_judge.override_ask`, the same fail-closed call as `opus_ask` with its own prompt head.
 - The prompt hook saves the owner's prompt to the inbox before any judge call, so a hook timeout during the call loses no capture. A capture error never stops a grant.
