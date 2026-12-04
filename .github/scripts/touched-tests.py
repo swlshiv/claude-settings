@@ -6,7 +6,9 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files, any                    every test the Windows or macOS job runs (their union; the Linux leg's tests are in matrix and commands_linux only), and whether it is non-empty
   files_windows, any_windows    the tests the Windows job runs
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
-  matrix                        {"include": [{"os", "files"}]}, one entry per OS that has tests (windows-latest, macos-latest, ubuntu-latest); files is a JSON list as text
+  matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
+                                (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 2`, which the
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text)
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
@@ -742,6 +744,22 @@ def command_for(test, runs, env_ok=False):
     return None, []
 
 
+# The draft run's Linux leg runs its pick in this many shards, one job each. Suite i of the pick, sorted by path, goes to shard i mod
+# LINUX_SHARDS: the split reads only the pick, so no list of suite times can go stale. One leg ran about 70 min against the run job's
+# 60-min cap (decision ci-job-caps); raise this when a shard nears the cap, with the measured shard times in that change.
+LINUX_SHARDS = 2
+
+
+def linux_entries(files, commands):
+    """The matrix entries of the Linux leg: one per non-empty shard of `files`, each with its own `commands` map. A shard's name carries
+    the ubuntu token the merge tool's DRAFT_TEST_JOB reads, and its place among the shards that run."""
+    ordered = sorted(files)
+    shards = [shard for shard in (ordered[i::LINUX_SHARDS] for i in range(LINUX_SHARDS)) if shard]
+    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, shard {n} of {len(shards)}", "files": json.dumps(shard),
+             "commands": json.dumps({f: commands[f] for f in shard})}
+            for n, shard in enumerate(shards, 1)]
+
+
 def flag(listed):
     return "true" if listed else "false"
 
@@ -750,7 +768,8 @@ def write_outputs(windows, macos, cmds, linux=()):
     """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty."""
     files = sorted(set(windows) | set(macos))
     matrix = [{"os": name, "files": json.dumps(sorted(listed))}
-              for name, listed in (("windows-latest", windows), ("macos-latest", macos), ("ubuntu-latest", linux)) if listed]
+              for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
+    matrix += linux_entries(linux, cmds.get("linux", {}))
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"

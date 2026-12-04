@@ -109,7 +109,8 @@ jobs:
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("windows-latest", "macos-latest", "ubuntu-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    name: run (${{ matrix.os }})
+    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 2`), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
+    name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
     # The macOS leg runs on the label in the repository variable MAC_RUNS_ON when the pull request is from this repository, and on
@@ -229,15 +230,15 @@ jobs:
           done <<< "$list"
           exit "$failed"
 
-      # The Linux twin of the macOS step: the same body with the Linux command map. A PowerShell test is skipped here (exit 77):
+      # The Linux twin of the macOS step: the same body with the shard's command map. A PowerShell test is skipped here (exit 77):
       # the Windows PowerShell step runs it, and this leg has no PowerShell step.
       - name: Run the touched Linux tests
         if: ${{ runner.os == 'Linux' }}
         shell: bash
         env:
           FILES: ${{ matrix.files }}
-          # The Linux map of path to interpreter: this step runs only the files the selector listed for Linux.
-          COMMANDS: ${{ needs.touched.outputs.commands_linux }}
+          # This shard's map of path to interpreter: the matrix entry holds only the files of this shard.
+          COMMANDS: ${{ matrix.commands }}
         run: |
           set -u
           # Each line is "path<TAB>cmd", cmd being the interpreter the file's checks.yml run line starts with (this
