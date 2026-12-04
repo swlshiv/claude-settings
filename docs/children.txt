@@ -4,9 +4,9 @@
 # A `since` of 2026-11-25 on the child with no stamp commit is a default, not a measured date.
 swlshiv/banchi 2026-10-01
 swlshiv/degen 2026-10-10
+swlshiv/frag-head-beta 2026-11-25
 swlshiv/home 2026-10-28
 swlshiv/ios-adblock 2026-10-11
 swlshiv/joyous 2026-10-30
 swlshiv/mailaudit 2026-10-29
 swlshiv/q_max 2026-09-29
-swlshiv/sillage 2026-11-25
