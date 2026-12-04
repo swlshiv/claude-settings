@@ -85,7 +85,7 @@ def _is_file_url(url) -> bool:
     return isinstance(url, str) and url.lstrip().lower().startswith("file:")
 
 
-def browser_file_open_hit(tool: str, tool_input) -> str:
+def _browser_file_url(tool: str, tool_input) -> str:
     """The `file:` URL (cut to 120 characters for the log) that this browser call opens, else ''. A navigate or
     preview_start names it in `url`. A browser_batch holds `actions`, each judged by its input `url` when its name
     is navigate or preview_start."""
@@ -104,6 +104,18 @@ def browser_file_open_hit(tool: str, tool_input) -> str:
             if _is_file_url(url):
                 return url[:120]
     return ""
+
+
+def early_hit(call):
+    """Rule agent-browser-file-open: refuse an agent's call that opens a `file:` URL in the built-in browser. The app's
+    card for it has no timeout and no one answers it for an agent. The main session passes: a person sees its card.
+    guard.py runs this ahead of agent-no-mcp-tools, so an agent's file: open on a cloud-linked name gets this remedy;
+    a `hit` would run after it. An override lifts it."""
+    if not call.payload.get("agent_id"):
+        return
+    file_url = _browser_file_url(call.tool, call.tool_input)
+    if file_url:
+        guard_core.refuse(call.tool, "deny", "agent-browser-file-open", BROWSER_FILE_OPEN_REASON, file_url)
 
 
 LANE_EFFORT_REASON = (

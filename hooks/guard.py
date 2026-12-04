@@ -1207,8 +1207,6 @@ while True:
             AGENT_NO_MCP_REASON,
             mcp_allow_entries,
             mcp_allow_covers,
-            BROWSER_FILE_OPEN_REASON,
-            browser_file_open_hit,
             LANE_EFFORT_REASON,
             LANE_REPO_TAG_REASON,
             LANE_START_SETTINGS_REASON,
@@ -3873,13 +3871,10 @@ def judge(payload) -> None:
     if payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS:
         refuse(tool, "deny", "agent-no-remote-tools", AGENT_NO_REMOTE_REASON, tool)
 
-    # 8b2. agent-browser-file-open. An agent never opens a file: URL in the built-in browser: the app's card for it has no
-    # timeout and no one answers it. Keyed on a truthy agent_id, as 8b is, and before 8c (agent-no-mcp-tools) so its remedy (`shoot --file`) is the
-    # one an agent reads. The main session passes: a person sees its card. An override lifts it.
-    if payload.get("agent_id"):
-        file_url = browser_file_open_hit(tool, tool_input)
-        if file_url:
-            refuse(tool, "deny", "agent-browser-file-open", BROWSER_FILE_OPEN_REASON, file_url)
+    # 8b2. agent-browser-file-open (guard_rule9.early_hit). It runs before 8c, so an agent's file: open on a cloud-linked
+    # browser name is refused with its own remedy, and not as an unlisted MCP tool.
+    guard_core.run_family_hits(("guard_rule9",), "early_hit", payload, tool, tool_input, cwd, session_id_of(payload),
+                               agent_role(payload), payload.get("transcript_path") if isinstance(payload.get("transcript_path"), str) else "")
 
     # 8c. agent-no-mcp-tools. An agent's call to an MCP tool that the allow list does not cover would raise a permission
     # prompt that no one answers. The claude-code-remote server is judged by 8b, which refuses its outward tools first;
