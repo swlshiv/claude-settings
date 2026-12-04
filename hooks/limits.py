@@ -100,6 +100,9 @@ def _check_row(row, index):
         if NAMES_SELF_PICK.search(row[field]):
             raise LimitsError("%s: field '%s' names a lane, a session or a self-pick as the picker, so no outsider or "
                               "owner stands behind the number" % (where, field))
+    platform = row.get("platform")
+    if platform is not None and (not isinstance(platform, str) or not platform):
+        raise LimitsError("%s: field 'platform' is not a platform name" % where)
     names = row.get("fields")
     if names is not None and (not isinstance(names, list) or not all(isinstance(n, str) and n for n in names)):
         raise LimitsError("%s: field 'fields' is not a list of field names" % where)
@@ -135,6 +138,16 @@ def limit(limit_id, path=None):
         if row["id"] == limit_id:
             return row["value"]
     raise KeyError(limit_id)
+
+
+def platform_limit(base, platform, path=None):
+    """The value of the row for `base` on `platform` (a sys.platform name such as "darwin"), or None when no row has that
+    platform. A row is one when its id is `base-<platform>` and its field 'platform' names it. A platform with no row has
+    no limit, so its caller judges nothing."""
+    for row in rows(path):
+        if row.get("platform") == platform and row["id"] == "%s-%s" % (base, platform):
+            return row["value"]
+    return None
 
 
 def field_cap(field, path=None):

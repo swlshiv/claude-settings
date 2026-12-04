@@ -34,15 +34,20 @@ BUSY_SRC = "import time\nwhile time.process_time() < 0.5: pass\n"  # a busy loop
 CPU_FLOOR_S = 0.2  # a run's cpu_s must be above this: a child's own start is far below it, the busy loop is 0.5 s
 GRANT_KINDS = ("taken", "takeover", "unread", "nested", "skip", "timeout", "refused", "stopped", "error")
 CALLER_VARS = ("CI", "GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE", "COMPILE_SLOTS", "COMPILE_SLOT_HELD", "COMPILE_QUEUE_CPUS",
-               "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S")
+               "COMPILE_QUEUE_HOST", "COMPILE_QUEUE_FROM_SIM_TEST", "COMPILE_QUEUE_WAIT_S", "COMPILE_QUEUE_LOAD_PER_CPU",
+               "COMPILE_QUEUE_PLATFORM")
 QUEUE_HOST = "cpu-test-host"  # COMPILE_QUEUE_HOST: the host id is fixed, so no case reads the hardware id
+QUIET_LOAD = "0.5"  # the CPU stand-in every case pins: well under the darwin row's 4.0, so no case waits on this host's load
+QUIET_PLATFORM = "darwin"  # the platform whose row judges the stand-in
 NUMBER = r"^[0-9]+(\.[0-9]+)?$"
 
 
 def clean_env(config, **extra):
-    """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, then `extra`."""
+    """The caller's environment with the queue's own variables stripped, CLAUDE_CONFIG_DIR at `config`, the CPU stand-ins pinned
+    quiet, then `extra`. A case outside CpuWaitTest that reads the host's live load at 4.0 per CPU would hang to HANG_S."""
     env = {key: value for key, value in os.environ.items() if key not in CALLER_VARS}
-    env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST)
+    env.update(CLAUDE_CONFIG_DIR=config, COMPILE_QUEUE_HOST=QUEUE_HOST,
+               COMPILE_QUEUE_LOAD_PER_CPU=QUIET_LOAD, COMPILE_QUEUE_PLATFORM=QUIET_PLATFORM)
     env.update(extra)
     return env
 
@@ -338,6 +343,58 @@ class WaitsAndWorkTest(CompileCpuCase):
         self.assertEqual(proc.returncode, 2, "exit %s for a bad --work label, want 2" % proc.returncode)
         self.assertIn("--work takes letters", proc.stderr, "the refusal does not name the label rule: %s" % proc.stderr.strip())
         self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
+
+
+class CpuWaitTest(CompileCpuCase):
+    """The compile queue waits while the CPU is over its row (owner B1 a, 18:02 CST Dec 3 2026: the brake's compile-queue
+    action is "wait"). Two stand-ins are injected, so no case reads this host's load or platform: COMPILE_QUEUE_LOAD_PER_CPU
+    is the 5-minute load per CPU, and COMPILE_QUEUE_PLATFORM is the platform whose row judges it. Whether the command ran
+    is read from a marker file the command writes, so the case needs no message text from the queue."""
+
+    def run_at(self, marker_name, per_cpu, platform):
+        """Runs `run` with the reading and platform injected. Returns (the process, whether the command ran)."""
+        marker = os.path.join(self.config, marker_name)
+        proc = self.run_queue([], [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close()", marker],
+                              COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_PLATFORM=platform, COMPILE_QUEUE_WAIT_S="0.5")
+        return proc, os.path.exists(marker)
+
+    def test_a_run_waits_and_does_not_start_its_command_at_a_darwin_load_per_cpu_of_4_0(self):
+        proc, ran = self.run_at("ran-under", "3.9", "darwin")
+        self.assertTrue(ran, "scope: the command did not run at a darwin load per CPU of 3.9, under the row's limit of 4.0, "
+                             "so the 4.0 case below proves nothing: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
+        proc, ran = self.run_at("ran-at", "4.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 4.0 (the row's limit): the queue must wait, not start it")
+        self.assertNotEqual(proc.returncode, 0, "exit 0 at a darwin load per CPU of 4.0: a run that waits must not read as granted")
+
+    def test_control_a_platform_with_no_row_judges_no_cpu(self):
+        proc, ran = self.run_at("ran-linux", "9.0", "linux")
+        self.assertTrue(ran, "the command did not run on linux at 9.0 per CPU: linux has no CPU row, so it judges no CPU")
+        self.assert_exit(proc, 0)
+
+    def test_an_unreadable_store_still_waits_at_a_darwin_load_per_cpu_of_9_0(self):
+        """The CPU wait does not depend on the slot: a store that cannot be read still waits while the CPU is over its row.
+        `state` is a file, so the queue cannot make or read its store. The scope run at 0.5 per CPU shows that the same store
+        runs a command when the CPU is under the row, so the 9.0 result is the wait's."""
+        with open(os.path.join(self.config, "state"), "w", encoding="utf-8") as handle:
+            handle.write("a file where the state folder belongs\n")
+        proc, ran = self.run_at("ran-under", "0.5", "darwin")
+        self.assertTrue(ran, "scope: the command did not run with an unreadable store at 0.5 per CPU, so the store case proves "
+                             "nothing: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
+        proc, ran = self.run_at("ran-at", "9.0", "darwin")
+        self.assertFalse(ran, "the command ran with an unreadable store at a darwin load per CPU of 9.0: the queue skipped the CPU "
+                              "wait because the store was unread")
+        self.assertEqual(proc.returncode, 1, "exit %s with an unreadable store at 9.0 per CPU, want 1: the bounded wait ends in a "
+                         "timeout" % proc.returncode)
+
+    def test_control_a_readable_store_waits_at_a_darwin_load_per_cpu_of_9_0(self):
+        """The control for the unreadable store: with a readable store the same 9.0 reading waits and exits 1, so the store case
+        above fails on the store and not on the wait itself."""
+        proc, ran = self.run_at("ran-readable", "9.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 9.0 with a readable store: the queue did not wait")
+        self.assertEqual(proc.returncode, 1, "exit %s with a readable store at 9.0 per CPU, want 1: the bounded wait ends in a "
+                         "timeout" % proc.returncode)
 
 
 if __name__ == "__main__":
