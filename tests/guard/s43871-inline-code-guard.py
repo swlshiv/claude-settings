@@ -378,6 +378,20 @@ sh("inline silent-write: os.system runs a commit with its stdout discarded, refu
    carries="a redirect silences", cwd=GITMAIN)
 TEMP_DIR = None   # back to the system temp, as the sections before this one leave it
 
+# --- shared-tree: a `cd` into another checkout, built from strings joined inside python -c or node -e, is judged as the
+# typed cd is (rule other-checkout, judge_inline_calls). The strings are joined before the line is read, so the rule judges
+# the whole line. The control joins a cd into the session's own checkout, which stays allowed.
+FAMILY = "shared-tree"
+sh("inline other-checkout: python joins a cd into another checkout from strings, then os.system, refused",
+   "python3 -c 'import os; os.system(\"cd \" + \"" + slash(GITMAIN) + "\" + \" && " + VCS + " status\")'",
+   "deny", "other-checkout", cwd=GITWT)
+sh("inline other-checkout: node joins a cd into another checkout from strings, then execSync, refused",
+   "node -e 'require(\"child_process\").execSync(\"cd \" + \"" + slash(GITMAIN) + "\" + \" && " + VCS + " status\")'",
+   "deny", "other-checkout", cwd=GITWT)
+sh("inline other-checkout control: python joins a cd into the own checkout from strings, allowed",
+   "python3 -c 'import os; os.system(\"cd \" + \"" + slash(GITWT) + "\" + \" && " + VCS + " status\")'",
+   "allow", cwd=GITWT)
+
 # Controls: inline code that runs ls, or prints a file's text with no delete and no env read, stays allowed. The
 # mkdtemp rmtree control is the existing row above.
 FAMILY = "misc"
