@@ -1,3 +1,13 @@
+## #4288 merged c9207a7e9e, 09:15 CST Dec 4 (Mac lane)
+
+The sim-test suite now runs on pull requests. Step "sim-test fixture suite" in ubuntu job checks-rest runs `bash lint/test_sim_test.sh` when the shell_macos scope flag is set. ci-scope.sh sets that flag for the suite's import closure (hooks/* and guard family). No macOS leg was added (owner Nov 16, e3ed456919). Why: #4247 broke cases 53/87/132 on main unseen.
+
+- First Linux run of the suite: PASS, 5 min 24 s (checks-rest, head cdacd06).
+- Agents: test-author (red case, then fix), builder (ci-scope, step), reviewer round 1 PASS.
+- Pace: 2 h 05 min from first lane commit (07:10) to merge. 8 agents, at most 1 at once. 47 min with no agent running (CI wait and the compaction-audit hold). Load-brake refusals: none.
+- Open nits, going into a follow-up note: F1 ci-scope.sh:103 hooks/* arm sets shell_macos for ~30 hooks files the suite never reads (cost only); F2 touched-tests.py:104 says "checks job", the step is in checks-rest, and ci-scope.sh:115-117 still says shell-macos only; F3 lint/test_ci_scope.py SIM_SUITE_ROOTS omits bin/compile-queue.
+- Filed: none yet (note owed: docs/notes/test-comments-old-macos-counts.md goes stale too).
+
 ## 06:59 CST Dec 4: PR 4286 merged as 120132276 (sim-test-stub-ncpu)
 
 - Tests only. lint/test_sim_test.sh's sysctl stub now answers hw.ncpu, so load cases hold on any host (with host CPUs forced to 64, 8 cases failed on main, 0 on the branch). copy_tool now copies the hooks sim-lease imports; cases 53, 87, 132 had been failing on main since PR 4247. Retired 100/60 wording gone; the slot-2 sim-lease case re-pointed to the per-CPU limit at 10 CPUs.
