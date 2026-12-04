@@ -12,9 +12,9 @@ from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the one hang definitio
 # the recommended default); quoted and heredoc text that only mentions the command. UNGUARDED GAP (allowed, pinned): a cancel in the
 # middle of a long step whose last step ended past the window passes, because the rule reads the last step end, not the step's age.
 #
-# THE WINDOW. HANG_SECONDS_DEFAULT is the one hang definition (hooks/_nowindow.py). The pick is the Mac lane's and the Sim Manager's,
-# after a refuter consult (question 95, 02:57 CST Dec 4 2026), not an owner ruling. The premise check below stops the run if a
-# case's age sits on the wrong side of it.
+# THE WINDOW. HANG_SECONDS_DEFAULT is the one hang definition (hooks/_nowindow.py). The window's use here is a pick that decision
+# run-cancel records, made after a refuter consult (question 95). The premise check below stops the run if a case's age sits on the
+# wrong side of it.
 #
 # THE CLOCK. Every case runs with LOCAL_TIME_NOW set to RUNC_NOW, the instant the cancel lands, so the guard's "now" is the
 # hook clock (local_time.clock) and no verdict reads the real time. The steps are cut from RUNC_NOW: 37 s and 24 s before it for
