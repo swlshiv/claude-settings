@@ -17,7 +17,7 @@ a turn end in these cases:
     (KIND_WORDS: the home each kind without a file home takes);
   - a ruling or task item, open or closed, whose home is not a file under a home of its kind
     (HOME_KINDS, paths from lint/layout.py for the repo of the hook's cwd) that some branch's tree
-    holds, a ledger branch left out (ruling_home.value_resolves). Memory and the handoff hold only in-flight notes, so they
+    holds (a ledger branch does not count; ruling_home.value_resolves). Memory and the handoff hold only in-flight notes, so they
     never count for these two kinds (rule building-memory-is-short-term). A home outside them is
     reported as "<path> is not a tracked <kind> home", with the homes listed (kind_homes). A task item,
     open or closed, may instead name `step:<slug>`: it passes when roadmap/data/steps/<slug>.json is a blob
@@ -103,7 +103,7 @@ a turn end in these cases:
     fails passes the block;
   - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks (a ledger branch does not count),
     `step:<slug>` (roadmap/data/steps/<slug>.json, resolved by ruling_home.value_resolves), `page:<n>`
-    or `not-a-grant`. `noted` and `process-only` are not one. An item is closed by `[closed]` as a
+    or `not-a-grant`. `noted` and `process-only` are not one. The refusal says a ledger sheet is not a home. An item is closed by `[closed]` as a
     whole token after the home, with trailing text allowed (CLOSED_TOKEN), or by `[closed]` at the
     line end. A closed `[question] -> answered` is never checked. Risk kind: likely risk. F88 (a
     closed note with no step, record or answer behind it) is the related incident, not a measured
@@ -581,7 +581,7 @@ class Homes:
         if reason:
             return reason
         if not ruling_home.value_resolves(rel, root):
-            return "%s [%s]: its home is not a file that git tracks on any branch but a ledger branch" % (item_id, kind)
+            return "%s [%s]: its home is not a file that any non-ledger branch tracks" % (item_id, kind)
         return None
 
     @staticmethod
@@ -684,7 +684,8 @@ class Homes:
     @staticmethod
     def _closed_reason(item_id):
         return ("%s [note] is closed with no home: a closed note needs a tracked file, `step:<slug>` naming a"
-                " step file that some branch holds, `page:<n>`, `not-a-grant` or `not-page-form`" % item_id)
+                " step file that some branch holds, `page:<n>`, `not-a-grant` or `not-page-form`."
+                " A ledger sheet is not a home: a file that only a ledger branch holds does not count" % item_id)
 
     def step_names_template(self, root, branch, slug):
         """True when the step file `slug` at origin/<branch> holds TEMPLATE_DIR, False when it holds none. None when
