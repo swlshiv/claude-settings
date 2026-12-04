@@ -13,7 +13,9 @@
 # merge guard reads as a ready run (merge.READY_PASS_FMT).
 # PR_BODY: the PR description. Set, the records step (merge.RECORDS_STEP) runs with it and its verdict counts. Not set, that step is not run:
 # one `not run NAME: ...` line, no pass, no fail, no unknown, no weight on the exit code.
-# Output: one `pass|fail|unknown NAME` line per check, then one summary line. Exit 0 all pass, 1 any fail, 2 any unknown. A read that
+# Output: one `pass|fail|unknown NAME` line per check, then one summary line. Exit 0: no fail, no unknown, and at least one pass. A `skip` row (CI's scope job
+# skipping a step for this diff) counts with the passes, as the ready pass counts it (decision lanes-run-no-full-ci-job); a run of only skips exits 2.
+# Exit 1: any fail. Exit 2: any unknown. A read that
 # cannot run (no checkout, a copy with no hooks/, a bad call, no readyChecks declared) prints `unknown cheap-lints: <why>` and exits 2,
 # never 1: no list is no proof, never a pass. Report an exit 2 as unknown.
 # A check that FAILs also reads the base, the merge base of HEAD and origin/<base> (merge.base_read_phrases), not the base's tip: its row says `(passes on <sha9>: this change broke it)`, `(also fails on <sha9>)`
@@ -100,7 +102,7 @@ def main(argv):
         print("unknown cheap-lints: no row left to run after the scoped-out steps, so nothing ran")
         return 2
     rows, (state, lines, log) = merge.pre_ready_rows(top, 0, base, checks, None, body)
-    bad = [r for r in rows if r[0] != "pass"]
+    bad = [r for r in rows if r[0] not in ("pass", "skip")]  # a skip is the scope skip: a pass, as run_ready_checks reads it
     if bad:
         print("\n".join(log))  # each row above names its failing check; the log holds the detail
     print("cheap-lints%s: %d of %d checks pass against origin/%s%s" % (" --diff" if diff else "", len(rows) - len(bad), len(rows), base,
