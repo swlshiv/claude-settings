@@ -17,7 +17,7 @@ since --base, minus the exclude folders. It reads the lint/ and hooks/ folders o
 which GitHub fetches whole at the pinned sha.
 --list-lines (off by default; decision source-prose-lint-ships-dark) also runs lint/check_list_lines.py on the Python and shell
 lists the change adds an item to, against --base, minus the exclude folders. The action.yml has no input for it yet."""
-import argparse, json, os, re, shutil, subprocess, sys
+import argparse, json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = ".code-check.json"
@@ -352,26 +352,59 @@ def mjs_import_problems(lines, stderr=""):
     return kept
 
 
+def mjs_tsconfig(files, root):
+    """The text of the tsconfig for the mjs check: the compiler options, and the tracked .mjs as `files`, so the list stays
+    off the command line (Windows cmd.exe shims cap it near 8191 characters, and tsc reads no response file). It sits in a
+    temp folder, so the files are absolute. The default type folders resolve from the tsconfig's own folder, so typeRoots
+    names every node_modules/@types from the root up, which is where tsc looks for a cwd at the root."""
+    roots, here = [], os.path.abspath(root)
+    while True:
+        types = os.path.join(here, "node_modules", "@types")
+        if os.path.isdir(types):
+            roots.append(types.replace(os.sep, "/"))
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+    options = {"noEmit": True, "allowJs": True, "checkJs": True, "module": "nodenext", "moduleResolution": "nodenext",
+               "resolveJsonModule": True, "noUncheckedSideEffectImports": True, "skipLibCheck": True, "typeRoots": roots}
+    names = [os.path.join(os.path.abspath(root), n).replace(os.sep, "/") for n in files]
+    return json.dumps({"compilerOptions": options, "files": names}, indent=1)
+
+
 def run_mjs_imports(ctx):
-    # No tsconfig is written. nodenext reads .mjs as an ES module, as node does; the files are the tracked .mjs only.
+    # nodenext reads .mjs as an ES module, as node does; the files are the tracked .mjs only. The command ends at `-p`:
+    # execute writes the tsconfig from the 4th item into its own temp folder, runs there, and removes it. Not the repo
+    # root: a file there could be staged, picked up by another tool, or left behind by a killed run. tsc runs with the
+    # root as cwd, so the paths it prints are relative to the root.
     files = [n for n in ctx["files"] if n.endswith(".mjs")]
-    flags = ["--noEmit", "--allowJs", "--checkJs", "--module", "nodenext", "--moduleResolution", "nodenext",
-             "--resolveJsonModule", "--noUncheckedSideEffectImports", "--skipLibCheck", "--pretty", "false"]
-    return ("mjs-imports", tool(ctx["std"], "typescript") + flags + files, mjs_import_problems) if files else None
+    cmd = tool(ctx["std"], "typescript") + ["--pretty", "false", "-p"]
+    return ("mjs-imports", cmd, mjs_import_problems, lambda root: mjs_tsconfig(files, root)) if files else None
 
 
 RUNNERS = {"ruff": run_ruff, "mypy": run_mypy, "shellcheck": run_shellcheck, "tsc": run_tsc, "astro-check": run_astro_check,
            "mjs-imports": run_mjs_imports}
 
 
-def execute(name, cmd, root, keep=None):
+def execute(name, cmd, root, keep=None, project=None):
     """Runs each command; a nonzero exit is a problem. keep (lines -> the lines that are problems) narrows the
     stdout of a tool whose other findings are out of scope (it also gets stderr, for its no-output message); with
     keep, an exit with no kept line passes. A tool that exits nonzero with nothing on stdout is asked `--version`: one
     that cannot answer never started (pipx or npx with no route to the index), so it reads `could not start`, which
     ci-job reads as unknown; one that answers started, and its failure, stderr alone included, is a problem. A tool
-    that printed diagnostics on stdout started, so it is not asked."""
+    that printed diagnostics on stdout started, so it is not asked. project (root -> tsconfig text) is written to a fresh temp
+    folder for the run, and its path ends each command."""
     cmds = cmd if cmd and isinstance(cmd[0], list) else [cmd]
+    if not project:
+        return run_commands(name, cmds, root, keep)
+    with tempfile.TemporaryDirectory(prefix="code-check-") as folder:
+        config = os.path.join(folder, "tsconfig.json")
+        with open(config, "w", encoding="utf-8") as f:
+            f.write(project(root))
+        return run_commands(name, [c + [config] for c in cmds], root, keep)
+
+
+def run_commands(name, cmds, root, keep):
     for c in cmds:
         try:
             p = sh(c, root)

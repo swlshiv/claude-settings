@@ -109,7 +109,7 @@ jobs:
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("windows-latest", "macos-latest", "ubuntu-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 2`), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
+    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
