@@ -22,9 +22,9 @@ Contract, from decision guard-hooks-fail-closed:
   CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = "1", both as strings.
 - Python launcher: every command hook that runs a script through a `g="..."` assignment never
   execs a python candidate whose `command -v` path contains `/WindowsApps/`. The Microsoft Store
-  alias there hangs the guard for 30 s. A stub alias ahead of a real python must be
-  skipped, so every wrapper runs the real one. With only the alias on PATH, a guard exits 2 with
-  the no-python remedy and an advisory hook exits 0.
+  alias there hangs the guard for 30 s. For each name, the first PATH hit decides: an alias there
+  skips that name, and no later folder is searched for it. Every wrapper picks what main's walk
+  picks. With only the alias on PATH, a guard exits 2 with the no-python remedy and an advisory hook exits 0.
 - The guard split: a copied guard.py takes split_segments from its
   own guard_core.py sibling, never the real one. With the sibling missing, a Bash call is refused with
   the reinstall step named (decision guard-hooks-fail-closed), and one fallback line naming
@@ -303,6 +303,11 @@ PATH_FIRST = 'if command -v cygpath >/dev/null 2>&1; then PATH=$(cygpath -up "$S
 def run_launcher(h, script, path_value):
     """Run one wrapper with the script present, so the python loop is reached. Rows that exit before
     python where their hook does nothing (xcrun missing, MINGW uname) get stubs that make it work."""
+    return run_text(command_of(h), script, path_value)
+
+
+def run_text(command, script, path_value):
+    """run_launcher for any command text, so main's walk runs on the same stubs as a live wrapper."""
     with tempfile.TemporaryDirectory() as cfg:
         write_file(os.path.join(cfg, script))
         tools = os.path.join(cfg, "tools")
@@ -312,7 +317,7 @@ def run_launcher(h, script, path_value):
         path = os.pathsep.join([path_value, tools])
         # The shell names Linux, to match the stub uname. A gate that reads OSTYPE sees Linux too, not this PC's cygwin.
         env = {"CLAUDE_CONFIG_DIR": cfg, "PATH": path, "STUB_PATH": path, "OSTYPE": "linux-gnu"}
-        return run_sh(PATH_FIRST + command_of(h), env, PAYLOAD)
+        return run_sh(PATH_FIRST + command, env, PAYLOAD)
 
 
 def launcher_real_ok(r):
@@ -329,6 +334,64 @@ def case_launcher(h, script, alias_first, exe=False):
             path = os.pathsep.join([alias_dir, real_dir]) if alias_first else real_dir
             r = run_launcher(h, script, path)
         return launcher_real_ok(r)
+    return check
+
+
+# main's launcher walk, pinned as text: the reference every live python launcher must pick the same interpreter as.
+# Pinned, not read from main at run time: main moves, and a test never reads origin/main.
+MAIN_WALK = ('g="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py"; [ -f "$g" ] || exit 0; '
+             'for p in python3 python; do c=$(command -v "$p" 2>/dev/null) || continue; '
+             'case "$c" in */WindowsApps/*) continue;; esac; exec "$c" "$g" --stop; done; exit 0')
+
+# PATH layouts for the parity rows: (name, [(folder, names)] in PATH order, the pick main's walk makes).
+# WindowsApps holds the Store aliases. A pick is the stub's line: "PICK <folder>/<name>", or "" for no stub. Git Bash's
+# `command -v` and the $0 of an exec'd .exe drop the extension, so the names here carry none.
+PARITY_FIXTURES = [
+    ("alias first then real python", [("WindowsApps", ("python3.exe", "python.exe")), ("real", ("python.exe",))], ""),
+    ("real python3 first", [("real", ("python3.exe", "python.exe")), ("WindowsApps", ("python3.exe", "python.exe"))],
+     "PICK real/python3"),
+    ("python3 only", [("real", ("python3.exe",))], "PICK real/python3"),
+    ("python only", [("real", ("python.exe",))], "PICK real/python"),
+    ("none", [("empty", ())], ""),
+]
+ALIAS_BODY = 'd=${0%/*}; echo "ALIAS ${d##*/}/${0##*/}"\nexit 9'
+PICK_BODY = 'd=${0%/*}; echo "PICK ${d##*/}/${0##*/}"'
+
+
+def make_pick_stubs(root, layout):
+    """Stubs for one PATH layout, in PATH order. A WindowsApps stub prints ALIAS and exits 9. Any other stub prints
+    PICK with its folder and file, so the line shows which file a launcher ran."""
+    dirs = []
+    for folder, names in layout:
+        d = os.path.join(root, folder)
+        os.makedirs(d, exist_ok=True)
+        dirs.append(d)
+        for name in names:
+            path = os.path.join(d, name)
+            write_file(path, "#!/bin/sh\n%s\n" % (ALIAS_BODY if folder == "WindowsApps" else PICK_BODY))
+            os.chmod(path, 0o755)
+    return dirs
+
+
+def case_same_pick(layout, expect):
+    """On one PATH layout, each live python launcher picks what main's walk picks. The pick is the stub's line, so a
+    launcher that runs no stub, or another one, differs. Exit codes are not compared: a guard exits 2 with no python
+    and an advisory hook exits 0. Main's pick is checked against the fixture's own expectation first, so a harness that
+    runs nothing for both cannot pass the parity."""
+    def check():
+        with tempfile.TemporaryDirectory() as stubs:
+            path = os.pathsep.join(make_pick_stubs(stubs, layout))
+            want = run_text(MAIN_WALK, "hooks/stall_watch.py", path).stdout.strip()
+            if want != expect:
+                return False, "main's walk picks %r, the fixture expects %r" % (want, expect)
+            wrappers = launcher_wrappers()
+            differ = []
+            for i, s, h in wrappers:
+                got = run_launcher(h, s, path).stdout.strip()
+                if got != want:
+                    differ.append("%s picks %r" % (i, got))
+        return not differ, "main's walk picks %r; %d of %d wrappers differ: %s" % (
+            want, len(differ), len(wrappers), "; ".join(differ[:3]))
     return check
 
 
@@ -992,11 +1055,11 @@ def build_cases():
         cases.append(("launcher control %s: real python alone runs REAL" % i, case_launcher(h, s, False)))
     for i, s, h in launcher_wrappers():
         cases.append(("launcher %s: WindowsApps python3 skipped, REAL runs" % i, case_launcher(h, s, True)))
-    for i, s, h in launcher_wrappers():
-        cases.append(("launcher exe control %s: real python.exe alone runs REAL" % i, case_launcher(h, s, False, exe=True)))
-    for i, s, h in launcher_wrappers():
-        cases.append(("launcher exe %s: WindowsApps python.exe ahead of real python.exe, alias skipped, REAL runs" % i,
-                      case_launcher(h, s, True, exe=True)))
+    if os.name == "nt":  # exe stubs use Windows file names; a POSIX [ -x ] test never finds python.exe
+        for i, s, h in launcher_wrappers():
+            cases.append(("launcher exe control %s: real python.exe alone runs REAL" % i, case_launcher(h, s, False, exe=True)))
+        for name, layout, expect in PARITY_FIXTURES:
+            cases.append(("launcher exe same pick as main, %s" % name, case_same_pick(layout, expect)))
     cases.append(("launcher alias-only guards: exit 2 with no-python remedy, no ALIAS", check_alias_only_guards))
     cases.append(("launcher alias-only advisory: exit 0, no ALIAS", check_alias_only_advisory))
     cases.append(("no advisory entry carries onFailure", check_advisory_no_onfailure))
