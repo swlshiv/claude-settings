@@ -1590,7 +1590,7 @@ class ShallowDeepen(unittest.TestCase):
                 else:
                     r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
                 kind, msg = undo_outcome(sh)
-                self.assertEqual(kind, "Liftable", "a failed deepen is not refused as unknown; the read is %s: %s" % (kind, msg))
+                self.assertEqual(kind, "Unread", "a failed deepen is not refused as Unread; the read is %s: %s" % (kind, msg))
 
     def test_control_full_clone_reads_both_fixtures(self):
         for revert, want in ((True, "Dropped"), (False, "clean")):
