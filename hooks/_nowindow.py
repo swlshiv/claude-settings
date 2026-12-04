@@ -413,7 +413,7 @@ def _launcher_of(k, shell, winpid):
 
 
 def keep_shell_job(winpid, stdin_fd=0, out=None):
-    """Windows: the shell-job keeper (decision stall-watch). Puts the shell `winpid` in a new job with no limit, prints one line that starts
+    """Windows: the shell-job keeper (decision windows-shell-job-keeper). Puts the shell `winpid` in a new job with no limit, prints one line that starts
     with SHELL_JOB_READY, then waits until the shell ends, or the Git launcher that started it ends (_launcher_of). If the shell wrote
     SHELL_JOB_RELEASE to stdin first (the original ended on its own), it exits and kills nothing: a daemon the original started runs on.
     Otherwise the shell was ended from outside, and it ends the job, so each child and grandchild of the shell ends with it. The shell

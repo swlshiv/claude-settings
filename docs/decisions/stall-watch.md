@@ -19,7 +19,7 @@ The session stall watch reports and never stops; a stop on a hang in CI and lane
 - For a background call whose payload has a valid `agent_id` (17 lowercase hex), the one addition is the
   agent marker: `export CLAUDE_AGENT_ID=<id>` and a newline ahead of the wrapper (a worktree agent's call gets
   the marker alone, with no wrapper), so each process the job execs holds the id (decision `when-a-worktree-may-be-removed`, the marker rule).
-- The wrapper, watcher and marker are posix only. On Windows a main-session background call gets the shell-job keeper rewrite instead, and a worktree agent's call is unchanged (decision `windows-shell-job-keeper`).
+- The wrapper, watcher and marker are posix only. On Windows a background call outside an agent worktree gets the shell-job keeper rewrite instead, and a worktree agent's call is unchanged (decision `windows-shell-job-keeper`).
 - The original command stays as unquoted top-level shell code inside `{ ... }`, so a settings deny rule
   still sees it. Allow rules still match a rewritten command.
 - The STALL line lists the job's shell and every process under it, parent first, so stopping them in line
@@ -255,8 +255,8 @@ The `--hook` path exits 0 and never refuses. The `--stop` path refuses a Stop fo
   "Successfully stopped task: <ID>" result of a TaskStop call. In the Stop check, a terminal notice whose summary ends with the
   waiting text does not count for an agent (see Waiting agents above).
 
-Reason: the PreToolUse path runs only at a tool call, and on Windows it gives a background call the shell-job keeper only (section
-"Windows: the shell-job keeper"), never the stall report. No process id exists for the job, so the age of its output file is the signal.
+Reason: the PreToolUse path runs only at a tool call, and on Windows it gives a background call the shell-job keeper only (decision
+`windows-shell-job-keeper`), never the stall report. No process id exists for the job, so the age of its output file is the signal.
 
 ## Long-agent guard: owner ruling, Nov 25, 2026
 

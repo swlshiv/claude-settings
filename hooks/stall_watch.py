@@ -60,7 +60,7 @@ Hook: stall_watch.py --hook
   never rewritten, with or without agent_id: Claude Code checks permission rules on a hook's rewritten
   input, so a rewrite would change what the rules see. A foreground agent call is unmarked. With no or
   a malformed agent_id the output is as before. Windows is unmarked (reads as unmarked, which keeps a
-  tree): a main-session background call gets the shell-job keeper rewrite (decision windows-shell-job-keeper),
+  tree): a background call outside an agent worktree gets the shell-job keeper rewrite (decision windows-shell-job-keeper),
   a worktree agent's call is unchanged. Cost: no new process start, no file written; one string prepend per background
   agent Bash call, inside the hook process that already runs per Bash call.
 
@@ -762,17 +762,23 @@ SHELL_JOB_READY_WAIT = 10  # time-pinned-ok: a start handshake, not a limit on t
 
 
 def shell_job_command(original):
-    """The Windows rewrite of a background call (decision stall-watch). The shell starts the keeper (_nowindow --shell-job) as a coprocess:
+    """The Windows rewrite of a background call (decision windows-shell-job-keeper). The shell starts the keeper (_nowindow --shell-job) as a coprocess:
     the keeper puts this shell in a job, then answers `ready` on its stdout. The original runs after that, in a subshell, as top-level
     shell code, so a settings deny rule still sees it. When it ends on its own the shell writes `release` to the keeper's stdin, so the
     keeper kills nothing; a shell ended from outside never writes it, and the keeper ends the job with the shell's children. If the
     keeper cannot start or does not answer, the original runs unchanged and keeps its return code. The start handshake is a
-    bounded read, the one wait. Stderr of the handshake and the release is dropped: a keeper failure must not show in the output."""
+    bounded read, the one wait: a hang guard, and a miss leaves that call without the kill guarantee. Stderr of the handshake and the
+    release is dropped: a keeper failure must not show in the output.
+    The keeper runs under the hook's own interpreter (sys.executable), as the posix wrapper does: a bare `python` can be the Store alias
+    that exits at once, which leaves the call unkept with no sign. The original's subshell keeps the coproc's two fds open. Closing them
+    there would need an `eval` of the fd numbers behind a guard (a failed coproc leaves COPROC unset, and an unguarded `exec <&-` would
+    close the call's own stdin), run ahead of every original. Nothing reads them: the keeper waits on the shell, not on end of its
+    stdin, so an open copy in a child delays nothing and ends nothing. The close would cost a risk on each call for no outcome."""
     if (len(original) - len(original.rstrip("\\"))) % 2 and eof_backslash_literal():
         original += "\\"
     keeper = os.path.join(os.path.dirname(os.path.realpath(__file__)), "_nowindow.py").replace("\\", "/")
     return (
-        "{ coproc python " + shlex.quote(keeper) + ' --shell-job "$(cat /proc/$$/winpid)"; IFS= read -r -t %d -u "${COPROC[0]}" _; } 2>/dev/null\n'
+        "{ coproc " + shlex.quote(sys.executable) + " " + shlex.quote(keeper) + ' --shell-job "$(cat /proc/$$/winpid)"; IFS= read -r -t %d -u "${COPROC[0]}" _; } 2>/dev/null\n'
         % SHELL_JOB_READY_WAIT
         + "(\n" + original + "\n\n)\nrc=$?; { trap '' PIPE; echo release >&\"${COPROC[1]}\"; } 2>/dev/null; exit $rc"
     )
@@ -780,8 +786,9 @@ def shell_job_command(original):
 
 def hook():
     # A background call on Windows gets the shell-job keeper (shell_job_command); the stall watch below is posix only, as it
-    # needs `&`, `$!`, `wait` and `ps`. A Windows call from a worktree agent is left unchanged and unmarked, as the harness refuses a
-    # wrapped call there (decision stall-watch). A process that reads unmarked keeps its tree (fail-safe).
+    # needs `&`, `$!`, `wait` and `ps`. A Windows call from a worktree agent is left unchanged and unmarked, because the harness
+    # refuses a wrapped call there on posix; on Windows that refusal is unmeasured (decision windows-shell-job-keeper).
+    # A process that reads unmarked keeps its tree (fail-safe).
     try:
         call = json.load(sys.stdin)
         inp = call["tool_input"]
