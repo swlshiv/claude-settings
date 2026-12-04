@@ -248,20 +248,20 @@ def citation_problem(test_id: str, root: str = ROOT, exists_only: bool = False):
 
     `exists_only` asks a weaker question: does the name exist in the file. Any def or literal
     `add`/`sh`/`check` registration of it passes, and no "runs" proof is made. It also takes the
-    pytest forms `path::Class::test_m` and `path::test_f[param]`. An id whose file is not .py is
-    unknown, so it returns None and starts no node.
+    pytest forms `path::Class::test_m` and `path::test_f[param]`. An id whose file is not .py
+    passes when the file exists and holds the literal case name, and starts no node.
     """
     path, sep, name = test_id.partition("::")
     if not sep or not name:
         return f"test id {test_id!r} is not `path::name`."
-    if exists_only:
-        if not path.endswith(".py"):
-            return None
+    if exists_only and path.endswith(".py"):
         raw, name = name, re.sub(r"\[[^\]]*\]$", "", name.replace("::", "."))
     full = os.path.join(root, path)
     if not os.path.exists(full):
         return f"test file `{path}` does not exist."
     text = read(full)
+    if exists_only and not path.endswith(".py"):
+        return None if name in text else f"`{path}` does not hold the case name {name!r}."
     if path.endswith(".mjs"):
         if "node:test" in text:
             cmd, env = ["node", "--import", NODE_TEST_STUB, full], None
