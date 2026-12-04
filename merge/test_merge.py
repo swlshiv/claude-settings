@@ -15610,12 +15610,14 @@ def api_job(name, conclusion, minutes):
 
 class JobCapByCheckName(Env):
     """The cap of a matrix leg is found by its check-run name, as the callers look it up. The job is keyed by its name text, and
-    `get` matches `run (windows-latest)` against that key; an exact key wins. The cap is 60 in lane-touched-tests.yml, and a plain job id still maps."""
+    `get` matches `run (windows-latest)` against that key; an exact key wins. The fixture's matrix job caps at 60 minutes, and a plain job id still maps."""
     read = JobCapWarning.read  # the one step that captures what a caller prints (JobCapWarning)
 
     def setUp(self):
         super().setUp()
-        push_base(self, {".github/workflows/lane-touched-tests.yml": LANE_TOUCHED.read_text(encoding="utf-8")})
+        # Fixture caps, not lane-touched-tests.yml: its run job has no cap since ruling 102a (owner, 15:30 CST Dec 4, 2026).
+        push_base(self, {".github/workflows/matrix.yml": cap_workflow(60, job="run", name="run (${{ matrix.os }})"),
+                         ".github/workflows/touched.yml": cap_workflow(5, job="touched")})
 
     def test_checks_warns_a_matrix_leg_over_70_percent_of_its_cap(self):
         for leg in MATRIX_LEGS:
