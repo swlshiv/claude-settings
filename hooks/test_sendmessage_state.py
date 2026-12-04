@@ -1281,22 +1281,22 @@ class CostTests(unittest.TestCase):
     def test_a_plain_message_to_a_busy_receiver_costs_two_model_calls_and_one_reader_child(self):
         run = self.hook(self.send("peer", "Done"), state="busy")
         self.assertEqual(len(run["models"]), 2, "the wording call and the busy call; got %r" % run["models"])
-        row = limits.limit("command-hook-timeout")  # ruling 86e: both calls take the row, no margin (fail-open judge)
-        self.assertEqual(sorted(m["timeout"] for m in run["models"]), sorted([row, row]),
-                         "the two calls wait %r s, want the command-hook-timeout row's %r s each"
-                         % (sorted(m["timeout"] for m in run["models"]), row))
+        # The send-message judge keeps its inner limits in this PR (ruling 86e, PR 1 scope): the busy call 25 s and the
+        # wording call 30 s. Literals, so a change to the hook's constants fails here.
+        self.assertEqual(sorted(m["timeout"] for m in run["models"]), sorted([25, 30]),
+                         "the busy call waits 25 s and the wording call 30 s; got %r"
+                         % sorted(m["timeout"] for m in run["models"]))
         self.assertEqual(cost_probe.names(run["children"]), ["node"],
                          "one reader child and no other; got %r" % run["children"])
         self.assertEqual(run["files"], [], "the reader writes no file under the config dir")
 
-    def test_the_wording_call_the_busy_call_and_their_join_take_the_row_on_every_platform(self):
-        # Ruling 86e: a fail-open judge's calls and the join that waits for them take the command-hook-timeout row, with no
-        # margin. main() runs in this process with its calls stubbed, so the case holds on Windows too, where the POSIX
-        # cost case above does not run.
+    def test_the_busy_wording_and_join_keep_main_inner_limits_on_every_platform(self):
+        # Control (ruling 86e, PR 1 scope): the busy call 25 s, the wording call 30 s, and the join that waits for the wording
+        # call 35 s. The hook's own limit is the row; these inner limits are not. main() runs in this process with its calls
+        # stubbed, so the case holds on Windows too, where the POSIX cost case above does not run.
         import contextlib
         import io
         import threading
-        row = limits.limit("command-hook-timeout")
         calls, joins = [], []
 
         def fake_ask(answers, key, prompt, **kwargs):
@@ -1316,9 +1316,50 @@ class CostTests(unittest.TestCase):
                 mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(io.StringIO()):
             code = self.sm.main()
         self.assertEqual(code, 0, "an ok wording and an ok busy answer allow the send")
-        self.assertEqual(sorted(calls), sorted([("busy", row), ("wording", row)]),
-                         "the busy and wording calls wait %r, want the command-hook-timeout row's %r s each" % (calls, row))
-        self.assertEqual(joins, [row], "the join that waits for the wording call waits the row's %r s, got %r" % (row, joins))
+        self.assertEqual(sorted(calls), [("busy", 25), ("wording", 30)],
+                         "the busy call waits 25 s and the wording call 30 s; got %r" % (calls,))
+        self.assertEqual(joins, [35], "the join that waits for the wording call waits 35 s; got %r" % (joins,))
+
+    def test_a_wording_refusal_prints_inside_the_app_cut_when_the_busy_call_runs_to_its_limit(self):
+        # The wording call refuses while the busy call still runs. main() prints that refusal only after the busy call
+        # returns, so the busy call's limit sets when it prints. That limit must end inside the app's cut for this hook (the
+        # command-hook-timeout row), or the app kills the hook first and the send passes. The clock is fake: the busy stub
+        # adds the limit it was given, and no wall-clock time passes. main() runs in this process, so the case holds on
+        # Windows too.
+        import contextlib
+        import io
+        import threading
+        row = limits.limit("command-hook-timeout")
+        reason = "this message is mid-task talk to a busy receiver"
+        clock = {"seconds": 0}
+        wording_done = threading.Event()
+
+        def fake_ask(answers, key, prompt, **kwargs):
+            if key == "wording":
+                answers[key] = ({"ok": False, "reason": reason}, None)
+                wording_done.set()
+                return
+            wording_done.wait(60)  # a hang guard far above the run: the busy call answers only after the wording refusal
+            clock["seconds"] += kwargs.get("timeout") or 0  # the busy call runs to the limit it was given
+            answers[key] = (None, "TimeoutExpired: the busy call ran to its limit")
+
+        payload = json.dumps({"session_id": "cost-refuse", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(self.folder(), "config")}), \
+                mock.patch.object(self.sm, "ask", fake_ask), \
+                mock.patch.object(self.sm, "receiver_state", lambda to: "busy"), \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(out):
+            try:
+                self.sm.main()
+            except SystemExit:  # guard_core.refuse prints its deny and exits
+                pass
+        printed = out.getvalue()
+        self.assertIn('"deny"', printed, "the wording refusal prints a deny; stdout %r" % printed[:300])
+        self.assertIn(reason, printed, "the deny carries the wording refusal's reason; stdout %r" % printed[:300])
+        self.assertLess(clock["seconds"], row,
+                        "the refusal prints when the busy call returns, at %r s, but the app cuts the hook at %r s"
+                        % (clock["seconds"], row))
 
     @POSIX_ONLY
     def test_a_plain_message_to_an_idle_receiver_costs_one_model_call_and_one_reader_child(self):
