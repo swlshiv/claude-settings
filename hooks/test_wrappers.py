@@ -6,8 +6,8 @@ Run it from the repository root:
     python hooks/test_wrappers.py
 
 Contract, from decision guard-hooks-fail-closed:
-- The two guard entries (PreToolUse guard; PermissionRequest rm_prompt_answer) carry no `onFailure`:
-  a timeout under load must not refuse every call.
+- The guard entries (the PreToolUse guard; each PermissionRequest entry that runs rm_prompt_answer, one for Bash and one for
+  mcp__ tools) carry no `onFailure`: a timeout under load must not refuse every call.
 - A guard whose script is missing exits 2 and prints a remedy line naming install.sh and install.ps1.
 - A guard whose script exists but has no python on PATH exits 2. Its remedy line names "Python"
   and both installers, so the reader installs Python 3 before running either one.
@@ -67,11 +67,13 @@ SETTINGS = os.environ.get("WRAPPERS_SETTINGS_UNDER_TEST") or os.path.join(HERE, 
 HELPER = os.environ.get("REFRESH_HELPER_UNDER_TEST") or os.path.join(HERE, "..", "merge", "install_from_main.sh")
 SH = shutil.which("sh")
 
-# guard script -> the event whose entry must run it
+# guard script -> the event whose entries must run it
 GUARDS = {
     "hooks/guard.py": "PreToolUse",
     "hooks/rm_prompt_answer.py": "PermissionRequest",
 }
+# guard script -> how many entries in that event run it: rm_prompt_answer.py answers a Bash prompt and an mcp__ prompt, one entry each
+ENTRY_COUNT = {"hooks/guard.py": 1, "hooks/rm_prompt_answer.py": 2}
 # scripts in the advisory class: they never deny
 MOVED = ("hooks/stall_watch.py", "hooks/sim_boot_record.py")
 ADVISORY_EVENTS = ("SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse", "SubagentStop")
@@ -98,11 +100,10 @@ def command_of(h):
     return h.get("command") or ""
 
 
-def guard_entry(settings, script):
-    """The one entry in the guard's event whose command runs the script, or None."""
+def guard_entries(settings, script):
+    """Every entry in the guard's event whose command runs the script: one for each matcher the script is wired to."""
     needle = "/%s\"" % script  # the commands read "$g" = "${CLAUDE_CONFIG_DIR...}/hooks/guard.py"
-    hits = [h for ev, h in hook_entries(settings) if ev == GUARDS[script] and needle in command_of(h)]
-    return hits[0] if len(hits) == 1 else None
+    return [h for ev, h in hook_entries(settings) if ev == GUARDS[script] and needle in command_of(h)]
 
 
 def entries_running(settings, script):
@@ -127,47 +128,56 @@ def remedy_ok(r, reason):
     return True, "exit 2, remedy names %r and install.sh and install.ps1" % reason
 
 
-def case_on_failure(script):
+def each_guard_entry(script, check_entry):
+    """A case that runs check_entry(h) on every entry that runs the script, and fails when none does. The number of entries is
+    pinned by check_guard_entry_count, so each case here names only what one entry does wrong."""
     def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single %s entry for %s" % (GUARDS[script], script)
-        got = h.get("onFailure")
-        return got is None, "onFailure is %r" % got
+        hits = guard_entries(load(), script)
+        if not hits:
+            return False, "no %s entry runs %s" % (GUARDS[script], script)
+        for h in hits:
+            ok, note = check_entry(h)
+            if not ok:
+                return False, note
+        return True, "%d %s entry/entries for %s checked" % (len(hits), GUARDS[script], script)
     return check
+
+
+def on_failure_entry(h):
+    got = h.get("onFailure")
+    return got is None, "onFailure is %r" % got
+
+
+def case_on_failure(script):
+    return each_guard_entry(script, on_failure_entry)
+
+
+def missing_script_entry(h):
+    with tempfile.TemporaryDirectory() as cfg:
+        r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": os.environ.get("PATH", "")})
+    return remedy_ok(r, "script missing")
 
 
 def case_missing_script(script):
-    def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single entry for %s" % script
-        with tempfile.TemporaryDirectory() as cfg:
-            r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": os.environ.get("PATH", "")})
-        return remedy_ok(r, "script missing")
-    return check
+    return each_guard_entry(script, missing_script_entry)
+
+
+def no_python_entry(h):
+    with tempfile.TemporaryDirectory() as cfg, tempfile.TemporaryDirectory() as empty:
+        for s in GUARDS:  # every guard script exists, so the only failure left is python
+            path = os.path.join(cfg, s)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            open(path, "w").close()
+        r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": empty})
+    return remedy_ok(r, "Python")
 
 
 def case_no_python(script):
-    def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single entry for %s" % script
-        with tempfile.TemporaryDirectory() as cfg, tempfile.TemporaryDirectory() as empty:
-            for s in GUARDS:  # every guard script exists, so the only failure left is python
-                path = os.path.join(cfg, s)
-                os.makedirs(os.path.dirname(path), exist_ok=True)
-                open(path, "w").close()
-            r = run_sh(command_of(h), {"CLAUDE_CONFIG_DIR": cfg, "PATH": empty})
-        return remedy_ok(r, "Python")
-    return check
+    return each_guard_entry(script, no_python_entry)
 
 
 def case_exec_runs_script(script, code):
-    def check():
-        h = guard_entry(load(), script)
-        if h is None:
-            return False, "no single %s entry for %s" % (GUARDS[script], script)
+    def exec_entry(h):
         with tempfile.TemporaryDirectory() as cfg:
             path = os.path.join(cfg, script)
             os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -182,7 +192,17 @@ def case_exec_runs_script(script, code):
         ok = r.returncode == code and r.stdout.strip() == want
         return ok, "exit %d want %d; stdout %r want %r; stderr %s" % (
             r.returncode, code, r.stdout.strip()[:120], want, r.stderr.strip()[:120])
-    return check
+    return each_guard_entry(script, exec_entry)
+
+
+def check_guard_entry_count():
+    """Each guard script has the entry count ENTRY_COUNT names, in its event. The event is asserted first (P7): with no
+    PermissionRequest entries at all, the message says so, and does not report a zero count for each script."""
+    settings = load()
+    if not any(ev == "PermissionRequest" for ev, _h in hook_entries(settings)):
+        return False, "no PermissionRequest entries in settings.json"
+    got = {s: len(guard_entries(settings, s)) for s in GUARDS}
+    return got == ENTRY_COUNT, "entries per guard script %s, want %s" % (got, ENTRY_COUNT)
 
 
 def case_advisory_exit0(h):
@@ -312,7 +332,9 @@ def check_alias_only_guards():
         ok, note = remedy_ok(r, "Python")
         if not ok or "ALIAS" in r.stdout:
             bad.append("%s: %s, stdout %r" % (i, note, r.stdout.strip()[:40]))
-    return (not bad and len(guards) == len(GUARDS)), "guards checked %d; wrong: %s" % (len(guards), bad)
+    covered = {s for _i, s, _h in guards}  # each guard script has an exit-2 wrapper; check_guard_entry_count pins how many
+    return (not bad and covered == set(GUARDS)), "guards checked %d for %d scripts; wrong: %s" % (
+        len(guards), len(covered), bad)
 
 
 def check_alias_only_advisory():
@@ -881,6 +903,8 @@ def wrapper_start_cases():
 def build_cases():
     settings = load()
     cases = []
+    cases.append(("guard entries: each guard script has its entry count, rm_prompt_answer on Bash and on mcp__",
+                  check_guard_entry_count))
     for s in GUARDS:
         cases.append(("guard %s carries no onFailure" % s, case_on_failure(s)))
     for s in GUARDS:
