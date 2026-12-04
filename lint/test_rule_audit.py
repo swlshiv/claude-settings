@@ -466,11 +466,11 @@ class SectionFileCitation(unittest.TestCase):
 class CitationTests(unittest.TestCase):
     """`citation_problem` over a throwaway tree: each known-bad file shape must read red."""
 
-    def problem(self, src, test_id, filename="test_x.py"):
-        with tempfile.TemporaryDirectory() as root:
+    def problem(self, src, test_id, filename="test_x.py", **kw):
+        with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
             with open(os.path.join(root, filename), "w", encoding="utf-8") as f:
                 f.write(src)
-            return rule_audit.citation_problem(f"{filename}::{test_id}", root)
+            return rule_audit.citation_problem(f"{filename}::{test_id}", root, **kw)
 
     def test_unittest_method_resolves(self):
         src = "import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n"
@@ -659,6 +659,34 @@ class CitationTests(unittest.TestCase):
     def test_missing_file_is_red(self):
         self.assertIn("does not exist",
                       rule_audit.citation_problem("nope.py::x", tempfile.gettempdir()))
+
+    # exists_only: a Case line needs only proof that the name exists, so the pytest forms resolve and no test runs.
+
+    def test_exists_only_accepts_an_uncalled_pytest_function(self):
+        # Default mode refuses a module function that no live code names; exists_only skips that run proof.
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_f", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a pytest function that exists: %s" % problem)
+
+    def test_exists_only_accepts_a_pytest_class_method(self):
+        src = "class TestK:\n    def test_m(self):\n        assert True\n"
+        problem = self.problem(src, "TestK::test_m", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a pytest class method that exists: %s" % problem)
+
+    def test_exists_only_accepts_a_parametrized_name(self):
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_f[1]", exists_only=True)
+        self.assertIsNone(problem, "exists_only refused a parametrized name of a function that exists: %s" % problem)
+
+    def test_exists_only_missing_name_is_a_problem(self):
+        problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
+        self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
+
+    def test_exists_only_starts_no_node_for_an_mjs_id(self):
+        # The scope: the file is a node:test file that registers the name. Default mode starts node to list it.
+        src = NODE_TEST + 'test("it works", () => {});\n'
+        self.assertIn("node:test", src, "scope: the .mjs file must register a node:test case")
+        with mock.patch.object(rule_audit._nowindow, "run") as run:
+            self.problem(src, "it works", "t.mjs", exists_only=True)
+        self.assertFalse(run.called, "exists_only started node for a .mjs id: %s" % (run.call_args,))
 
 
 # The ids hooks/guard.py writes that the old regex reader (a call with the rule third and a plain
