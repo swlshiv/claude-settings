@@ -3116,6 +3116,26 @@ class CostTests(unittest.TestCase):
         self.assertIsNotNone(row, "settings.json has a Stop row for reply_judge.py")
         self.assertLess(self.model_timeout, row, "the model call's timeout must end before the row's hook timeout")
 
+    def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
+        folder = self.folder()
+        root = os.path.join(folder, "root")  # the install's layout: hooks/ and lint/ side by side, as install_root reads it
+        skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
+        shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
+        shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
+        hooks = os.path.join(root, "hooks")  # the copy's limit row is taken out; the repo's limits file is not touched
+        limits_file = os.path.join(hooks, "limits.json")
+        with open(limits_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["rows"] = [row for row in data["rows"] if row.get("id") != "reply-judge-model-seconds"]
+        with open(limits_file, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        # COST_HOOKS names the copy, so the probe imports the copy's decision_watch and, through it, the copy's limits
+        run = cost_probe.run_hook(os.path.join(hooks, "reply_judge.py"), stop_hook(), folder,
+                                  [[{"ok": True}, None]], env={"COST_HOOKS": hooks})
+        self.assertEqual(run["code"], 0, "a missing limit row must fail open: want exit 0, got %r" % run["code"])
+        lines = [line for line in run["err"].splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, "the fail-open path writes one stderr line, got %r" % lines)
+
     def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_only_the_counter(self):
         folder = self.folder()
         first = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
