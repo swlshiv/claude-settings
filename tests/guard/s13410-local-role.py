@@ -436,4 +436,104 @@ sh("roadmap-one-writer folder: a cloud coordinator's push to lane/foo through an
    "W=" + slash(PUSHFEAT) + "; " + VCS + " -C $W push origin lane/foo", "allow", silent=True,
    transcript=role_path("coordinator"), env=CLOUD_FOLDER_ENV, cwd=PUSHFEAT)
 
+# =========================================================================== the triage lease (rule roadmap-one-writer)
+#
+# Decision session-tiers: the triage hat is held per repo by one holder, and the holder's own agents work under it.
+# Decision lease: the holder is the lease `lease/triage` on the checkout's remote. A push to the record branch is allowed
+# when that lease holds the hook payload's session id (guard_merge._own_role_proved, through lease.holds). No role file and
+# no triage tag is needed for that proof. Each lease state below is built with hooks/lease.py, the one home of a lease record,
+# in a clone whose origin is a bare repo of this run, so no read leaves this machine. The clones are named by state.
+# RED on origin/main: the old guard reads no lease, so a holder with no role file is refused. The refusal cases below also
+# name `lease take` in their text, which origin/main never prints.
+LT_HOOKS = os.path.dirname(GUARD)
+LT_LEASE_NAME = "triage"
+LT_LEASE_AGENT = "a1b2c3d4e5f607189"  # an agent's id: 17 hex characters, as its hook payload carries it
+LT_REMEDY = ("lease take",)
+
+
+def lt_lease():
+    """hooks/lease.py, the one home of a lease record, imported where a state or a case that names it is built."""
+    if LT_HOOKS not in sys.path:
+        sys.path.insert(0, LT_HOOKS)
+    import lease as lease_home
+    return lease_home
+
+
+LT_CLOUD_HOLDER = lt_lease().holder_id(ROLE_ENV)  # the cloud id cse_ROLEOWN01 as a lease holder: session_ROLEOWN01
+
+
+def lt_lease_clone(name, holder=None, given=False, missing=False):
+    """A checkout of this run named `name`, with origin set to its own bare repo. The bare holds lease/triage taken by `holder`
+    (then given back when `given`), or no ref when `holder` is None. `missing` sets an origin path that is not there, so the
+    lease read fails. The state `held-self` also gets an agent worktree, the way an agent of the holder runs."""
+    clone = os.path.join(ROOT, "lt-lease-" + name)
+    bare = clone + "-origin.git"
+    origin = os.path.join(ROOT, "lt-no-such-remote.git") if missing else bare
+    agent = os.path.join(clone, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
+
+    def build():
+        if not missing:
+            os.makedirs(bare, exist_ok=True)
+            run_vcs(bare, "init", "-q", "--bare")
+        make_repo(clone, {"README.md": "triage lease fixture\n"})
+        run_vcs(clone, "remote", "add", "origin", origin)
+        if holder:
+            home = lt_lease()
+            home.take(clone, "origin", LT_LEASE_NAME, holder)
+            if given:
+                home.give(clone, "origin", LT_LEASE_NAME, holder)
+        if name == "held-self":
+            run_vcs(clone, "worktree", "add", "-q", "-b", "worktree-agent-" + LT_LEASE_AGENT, agent)
+    paths = [clone, agent] if name == "held-self" else [clone]
+    lazy_fixture(paths, build)
+    return clone
+
+
+LT_HELD_SELF = lt_lease_clone("held-self", holder=LT_SID)
+LT_HELD_OTHER = lt_lease_clone("held-other", holder=LT_OTHER)
+LT_FREE = lt_lease_clone("free")
+LT_GIVEN = lt_lease_clone("given", holder=LT_SID, given=True)
+LT_MISSING = lt_lease_clone("missing", missing=True)
+LT_HELD_CLOUD = lt_lease_clone("held-cloud", holder=LT_CLOUD_HOLDER)
+LT_AGENT_WT = os.path.join(LT_HELD_SELF, ".claude", "worktrees", "agent-" + LT_LEASE_AGENT)
+
+# RED. Cause: the old guard reads no lease, so the holder's push with no role file is refused under roadmap-one-writer.
+add("triage-lease: a session that holds lease/triage pushes to roadmap with no role file, and is allowed", "allow",
+    tool="Bash", command=LT_PUSH, cwd=LT_HELD_SELF, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_SID},
+    config=LT_EMPTY, silent=True)
+# RED on the text. Cause: the verdict (deny, roadmap-one-writer) already holds on origin/main, but its remedy names no `lease take`
+# and no `lease show triage`, the two steps that send the session to the hat and to its holder.
+add("triage-lease: a push when another session holds lease/triage is refused, and the refusal names lease take and lease show", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_HELD_OTHER, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY + ("lease show triage",), lacks=LT_LACKS)
+# RED on the text. Cause: the lease is free, so the verdict holds on origin/main; the remedy names no `lease take`.
+add("triage-lease: a push when lease/triage is free is refused, and the refusal names lease take", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY, lacks=LT_LACKS)
+# RED on the text. Cause: the lease was given back, so it reads as free. origin/main refuses it, and its remedy names no `lease take`.
+add("triage-lease: a push after the holder gives lease/triage back is refused, and the refusal names lease take", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_GIVEN, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY, lacks=LT_LACKS)
+# RED on the text. Cause: the lease cannot be read (its origin is a path that is not there), so the verdict is a refusal, and the
+# remedy names no `lease take`. A failed read is never a pass.
+add("triage-lease: a push when the lease cannot be read is refused, and the refusal names lease take", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_MISSING, session=LT_SID, config=LT_EMPTY,
+    carries=LT_REMEDY, lacks=LT_LACKS)
+# CONTROL, green on origin/main. The lease is held under the env id, LT_OTHER, and the hook payload's id is LT_SID: the proof
+# reads the payload's id, so a lease held under the env id alone refuses the push.
+add("triage-lease: a lease held under the env id alone does not prove a push whose hook id differs, and it is refused", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_HELD_OTHER, session=LT_SID, env={"CLAUDE_CODE_SESSION_ID": LT_OTHER},
+    config=LT_EMPTY)
+# RED. Cause: the old guard reads no lease for an agent's push, so the holder's agent is refused. The agent's payload carries the
+# holder's session id and an agent_id (decision session-tiers; guard_checkout.py, measured on macOS 2026-09-27).
+add("triage-lease: an agent of the holder pushes to roadmap from its own worktree, and is allowed", "allow",
+    tool="Bash", command=LT_PUSH, cwd=LT_AGENT_WT, session=LT_SID, agent_id=LT_LEASE_AGENT, config=LT_EMPTY, silent=True)
+# CONTROL, green on origin/main. The same agent under another session's id is not the holder's agent, so it is refused.
+add("triage-lease: an agent whose session is not the holder is refused a push to roadmap", "deny",
+    rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_AGENT_WT, session=LT_OTHER, agent_id=LT_LEASE_AGENT, config=LT_EMPTY)
+# RED. Cause: the old guard reads no lease for a cloud session with no triage tag, so its push is refused. The cloud holder's id
+# is the one lease.holder_id gives for its cloud id (LT_CLOUD_HOLDER); the hook payload's id is taken to equal it (unmeasured on cloud).
+sh("triage-lease: a cloud session that holds lease/triage with no triage tag pushes to roadmap, and is allowed", LT_PUSH, "allow",
+   silent=True, transcript=LANE_TRANSCRIPT, env=ROLE_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
+
 FAMILY = _LT_PREV_FAMILY
