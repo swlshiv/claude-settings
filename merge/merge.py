@@ -3556,6 +3556,8 @@ def sweep_dead_trees(root):
     """Remove each locked worktree of ROOT in the temp folder whose lock reason is `merge tool, pid N` with N dead: a merge run that died left it.
     The tree is this tool's own, so it is dropped with force, as drop_worktree does. A live pid, an unreadable pid and any other lock stay.
     The trees are the merge-wt- ones this module makes and the merge-fresh- ones merge/launch.py makes. Run folders of dead runs go too (sweep_dead_folders)."""
+    # Clock: the folder listing, each hold read and each rmtree here run on a ready hook's budget (guard_merge.ready_hook_budget) when add_worktree
+    # is reached from a ready page read, but none is bounded by _READ_DEADLINE, which only bounds the reads that go through sh().
     temp = os.path.realpath(tempfile.gettempdir())
     sweep_dead_folders(temp)
     c, out = git(root, "worktree", "list", "--porcelain")
@@ -4323,13 +4325,11 @@ def mutate_report_counts(out):
 MUTATE_LOAD_MAX_FACTOR = 4.0  # most a shard's cap grows under load: a stuck run still ends in bounded time (unmeasured; a first value)
 
 def mutate_load_per_cpu():
-    """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The brake's readings
-    (hooks/guard_load_brake.py read_load) hold memory and disk only, and the brake never reads the load average; the cap stretch here is no brake, it
+    """The 5-minute load average per CPU, or None where it cannot be read (Windows has no load average). The one reader is the brake's
+    (hooks/guard_load_brake.py read_load_per_cpu); the cap stretch here is no brake, it
     refuses nothing. A shard's cap is a wall-clock time measured on an idle machine, so a loaded one needs the load average to size it."""
-    try:
-        return os.getloadavg()[1] / (os.cpu_count() or 1)
-    except (AttributeError, OSError):
-        return None
+    import guard_load_brake  # here, not at the top: it loads part of the guard set, and only the cap stretch and the combine train need it
+    return guard_load_brake.read_load_per_cpu()
 
 def mutate_cap_factor(load):
     """How many times a shard's cap stretches under `load` per CPU: 1 at or below one run per CPU, then the load itself, to MUTATE_LOAD_MAX_FACTOR."""

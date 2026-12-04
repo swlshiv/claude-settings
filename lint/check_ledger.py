@@ -23,24 +23,29 @@ Rules:
   L4       byte ratchet. The open sheet: a line over 2,000 bytes may not grow, matched by item id. Any other file: the sum of
            its bytes over 2,000 a line may not grow. A file over FILE_CAP bytes may not grow (line 0 is the whole file).
            The done sheet and the owner-decisions sheet are exempt.
-  L5       every item id open at the base is at the head in the open or done sheet, or named in `dropped` (id=reason). A
-           `dropped` entry for an id that is not gone is refused.
+  L5       every item id open at the base is at the head in the open sheet, or in a new done entry that has the proof of
+           CITE, or named in `dropped` (id=reason). An old base done line frees no id. A `dropped` entry for an id that is
+           not gone is refused. An id still on the open sheet in a line SHAPE refuses is told to fix the line's form.
   L6       append-only. The done sheet and the owner-decisions sheet keep every base line: a line may grow in place (a head
-           line starts with the whole base line), never shrink, change or vanish. A heading line (starts with #) is exempt:
+           line starts with the whole base line), never shrink, change or vanish. A heading line (HEADING) is exempt:
            a title may be reworded. A base file absent from the folder refuses
            unless `dropped` names its path (path=cite).
-  CITE     an id that moves to done, and each dropped reason, carries a cite (CITE_FORM). A decision cite names a file in
-           docs/decisions at `rev`. A PR cite is checked for not open only. The time of an `owner <h:mm>` cite in a
-           dropped reason must appear in the owner-decisions sheet at the head.
+  CITE     each new done entry (a new bullet and the new lines under it; text grown onto an old line is not new), and each
+           dropped reason of an id, carries a proof (CITE_FORM): `PR <n>` of this repo whose REST state is MERGED or
+           CLOSED (a number that names no PR, or an open one, refuses), or `owner <h:mm> <zone> <Mon d>` whose time and
+           date stand on one line of the owner-decisions sheet at the head. A decision cite proves neither. A dropped plan
+           path keeps its older cites (PATH_CITE_FORM): a PR cite is checked for not open only, a decision cite names a file
+           in docs/decisions at `rev`, and the time of an `owner <h:mm>` cite must appear in the owner-decisions sheet.
   HANDOFF  with `handoff`, each plan under group-plans/ that the handoff names was read (Read tool call) by that session
            since its last compaction. The transcript is `transcript`, which must be named for the session, else the
            session's own (the handoff file's name).
-  UNKNOWN  a read could not run (the merge tool, the base tree, the decisions folder at `rev`, the handoff or its transcript).
-           It refuses: retry.
+  UNKNOWN  a read could not run (the merge tool, a PR's REST state, the base tree, the decisions folder at `rev`, the handoff
+           or its transcript). It refuses: retry.
 
 Cost of one call: one git process (git cat-file --batch, kept open for the base tree, the base files and each decision
-cite), at most one merge-tool read, and, with `handoff` naming a plan, one scan of the transcript. No other process, file
-write or timer. The check deletes nothing.
+cite), at most one merge-tool read, at most one REST read (gh) per distinct PR that a new done entry or a dropped id's reason
+cites, up to PR_READ_MAX in PR_READ_BUDGET seconds (hooks/reread_check.py read_pr_states), and, with `handoff` naming a plan,
+one scan of the transcript. No other process, file write or timer. The check deletes nothing.
 """
 import bisect
 import collections
@@ -56,6 +61,7 @@ sys.path.insert(0, HOOKS)
 import limits  # noqa: E402  hooks/limits.py: the one home of outsiders' numbers
 import _nowindow  # noqa: E402  hooks/_nowindow.py: the one home of a no-window child start
 import layout  # noqa: E402  lint/layout.py: the one home of where records live
+import shared_names  # noqa: E402  hooks/shared_names.py: the one home of the GitHub org that owns this repo
 
 OPEN = "ledger/claude-settings-open-work.md"
 DONE = "ledger/claude-settings-done-work.md"
@@ -70,6 +76,8 @@ LINE_CAP = 2000  # time-pinned-ok: the ledger's own line limit (ruling 42a), not
 FILE_CAP = int(limits.limit("read-tool-tokens") * 3.5)  # one Read of the file: the tool's token cap at 3.5 bytes a token
 KEY_BYTES = 60  # time-pinned-ok: a matching width for a long line, not a limit
 MERGE_TIMEOUT = 300  # time-pinned-ok: a hang guard on the one merge-tool read
+PR_READ_MAX = 200  # time-pinned-ok: our own cap on the REST reads of one push; a PR past it reads as unknown, never as a pass
+PR_READ_BUDGET = 120  # time-pinned-ok: seconds for all the REST reads of one push, a hang guard
 
 # The repo this check lives in: a PR entry that names it is judged like a bare number. Not precompact_handoff.own_repo(cwd):
 # it reads GH_REPO first, so an environment variable could make a PR of this repo count as another repo's and go unjudged.
@@ -80,7 +88,9 @@ ITEM_FORM = ("- <id> <body> | <lane> | <state> | PR <field>\n"
              "  body: any text; | and backticks in it are fine, because the tail is read from the line end.\n"
              "  lane and state: text with no ' | '. field: none, or entries joined by ', ', each <n> or <repo>#<n> (a PR of\n"
              "  this repo, judged) or <other repo>#<n> (another repo's PR, which is not judged).")
-CITE_FORM = "PR <n> (of this repo, not open), decision <slug> (a file in docs/decisions), or owner <h:mm>"
+CITE_FORM = ("PR <n> (a PR of this repo, merged or closed), or owner <h:mm> <zone> <Mon d> (that time and its date on one line of "
+             "the owner-decisions sheet)")
+PATH_CITE_FORM = "PR <n> (of this repo, not open), decision <slug> (a file in docs/decisions), or owner <h:mm>"
 
 ID = r"[A-Za-z0-9][A-Za-z0-9._:\-]*"
 ENTRY = r"(?:[\w.\-]+(?:/[\w.\-]+)?#\d+|\d+)"
@@ -88,11 +98,20 @@ PR_FIELD = re.compile(r"PR (none|%s(?:, %s)*)" % (ENTRY, ENTRY))
 ITEM_HEAD = re.compile(r"- (%s)[ \t]+\S" % ID)
 BULLET_ID = re.compile(r"- (%s)(?=\s|$)" % ID)
 HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
+HEADING_BYTES = re.compile(HEADING.pattern.encode())
 CITE_PR = re.compile(r"\bPR\s+#?(\d+)\b")
 CITE_DECISION = re.compile(r"\bdecision\s+`?([a-z0-9][a-z0-9-]*)")
 CITE_OWNER = re.compile(r"\bowner\s+(\d{1,2}:\d{2})\b")
+MONTH = (r"(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?"
+         r"|Nov(?:ember)?|Dec(?:ember)?)\b\.?")
+DATE = r"(?:%s\s+(\d{1,2})\b|(\d{4})-(\d{2})-(\d{2}))" % MONTH
+DATE_FOUND = re.compile(DATE)
+# `owner <h:mm>`, then an optional zone, then its date: a month name and a day, or a year-month-day with dashes.
+CITE_OWNER_DATED = re.compile(r"\bowner\s+(\d{1,2}:\d{2})\b(?:\s+[A-Za-z]{2,5})?[ ,]+" + DATE)
+MONTH_NUMBER = {name: number for number, name in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 BOM = b"\xef\xbb\xbf"
 L3_REMEDY = "move the item to the done sheet with a cite, or name the open PR that replaced it"
+L5_FORM_REMEDY = "fix the line's form: write it as `%s`" % ITEM_FORM.split("\n")[0]
 
 Problem = collections.namedtuple("Problem", "rule path line message remedy")
 Item = collections.namedtuple("Item", "line id prs")
@@ -311,12 +330,12 @@ def ratchet(rel, new, old):
 
 def lost_lines(old, new):
     """-> [(line number in old, line)] of each line of old that no line of new starts with. A line grown in place keeps its
-    start, so it is kept. Blank lines and heading lines (start with #) are not judged."""
+    start, so it is kept. Blank lines and heading lines (HEADING) are not judged."""
     heads = sorted(new.split(b"\n"))
     out = []
     for number, line in enumerate(old.split(b"\n"), 1):
         line = line.rstrip()
-        if line and not line.startswith(b"#"):
+        if line and not HEADING_BYTES.match(line):
             at = bisect.bisect_left(heads, line)
             if at == len(heads) or not heads[at].startswith(line):
                 out.append((number, line))
@@ -353,6 +372,89 @@ def has_cite(text, read_open, decision_file, owner_sheet=None):
         elif any(n not in live for n in numbers):
             return True
     return None if unknown else False
+
+
+YEAR_AFTER = re.compile(r",?\s+(\d{4})\b")
+
+
+def date_when(found, text, first):
+    """(month number, day, year or None) of one DATE match, whose groups start at group `first` of its pattern: a month name and
+    day, with a year only when `text` writes one right after it (`Dec 3, 2026`), or an ISO date."""
+    month, day, iso_year, iso_month, iso_day = found.group(*range(first, first + 5))
+    if month:
+        tail = YEAR_AFTER.match(text, found.end())
+        return MONTH_NUMBER[month[:3].lower()], int(day), int(tail.group(1)) if tail else None
+    return int(iso_month), int(iso_day), int(iso_year)
+
+
+def same_day(cite, sheet):
+    """True when two date_when results are one day: month and day equal, and the years equal when both give one."""
+    return cite[:2] == sheet[:2] and (cite[2] is None or sheet[2] is None or cite[2] == sheet[2])
+
+
+def owner_proof(text, owner_sheet):
+    """True when text holds an `owner <h:mm> <date>` cite whose time and date stand together on one line of owner_sheet (the
+    owner-decisions sheet's text). A time alone, or a date that is not on the time's line, proves nothing: 356 of the 1,440
+    clock times are on that sheet, so a guessed time alone would pass about 1 time in 4. A leading zero on the hour is the
+    same time. A cite's year must equal the line's year when both give one; a cite with no year matches by month and day."""
+    for cite in CITE_OWNER_DATED.finditer(text):
+        hour, minute = cite.group(1).split(":")
+        want = date_when(cite, text, 2)
+        pattern = re.compile(r"(?<![\d:])0?%d:%s(?![\d:])" % (int(hour), minute))
+        for line in owner_sheet.split("\n"):
+            if pattern.search(line) and any(same_day(want, date_when(found, line, 1)) for found in DATE_FOUND.finditer(line)):
+                return True
+    return False
+
+
+def new_entries(old, new):
+    """-> [(line number of its bullet, the entry's text)] for each new entry of a done sheet. An entry is a new bullet (a line
+    that starts `- `) together with the new lines under it that are not bullets. A line is new when no line of old is its start:
+    a line grown in place is old text, and a line cut short from an old line is new text (L6 judges the old line). A heading
+    ends an entry.
+    Blank lines and old lines are not judged."""
+    kept = [line.rstrip() for line in text_lines(old) if line.strip() and not HEADING.match(line)]
+
+    def fresh(line):
+        return not any(line.startswith(base) for base in kept)
+
+    out, current = [], None
+    for number, line in enumerate(text_lines(new), 1):
+        line = line.rstrip()
+        if not line:
+            continue
+        if HEADING.match(line):
+            current = None
+        elif line.startswith("- "):
+            current = [number, line] if fresh(line) else None
+            if current:
+                out.append(current)
+        elif current and fresh(line):
+            current[1] += "\n" + line
+    return [tuple(entry) for entry in out]
+
+
+def pr_states(numbers, cwd, name):
+    """{number: OPEN, CLOSED, MERGED, NOTPR or None} of each PR number of this repo, one REST read each, by
+    hooks/reread_check.py read_pr_states (the one home of that read). The repo is passed by name so GH_REPO cannot redirect it.
+    A number the read did not reach, or could not read, is None. Never raises."""
+    if not numbers:
+        return {}
+    try:
+        import reread_check
+        return reread_check.read_pr_states(sorted(set(numbers)), cwd, max_ids=PR_READ_MAX, budget=PR_READ_BUDGET,
+                                           repo="%s/%s" % (shared_names.SETTINGS_ORG, name))
+    except Exception:
+        return {n: None for n in numbers}
+
+
+def pr_proof(text, states):
+    """True when a PR cite in text names a PR whose state is MERGED or CLOSED; None when none does and a cited PR is unread;
+    else False (no PR cite, a number that names no pull request, an open PR)."""
+    numbers = [int(n) for n in CITE_PR.findall(text)]
+    if any(states.get(n) in ("MERGED", "CLOSED") for n in numbers):
+        return True
+    return None if any(states.get(n) is None for n in numbers) else False
 
 
 def transcript_reads(path):
@@ -449,7 +551,8 @@ def shape_remedy(line):
     who = line_id(line)
     move = "move its words to the owner-decisions sheet"
     if who:
-        return "write it as `%s`, or %s and pass --dropped %s=owner <h:mm>" % (ITEM_FORM.split("\n")[0], move, who)
+        return ("write it as `%s`, or %s and pass --dropped %s=owner <h:mm> <zone> <Mon d>, with that time and its date on one "
+                "line of the owner-decisions sheet" % (ITEM_FORM.split("\n")[0], move, who))
     return "write it as `%s`, or %s" % (ITEM_FORM.split("\n")[0], move)
 
 
@@ -584,31 +687,47 @@ def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, 
                     out.append(Problem("L5", None, None, "the --dropped entry %s names nothing that is gone" % who,
                                        "remove the entry"))
             owner_sheet = files.get(GRIPES, b"").decode("utf-8", "replace")
-            done_bullets = collections.defaultdict(list)
-            for number, line in enumerate(text_lines(files.get(DONE)), 1):
-                if line_id(line):
-                    done_bullets[line_id(line)].append((number, line))
+            entries = new_entries(sheets.get(DONE), files[DONE]) if DONE in files else []
+            new_ids = {line_id(text) for _, text in entries if line_id(text)}
+            on_open_sheet = {line_id(line) for line in open_text.split("\n") if line_id(line)}
+            # Each new done entry and each --dropped reason of a gone id is judged by one proof (owner_proof, pr_proof); the
+            # PR states of every cite that needs a read come from one batch of REST reads.
+            judged = [("entry", number, text, owner_proof(text, owner_sheet)) for number, text in entries]
+            judged += [("drop", who, reasons[who], owner_proof(reasons[who], owner_sheet)) for who in gone if who in reasons]
+            states = pr_states([int(n) for _, _, text, ok in judged if not ok for n in CITE_PR.findall(text)], repo, name)
+            unread_prs = set()
+            for kind, key, text, ok in judged:
+                verdict = True if ok else pr_proof(text, states)
+                if verdict is None:
+                    unread_prs.update(int(n) for n in CITE_PR.findall(text) if states.get(int(n)) is None)
+                elif verdict is False and kind == "entry":
+                    who = line_id(text) or text.split("\n")[0][:40]
+                    out.append(Problem("CITE", DONE, key, "the new done entry %s has no proof" % who,
+                                       "give the entry a cite: %s" % CITE_FORM))
+                elif verdict is False:
+                    out.append(Problem("CITE", None, None, "dropped item %s has no proof in its reason" % key,
+                                       "give the reason a cite: %s" % CITE_FORM))
+            if unread_prs:
+                out.append(Problem("UNKNOWN", None, None, "the state of PR %s could not be read" % ", ".join(map(str, sorted(unread_prs))),
+                                   "retry"))
             for who in gone:
-                if who in reasons:
-                    if has_cite(reasons[who], opened, decision_file, owner_sheet) is False:
-                        out.append(Problem("CITE", None, None, "dropped item %s has no cite in its reason" % who,
-                                           "give the reason a cite: %s" % CITE_FORM))
-                elif who in done_bullets:
-                    cites = [has_cite(line, opened, decision_file) for _, line in done_bullets[who]]
-                    if not any(cites) and None not in cites:
-                        out.append(Problem("CITE", DONE, done_bullets[who][0][0], "item %s moved to done with no cite" % who,
-                                           "add a cite to its done line: %s" % CITE_FORM))
+                if who in reasons or who in new_ids:
+                    continue
+                if who in on_open_sheet:
+                    out.append(Problem("L5", OPEN, None, "item %s is still on the open sheet, in a line that is not an item line" % who,
+                                       L5_FORM_REMEDY))
                 else:
-                    out.append(Problem("L5", OPEN, None, "item %s is in neither the open sheet nor the done sheet, and not dropped" % who,
+                    out.append(Problem("L5", OPEN, None, "item %s is in neither the open sheet nor a new, proven done entry, and not dropped" % who,
                                        "put it back, move it to the done sheet with a cite, or move its words to the owner-decisions sheet "
-                                       "and pass --dropped %s=owner <h:mm>" % who))
+                                       "and pass --dropped %s=owner <h:mm> <zone> <Mon d>, with that time and its date on one line of "
+                                       "the owner-decisions sheet" % who))
             for rel in absent:
                 if rel not in reasons:
                     out.append(Problem("L6", rel, None, "the base file is absent from the folder, so the push would delete it",
                                        "restore it, or pass --dropped %s=<reason with a cite>" % rel))
                 elif has_cite(reasons[rel], opened, decision_file, owner_sheet) is False:
                     out.append(Problem("CITE", rel, None, "the dropped file %s has no cite in its reason" % rel,
-                                       "give the reason a cite: %s" % CITE_FORM))
+                                       "give the reason a cite: %s" % PATH_CITE_FORM))
             for rel in (DONE, GRIPES):
                 lost = lost_lines(sheets[rel], files[rel]) if sheets.get(rel) and rel in files else []
                 if lost:

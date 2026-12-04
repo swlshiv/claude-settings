@@ -20,8 +20,9 @@ sys.path.insert(0, os.path.join(OWN, "lint"))
 sys.path.insert(0, os.path.join(OWN, "hooks"))
 import _nowindow  # noqa: E402  the one home of a no-window child start
 import check_ledger  # noqa: E402  the one home of the rules and of the file form that is pushed
+import ruling_home  # noqa: E402  the one home of the ledger ref prefix, which no home check reads
 
-BRANCH = "ledger/sim-manager"
+BRANCH = ruling_home.LEDGER_REF_PREFIX + "sim-manager"
 
 
 def git(repo, *args, data=None):

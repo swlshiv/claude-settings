@@ -51,6 +51,10 @@ with remote `.`, never pushed anywhere. First use is `git init --bare` with gc.p
 away, and only the run whose rename won deletes it, and only when the moved file is the one it saw. After a give back, a run starts `git gc --auto` in a local bare store, in the foreground (`-c gc.autoDetach=false`), with no timeout; it never raises, and a hang costs only that
 run's exit, after its slot is given back. --repo-dir or --remote names another git store, which is read the same way.
 Wait: --wait, else COMPILE_QUEUE_WAIT_S, else 540 seconds (inside one 600 s call). The store is read again every 5 s.
+CPU wait: before it asks for a slot, a queued run waits while the load brake judges the CPU over (hooks/guard_load_brake.py judge_cpu,
+this queue's word is `wait`; the one limit is the row load-per-cpu-darwin of hooks/limits.json, decision machine-load-brake),
+re-reading every 5 s inside the same wait. A host with no slots (Linux, Windows with no COMPILE_SLOTS) waits the same way, though its own platform has no row, so only the platform stand-in makes it wait; CI and cloud runs never wait. Past the wait: one stderr line with the reading, kind=timeout, exit 1, and CMD never starts.
+COMPILE_QUEUE_LOAD_PER_CPU stands in for the 5-minute load per CPU and COMPILE_QUEUE_PLATFORM for the platform whose row judges it.
 
 Log: ${CLAUDE_CONFIG_DIR:-~/.claude}/state/compile-queue.log, one line per run, the last 2000 kept:
 `t=<UTC> slot=<name or -> waited=<whole s> kind=<taken|takeover|unread|nested|skip|timeout|refused|stopped|error> exit=<code>
@@ -860,6 +864,37 @@ def run_cmd(cmd, slot, cost=None):
 
 # ---------------------------------------------------------------- run
 
+def cpu_over():
+    """(True, the reading) when the load brake judges the CPU over for this queue, else (False, None). The limit and the verdict are the
+    brake's own (judge_cpu); an unread load, a platform with no row and any fault judge ok, as the brake's rule says."""
+    try:
+        import guard_load_brake
+        stand_in = os.environ.get("COMPILE_QUEUE_LOAD_PER_CPU")
+        per_cpu = float(stand_in) if stand_in else guard_load_brake.read_load_per_cpu()
+        platform = os.environ.get("COMPILE_QUEUE_PLATFORM") or None
+        if guard_load_brake.judge_cpu(per_cpu, "compile-queue", platform)["action"] == "wait":
+            return True, per_cpu
+    except Exception:
+        pass
+    return False, None
+
+
+def wait_for_cpu(wait_s):
+    """Waits while the CPU is over. -> the seconds of `wait_s` left. Raises Timeout past `wait_s`."""
+    deadline = time.monotonic() + wait_s
+    told = False
+    while True:
+        over, per_cpu = cpu_over()
+        if not over:
+            return max(0.0, deadline - time.monotonic())
+        if time.monotonic() >= deadline:
+            raise Timeout("the CPU is over the load brake's limit (5-minute load %.2f per CPU)" % per_cpu)
+        if not told:
+            told = True
+            print("waiting: the CPU is over the load brake's limit (5-minute load %.2f per CPU)" % per_cpu, file=sys.stderr, flush=True)
+        time.sleep(max(0.0, min(GIT_POLL_S, deadline - time.monotonic())))
+
+
 def disk_refusal():
     """The brake's own disk reading (hooks/guard_load_brake.py read_load, load_full), as text when the disk is full, else ''. An unread disk counts as normal."""
     import guard
@@ -936,10 +971,19 @@ def cmd_run(args):
     with handling_signals():
         # Windows queues only when COMPILE_SLOTS names a count: it has no guessed cap, so with none the run takes the skip path.
         noop = queue_off() or (on_windows() and not compile_slots(os.environ))
-        if not noop:
-            import guard_core  # the one home of the cloud check
-            noop = guard_core.is_cloud()
+        import guard_core  # the one home of the cloud check
+        cloud = guard_core.is_cloud()
+        noop = noop or cloud
         kind = "skip" if noop else "nested" if held else None
+        if kind == "skip" and not held and not cloud and "true" not in (os.environ.get("CI"), os.environ.get("GITHUB_ACTIONS")):
+            # A host with no slots (Linux, Windows with no COMPILE_SLOTS) still judges the CPU by the brake's row: a platform with no
+            # row, or no load reading, judges ok, so only a stand-in (COMPILE_QUEUE_PLATFORM) waits there. CI and cloud runs never wait.
+            try:
+                wait_for_cpu(wait_s)
+            except Timeout as err:
+                say("no slot within %ds: %s" % (wait_s, err.text))
+                write_log("", int(wait_s), "timeout", 1, args.work)
+                return 1
         if kind:
             cost = dict(NO_COST)
             code = run_cmd(cmd, held if kind == "nested" else None, cost)
@@ -973,9 +1017,10 @@ def queued(args, cmd, wait_s):
     asked = time.monotonic()
     try:
         try:
+            left = wait_for_cpu(wait_s)  # the CPU wait does not depend on the slot: an unread store waits too
             if unread:
                 raise unread
-            grant = acquire(store, host, nslots, entry, wait_s)
+            grant = acquire(store, host, nslots, entry, left)
             slot, kind = grant.slot, grant.kind
             owned = kind in ("taken", "takeover")
         except StoreUnread as err:
