@@ -14,7 +14,15 @@ The hook answers allow ONLY when all of these hold:
 - each such variable is assigned in the same command, and no value assigned to it is a critical
   path: `/`, the home folder, the cwd, or a parent of the cwd (the existing reading is
   `_rm_target_bad` in hooks/guard.py). The value is judged, not the joined path.
-Every other request gets no output and exit 0, so the owner is still asked.
+Every other Bash request gets no output and exit 0, so the owner is still asked.
+
+An MCP tool (`tool_name` starting `mcp__`) is judged apart from Bash. An agent's call (a truthy
+`agent_id`) gets deny with AGENT_NO_MCP_REASON from hooks/guard_rule9.py, whatever the server, with no
+allow-list read: a prompt only appears when no allow entry covers the call (decision
+agent-no-remote-tools). A main session's call, an `agent_type` with no `agent_id`, an empty `agent_id`,
+or an active timed override for agent-no-mcp-tools gets no output, so the normal prompt shows. Only a
+timed override reaches an agent's call. The clock is LOCAL_TIME_NOW, so the override cases never read
+the real date.
 
 Interface (Claude Code hooks reference, https://code.claude.com/docs/en/hooks):
 - Input: one JSON object on stdin. Common fields include `session_id`, `transcript_path`, `cwd`,
@@ -38,15 +46,29 @@ import json
 import os
 import subprocess
 import sys
-
-import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+from datetime import datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "lint"))
+
+import _test_temp  # noqa: E402  the run folder and its config folder (lint/_test_temp.py)
+import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+from guard_rule9 import AGENT_NO_MCP_REASON  # noqa: E402  the refusal text an agent's MCP call gets (hooks/guard_rule9.py)
+from shared_names import REMOTE_SERVER  # noqa: E402  the remote server's name prefix (hooks/shared_names.py)
+
 HOOK = os.environ.get("RM_PROMPT_ANSWER_UNDER_TEST") or os.path.join(HERE, "rm_prompt_answer.py")
 
 CWD = "/tmp/rm-prompt-test"
 HOME = "/home/rm-test-home"  # the hook runs with HOME and USERPROFILE set to this
 BYPASS = "bypassPermissions"
+SESSION = "abc123"  # the session every payload names, and the session an override is typed in
+OTHER_SESSION = "def456"  # a session whose override must not lift this session's call
+AGENT_ID = "a0f1e2d3c4b5a6978"  # an agent's id, in the shape the guard accepts (hooks/guard.py AGENT_ID)
+GENERAL = "general-purpose"
+SYNTH_NOW = "2026-12-03T18:00:00+00:00"  # LOCAL_TIME_NOW: the hook's clock, so no case reads the real date
+# The caller's variables the hook reads for a session's identity. A run strips them, so the caller's own session never decides a case.
+CALLER_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "CLAUDE_CODE_REMOTE_SESSION_ID")
+RUN = None  # this run's folder, made by main() (lint/_test_temp.py): every config folder lives under it
 
 CASES = []
 
@@ -58,7 +80,7 @@ def payload(command=None, tool="Bash", raw=None, mode=BYPASS):
     if raw is not None:
         return raw
     body = {
-        "session_id": "abc123",
+        "session_id": SESSION,
         "transcript_path": "/tmp/rm-prompt-test/transcript.jsonl",
         "cwd": CWD,
         "hook_event_name": "PermissionRequest",
@@ -73,12 +95,38 @@ def payload(command=None, tool="Bash", raw=None, mode=BYPASS):
 
 def allow(name, command, mode=BYPASS, real_home=False):
     CASES.append({"name": name, "kind": "allow", "stdin": payload(command, mode=mode),
-                  "real_home": real_home})
+                  "real_home": real_home, "grants": ()})
 
 
-def silent(name, command=None, tool="Bash", raw=None, mode=BYPASS, real_home=False):
+def silent(name, command=None, tool="Bash", raw=None, mode=BYPASS, real_home=False, grants=()):
+    """`grants` is a tuple of (session, minutes): each types `override 15m` at SYNTH_NOW + minutes, before the run."""
     CASES.append({"name": name, "kind": "silent", "stdin": payload(command, tool, raw, mode),
-                  "real_home": real_home})
+                  "real_home": real_home, "grants": grants})
+
+
+def mcp_payload(tool, tool_input=None, agent_id=AGENT_ID, agent_type=GENERAL, session=SESSION):
+    """One PermissionRequest payload for an MCP tool, with the agent fields the docs name when a subagent asks. A None id or type
+    leaves that key out. The mode is `default`: an agent's prompt is the case that matters."""
+    body = {
+        "session_id": session,
+        "transcript_path": "/tmp/rm-prompt-test/transcript.jsonl",
+        "cwd": CWD,
+        "hook_event_name": "PermissionRequest",
+        "permission_mode": "default",
+        "tool_name": tool,
+        "tool_input": {} if tool_input is None else tool_input,
+    }
+    if agent_id is not None:
+        body["agent_id"] = agent_id
+    if agent_type is not None:
+        body["agent_type"] = agent_type
+    return json.dumps(body)
+
+
+def deny(name, tool, tool_input=None, agent_id=AGENT_ID, agent_type=GENERAL, grants=()):
+    """An agent's MCP call: the hook prints the deny with AGENT_NO_MCP_REASON and nothing else, exit 0."""
+    CASES.append({"name": name, "kind": "deny", "stdin": mcp_payload(tool, tool_input, agent_id, agent_type),
+                  "real_home": False, "grants": grants})
 
 
 # ALLOW: bypass mode, each target is a guarded variable plus plain folders, each value is bound
@@ -281,18 +329,91 @@ allow("the rm-after-cd remedy, a plain target", 'S=/tmp/w; rm -rf "${S:?}"/dl')
 silent("the rm-after-cd remedy, a glob target", 'S=/tmp/w; rm -rf "${S:?}"/dl/*')
 
 
-def run(stdin_text, real_home=False):
-    """Return (rc, stdout, stderr) for one run of the hook, or None when the hook file is absent."""
+# MCP TOOLS: a PermissionRequest for `mcp__` tools (decision agent-no-remote-tools). An agent cannot answer a prompt, so its call
+# gets deny with AGENT_NO_MCP_REASON. Every deny row prints nothing on the old hook, so each one is red there for the named cause.
+MCP_TOOL = "mcp__someserver__tool"  # a server no allow entry names
+REMOTE_READ = REMOTE_SERVER + "__list_sessions"  # a remote read tool; its outward siblings are refused by agent-no-remote-tools
+LISTED_MCP = "mcp__Claude_Browser__navigate"  # a server the allow list names: still denied for an agent, the allow list is not read
+MCP_INPUT = {"query": "x"}
+deny("rm-prompt: an agent's call to an unnamed MCP tool is denied with the agent reason", MCP_TOOL, MCP_INPUT)
+deny("rm-prompt: an agent's call to a remote read tool is denied with the agent reason", REMOTE_READ)
+deny("rm-prompt: an agent with agent_id and no agent_type is denied", MCP_TOOL, MCP_INPUT, agent_type=None)
+deny("rm-prompt: an agent's call to a server the allow list names is denied too", LISTED_MCP, {"url": "about:blank"})
+deny("rm-prompt: an agent's MCP call with no tool_input.command is denied and does not crash", MCP_TOOL, {})
+deny("rm-prompt: an agent's MCP call is denied when the only override is for another session", MCP_TOOL, MCP_INPUT,
+     grants=((OTHER_SESSION, 0),))
+deny("rm-prompt: an agent's MCP call is denied once its timed override has ended", MCP_TOOL, MCP_INPUT,
+     grants=((SESSION, -30),))
+# GREEN CONTROLS: each prints nothing on the old hook too. Each keeps the new branch from answering a call the owner must answer.
+silent("rm-prompt: a main session's MCP call gets no answer", raw=mcp_payload(MCP_TOOL, MCP_INPUT, agent_id=None, agent_type=None))
+silent("rm-prompt: a main session run with --agent (agent_type, no agent_id) gets no answer",
+       raw=mcp_payload(MCP_TOOL, MCP_INPUT, agent_id=None))
+silent("rm-prompt: an empty agent_id gets no answer", raw=mcp_payload(MCP_TOOL, MCP_INPUT, agent_id=""))
+silent("rm-prompt: an agent's MCP call under an active timed override gets no answer, so the normal prompt shows",
+       raw=mcp_payload(MCP_TOOL, MCP_INPUT), grants=((SESSION, 0),))
+silent("rm-prompt: bad JSON that names an agent and an MCP tool gets no answer",
+       raw='{"tool_name": "mcp__someserver__tool", "agent_id": "a0f1e2d3c4b5a6978", "tool_in')
+
+
+def grant_override(session, minutes):
+    """Type `override 15m` for `session` through hooks/override.py's own grant, at SYNTH_NOW plus `minutes`. The module that reads
+    the state file writes it, so this file holds no copy of the format. The file lands in the config folder isolated_config set."""
+    import override  # hooks/ is this file's folder, on sys.path when run as a script
+    override.grant(session, "override 15m", datetime.fromisoformat(SYNTH_NOW) + timedelta(minutes=minutes))
+
+
+def run(stdin_text, real_home=False, grants=()):
+    """Return (rc, stdout, stderr) for one run of the hook, or None when the hook file is absent. The run reads a fresh config folder
+    under this run's folder, never the real ~/.claude, with the `grants` typed into it. The caller's session variables are stripped
+    and the clock is LOCAL_TIME_NOW."""
     if not os.path.exists(HOOK):
         return None
-    env = os.environ.copy() if real_home else dict(os.environ, HOME=HOME, USERPROFILE=HOME)
-    result = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True,
-                            text=True, timeout=30, env=env)
+    with _test_temp.isolated_config(RUN) as config:
+        for session, minutes in grants:
+            grant_override(session, minutes)
+            # A grant that wrote no file would leave an override control green for the wrong reason, so the setup stops the run.
+            if not os.path.exists(os.path.join(config, "state", "override", session + ".json")):
+                raise AssertionError("setup: the override grant wrote no state file for session %s" % session)
+        env = os.environ.copy() if real_home else dict(os.environ, HOME=HOME, USERPROFILE=HOME)
+        for name in CALLER_VARS:
+            env.pop(name, None)
+        env["LOCAL_TIME_NOW"] = SYNTH_NOW
+        result = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True,
+                                text=True, timeout=30, env=env)
     return result.returncode, result.stdout, result.stderr
 
 
+def deny_output():
+    """The one deny the agent's MCP call gets: the reason is hooks/guard_rule9.py's, and no interrupt is named."""
+    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest",
+                                   "decision": {"behavior": "deny", "message": AGENT_NO_MCP_REASON}}}
+
+
+def check_deny(out):
+    """Name the one cause that makes the output not the deny: nothing printed, not one JSON object, or a field that is wrong."""
+    if not out.strip():
+        return False, "expected a deny, got no output"
+    try:
+        parsed = json.loads(out)
+    except ValueError:
+        return False, "expected one JSON object, got %r" % out[:120]
+    if parsed == deny_output():
+        return True, "deny with the agent reason, exit 0"
+    block = parsed.get("hookSpecificOutput") or {}
+    decision = block.get("decision") or {}
+    if "interrupt" in decision or "interrupt" in block:
+        return False, "the deny carries interrupt"
+    if block.get("hookEventName") != "PermissionRequest":
+        return False, "hookEventName is %r" % block.get("hookEventName")
+    if decision.get("behavior") != "deny":
+        return False, "behavior is %r, not deny" % decision.get("behavior")
+    if decision.get("message") != AGENT_NO_MCP_REASON:
+        return False, "the deny message is not AGENT_NO_MCP_REASON"
+    return False, "the output names keys the deny does not: %s" % sorted(parsed)
+
+
 def check(case):
-    got = run(case["stdin"], case.get("real_home", False))
+    got = run(case["stdin"], case.get("real_home", False), case.get("grants", ()))
     if got is None:
         return False, "the hook file is missing: %s" % HOOK
     rc, out, err = got
@@ -302,6 +423,8 @@ def check(case):
         if out.strip():
             return False, "expected no output, got %s" % out.strip()[:120]
         return True, "no output, exit 0"
+    if case["kind"] == "deny":
+        return check_deny(out)
     try:
         parsed = json.loads(out)
     except ValueError:
@@ -318,6 +441,8 @@ def check(case):
 
 
 def main():
+    global RUN
+    RUN = _test_temp.run_folder()
     if case_runner_test.no_cases_exit(CASES, "test_rm_prompt_answer"):
         return 1
     failed = 0
