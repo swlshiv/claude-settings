@@ -646,11 +646,22 @@ def stall_report_lists_lock_path():
 
 
 @case
-def non_posix_hook_prints_nothing():
-    """5. on a non-posix os.name the hook prints nothing; posix control prints the rewrite"""
+def non_posix_hook_rewrites_only_a_background_call():
+    """5. on a non-posix os.name a foreground call prints nothing; a background call gets the keeper prefix with the original unquoted; posix control prints the rewrite"""
+    rc, out, err = hook("echo hi", os_name="nt", background=False)
+    problems = expect(rc == 0, f"hook exit {rc} on nt for a foreground call, want 0: {err.strip()[:200]}")
+    problems += expect(out.strip() == "", f"hook printed on nt for a foreground call: {out.strip()[:120]!r}")
     rc, out, err = hook("echo hi", os_name="nt")
-    problems = expect(rc == 0, f"hook exit {rc} on nt, want 0: {err.strip()[:200]}")
-    problems += expect(out.strip() == "", f"hook printed on nt: {out.strip()[:120]!r}")
+    problems += expect(rc == 0, f"hook exit {rc} on nt for a background call, want 0: {err.strip()[:200]}")
+    try:
+        command = json.loads(out)["hookSpecificOutput"]["updatedInput"]["command"]
+    except (ValueError, KeyError, TypeError):
+        command = ""
+    if command:
+        problems += expect("echo hi" in command and "'echo hi'" not in command,
+                           "the nt rewrite does not carry the original unquoted: %r" % command[:200])
+    else:
+        problems += ["hook printed no updatedInput.command on nt for a background call"]
     rc, out, err = hook("echo hi", os_name="posix")
     problems += expect(rc == 0 and "updatedInput" in out, "control: posix hook did not rewrite")
     return problems
@@ -1716,6 +1727,18 @@ class CostTests(unittest.TestCase):
         self.assertEqual(cost_probe.names(log.argvs), ["sh"],
                          "the one child is the shell probe for a trailing backslash; got %r" % log.argvs)
         self.assertEqual(left, [])
+
+    def test_a_non_posix_background_call_starts_no_child_writes_no_file_and_names_one_keeper(self):
+        # The Windows rewrite runs in process too. The keeper is started by the shell, never by the hook, so the
+        # hook starts no child and writes no file, and its prefix names exactly one keeper entry.
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("sleep 1")
+        self.assertEqual(rc, 0)
+        self.assertIn("updatedInput", text, "the non-posix background call is not rewritten")
+        command = json.loads(text)["hookSpecificOutput"]["updatedInput"]["command"]
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child; got %r" % log.argvs)
+        self.assertEqual(left, [], "the non-posix hook writes a file; got %r" % left)
+        self.assertEqual(command.count("--shell-job"), 1, "the prefix does not name exactly one keeper: %r" % command[:200])
 
     def test_a_worktree_agent_background_call_starts_no_child_and_writes_no_file(self):
         # 15h. the marker-only rewrite starts no watcher and writes no log or beat file. The hook writes nothing
