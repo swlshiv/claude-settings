@@ -372,6 +372,30 @@ class CpuWaitTest(CompileCpuCase):
         self.assertTrue(ran, "the command did not run on linux at 9.0 per CPU: linux has no CPU row, so it judges no CPU")
         self.assert_exit(proc, 0)
 
+    def test_an_unreadable_store_still_waits_at_a_darwin_load_per_cpu_of_9_0(self):
+        """The CPU wait does not depend on the slot: a store that cannot be read still waits while the CPU is over its row.
+        `state` is a file, so the queue cannot make or read its store. The scope run at 0.5 per CPU shows that the same store
+        runs a command when the CPU is under the row, so the 9.0 result is the wait's."""
+        with open(os.path.join(self.config, "state"), "w", encoding="utf-8") as handle:
+            handle.write("a file where the state folder belongs\n")
+        proc, ran = self.run_at("ran-under", "0.5", "darwin")
+        self.assertTrue(ran, "scope: the command did not run with an unreadable store at 0.5 per CPU, so the store case proves "
+                             "nothing: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
+        proc, ran = self.run_at("ran-at", "9.0", "darwin")
+        self.assertFalse(ran, "the command ran with an unreadable store at a darwin load per CPU of 9.0: the queue skipped the CPU "
+                              "wait because the store was unread")
+        self.assertEqual(proc.returncode, 1, "exit %s with an unreadable store at 9.0 per CPU, want 1: the bounded wait ends in a "
+                         "timeout" % proc.returncode)
+
+    def test_control_a_readable_store_waits_at_a_darwin_load_per_cpu_of_9_0(self):
+        """The control for the unreadable store: with a readable store the same 9.0 reading waits and exits 1, so the store case
+        above fails on the store and not on the wait itself."""
+        proc, ran = self.run_at("ran-readable", "9.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 9.0 with a readable store: the queue did not wait")
+        self.assertEqual(proc.returncode, 1, "exit %s with a readable store at 9.0 per CPU, want 1: the bounded wait ends in a "
+                         "timeout" % proc.returncode)
+
 
 if __name__ == "__main__":
     unittest.main()
