@@ -188,10 +188,12 @@ class SimBootRecord(Quiet):
 class CiWake(Quiet):
     script = "ci_wake.py"
 
-    def command(self):
-        found = rows(self.script)
-        self.assertEqual(len(found), 1)
-        return found[0][1]
+    def command(self, tool="Bash"):
+        """The ci_wake row the harness runs for this tool: the one whose PostToolUse matcher covers it."""
+        found = [cmd for ev, matcher, cmd in script_entries(self.script)
+                 if ev == "PostToolUse" and re.fullmatch(matcher, tool)]
+        self.assertEqual(len(found), 1, "want one ci_wake row for %s" % tool)
+        return found[0]
 
     def assert_watch(self, command, tool, want=True):
         """The row's own script must (not) watch this command, or the row case built on it proves nothing."""
@@ -232,7 +234,7 @@ class CiWake(Quiet):
             with self.subTest(command=command, description=description):
                 self.assert_watch(command, tool, want=False)
                 payload = self.payload(command, tool, description=description)
-                self.assert_does_nothing(run_row(self.command(), self.script, payload))
+                self.assert_does_nothing(run_row(self.command(tool), self.script, payload))
 
     def test_ready_only_in_tool_response_starts_no_python(self):
         # The phrase itself in the response must not start python either: the row reads tool_name and tool_input only.
@@ -250,7 +252,7 @@ class CiWake(Quiet):
                 with self.subTest(command=command, tool=tool, response_first=first):
                     self.assert_watch(command, tool)
                     payload = self.payload(command, tool, out, first)
-                    result = run_row(self.command(), self.script, payload)
+                    result = run_row(self.command(tool), self.script, payload)
                     self.assert_reaches_python(result, self.script)
                     self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -280,7 +282,7 @@ class CiWake(Quiet):
             with self.subTest(command=command, tool=tool):
                 self.assert_watch(command, tool)
                 payload = self.payload(command, tool)
-                result = run_row(self.command(), self.script, payload)
+                result = run_row(self.command(tool), self.script, payload)
                 self.assert_reaches_python(result, self.script)
                 self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -293,7 +295,7 @@ class CiWake(Quiet):
                     self.assert_watch(command, tool)
                     payload = self.payload(command, tool, "ok", first, compact=True)
                     self.assertIn('"tool_name":"%s"' % tool, payload)
-                    result = run_row(self.command(), self.script, payload)
+                    result = run_row(self.command(tool), self.script, payload)
                     self.assert_reaches_python(result, self.script)
                     self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -353,7 +355,7 @@ class CiWake(Quiet):
         # call. This call passes the draft false pattern, because its draft field is false.
         payload = self.mcp_payload({"owner": "swlshiv", "repo": "claude-settings", "pullNumber": 12,
                                     "draft": False})
-        result = run_row(self.command(), self.script, payload)
+        result = run_row(self.command(MCP_READY), self.script, payload)
         self.assert_reaches_python(result, self.script)
         self.assertEqual(result[2], payload.encode("utf-8"))
 
@@ -369,7 +371,7 @@ class CiWake(Quiet):
         self.assertTrue(any(re.fullmatch(m, MCP_READY) for m in self.post_matchers()),
                         "no ci_wake matcher covers %s" % MCP_READY)
         payload = self.mcp_payload(tool_input, compact=compact)
-        return payload, run_row(self.command(), self.script, payload)
+        return payload, run_row(self.command(MCP_READY), self.script, payload)
 
     def test_mcp_ready_call_without_draft_starts_no_python(self):
         # The draft pattern reads tool_input, not the ready words in the body, so a call that marks no

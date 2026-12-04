@@ -1012,6 +1012,378 @@ class McpGuardStarts(unittest.TestCase):
         self.assertEqual(len(guard_hits), 1, "the guard entry covers %s %d times, not once" % (IOS_CONTROL_TOOL, len(guard_hits)))
 
 
+# ------------------------------------------------------------------ the hook `if` filters
+#
+# Decision hook-if-filters, probe facts (measured on Claude Code 2.1.334). A handler's `if` runs it only for
+# a call the rule matches. The model below encodes those measured rules, so each case reads what the harness
+# does with the settings file. A bad `if` never runs its hook and prints nothing, so the grammar refuses every
+# form the probe did not prove, and the filters are built from the same constant the hook's own matcher uses.
+
+TOOL_EVENTS = ("PreToolUse", "PostToolUse")
+# Events whose handler may carry `if` (the hooks docs). A Stop handler with `if` never runs.
+IF_EVENTS = ("PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest", "PermissionDenied",
+             "PreSkillShellCommand")
+# Tools the probe proved. NotebookEdit, MultiEdit, Monitor, Grep and Glob were not probed.
+PROVEN_TOOLS = ("Bash", "PowerShell", "Read", "Edit", "Write")
+# The pattern shapes the probe proved: `*word*` on a command text, and `*suffix` on a file path.
+COMMAND_SHAPE = re.compile(r"\*[A-Za-z][A-Za-z0-9_.-]*\*")
+SUFFIX_SHAPE = re.compile(r"\*[A-Za-z0-9_.-]+")
+RULE = re.compile(r"([A-Za-z]+)\((.*)\)", re.S)
+
+# How many handler runs one call starts, read from settings.json before the filters land: Edit 3 (guard,
+# prose_judge, config_watch), Read 1 (reread_check), Bash 6 (guard, stall_watch, sim_boot_record x2, config_watch,
+# ci_wake). The second number is the target once the three filters land. A handler run is one hook start; each
+# start costs about three OS process starts, which is unmeasured.
+COUNT_CALLS = (
+    ("Edit", "C:\\work\\proj\\src\\app.py", 2),
+    ("Read", "C:\\work\\proj\\src\\app.py", 0),
+    ("Bash", "ls -la", 5),
+)
+
+# The gh pr ready shapes the hook acts on (ci_wake.triggers accepts each one). The twelfth shape the probe
+# listed, `bash -c 'gh pr ready 12'`, is left out: triggers() returns no call for it today.
+ACTED_SHAPES = (
+    ("gh pr ready 12", "plain"),
+    ("gh -R o/r pr ready 12", "-R before pr"),
+    ("/usr/bin/gh.exe pr ready 12", "exe path"),
+    ("cd x && gh pr ready 12 --repo o/r", "after &&"),
+    ("echo \"it's ready\"; gh pr ready 12", "after ; past a quoted apostrophe"),
+    ("cat <<'EOF'\nbody\nEOF\ngh pr ready 12", "after a heredoc"),
+    ("echo a\ngh pr ready 12", "after a newline"),
+    ("GH_REPO=o/r gh pr ready 12", "with GH_REPO"),
+    ("timeout 5 gh pr ready 12", "behind timeout"),
+    ("gh pr ready 12 2>&1", "with a redirect"),
+    ("gh pr ready 12 & gh pr ready 13", "two calls"),
+)
+
+# Forms the grammar must refuse, each with the event it sits on. Every one would leave its hook silent.
+REFUSED_IFS = (
+    ("", "PostToolUse"),
+    ("Bash(", "PostToolUse"),
+    ("garbage", "PostToolUse"),
+    ("NoSuchTool(*)", "PostToolUse"),
+    ("Bash(*a*) && Bash(*b*)", "PostToolUse"),
+    ("Bash(*a*) || Bash(*b*)", "PostToolUse"),
+    ("(*hello*)", "PostToolUse"),
+    ("bash(*ready*)", "PostToolUse"),
+    ("NotebookEdit(*settings.json)", "PostToolUse"),
+    ("Edit(settings.json)", "PostToolUse"),
+    ("Bash(*ready*)", "Stop"),
+    (["Bash(*ready*)"], "PostToolUse"),
+)
+ACCEPTED_IFS = (
+    ("Bash(*ready*)", "PostToolUse"),
+    ("PowerShell(*ready*)", "PostToolUse"),
+    ("Edit(*settings.json)", "PostToolUse"),
+    ("Write(*settings.local.json)", "PostToolUse"),
+    ("Read(*.md)", "PreToolUse"),
+)
+
+
+def settings_doc():
+    with open(SETTINGS, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def hook_module(name):
+    return load_hook(name, os.path.join(HOOKS, name + ".py"))
+
+
+def handler_rows(settings):
+    """Every command handler of every event, as (event, group index, matcher, handler)."""
+    return [(event, index, group.get("matcher"), handler)
+            for event, groups in settings["hooks"].items()
+            for index, group in enumerate(groups)
+            for handler in group.get("hooks", []) if handler.get("type") == "command"]
+
+
+def rows_running(settings, script, events=TOOL_EVENTS):
+    """The handlers on a tool event that run one hooks/ script. A Stop row has no matcher and no `if`."""
+    return [row for row in handler_rows(settings)
+            if row[0] in events and script in script_names(row[3].get("command", ""))]
+
+
+def parse_if(text):
+    """The (tool, pattern) of one `if` rule, or None: a rule is one `Tool(pattern)`, with no list or operator."""
+    if not isinstance(text, str) or "&&" in text or "||" in text:
+        return None
+    found = RULE.fullmatch(text)
+    return (found.group(1), found.group(2)) if found else None
+
+
+def proven_if(text, event):
+    """True when a handler on `event` may carry `text`: a tool event, a proven tool, a proven pattern shape."""
+    rule = parse_if(text)
+    if event not in IF_EVENTS or rule is None or rule[0] not in PROVEN_TOOLS:
+        return False
+    shape = COMMAND_SHAPE if rule[0] in ("Bash", "PowerShell") else SUFFIX_SHAPE
+    return shape.fullmatch(rule[1]) is not None
+
+
+def command_text(command):
+    """The text the Bash matcher reads. An unquoted `#` that opens a word drops the rest of its line; a `#`
+    inside quotes stays (probe (c)). Quotes are kept, so quoted text is matched."""
+    out, quote, skip, prev = [], "", False, " "
+    for ch in command:
+        if skip:
+            if ch == "\n":
+                skip = False
+                out.append(ch)
+        elif quote:
+            out.append(ch)
+            if ch == quote:
+                quote = ""
+        elif ch in "'\"":
+            quote = ch
+            out.append(ch)
+        elif ch == "#" and (prev.isspace() or prev in ";&|("):
+            skip = True
+        else:
+            out.append(ch)
+        prev = ch
+    return "".join(out)
+
+
+def if_matches(text, tool, value):
+    """True when one `if` rule starts its hook for a call of `tool` with `value`: the command, or the file path.
+    The tool name is case-sensitive. Bash matches its text case-sensitively and PowerShell case-insensitively.
+    A file path is matched as a backslash path, by suffix, case-sensitively (probe (b) and (d))."""
+    rule = parse_if(text)
+    if rule is None or rule[0] != tool:
+        return False
+    pattern = rule[1]
+    if tool in ("Bash", "PowerShell"):
+        flags = re.S | (re.I if tool == "PowerShell" else 0)
+        regex = ".*".join(re.escape(part) for part in pattern.split("*"))
+        return re.fullmatch(regex, command_text(value), flags) is not None
+    if not pattern.startswith("*") or "*" in pattern[1:]:
+        return False
+    return value.replace("/", "\\").endswith(pattern[1:])
+
+
+def starts_for(settings, tool, value):
+    """The handlers a call starts: the matcher covers the tool, and any `if` rule matches the call."""
+    return [row for row in handler_rows(settings)
+            if row[0] in TOOL_EVENTS and pre_tool_covers(row[2], tool)
+            and ("if" not in row[3] or if_matches(row[3]["if"], tool, value))]
+
+
+class CommandTextScan(unittest.TestCase):
+    """Controls for the Bash matcher's comment scan: a `#` inside quotes is text, an unquoted `#` ends its line."""
+
+    def test_a_hash_inside_double_quotes_stays_in_the_text(self):
+        self.assertIn("gh pr ready 12", command_text('echo "a # gh pr ready 12"'))
+
+    def test_a_hash_inside_a_multi_line_quote_stays_in_the_text(self):
+        self.assertIn("gh pr ready 12", command_text('echo "one\n# gh pr ready 12\ntwo"'))
+
+    def test_an_unquoted_hash_drops_the_rest_of_its_line(self):
+        self.assertNotIn("ready", command_text("echo ok # gh pr ready 12"))
+
+    def test_the_line_after_an_unquoted_hash_is_read_again(self):
+        self.assertIn("gh pr ready 12", command_text("echo ok # note\ngh pr ready 12"))
+
+    def test_a_lone_apostrophe_opens_a_quote_as_bash_does(self):
+        self.assertIn("ready", command_text("echo it's; gh pr ready 12"))
+
+
+class ConfigWatchFilter(unittest.TestCase):
+    """config_watch runs on Edit and Write through handlers filtered by WATCHED_NAMES (hooks/config_watch.py).
+    Bash, PowerShell and MultiEdit stay unfiltered: a script or `cp` changes a watched file without naming it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+        cls.watched = hook_module("config_watch").WATCHED_NAMES
+
+    def covering(self, tool, script="config_watch.py"):
+        return [row for row in rows_running(self.settings, script) if pre_tool_covers(row[2], tool)]
+
+    def test_edit_and_write_filters_are_built_from_the_watched_names(self):
+        # Each watched name's extension, and its upper-case form, as an if on each tool. The names come from
+        # WATCHED_NAMES, never copied here. NotebookEdit has no filter: a NotebookEdit never reaches a settings file.
+        exts = {os.path.splitext(name)[1] for name in self.watched}
+        for tool in ("Edit", "Write"):
+            want = {"%s(*%s)" % (tool, form) for ext in exts for form in (ext, ext.upper())}
+            got = {row[3].get("if") for row in self.covering(tool)}
+            with self.subTest(tool=tool):
+                self.assertEqual(got, want, "config_watch runs on %s through handlers with if %s; want the extension "
+                                 "and its upper-case form, %s" % (tool, sorted(map(str, got)), sorted(want)))
+
+    def test_edit_and_write_matchers_are_anchored(self):
+        # The anchored matcher leaves MultiEdit to the unfiltered row alone.
+        for tool in ("Edit", "Write"):
+            matchers = {row[2] for row in self.covering(tool)}
+            with self.subTest(tool=tool):
+                self.assertEqual(matchers, {"^%s$" % tool}, "config_watch runs on %s under matchers %s; want ^%s$"
+                                 % (tool, sorted(map(str, matchers)), tool))
+
+    def test_upper_case_settings_outside_the_cwd_is_run_by_its_own_filter(self):
+        # A call spells the path as written. Outside the cwd the match is case-sensitive as spelled, so an upper-case
+        # name matches no lower-case filter and needs the upper-case one (probe (d) and (f)).
+        for tool in ("Edit", "Write"):
+            ifs = [row[3].get("if") for row in self.covering(tool)]
+            for name in self.watched:
+                head, _, base = name.rpartition("/")
+                ext = os.path.splitext(base)[1]
+                path = "C:\\work\\proj\\" + (head.replace("/", "\\") + "\\" if head else "") + base.upper()
+                with self.subTest(tool=tool, path=path):
+                    self.assertFalse(if_matches("%s(*%s)" % (tool, ext.lower()), tool, path),
+                                     "the lower-case filter already runs for %s, so this case would not test the "
+                                     "upper-case handler" % path)
+                    self.assertTrue(any(if_matches(text, tool, path) for text in ifs),
+                                    "no %s filter on config_watch runs for %s; if values %s" % (tool, path, ifs))
+
+    def test_each_watched_path_is_run_by_its_filter(self):
+        for tool in ("Edit", "Write"):
+            ifs = [row[3].get("if") for row in self.covering(tool)]
+            for name in self.watched:
+                path = "C:\\work\\proj\\" + name.replace("/", "\\")
+                with self.subTest(tool=tool, path=path):
+                    self.assertTrue(any(if_matches(text, tool, path) for text in ifs),
+                                    "no %s filter on config_watch runs for %s; if values %s" % (tool, path, ifs))
+
+    def test_bash_powershell_and_multiedit_stay_unfiltered(self):
+        for tool in ("Bash", "PowerShell", "MultiEdit"):
+            rows = self.covering(tool)
+            with self.subTest(tool=tool):
+                self.assertTrue(rows, "no config_watch row covers %s" % tool)
+                self.assertEqual({row[3].get("if") for row in rows}, {None},
+                                 "config_watch row covering %s carries an if; a script can change a watched file "
+                                 "without naming it" % tool)
+
+
+class CiWakeFilter(unittest.TestCase):
+    """ci_wake runs on Bash and PowerShell through handlers filtered by READY_WORD (hooks/ci_wake.py). The MCP
+    ready route stays unfiltered."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+        cls.ci_wake = hook_module("ci_wake")
+
+    def ready_word(self):
+        word = getattr(self.ci_wake, "READY_WORD", None)
+        self.assertIsInstance(word, str, "hooks/ci_wake.py defines no READY_WORD string to build the filter from")
+        return word
+
+    def covering(self, tool):
+        return [row for row in rows_running(self.settings, "ci_wake.py") if pre_tool_covers(row[2], tool)]
+
+    def test_bash_and_powershell_filters_are_built_from_ready_word(self):
+        word = self.ready_word()
+        for tool in ("Bash", "PowerShell"):
+            with self.subTest(tool=tool):
+                got = {row[3].get("if") for row in self.covering(tool)}
+                self.assertEqual(got, {"%s(*%s*)" % (tool, word)},
+                                 "ci_wake runs on %s through handlers with if %s" % (tool, sorted(map(str, got))))
+
+    def test_the_mcp_ready_route_stays_unfiltered(self):
+        rows = self.covering("mcp__github__update_pull_request")
+        self.assertTrue(rows, "no ci_wake row covers the MCP ready tool")
+        self.assertEqual({row[3].get("if") for row in rows}, {None})
+
+    def test_every_shape_the_hook_acts_on_is_run_by_the_bash_filter(self):
+        ifs = [row[3].get("if") for row in self.covering("Bash")]
+        for command, label in ACTED_SHAPES:
+            with self.subTest(shape=label):
+                self.assertTrue(self.ci_wake.triggers(command, False),
+                                "ci_wake does not act on %r, so it is outside the shapes this case covers" % command)
+                self.assertTrue(any(if_matches(text, "Bash", command) for text in ifs),
+                                "no Bash filter runs ci_wake for %r; if values %s" % (command, ifs))
+
+    def test_the_plain_powershell_shape_is_run_by_the_powershell_filter(self):
+        ifs = [row[3].get("if") for row in self.covering("PowerShell")]
+        self.assertTrue(self.ci_wake.triggers("gh pr ready 12", True))
+        self.assertTrue(any(if_matches(text, "PowerShell", "gh pr ready 12") for text in ifs),
+                        "no PowerShell filter runs ci_wake for gh pr ready 12; if values %s" % ifs)
+
+
+class RereadFilter(unittest.TestCase):
+    """reread_check runs on Read through a handler filtered by the handoff suffix (hooks/precompact_handoff.py
+    names the handoff path). The hook's own check decides which Read it acts on."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+        cls.precompact = hook_module("precompact_handoff")
+
+    def covering(self):
+        return [row for row in rows_running(self.settings, "reread_check.py") if pre_tool_covers(row[2], "Read")]
+
+    def test_read_filter_is_the_handoff_suffix(self):
+        suffix = os.path.splitext(self.precompact.handoff_path("probe-session"))[1]
+        self.assertTrue(suffix, "precompact_handoff.handoff_path names no suffix")
+        got = {row[3].get("if") for row in self.covering()}
+        self.assertEqual(got, {"Read(*%s)" % suffix}, "reread_check runs on Read through if %s" % sorted(map(str, got)))
+
+    def test_long_and_short_handoff_names_are_run_by_the_filter(self):
+        ifs = [row[3].get("if") for row in self.covering()]
+        for path in ("C:\\Users\\owner\\.claude\\handoffs\\probe-session.md",
+                     "C:\\Users\\OWNER~1\\.claude\\handoffs\\probe-session.md"):
+            with self.subTest(path=path):
+                self.assertTrue(any(if_matches(text, "Read", path) for text in ifs),
+                                "no Read filter runs reread_check for %s; if values %s" % (path, ifs))
+
+
+class IfGrammar(unittest.TestCase):
+    """Every `if` in settings.json is a form the probe proved, on a tool event. A form it did not prove is refused."""
+
+    def test_every_if_in_settings_is_a_proven_form(self):
+        for event, index, matcher, handler in handler_rows(settings_doc()):
+            if "if" not in handler:
+                continue
+            with self.subTest(event=event, group=index, matcher=matcher):
+                self.assertTrue(proven_if(handler["if"], event),
+                                "%r on %s is not a proven form; a bad if never runs its hook" % (handler["if"], event))
+
+    def test_the_grammar_refuses_each_unproven_form(self):
+        for text, event in REFUSED_IFS:
+            with self.subTest(text=text, event=event):
+                self.assertFalse(proven_if(text, event))
+
+    def test_the_grammar_accepts_each_proven_form(self):
+        for text, event in ACCEPTED_IFS:
+            with self.subTest(text=text, event=event):
+                self.assertTrue(proven_if(text, event))
+
+
+class UnfilteredHooks(unittest.TestCase):
+    """prose_judge and sim_boot_record run on every call their matcher covers. Neither takes an `if`."""
+
+    def test_prose_judge_and_sim_boot_record_rows_carry_no_if(self):
+        settings = settings_doc()
+        for script in ("prose_judge.py", "sim_boot_record.py"):
+            rows = rows_running(settings, script, events=TOOL_EVENTS)
+            with self.subTest(script=script):
+                self.assertTrue(rows, "no tool-event row runs %s" % script)
+                self.assertEqual([row[3] for row in rows if "if" in row[3]], [],
+                                 "%s carries an if; it must stay unfiltered" % script)
+
+
+class HandlerStarts(unittest.TestCase):
+    """Counts the handler runs one call starts, read from settings.json. A handler whose `if` does not match the call adds no run."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.settings = settings_doc()
+
+    def test_plain_calls_start_no_more_handlers_than_the_target(self):
+        for tool, value, target in COUNT_CALLS:
+            starts = starts_for(self.settings, tool, value)
+            with self.subTest(tool=tool, value=value):
+                self.assertLessEqual(len(starts), target,
+                                     "%s on %r starts %d handlers, target %d: %s" % (
+                                         tool, value, len(starts), target,
+                                         [(row[0], row[2], row[3].get("if")) for row in starts]))
+
+    def test_an_edit_of_the_settings_file_still_starts_config_watch(self):
+        starts = starts_for(self.settings, "Edit", "C:\\work\\proj\\.claude\\settings.json")
+        scripts = [script_names(row[3].get("command", "")) for row in starts]
+        self.assertTrue(any("config_watch.py" in names for names in scripts),
+                        "an Edit of .claude\\settings.json starts no config_watch handler")
+
+
 # Each MCP name a guard file writes in a string. The scan reads string literals by ast, so a comment never counts,
 # while a docstring or an f-string counts as the code it sits in. The guard entry's matcher must list each name by
 # exact name: a regex matcher lists none, and a tool the matcher does not list never reaches the guard that judges it.
