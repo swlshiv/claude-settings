@@ -511,10 +511,11 @@ add("triage-lease: a session that holds lease/triage pushes to roadmap with no r
 add("triage-lease: a push when another session holds lease/triage is refused, and the refusal names lease take and lease show", "deny",
     rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_HELD_OTHER, session=LT_SID, config=LT_EMPTY,
     carries=LT_REMEDY + ("lease show triage",), lacks=LT_LACKS)
-# RED on the text. Cause: the lease is free, so the verdict holds on origin/main; the remedy names no `lease take`.
+# A session with no role tag is told the full step to take the hat, `lease take triage`. This is the control for the lane
+# refusal in s40806, which names no hat to take.
 add("triage-lease: a push when lease/triage is free is refused, and the refusal names lease take", "deny",
     rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_FREE, session=LT_SID, config=LT_EMPTY,
-    carries=LT_REMEDY, lacks=LT_LACKS)
+    carries=LT_REMEDY + ("lease take triage",), lacks=LT_LACKS)
 # RED on the text. Cause: the lease was given back, so it reads as free. origin/main refuses it, and its remedy names no `lease take`.
 add("triage-lease: a push after the holder gives lease/triage back is refused, and the refusal names lease take", "deny",
     rule=RECORD_RULE, tool="Bash", command=LT_PUSH, cwd=LT_GIVEN, session=LT_SID, config=LT_EMPTY,

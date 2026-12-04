@@ -1316,13 +1316,15 @@ LANE_TRANSCRIPT = role_path("lane")
 TRIAGE_TRANSCRIPT = role_path("triage")
 
 
-def record_refuse(name, command, transcript, cwd=PUSHFEAT, env=ROLE_ENV, rule=RECORD_RULE, carries=(), **kw):
+def record_refuse(name, command, transcript, cwd=PUSHFEAT, env=ROLE_ENV, rule=RECORD_RULE, carries=(), lacks=(), **kw):
     """A git push the guard refuses under roadmap-one-writer, or under `rule` when another rule reads it
     first. The reason names the rule, never the push. Only the record rule's reason carries its words.
-    `carries` is the caller's own fragments: on the record rule they are added to RECORD_CARRIES."""
+    `carries` is the caller's own fragments: on the record rule they are added to RECORD_CARRIES.
+    `lacks` is the caller's own fragments the reason must not hold, added to RECORD_LACKS."""
     more = (carries,) if isinstance(carries, str) else tuple(carries)
     held = RECORD_CARRIES + more if rule == RECORD_RULE else more
-    sh("roadmap-one-writer: " + name, command, "deny", rule=rule, carries=held, lacks=RECORD_LACKS,
+    more_lacks = (lacks,) if isinstance(lacks, str) else tuple(lacks)
+    sh("roadmap-one-writer: " + name, command, "deny", rule=rule, carries=held, lacks=RECORD_LACKS + more_lacks,
        transcript=transcript, env=env, cwd=cwd, **kw)
 
 
