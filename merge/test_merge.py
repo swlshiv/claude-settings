@@ -32025,6 +32025,25 @@ class DraftReady(CloudSession):
         self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass names a concept page in a Drops-lines line though its generator matches the base's: " + message)
         self.assertEqual(rc, 0, "the draft with a concept page its generator shortens exited %s, not 0: %s" % (rc, out))
 
+    def test_a_ready_pass_names_no_concept_page_in_a_drops_line_when_its_generator_differs_but_drops_no_line(self):  # new: none covers a head generator that differs from the base's and only adds a line to the page
+        self.use_fake_generator(concept="tool block\n")
+        self.hook_catalog_check_on_main()
+        self.base_generator(fake_generator(concept="tool block\n"))  # the head's generator below differs from the base's
+        self.lane(101, files={"docs/records.md": "records\n", CONCEPT_PAGE: concept_page_text(block="old line A\n"),
+                              "lint/hook_catalog.py": fake_generator(concept="old line A\nnew line C\n")})
+        self.host.batch_pulls[101]["draft"] = True
+        with self.ready_check_answers("pass", generator=True) as ran:
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertTrue(ran, "scope: the ready checks made no ci-job call: " + out)
+        pushed = self.lane_pushes(101)
+        self.assertTrue(pushed, "the ready pass pushed no commit for the concept page its own generator adds a line to: " + out)
+        self.assertIn(CONCEPT_PAGE, self.pushed_files(pushed[-1]), "scope: the ready pass's commit does not touch the concept page: " + out)
+        self.assertIn("old line A\nnew line C\n", self.page_at(pushed[-1], CONCEPT_PAGE), "fixture: the ready pass's page does not hold the kept line and the added one: " + out)
+        message = self.commit_message(pushed[-1])
+        self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass names a concept page in a Drops-lines line though its rewrite drops no line of it: " + message)
+        self.assertEqual(rc, 0, "the draft with a concept page its generator only adds to exited %s, not 0: %s" % (rc, out))
+        self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
+
     def test_a_ready_pass_refuses_a_held_roadmap_copy_it_cannot_refresh_and_pushes_nothing(self):  # new: none covers a failed refresh of a roadmap copy this checkout holds
         concept_store(self, "Keep the merge pilot small.")
         self.hook_catalog_check_on_main()
