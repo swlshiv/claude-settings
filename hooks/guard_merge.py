@@ -2901,11 +2901,18 @@ RECORD_CITE = (
     "already there, so ask the owner only when it is not. "
     + RECORD_DECISION_CITE
 )
-RECORD_REASON = (
-    "roadmap-one-writer: the repo's record branch has one writer, the triage session, and this session does not "
-    "hold the triage hat. To take the hat, run `lease take triage` (it needs no relaunch and no tag), then "
+RECORD_WRITER_TEXT = (
+    "roadmap-one-writer: the repo's record branch has one writer, the triage session"
+)
+# The lease steps only a session that is not a lane can use. A lane's refusal omits them: it holds no hat to take.
+RECORD_LEASE_STEP = (
+    ", and this session does not hold the triage hat. To take the hat, run `lease take triage` (it needs no relaunch and no tag), then "
     "retry. When the hat is held, run `lease show triage`: it names the holder, so send the step change to "
-    "that session. A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
+    "that session. "
+)
+RECORD_LANE_STEP = ", and this session is a lane. A lane takes no hat: send a step change to the triage session. "
+RECORD_FORM_TEXT = (
+    "A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
     "form: fetch the record branch's origin tip (a single-branch clone widens its fetch refspec first), then rebase "
     "the commits onto that tip, with no merge commit, since a pull's merge commit is refused. Make each commit in its "
@@ -2914,11 +2921,15 @@ RECORD_REASON = (
     "then retry. "
     + RECORD_CITE
 )
+RECORD_REASON = RECORD_WRITER_TEXT + RECORD_LEASE_STEP + RECORD_FORM_TEXT
+RECORD_LANE_REASON = RECORD_WRITER_TEXT + RECORD_LANE_STEP + RECORD_FORM_TEXT
+RECORD_MATCH = "git push to the record branch"
+RECORD_LANE_MATCH = RECORD_MATCH + " by a lane"  # a lane-tagged session's refusal, which record_reason words without the lease steps
 
 # A push whose folder still holds a variable or a substitution after the command's own assignments are read: the
 # folder is the shell's to know, so the push's repo and record branch are unknown. A cloud triage proof reads the
 # transcript, never the folder, so it still lets the push through.
-RECORD_FOLDER_MATCH = "git push to the record branch through an unreadable folder: "
+RECORD_FOLDER_MATCH = RECORD_MATCH + " through an unreadable folder: "
 RECORD_FOLDER_REASON = (
     "roadmap-one-writer: this push to the record branch runs in a folder this guard cannot read, because it holds "
     "{names} that the command does not assign. The push's repo and record branch are unknown, so a local "
@@ -2939,7 +2950,7 @@ def record_reason(matched: str) -> str:
     """The refusal text for a record_writer_hit result, with its names filled in."""
     if matched.startswith(RECORD_FOLDER_MATCH):
         return RECORD_FOLDER_REASON.format(names=matched[len(RECORD_FOLDER_MATCH):])
-    return RECORD_REASON
+    return RECORD_LANE_REASON if matched == RECORD_LANE_MATCH else RECORD_REASON
 
 
 def _own_proved_tags(transcript: str):
@@ -3122,7 +3133,7 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
 def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of, read_verb, session_id: str = "") -> str:
     """Return the reason text when a segment pushes to the checkout's record branch, or to the default
     name `roadmap`, and the own record proves neither the triage role nor a lane's own handoff push, else ''.
-    The text is "git push to the record branch", or `RECORD_FOLDER_MATCH` plus the unread variable names when
+    The text is `RECORD_MATCH` (`RECORD_LANE_MATCH` for a lane-tagged session), or `RECORD_FOLDER_MATCH` plus the unread variable names when
     the push goes to `roadmap` from a folder the command names with a variable or substitution it does not assign.
     `record_branch_of(root)` reads the checkout's branch (lint/layout.py); a read error means the default.
     `read_verb(subcommand, args)` is guard.py's own test for a dry run, which moves nothing. The proof is
@@ -3151,7 +3162,7 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             if (tags is not None and LANE_TAG in tags and len(destinations) == 1 and root
                     and _lane_handoff_holds(args, where, overrides, root, destinations[0], tags)):
                 continue
-            return "git push to the record branch"
+            return RECORD_LANE_MATCH if tags is not None and LANE_TAG in tags else RECORD_MATCH
     return ""
 
 
