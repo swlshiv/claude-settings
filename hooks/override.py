@@ -285,10 +285,21 @@ def _write_override(session_id, path, kind, until, rule=None):
     return (kind, until, rule) if rule else (kind, until)
 
 
+def _log_reader():
+    """lint/guard_log_report.py, imported on demand: the one reader of guard.log lines."""
+    from guard_core import lint_dir  # lazy: the one home of where lint/ is
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import guard_log_report
+    return guard_log_report
+
+
 def _refusal_rows(session_id, at):
     """(rule, by_agent) of each refusal this session's guard.log holds within ONCE_WINDOW before `at`, newest first, each
-    pair once. `by_agent` is true when the line's seventh field names an agent (guard_core.log_line). It reads the log's
-    tail. A log that cannot be read, or a line that is no refusal of this session, adds nothing."""
+    pair once. `by_agent` is true when the line's seventh field names an agent (guard_core.log_line). Each line is read by
+    guard_log_report.parse_line, the one reader. It reads the log's tail. A log that cannot be read, or a line that is no
+    refusal of this session, adds nothing."""
     path = os.path.join(config_dir(), "guard.log")
     try:
         with open(path, "rb") as handle:
@@ -297,20 +308,20 @@ def _refusal_rows(session_id, at):
             text = handle.read().decode("utf-8", "replace")
     except OSError:
         return []
+    try:
+        reader = _log_reader()
+    except Exception:
+        return []  # no reader, no refusal found: the typed word binds to nothing
     found = []
     for line in reversed(text.split("\n")):
-        fields = line.rstrip("\r").split("\t")  # a Windows line ends CRLF, and the last field must not keep its CR
-        if len(fields) < 6 or fields[5] != session_id or fields[2] not in REFUSALS:
+        row = reader.parse_line(line)
+        if row is None or row.session != session_id or row.decision not in REFUSALS:
             continue
-        row = (fields[3], len(fields) > 6 and bool(fields[6]))
-        if row in found:
+        pair = (row.rule, bool(row.agent))
+        if pair in found:
             continue
-        try:
-            logged_at = datetime.fromisoformat(fields[0])
-        except ValueError:
-            continue
-        if logged_at.tzinfo is not None and -FUTURE_SLACK <= at - logged_at <= ONCE_WINDOW:
-            found.append(row)
+        if row.at is not None and -FUTURE_SLACK <= at - row.at <= ONCE_WINDOW:
+            found.append(pair)
     return found
 
 
