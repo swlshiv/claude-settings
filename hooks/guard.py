@@ -722,7 +722,7 @@ while True:
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit, self_role_child_hit, self_role_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, PRIOR_WORK_REASON, prior_work_lane_hit, prior_work_named, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, prior_work_agent_hit, prior_work_lane_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
@@ -1857,13 +1857,6 @@ def brief_claim_hit(tool: str, tool_input) -> list:
     if tool not in SPAWN_TOOLS or role_key(tool_input.get("subagent_type")) not in BRIEF_CLAIM_ROLES:
         return []
     return brief_claim_gaps(tool_input.get("prompt"))
-
-
-def prior_work_agent_hit(tool: str, tool_input) -> bool:
-    """True when an Agent or Task brief to a builder or a test-author names no prior work (rule
-    spawn-searches-existing-builds; the reader and the lane forms are in guard_merge). Another role passes."""
-    return (tool in SPAWN_TOOLS and role_key(tool_input.get("subagent_type")) in BRIEF_CLAIM_ROLES
-            and not prior_work_named(tool_input.get("prompt")))
 
 
 # A BRIEF MUST NOT ORDER A DISCARD (rule brief-destructive-git, rule shared-trees-no-destructive-git). A brief that tells a
@@ -3962,8 +3955,8 @@ def judge(payload) -> None:
 
     # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
     # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = ("build spawn with no Prior work line", PRIOR_WORK_REASON) if prior_work_agent_hit(tool, tool_input) \
-        else prior_work_lane_hit(tool, tool_input)
+    unsearched = (prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
+                  or prior_work_lane_hit(tool, tool_input, trust_transcript))
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[1], unsearched[0])
 
