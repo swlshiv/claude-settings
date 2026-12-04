@@ -13694,29 +13694,41 @@ class RecordsRebuild(RecordsEnv):
         self.assertNotIn("docs/records.md", self.tree_names("origin/integ"))
 
     def test_the_generator_runs_in_the_merge_worktree_in_records_only_mode(self):
-        # The merge tool runs the records-only mode, RECORDS_ONLY, and no other argument:
-        # not `--root <wt>` with no mode flag. Phase one is a draft's ready pass, which runs the three generated-page writes in order (decision
-        # records-index-at-merge: records-only, the plain run for the catalog, then --concepts). Phase two is the merge path on the head that
-        # pass pushed, and its runs are the ones the records-only pin reads.
+        # The merge tool's own write of the records page runs the records-only mode, RECORDS_ONLY, and no other argument, in a detached merge-wt-
+        # tree that is not the checkout. On the merge path the only other generator runs are page proofs (pages_generated): the plain run or
+        # --concepts, in their own merge-wt- trees. No other caller runs the generator there, so the spy names each run's caller.
+        # Phase one is a draft's ready pass, which runs the three generated-page writes in order: the plain run for the catalog, then --concepts,
+        # then the records-only write last (decision records-index-at-merge), so the records page is the tool's render even when the head's plain
+        # run wrote it first. Phase two is the merge path on the head that pass pushed.
         self.host.draft = True
         self.on("feat", {"debts/gap-one.md": DEBT_TEXT, "hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n", CONCEPT_PAGE: concept_page_text()})
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 0, out)
         shape = ["concepts" if "--concepts" in args else "records-only" if RECORDS_ONLY in args else "catalog" for args in self.generator_calls()]
-        self.assertEqual(shape, ["records-only", "catalog", "concepts"], "the draft ready pass did not run the three generated-page writes in order: %s" % shape)
+        self.assertEqual(shape, ["catalog", "concepts", "records-only"], "the draft ready pass did not run the three generated-page writes in order: %s" % shape)
         before = self.generator_runs()
+        runs = []
+        DraftReady.spy_rebuilds(self, [], runs)  # the one spy of the rebuild and generator runs, reused here
         rc, out = self.run_merge("7", "--confirm")
         self.assertEqual(rc, 0, out)
         self.assertTrue(getattr(self.host, "merged", False), "the merge path did not merge the head the ready pass pushed: %s" % out)
         ran = self.generator_calls()[before:]
         self.assertTrue(ran, "the generator never ran on the merge path")
-        for args in ran:
-            self.assertIn("--root", args, args)
-            path = args[args.index("--root") + 1]
-            self.assertEqual(set(args), {"--root", path, RECORDS_ONLY}, args)
-            self.assertEqual(len(args), 3, args)
-            self.assertTrue(os.path.basename(os.path.dirname(path)).startswith("merge-wt-"), path)  # the detached worktree
-            self.assertNotEqual(os.path.realpath(path), os.path.realpath(self.co))
+        self.assertEqual(len(runs), len(ran), "a generator run on the merge path did not pass the spy: callers %s, runs %s" % (runs, ran))
+        for kind, args in zip(runs, ran):
+            if kind == "write":
+                self.assertIn("--root", args, args)
+                path = args[args.index("--root") + 1]
+                self.assertEqual(set(args), {"--root", path, RECORDS_ONLY}, args)
+                self.assertEqual(len(args), 3, args)
+                self.assertTrue(os.path.basename(os.path.dirname(path)).startswith("merge-wt-"), path)  # the detached worktree
+                self.assertNotEqual(os.path.realpath(path), os.path.realpath(self.co))
+            elif kind == "proof":
+                self.assertIn("--root", args, args)
+                self.assertNotEqual(os.path.realpath(args[args.index("--root") + 1]), os.path.realpath(self.co), args)
+            else:
+                self.fail("a generator run on the merge path came from %r, not the records write or a page proof: %s" % (kind, args))
+        self.assertIn("write", runs, "the merge path made no records write: callers %s" % runs)
 
     def test_the_preview_says_what_the_merge_will_do_to_the_page_and_presses_nothing(self):
         self.kinds_off()
@@ -31749,8 +31761,10 @@ class DraftReady(CloudSession):
         self.assertIn("pass debt retire", text, "the debt-close lint did not pass a close whose Retire check holds: " + text)
         self.assertEqual(rc, 0, "the pre-ready run exited %s, not 0, with a passing debt close: %s" % (rc, text))
 
-    def spy_rebuilds(self, events):
-        """merge.rebuild_records appends ("rebuild",) to `events` at each rebuild of the records page, then runs the real rebuild."""
+    def spy_rebuilds(self, events, runs=None):
+        """merge.rebuild_records appends ("rebuild",) to `events` at each rebuild of the records page, then runs the real rebuild. With `runs`, each
+        generator run (merge.run_records) appends its caller: "write" for the records write (rebuild_records, or rebuild_pages' own write), "proof" for
+        pages_generated, else the caller's name. Then it runs the real one."""
         real = merge.rebuild_records
         def rebuild(wt):
             events.append(("rebuild",))
@@ -31758,6 +31772,18 @@ class DraftReady(CloudSession):
         patch = unittest.mock.patch.object(merge, "rebuild_records", rebuild)
         patch.start()
         self.addCleanup(patch.stop)
+        if runs is None:
+            return
+        real_run = merge.run_records
+        def run(*args, **kwargs):
+            caller = sys._getframe(1)  # the function that called run_records
+            name = caller.f_code.co_name
+            outer = caller.f_back.f_code.co_name if caller.f_back is not None else ""
+            runs.append("write" if name == "rebuild_records" or (name == "write" and outer == "rebuild_pages") else "proof" if name == "pages_generated" else name)
+            return real_run(*args, **kwargs)
+        patch_run = unittest.mock.patch.object(merge, "run_records", run)
+        patch_run.start()
+        self.addCleanup(patch_run.stop)
 
     def page_citing_close(self):
         """PR 7 is a draft that deletes retire-target, whose Retire test exits 1. The head's records page still cites that debt."""
