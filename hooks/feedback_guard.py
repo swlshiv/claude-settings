@@ -554,6 +554,17 @@ class Homes:
     @staticmethod
     def _judge(layout, item_id, kind, root, rel, grant):
         """None when the home `rel` is good in the repo at `root`, else the reason text."""
+        reason = Homes._form_reason(layout, item_id, kind, root, rel, grant)
+        if reason:
+            return reason
+        if not ruling_home.value_resolves(rel, root):
+            return "%s [%s]: its home is not a file that git tracks on any branch" % (item_id, kind)
+        return None
+
+    @staticmethod
+    def _form_reason(layout, item_id, kind, root, rel, grant):
+        """The reason text when the home `rel` is the wrong kind of path for `kind` in the repo at `root`, else
+        None. It reads no branch, so a home that fails here never reaches the git read."""
         if kind == "task" and OLD_NOTES_KEY in layout.kinds(root) and rel == layout.path(root, OLD_NOTES_KEY).strip("/"):
             return ("%s [task]: %s is the frozen old notes file, which takes deletes only. A new note is a file in the "
                     "notes folder, or name a todo or debt file or `step:<slug>`" % (item_id, rel))
@@ -567,9 +578,53 @@ class Homes:
                 return ("%s [%s]: %s is not a tracked %s home. %s homes: %s. The handoff and memory are no home%s"
                         % (item_id, kind, rel, kind, kind.capitalize(), ", ".join(homes),
                            ". A task may instead name `step:<slug>`" if kind == "task" else ""))
-        if not ruling_home.value_resolves(rel, root):
-            return "%s [%s]: its home is not a file that git tracks on any branch" % (item_id, kind)
         return None
+
+    def prefetch(self, blocks):
+        """Reads every home the Stop will check in one go, so each later `value_resolves` answers from the
+        memo: one cat-file for the homes on main or the record branch, and the all-refs read once for the
+        rest, however many items. It reads only a home the per-item check would reach (a relative path whose
+        form passes), so a bad-form home costs no all-refs read. A read that cannot run is left to the per-item
+        check, which stands the Stop down as before."""
+        try:
+            import layout  # lint/layout.py, the one home of where each kind lives
+        except ImportError:
+            return
+        wanted = {}  # repo top -> homes to read
+        for b in blocks:
+            grant = is_grant(norm(b["text"]))
+            for ln in b["items"]:
+                it = item(ln)
+                if it is None or not it[2] or not home_word(it[1]):
+                    continue
+                if it[1].startswith(("[ruling]", "[task]")):
+                    kind = it[1][1:it[1].index("]")]
+                    step = step_home(it[1]) if kind == "task" else None
+                    path = STEP_PATH % step.group(1) if step else home_path(it[1])
+                    form = not step
+                elif it[3] and it[1].startswith("[note]"):  # a closed note: the file or step a close names
+                    word = home_word(it[1])
+                    if PAGE_HOME.fullmatch(word) or word in (NOT_A_GRANT, NOT_PAGE_FORM)                             or ruling_home._unwrap(word) == ruling_home.PROCESS_ONLY:
+                        continue
+                    step = step_home(it[1])
+                    path, kind, form = STEP_PATH % step.group(1) if step else home_path(it[1]), None, False
+                else:
+                    continue
+                if os.path.isabs(path):
+                    continue  # an absolute path is located in its own repo, per item
+                rel = os.path.normpath(path).replace(os.sep, "/")
+                for root in self._repos():
+                    try:
+                        if form and self._form_reason(layout, "", kind, root, rel, grant):
+                            continue
+                    except layout.LayoutError:
+                        continue
+                    wanted.setdefault(root, []).append(path)
+        for root, paths in wanted.items():
+            try:
+                ruling_home.resolve_values(paths, root)
+            except ruling_home._GitFailure:
+                pass
 
     def closed_problem(self, item_id, rest):
         """None when a closed note's home is a page, a not-a-grant or not-page-form verdict, a `step:<slug>` whose step file
@@ -1093,6 +1148,8 @@ def page_form_problem(text, items, homes, pages, session):
 
 def problems(blocks, handoff, homes=None, burst=(), pages=None, inbox="", session=None):
     out, seen = [], {}
+    if homes is not None:
+        homes.prefetch(blocks)
     for n, b in enumerate(blocks):
         text = norm(b["text"])
         seen[text] = seen.get(text, 0) + 1

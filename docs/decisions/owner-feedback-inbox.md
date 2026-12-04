@@ -82,7 +82,14 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   nothing on `stop_hook_active`, so it cannot loop, but it still counts that turn's messages and
   judges repeats (the Repeats bullet). When the session's
   folder is in no git repo, or the layout cannot be read, it checks no ruling or task home and says so
-  in one line.
+  in one line. Cost: the homes of one Stop (ruling, task and closed note) take at most 3 git starts beyond
+  the root read, however many items. A `git cat-file` reads every home on `refs/heads/main` and
+  `refs/remotes/origin/main` at once (a `step:<slug>` reads the record branch ref, `override.STEP_REF`). Only
+  the homes that miss there cost a `git for-each-ref` and a `git cat-file` over every ref, shared by all
+  misses. A process keeps each answer a successful read gave; a failed read keeps nothing. The earlier cost
+  grew with the item count, and the all-refs `cat-file` took about 3 s over 3,745 refs: 155 kills of the 60 s
+  Stop hook in 6 hours on Dec 3, 2026. The proof is a count of starts, not a clock (`CostTests` in
+  `hooks/test_feedback_inbox.py`).
 - **Pages.** `page` (the owner's ruling answers waiting-page item n): the home is `page:<n>`. The guard
   checks each open one, in every block that holds one, burst or not. A `[closed]` one is never checked.
   It blocks until the transcript shows a send after the owner's message. The send is a send_message or
@@ -187,8 +194,7 @@ Triage's outbox is a separate store: `roadmap/outbox/` on the record branch (ski
   some branch, read by `ruling_home.value_resolves`), `page:<n>`, or `not-a-grant`. `noted` and
   `process-only` are no home for a closed note. A closed question homed to `answered` is never checked. Risk kind: likely risk. F88
   (a closed item with no step, record or answer behind it) is the related incident, not a measured one.
-  Landed 2026-11-02. Cost: for each closed note homed to a file or a step, `git rev-parse`, `git for-each-ref` and
-  `git cat-file`, inside the Stop process. No file written. When the folder is in no repo, the check
+  Landed 2026-11-02. Cost: the home reads of the guard bullet above, inside the Stop process. No file written. When the folder is in no repo, the check
   passes and a systemMessage names the closed note homes.
 - **The audit hold defers the block.** While the compaction-audit hold reads held (`reread_check.audit_held`), the Stop prints the reasons as a systemMessage that says it defers them and blocks nothing, because the hold refuses the Edits and sends that would file the items (owner, 11:26 CST Dec 1, 2026, on "The better route: during the hold, the Stop check prints a reminder and does not block. No guard opens at all. The cost is that items get filed up to 20 minutes later.": "yes thats fine approved"). The burst set stays in the turns file, so the first Stop after the hold opens blocks. Cost: at most one flag-file read per Stop, and a transcript read only while the flag reads sent.
 - **No silent loss.** A malformed item line is a block reason, never a crash. If capture cannot write a
