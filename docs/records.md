@@ -416,6 +416,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-not-pretooluse` | Owner, typed in the triage chat 00:12 CST Nov 14, 2026 (ruling `own-809-reopen-hook-card`, item 809 reopened): "Reopen 809." No PreToolUse matcher in `settings.json` lists `mcp__ccd_session__start_session`, and none is a regex or `*` that matches it. | [`docs/decisions/start-session-not-pretooluse.md`](../docs/decisions/start-session-not-pretooluse.md) |
 | `two-worktrees-one-branch` | Coordinator, 2026-11-07 14:29 CST, under lane override-plain-ask: the incident below gets its guard now. | [`docs/decisions/two-worktrees-one-branch.md`](../docs/decisions/two-worktrees-one-branch.md) |
 | `usage-brake` | Owner, 2026-11-26 13:57 CST, the newest words. | [`docs/decisions/usage-brake.md`](../docs/decisions/usage-brake.md) |
+| `windows-shell-job-keeper` | Lane pick, step stop-kills-child-tree, 04:36 CST Dec 4, 2026. | [`docs/decisions/windows-shell-job-keeper.md`](../docs/decisions/windows-shell-job-keeper.md) |
 
 ## Debts
 
@@ -551,6 +552,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `lint-hang-default-unmeasured` | Lane lint gives each suite the 600 s hang default through `bin/ci-job`, and no `--lint-unknown-ok` reason lifts a hang. | [`docs/debts/lint-hang-default-unmeasured.md`](../docs/debts/lint-hang-default-unmeasured.md) |
 | `lint-past-bash-cap` | Cloud `./bin/verdict ./bin/ci-job checks --lint` took 630-649 s over 2 runs on 2026-11-07 (514-547 s over 4 runs on 2026-11-06). | [`docs/debts/lint-past-bash-cap.md`](../docs/debts/lint-past-bash-cap.md) |
 | `lint-skips-far-shell-suites` | A shell or Node suite that a change breaks is still passed over by lane lint when the change touches neither the suite nor a path it names. | [`docs/debts/lint-skips-far-shell-suites.md`](../docs/debts/lint-skips-far-shell-suites.md) |
+| `linux-leg-false-reds-setup` | A suite whose checks.yml job installs setup (npm ci, tsc on PATH, full git history), when a lane touches it, goes red falsely on the draft Linux leg. | [`docs/debts/linux-leg-false-reds-setup.md`](../docs/debts/linux-leg-false-reds-setup.md) |
 | `list-lines-base-share-untested` | Dropping the half-share test in `base_items_of` passes all 50 cases of `lint/test_check_list_lines.py`. | [`docs/debts/list-lines-base-share-untested.md`](../docs/debts/list-lines-base-share-untested.md) |
 | `list-lines-boundary-untested` | Changing the `per_line` test from `crowded(n)` to `n >= LIMIT` passes all 50 cases of `lint/test_check_list_lines.py`. | [`docs/debts/list-lines-boundary-untested.md`](../docs/debts/list-lines-boundary-untested.md) |
 | `list-lines-check-unwired` | The list-lines check runs in CI only as its own fixture suite. | [`docs/debts/list-lines-check-unwired.md`](../docs/debts/list-lines-check-unwired.md) |

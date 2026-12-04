@@ -519,12 +519,19 @@ function unclaimedProblems(root, config) {
 
 // ---------------------------------------------------------------- cite rewrite
 // At a claimed cite's first use in a paragraph, add ` (gloss)`. A paragraph ends at a blank line and
-// starts at a bullet. A cite already followed by ` (` or `, word` is left alone, so a gloss is never
-// doubled. Only the first match of a cite on a line is looked at. Heading lines are skipped. `claims`
+// starts at a bullet. A cite already followed by ` (` is left alone, so a gloss is never doubled. So is a
+// cite followed by `, title words`, where the author wrote the title. A comma then another claimed cite,
+// or then `and` or `or`, is a list, so the cite still gains its gloss. Only the first match of a cite on
+// a line is looked at. Heading lines are skipped. `claims`
 // is [{ id, gloss }]. The gloss is cut to its first six words, with ( ) and backticks dropped; a gloss
 // already cut that way comes out the same. Both shapes share this one.
 export function glossFirstUses(text, claims) {
   let seen = new Set();
+  const ids = claims.map((c) => escapeRe(c.id)).join("|");
+  const end = "(?![-\\p{L}\\p{N}_])";
+  // What a list continues with after the comma: `and`, `or`, or another claimed cite. A backticked cite
+  // after the comma never reaches this test, since a backtick is not a word start and is never skipped.
+  const listNext = new RegExp(`^(?:and${end}|or${end}${ids ? `|(?:${ids})${end}` : ""})`, "u");
   const lines = text.split("\n").map((line) => {
     if (!line.trim() || /^\s*[-*] /.test(line)) seen = new Set();
     if (line.startsWith("#")) return line;
@@ -535,7 +542,10 @@ export function glossFirstUses(text, claims) {
       line = line.replace(re, (all, tick, offset, whole) => {
         if (seen.has(c.id)) return all;
         seen.add(c.id);
-        if (/^`?( \(|,\s+[\p{L}\p{N}_])/u.test(whole.slice(offset + all.length))) return all;
+        const after = whole.slice(offset + all.length);
+        if (after.startsWith(" (")) return all;
+        const comma = /^,\s+(?=[\p{L}\p{N}_])(.*)$/su.exec(after);
+        if (comma && !listNext.test(comma[1])) return all;
         return `${c.id}${tick} (${gloss})`;
       });
     }
