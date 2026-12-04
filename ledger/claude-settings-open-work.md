@@ -71,13 +71,13 @@ Done items are on claude-settings-done-work.md; the owner's words are on claude-
 ## In the works
 - PR 4264 Reply judge limit 45 s (question 81b) | Sim Manager | marked ready; next: merge on green CI | PR 4264
 - PR 4263 Scoped override: the offer names the refused rule (part 1) | Roles lane | draft; next: queued | PR 4263
-- PR 4261 Print the idle-lanes owed line only when a pass is owed | Sim Manager | draft; next: in build | PR 4261
 - PR 4259 Name the hung wave-2 case and end a timed-out git read's whole | Machine lane | draft; next: in build | PR 4259
 - PR 4257 Filter three hooks with if so fewer start per call | Lane worker | draft; next: fed Dec 3 | PR 4257
 - PR 4256 Triage lease proves the record-branch push and the page writer | Sim Manager | draft; next: planning | PR 4256
 - PR 4247 Test the one CPU home for the load brake (step 1) | Unowned | draft; next: no item on the sheet | PR 4247
 - PR 4237 Draft run gains a Linux leg (narrow pick); ready pass reads the | Waiting on owner | draft; next: waiting on owner | PR 4237
-- PR 4210 Derive the ready-mark budget from the guard hook's kill (58b move 2) | Unowned | draft; next: no item on the sheet | PR 4210
+- PR 4210 Derive the ready-mark budget from the guard hook's kill (58b move 2) | Guard split lane | draft; next: ready-pass slot after PR 4259 | PR 4210
+- PR 4270 Print the owed Rules-checked lines before a pass; the pre-slot CI step list | Lane worker | draft; next: ready-pass slot after PR 4210 | PR 4270
 - PR 4178 Retire the code-check git-exit debt | Win-lint lane | draft; next: held | PR 4178
 - PR 4130 Ready pass: read the clash first and hold a per-machine lock | Lane worker | draft; next: held | PR 4130
 - PR 4123 Update dependency anthropics/claude-code to v2.1.329 | Lane worker | draft; next: queued | PR 4123
@@ -154,7 +154,6 @@ Done items are on claude-settings-done-work.md; the owner's words are on claude-
 - step:windows-false-alarms-nov30 false alarms on Windows (Sim Manager, Nov 30; to record with guard-outcome, none filed in the repo): env-file refusal; other-checkout refused a PowerShell command that only copied a file out of the live checkout into the scratchpad ('No override lifts this refusal') | Sim Manager | queued | PR none
 - Gripe (Sim Manager, Dec 3, unfed, measured in part): `mail` times out often on this PC ("timeout in ls-remote"): hooks/mail.py REMOTE_BOUND is a fixed 3 s and one raw read of the mailbox took 2.96 s and 3.5 s (two samples) with the gh sign-in helper (0.76 s of it) | Sim Manager | open | PR none
 - merge count from GitHub, not from mails: PR 4225 merged with no mail to the Sim Manager and PR 4229 was logged with the wrong count (Dec 3); at each log, read the merged list by REST and compare with the done sheet | Sim Manager | queued | PR none
-- step:idle-lanes-owed-line The merge tool prints "idle-lanes pass is owed" only when the pass has idle lanes to act on, and one "could not read" line on a failed read (question 80, option 80d; owner 20:19 CST Dec 3: "approved i guess?", Mac mail f479dc6dbb7c) | Sim Manager | in build | PR 4261
 - step:reply-judge-limit-45 The reply judge's limit goes from 20 s to 45 s, effort unchanged (question 81b; owner 21:54 CST Dec 3: "approved"; measure: 14.9, 15.0, 19.9 s at 97 to 100% CPU, n=3); draft PR 4264, branch reply-judge-limit-45; home decision reply-judge-samples-never-refuses | Sim Manager | in build | PR 4264
 - step:ready-rebuilds-generated-pages `merge --ready` regenerates every generated page it checks (docs/concepts, docs/catalog.md, as it does docs/records.md) before its checks, and runs the checks that need no test run (PR body lines, stale pages) first (owner 23:35 CST Dec 3, on a pass lost to a stale concept page: "why is that not just mechanically done timely?"; hits Dec 3: PR 4251 stale docs/concepts/roles.md, 8 min; PR 4252 missing `Rules checked:` line, 8 min) Owner words kept: "for sure approved i think this is a gripe other triage sessions actually have told u that uve since relayed to windows to keep inopen work" ; "agreed" Plan: group-plans/ready-rebuilds-generated-pages-plan.md and its refuter file; PR 1 (cheap checks first) is PR 4269, brief group-plans/ready-cheap-checks-first-brief.md; PR 2 (the rebuild) waits on question 88 | Sim Manager | in build | PR 4269
 - step:ledger-push-is-timely the pushed ledger copy went 6 h stale (17:30 to 23:43 CST Dec 3) while the owner wanted to read it on the Mac (his 23:41: "ask where it's open work file lives too so you can surface it here on the mac i want to check it myself") | Sim Manager | queued | PR none
@@ -309,6 +308,9 @@ Unplanned gripes:
 - step:lane-worker-notes-f8-f9 lane worker owes notes F8 and F9 from PR 4103's round 3 (F7's text is on the done sheet) | Lane worker | queued | PR none
 - step:exit0-no-pass-line-unknown an exit 0 with no PASS line is UNKNOWN, never a pass (NEW FINDING 12:15 Nov 30; notes lane-worker-verdict-silent-pass.md, reaper-keeps-live-bg-plan.md; question 14) | Lane worker | queued | PR none
 - step:glossary-check-refuses-own-slug check_glossary (lint/check_glossary.py) refuses a decision's own slug on a changed line (`slug owner-feedback-inbox uses 'inbox'; the glossary name is 'mailbox'`); possible false alarm | Lane worker | queued | PR none
+- step:glossary-check-skips-code-names check_glossary refuses the record-stamp tool's own call name `stamp(` in PR 4271's code (Not name on the Verified line row); route: the row keeps the name in the "X stays" form, identifiers keep refusing (decision glossary-meets-owner-halfway), `gate` still refused; the Sim Manager's pick, not an owner ruling | Win-lint lane | in build | PR 4273
+- step:glossary-check-jsx-same-line-swallow check_glossary lets a Not name pass when JSX text sits on the same line as code (found by the win-lint test author on a scratch copy, Dec 4; no incident counted yet) | Unowned | queued | PR none
+- step:sheet-check-sent-before-search the Sim Manager sent a `Sheet check:` line before its Grep twice on Dec 3 and 4 (roles lane, then win-lint lane, where the claimed line did not exist); guard search-claim-matches-search passed both: 2 counted false passes | Unowned | queued | PR none
 - step:pr-3986-draft-run-starts-no-job PR 3986 draft-run-starts-no-job | Lane worker | queued | PR 3986
 - step:pr-3973 PR 3973 (title not on the sheet) | Lane worker | queued | PR 3973
 - step:pr-3975 PR 3975 (title not on the sheet) | Lane worker | queued | PR 3975
