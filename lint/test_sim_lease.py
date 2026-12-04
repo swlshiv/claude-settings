@@ -289,7 +289,7 @@ class Slots(LeaseCase):
         self.assertEqual(grant(self.take("duo", first.pid)), (0, "1"), "the first duo take is not granted slot 1")
         self.set_load("0.50", "100.00", "0.50")
         r = self.take("duo", second.pid)
-        self.assertEqual(r.returncode, 1, "a duo take at a 5-minute load of 100 is not refused")
+        self.assertEqual(r.returncode, 1, "a duo take at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused")
         self.assertTrue(mentions(r.stderr, first.pid), "the refusal does not name the holder's pid")
 
     def test_sim_lease_wait_sets_the_wait_when_wait_is_not_passed(self):
@@ -414,7 +414,7 @@ class Queue(LeaseCase):
         self.assertEqual(grant(self.take("duo", holder.pid)), (0, "1"), "the first duo take is not granted slot 1")
         self.set_load("0.50", "100.00", "0.50")
         r = self.take("pro", head.pid, wait=1)
-        self.assertEqual(r.returncode, 1, "a pro take at a 5-minute load of 100 is not refused")
+        self.assertEqual(r.returncode, 1, "a pro take at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused")
         self.assertFalse(mentions(self.status().stdout, head.pid), "the timed-out pro take is still on the queue")
         self.set_load("0.50", "0.50", "0.50")
         self.assertEqual(grant(self.take("duo", later.pid)), (0, "2"),
@@ -467,12 +467,12 @@ class UdidTake(LeaseCase):
     def test_a_refused_take_udid_prints_nothing(self):
         self.set_load("0.50", "100.00", "0.50")
         r = self.take("duo", os.getpid(), udid=True)
-        self.assertEqual(r.returncode, 1, "a take --udid at a 5-minute load of 100 is not refused with exit 1")
+        self.assertEqual(r.returncode, 1, "a take --udid at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused with exit 1")
         self.assertEqual(r.stdout.strip(), "", "a refused take --udid prints a UDID")
 
 
 class Avoid(LeaseCase):
-    """take --avoid UDID never grants the slot whose device is UDID. With slot 1 avoided, slot 2 still waits on its load bar."""
+    """take --avoid UDID never grants the slot whose device is UDID. With slot 1 avoided, slot 2 still waits on its per-CPU load bar."""
 
     def test_an_avoided_slot_1_is_not_granted_and_slot_2_is_granted_instead(self):
         holder = self.spawn()
@@ -493,15 +493,17 @@ class Avoid(LeaseCase):
         self.assertEqual(r.returncode, 1, "a pro take avoiding the 18 Pro is granted it")
         self.assertEqual(r.stdout.strip(), "", "a refused pro take with --avoid prints a UDID")
 
-    def test_slot_2_keeps_its_load_bar_when_slot_1_is_avoided(self):
+    def test_slot_2_keeps_its_per_cpu_load_bar_when_slot_1_is_avoided(self):
+        # The CPU count is explicit: on 10 CPUs the per-CPU bar of 4.0 is a 5-minute load of 40.00.
         first, second = self.spawn(), self.spawn()
-        self.set_load("0.50", "60.00", "0.50")
+        self.set_ncpu(10)
+        self.set_load("0.50", "40.00", "0.50")
         r = self.take("duo", first.pid, udid=True, avoid=[FLEET["iPhone Duo"]])
-        self.assertEqual(r.returncode, 1, "slot 2 is granted at a 5-minute load of 60 when slot 1 is avoided")
+        self.assertEqual(r.returncode, 1, "slot 2 is granted at 4.0 per CPU (a 5-minute load of 40.00 on 10 CPUs) when slot 1 is avoided")
         self.assertEqual(r.stdout.strip(), "", "a refused duo take with --avoid prints a UDID")
-        self.set_load("0.50", "59.99", "0.50")
+        self.set_load("0.50", "39.90", "0.50")
         self.assertEqual(grant(self.take("duo", second.pid, udid=True, avoid=[FLEET["iPhone Duo"]])),
-                         (0, FLEET["iPhone Duo 2"]), "slot 2 is refused at a 5-minute load of 59.99 when slot 1 is avoided")
+                         (0, FLEET["iPhone Duo 2"]), "slot 2 is refused at 3.99 per CPU (a 5-minute load of 39.90 on 10 CPUs) when slot 1 is avoided")
 
 
 class NameLookup(LeaseCase):
@@ -567,7 +569,7 @@ class NameLookup(LeaseCase):
         self.set_load("0.50", "100.00", "0.50")
         pid = os.getpid()
         r = self.take("duo", pid, wait=2)
-        self.assertEqual(r.returncode, 1, "a duo take at a 5-minute load of 100 is not refused with exit 1")
+        self.assertEqual(r.returncode, 1, "a duo take at 6.67 per CPU (a 5-minute load of 100.00 on 15 CPUs) is not refused with exit 1")
         self.assertLessEqual(self.xcrun_calls(), 1, "a waiting take reads the device list once per poll")
 
     def test_a_ci_or_non_darwin_take_reads_no_device_list(self):
