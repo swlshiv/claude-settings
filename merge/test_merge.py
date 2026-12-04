@@ -21044,13 +21044,16 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertNotIn("is not valid", out, f"the stamp's requiredChecks {required!r} was refused at config load, so no proof rule ran: " + out)
         return rc, out
 
-    def local_draft_go(self, checks, runs, required=("all-jobs-passed",), **gh_state):
+    def local_draft_go(self, checks, runs, required=("all-jobs-passed",), workflow=False, **gh_state):
         """A local confirm of a draft PR, run as a computer runs it. merge.Host.ready sends no REST route (route pr-ready-gh-api-cloud is unmeasured),
         so the case stands in for it: the stand-in records each number it is asked to mark and answers ready. The base's stamp names the same
         list the host reads, so no defaults notice prints. `required` is a list of check names, or a stamp value ("first-proof", "none") taken as it is.
-        `gh_state` adds more fake-gh keys to the draft (runs_fail). -> (rc, output, marked numbers)."""
+        `workflow` puts the draft workflow on the head, so the head owes a draft run. `gh_state` adds more fake-gh keys to the draft (runs_fail).
+        -> (rc, output, marked numbers)."""
         required_value = required if isinstance(required, str) else list(required)
         put_base_config(self, json.dumps(dict(CONFIG, merge=dict(CONFIG["merge"], requiredChecks=required_value))))
+        if workflow:
+            self.on("feat", {".github/workflows/lane-touched-tests.yml": LANE_TOUCHED.read_text(encoding="utf-8")})
         self.set(draft=True, checks_seq=[checks], runs_seq=[runs], **gh_state)
         marked = []
 
@@ -21232,19 +21235,19 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
 
     def test_a_red_draft_run_refuses_the_ready_mark_under_first_proof(self):
         """Under first-proof the draft's head is judged by its all-jobs-passed rollup, as a local confirm judges it. The rollup is red, so the draft stays a draft."""
-        rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "fail", ""), ("checks", "pass", "")], runs=[], required="first-proof")
+        rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "fail", ""), ("checks", "pass", "")], runs=[], required="first-proof", workflow=True)
         self.assertEqual(marked, [], "a red draft run under first-proof did not refuse the ready mark:\n" + out)
         self.assertEqual(rc, 1, out)
 
     def test_an_unknown_draft_run_read_refuses_the_ready_mark_under_first_proof(self):
         """The draft's run list cannot be read under first-proof, so its verdict is unknown, and an unknown run is no proof of the head."""
         rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "pass", ""), ("checks", "pass", "")], runs=[], required="first-proof",
-                                              runs_fail="HTTP 404: Not Found")
+                                              workflow=True, runs_fail="HTTP 404: Not Found")
         self.assertEqual(marked, [], "an unknown draft run under first-proof did not refuse the ready mark:\n" + out)
         self.assertEqual(rc, 1, out)
 
     def test_a_red_draft_check_does_not_refuse_the_ready_mark_under_none(self):  # control: green on the old code, which reads no check under none
-        rc, out, marked = self.local_draft_go(checks=[("checks", "fail", "")], runs=[("checks", "completed", "failure")], required="none")
+        rc, out, marked = self.local_draft_go(checks=[("checks", "fail", "")], runs=[("checks", "completed", "failure")], required="none", workflow=True)
         self.assertEqual(marked, [7], "a red draft check under none refused the ready mark:\n" + out)
         self.assertEqual(rc, 0, out)
 
@@ -30987,12 +30990,13 @@ class DraftReady(CloudSession):
         self.heads = {}  # lane PR number -> its head sha on origin, as lane() leaves it
         self.check_reads = []  # one (tree, lane pushes so far) per ready check the run made: ready_check_answers appends it
 
-    def lane(self, n, page=False, claim=False, debt=False):
+    def lane(self, n, page=False, claim=False, debt=False, workflow=False):
         """Lane PR #n: a branch on origin with one commit of its own, off origin/main, and an open pull request in the host. -> its head sha.
         debt: the commit adds a debt record, which gives the records page a row. The generator reads the layout's folders, so only a debt
         makes a page here: without one the generator writes nothing, and the page is current whatever the head holds.
         page: the commit also carries the records page the merge tool would write for its tree, so the page is current.
-        claim: the commit is a Record-claim for D-002, as a lane that claims a number is."""
+        claim: the commit is a Record-claim for D-002, as a lane that claims a number is.
+        workflow: the commit adds the draft workflow lane-touched-tests.yml, so the head owes a draft run."""
         o = self.other
         sh(o, "git", "fetch", "-q", "origin")
         sh(o, "git", "checkout", "-q", "-B", f"lane-{n}", "origin/main")
@@ -31000,6 +31004,8 @@ class DraftReady(CloudSession):
         msg = f"lane {n}"
         if debt:
             put(os.path.join(o, "debts", "gap-one.md"), DEBT_TEXT)
+        if workflow:
+            put(os.path.join(o, ".github", "workflows", "lane-touched-tests.yml"), LANE_TOUCHED.read_text(encoding="utf-8"))
         if claim:
             put(os.path.join(o, "docs/decisions/second.md"), record("D-002", "second"))
             msg = "Claim record numbers\n\nRecord-claim: D-002"
@@ -31111,9 +31117,10 @@ class DraftReady(CloudSession):
 
     # The ready pass refuses unless the draft run passed on the head. The draft run is the rows the judge reads on info["head"]:
     # the touched job and the test jobs, the Linux leg's `run (ubuntu-latest)` among them.
-    def draft_run_rows_on_lane_draft(self, rows, n=101):
-        """Lane draft n, a draft, with the draft-run rows of its head set to `rows` (the real judge reads them). -> the head's sha."""
-        head = self.lane(n)
+    def draft_run_rows_on_lane_draft(self, rows, n=101, workflow=False):
+        """Lane draft n, a draft, with the draft-run rows of its head set to `rows` (the real judge reads them). `workflow` puts the draft
+        workflow in the head's tree (lane()). -> the head's sha."""
+        head = self.lane(n, workflow=workflow)
         self.host.batch_pulls[n]["draft"] = True
         self.host.draft_rows = {head: rows}
         return head
@@ -31128,12 +31135,19 @@ class DraftReady(CloudSession):
         self.assertIn("ubuntu-latest", out, "the refusal does not name the failed draft-run job: %s" % out)
 
     def test_a_lane_draft_with_no_draft_run_on_its_head_is_not_marked_ready(self):
-        head = self.draft_run_rows_on_lane_draft([])
+        head = self.draft_run_rows_on_lane_draft([], workflow=True)
         self.assertEqual(self.host.pr_info(101)["head"], head, "precondition: the draft-run rows are not keyed by the head the ready pass reads")
         rc, out = self.run_merge("101", "--confirm")
         self.assertEqual(self.host.readies, [], "the ready pass marked #101 ready though its head has no draft run: %s" % out)
         self.assertTrue(self.host.batch_pulls[101]["draft"], "#101 went ready with no draft run on its head: %s" % out)
         self.assertEqual(rc, 1, "a ready pass refused for a missing draft run exited %s, not 1: %s" % (rc, out))
+
+    def test_a_lane_draft_with_no_draft_run_and_no_draft_workflow_is_marked_ready(self):  # control for the case above: no draft workflow, so no draft run is owed
+        self.draft_run_rows_on_lane_draft([])
+        rc, out = self.run_merge("101", "--confirm")
+        self.assertEqual(self.host.readies, [101], "a head with no draft workflow and no draft run was not marked ready once: %s" % out)
+        self.assertFalse(self.host.batch_pulls[101]["draft"], "#101 is still a draft though its head owes no draft run: %s" % out)
+        self.assertEqual(rc, 0, "a ready pass for a head that owes no draft run exited %s, not 0: %s" % (rc, out))
 
     def test_a_lane_draft_whose_draft_run_passed_on_every_job_is_marked_ready(self):  # control: green on the old code
         self.draft_run_rows_on_lane_draft([draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)])
