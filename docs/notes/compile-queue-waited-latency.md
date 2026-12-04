@@ -1,0 +1,1 @@
+- compile-queue-waited-latency: `cmd_waits` in hooks/compile_queue.py counts runs with waited>0, and a take's own git latency (about 1 s) can log waited=1 on an uncontended run, so the waited count and the median wait read a little high. Seen: 2026-12-03 x1

@@ -30,7 +30,7 @@ For test or merge changes, read decisions `test-practices` and `merge-practices`
 ## Failure classes
 
 Sort each failing test into class a, b, c or d (rule `outcomes-tests-are-statements`). Class d covers only a ruling quoted above.
-The test-author writes new cases red first.
+Extend before add, red first (test-practices P12).
 Round 1 follows the store's round-1 review ruling. Round 3 is not automatic; that ruling says when.
 
 ## Done-check

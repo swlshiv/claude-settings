@@ -328,6 +328,7 @@ import ruled_store  # noqa: E402  the one reader of the ruling store (lint/ruled
 import stale_cites  # noqa: E402  the one home of the rule dirs (lint/stale_cites.py); the lint dir is on sys.path from the records import above
 from ui_suffixes import SCREEN_SUFFIXES  # noqa: E402  the one home of the screen suffixes (lint/ui_suffixes.py); the type labels read it
 from pin_note import MARKER as PIN_NOTE_MARKER  # noqa: E402  the one home of the pin note's marker (hooks/pin_note.py)
+import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
 
 class Stop(Exception):
     """A refusal. The message is the whole report."""
@@ -708,12 +709,33 @@ def lift_message(lifts):
     """-> the merge commit message for the lifts of this run, one line per flag, or None when no check was lifted (GitHub's default message stays)."""
     return "\n".join(f"Reason flag: {flag}: {reason}" for flag, reason in lifts.items()) or None
 
+DEEPEN_STEPS = (50, 500)  # commits each bounded deepen fetch adds before the last step takes the whole history
+
+def deepen_shallow(wt):
+    """Fetch the history a shallow clone lacks, so the silent-undo check can read it (it raises Unknown on a shallow clone).
+    Two bounded `--deepen` fetches (DEEPEN_STEPS), each ending the loop once the clone is whole; a clone still shallow then gets `--unshallow`.
+    A failed fetch stops the loop and leaves the clone shallow: the check then reads unknown and refuses. A failed fetch is never clear.
+    A full clone, or a read of the probe that fails, runs no fetch. Cost: one `git rev-parse` start, and per fetch one `git fetch` start (two on a ref-lock loss, git_fetch_retry_lock) and one
+    `git rev-parse` start; the fetches write objects and the `shallow` file."""
+    import git_reads  # hooks/git_reads.py: the one shallow probe
+    refs = ("-q", "origin", "+refs/heads/*:refs/remotes/origin/*")
+    for step in (*(f"--deepen={n}" for n in DEEPEN_STEPS), "--unshallow"):
+        if git_reads.is_shallow(wt) is not True:
+            return
+        code, out = git_fetch_retry_lock(wt, step, *refs)
+        if code:
+            say(f"merge: could not fetch the history a shallow clone lacks ({out.strip().splitlines()[-1] if out.strip() else step})")
+            return
+
 def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_head=None):
     """The shared silent-undo lint (lint/check_silent_undo.py), run on the branch before anything is pushed.
-    A finding refuses. An unreadable history refuses too, unless the run has the reason flag
-    --undo-check-unknown-ok "<reason>", which Claude may type with a reason: that is the way out when the check cannot run (octopus merge,
-    git older than 2.38, shallow clone). A lift is logged and returns its reason, for record_lift; it does not excuse a finding.
-    An Unknown that carries findings (an octopus merge the check could not read, beside a note it saw revived) refuses as Dropped,
+    A shallow clone is deepened first (deepen_shallow). A finding refuses. An unreadable history refuses too, unless the run has the reason flag
+    --undo-check-unknown-ok "<reason>", which Claude may type with a reason: that is the way out when the check cannot run.
+    Of the cases the check cannot run, the flag lifts only git older than 2.38. A shallow clone the tool could not deepen refuses as Unread,
+    and the flag does not lift it (decision silent-undo-check-design). Other unreadable reads (a failed git read, no upstream) are unchanged.
+    An octopus merge is read pairwise (check_silent_undo.lost_lines), so it is not one of the unreadable cases.
+    A lift is logged and returns its reason, for record_lift; it does not excuse a finding.
+    An Unknown that carries findings (made before the read gave up; no reader sets any now, undo.Unknown.problems) refuses as Dropped,
     naming the findings and the UNKNOWN, and the reason flag cannot lift it. Any other pass returns None."""
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint"))
     import check_silent_undo as undo
@@ -721,6 +743,7 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
     # the default refs it reads, and the cited runs (through the PR head). The key holds no run answer, so the second call reuses
     # the first when the key is unchanged, also for a run that a Retire-run excuse rests on (a run is tied to the PR head, and the checks wait reads CI's verdict on the pushed head).
     try:
+        deepen_shallow(wt)  # before the key and the commit count: the fetch can move origin/main, which the key holds. A failed deepen leaves the clone shallow, and the check reads unknown
         key = (wt, *(git(wt, "rev-parse", "--verify", "-q", r + "^{commit}")[1].strip() for r in ("HEAD", base_ref, "origin/HEAD", "origin/main", "main")), pr_body, retire_head)
         if not (key[1] and key[2]) or key not in UNDO_MEMO:  # a head or base that does not resolve is never reused; a hit skips the scan and its beat
             c, n = git(wt, "rev-list", "--count", f"{base_ref}..HEAD")
@@ -749,10 +772,12 @@ def undo_check(wt, base_ref, unknown_ok="", pr_body="", run_state=None, retire_h
         res = UNDO_MEMO[key] = e
     if isinstance(res, Exception):  # an Unknown; the scanner is never asked for its class here
         e = res
-        if e.problems:  # an octopus merge the check could not read, and a finding it made anyway: the flag lifts only the first
+        if e.problems:  # findings made before the read gave up: the flag lifts only the unknown, never a finding
             for n in e.notes:
                 say("merge: " + n)
             raise Dropped("the branch silently undoes earlier work:\n  " + "\n  ".join(e.problems) + f"\nThe check also could not read the whole history: {e}\nRemedy: {undo.remedy_text()}\n{UNDO_FLAG} does not lift a finding. {UNDO_CITE}")
+        if isinstance(e, undo.ShallowUnknown):  # deepen_shallow ran first, so the clone stayed shallow because its fetch failed: the reason flag is for git older than 2.38
+            raise Unread(f"silent-undo check could not read the history: {e}. The tool could not fetch the history the shallow clone lacks. {UNDO_FLAG} does not lift this.\nRemedy: fix the fetch from origin, or run `git fetch --unshallow origin` in the checkout, and run again. {UNDO_CITE}")
         if unknown_ok.strip():
             say(f"merge: silent-undo check UNKNOWN ({e}). {UNDO_FLAG}, reason: {unknown_ok.strip()}")
             return unknown_ok.strip()
@@ -4130,21 +4155,15 @@ TOOL_TREE_SKIP_DIRS = frozenset({"__pycache__", ".git"})  # bytecode and git sta
 TOOL_KEY_ENV = ("TREE_CITES",)  # env the checks job reads that changes its verdict: actions/ste-lint/run.sh runs tree mode on TREE_CITES=true
 
 def tool_lint_files():
-    """The files bin/ste-changed's LINT_FILES names, as tree-relative paths: the one home of what the CI lint step runs. Read from that file's source with
-    ast, since the script runs its own start-up on import. A file that cannot be read or parsed, or a LINT_FILES that is not a tuple of strings, raises
-    OSError (tool_key then reads None, and no result is read or saved)."""
+    """The files the CI lint step runs, as tree-relative paths: bin/ste-changed's LINT_HAND and the import walk from its LINT_ENTRIES, built by
+    pin_files (hooks/pin_files.py, the one home of both), from the tool's own tree. bin/ste-changed is read as source, since the script runs its own
+    start-up on import. A file that cannot be read or parsed, or a LINT_ENTRIES or LINT_HAND that is not a tuple of strings, raises OSError
+    (tool_key then reads None, and no result is read or saved)."""
     path = os.path.join(TOOL_ROOT, "bin", "ste-changed")
     try:
-        with open(path, encoding="utf-8") as f:
-            module = ast.parse(f.read())
-        for node in module.body:
-            if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "LINT_FILES" for t in node.targets):
-                names = ast.literal_eval(node.value)
-                if isinstance(names, (tuple, list)) and all(isinstance(n, str) for n in names):
-                    return list(names)
+        return list(pin_files.from_source(path, TOOL_ROOT))
     except (SyntaxError, ValueError) as e:
-        raise OSError(f"LINT_FILES of {path} cannot be read: {e}")
-    raise OSError(f"{path} holds no LINT_FILES tuple of strings")
+        raise OSError(f"LINT_FILES of {path} cannot be built: {e}")
 
 def tool_files():
     """Every file the checks job runs from the tool's tree, as sorted paths: each file under the lint/, actions/, hooks/, bin/ and merge/ folders (whole
