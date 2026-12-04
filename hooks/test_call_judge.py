@@ -86,6 +86,7 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 sys.path.insert(0, os.path.join(REPO, "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 from shared_names import SETTINGS_REPO  # noqa: E402  the one home of the settings repo's name (hooks/shared_names.py)
 ROOT = _test_temp.run_folder()
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)
@@ -264,7 +265,8 @@ def _fake_run(argv, **kwargs):
         f.write(json.dumps({"argv": list(argv), "prompt": prompt}) + "\n")
     if os.environ.get("CJ_MODEL_FAIL"):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
-    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"result": os.environ["CJ_ANSWER"]}), stderr="")
+    envelope = dict(json.loads(os.environ.get("CJ_DURATIONS") or "{}"), result=os.environ["CJ_ANSWER"])
+    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
 _real_popen = subprocess.Popen
@@ -360,7 +362,8 @@ def run_hook(stdin_text, answer=ALLOW, model_fail=False, pass_=None):
         write_pass(cfg, *pass_)
     env = {k: v for k, v in os.environ.items() if not k.startswith("CJ_")}
     env.update({"CLAUDE_CONFIG_DIR": cfg, "PYTHONPATH": STUB_DIR, "CJ_LOADED_DIR": base,
-                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer})
+                "CJ_RECORD": os.path.join(base, "calls.jsonl"), "CJ_ANSWER": answer,
+                "CJ_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS)})  # the envelope a model call returns (ruling 86e)
     if model_fail:
         env["CJ_MODEL_FAIL"] = "1"
     proc = subprocess.run([sys.executable, HOOK], input=stdin_text, capture_output=True, text=True,
@@ -526,6 +529,9 @@ def case_agent_refusal():
           and d.get("permissionDecision") == "deny" and "name the files" in r.reason(), detail(r))
     check("agent: the deny names rule spawn-judge and logs one deny line",
           "spawn-judge" in r.reason() and r.log.count("\tdeny\tspawn-judge\t") == 1, detail(r))
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\tspawn-judge\t" in line]
+    check("agent: the spawn-judge deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
     check("agent: one model call, claude-sonnet-5-5, no effort", len(r.calls) == 1
           and model_of(r.calls[0]["argv"]) == AGENT_MODEL and "--effort" not in r.calls[0]["argv"], detail(r))
     prompt = r.calls[0]["prompt"] if r.calls else ""
@@ -1640,7 +1646,10 @@ def case_settings_row():
     matcher = set((entry.get("matcher") or "").split("|"))
     check("settings: its matcher is Agent, AskUserQuestion and ArtifactData",
           matcher == {"Agent", "AskUserQuestion", "ArtifactData"}, entry.get("matcher"))
-    check("settings: its timeout exceeds the longest model call (60 s)", hook.get("timeout", 0) > 60, hook)
+    # Ruling 86e: every judge hook takes the command-hook-timeout row, the app's 600 s (the spawn and question judges
+    # share the one hook). The fail-closed question call inside it keeps its own 60 s, pinned by CostTests.
+    row = limits.limit("command-hook-timeout")
+    check("settings: its timeout is the command-hook-timeout row (%r s)" % row, hook.get("timeout") == row, hook)
     empty = os.path.join(ROOT, "empty-config")
     os.makedirs(empty, exist_ok=True)
     proc = subprocess.run(["sh", "-c", hook["command"]], input="{}", capture_output=True, text=True,
@@ -2303,6 +2312,9 @@ class CostTests(unittest.TestCase):
                                 "prompt": "Build the parser."}}
         run = self.fire(json.dumps(spawn), [[json.loads(ALLOW), None]])
         self.assertEqual((run["code"], len(run["models"])), (0, 1), "one spawn, one model call; got %r" % run["models"])
+        row = limits.limit("command-hook-timeout")  # ruling 86e: the spawn judge fails open, so its call takes the row whole
+        self.assertEqual(run["models"][0]["timeout"], row,
+                         "the spawn call waits %r s, want the command-hook-timeout row's %r s" % (run["models"][0]["timeout"], row))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
         self.assertEqual(run["files"], [], "an allowed spawn writes no file; got %r" % run["files"])
 
@@ -2318,6 +2330,8 @@ class CostTests(unittest.TestCase):
         box = good_box(goal=CI_GOAL, problem=CI_PROBLEM, based=CI_BASED, options=CI_CHAT_OPTIONS)
         run = self.fire(question_input(box=box, cwd=CI_REPO), [[json.loads(ALLOW), None]])
         self.assertEqual(len(run["models"]), 1, "one judged question, one model call; got %r" % run["models"])
+        self.assertEqual(run["models"][0]["timeout"], 60,
+                         "a question call is fail-closed and keeps its 60 s inner limit; got %r" % run["models"][0]["timeout"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
         self.assertEqual(run["files"], [], "an allowed question writes no file; got %r" % run["files"])
@@ -2351,6 +2365,15 @@ class CostTests(unittest.TestCase):
         self.assertIsNotNone(row, "settings.json has a UserPromptSubmit row for local_time.py")
         self.assertLess(call_judge.OPUS_ASK_TIMEOUT + call_judge.OPUS_SCOPE_TIMEOUT, row,
                         "the two reads, back to back, end before the row's hook timeout")
+
+    def test_the_fail_closed_inner_limits_keep_their_values(self):
+        # Control (ruling 86e). Ruling 86e moves the fail-open judges only. The fail-closed limits here answer Unvetted or
+        # ask the owner on a timeout, so they keep their values until the owner's margin answer (PR 2).
+        import call_judge
+        self.assertEqual((call_judge.QUESTION_TIMEOUT, call_judge.PAST_RULING_TIMEOUT), (60, 60),
+                         "the question call and the report guard's past-ruling call keep 60 s")
+        self.assertEqual((call_judge.OPUS_ASK_TIMEOUT, call_judge.OPUS_SCOPE_TIMEOUT), (20, 8),
+                         "the local_time asks keep their 20 s and 8 s")
 
 
 # ------------------------------------------------------------------ the judge's words never reach a refusal (debt judge-dash-order-passes)
