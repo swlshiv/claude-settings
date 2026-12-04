@@ -21217,12 +21217,58 @@ class LocalConfirmNeedsProof(ScopedRepo, CloudSession):
         self.assertEqual(rc, 0, out)
         self.assertIn(MERGE_CALL, self.calls(), "the proven head was refused above a draft's skipped own run")
 
+    def test_a_ready_head_whose_run_skipped_beside_a_passing_foreign_check_merges_above_a_green_proof(self):  # pin, main today: a ready head is not a draft, and its foreign row does not block a green proof
+        self.workflow_base(parent_rows=[("all-jobs-passed", "pass", "")])  # the carried proof is green
+        self.set(checks_seq=[[("all-jobs-passed", "skipping", ""), ("checks", "skipping", ""), ("dependabot", "pass", "")]], runs_seq=[[], [("checks", "completed", "skipped")]])
+        rc, out = self.local_go()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(MERGE_CALL, self.calls(), "a ready head with a skipped run and a passing foreign check was refused above a green proof:\n" + out)
+
+    def test_a_ready_head_whose_run_skipped_with_no_proof_is_refused_as_no_check_ran(self):  # pin, main today: no foreign row, no proof, the "no check ran" refusal
+        self.workflow_base()
+        self.set(checks_seq=[[("all-jobs-passed", "skipping", ""), ("checks", "skipping", "")]], runs_seq=[[], [("checks", "completed", "skipped")]])
+        rc, out = self.local_go()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("no check ran", out, "a ready head with every check skipped and no proof was not refused as no check ran:\n" + out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_ready_head_whose_run_skipped_beside_a_passing_foreign_check_with_no_proof_is_refused_as_pending(self):  # pin, main today: the foreign row turns the refusal to "pending", which names a run that never starts
+        self.workflow_base()
+        self.set(checks_seq=[[("all-jobs-passed", "skipping", ""), ("checks", "skipping", ""), ("dependabot", "pass", "")]], runs_seq=[[], [("checks", "completed", "skipped")]])
+        rc, out = self.local_go()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("a check is pending: all-jobs-passed", out, "a ready head with a passing foreign check and no proof was not refused as pending:\n" + out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
     def test_a_draft_whose_checks_and_run_all_skipped_is_marked_ready(self):
         """Red on the branch head: a draft's head reads NO_CHECK_RAN with "workflow checks: skipped, no job ran" (its checks and its run both skip).
         head_check_red counts that pair as red, so draft_step stops before the ready mark. The stamp is a list, as a repo with a required job has."""
         rc, out, marked = self.local_draft_go(checks=[("all-jobs-passed", "skipping", ""), ("checks", "skipping", "")], runs=[("checks", "completed", "skipped")])
         self.assertEqual(rc, 0, out)
         self.assertEqual(marked, [7], "the draft whose checks and run all skipped did not go ready:\n" + out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_draft_whose_run_skipped_beside_a_passing_foreign_check_is_marked_ready(self):
+        """Red on the branch head: a draft's run skipped every job, as the draft guard means, and its head held one passing check row
+        from another app (dependabot). classify adds NO_CHECK_RAN only when no row passed, so that row removed it, and the lone "workflow checks:
+        skipped, no job ran" entry reads red, which head_check_red does not exempt. The draft is not a failure, so it must go ready."""
+        rc, out, marked = self.local_draft_go(checks=[("checks", "skipping", ""), ("dependabot", "pass", "")], runs=[("checks", "completed", "skipped")],
+                                              required=("checks",))
+        self.assertEqual(marked, [7], "the draft whose run skipped beside a passing foreign check did not go ready:\n" + out)
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn(MERGE_CALL, self.calls())
+
+    def test_a_draft_whose_run_skipped_with_no_other_check_is_marked_ready(self):  # pin: the draft's own skipped checks and run, with no other row
+        rc, out, marked = self.local_draft_go(checks=[("checks", "skipping", "")], runs=[("checks", "completed", "skipped")], required=("checks",))
+        self.assertEqual(marked, [7], "the draft whose every check and run skipped did not go ready:\n" + out)
+        self.assertEqual(rc, 0, out)
+
+    def test_a_draft_whose_run_skipped_beside_a_passing_foreign_and_a_failed_check_stays_a_draft(self):  # pin, must stay red: a failing row is red beside the foreign pass
+        rc, out, marked = self.local_draft_go(checks=[("checks", "skipping", ""), ("dependabot", "pass", ""), ("lint", "fail", "")],
+                                              runs=[("checks", "completed", "skipped")], required=("checks",))
+        self.assertEqual(rc, 1, out)
+        self.assertIn("lint: fail", out, "the refusal does not name the failed check:\n" + out)
+        self.assertEqual(marked, [], "a draft with a failed check beside a passing foreign check was marked ready:\n" + out)
         self.assertNotIn(MERGE_CALL, self.calls())
 
     def test_a_draft_with_a_failed_check_beside_a_skipped_run_stays_a_draft(self):  # control: a failed check is red beside the skipped pair
