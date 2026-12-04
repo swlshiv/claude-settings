@@ -3,10 +3,13 @@
 # origin/ledger/sim-manager and push, with no worktree, no index and no git environment variable: blobs by hash-object, trees by mktree, a
 # commit by commit-tree, then a plain push. A refusal prints each problem (rule, file and line, message, remedy), exits 1, and pushes nothing.
 # Without --push it prints the problems or the diff stat, and pushes nothing.
-# Options: --push; --folder DIR (the ledger working copy; default: the current folder); --dropped ID=REASON (repeatable; the reasons and their
-# count go into the commit message); --handoff PATH (the session handoff; each plan it names must have been read since the session's last
-# compaction); --transcript PATH (that session's transcript, when it is not found by the handoff's name); --prune (delete unnamed plans).
-# Cost: one run per push: the files of the folder, one git process for the base files, one merge-tool read, and with --handoff one transcript scan.
+# Options: --push; --folder DIR (the ledger working copy; default: the current folder); --dropped ID=REASON or PATH=REASON (repeatable; an item
+# id that left the open sheet, or a base file that left the folder; the reasons and their count go into the commit message); --handoff PATH (the
+# session handoff; each plan it names must have been read since the session's last compaction); --transcript PATH (that session's transcript,
+# named for the handoff's session id); --prune (delete unnamed plans when the push is clean).
+# Cost: one run per push. Git starts: a fetch of main, a fetch of the ledger branch, one rev-parse, the check's one cat-file process (the base
+# tree, the base files and the decision list at origin/main), then, after a clean check, one hash-object per file, one mktree per folder and one
+# for the root, one diff-tree, and with --push one commit-tree and one push. Also one merge-tool read, and with --handoff one transcript scan.
 import argparse
 import os
 import subprocess
@@ -34,6 +37,8 @@ def tree_of(repo, folder):
     lines = []
     for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
+        if check_ledger.is_link(path):
+            sys.exit("push-ledger: %s is a symlink; the check refuses it, and the push never follows one" % path)
         if os.path.isdir(path):
             lines.append("040000 tree %s\t%s" % (tree_of(repo, path), name))
         else:
@@ -62,10 +67,14 @@ def main(argv):
     args = ap.parse_args(argv)
 
     repo, folder = args.repo, os.path.abspath(args.folder)
+    # A decision cite is checked against origin/main: the ledger branch holds no docs. A failed fetch leaves the last origin/main.
+    fresh = subprocess.run(["git", "-C", repo, "fetch", "origin", "main"], capture_output=True)
+    if fresh.returncode:
+        print("push-ledger: fetch of origin/main failed, so decision cites are read from the last one: %s" % fresh.stderr.decode("utf-8", "replace").strip())
     git(repo, "fetch", "origin", BRANCH)
     base, base_tree = git(repo, "rev-parse", "FETCH_HEAD", "FETCH_HEAD^{tree}").split()
     found = check_ledger.problems(folder, base_tree, repo, dropped=args.dropped, handoff=args.handoff, prune=args.prune,
-                                  transcript=args.transcript)
+                                  transcript=args.transcript, rev="origin/main")
     for p in found:
         print("%s %s:%s: %s\n  remedy: %s" % (p.rule, p.path or "-", p.line if p.line is not None else "-", p.message, p.remedy))
     if found:

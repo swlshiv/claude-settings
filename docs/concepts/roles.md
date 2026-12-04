@@ -194,7 +194,7 @@ Built from records commit b71d1f21ce7e0beb9ba6741fc4363e30594996cf
 - record, no date: "Build what it can settle" — gripe-loop, no step
 - record, no date: "Three in work at most" — gripe-loop, no step
 - record, no date: "Owner-needed gripes" — gripe-loop, no step
-- record, no date: "Gripe questions go only to that file" — gripe-loop, no step
+- record, no date: "Gripe questions go only to that sheet" — gripe-loop, no step
 - record, no date: "Build on a clear decision" — gripe-loop, no step
 - record, no date: "Park a gripe it should not fix" — gripe-loop, no step
 - record, 2026-11-13: A brief names a slug or a role, never a session id; every session knows the right ids from the harness, ruling text: `` Two rules in `hooks/guard.py` keep a hand-typed session id out of a message. `` — brief-ids-in-roster, no step

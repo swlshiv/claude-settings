@@ -1,28 +1,44 @@
 #!/usr/bin/env python3
 """The checked ledger push: `problems(...)` judges the ledger folder that bin/push-ledger is about to commit.
 
-    problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, transcript=None) -> [Problem]
+    problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, transcript=None, rev="HEAD", name=THIS_REPO)
+        -> [Problem]
 
 folder is the working copy (README.md and ledger/). base_tree is the tree of the branch the push builds on. repo is a
-checkout of this repo: the base tree is read there, and so is the merge tool (merge/merge.py). Each Problem names its
-rule, its file and line, a message and a remedy that this same check accepts. An empty list means the push may go.
+checkout of this repo: the base tree is read there, and so is the merge tool (merge/merge.py). rev is the revision of repo
+whose docs/decisions a decision cite is checked against (the ledger branch holds no docs, so bin/push-ledger passes
+origin/main). name is this repo's name, which a PR entry `<repo>#<n>` or `<owner>/<repo>#<n>` must carry to be judged.
+Each Problem names its rule, its file and line, a message and a remedy that this same check accepts. An empty list means
+the push may go.
 
 Rules:
-  SHAPE    every non-blank, non-heading line of the open sheet is an item line (ITEM_FORM).
-  L1       a file outside the allowed set (README.md, the three sheets, ledger/group-plans/**, HANDOFF_FILES).
-  L2       a plan under ledger/group-plans/ that no line of the open sheet names. `prune` deletes it. restart/ is exempt.
-  L3       an open item whose PR field names a PR of this repo that is not open (read from `merge --reviewed --json`).
-  L4       byte ratchet: a line over 2,000 bytes or a file over 87,500 bytes may not grow against the base. Line 0 is
-           the whole file. The done sheet and the owner-decisions sheet are exempt.
-  L5       every item id open at the base is at the head in the open or done sheet, or named in `dropped` (id=reason).
-  CITE     an id that moves to done, and each dropped reason, carries a cite (CITE_FORM).
+  SHAPE    every non-blank, non-heading line of the open sheet is an item line (ITEM_FORM). A heading is 1 to 6 # and a space.
+  L1       the file set: a file outside the allowed set (README.md, the three sheets, ledger/group-plans/**, HANDOFF_FILES),
+           a symlink, or no README.md.
+  L2       a plan under ledger/group-plans/ that no line of the open sheet names. `prune` deletes it (when the push is clean).
+           restart/ is exempt.
+  L3       an open item whose PR field names a PR of this repo that is not open (read from `merge --reviewed --json`), or
+           whose field drops a PR that was not open at the base while the id stays open.
+  L4       byte ratchet. The open sheet: a line over 2,000 bytes may not grow, matched by item id. Any other file: the sum of
+           its bytes over 2,000 a line may not grow. A file over FILE_CAP bytes may not grow (line 0 is the whole file).
+           The done sheet and the owner-decisions sheet are exempt.
+  L5       every item id open at the base is at the head in the open or done sheet, or named in `dropped` (id=reason). A
+           `dropped` entry for an id that is not gone is refused.
+  L6       append-only. The done sheet and the owner-decisions sheet keep every base line: a line may grow in place (a head
+           line starts with the whole base line), never shrink, change or vanish. A base file absent from the folder refuses
+           unless `dropped` names its path (path=cite).
+  CITE     an id that moves to done, and each dropped reason, carries a cite (CITE_FORM). A decision cite names a file in
+           docs/decisions at `rev`. A PR cite is checked for not open only.
   HANDOFF  with `handoff`, each plan under group-plans/ that the handoff names was read (Read tool call) by that session
-           since its last compaction. The transcript is `transcript`, else the session's own (the handoff file's name).
-  UNKNOWN  a read could not run (the merge tool, the base tree, the handoff or its transcript). It refuses: retry.
+           since its last compaction. The transcript is `transcript`, which must be named for the session, else the
+           session's own (the handoff file's name).
+  UNKNOWN  a read could not run (the merge tool, the base tree, a decision file, the handoff or its transcript). It refuses: retry.
 
-Cost of one call: one git process (the base files, by cat-file --batch), at most one merge-tool read, and, with
-`handoff` naming a plan, one scan of the transcript. No other process, file write or timer.
+Cost of one call: one git process (git cat-file --batch, kept open for the base tree, the base files and each decision
+cite), at most one merge-tool read, and, with `handoff` naming a plan, one scan of the transcript. No other process, file
+write or timer. A clean `prune` deletes its plans at the end.
 """
+import bisect
 import collections
 import json
 import os
@@ -49,25 +65,27 @@ FILE_CAP = int(limits.limit("read-tool-tokens") * 3.5)  # one Read of the file: 
 KEY_BYTES = 60  # time-pinned-ok: a matching width for a long line, not a limit
 MERGE_TIMEOUT = 300  # time-pinned-ok: a hang guard on the one merge-tool read
 
+THIS_REPO = "claude-settings"  # the repo this check lives in: a PR entry that names it is judged like a bare number
+DECISIONS = "docs/decisions/"
 ITEM_FORM = ("- <id> <body> | <lane> | <state> | PR <field>\n"
              "  id: a letter or digit, then letters, digits, . : _ or - (K27, B9.2, step:cull-x).\n"
              "  body: any text; | and backticks in it are fine, because the tail is read from the line end.\n"
-             "  lane and state: text with no ' | '. field: none, or entries joined by ', ', each <n> (a PR of this repo)\n"
-             "  or <repo>#<n> (another repo's PR, which is not judged).")
-CITE_FORM = "PR <n> (of this repo, not open), decision <slug>, or owner <h:mm>"
+             "  lane and state: text with no ' | '. field: none, or entries joined by ', ', each <n> or <repo>#<n> (a PR of\n"
+             "  this repo, judged) or <other repo>#<n> (another repo's PR, which is not judged).")
+CITE_FORM = "PR <n> (of this repo, not open), decision <slug> (a file in docs/decisions), or owner <h:mm>"
 
 ID = r"[A-Za-z0-9][A-Za-z0-9._:\-]*"
 ENTRY = r"(?:[\w.\-]+(?:/[\w.\-]+)?#\d+|\d+)"
 PR_FIELD = re.compile(r"PR (none|%s(?:, %s)*)" % (ENTRY, ENTRY))
 ITEM_HEAD = re.compile(r"- (%s)[ \t]+\S" % ID)
 BULLET_ID = re.compile(r"- (%s)(?=\s|$)" % ID)
+HEADING = re.compile(r"#{1,6}(?:[ \t]|$)")
 CITE_PR = re.compile(r"\bPR\s+#?(\d+)\b")
-CITE_DECISION = re.compile(r"\bdecision\s+`?[a-z0-9][a-z0-9-]*")
+CITE_DECISION = re.compile(r"\bdecision\s+`?([a-z0-9][a-z0-9-]*)")
 CITE_OWNER = re.compile(r"\bowner\s+\d{1,2}:\d{2}\b")
 
 Problem = collections.namedtuple("Problem", "rule path line message remedy")
 Item = collections.namedtuple("Item", "line id prs")
-
 
 def head_bytes(path):
     """A file as it is pushed: CRLF folded to LF, because the copy carries this machine's line ends."""
@@ -75,18 +93,39 @@ def head_bytes(path):
         return handle.read().replace(b"\r\n", b"\n")
 
 
+def is_link(path):
+    """True for a symlink or a junction: os.walk skips one and a tree build would follow it, so the check refuses it."""
+    return os.path.islink(path) or getattr(os.path, "isjunction", lambda _: False)(path)
+
+
 def ledger_files(folder):
-    """{path relative to folder, with /: absolute path} for README.md and every file under ledger/, the files a push commits."""
-    found = {}
+    """-> ({path relative to folder, with /: absolute path} of README.md and each file under ledger/, [each symlink, same form]).
+    A symlink is listed apart and never followed: the push commits what the check read."""
+    found, links = {}, []
     readme = os.path.join(folder, "README.md")
-    if os.path.isfile(readme):
+    if is_link(readme):
+        links.append("README.md")
+    elif os.path.isfile(readme):
         found["README.md"] = readme
-    for dirpath, dirs, names in os.walk(os.path.join(folder, "ledger")):
+    top = os.path.join(folder, "ledger")
+    if is_link(top):
+        links.append("ledger")
+        return found, links
+    for dirpath, dirs, names in os.walk(top):
         dirs.sort()
+        for name in list(dirs):
+            path = os.path.join(dirpath, name)
+            if is_link(path):
+                links.append(os.path.relpath(path, folder).replace(os.sep, "/"))
+                dirs.remove(name)
         for name in sorted(names):
             path = os.path.join(dirpath, name)
-            found[os.path.relpath(path, folder).replace(os.sep, "/")] = path
-    return found
+            rel = os.path.relpath(path, folder).replace(os.sep, "/")
+            if is_link(path):
+                links.append(rel)
+            else:
+                found[rel] = path
+    return found, links
 
 
 def allowed(rel):
@@ -104,8 +143,9 @@ def line_id(line):
     return found.group(1).rstrip(".:,;") if found else None
 
 
-def parse_item(line):
-    """-> Item fields (id, PR numbers of this repo) of an item line, or None when the line is not one (ITEM_FORM).
+def parse_item(line, name=THIS_REPO):
+    """-> Item fields (id, PR numbers of this repo) of an item line, or None when the line is not one (ITEM_FORM). An entry
+    `<repo>#<n>` counts when its repo part, less any owner, is `name`.
     The fixed tail is split from the right, so a body that holds ' | ' or a backticked fake tail is still body."""
     if not line.startswith("- "):
         return None
@@ -116,8 +156,12 @@ def parse_item(line):
     found, opened = PR_FIELD.fullmatch(field), ITEM_HEAD.match(head)
     if not (found and opened and lane.strip() and state.strip()):
         return None
-    entries = [] if found.group(1) == "none" else found.group(1).split(", ")
-    return opened.group(1).rstrip(".:,;"), tuple(int(e) for e in entries if e.isdigit())
+    numbers = []
+    for entry in ([] if found.group(1) == "none" else found.group(1).split(", ")):
+        repo_part, hash_, number = entry.rpartition("#")
+        if not hash_ or repo_part.rsplit("/", 1)[-1] == name:
+            numbers.append(int(number))
+    return opened.group(1).rstrip(".:,;"), tuple(numbers)
 
 
 def name_pattern(name):
@@ -140,34 +184,92 @@ def open_prs(repo):
         return None, "the merge tool printed no readable `--reviewed --json` object"
 
 
-def base_files(repo, base_tree, paths):
-    """-> {path: bytes or None} of each path in the base tree (None: absent there), by one `git cat-file --batch`; None when git fails."""
-    spec = "".join("%s:%s\n" % (base_tree, path) for path in paths)
-    done = subprocess.run(["git", "-C", repo, "cat-file", "--batch"], input=spec.encode("utf-8"), capture_output=True)
-    if done.returncode:
-        return None
-    raw, at, found = done.stdout, 0, {}
-    try:
-        for path in paths:
-            end = raw.index(b"\n", at)
-            header = raw[at:end].split()
-            if header[-1] == b"missing" or header[1] != b"blob":
-                found[path], at = None, end + 1
-                continue
+class GitRead(Exception):
+    """A read of git objects that could not run or came back unreadable."""
+
+
+class Batch:
+    """One `git cat-file --batch` process, asked for one object at a time and kept open until close(): the base tree, the base
+    files and the decision list all go through it, so the whole check starts one git process."""
+
+    def __init__(self, repo):
+        self.width = 0  # bytes in one object id, learned from the first object read
+        try:
+            self.proc = subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError as err:
+            raise GitRead("git did not start (%s)" % type(err).__name__)
+
+    def get(self, spec):
+        """-> (kind, bytes) of the object `spec` names, or None when it is missing; raises GitRead when the read breaks."""
+        try:
+            self.proc.stdin.write(spec.encode("utf-8") + b"\n")
+            self.proc.stdin.flush()
+            header = self.proc.stdout.readline().split()
+            if not header:
+                raise GitRead("git cat-file ended early")
+            if header[-1] == b"missing":
+                return None
             size = int(header[2])
-            found[path], at = raw[end + 1:end + 1 + size], end + size + 2
-    except (ValueError, IndexError):
-        return None
+            data = self.proc.stdout.read(size)
+            self.proc.stdout.read(1)  # the line end after the object
+            if len(data) != size:
+                raise GitRead("git cat-file ended early")
+            self.width = len(header[0]) // 2
+            return header[1], data
+        except (OSError, ValueError, IndexError) as err:
+            raise GitRead("git cat-file failed (%s)" % type(err).__name__)
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+            self.proc.stdout.close()
+            self.proc.wait()
+        except OSError:
+            pass
+
+
+def tree_entries(batch, data):
+    """-> (mode, name, object id) of each entry of a tree object's bytes."""
+    at, out = 0, []
+    try:
+        while at < len(data):
+            end = data.index(b"\0", at)
+            mode, _, name = data[at:end].partition(b" ")
+            out.append((mode, name.decode("utf-8", "replace"), data[end + 1:end + 1 + batch.width].hex()))
+            at = end + 1 + batch.width
+    except ValueError:
+        raise GitRead("a tree object was unreadable")
+    return out
+
+
+def tree_files(batch, tree):
+    """-> {path: object id} of every file in a tree, read tree by tree."""
+    found, todo = {}, [("", tree)]
+    while todo:
+        prefix, spec = todo.pop()
+        got = batch.get(spec)
+        if got is None or got[0] != b"tree":
+            if prefix:
+                continue
+            raise GitRead("the base tree is missing")
+        for mode, name, sha in tree_entries(batch, got[1]):
+            if mode == b"40000":
+                todo.append((prefix + name + "/", sha))
+            elif mode != b"160000":  # a submodule holds no file
+                found[prefix + name] = sha
     return found
 
 
-def long_key(rel, line):
-    """Matches a head line to its base line: an open item by its id, any other line by its first bytes."""
-    if rel == OPEN:
-        found = re.match(rb"- (%s)[ \t]" % ID.encode(), line)
-        if found:
-            return b"id:" + found.group(1)
-    return b"head:" + line[:KEY_BYTES]
+def excess(data):
+    """The bytes over LINE_CAP, summed over the lines of a file."""
+    return sum(max(0, len(line) - LINE_CAP) for line in data.split(b"\n"))
+
+
+def long_key(line):
+    """Matches an open-sheet line to its base line: an item by its id, any other line by its first bytes."""
+    found = re.match(rb"- (%s)[ \t]" % ID.encode(), line)
+    return b"id:" + found.group(1) if found else b"head:" + line[:KEY_BYTES]
 
 
 def ratchet(rel, new, old):
@@ -176,28 +278,57 @@ def ratchet(rel, new, old):
     if len(new) > FILE_CAP and len(new) > len(old):
         out.append(Problem("L4", rel, 0, "the file is %d bytes, over %d, and grew from %d" % (len(new), FILE_CAP, len(old)),
                            "shrink the file to at most %d bytes" % max(len(old), FILE_CAP)))
+    if rel != OPEN:
+        if excess(new) > excess(old):
+            out.append(Problem("L4", rel, None, "its lines hold %d bytes over %d a line, up from %d" % (excess(new), LINE_CAP, excess(old)),
+                               "shorten long lines until the excess is at most %d bytes in all" % excess(old)))
+        return out
     was = {}
     for line in old.split(b"\n"):
-        key = long_key(rel, line)
+        key = long_key(line)
         was[key] = max(was.get(key, 0), len(line))
     for number, line in enumerate(new.split(b"\n"), 1):
-        before = was.get(long_key(rel, line), 0)
+        before = was.get(long_key(line), 0)
         if len(line) > LINE_CAP and len(line) > before:
             out.append(Problem("L4", rel, number, "the line is %d bytes, over %d, and grew from %d" % (len(line), LINE_CAP, before),
                                "shorten the line to at most %d bytes" % max(before, LINE_CAP)))
     return out
 
 
-def has_cite(text, read_open):
-    """True when text holds a cite (CITE_FORM); False when it holds none; None when only a PR cite is there and the open set
-    (read_open(), called only then) is unknown."""
-    if CITE_DECISION.search(text) or CITE_OWNER.search(text):
+def lost_line(old, new):
+    """-> (line number in old, line) of the first line of old that no line of new starts with, or None. A line grown in place
+    keeps its start, so it is kept. Blank lines are not judged."""
+    heads = sorted(new.split(b"\n"))
+    for number, line in enumerate(old.split(b"\n"), 1):
+        line = line.rstrip()
+        if not line:
+            continue
+        at = bisect.bisect_left(heads, line)
+        if at == len(heads) or not heads[at].startswith(line):
+            return number, line
+    return None
+
+
+def has_cite(text, read_open, decision_file):
+    """True when text holds a cite (CITE_FORM); False when it holds none; None when a cite is there but a read it needs failed.
+    read_open() is the open PR set and decision_file(slug) says whether docs/decisions holds the slug; each gives None when its
+    read failed, and is called only when text holds that kind of cite."""
+    if CITE_OWNER.search(text):
         return True
+    unknown = False
+    for slug in CITE_DECISION.findall(text):
+        found = decision_file(slug)
+        if found:
+            return True
+        unknown = unknown or found is None
     numbers = [int(n) for n in CITE_PR.findall(text)]
-    if not numbers:
-        return False
-    live = read_open()
-    return None if live is None else any(n not in live for n in numbers)
+    if numbers:
+        live = read_open()
+        if live is None:
+            unknown = True
+        elif any(n not in live for n in numbers):
+            return True
+    return None if unknown else False
 
 
 def transcript_reads(path):
@@ -236,6 +367,10 @@ def transcript_reads(path):
     return reads
 
 
+def session_id(path):
+    return os.path.splitext(os.path.basename(path))[0]
+
+
 def handoff_problems(folder, plans, handoff, transcript):
     """The HANDOFF problems: each plan (path under ledger/group-plans/) that the handoff names and the session has not read since its last compaction."""
     try:
@@ -252,10 +387,13 @@ def handoff_problems(folder, plans, handoff, transcript):
             named.append((rel, at))
     if not named:
         return []
+    if transcript and session_id(transcript) != session_id(handoff):
+        return [Problem("HANDOFF", handoff, None, "the transcript %s is not named for this session (%s)" % (transcript, session_id(handoff)),
+                        "pass the transcript named <session id>.jsonl, or leave out --transcript")]
     if not transcript:
         sys.path.insert(0, HOOKS)
         import precompact_handoff
-        transcript = precompact_handoff.find_transcript(os.path.splitext(os.path.basename(handoff))[0])
+        transcript = precompact_handoff.find_transcript(session_id(handoff))
     reads = transcript_reads(transcript) if transcript and os.path.isfile(transcript) else None
     if reads is None:
         return [Problem("UNKNOWN", handoff, None, "the session's transcript could not be read (%s)" % (transcript or "not found"),
@@ -269,46 +407,52 @@ def handoff_problems(folder, plans, handoff, transcript):
     return out
 
 
-def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, transcript=None):
+def shape_remedy(line):
+    """The SHAPE remedy for a line: the item form, or the way out that L5 accepts for a bullet that holds an id."""
+    who = line_id(line)
+    move = "move its words to the owner-decisions sheet"
+    if who:
+        return "write it as `%s`, or %s and pass --dropped %s=owner <h:mm>" % (ITEM_FORM.split("\n")[0], move, who)
+    return "write it as `%s`, or %s" % (ITEM_FORM.split("\n")[0], move)
+
+
+def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, transcript=None, rev="HEAD", name=THIS_REPO):
     out = []
+    found, links = ledger_files(folder)
     files = {}
-    for rel, path in ledger_files(folder).items():
+    for rel, path in found.items():
         if allowed(rel):
             files[rel] = head_bytes(path)
         else:
-            out.append(Problem("L1", rel, None, "the file is outside the allowed set",
-                               "delete it from the folder"))
+            out.append(Problem("L1", rel, None, "the file is outside the allowed set", "move it out of the ledger folder"))
+    for rel in links:
+        out.append(Problem("L1", rel, None, "the path is a symlink, which the push does not follow",
+                           "replace it with a real file or folder"))
+    if "README.md" not in files and "README.md" not in links:
+        out.append(Problem("L1", "README.md", None, "the folder has no README.md, which the push commits", "add README.md to the folder"))
     open_text = files.get(OPEN, b"").decode("utf-8", "replace")
 
     items = []
     for number, line in enumerate(open_text.split("\n"), 1):
         line = line.rstrip("\r")
-        if not line.strip() or line.startswith("#"):
+        if not line.strip() or HEADING.match(line):
             continue
-        parsed = parse_item(line)
+        parsed = parse_item(line, name)
         if parsed:
             items.append(Item(number, *parsed))
         else:
-            out.append(Problem("SHAPE", OPEN, number, "the line is not an item line",
-                               "write it as `%s`, or delete it (owner words go in the owner-decisions sheet)" % ITEM_FORM.split("\n")[0]))
+            out.append(Problem("SHAPE", OPEN, number, "the line is not an item line", shape_remedy(line)))
 
+    pruned = []
     for rel in sorted(files):
         if rel.startswith(PLANS) and not rel.startswith(RESTART) and not name_pattern(rel.rsplit("/", 1)[-1]).search(open_text):
             if prune:
-                os.remove(os.path.join(folder, *rel.split("/")))
-                del files[rel]
+                pruned.append(rel)
             else:
                 out.append(Problem("L2", rel, None, "no line of the open sheet names this plan",
                                    "name it in an open item, or delete it with --prune"))
-
-    asked = [OPEN] + [rel for rel in files if rel not in L4_EXEMPT]
-    base = base_files(repo, base_tree, asked)
-    if base is None:
-        out.append(Problem("UNKNOWN", None, None, "the base tree could not be read", "retry"))
-    else:
-        for rel in sorted(files):
-            if rel not in L4_EXEMPT:
-                out.extend(ratchet(rel, files[rel], base.get(rel)))
+    for rel in pruned:
+        del files[rel]  # judged as absent from the folder; the file itself goes only when the whole push is clean
 
     state = {}
 
@@ -320,43 +464,128 @@ def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, 
                 out.append(Problem("UNKNOWN", None, None, why, "retry"))
         return state["set"]
 
-    for item in items:
-        if item.prs:
+    batch, listing, unread, names = None, None, [], {}
+
+    def unreadable(err):
+        """One UNKNOWN problem for the first git read that fails; every later read gives None."""
+        if not unread:
+            out.append(Problem("UNKNOWN", None, None, "the base tree could not be read (%s)" % err, "retry"))
+        unread.append(err)
+
+    def decision_file(slug):
+        """True when docs/decisions at rev holds slug.md, False when not, None when the read failed."""
+        if batch is None or unread:
+            return None
+        try:
+            if "set" not in names:
+                got = batch.get("%s:%s" % (rev, DECISIONS.rstrip("/")))
+                names["set"] = set() if got is None or got[0] != b"tree" else {n for _, n, _ in tree_entries(batch, got[1])}
+            return slug + ".md" in names["set"]
+        except GitRead as err:
+            unreadable(err)
+            return None
+
+    try:
+        try:
+            batch = Batch(repo)
+            listing = tree_files(batch, base_tree)
+        except GitRead as err:
+            unreadable(err)
+
+        def base_bytes(rel):
+            sha = listing.get(rel)
+            got = batch.get(sha) if sha else None
+            return None if got is None else got[1].replace(b"\r\n", b"\n")
+
+        base_open, sheets = None, {}
+        if listing is not None:
+            try:
+                for rel in sorted(files):
+                    if rel not in L4_EXEMPT:
+                        out.extend(ratchet(rel, files[rel], base_bytes(rel)))
+                base_open = base_bytes(OPEN) or b""
+                for rel in (DONE, GRIPES):
+                    sheets[rel] = base_bytes(rel)
+            except GitRead as err:
+                unreadable(err)
+                base_open = None
+        base_items = {}
+        for line in text_lines(base_open):
+            parsed = parse_item(line.rstrip("\r"), name)
+            if parsed:
+                base_items.setdefault(parsed[0], set()).update(parsed[1])
+
+        for item in items:
+            before = base_items.get(item.id, ())
+            if not (item.prs or before):
+                continue
             live = opened()
-            gone = [n for n in item.prs if live is not None and n not in live]
+            if live is None:
+                continue
+            gone = [n for n in item.prs if n not in live]
             if gone:
                 out.append(Problem("L3", OPEN, item.line, "item %s names PR %s, which is not open" % (item.id, ", ".join(map(str, gone))),
                                    "move the item to the done sheet with a cite, or fix its PR field"))
+            lost = sorted(n for n in before if n not in live and n not in item.prs)
+            if lost:
+                out.append(Problem("L3", OPEN, item.line, "item %s drops PR %s, which is not open, from its PR field while the id stays open"
+                                   % (item.id, ", ".join(map(str, lost))),
+                                   "put the PR back in the field, or move the item to the done sheet with a cite"))
 
-    if base is not None:
-        kept = {item.id for item in items}
-        gone = sorted({line_id(line) for line in text_lines(base[OPEN]) if line_id(line)} - kept)
-        reasons = {}
-        for entry in dropped:
-            who, equals, why = entry.partition("=")
-            if not equals or not who.strip():
-                out.append(Problem("CITE", None, None, "the --dropped entry %r is not id=reason" % entry,
-                                   "write it as id=<reason with a cite>"))
-            reasons[who.strip()] = why
-        done_bullets = collections.defaultdict(list)
-        for number, line in enumerate(text_lines(files.get(DONE)), 1):
-            if line_id(line):
-                done_bullets[line_id(line)].append((number, line))
-        for who in gone:
-            if who in reasons:
-                if has_cite(reasons[who], opened) is False:
-                    out.append(Problem("CITE", None, None, "dropped item %s has no cite in its reason" % who,
+        if base_open is not None:
+            kept = {item.id for item in items}
+            gone = sorted({line_id(line) for line in text_lines(base_open) if line_id(line)} - kept)
+            absent = sorted(rel for rel in listing if allowed(rel) and rel != "README.md" and rel not in files and rel not in links)
+            reasons = {}
+            for entry in dropped:
+                who, equals, why = entry.partition("=")
+                if not equals or not who.strip():
+                    out.append(Problem("CITE", None, None, "the --dropped entry %r is not id=reason" % entry,
+                                       "write it as id=<reason with a cite>"))
+                else:
+                    reasons[who.strip()] = why
+            for who in sorted(reasons):
+                if who not in gone and who not in absent:
+                    out.append(Problem("L5", None, None, "the --dropped entry %s names nothing that is gone" % who,
+                                       "remove the entry"))
+            done_bullets = collections.defaultdict(list)
+            for number, line in enumerate(text_lines(files.get(DONE)), 1):
+                if line_id(line):
+                    done_bullets[line_id(line)].append((number, line))
+            for who in gone:
+                if who in reasons:
+                    if has_cite(reasons[who], opened, decision_file) is False:
+                        out.append(Problem("CITE", None, None, "dropped item %s has no cite in its reason" % who,
+                                           "give the reason a cite: %s" % CITE_FORM))
+                elif who in done_bullets:
+                    cites = [has_cite(line, opened, decision_file) for _, line in done_bullets[who]]
+                    if not any(cites) and None not in cites:
+                        out.append(Problem("CITE", DONE, done_bullets[who][0][0], "item %s moved to done with no cite" % who,
+                                           "add a cite to its done line: %s" % CITE_FORM))
+                else:
+                    out.append(Problem("L5", OPEN, None, "item %s is in neither the open sheet nor the done sheet, and not dropped" % who,
+                                       "put it back, move it to the done sheet with a cite, or move its words to the owner-decisions sheet "
+                                       "and pass --dropped %s=owner <h:mm>" % who))
+            for rel in absent:
+                if rel not in reasons:
+                    out.append(Problem("L6", rel, None, "the base file is absent from the folder, so the push would delete it",
+                                       "restore it, or pass --dropped %s=<reason with a cite>" % rel))
+                elif has_cite(reasons[rel], opened, decision_file) is False:
+                    out.append(Problem("CITE", rel, None, "the dropped file %s has no cite in its reason" % rel,
                                        "give the reason a cite: %s" % CITE_FORM))
-            elif who in done_bullets:
-                cites = [has_cite(line, opened) for _, line in done_bullets[who]]
-                if not any(cites) and None not in cites:
-                    out.append(Problem("CITE", DONE, done_bullets[who][0][0], "item %s moved to done with no cite" % who,
-                                       "add a cite to its done line: %s" % CITE_FORM))
-            else:
-                out.append(Problem("L5", OPEN, None, "item %s is in neither the open sheet nor the done sheet, and not dropped" % who,
-                                   "put it back, move it to the done sheet with a cite, or pass --dropped %s=<reason with a cite>" % who))
+            for rel in (DONE, GRIPES):
+                lost = lost_line(sheets[rel], files[rel]) if sheets.get(rel) and rel in files else None
+                if lost:
+                    out.append(Problem("L6", rel, None, "base line %d is gone or shorter at the head: %s" % (lost[0], lost[1][:80].decode("utf-8", "replace")),
+                                       "restore the line; a line may grow in place, never shrink, change or vanish"))
+    finally:
+        if batch is not None:
+            batch.close()
 
     if handoff:
         plans = [rel for rel in sorted(files) if rel.startswith(PLANS)]
         out.extend(handoff_problems(folder, plans, handoff, transcript))
+    if not out:
+        for rel in pruned:
+            os.remove(os.path.join(folder, *rel.split("/")))
     return out

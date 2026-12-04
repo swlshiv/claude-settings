@@ -48,36 +48,40 @@ The outcome: text that a session keeps for itself stays current. A stale file is
 
 `bin/push-ledger` runs the check before it commits, and refuses the push when the check returns a problem. Each refusal names the rule, the file and line, and the remedy (`lint/test_check_ledger.py` `CliTests`). Each rule's red tests sit in the class named after it.
 
-- **SHAPE**, the item-line form (`ShapeTests`). Every line of the open sheet that is not blank or a heading is an item line: `- <id> <body> | <lane> | <state> | PR <field>`.
+- **SHAPE**, the item-line form (`ShapeTests`). Every line of the open sheet that is not blank or a heading is an item line: `- <id> <body> | <lane> | <state> | PR <field>`. A heading is one to six `#` and a space; `#3354 closed` is not one.
   - id: one token. A letter or digit, then letters, digits, `.`, `:`, `_` or `-`.
   - body: any text. It may hold `|`, backticks, `#` or quotes. The check reads the tail from the end of the line.
   - tail: the last three ` | ` fields. Lane and state hold no `|`. The last field is `PR <field>`.
-  - PR field: `none`; `<n>`, a PR of this repo; or `<repo>#<n>`, a PR of another repo, which is not judged. A list joins with `, `.
+  - PR field: `none`; `<n>`, a PR of this repo; `<repo>#<n>` or `<owner>/<repo>#<n>` with this repo's name, also a PR of this repo; or `<other repo>#<n>`, a PR of another repo, which is not judged. A list joins with `, `. This repo's name is the constant `THIS_REPO`, and `problems(name=...)` overrides it.
   - Refused: a prose line, an indented sub-bullet, a code fence, an item with no id, and an item with no PR field or an empty one.
+  - Remedy: write the item form, or move the line's words to the owner-decisions sheet and pass `--dropped <id>=owner <h:mm>`. L5 counts a bullet with an id even when it is not an item line, so deleting it alone refuses.
   - The done sheet is free bullets. Each id is the first token of a bullet, and its cite sits on that line. The check does not shape-check it.
-- **L1**, the allowed files (`AllowedSetTests`). Allowed: `README.md`, the three sheets, `ledger/group-plans/**` (its `restart/` folder included), and `ledger/handoff/` for the files named in one constant list, six now. Any other file refuses.
-- **L2**, a plan that no item names (`PlanTests`). A plan under `ledger/group-plans/` that no open item line names refuses. The remedy is `--prune`, which deletes it. `restart/` is exempt.
-- **L3**, a PR that is not open (`PrReadTests`). An open item whose PR field names a PR of this repo that is not open refuses. The open set comes from `merge --reviewed --json`, read once per push.
-- **L4**, the byte ratchet (`RatchetTests`). A line over 2,000 bytes, or a file over 87,500 bytes, may not grow against the base tree. A shrink passes. A new long line counts as growth. Line 0 stands for the whole file. The done sheet and the owner-decisions sheet are exempt (see Readings).
-- **L5**, ids kept (`IdTests`). Every item id open at the base is, at the head, in the open sheet or the done sheet, or named in `--dropped id=reason`. The reasons go into the commit message, with their count.
-- **CITE**, a reason for a move (`IdTests`). An id that moves to done, and each `--dropped` reason, carries a cite: `PR <n>` of this repo that is not open, `decision <slug>`, or `owner <time>`, such as `owner 18:21 CST Dec 3`. Without one the push refuses. The check reads the form of the cite. It does not look the slug or the time up.
-- **HANDOFF**, pointers in the handoff (`HandoffTests`). With `--handoff <path>`, each plan under `ledger/group-plans/` that the session handoff names must have been read by that session since its last compaction. A read is a Read tool call on that file, after the last `compact_boundary` in the session's transcript. With no boundary, it counts from the start. A shell `cat` and a quoted plan name are not reads. An unread pointer refuses. The remedy: read it, or drop the pointer from the handoff. The transcript and boundary lookup reuses `hooks/precompact_handoff.py` `find_transcript` and `_boundary_lines`, and does not copy them.
-- **UNKNOWN**, a failed merge read (`PrReadTests`). A failed `merge --reviewed --json` read, or unreadable output, is UNKNOWN and refuses. The remedy is "retry". A failed read never counts as clear.
+- **L1**, the file set (`AllowedSetTests`). Allowed: `README.md`, the three sheets, `ledger/group-plans/**` (its `restart/` folder included), and `ledger/handoff/` for the files named in one constant list, six now. Any other file refuses, and so does a symlink or junction anywhere in the folder, and a folder with no `README.md`. The remedy for a stray file is to move it out of the ledger folder.
+- **L2**, a plan that no item names (`PlanTests`). A plan under `ledger/group-plans/` that no open item line names refuses. The remedy is `--prune`, which deletes it, and only when the whole push is clean. A pruned plan that is in the base tree counts as absent from the folder (L6). `restart/` is exempt.
+- **L3**, a PR that is not open (`PrReadTests`). An open item whose PR field names a PR of this repo that is not open refuses. An open item whose field drops a PR of this repo that the base item named, and that is not open, refuses too: the field may not lose the signal while the id stays open. The open set comes from `merge --reviewed --json`, read once per push.
+- **L4**, the byte ratchet (`RatchetTests`). A file over 87,500 bytes may not grow against the base tree (line 0 stands for the whole file). In the open sheet, a line over 2,000 bytes may not grow, matched to its base line by item id, and a new long line counts as growth. In any other file, the sum of the bytes over 2,000 a line may not grow, so a long line cut or split passes. The done sheet and the owner-decisions sheet are exempt (see Readings). The 87,500 is one Read's token cap at 3.5 bytes a token; the 3.5 is unmeasured.
+- **L5**, ids kept (`IdTests`). Every item id open at the base is, at the head, in the open sheet or the done sheet, or named in `--dropped id=reason`. A `--dropped` entry for an id that is not gone is refused. The reasons go into the commit message, with their count.
+- **L6**, append-only (`AppendOnlyTests`). The done sheet and the owner-decisions sheet keep every base line. A line may grow in place: the head holds a line that starts with the whole base line. A line that shrinks, changes or vanishes refuses. An allowed file in the base tree that the folder lacks refuses unless `--dropped <path>=<cite>` names it. `README.md` has its own L1 refusal, and a stray file removed under L1 is not an L6 case.
+- **CITE**, a reason for a move (`IdTests`). An id that moves to done, each `--dropped` reason and each dropped path carries a cite: `PR <n>` of this repo that is not open, `decision <slug>`, or `owner <time>`, such as `owner 18:21 CST Dec 3`. Without one the push refuses. A decision cite names a file `docs/decisions/<slug>.md` at `origin/main` (`bin/push-ledger` fetches it; a failed fetch leaves the last one). A PR cite is checked for not open only: a number that names no PR passes. A time is checked by its form only.
+- **HANDOFF**, pointers in the handoff (`HandoffTests`). With `--handoff <path>`, each plan under `ledger/group-plans/` that the session handoff names must have been read by that session since its last compaction. A read is a Read tool call on that file, after the last `compact_boundary` in the session's transcript. With no boundary, it counts from the start. A shell `cat` and a quoted plan name are not reads. An unread pointer refuses. The remedy: read it, or drop the pointer from the handoff. A `--transcript` must be named for the handoff's session id. The transcript and boundary lookup reuses `hooks/precompact_handoff.py` `find_transcript` and `_boundary_lines`, and does not copy them.
+- **UNKNOWN**, a read that could not run (`PrReadTests`). Four reads can fail: the merge read (`merge --reviewed --json` fails or prints no readable object), the git read (the base tree, a base file or the decision list), the handoff file, and the session's transcript. Each is UNKNOWN and refuses. The remedy is "retry" or to pass the right path. A failed read never counts as clear.
 
 ## Readings (Sim Manager's, not owner rulings)
 
-The owner did not rule these three. They are Sim Manager's readings.
+The owner did not rule these. They are Sim Manager's readings.
 
 - `ledger/handoff/` is kept for the named list in L1, not for any file.
 - "Read recently" means read since the session's last compaction. A compaction is when a session loses what a plan was for.
-- The done sheet and the owner-decisions sheet are exempt from L4. The owner's words live in the owner-decisions sheet. The done sheet only grows.
+- The done sheet and the owner-decisions sheet are exempt from L4. The owner's words live in the owner-decisions sheet. Both only grow, and L6 enforces it.
+- L6 lets a line grow in place and never shrink, so a status note appended to a line keeps what the owner or a session wrote there.
 
 ## Cost
 
-The check runs once per push, inside `bin/push-ledger`, before the commit. It is not a hook, a timer or a new process. `lint/test_check_ledger.py` `CostTests` pins a clean push at one git process and one merge-tool read. The transcript scan is not pinned.
+The check runs once per push, inside `bin/push-ledger`, before the commit. It is not a hook, a timer or a new process beyond the reads below. `lint/test_check_ledger.py` `CostTests` pins the check at one git process and one merge-tool read. The transcript scan is not pinned.
 
-- Files read: the head folder (the sheets and the plan files), the base tree through one git read, and, with `--handoff`, the handoff file and its session transcript.
-- Git starts: one, for the base read.
+- Files read: the head folder (the sheets and the plan files), the base tree through one git process, and, with `--handoff`, the handoff file and its session transcript.
+- Git starts by the check: one, `git cat-file --batch`, kept open for the base tree, the base files and the decision list at `origin/main`.
+- Git starts by `bin/push-ledger`: a fetch of main, a fetch of the ledger branch and one rev-parse, then the check's one. After a clean check: one hash-object per file, one mktree per folder and one for the root, one diff-tree, and with `--push` one commit-tree and one push.
 - Merge-tool read: one, `merge --reviewed --json`.
 - Transcript scan: one, only with `--handoff`.
 
@@ -85,6 +89,8 @@ The check runs once per push, inside `bin/push-ledger`, before the commit. It is
 
 - Narrative packed into an item line, up to the 2,000-byte line limit. SHAPE and L4 pass it.
 - A session that stops pushing. No rule watches push age.
+- A plan moved into `ledger/group-plans/restart/` leaves L2. L6 still sees the old path leave the folder.
+- A PR cite that names no PR: only "not open" is checked.
 
 ## Old script, exception and later route
 
@@ -93,6 +99,7 @@ The check runs once per push, inside `bin/push-ledger`, before the commit. It is
 - The later route is 42c, the record branch or the page. The owner leans to it in the 42d words above.
 
 Kind: process
+Home: rule:questions-go-to-owner
 Home: lint/check_ledger.py
 Home: bin/push-ledger
 Landed 2026-11-22 (gripe rules). Ledger push ruled 2026-12-03 18:21 CST.
