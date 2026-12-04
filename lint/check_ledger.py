@@ -374,36 +374,49 @@ def has_cite(text, read_open, decision_file, owner_sheet=None):
     return None if unknown else False
 
 
-def date_key(month, day, iso_month, iso_day):
-    """(month number, day) of one DATE match's groups: a month name and day, or an ISO date's month and day."""
+YEAR_AFTER = re.compile(r",?\s+(\d{4})\b")
+
+
+def date_when(found, text, first):
+    """(month number, day, year or None) of one DATE match, whose groups start at group `first` of its pattern: a month name and
+    day, with a year only when `text` writes one right after it (`Dec 3, 2026`), or an ISO date."""
+    month, day, iso_year, iso_month, iso_day = found.group(*range(first, first + 5))
     if month:
-        return MONTH_NUMBER[month[:3].lower()], int(day)
-    return int(iso_month), int(iso_day)
+        tail = YEAR_AFTER.match(text, found.end())
+        return MONTH_NUMBER[month[:3].lower()], int(day), int(tail.group(1)) if tail else None
+    return int(iso_month), int(iso_day), int(iso_year)
+
+
+def same_day(cite, sheet):
+    """True when two date_when results are one day: month and day equal, and the years equal when both give one."""
+    return cite[:2] == sheet[:2] and (cite[2] is None or sheet[2] is None or cite[2] == sheet[2])
 
 
 def owner_proof(text, owner_sheet):
     """True when text holds an `owner <h:mm> <date>` cite whose time and date stand together on one line of owner_sheet (the
     owner-decisions sheet's text). A time alone, or a date that is not on the time's line, proves nothing: 356 of the 1,440
-    clock times are on that sheet, so a guessed time alone would pass about 1 time in 4."""
+    clock times are on that sheet, so a guessed time alone would pass about 1 time in 4. A leading zero on the hour is the
+    same time. A cite's year must equal the line's year when both give one; a cite with no year matches by month and day."""
     for cite in CITE_OWNER_DATED.finditer(text):
-        when = cite.group(1)
-        want = date_key(cite.group(2), cite.group(3), cite.group(5), cite.group(6))
-        pattern = re.compile(r"(?<![\d:])%s(?![\d:])" % re.escape(when))
+        hour, minute = cite.group(1).split(":")
+        want = date_when(cite, text, 2)
+        pattern = re.compile(r"(?<![\d:])0?%d:%s(?![\d:])" % (int(hour), minute))
         for line in owner_sheet.split("\n"):
-            if pattern.search(line) and any(date_key(*found.group(1, 2, 4, 5)) == want for found in DATE_FOUND.finditer(line)):
+            if pattern.search(line) and any(same_day(want, date_when(found, line, 1)) for found in DATE_FOUND.finditer(line)):
                 return True
     return False
 
 
 def new_entries(old, new):
     """-> [(line number of its bullet, the entry's text)] for each new entry of a done sheet. An entry is a new bullet (a line
-    that starts `- `) together with the new lines under it that are not bullets. A line is new when no line of old starts it
-    and it starts no line of old: a line grown in place is old text, and a line cut short is L6's. A heading ends an entry.
+    that starts `- `) together with the new lines under it that are not bullets. A line is new when no line of old is its start:
+    a line grown in place is old text, and a line cut short from an old line is new text (L6 judges the old line). A heading
+    ends an entry.
     Blank lines and old lines are not judged."""
     kept = [line.rstrip() for line in text_lines(old) if line.strip() and not HEADING.match(line)]
 
     def fresh(line):
-        return not any(line.startswith(base) or base.startswith(line) for base in kept)
+        return not any(line.startswith(base) for base in kept)
 
     out, current = [], None
     for number, line in enumerate(text_lines(new), 1):
@@ -706,7 +719,8 @@ def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, 
                 else:
                     out.append(Problem("L5", OPEN, None, "item %s is in neither the open sheet nor a new, proven done entry, and not dropped" % who,
                                        "put it back, move it to the done sheet with a cite, or move its words to the owner-decisions sheet "
-                                       "and pass --dropped %s=owner <h:mm>" % who))
+                                       "and pass --dropped %s=owner <h:mm> <zone> <Mon d>, with that time and its date on one line of "
+                                       "the owner-decisions sheet" % who))
             for rel in absent:
                 if rel not in reasons:
                     out.append(Problem("L6", rel, None, "the base file is absent from the folder, so the push would delete it",
