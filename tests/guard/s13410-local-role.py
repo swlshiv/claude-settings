@@ -540,6 +540,11 @@ add("triage-lease: an agent whose session is not the holder is refused a push to
 # is the one lease.holder_id gives for its cloud id (LT_CLOUD_HOLDER); the hook payload's id is taken to equal it (unmeasured on cloud).
 sh("triage-lease: a cloud session that holds lease/triage with no triage tag pushes to roadmap, and is allowed", LT_PUSH, "allow",
    silent=True, transcript=LANE_TRANSCRIPT, env=ROLE_ENV, session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
+# RED. Cause: a set_session_tags call after the triage record voids that record (tagged_after), and _own_role_proved then falls
+# through to the lease, which holds, so the push is allowed. Tags set after the record are no proof, lease held or not.
+sh("triage-lease: a cloud session that holds lease/triage, whose tags were set after its triage record, is refused a push to roadmap",
+   LT_PUSH, "deny", rule=RECORD_RULE, lacks=LT_LACKS, transcript=role_path("triage-then-tags"), env=ROLE_ENV,
+   session=LT_CLOUD_HOLDER, cwd=LT_HELD_CLOUD)
 
 # =========================================================================== the lease read's git starts (decision lease)
 #
