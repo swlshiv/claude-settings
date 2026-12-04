@@ -33,7 +33,7 @@ Rule `spawn-searches-existing-builds` in `hooks/guard.py` refuses a build spawn 
 - A search holds every word of its command. A pull-request listing that names the term in any flag backs it.
 - A whole branch listing backs the branch half for every word. The refusal text itself names `git branch -a`, so a session that runs only that command passes the branch half for any none.
 - A search of any ref counts for the branch half. A `git grep` of the current worktree counts as a branch or main search.
-- Open point: the session's own GitHub connector is named `mcp__plugin_github_github__*`. The check matches only `mcp__github__*`, and the tool names under that prefix are unverified. So a cloud session's pull-request search through its own connector does not back a none.
+- Connector names unverified: `MCP_GITHUB_PREFIXES` in `lint/search_claims.py` matches both `mcp__github__*` and the session's own GitHub connector, `mcp__plugin_github_github__*`. Its tool names are unverified. The pull plus list-or-search word check is unchanged.
 - A worded none passes when the check cannot read the transcript: no `transcript_path` in the hook payload, a path that is not a file, or any exception in the none check. An exception prints a stderr line that says the check failed open. A hook timeout lets the spawn through in the same way (decision guard-hooks-fail-closed).
 
 ## Protected by
