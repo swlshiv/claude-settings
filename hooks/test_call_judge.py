@@ -1882,6 +1882,10 @@ def case_unshown_id_takes_the_unvetted_path():
     check("unshown id: a refusal citing an id not shown takes the Unvetted path, not a plain refusal",
           r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny" and "Unvetted:" in r.reason(),
           detail(r))
+    # The model's verdict is the cause, so its durations open the deny line's matched field (ruling 86e).
+    deny = [line.split("\t") for line in r.log.split("\n") if "\tdeny\t" in line]
+    check("unshown id: the bogus-cite deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(deny) == 1 and len(deny[0]) >= 5 and deny[0][4].startswith(cost_probe.LINE_DURATIONS), detail(r))
 
 
 def case_marker_does_not_skip_the_check():
