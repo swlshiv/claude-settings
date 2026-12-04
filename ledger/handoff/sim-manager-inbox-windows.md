@@ -2258,3 +2258,30 @@ Check-in: is the Code check fix (PR 4296, merge commit 4a691df868) on the stable
 ```
 Check-in for PR 4285 (89e PR 2, draft, head 85935dd2ec, round 3 PASS, record posted as comment 7420696206), re-set because the 13:04 one fired during the handoff audit hold: read its check runs by REST (both pages if over 100). When the draft run is done with none red, and the slot is free (PR 4298 and PR 4294 are ahead or in it; ask no one, just check that no pass was given out and not returned), run `~/.claude/bin/merge 4285 --ready > ready-4285.txt 2>&1` in the background, then Read its output, `gh pr ready 4285 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, mail the Mac. If a job is red or capped, read its log first. If the handoff audit still holds, set this check-in again.
 ```
+### 2026-12-04 14:11 CST (UTC-06:00)
+- fb-1411-1 [standing] -> handoff (question 99, on 99a "approved": the touched-tests job goes under the hang stop; 3 shards merged as PR 4298; home decision hang-stop with the build)
+- fb-1411-2 [standing] -> handoff (question 100, on 100a "approved": align the Lane draft PR grant and root rule git-integration-branch-merge wording in a small PR after PR 4285 merges)
+- fb-1411-3 [standing] -> handoff (question 101, on 101c "approved": plan all four raises now, build one at a time; step:cite-resolver-one-home on the sheet)
+```
+<!-- reply 3 -->
+> 99a (my pick): split to 3 shards now, and add this job to the hang stop as a second step. Gain: PR 4277 is unblocked soonest, and no healthy shard is cut again. Lose: one more build.
+
+approved
+
+<!-- reply -->
+> 100a (my pick): yes, align both lines in a small follow-up PR after PR 4285 merges. Gain: the three lines agree with the code. Lose: one more record PR.
+
+approved
+
+<!-- reply -->
+> 101c: plan all four now, build one at a time. Gain: your ruling whole, in one plan. Lose: the plan-refuter check has no trace to test, so that part is a guess.
+
+approved
+
+
+
+```
+### 2026-12-04 14:17 CST (UTC-06:00)
+```
+Check-in for PR 4277 (86e PR 1, branch judge-hooks-app-limit, draft, head 96bafb2b6c = clean merge of main over f444c7b50e, pushed 13:36 CST; record posted for e3cc7d3353): read its check runs on 96bafb2b6c by REST (both pages if over 100). When the draft run of lane-touched-tests is done with none red and no ready pass is out, run `~/.claude/bin/merge 4277 --ready > ready-4277c.txt 2>&1` in the background, Read the output, `gh pr ready 4277 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, MAIL THE SHA to the Mac, tell guard-split (PR 4282 waits). If a shard is red or capped again, read its log first and tell the owner. If still running, one more check-in.
+```
