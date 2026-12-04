@@ -1,0 +1,1 @@
+- suite-cap-default-slow-pc: on one PC (a mutant run, 2026-12-04 01:40 CST) the stamp suite hit the default 180 s cap (DEFAULT_CAP_S, actions/stamp/suite_watchdog.mjs:52), and the control took 204 s. A run there needs STAMP_SUITE_CAP_S=600 (read at suite_watchdog.mjs:317). Seen: 2026-12-04 x1
