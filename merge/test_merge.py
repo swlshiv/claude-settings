@@ -1262,10 +1262,12 @@ WORKING_LANE = roadmap.session_row("session_b", "SESSION_STATUS_RUNNING", "cs-bu
 RUNNING_LANE = roadmap.session_row("session_a", "SESSION_STATUS_RUNNING", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
                                    status_bucket=roadmap.BUCKET_WORKING)
 
-def live_json(read_at, *sessions, keep=None):
+def live_json(read_at, *sessions, keep=None, sessions_key=True):
     """The live file as triage writes it: readAt, the sessions, and the empty lists the reader needs beside them. `keep` is the
-    keepSessions value, written when given."""
-    value = {"readAt": read_at, "threads": [], "pulls": [], "items": [], "sessions": list(sessions)}
+    keepSessions value, written when given. `sessions_key` False writes the file with no sessions list at all."""
+    value = {"readAt": read_at, "threads": [], "pulls": [], "items": []}
+    if sessions_key:
+        value["sessions"] = list(sessions)
     if keep is not None:
         value["keepSessions"] = keep
     return json.dumps(value)
@@ -1446,8 +1448,10 @@ class ConfirmIdleLanes(Env):
         self.assertEqual(rc, 0, "a landed merge exits %r: %s" % (rc, err))
 
     def assert_no_pass_line(self, out, err):
-        """A landed merge that owes no pass prints no idle-lanes line on either stream: no owed line, no report line."""
-        noise = [line for line in out + err if OWED_WORD.search(line) or ARCHIVE_SUMMARY.match(line) or line.startswith(("hold (", "session_"))]
+        """A landed merge that owes no pass prints no idle-lanes line on either stream: no owed line, no could-not-read line, no
+        report line, no check line, no unknown line."""
+        noise = [line for line in out + err if OWED_WORD.search(line) or ARCHIVE_SUMMARY.match(line) or line.startswith(("hold (", "session_", "unknown ("))
+                 or "could not read" in line or CHECK_LINE in line]
         self.assertEqual(noise, [], "a merge that owes no pass printed an idle-lanes line: %r" % (out + err))
 
     def assert_owed_path(self, rc, out, err):
@@ -1466,6 +1470,36 @@ class ConfirmIdleLanes(Env):
         self.assertFalse([line for line in out if ARCHIVE_SUMMARY.match(line) or line.startswith(("hold (", "session_"))],
                          "a report line prints with the owed line: %r" % out)
 
+    def assert_could_not_read_after_merge(self, rc, out, err, names=r"live file|roadmap|lanes"):
+        """A landed merge that exits 0, then exactly one line, on either stream, that says a read could not be done and names
+        what it was (`names`, a pattern). No line says owed, and no report summary prints with it."""
+        self.assert_landed(rc, out, err)
+        self.assertEqual([line for line in out + err if "owed" in line], [], "a failed read says the pass is owed: %r" % (out + err))
+        could = [line for line in out + err if "could not read" in line]
+        self.assertEqual(len(could), 1, "the failed read did not print exactly one could-not-read line: %r" % (out + err))
+        self.assertRegex(could[0], names, "the could-not-read line names no file or list: %r" % could[0])
+        self.assertFalse([line for line in out if ARCHIVE_SUMMARY.match(line)], "a report summary prints with the could-not-read line: %r" % out)
+
+    def assert_no_owed_line(self, rc, out, err):
+        """A landed merge that exits 0 with no owed line and no could-not-read line on either stream: the live file was read,
+        and no idle lane is to archive. Scope first, with assert_empty_list."""
+        self.assert_landed(rc, out, err)
+        self.assertEqual([line for line in out + err if "owed" in line], [], "a merge with no idle lane to archive printed the owed line: %r" % (out + err))
+        self.assertEqual([line for line in out + err if "could not read" in line], [], "a read that worked printed a could-not-read line: %r" % (out + err))
+
+    def assert_empty_list(self):
+        """Scope: the pass's own list for the live file of this case is empty, so `merge --idle-lanes` reads zero lanes to archive."""
+        report = self.report_for(self.live_text)
+        self.assertTrue(report and report[-1].startswith("merge: 0 lanes to archive"), "scope: the pass's list is not empty: %r" % report)
+
+    def unread_report_for(self, live_text):
+        """-> (exit code, lines) of `merge --idle-lanes --live` for `live_text` in this checkout, for a file whose list cannot be built."""
+        path = os.path.join(self.t, "idle-lanes-live.json")
+        put(path, live_text)
+        sh(self.co, "git", "fetch", "-q", "origin", "roadmap:refs/remotes/origin/roadmap")
+        rc, out, err = self.run_args("--idle-lanes", "--live", path)
+        return rc, out.splitlines() + err.splitlines()
+
     def check_lines(self, out, err):
         return [line for line in out + err if CHECK_LINE in line]
 
@@ -1479,22 +1513,18 @@ class ConfirmIdleLanes(Env):
         rc, out, err = self.confirm(live_at=lambda at: live_json((at + _timedelta(seconds=1)).isoformat(), WORKING_LANE))
         self.assert_report_after_merge(rc, out, err)
 
-    def test_fresh_live_file_with_an_unknown_report_falls_back_and_names_the_fixing_command(self):
-        # `merge --idle-lanes` never ends in a bare "unknown" with no command that fixes
-        # it. The file is fresh, but its one session row carries an unarchived_epoch of -5, so the report reads unknown. The pass then
-        # falls back to the merged step's record: the lane gets its check line, and an owed line names `merge --idle-lanes`. The merge
-        # landed, so the confirm exits 0 as before.
+    def test_fresh_live_file_with_an_unknown_report_prints_one_could_not_read_line_and_the_fallback_check(self):
+        # The file is fresh, but its one session row carries an unarchived_epoch of -5, so the lane list reads unknown. The report's
+        # own unknown line still prints, and the pass says once that it could not read the lanes, never that a pass is owed. The
+        # pass then falls back to the merged step's record: the lane gets its check line. The merge landed, so the confirm exits 0.
         self.step_commit("c1")
         rc, out, err = self.confirm(files=roadmap_files(lane="session_a"),
                                     live_at=lambda at: live_json((at + _timedelta(seconds=1)).isoformat(),
                                                                  dict(IDLE_LANE, unarchived_epoch=-5)))
-        self.assert_landed(rc, out, err)  # the merge landed and exits 0
         # Scope first: the fresh read ran and reads unknown, so this is the bad-shape path.
         unknown = [line for line in out + err if line.startswith("unknown (")]
         self.assertEqual(len(unknown), 1, "scope: the fresh read did not print one unknown line: %r" % (out + err))
-        self.assertFalse([line for line in out if ARCHIVE_SUMMARY.match(line)], "a summary printed for an unknown report: %r" % out)
-        fixers = [line for line in out + err if OWED_WORD.search(line) and "merge --idle-lanes" in line]
-        self.assertEqual(len(fixers), 1, "a bad-shape fresh file printed no owed line that names the fixing command: %r" % (out + err))
+        self.assert_could_not_read_after_merge(rc, out, err)
         checks = self.check_lines(out, err)
         self.assertEqual(len(checks), 1, "the fallback printed %d check-this-lane lines, not one: %r" % (len(checks), out + err))
         self.assertIn("session_a", checks[0], "the check line does not name the step's lane: %r" % checks[0])
@@ -1532,23 +1562,42 @@ class ConfirmIdleLanes(Env):
         rc, out, err = self.confirm(live_at=lambda at: live_json(at.isoformat(), IDLE_LANE))
         self.assert_owed_after_merge(rc, out, err)
 
-    def test_missing_live_file_prints_the_owed_line(self):
+    def test_missing_live_file_prints_one_could_not_read_line(self):
+        # No live file on origin: the read fails, so the pass says it could not read, never that it is owed.
         rc, out, err = self.confirm(live_at=None)
-        self.assert_owed_after_merge(rc, out, err)
+        self.assert_could_not_read_after_merge(rc, out, err)
 
-    def test_unreadable_live_file_prints_the_owed_line(self):
+    def test_unreadable_live_file_prints_one_could_not_read_line(self):
         # The file is cut off mid-object, so it is not JSON.
         rc, out, err = self.confirm(live_at=lambda at: '{"readAt": "' + at.isoformat())
-        self.assert_owed_after_merge(rc, out, err)
+        self.assert_could_not_read_after_merge(rc, out, err)
 
-    def test_malformed_read_at_prints_the_owed_line(self):
+    def test_malformed_read_at_prints_one_could_not_read_line(self):
         rc, out, err = self.confirm(live_at=lambda at: live_json("yesterday at noon", IDLE_LANE))
-        self.assert_owed_after_merge(rc, out, err)
+        self.assert_could_not_read_after_merge(rc, out, err)
 
-    def test_read_at_without_a_time_zone_prints_the_owed_line(self):
-        # A naive time has no offset, so it cannot be put before or after the merge commit's time.
+    def test_read_at_without_a_time_zone_prints_one_could_not_read_line(self):
+        # A naive time has no offset, so it cannot be put before or after the merge commit's time: the file is unread.
         rc, out, err = self.confirm(live_at=lambda at: live_json(at.replace(tzinfo=None).isoformat(), IDLE_LANE))
-        self.assert_owed_after_merge(rc, out, err)
+        self.assert_could_not_read_after_merge(rc, out, err)
+
+    def test_a_live_file_read_over_an_hour_before_the_merge_prints_one_could_not_read_line(self):
+        # The file was read two hours before the merge, past the build's 60-minute limit, so the lane list cannot be built from it.
+        # The pass cannot name a lane, so it says it could not read, and never that a pass is owed. The margin is two hours, so
+        # the verdict holds whatever the run's pace. Scope first: the list for this file reads unknown, with exit 1.
+        rc, out, err = self.confirm(live_at=lambda at: live_json((at - _timedelta(hours=2)).isoformat(), IDLE_LANE))
+        list_rc, lines = self.unread_report_for(self.live_text)
+        self.assertEqual(list_rc, 1, "scope: the list for a file read two hours before is not unread: %r" % lines)
+        self.assertEqual(len([line for line in lines if line.startswith("unknown (")]), 1, "scope: no single unknown line: %r" % lines)
+        self.assert_could_not_read_after_merge(rc, out, err)
+
+    def test_a_live_file_with_no_sessions_list_prints_one_could_not_read_line(self):
+        # A fresh file with no sessions list: the lane list cannot be built from it, so the pass says it could not read the list.
+        rc, out, err = self.confirm(live_at=lambda at: live_json((at + _timedelta(seconds=1)).isoformat(), sessions_key=False))
+        list_rc, lines = self.unread_report_for(self.live_text)
+        self.assertEqual(list_rc, 1, "scope: a file with no sessions list is not unread: %r" % lines)
+        self.assertTrue([line for line in lines if "sessions list" in line], "scope: no line names the missing sessions list: %r" % lines)
+        self.assert_could_not_read_after_merge(rc, out, err)
 
     def test_no_roadmap_branch_on_origin_prints_no_pass_line(self):
         # No live file exists to read, so no pass is owed and none is printed. Scope first: origin has no roadmap branch.
@@ -1574,10 +1623,11 @@ class ConfirmIdleLanes(Env):
     # readAt fixed in the past would read stale. Only the offsets are fixed.
 
     def test_a_read_earlier_by_instant_prints_the_owed_line_across_offsets(self):
-        # The merge is stamped -06:00 and the read is UTC. The read is 54 min 32 s before the merge, but its wall clock reads
-        # 5 h 5 min 28 s later than the merge's. By instant it is owed; by wall clock it would not be.
+        # The merge is stamped -06:00 and the read is UTC. The read is 20 min before the merge, but its wall clock reads
+        # 5 h 40 min later than the merge's. By instant it is owed; by wall clock it would not be. The read stays well inside
+        # the build's 60-minute limit, so a slow run cannot flip the case to a could-not-read line.
         landed = _datetime.now(_timezone.utc).replace(microsecond=0) - _timedelta(minutes=5)
-        read_text = (landed - _timedelta(minutes=54, seconds=32)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        read_text = (landed - _timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
         rc, out, err = self.confirm(live_at=lambda at: live_json(read_text, IDLE_LANE),
                                     merged_at=landed.astimezone(_timezone(_timedelta(hours=-6))))
         self.assert_owed_after_merge(rc, out, err)
@@ -1618,10 +1668,10 @@ class ConfirmIdleLanes(Env):
         self.assert_owed_after_merge(rc, out, err)  # scope: the stale read took the owed path
         self.assertEqual([n for n in os.listdir(folder) if fnmatch.fnmatch(n, "merge-live-*.json")], [], "a merge-live file is left in the case folder")
 
-    def test_an_origin_gone_before_the_idle_pass_owes_one_unread_line(self):
+    def test_an_origin_gone_before_the_idle_pass_prints_one_could_not_read_line(self):
         # The merge lands and origin is reachable until the lock is released. Then origin goes: the pass's fetch of origin/roadmap
-        # and its listing both fail, so the one line says unread and the merge still exits 0. Scope first: origin holds the
-        # roadmap branch, so no "no roadmap branch" reading explains the line.
+        # and its listing both fail, so the one line says it could not read the roadmap, and the merge still exits 0. Scope first:
+        # origin holds the roadmap branch, so no "no roadmap branch" reading explains the line.
         self.push_roadmap(ROADMAP_BASE)
         self.assertNotEqual(sh(self.t, "git", "ls-remote", self.bare, "refs/heads/roadmap"), "", "scope: origin has no roadmap branch")
         real_release = self.lock.release
@@ -1632,12 +1682,7 @@ class ConfirmIdleLanes(Env):
                 sh(self.co, "git", "remote", "set-url", "origin", os.path.join(self.t, "gone.git"))
         self.lock.release = release_then_origin_gone
         rc, out, err = self.confirm(base=False, live_at=lambda at: live_json((at + _timedelta(seconds=1)).isoformat(), IDLE_LANE))
-        self.assert_landed(rc, out, err)
-        owed = [line for line in out + err if OWED_WORD.search(line)]
-        self.assertEqual(len(owed), 1, "the idle-lanes owed line is not printed once after the merge: %r" % (out + err))
-        self.assertRegex(owed[0], r"owed.*unread|unread.*owed", "the owed line does not say unread: %r" % owed[0])
-        self.assertFalse([line for line in out if ARCHIVE_SUMMARY.match(line) or line.startswith(("hold (", "session_"))],
-                         "a report line prints with the owed line: %r" % out)
+        self.assert_could_not_read_after_merge(rc, out, err, names=r"roadmap|origin")
 
     # The fallback: the merged step's record names the lane to check when the live file is stale.
 
@@ -1660,9 +1705,10 @@ class ConfirmIdleLanes(Env):
 
     def test_the_fallback_holds_a_kept_session_with_a_hold_line(self):
         # keepSessions is read from the stale file too (whatever its age). A kept session prints no check line and no lane line:
-        # one hold line that names the keep reason and the session.
+        # one hold line that names the keep reason and the session. A hold is not an idle lane to archive, so no owed line prints.
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [IDLE_LANE], keep=[{"id": "session_a", "reason": "kept for a reader"}])
-        self.assert_owed_path(rc, out, err)  # scope: the stale read took the owed path, so the keep list was read there
+        self.assert_empty_list()  # scope: the kept session is held, so the pass's list is empty
+        self.assert_no_owed_line(rc, out, err)
         self.assertEqual(self.check_lines(out, err), [], "the fallback named a kept session: %r" % (out + err))
         self.assertFalse([line for line in out + err if line.startswith("session_a (")], "a kept session printed a lane-to-archive line: %r" % out)
         holds = [line for line in out + err if line.startswith("hold (")]
@@ -1682,31 +1728,31 @@ class ConfirmIdleLanes(Env):
         self.assertIn("kept for a reader", holds[0], "the hold line does not name the keep reason: %r" % holds[0])
         self.assertIn("session_a", holds[0], "the hold line does not name the session: %r" % holds[0])
 
-    def test_an_unreadable_keep_list_reads_unknown_after_a_fresh_merge(self):
-        # keepSessions is a bare string, not a list of {id, reason} rows: the report reads unknown, never an empty keep list.
-        # `merge --idle-lanes` never ends in a bare "unknown" with no command that
-        # fixes it. So the unknown line is followed by one owed line that names `merge --idle-lanes` as the fixing command.
+    def test_an_unreadable_keep_list_prints_one_could_not_read_line_after_a_fresh_merge(self):
+        # keepSessions is a bare string, not a list of {id, reason} rows: the report reads unknown, never an empty keep list. The
+        # report's unknown line prints, and the pass says once that it could not read the lanes, never that a pass is owed.
         rc, out, err = self.confirm(live_at=lambda at: live_json((at + _timedelta(seconds=1)).isoformat(), IDLE_LANE, keep="session_a"))
         self.assert_landed(rc, out, err)  # scope: the merge landed
         unknown = [line for line in out + err if line.startswith("unknown (")]
         self.assertEqual(len(unknown), 1, "the fresh read printed no unknown line for a malformed keepSessions: %r" % (out + err))
-        self.assertFalse([line for line in out if ARCHIVE_SUMMARY.match(line) or line.startswith("session_")],
-                         "a lane line or summary printed beside the unknown: %r" % out)
-        fixers = [line for line in out + err if OWED_WORD.search(line) and "merge --idle-lanes" in line]
-        self.assertEqual(len(fixers), 1, "a malformed keepSessions after a fresh merge printed no owed line naming the fixing command: %r"
-                         % (out + err))
+        self.assertFalse([line for line in out if line.startswith("session_")],
+                         "a lane line printed beside the unknown: %r" % out)
+        self.assert_could_not_read_after_merge(rc, out, err)
 
     def test_no_check_line_for_a_lane_whose_session_is_still_running(self):
         # The lane's session row reads running in the stale file, so the lane is still working and the fallback names it to no one.
+        # No idle lane is to archive, so no owed line prints: the case the ruling changes.
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [RUNNING_LANE])
-        self.assert_owed_path(rc, out, err)  # scope: the stale read took the owed path
+        self.assert_empty_list()  # scope: the pass's list for this file is empty
+        self.assert_no_owed_line(rc, out, err)
         self.assertEqual(self.check_lines(out, err), [], "a lane still running got a check-this-lane line: %r" % (out + err))
 
     def test_no_check_line_while_a_step_is_still_doing_under_the_lane(self):
         # Another step of the lane, c2, is still doing and no merge carries its Step trailer, so the lane is still working. The
         # merged step c1 reads done here. The control is test_stale_live_file_falls_back_to_the_merged_steps_lane.
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a", others=OTHER_DOING_STEP), [IDLE_LANE])
-        self.assert_owed_path(rc, out, err)  # scope: the stale read took the owed path
+        self.assert_empty_list()  # scope: the doing step holds the lane, so the pass's list is empty
+        self.assert_no_owed_line(rc, out, err)
         merged = sh(self.other, "git", "log", "--format=%B", "origin/main")
         self.assertIn("Step: c1", merged, "scope: the merge does not carry the merged step's Step trailer: %r" % merged)
         self.assertNotIn("Step: c2", merged, "scope: the doing step c2 carries a Step trailer on main, so it is in the merge")
@@ -1781,9 +1827,9 @@ class ConfirmIdleLanes(Env):
 
     def test_a_roadmap_ref_gone_as_the_pass_reads_it_keeps_the_merge_exit_0(self):
         # The pass's fetch of origin/roadmap succeeds, then the ref is gone when the pass reads it. The live file cannot be read, so
-        # the owed line prints, and the merged step's record is read from the same ref, which no longer exists. That read must not
-        # raise: the merged line and exit code 0 stay as they were. The control is test_stale_live_file_prints_the_owed_line, with the
-        # ref in place.
+        # the pass prints one could-not-read line, and the merged step's record is read from the same ref, which no longer exists.
+        # That read must not raise: the merged line and exit code 0 stay as they were. The control is test_stale_live_file_prints_the_owed_line,
+        # with the ref in place.
         real_fetch = merge.fetch_branch
 
         def fetch_then_ref_gone(root, branch, cite=""):
@@ -1793,9 +1839,7 @@ class ConfirmIdleLanes(Env):
             return sha
         with unittest.mock.patch.object(merge, "fetch_branch", fetch_then_ref_gone):
             rc, out, err = self.stale_merge(ROADMAP_BASE, [IDLE_LANE])  # a step commit with its Step trailer, so the record is read
-        owed = [line for line in out + err if OWED_WORD.search(line)]
-        self.assertEqual(len(owed), 1, "scope: the pass did not print its owed line once, so the step record was never read: %r" % (out + err))
-        self.assert_landed(rc, out, err)  # the merge landed and exits 0; the step record's read of the gone ref does not move either
+        self.assert_could_not_read_after_merge(rc, out, err)  # the merge landed and exits 0; the step record's read of the gone ref does not move either
 
     def test_a_failed_merged_range_read_prints_unknown_not_silence(self):
         # A shallow clone whose cut lies on the merge's first parent cannot read `commit^1..commit`. The fallback then reads the merge
@@ -1821,7 +1865,7 @@ class ConfirmIdleLanes(Env):
         # an unknown or hold line that names it, never a check line. The control is test_stale_live_file_falls_back_to_the_merged_steps_lane:
         # the same step with a readable file prints one check line.
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), text=lambda at: '{"readAt": "' + at.isoformat())
-        self.assert_owed_path(rc, out, err)  # scope: the file read as unread, so the owed path ran and the step record is the lane's source
+        self.assert_could_not_read_after_merge(rc, out, err)  # scope: the file read as unread, so the pass said so and the step record is the lane's source
         self.assertEqual(self.check_lines(out, err), [], "a lane whose keep list cannot be read got a check-this-lane line: %r" % (out + err))
         named = [line for line in out + err if line.startswith(("hold (", "unknown (")) and "session_a" in line]
         self.assertTrue(named, "the lane got no hold or unknown line that names it: %r" % (out + err))
@@ -1831,7 +1875,7 @@ class ConfirmIdleLanes(Env):
         # malformed, so the keep list reads unknown. The lane prints no unknown line for it and no check line. The control is
         # test_no_check_line_while_a_step_is_still_doing_under_the_lane, with a readable keep list.
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a", others=OTHER_DOING_STEP), [IDLE_LANE], keep="session_a")
-        self.assert_owed_path(rc, out, err)  # scope: the stale read took the owed path, so the keep list was read there
+        self.assert_could_not_read_after_merge(rc, out, err)  # scope: the keep list is unread, so the whole list is, and the pass says so
         unknown = [line for line in out + err if line.startswith("unknown (") and "session_a" in line]
         self.assertEqual(unknown, [], "a lane still doing a step got an unknown line for its keep list: %r" % (out + err))
         self.assertEqual(self.check_lines(out, err), [], "a lane still doing a step got a check-this-lane line: %r" % (out + err))
