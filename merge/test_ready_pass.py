@@ -16,9 +16,9 @@ Cases:
   bin/cheap-lints makes, runs every row in the order given and never passes --cheap-first.
 - ClashReadFirst.test_fast_checks_keeps_its_order_after_a_failing_no_suite_check (pin): merge --fast-checks runs its suites after a
   failing no-suite check, as before, and still runs debt retire.
-- CrossJobHold (red on the old code, c4c90374d0): with two jobs, no held step of either job starts before the first phase of both
-  jobs has passed; a first-phase miss in the second job starts no held step and prints one `not run` line per held step and for
-  `debt retire`; ci-job starts once per job, and once more per job with held steps, and none more on a miss.
+- CrossJobHold: with two jobs, no held step of either job starts before the first phase of both jobs has passed, so a cheap
+  miss in one job stops the held suites of both; a first-phase miss in the second job starts no held step and prints one `not run`
+  line per held step and for `debt retire`; ci-job starts once per job, and once more per job with held steps, and none more on a miss.
 - StepsFollowCiJob.test_the_steps_run_follow_the_suites_ci_job_holds_not_the_names (red on the old code): merge passes --hold-suites on
   the first run and starts the steps in the order ci-job's suites give, in either direction, so no name decides a step's phase.
 Temp files: each case's folder sits under this run's folder (lint/_test_temp.py); CLAUDE_CONFIG_DIR points into it, so no case
