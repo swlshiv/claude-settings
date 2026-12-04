@@ -1,3 +1,17 @@
+## #4301 merged dafe70184, 13:28 CST Dec 4 (Mac lane)
+
+Docs-only: six notes for the open findings from PR 4295 and PR 4297.
+- case-dir-cite-no-slash: a folder cited with no trailing slash passes the Case check.
+- case-exists-only-guard-untested: the absolute-path guard in rule_audit's exists-only mode has no test of its own.
+- case-read-oserror-untested: no test reaches the OSError path.
+- case-line-wording-rule-audit: lint/test_rule_audit.py:663 says "Case line".
+- sim-scan-misses-built-names: the scan misses data-file names that the code builds.
+- sim-scan-hooks-prefix-untested: the `hooks/<name>` form has no test.
+Each claim was checked on main, or on PR 4297's branch. Merged on checks alone.
+
+- Pace: 40 min from first commit (12:48) to merge. 3 agents, at most 1 at once. 32 min with no agent running (CI wait). Load-brake refusals: none.
+- PR 4297 waits on its draft run at head 34778e3466. Ready pass at 13:46.
+
 ## #4295 merged 9cb29499d, 12:43 CST Dec 4 (Mac lane)
 
 step:tests-extend-first-prior-test-line, the owner's 09:55 ask ("don't redesign the wheel"). lint/check_red_run.py now reads a `Case:` trailer on each test commit:
