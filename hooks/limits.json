@@ -28,7 +28,7 @@
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
       "source_kind": "outside-doc",
-      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call, except local_time on UserPromptSubmit (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"). The judges that fail open on a timeout read it for their own call too. A stuck judge call can hold one Stop or one tool call for up to this many seconds."
+      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call, except local_time on UserPromptSubmit (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"). The judges that fail open on a timeout read it for their own call too, except the send-message judge, whose inner limits stay fixed until the second PR because its wording check can hold a refusal while the busy call runs. A stuck judge call can hold one Stop or one tool call for up to this many seconds."
     },
     {
       "id": "compaction-blocking-margin",
