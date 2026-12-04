@@ -2242,3 +2242,7 @@ they shd frankly all be recorded live in one place kinda like how pages rae made
 
 
 ```
+### 2026-12-04 12:41 CST (UTC-06:00)
+```
+Check-in: is the Code check fix (PR 4296, merge commit 4a691df868) on the stable branch of swlshiv/claude-settings? Read `gh api repos/swlshiv/claude-settings/compare/4a691df868...stable --jq '.status'` (ahead or identical means yes; behind means no; at 12:13 CST stable was bac74e8788, 3 behind). If yes: tell the q_max arbiter (SendMessage to local_cd8db30a-ca20-494c-b01f-90200c30f68f) that it can rerun its ready pass, and tell the owner in one line. If no: read main's newest push run state, and set one more check-in only if a run is in progress; if no run is moving stable, say why.
+```
