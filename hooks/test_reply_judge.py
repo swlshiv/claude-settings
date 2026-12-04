@@ -3118,7 +3118,7 @@ class CostTests(unittest.TestCase):
 
     def test_a_missing_limit_row_fails_open_with_one_stderr_line(self):
         folder = self.folder()
-        root = os.path.join(folder, "root")  # the install's layout: hooks/ and lint/ side by side, as install_root reads it
+        root = os.path.join(folder, "root")  # hooks/ and lint/ side by side, as install_root reads them
         skip = shutil.ignore_patterns("__pycache__", "mutants", "test_*")
         shutil.copytree(HERE, os.path.join(root, "hooks"), ignore=skip)
         shutil.copytree(os.path.join(REPO_ROOT, "lint"), os.path.join(root, "lint"), ignore=skip)
