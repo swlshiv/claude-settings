@@ -346,7 +346,7 @@ short=true
 [ -n "${on// /}" ] || short=false
 for t in $on; do case " $TESTS " in *" $t "*) short=false ;; esac; done
 if [ "$short" = true ]; then
-  # newline=chr(10): Python on Windows prints "\r\n", and the "\r" would stay on the folder names and match no path.
+  # newline=chr(10): Python on Windows prints "\r\n", and the first folder name would keep a "\r" (command substitution strips the last) and match no path.
   rec_dirs=$(python3 -I -c 'import json,sys; sys.stdout.reconfigure(newline=chr(10)); k=json.load(open(sys.argv[1]))["kinds"]; print(k["debts"]["path"]); print(k["notes"]["path"])' "$(dirname "${BASH_SOURCE[0]}")/../../lint/layout.json" 2>/dev/null) || rec_dirs=""
   rec_debts=${rec_dirs%%$'\n'*}
   rec_notes=${rec_dirs##*$'\n'}
