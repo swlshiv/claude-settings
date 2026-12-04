@@ -13,18 +13,19 @@
 # for the root, one diff-tree, and with --push one commit-tree and one push. Also one merge-tool read, and with --handoff one transcript scan.
 import argparse
 import os
-import subprocess
 import sys
 
 OWN = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.insert(0, os.path.join(OWN, "lint"))
+sys.path.insert(0, os.path.join(OWN, "hooks"))
+import _nowindow  # noqa: E402  the one home of a no-window child start
 import check_ledger  # noqa: E402  the one home of the rules and of the file form that is pushed
 
 BRANCH = "ledger/sim-manager"
 
 
 def git(repo, *args, data=None):
-    out = subprocess.run(["git", "-C", repo, *args], input=data, capture_output=True)
+    out = _nowindow.run(["git", "-C", repo, *args], input=data, capture_output=True)
     if out.returncode:
         sys.exit("git %s failed: %s" % (" ".join(args), out.stderr.decode("utf-8", "replace")))
     return out.stdout.decode("utf-8", "replace").strip()
@@ -72,7 +73,7 @@ def main(argv):
 
     repo, folder = args.repo, os.path.abspath(args.folder)
     # A decision cite is checked against origin/main: the ledger branch holds no docs. A failed fetch leaves the last origin/main.
-    fresh = subprocess.run(["git", "-C", repo, "fetch", "origin", "main"], capture_output=True)
+    fresh = _nowindow.run(["git", "-C", repo, "fetch", "origin", "main"], capture_output=True)
     if fresh.returncode:
         print("push-ledger: fetch of origin/main failed, so decision cites are read from the last one: %s" % fresh.stderr.decode("utf-8", "replace").strip())
     git(repo, "fetch", "origin", BRANCH)
@@ -97,7 +98,7 @@ def main(argv):
         return
     new = git(repo, "commit-tree", root, "-p", base, "-m", commit_message(args.message, args.dropped))
     print("base=%s new=%s" % (base, new))
-    out = subprocess.run(["git", "-C", repo, "push", "origin", "%s:refs/heads/%s" % (new, BRANCH)], capture_output=True)
+    out = _nowindow.run(["git", "-C", repo, "push", "origin", "%s:refs/heads/%s" % (new, BRANCH)], capture_output=True)
     print(out.stdout.decode() + out.stderr.decode())
     if not out.returncode:
         for rel in plans:

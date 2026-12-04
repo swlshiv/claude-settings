@@ -54,6 +54,8 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 HOOKS = os.path.join(os.path.dirname(HERE), "hooks")
 sys.path.insert(0, HOOKS)
 import limits  # noqa: E402  hooks/limits.py: the one home of outsiders' numbers
+import _nowindow  # noqa: E402  hooks/_nowindow.py: the one home of a no-window child start
+import layout  # noqa: E402  lint/layout.py: the one home of where records live
 
 OPEN = "ledger/claude-settings-open-work.md"
 DONE = "ledger/claude-settings-done-work.md"
@@ -72,7 +74,7 @@ MERGE_TIMEOUT = 300  # time-pinned-ok: a hang guard on the one merge-tool read
 # The repo this check lives in: a PR entry that names it is judged like a bare number. Not precompact_handoff.own_repo(cwd):
 # it reads GH_REPO first, so an environment variable could make a PR of this repo count as another repo's and go unjudged.
 THIS_REPO = "claude-settings"
-DECISIONS = "docs/decisions/"
+DECISIONS = layout.kinds()["decisions"]["path"].strip("/") + "/"  # the layout's own folder: this check reads claude-settings only
 ITEM_FORM = ("- <id> <body> | <lane> | <state> | PR <field>\n"
              "  id: a letter or digit, then letters, digits, . : _ or - (K27, B9.2, step:cull-x).\n"
              "  body: any text; | and backticks in it are fine, because the tail is read from the line end.\n"
@@ -185,7 +187,7 @@ def open_prs(repo):
     """-> (set of open PR numbers, "") from one `merge --reviewed --json`, or (None, why) when the read cannot run."""
     merge = os.path.join(repo, "merge", "merge.py")
     try:
-        done = subprocess.run([sys.executable, merge, "--reviewed", "--json"], cwd=repo, capture_output=True, timeout=MERGE_TIMEOUT)
+        done = _nowindow.run([sys.executable, merge, "--reviewed", "--json"], cwd=repo, capture_output=True, timeout=MERGE_TIMEOUT)
     except (OSError, subprocess.SubprocessError) as err:
         return None, "the merge tool did not run (%s)" % type(err).__name__
     if done.returncode:
@@ -207,8 +209,8 @@ class Batch:
     def __init__(self, repo):
         self.width = 0  # bytes in one object id, learned from the first object read
         try:
-            self.proc = subprocess.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE,
-                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self.proc = _nowindow.Popen(["git", "-C", repo, "cat-file", "--batch"], stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         except OSError as err:
             raise GitRead("git did not start (%s)" % type(err).__name__)
 
