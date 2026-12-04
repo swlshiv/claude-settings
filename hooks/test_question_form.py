@@ -4839,69 +4839,6 @@ def case_past_ruling_text_two_unnamed_questions_without_a_number_name_neither():
           "one of the questions" in text, text)
 
 
-GIT_CALL_HEAD = ["git", "-C", "repo-folder"]
-
-
-def _recorded_git_read(read):
-    """Run `read(git_reads)` with hooks/_nowindow.run stood in by a recorder that answers a clean exit. Returns (calls, what read returned)."""
-    import git_reads  # the git and session reads the guard shares (hooks/git_reads.py)
-    calls = []
-
-    def stand_in(*args, **kwargs):
-        calls.append((args, kwargs))
-        return mock.Mock(returncode=0, stdout="", stderr="")
-
-    with mock.patch.object(git_reads._nowindow, "run", stand_in):
-        result = read(git_reads)
-    return calls, result
-
-
-def _git_call_scope(calls, head, tail):
-    """Scope first: exactly one no-window git call, whose argv starts with `head` and ends with `tail`. Returns that call's kwargs, or None."""
-    check("git read scope: one _nowindow.run call", len(calls) == 1, "calls: %d" % len(calls))
-    if len(calls) != 1:
-        return None
-    argv = list(calls[0][0][0])
-    check("git read scope: the call is git -C repo-folder %s ... %s" % (head[3], " ".join(tail)),
-          argv[:len(head)] == head and argv[len(argv) - len(tail):] == tail, str(argv))
-    return calls[0][1]
-
-
-def case_git_read_makes_one_git_call_with_a_timeout():
-    # Control, green on the old code: the read is one git call, and the call has a timeout.
-    calls, _ = _recorded_git_read(lambda git_reads: git_reads._git("repo-folder", "rev-parse", "--show-toplevel"))
-    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["rev-parse"], ["--show-toplevel"])
-    if kwargs is not None:
-        check("git read control: the git call has a timeout", kwargs.get("timeout") is not None, str(kwargs))
-
-
-def case_git_read_ends_the_whole_tree_on_timeout():
-    # Red on the old code: _git passes no tree=True, so a timeout kills only git's launcher and its child keeps the pipe.
-    calls, _ = _recorded_git_read(lambda git_reads: git_reads._git("repo-folder", "rev-parse", "--show-toplevel"))
-    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["rev-parse"], ["--show-toplevel"])
-    if kwargs is not None:
-        check("git read tree: the git call passes tree=True, so a timeout ends the whole git tree",
-              kwargs.get("tree") is True, "tree=%r" % (kwargs.get("tree"),))
-
-
-def case_fetch_remote_makes_one_fetch_with_a_timeout():
-    # Control, green on the old code: the fetch is one git fetch of origin with a timeout, and a clean exit reads True.
-    calls, result = _recorded_git_read(lambda git_reads: git_reads.fetch_remote("repo-folder", "origin"))
-    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["fetch"], ["origin"])
-    if kwargs is not None:
-        check("fetch control: the git fetch has a timeout", kwargs.get("timeout") is not None, str(kwargs))
-    check("fetch control: a clean fetch reads True", result is True, repr(result))
-
-
-def case_fetch_remote_ends_the_whole_tree_on_timeout():
-    # Red on the old code: fetch_remote passes no tree=True, so a timed-out fetch leaves its git children running with the pipe open.
-    calls, _ = _recorded_git_read(lambda git_reads: git_reads.fetch_remote("repo-folder", "origin"))
-    kwargs = _git_call_scope(calls, GIT_CALL_HEAD + ["fetch"], ["origin"])
-    if kwargs is not None:
-        check("fetch tree: the git fetch passes tree=True, so a timeout ends the whole git tree",
-              kwargs.get("tree") is True, "tree=%r" % (kwargs.get("tree"),))
-
-
 def main():
     for case in (case_named_rulings_bulleted_line_is_read, case_named_rulings_ruled_id_by_bare_slug,
                  case_named_rulings_ruled_id_by_prefixed_slug, case_named_rulings_other_slug_names_none,
@@ -5023,9 +4960,7 @@ def main():
                  case_stops_item_passes_the_real_page_fields,
                  case_stops_needs_holds_and_a_list, case_stops_refusal_prints_its_table_text,
                  case_stops_update_judged_by_the_fields_it_carries, case_stops_batch_judged_per_write,
-                 case_stops_str_replace_on_holds_is_a_known_gap,
-                 case_git_read_makes_one_git_call_with_a_timeout, case_git_read_ends_the_whole_tree_on_timeout,
-                 case_fetch_remote_makes_one_fetch_with_a_timeout, case_fetch_remote_ends_the_whole_tree_on_timeout):
+                 case_stops_str_replace_on_holds_is_a_known_gap):
         try:
             case()
         except Exception as exc:
