@@ -31,6 +31,7 @@ from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, D
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
+import test_ci_scope as scope  # noqa: E402  the one home of the scope script's run (a scratch repo, then ci-scope.sh)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  test-temp-standard: teardown removes the run folder (testing/tracked_tree.py)
@@ -270,6 +271,12 @@ class PushOffRollup(unittest.TestCase):
         self.assertEqual(off_problems(self.rollup_text(None)), [])
 
 
+def scope_outputs(paths):
+    """-> the outputs ci-scope.sh writes for a pull request whose changed files are `paths`: test_ci_scope.run, the one home of the
+    scratch repo and the script's env, so the script reads a real diff (a SCOPE_FILES run with no base reads as unreadable, all on)."""
+    return scope.run(paths)
+
+
 class DeltaClausesOnTheRealWorkflow(unittest.TestCase):
     """Each lint job's job-level if on checks.yml names its delta clauses (DELTA_CLAUSES, the one home of the forms), so a comment-only or
     record-folder delta starts that job. The rules above read synthetic files; this reads the real one."""
@@ -293,6 +300,31 @@ class DeltaClausesOnTheRealWorkflow(unittest.TestCase):
                 self.assertIn(name, jobs, f"{name} is not a job of checks.yml")
                 self.assertEqual(unwrap(without_short_run(jobs[name]["if"])), RECORDS_ONLY_CONDITION,
                                  f"{name}'s job-level if is not the records-only skip alone: {jobs[name]['if']}")
+
+    # Own-830-c claim: a CLAUDE.md change keeps checks-hooks and checks-rest running. The test above peels the short-run clause off, so
+    # it never reads the clause's value. This reads the script's own output for a CLAUDE.md pull request. Scope first: no test flag is
+    # on, the case the short run must not take. Then each job's if must run on that output.
+    def test_a_claude_md_change_keeps_checks_hooks_and_checks_rest(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            jobs = all_jobs(f.read())
+        outs = scope_outputs(["CLAUDE.md"])
+        self.assertEqual(scope.flags_on(outs), [], f"scope: CLAUDE.md turns a test flag on, so the case proves nothing: {outs}")
+        for name in ("checks-hooks", "checks-rest"):
+            with self.subTest(job=name):
+                self.assertTrue(eval_with(jobs[name]["if"], "pull_request", outs),
+                                f"{name} skips on a CLAUDE.md pull request: records_only_short_run is {outs.get(SHORT_RUN_OUTPUT)!r}, "
+                                f"so its job-level if {jobs[name]['if']} reads false")
+
+    # Control, green on the old code: a debts-only pull request is a short run, so the same two ifs skip both jobs. Scope first.
+    def test_a_debts_only_pr_skips_checks_hooks_and_checks_rest_on_the_short_run(self):
+        with open(CHECKS, encoding="utf-8") as f:
+            jobs = all_jobs(f.read())
+        outs = scope_outputs(["docs/debts/x.md"])
+        self.assertEqual(outs.get(SHORT_RUN_OUTPUT), "true", f"scope: a debts-only pull request reads as no short run: {outs}")
+        for name in ("checks-hooks", "checks-rest"):
+            with self.subTest(job=name):
+                self.assertFalse(eval_with(jobs[name]["if"], "pull_request", outs),
+                                 f"{name} runs on a debts-only short run: {jobs[name]['if']}")
 
 
 class MacOnceByBatchRollup(unittest.TestCase):
@@ -531,9 +563,11 @@ RUN_FOLDER = None  # set by setUpModule, so a `--workflow` run makes no folder o
 def setUpModule():
     global RUN_FOLDER
     RUN_FOLDER = _test_temp.run_folder()
+    scope.setUpModule()  # the scope run's own run folder (test_ci_scope.run makes its scratch repos under it)
 
 
 def tearDownModule():
+    scope.tearDownModule()
     if RUN_FOLDER and os.path.isdir(RUN_FOLDER):
         tracked_tree.rm_tree(RUN_FOLDER)  # test-temp-standard: teardown removes the run folder
 
