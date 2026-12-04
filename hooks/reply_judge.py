@@ -75,6 +75,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from shared_names import GH_DEFAULT_LOGIN, GH_FALLBACK_LOGIN, SETTINGS_REPO  # noqa: E402  stdlib only; the one home of the gh logins
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 
 # The widening words come from question_form.WIDENS_TEXT, the one home. If the import fails, the prompt
 # keeps its sentence without the quoted words, one stderr line says so, and the hook still runs.
@@ -91,7 +92,7 @@ OK_SHAPE = {"ok": (True, False)}
 # The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
 # the finding. The older prompt keeps OK_SHAPE and still needs `ok`.
 OK_SHAPE_NEW_ONLY = {"ok": (True, False, None)}
-MODEL_TIMEOUT = 20  # the Stop entry allows 25
+MODEL_TIMEOUT = limits.limit("reply-judge-model-seconds")  # the Stop entry allows 50
 SAMPLE_EVERY = 5  # the judge runs on Stops 1, 6, 11 of a session
 COUNT_SUB = "reply-judge"  # <config dir>/state/reply-judge/<sha256 of session_id>.count
 LEAD = re.compile(r"^[\s>]*(?:\*\*)?\s*")

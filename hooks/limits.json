@@ -202,6 +202,17 @@
       "note": "A Read with allow_large can go past it."
     },
     {
+      "id": "reply-judge-model-seconds",
+      "value": 45,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 21:54 CST Dec 3 2026: \"approved\" (keep xhigh and raise the limit to 45 s)",
+      "date": "2026-12-03",
+      "source_kind": "owner-ruling",
+      "note": "How long the reply judge waits for its one model call. The Stop row in settings.json allows 50."
+    },
+    {
       "id": "review-rounds",
       "value": 3,
       "unit": "rounds",
