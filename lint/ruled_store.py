@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The one reader of the ruled store: the owner's rulings that main has not yet taken in. Standard library only.
 
-    python3 lint/ruled_store.py --session-line REPO   the lines the session-start hook prints, or nothing
+    python3 lint/ruled_store.py --session-line REPO [SHARE]   the lines the session-start hook prints, or nothing;
+                                                      with a SHARE, stdin holds the text printed before them
     python3 lint/ruled_store.py list REPO             every open entry in full
     python3 lint/ruled_store.py check REPO            exit 1 on a store problem (check_store), exit 3 and a line that
                                                       starts "unknown" when the store cannot be read
@@ -498,22 +499,34 @@ def _one_line(entry, cut=RULING_CUT):
     return text if len(text) <= cut else text[:cut] + "..."
 
 
-def session_lines(repo_dir):
+def session_lines(repo_dir, printed="", share=1):
     """The session-start block: [] when no entry is open, else a header, up to five entry lines (newest first) and the
-    command line. Never raises."""
+    command line. Never raises.
+    An entry line grows with the refs it supersedes, which have no count limit. Plain stdout has one cap for the whole
+    start (the stdout row of hooks/limits.json), so hook_text.fit cuts the entry lines to the room PRINTED leaves, one SHARE
+    of it: the header and the command line stay, then the first entries, then a line that counts the rest. Without hook_text
+    the lines print whole."""
     try:
         opened = open_entries(ruled_entries(repo_dir), repo_dir)
         if not opened:
             return []
         newest = sorted(opened, key=entry_instant, reverse=True)
         unread = sum(1 for e in opened if is_unchecked(e))
-        lines = ["rulings not on main: %d open (%d with no supersedes read yet), newest first" % (len(opened), unread)]
-        for entry in newest[:SESSION_ENTRIES]:
-            lines.append("  %s %s: %s | supersedes %s" % (entry.get("id", "?"), entry.get("at", "?"), _one_line(entry),
-                                                          supersedes_text(entry, REF_CUT)))
-        lines.append("  read them in full, from the claude-settings clone: python3 lint/ruled_store.py list %s"
-                     % shlex.quote(repo_dir))
-        return lines
+        header = "rulings not on main: %d open (%d with no supersedes read yet), newest first" % (len(opened), unread)
+        entries = ["  %s %s: %s | supersedes %s" % (entry.get("id", "?"), entry.get("at", "?"), _one_line(entry),
+                                                    supersedes_text(entry, REF_CUT)) for entry in newest[:SESSION_ENTRIES]]
+        command = ("  read them in full, from the claude-settings clone: python3 lint/ruled_store.py list %s"
+                   % shlex.quote(repo_dir))
+        try:
+            hooks = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "hooks")
+            if hooks not in sys.path:
+                sys.path.append(hooks)
+            import hook_text
+            # print() ends the block with a newline, which counts as printed too.
+            return hook_text.fit(header, entries, command, "the command below", "stdout", printed=printed + "\n",
+                                 share=share).split("\n")
+        except Exception:  # a cut that cannot run must not hide the rulings
+            return [header] + entries + [command]
     except Exception:
         return []
 
@@ -728,6 +741,12 @@ def main(argv):
     try:
         if len(argv) == 2 and argv[0] == "--session-line":
             for line in session_lines(argv[1]):
+                print(line)
+            return 0
+        if len(argv) == 3 and argv[0] == "--session-line":
+            # `--session-line REPO SHARE`: stdin holds the text session start printed already (hook_text.fit printed=, share=).
+            seen = sys.stdin.buffer.read().decode("utf-8", "replace")
+            for line in session_lines(argv[1], seen, int(argv[2])):
                 print(line)
             return 0
         if len(argv) in (1, 2) and argv[0] in ("list", "check"):
