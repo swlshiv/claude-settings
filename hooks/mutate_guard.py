@@ -4215,8 +4215,9 @@ GUARD_MODULE_FAMILIES = {
     "hooks/guard_scratchpad_owner.py": ["scratchpad-owner"],
     # hooks/guard_agent_tree_scratch.py holds the agent-tree-scratch rule. Its mutants meet that family's section.
     "hooks/guard_agent_tree_scratch.py": ["agent-tree-scratch"],
-    # hooks/guard_search_claim.py holds the send-time Sheet check rule. Its mutants meet the search-claim-matches-search section.
-    "hooks/guard_search_claim.py": ["search-claim-matches-search"],
+    # hooks/guard_search_claim.py holds the send-time Sheet check rule and the gripe check rule. Its mutants meet the
+    # search-claim-matches-search and check-before-add sections.
+    "hooks/guard_search_claim.py": ["search-claim-matches-search", "check-before-add"],
     # hooks/guard.py holds the rules that no guard_<x>.py module owns. A mutant of it meets six families that read those rules.
     "hooks/guard.py": ["write", "paths", "diff", "model-cap", "cite", "hook-bypass"],
 }

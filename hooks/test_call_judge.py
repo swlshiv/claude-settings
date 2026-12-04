@@ -130,9 +130,11 @@ def git(repo, *args):
                           capture_output=True, text=True, env=GIT_ENV, check=True)
 
 
-def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None):
+def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visibility=None, notes=None, todo=None):
     """`page` is the repo's waiting-page url. None writes no page key: a repo with no page, which layout reads as unknown.
     `visibility` is "public" or "private", or None for no visibility key (layout reads that as unknown).
+    `notes` maps a slug to the one line of docs/notes/<slug>.md, and `todo` is the text of docs/todo.md. Both default to
+    nothing, so a repo made without them holds neither store.
     A name is cached, so a second call must name the same page and visibility: a different one would silently get the
     first repo."""
     if name in REPOS:
@@ -179,6 +181,19 @@ def make_repo(name, decisions=None, steps=None, debts=None, page=PAGE_URL, visib
         git(repo, "add", "roadmap")
         git(repo, "commit", "-q", "-m", "step notes")
         git(repo, "checkout", "-q", "-")
+    if notes or todo:
+        if notes:
+            folder = os.path.join(repo, "docs", "notes")
+            os.makedirs(folder, exist_ok=True)
+            for slug, line in notes.items():
+                with open(os.path.join(folder, slug + ".md"), "w", encoding="utf-8") as f:
+                    f.write("- %s: %s\n" % (slug, line))
+        if todo:
+            os.makedirs(os.path.join(repo, "docs"), exist_ok=True)
+            with open(os.path.join(repo, "docs", "todo.md"), "w", encoding="utf-8") as f:
+                f.write(todo)
+        git(repo, "add", "docs")
+        git(repo, "commit", "-q", "-m", "note and todo records")
     REPOS[name] = repo
     return repo
 
@@ -390,11 +405,13 @@ def good_box(goal=GOAL_LINE, problem=PROBLEM_LINE, based=BASED_LINES, options=No
                            "options": options or good_options()}]}
 
 
-def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO):
+def question_input(session=SID_A, agent=None, box=None, cwd=PAGE_REPO, transcript=None):
     payload = {"session_id": session, "tool_name": "AskUserQuestion", "tool_input": box or good_box(),
                "cwd": cwd}
     if agent:
         payload["agent_id"] = agent
+    if transcript:
+        payload["transcript_path"] = transcript  # the session's transcript, which the search-claim check reads
     return json.dumps(payload)
 
 
@@ -666,6 +683,106 @@ def case_question():
                   r.code == 0 and (r.deny() or {}).get("permissionDecision") == "deny", detail(r))
     r = run_hook(question_input(), answer=ALLOW)
     check("question: an ok answer is empty stdout", r.code == 0 and r.out == "" and len(r.calls) == 1, detail(r))
+
+
+# ------------------------------------------------------------------ the question box: a none is backed by the tool
+#
+# A "none" in a question to the owner is checked on the question box too (owner, 15:03 CST Dec 2, 2026, ruling 53a; the box
+# runs through this judge, not guard.py). The judge answers ok in every case here, so a refusal can only come from the check
+# that reads the session transcript. A refusal names the rule search-claim-matches-search.
+SC_BOX_RULE = "search-claim-matches-search"
+SC_BOX_PROBLEM_NONE = "Problem (risk): The repo has no merge queue, so the change needs your word."
+SC_BOX_LINE_NONE = "Sheet check: merge queue -> none"
+# The box keeps its Problem line, which the question form reads in order; the Sheet check line sits under it.
+SC_BOX_PROBLEM_SHEET = "Problem (risk): the change needs your word about the queue.\n" + SC_BOX_LINE_NONE
+SC_BOX_INCIDENT = "Problem (risk): No inbox cleanup item found on the open sheet."
+SC_BOX_SHEET = "ledger/claude-settings-open-work.md"
+
+
+def sc_box_transcript(name, results):
+    """A session transcript file of `name`: the user's ask, then one Bash call per (command, result, error) of `results`."""
+    records = [{"type": "user", "message": {"role": "user", "content": "check the sheet"}}]
+    for index, (command, text, error) in enumerate(results):
+        use = "sc%d" % index
+        records.append({"type": "assistant", "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": use, "name": "Bash", "input": {"command": command}}]}})
+        records.append({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": use, "content": text, "is_error": error}]}})
+    path = os.path.join(ROOT, name + ".jsonl")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(json.dumps(r) for r in records) + "\n")
+    return path
+
+
+SC_BOX_UNSEARCHED = sc_box_transcript("sc-box-unsearched", [("git status --short", "", False)])
+SC_BOX_ZERO = sc_box_transcript("sc-box-zero", [('bin/item-search "merge queue"',
+                                                 "0 hits in %s for merge queue" % SC_BOX_SHEET, False)])
+SC_BOX_THREE = sc_box_transcript("sc-box-three", [('bin/item-search "merge queue"',
+                                                   "%s:75: merge queue reader\n%s:331: merge queue trial\n"
+                                                   "%s:336: merge queue owner\n3 hits in %s for merge queue"
+                                                   % (SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET, SC_BOX_SHEET), False)])
+SC_BOX_GREP_NONE = sc_box_transcript("sc-box-grep-none", [("git show origin/ledger/sim-manager:%s | grep -n prune"
+                                                          % SC_BOX_SHEET, "Exit code 1", True)])
+
+
+def sc_box_refused(r):
+    """True when the run refused the box on the search-claim rule."""
+    d = r.deny() or {}
+    return d.get("permissionDecision") == "deny" and SC_BOX_RULE in r.reason()
+
+
+def case_question_box_prose_none_with_no_search_is_refused():
+    # Catches: a none of the repo asked in a box, with no search of the sheet and no Sheet check line.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_NONE), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a prose none of the repo with no search is refused on the search-claim rule", sc_box_refused(r),
+          detail(r))
+
+
+def case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed():
+    # Control: the box's Sheet check none, backed by the tool's 0 hits line over the sheet, passes.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a Sheet check none backed by item-search 0 hits over the sheet is allowed",
+          r.code == 0 and not (r.deny() or {}), detail(r))
+
+
+def case_question_box_sheet_check_none_with_no_search_is_refused():
+    # Catches: a Sheet check none in a box with no search before it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: a Sheet check none with no search before it is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+F9_BOX_PROSE_NONE = "Problem (risk): the open sheet has no rollback item for lanes.\n" + SC_BOX_LINE_NONE
+
+
+def case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused():
+    # Catches: a box whose Sheet check none is backed, with a prose none of the open sheet under the Problem line. The
+    # backed Sheet check clears its own line only. The prose none still reads as unbacked, so the box is refused on it.
+    r = run_hook(question_input(box=good_box(problem=F9_BOX_PROSE_NONE), transcript=SC_BOX_ZERO), answer=ALLOW)
+    check("question box: a prose none of the open sheet beside a backed Sheet check none is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_grep_exit_1_backs_no_none():
+    # Catches: the Dec 2 incident's search (a plain grep of prune that exited 1) backing a none in a box.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET.replace("merge queue", "prune")),
+                                transcript=SC_BOX_GREP_NONE), answer=ALLOW)
+    check("question box: a none backed by a plain grep that exited 1 is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_three_hits_back_no_none():
+    # Catches: a none in a box while the tool printed three hits for the word.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_PROBLEM_SHEET), transcript=SC_BOX_THREE), answer=ALLOW)
+    check("question box: a none with three hits printed by item-search is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
+
+
+def case_question_box_incident_none_naming_the_sheet_is_refused():
+    # Catches: the incident's own sentence, naming the open sheet, asked in a box with no search of it.
+    r = run_hook(question_input(box=good_box(problem=SC_BOX_INCIDENT), transcript=SC_BOX_UNSEARCHED), answer=ALLOW)
+    check("question box: the incident's none naming the open sheet is refused on the search-claim rule",
+          sc_box_refused(r), detail(r))
 
 
 def case_question_departs():
@@ -2431,7 +2548,12 @@ def case_past_ruling_cite_of_a_record_cut_from_the_block_is_bogus():
 def main():
     for case in (case_agent_refusal, case_spawn_prompt_bars_a_lane_waiting_page_write, case_agent_override, case_explore_row_is_vetoed,
                  case_explore_remedy_names_marker, case_agent_fallback_names_marker, case_question,
-                 case_question_departs, case_page_fixture_passes_the_form, case_page_reject_and_accept,
+                 case_question_departs, case_question_box_prose_none_with_no_search_is_refused,
+                 case_question_box_sheet_check_none_backed_by_zero_hits_is_allowed,
+                 case_question_box_sheet_check_none_with_no_search_is_refused, case_question_box_grep_exit_1_backs_no_none,
+                 case_question_box_prose_none_beside_a_backed_sheet_check_none_is_refused,
+                 case_question_box_three_hits_back_no_none, case_question_box_incident_none_naming_the_sheet_is_refused,
+                 case_page_fixture_passes_the_form, case_page_reject_and_accept,
                  case_page_no_model_call, case_page_batch_one_call, case_page_override,
                  case_page_model_failure_fails_open, case_page_str_replace_judged,
                  case_page_task_item_judged, case_page_task_exempt_from_decision_items, case_page_steps_judged,
