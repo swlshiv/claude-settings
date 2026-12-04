@@ -6089,10 +6089,11 @@ class LintPythonPin(Job):
 
 BIN_CI_JOB = os.path.join(HERE, "..", "bin", "ci-job")
 # The scope flags ci-scope.sh writes for a delta of one path no case arm names: every suite flag on, and the skip outputs false.
+# records_only_short_run is a skip output too: bin/ci-job's SCOPE_APART must name it, or it reads as a flag off.
 UNMAPPED_FLAGS = {**{n: "true" for n in ("checks_windows", "checks_windows_merge", "checks_windows_rest", "checks_macos", "shell_macos",
                                          "pointer_windows", "code", "guard", "sweep", "mods", "shoot", "checks_windows_sweep",
                                          "checks_guard", "windows_guard", "mutation_report")},
-                  "records_only_skip": "false", "skip_comment_delta": "false"}
+                  "records_only_skip": "false", "records_only_short_run": "false", "skip_comment_delta": "false"}
 # The same delta when the script maps it: only `code` is on, and every other flag and skip output is off.
 MAPPED_FLAGS = {**{n: "false" for n in UNMAPPED_FLAGS}, "code": "true"}
 
