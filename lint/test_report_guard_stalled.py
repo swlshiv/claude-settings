@@ -42,6 +42,7 @@ import test_report_guard as trg  # noqa: E402  the fixture, helpers and run fold
 import report_guard as RG  # noqa: E402  CORRECTION_TAIL, the one home of the shared correction line
 import build  # noqa: E402  the emitter of the stalled lines (one home)
 import override  # noqa: E402  the owner override and its file (one home)
+import lease  # noqa: E402  the one home of a lease record (hooks/lease.py)
 
 human = trg.human
 assistant_text = trg.assistant_text
@@ -53,6 +54,7 @@ LANE_ID = "session_lane1"
 LANE_ENV = "cse_lane1"
 COORD_ID = "session_coord1"
 OWNER_SESSION = "session_stop1"  # the hook's own session id: the owner's override file is named by it
+OTHER_LEASE_SESSION = "session_stop2"  # another session that holds lease/triage in the lease cases
 NOW = "2026-11-06T12:40:00-06:00"  # LOCAL_TIME_NOW for the hook and the grant, so the override clock is fixed
 SUMMARY = "roadmap.md: 14 steps, 3 topics, 2 meta"  # the line every build run prints first
 BUILD = "python3 skills/roadmap/build.py --repo ."
@@ -407,6 +409,61 @@ class TriageHoldTests(StalledFixture, unittest.TestCase):
         opens = self.transcript_opens(records, env_id=None)
         self.assertLessEqual(opens, BASE_OPENS, "the Stop opened its transcript %d times; a plain Stop opens it "
                                                 "%d times, and a non-triage Stop may add none" % (opens, BASE_OPENS))
+
+
+class LeaseHoldTests(StalledFixture, unittest.TestCase):
+    """The triage hold for a local session that holds lease/triage. A local session has no cloud id and no triage tag in
+    its transcript, so the lease its hook id holds on the checkout's remote is its only proof. The checkout is a real clone
+    whose origin is a bare repo of this run, and the lease is taken with hooks/lease.py, the one home of a lease record."""
+
+    MISSING = "missing"  # the origin of a clone whose lease cannot be read: the path is not there
+
+    def build_clone(self, holder=None, origin=None):
+        """A clone of this run whose origin is a bare repo holding lease/triage taken by `holder` (no ref when None).
+        `origin` MISSING sets an origin path that is not there, so the lease read fails."""
+        self.clone = os.path.join(self.run_dir, "lease-clone")
+        self.remote = os.path.join(self.run_dir, "lease-origin.git")
+        os.makedirs(self.remote)
+        subprocess.run(["git", "init", "-q", "--bare", self.remote], check=True)
+        os.makedirs(self.clone)
+        subprocess.run(["git", "init", "-q", self.clone], check=True)
+        remote = os.path.join(self.run_dir, "no-such-origin.git") if origin == self.MISSING else self.remote
+        subprocess.run(["git", "-C", self.clone, "remote", "add", "origin", remote], check=True)
+        os.makedirs(os.path.join(self.clone, ".claude"))
+        with open(os.path.join(self.clone, ".claude", "layout-extras.json"), "w", encoding="utf-8") as handle:
+            json.dump({"kinds": {}, "waiting-page": self.PAGE}, handle)
+        if holder:
+            lease.take(self.clone, "origin", "triage", holder)
+
+    def stalled_wake(self):
+        """A local triage wake with no triage tag in its transcript: its newest build run prints a stalled step."""
+        return [human("wake"), *build_run(stalled_lines(steps=["build-stalled-check"]), exit_code=1),
+                assistant_text("Build read.")]
+
+    def test_lh_red_a_local_lease_holder_is_held_by_its_stalled_build(self):
+        # Catches: a local session that holds lease/triage is released from its stalled build entry, because the hold reads a
+        # cloud triage tag only. Main has no local proof, so the Stop ends while `stalled step` prints.
+        self.build_clone(holder=OWNER_SESSION)
+        out = self.stop(self.stalled_wake(), env_id=None, repo=self.clone, session_id=OWNER_SESSION)
+        self.held(out, "build-stalled-check")
+
+    def test_lh_green_another_session_holds_the_lease_so_the_stop_is_released(self):
+        # Catches: a lease held by another session proving the hold for this one. Main releases it, as the lease proves nothing.
+        self.build_clone(holder=OTHER_LEASE_SESSION)
+        out = self.stop(self.stalled_wake(), env_id=None, repo=self.clone, session_id=OWNER_SESSION)
+        self.released(out)
+
+    def test_lh_green_a_free_lease_so_the_stop_is_released(self):
+        # Catches: a free lease (no ref) read as held. Main releases the Stop, and so must the lease proof.
+        self.build_clone(holder=None)
+        out = self.stop(self.stalled_wake(), env_id=None, repo=self.clone, session_id=OWNER_SESSION)
+        self.released(out)
+
+    def test_lh_green_an_unreadable_lease_so_the_stop_is_released(self):
+        # Catches: a failed lease read counted as a pass. The origin is not there, so the read fails and the hold is not proved.
+        self.build_clone(origin=self.MISSING)
+        out = self.stop(self.stalled_wake(), env_id=None, repo=self.clone, session_id=OWNER_SESSION)
+        self.released(out)
 
 
 if __name__ == "__main__":

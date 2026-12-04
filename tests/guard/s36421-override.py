@@ -281,6 +281,10 @@ def ov_offer_check(kind):
             return False, "the Opus refusal's offer line is not the one-rule line: %s" % reason[-120:]
         if kind == "main" and reason.count("override") < 2:
             return False, "the main session's refusal names one override word, want `override` and `override 15m`"
+        if kind == "agent" and "A one-act `override` does not reach an agent's call." not in reason:
+            # A literal pin, as the Opus line has: the expected line comes from the module under test, so a mutant that offers
+            # the main session's line would match its own generic line. An agent's refusal must carry the agent sentence itself.
+            return False, "the agent's refusal lacks the agent sentence, so it offers the main line: %s" % reason[-120:]
         if not expected:
             return False, "override.offer is missing, so the line cannot be read from its home"
         if not reason.rstrip().endswith(expected.strip()):

@@ -11,7 +11,8 @@ bin/cheap-lints runs the repo's merge.readyChecks (.github/stamp.json) through m
   hooks/ beside it, and a run with no claude-settings checkout to find.
 - The records step (`Rules and records move together`) gets the PR body only from PR_BODY. With no PR_BODY it is
   reported as not run, and it does not count against the exit. With PR_BODY set, its verdict counts, and an empty
-  body is still a body.
+  body is still a body. With no PR_BODY, the `Rules checked:` lines that the changed records owe print under the not-run
+  line, one per record. They change neither the verdict nor the exit.
 - A check that FAILs on the checkout names its base read in its row: `passes on <sha9>: this change broke it`,
   `also fails on <sha9>`, or `base not read: <reason>`. The row stays `fail` and the run exits 1. A passing check reads no base.
   Class BaseRun holds these cases; its base is the merge base of HEAD and origin/main in the case's own repo, the commit the change started from.
@@ -43,6 +44,7 @@ import workflow_steps as ws  # noqa: E402  the one home of the step parser, read
 RUN_FOLDER = _test_temp.run_folder()
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 CHEAP = os.path.join(ROOT, "bin", "cheap-lints")
+PROBES = os.path.join(ROOT, "lint", "compliance_probes.py")  # the probe whose lines mode owes the `Rules checked:` lines
 sys.path.insert(0, os.path.join(ROOT, "merge"))
 sys.path.insert(0, os.path.join(ROOT, "hooks"))
 import merge  # noqa: E402  the one home of READY_PASS_FMT and of the pattern that reads its line
@@ -91,6 +93,16 @@ jobs:
 # ` (base not read: `) or at the line's end, so `other:Other pass` reads whole and `fail NAME (passes on X: ...)` reads NAME.
 VERDICT = re.compile(r"^(pass|fail|unknown) (.+?)(?= \((?:passes on |also fails on |base not read: )|: |$)")
 RECORDS_STEP = "Rules and records move together"  # the records step the ready checks name; the checks job's stub takes this name
+# The owed cases' records: two records, each cited by one sentence of CLAUDE.md in a code span. A change that rewrites a record
+# and leaves its sentence owes that record's line. A change that rewrites both together owes nothing.
+OWED_SLUGS = ("owed-round-rules", "owed-merge-rules")
+OWED_RECORD = "The record as origin/main holds it.\n"
+OWED_RECORD_CHANGED = "The record as the change rewrites it.\n"
+OWED_CITES = ("- Review rounds: a change gets at most three review rounds. Decision `owed-round-rules` holds the round rules.",
+              "- Merge rules: a PR merges alone. Decision `owed-merge-rules` holds the merge rules.")
+OWED_CITES_CHANGED = ("- Review rounds: a change gets at most three review rounds. Decision `owed-round-rules` keeps the round rules.",
+                      "- Merge rules: a PR merges alone. Decision `owed-merge-rules` keeps the merge rules.")
+OWED_LINES = ["Rules checked: %s \u2014 no change" % slug for slug in OWED_SLUGS]  # the lines both owed records demand
 
 
 def verdicts(lines):
@@ -116,7 +128,8 @@ def git_env(case):
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("GITHUB_", "CI_JOB_")) and k not in ("PR_BODY", "VERDICT_LOG")}
     env.update(TMPDIR=case, XDG_CACHE_HOME=case, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull,
-               CLAUDE_CONFIG_DIR=os.path.join(case, "config"))  # an empty config dir: no global rules file points at a checkout
+               CLAUDE_CONFIG_DIR=os.path.join(case, "config"),  # an empty config dir: no global rules file points at a checkout
+               PYTHONIOENCODING="utf-8")  # run_repo reads UTF-8; a Windows pipe is cp1252, where an em dash is byte 0x97
     return _test_git.apply(env)
 
 
@@ -223,6 +236,37 @@ class CheapLints(unittest.TestCase):
                          "the records step has a pass or fail line with no PR body, so it ran: %r" % lines)
         self.assertTrue(any(RECORDS_STEP in line and "not run" in line and "PR body" in line for line in lines),
                         "no line says the records step was not run for want of a PR body: %r" % lines)
+
+    def test_records_step_without_a_pr_body_prints_each_owed_rules_checked_line(self):
+        case = new_case()
+        repo = owed_repo(case, head_files=owed_files(OWED_RECORD_CHANGED, OWED_CITES))  # both records change, their sentences do not
+        _, premise = owed_lines_run(repo, case)
+        self.assertEqual(sorted(ascii_text(premise)), sorted(ascii_text(OWED_LINES)),
+                         "premise: the lines mode does not owe both lines for this fixture: %a" % premise)
+        rc, lines = run_repo(repo, case, CHEAP)
+        not_run = [i for i, line in enumerate(lines) if RECORDS_STEP in line and "not run" in line]
+        self.assertTrue(not_run, "no not-run line for the records step with no PR body: %a" % lines)
+        missing = [line for line in OWED_LINES if line not in lines]
+        self.assertEqual(ascii_text(missing), [], "no owed line with no PR body: %a, in %a" % (missing, lines))
+        self.assertTrue(all(i > not_run[0] for i, line in enumerate(lines) if line in OWED_LINES),
+                        "an owed line is not under the not-run line: %a" % lines)
+        self.assertEqual(rc, 0, "exit %d with owed lines and no PR body: an owed line must not change the exit" % rc)
+        self.assertEqual([v for v in verdicts(lines) if v[0] == "fail"], [], "a fail line with owed lines and no PR body: %a" % lines)
+
+    def test_no_owed_record_prints_no_rules_checked_line(self):  # control: the same fixture with nothing owed prints no such line
+        moved = owed_files(OWED_RECORD_CHANGED, OWED_CITES_CHANGED)
+        for label, head_files in (("no record changed", ()), ("each record changed with its citing sentence", moved)):
+            with self.subTest(case=label):
+                case = new_case()
+                repo = owed_repo(case, head_files=head_files)
+                _, premise = owed_lines_run(repo, case)
+                self.assertEqual(ascii_text(premise), [], "premise: the lines mode owes lines when %s: %a" % (label, premise))
+                rc, lines = run_repo(repo, case, CHEAP)
+                self.assertEqual(rc, 0, "exit %d when %s, want 0: nothing is owed" % (rc, label))
+                self.assertEqual(ascii_text([line for line in lines if line.startswith("Rules checked:")]), [],
+                                 "a Rules checked line when %s: %a" % (label, lines))
+                self.assertTrue(any(RECORDS_STEP in line and "not run" in line for line in lines),
+                                "no not-run line when %s: %a" % (label, lines))
 
     def test_records_step_with_a_pr_body_runs_and_its_verdict_counts(self):
         with self.subTest(body="a non-empty body"):
@@ -374,17 +418,21 @@ def fixture_git(repo, case, *args):
 
 
 def write_files(repo, names):
-    """Write each of `names` in the fixture repo `repo`, its text its own name."""
-    for name in names:
-        with open(os.path.join(repo, name), "w", encoding="utf-8") as f:
-            f.write(name + "\n")
+    """Write each of `names` in the fixture repo `repo`. An entry is a name, whose text is its own name, or a (name, text) pair.
+    A name with folders in it gets them."""
+    for entry in names:
+        name, text = entry if isinstance(entry, tuple) else (entry, entry + "\n")
+        path = os.path.join(repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
 
 
-def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None):
+def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=None, head_files=()):
     """A repo at <case>/repo: a base commit holding PROBE_WORKFLOW, the stamp for `checks` and `base_files`, then a head commit on it. The head
-    adds BROKEN when `breaking`, else note.txt, so its tree differs from the base's. With `origin`, origin/main names the base commit: a ref of
-    this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the base instead: T removes and adds those
-    files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
+    writes `head_files` (as base_files does) and adds BROKEN when `breaking`, else note.txt, so its tree differs from the base's. With `origin`,
+    origin/main names the base commit: a ref of this repo, with no remote. `tip` = (remove, add) makes origin/main name a commit T cut from the
+    base instead: T removes and adds those files, so the checkout is behind the tip and the merge base of HEAD and origin/main is the base commit.
     -> (repo, the base commit's full sha, recorded as the commit is made)."""
     repo = make_fixture(case, config_text(checks), workflow=PROBE_WORKFLOW.replace("__PROBE__", to_python_literal_path(os.path.join(case, "probe.log"))))
     write_files(repo, base_files)
@@ -402,6 +450,7 @@ def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=Non
         fixture_git(repo, case, "commit", "-q", "-m", "tip")
         target = fixture_git(repo, case, "rev-parse", "HEAD")
         fixture_git(repo, case, "switch", "-q", "-")
+    write_files(repo, head_files)
     with open(os.path.join(repo, "BROKEN" if breaking else "note.txt"), "w", encoding="utf-8") as f:
         f.write("this change\n")
     fixture_git(repo, case, "add", "-A")
@@ -409,6 +458,30 @@ def make_change(case, checks, breaking=True, origin=True, base_files=(), tip=Non
     if origin:
         fixture_git(repo, case, "update-ref", "refs/remotes/origin/main", target)
     return repo, base
+
+
+def owed_files(record_text, cites):
+    """The texted files of an owed fixture: each record of OWED_SLUGS holds `record_text`, and CLAUDE.md holds the `cites` lines."""
+    return [("docs/decisions/%s.md" % slug, record_text) for slug in OWED_SLUGS] + [("CLAUDE.md", "\n\n".join(cites) + "\n")]
+
+
+def owed_repo(case, head_files=()):
+    """The repo at <case>/repo of an owed case: origin/main holds the base texts of owed_files, and the head commit on it writes `head_files`.
+    -> the repo's path."""
+    return make_change(case, ["Pass one", RECORDS_STEP], breaking=False, base_files=owed_files(OWED_RECORD, OWED_CITES), head_files=head_files)[0]
+
+
+def owed_lines_run(repo, case):
+    """-> (exit code, output lines) of `compliance_probes.py lines <repo> --base origin/main`: the probe that owes the lines, run on the fixture."""
+    done = subprocess.run([sys.executable, PROBES, "lines", repo, "--base", "origin/main"], env=git_env(case), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, encoding="utf-8", timeout=120)
+    return done.returncode, done.stdout.splitlines()
+
+
+def ascii_text(lines):
+    """The lines with each non-ASCII character escaped. A failure message built from them is ASCII on any console, and a red run's
+    output decodes whatever the console's encoding is."""
+    return [line.encode("ascii", "backslashreplace").decode("ascii") for line in lines]
 
 
 def cheap_in(repo, case, args=()):
