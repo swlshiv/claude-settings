@@ -15,7 +15,8 @@ Run `git fetch origin +refs/heads/roadmap:refs/remotes/origin/roadmap` before an
 
 Why: {{why}}
 Source: {{source}}
-Prior work: <#N|branch|none found>
+Prior work: <#N (state) | branch | none found for words>
+A `none found for` line needs a pull-request listing in every state and a branch or main search, both run in the session before the spawn.
 Fences: <coordinator names what not to change, by intent, with each exception>
 For test or merge changes, read decisions `test-practices` and `merge-practices`.
 
