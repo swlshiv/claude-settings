@@ -2843,8 +2843,10 @@ class PushDiffFromProvenBase(FlagAsserts, unittest.TestCase):
         self.assertFlags(run(self.CODE, event="pull_request", proven=True), want_true=["checks_windows_merge", "code"])
 
 
-# ---- The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). records_only_short_run is true exactly when no test flag is on:
-# a PR that starts no test job or suite gets the short run. Its heavy jobs skip on it, and the four lint jobs still run on it.
+# ---- The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026; the folders pick RS, owner, 20:43 CST Dec 3, 2026).
+# records_only_short_run is true exactly when, on a pull request, no test flag is on and every changed file is under docs/debts/ or
+# docs/notes/. Nothing else qualifies: not CLAUDE.md, docs/map/, skills/, docs/decisions/, or any other .md. Its heavy jobs skip on it,
+# and the four lint jobs still run on it.
 # Test flags are the job and suite flags, checks_guard and checks_windows_sweep (DERIVED_FLAGS), checks_windows_rest_2 (it repeats
 # checks_windows_rest) and windows_guard, the Windows guard shards' flag.
 TEST_FLAGS = ALL + DERIVED_FLAGS + ["checks_windows_rest_2", "windows_guard"]
@@ -2857,15 +2859,15 @@ def flags_on(got):
 
 @unittest.skipUnless(BASH, "bash not on PATH")
 class RecordsOnlyShortRun(unittest.TestCase):
-    DECISION = "docs/decisions/x.md"
+    DEBT = "docs/debts/x.md"
     NOTE = "docs/notes/y.md"
 
     def test_a_records_only_pr_gets_the_short_run_and_starts_no_test_flag(self):
-        got = run([self.DECISION, self.NOTE])
+        got = run([self.DEBT, self.NOTE])
         # Scope before subject (P7): the diff starts no test flag, then the output is read.
-        self.assertEqual(flags_on(got), [], f"scope: a docs-only PR turns a test flag on: {got}")
+        self.assertEqual(flags_on(got), [], f"scope: a records-only PR turns a test flag on: {got}")
         out = split.SHORT_RUN_OUTPUT
-        self.assertEqual(got.get(out), "true", f"{out} is {got.get(out)!r} for a docs-only PR, want 'true': {got}")
+        self.assertEqual(got.get(out), "true", f"{out} is {got.get(out)!r} for a records-only PR, want 'true': {got}")
 
     def test_the_short_run_skips_each_heavy_job_and_keeps_the_four_lint_jobs(self):
         text = open(split.CHECKS, encoding="utf-8").read()
@@ -2899,7 +2901,7 @@ class RecordsOnlyShortRun(unittest.TestCase):
             ("a guard input", ["agents/new-agent.md"]),
             ("a mod", ["mods/new-mod/notes.md"]),
             ("a records page beside a code file", [self.NOTE, "lint/new_check.py"]),
-            ("a decision beside a guard file", [self.DECISION, "janitor/new_sweep.py"]),
+            ("a debt beside a guard file", [self.DEBT, "janitor/new_sweep.py"]),
             ("an empty diff", []),
         )
         for label, paths in cases:
@@ -2911,10 +2913,58 @@ class RecordsOnlyShortRun(unittest.TestCase):
 
     def test_a_schedule_run_is_no_short_run(self):
         # Control: a scheduled run turns every flag on whatever the diff holds, so its heavy jobs must run.
-        got = run([self.DECISION, self.NOTE], event="schedule")
+        got = run([self.DEBT, self.NOTE], event="schedule")
         self.assertTrue(flags_on(got), f"scope: a schedule run turns no test flag on: {got}")
         out = split.SHORT_RUN_OUTPUT
         self.assertEqual(got.get(out, "false"), "false", f"a schedule run gets the short run: {out} is {got.get(out)!r}: {got}")
+
+    # Controls, green on the old code: the records folders (docs/debts/, docs/notes/) on a pull request get the short run, with no test
+    # flag on. Owner pick RS (20:43 CST Dec 3, 2026): records-only means every changed file is under those two folders.
+    def test_a_debts_or_notes_only_pr_gets_the_short_run(self):
+        cases = (("debts only", [self.DEBT]), ("notes only", [self.NOTE]), ("debts and notes", [self.DEBT, self.NOTE]))
+        for label, paths in cases:
+            with self.subTest(label=label):
+                got = run(paths)
+                # Scope before subject (P7): no test flag is on, then the output is read.
+                self.assertEqual(flags_on(got), [], f"scope: {label} turns a test flag on: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "true", f"{label} gets no short run: {out} is {got.get(out)!r}, want 'true': {got}")
+
+    # Named failure: the short run read no test flag alone, so a PR with no records file got it. CLAUDE.md, a map page, a decision and any
+    # other .md skipped checks-hooks, the Map check, Blind brief, SendMessage state and Session start. Each path turns no test flag on
+    # (the scope assert), so the old rule reads each as a short run. docs/notes.md is a prefix trap: it is a file beside the folder, not
+    # under it.
+    def test_a_non_records_file_alone_gets_no_short_run(self):
+        for path in ("CLAUDE.md", "docs/map/x.md", "docs/decisions/x.md", "docs/records.md", "docs/notes.md"):
+            with self.subTest(path=path):
+                got = run([path])
+                self.assertEqual(flags_on(got), [], f"scope: {path} turns a test flag on, so the old rule reads it as a short run too: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "false", f"{path} gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Control, green on the old code: a skill file turns the guard flags on through the guard inputs, so it gets no short run. Scope
+    # first: the guard flag is on, so the skill is no case the test-flag rule alone decides.
+    def test_a_skill_file_gets_no_short_run_through_its_guard_flags(self):
+        got = run(["skills/x/SKILL.md"])
+        self.assertEqual(got.get("guard"), "true", f"scope: skills/x/SKILL.md no longer turns the guard on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "false", f"skills/x/SKILL.md gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Named failure: a debts or notes file beside a file outside the two folders gets no short run. The other file alone decides it.
+    def test_a_records_file_beside_a_non_records_file_gets_no_short_run(self):
+        for paths in ([self.DEBT, "CLAUDE.md"], [self.NOTE, "docs/decisions/x.md"]):
+            with self.subTest(paths=paths):
+                got = run(paths)
+                self.assertEqual(flags_on(got), [], f"scope: {paths} turns a test flag on, so the old rule reads it as a short run too: {got}")
+                out = split.SHORT_RUN_OUTPUT
+                self.assertEqual(got.get(out), "false", f"{paths} gets the short run: {out} is {got.get(out)!r}, want 'false': {got}")
+
+    # Control, green on the old code: the short run is a pull request's only. A push of records files runs every flag, so no short run.
+    def test_a_push_of_records_files_gets_no_short_run(self):
+        got = run([self.DEBT, self.NOTE], event="push")
+        self.assertTrue(flags_on(got), f"scope: a push of records files turns no test flag on: {got}")
+        out = split.SHORT_RUN_OUTPUT
+        self.assertEqual(got.get(out), "false", f"a push of records files gets the short run: {out} is {got.get(out)!r}: {got}")
 
 
 if __name__ == "__main__":
