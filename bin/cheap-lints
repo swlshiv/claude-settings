@@ -96,6 +96,9 @@ def main(argv):
         if len(kept) != len(checks):
             print("not run %s: no PR body (PR_BODY is not set); merge --ready runs it with the body" % merge.RECORDS_STEP)
         checks = kept
+    if not checks:  # every named row was scoped out: a run of zero rows proves nothing, so it is unknown, never "0 of 0 pass"
+        print("unknown cheap-lints: no row left to run after the scoped-out steps, so nothing ran")
+        return 2
     rows, (state, lines, log) = merge.pre_ready_rows(top, 0, base, checks, None, body)
     bad = [r for r in rows if r[0] != "pass"]
     if bad:
