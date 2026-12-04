@@ -2673,6 +2673,44 @@ class ConceptPage(unittest.TestCase):
         code, out = self.cli_text(root, "--check")
         self.assertEqual(code, 0, "a page with current rulings and an old store stamp should pass --check, got %d (output %r)" % (code, out))
 
+    def test_concepts_keeps_the_bytes_of_an_old_form_page_with_no_records_line_when_its_rulings_did_not_change(self):
+        """An old-form page has no records line, but its rulings lines are current. A write must keep its bytes."""
+        root, sha = self.records_repo(page=concept_page(["ruling: r-one", "record: concept-decision"]))
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first commit")
+        old = read(path).replace(self.built_records(sha) + "\n\n", "")
+        self.assertNotIn(self.built_records(sha), old, "scope: the old form must carry no records line")
+        put(root, self.FIXTURE_PAGE, old)
+        before = self.raw(path)
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should exit 0 on the old-form page, got %d (stdout %r)" % (code, out))
+        after = self.raw(path)
+        changed = sorted(set(after.decode("utf-8").splitlines()) ^ set(before.decode("utf-8").splitlines()))
+        self.assertEqual(after, before, "the rulings did not change, so the page should keep its bytes; "
+                         "the write changed these lines: %r" % changed)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "an old-form page with current rulings should pass --check, got %d (output %r)" % (code, out))
+
+    def test_concepts_writes_a_page_missing_only_its_store_line_since_check_needs_that_line(self):
+        """The control: a page whose only missing stamp is the store line is written, because --check fails it without that line."""
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        sha = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page")
+        full = read(path)
+        self.assertIn("\n" + self.built_from(sha) + "\n", full, "scope: the written page must carry its store line")
+        bare = full.replace(self.built_from(sha) + "\n\n", "")
+        self.assertNotIn(self.built_from(sha), bare, "scope: the page must lack its store line")
+        put(root, self.FIXTURE_PAGE, bare)
+        code, out = self.cli_text(root, "--check")
+        self.assertNotEqual(code, 0, "scope: --check must fail a page with no store line, got %d (output %r)" % (code, out))
+        self.assertIn("records no store commit", out, "scope: --check must name the missing store line, got %r" % out)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write a page that lacks only its store line")
+        self.assertEqual(read(path), full, "--concepts should restore the store line and change nothing else")
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page with its store line restored should pass --check, got %d (output %r)" % (code, out))
+
     def test_concept_check_fails_a_hand_edit_of_a_page_built_from_its_recorded_commit(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
