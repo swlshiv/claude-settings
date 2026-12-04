@@ -2989,27 +2989,40 @@ RECORD_WRITER_TIER = "triage"
 DEFAULT_RECORD_BRANCH = "roadmap"
 RECORD_DECISION_CITE = "(decision session-tiers, the triage session is the only writer of the record branch)"  # glossary-ok: session-tiers is the decision's file name
 RECORD_CITE = (
-    "own turn, then retry. Before this session asks the owner to push a commit, run `git fetch origin <record "
+    "Before this session asks the owner to push a commit, run `git fetch origin <record "
     "branch>`, then `git merge-base --is-ancestor <commit> origin/<record branch>`: exit 0 means the commit is "
     "already there, so ask the owner only when it is not. "
     + RECORD_DECISION_CITE
 )
-RECORD_REASON = (
-    "roadmap-one-writer: the repo's record branch has one writer, the triage session, and this session's own "
-    "record does not prove it is triage. Send the step change to the triage session (list_sessions, tag "
-    "cs-build:triage, same cs-repo). A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
+RECORD_WRITER_TEXT = (
+    "roadmap-one-writer: the repo's record branch has one writer, the triage session"
+)
+# The lease steps only a session that is not a lane can use. A lane's refusal omits them: it holds no hat to take.
+RECORD_LEASE_STEP = (
+    ", and this session does not hold the triage hat. To take the hat, run `lease take triage` (it needs no relaunch and no tag), then "
+    "retry. When the hat is held, run `lease show triage`: it names the holder, so send the step change to "
+    "that session. "
+)
+RECORD_LANE_STEP = ", and this session is a lane. A lane takes no hat: send a step change to the triage session. "
+RECORD_FORM_TEXT = (
+    "A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
     "form: fetch the record branch's origin tip (a single-branch clone widens its fetch refspec first), then rebase "
     "the commits onto that tip, with no merge commit, since a pull's merge commit is refused. Make each commit in its "
     "own call first, then retry the handoff push in a later call: a push chained after a commit is read before that "
-    "commit exists. If this session is triage: run get_session (no argument) alone in its "
+    "commit exists. A cloud session that holds the triage tag: run get_session (no argument) alone in its own turn, "
+    "then retry. "
     + RECORD_CITE
 )
+RECORD_REASON = RECORD_WRITER_TEXT + RECORD_LEASE_STEP + RECORD_FORM_TEXT
+RECORD_LANE_REASON = RECORD_WRITER_TEXT + RECORD_LANE_STEP + RECORD_FORM_TEXT
+RECORD_MATCH = "git push to the record branch"
+RECORD_LANE_MATCH = RECORD_MATCH + " by a lane"  # a lane-tagged session's refusal, which record_reason words without the lease steps
 
 # A push whose folder still holds a variable or a substitution after the command's own assignments are read: the
 # folder is the shell's to know, so the push's repo and record branch are unknown. A cloud triage proof reads the
 # transcript, never the folder, so it still lets the push through.
-RECORD_FOLDER_MATCH = "git push to the record branch through an unreadable folder: "
+RECORD_FOLDER_MATCH = RECORD_MATCH + " through an unreadable folder: "
 RECORD_FOLDER_REASON = (
     "roadmap-one-writer: this push to the record branch runs in a folder this guard cannot read, because it holds "
     "{names} that the command does not assign. The push's repo and record branch are unknown, so a local "
@@ -3030,7 +3043,7 @@ def record_reason(matched: str) -> str:
     """The refusal text for a record_writer_hit result, with its names filled in."""
     if matched.startswith(RECORD_FOLDER_MATCH):
         return RECORD_FOLDER_REASON.format(names=matched[len(RECORD_FOLDER_MATCH):])
-    return RECORD_REASON
+    return RECORD_LANE_REASON if matched == RECORD_LANE_MATCH else RECORD_REASON
 
 
 def _own_proved_tags(transcript: str):
@@ -3048,22 +3061,44 @@ def _own_proved_tags(transcript: str):
     return None
 
 
+LEASE_REMOTE = "origin"  # the remote a hat lease lives on, as `lease take` names it by default (hooks/lease.py)
+
+
+def _lease_proves(role: str, session_id: str, root) -> bool:
+    """True when lease/<role> on the checkout's origin is live and held by the hook payload's own session id. The payload's id, never the
+    guard process's environment id: a lease held under another id proves nothing for this call. Any failed read (lease.Unknown), no id
+    or no checkout is False. Cost: lease.holds, at most 4 git starts (ls-remote, fetch and its one retry, log) and a 10 s budget."""
+    if role != RECORD_WRITER_TIER or not session_id or not root or not os.path.isdir(root):  # glossary-ok: RECORD_WRITER_TIER is the existing name
+        return False
+    try:
+        import lease
+        return lease.holds(root, LEASE_REMOTE, role, session_id)
+    except Exception:
+        return False
+
+
 def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None) -> bool:
     """True when the own newest get_session record lists cs-build:<role> and no set_session_tags call
     follows it. A session with no cloud id is local: it is proved when the launcher's role file for its own id (the hook payload's id,
-    local_session_id) names `role` and the repo of the checkout at `root`. Fails closed: no id, no transcript or any read error is False."""
+    local_session_id) names `role` and the repo of the checkout at `root`. Triage is also proved by a live lease/triage on the checkout's
+    origin that holds the payload's id (_lease_proves), read last and only when the tag or the role file did not prove it and no set_session_tags call follows the record. Fails closed: no id,
+    no transcript or any read error is False."""
     try:
         from override import remote_session_id
         own_id = remote_session_id()
         if not own_id:
             import git_reads
-            return _local_role_proves(session_id, (role,), git_reads.github_repo(root) if root and os.path.isdir(root) else None)
-        if transcript:
+            if _local_role_proves(session_id, (role,), git_reads.github_repo(root) if root and os.path.isdir(root) else None):
+                return True
+        elif transcript:
             tags, tagged_after = _own_session_read(transcript, own_id)
-            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags
+            if tags is not None and tagged_after:
+                return False  # tags set after the record are no proof, and no lease makes them one
+            if tags is not None and ROLE_TAG_PREFIX + role in tags:
+                return True
     except Exception:
         pass
-    return False
+    return _lease_proves(role, session_id, root)
 
 
 def _open_substitutions(text: str) -> int:
@@ -3191,7 +3226,7 @@ def _lane_handoff_holds(args, where: str, overrides, root: str, destination, tag
 def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of, read_verb, session_id: str = "") -> str:
     """Return the reason text when a segment pushes to the checkout's record branch, or to the default
     name `roadmap`, and the own record proves neither the triage role nor a lane's own handoff push, else ''.
-    The text is "git push to the record branch", or `RECORD_FOLDER_MATCH` plus the unread variable names when
+    The text is `RECORD_MATCH` (`RECORD_LANE_MATCH` for a lane-tagged session), or `RECORD_FOLDER_MATCH` plus the unread variable names when
     the push goes to `roadmap` from a folder the command names with a variable or substitution it does not assign.
     `record_branch_of(root)` reads the checkout's branch (lint/layout.py); a read error means the default.
     `read_verb(subcommand, args)` is guard.py's own test for a dry run, which moves nothing. The proof is
@@ -3220,7 +3255,7 @@ def record_writer_hit(stripped: str, cwd: str, transcript: str, record_branch_of
             if (tags is not None and LANE_TAG in tags and len(destinations) == 1 and root
                     and _lane_handoff_holds(args, where, overrides, root, destinations[0], tags)):
                 continue
-            return "git push to the record branch"
+            return RECORD_LANE_MATCH if tags is not None and LANE_TAG in tags else RECORD_MATCH
     return ""
 
 

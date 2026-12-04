@@ -307,6 +307,7 @@ MAIN_KINDS = {
     "read-tool-tokens": "outside-doc",
     "ready-hook-cleanup": "outside-measured",
     "ready-mark-head-read": "outside-measured",
+    "reply-judge-model-seconds": "owner-ruling",
     "review-rounds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
     "windows-cmdline-chars": "outside-doc",

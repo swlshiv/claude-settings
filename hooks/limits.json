@@ -224,6 +224,17 @@
       "note": "Owner ruling 65a (\"ya\", 11:17 CST Dec 3 2026). The value is the max over all 40 samples (set 1 and set 2 together), because the reserve must cover a loaded machine too; that is the re-measure lane's pick, owner to confirm. It equals set 1's max, so the value did not change. The agent scan stops once the call's budget left is at or below it, so the head read that follows keeps its time. Measured on Windows only: Mac and cloud are unmeasured. A shell selector that is a branch or empty adds a pull request list read, which this block did not time."
     },
     {
+      "id": "reply-judge-model-seconds",
+      "value": 45,
+      "unit": "s",
+      "imposer": "owner",
+      "owner_picked": true,
+      "source": "owner, 21:54 CST Dec 3 2026: \"approved\" (keep xhigh and raise the limit to 45 s)",
+      "date": "2026-12-03",
+      "source_kind": "owner-ruling",
+      "note": "How long the reply judge waits for its one model call. The Stop row in settings.json allows 50."
+    },
+    {
       "id": "review-rounds",
       "value": 3,
       "unit": "rounds",

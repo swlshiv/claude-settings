@@ -4007,7 +4007,7 @@ def triage_hold(hook, records, active):
             return ""
         _hooks_on_path()
         from guard_merge import _own_role_proved
-        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER):  # glossary-ok: HOLD_TIER is the existing name
+        if not _own_role_proved(hook.get("transcript_path"), HOLD_TIER, hook.get("session_id") or "", hook.get("cwd")):  # glossary-ok: HOLD_TIER is the existing name
             return ""
         if active and _names_every(input_needed_section(last_reply(hook)), entries):
             return ""
