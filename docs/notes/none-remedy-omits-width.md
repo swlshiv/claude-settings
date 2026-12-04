@@ -1,0 +1,1 @@
+- none-remedy-omits-width: The none remedies in `hooks/guard_search_claim.py` (~:49 to :62) do not say that the 0-hit search must be no wider than the claim's term. Decision `search-claim-matches-search` governs the none. Seen: 2026-12-03 x1

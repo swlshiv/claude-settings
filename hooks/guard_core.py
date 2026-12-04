@@ -2874,6 +2874,33 @@ def bare_words(segment: str):
 REMOTE_RUNNERS = {"docker", "podman", "kubectl"}
 
 
+INLINE_CRASHES = []   # one entry for each crash of the inline-code reader in this call; `judge` refuses a call that has any
+
+
+def inline_code_lines(tokens) -> list:
+    """The shell lines inside the `python -c` or `node -e` code of one segment (guard_frozen.inline_code_lines,
+    imported when called: guard_frozen imports this module). A crash of that reading, any error but a script that
+    does not parse, is kept in `INLINE_CRASHES` for `judge`, which refuses the call: code the guard could not read
+    must not pass for code that holds no shell line."""
+    try:
+        from guard_frozen import inline_code_lines as read
+        return read(tokens)
+    except Exception as exc:
+        INLINE_CRASHES.append(type(exc).__name__ + ": " + str(exc))
+        return []
+
+
+def inline_command_texts(command: str) -> list:
+    """The shell lines inside every `python -c` and `node -e` code of a whole command, for `judge_shell`'s
+    texts. A crash is kept as `inline_code_lines` keeps it."""
+    try:
+        from guard_frozen import inline_command_lines
+        return inline_command_lines(command)
+    except Exception as exc:
+        INLINE_CRASHES.append(type(exc).__name__ + ": " + str(exc))
+        return []
+
+
 def inner_commands(tokens, local: bool = False):
     """Every command text one segment hands on, for a rule that judges the command word: what a
     shell, `eval` or `ssh` gets (nested_script, ssh_remote_script) and what a runner starts
@@ -2883,6 +2910,7 @@ def inner_commands(tokens, local: bool = False):
     found = [nested_script(tokens), ssh_remote_script(tokens)]
     for at in command_indexes(tokens):
         found.extend(wrapped_commands(tokens, at))
+    found.extend(inline_code_lines(tokens))
     if local:
         far = [ssh_remote_script(tokens)] + [text for at in command_indexes(tokens)
                                              if basename(tokens[at]) in REMOTE_RUNNERS
