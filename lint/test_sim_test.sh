@@ -59,6 +59,10 @@
 #    ends the tool at once with the same cleanup: the device shut down, the lease given, the lock freed.
 #  - Own boot: the whole noise step (bootstatus, then one disable call per label) is bounded by SIM_TEST_NOISE_WAIT seconds
 #    (default 90). On expiry the tool stops the step's child and goes on to xcodebuild, silently; the exit code is xcodebuild's.
+#  - Overlapping starts (case 113): every booted device counts toward the cap of 2, a device whose boot is still in flight
+#    included. Two runs that start together never leave more than 2 booted at once. The extra run is refused: main's lock
+#    wait ends in exit 1 with no boot.
+#  - A Duo held by a live run with no lease does not stop a second duo run: it takes the free Duo 2 (case 115).
 # The last line is the tally: passed and failed counts, then the failing case names.
 set -uo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -105,6 +109,7 @@ DUO2=5E7A0002-0000-4000-8000-0000000000A2   # iPhone Duo 2
 PRO=5E7A0003-0000-4000-8000-0000000000A3    # iPhone 18 Pro
 TWIN=5E7A0004-0000-4000-8000-0000000000A4   # a second iPhone Duo, for the case of two devices of one name
 export STUB_PRO_UDID=$PRO # the boot stub names the 18 Pro by this UDID, and a Duo by any other
+export STUB_DUO2_UDID=$DUO2 # ... and the second Duo by this one: "iPhone Duo 2"
 DEST="xcodebuild test -scheme X -collect-test-diagnostics never -destination platform=iOS Simulator,id="
 crashdir=$work/crash
 lockprefix=$work/home/.claude/state/sim-test.lock
@@ -150,12 +155,16 @@ if [ -n "${STUB_HANG:-}" ] || [ "$n" -gt 0 ]; then : > "$RUN/started"; sleep "${
 : > "$RUN/xc_finished"
 exit ${STUB_RC:-0}
 SH
-# xcrun: simctl only. $RUN/booted holds the "Booted" lines of `simctl list devices booted`, and $RUN/devices.json answers
+# xcrun: simctl only. `simctl list devices booted` prints the lines of $RUN/booted (the fixture's owner-booted devices) and of
+# every file in $RUN/booted.d, one file per device the tool booted, named by its UDID. $RUN/devices.json answers
 # `simctl list devices --json` (the record mode's read). Each simctl call logs its
 # verb and whether the lock folder of the device it names exists (lock_simctl), so a case can check the lock across boot and
-# shutdown. list names no device.
-# STUB_LIST_RC makes every simctl list exit with that code. STUB_BOOT_HOLD holds a boot open: it writes $RUN/boot_started,
-# then waits (at most 20 s) for $RUN/boot_release, so a case can send a signal while the boot is in flight.
+# shutdown. list names no device. shutdown removes only the device's own file.
+# STUB_LIST_RC makes every simctl list exit with that code. STUB_BOOT_HOLD holds a boot open: it appends the UDID to
+# $RUN/boot_started, then waits (at most 20 s) for $RUN/boot_release, so a case can send a signal while the boot is in flight.
+# A held boot is not listed until its boot finishes, as a device still booting is not in `list devices booted`. Each boot
+# writes its device file after the hold, then appends to $RUN/boot_counts the number of devices listed then. The count comes
+# after the write, so of two overlapping boots the later count sees both.
 # At each boot it appends "<UDID> present" or "<UDID> absent" to $RUN/store_at_boot: whether that device's
 # PRBPosterExtensionDataStore folder is there at that moment, under SIM_TEST_DEVICES_DIR or the default root.
 # spawn logs its call like any verb. STUB_SPAWN_RC makes it exit with that code, after one line on stderr. Each spawn adds
@@ -176,20 +185,22 @@ echo "$1 $held" >> "$RUN/lock_simctl"
 case "$1" in
   list) [ -n "${STUB_LIST_RC:-}" ] && exit "$STUB_LIST_RC"; case "$*" in
     *--json*|*-j*) cat "$RUN/devices.json" ;;
-    *) echo "== Devices =="; echo "-- iOS 27.0 --"; cat "$RUN/booted" ;;
+    *) echo "== Devices =="; echo "-- iOS 27.0 --"; cat "$RUN/booted" "$RUN"/booted.d/* 2>/dev/null ;;
   esac ;;
   boot) cp -f "$lease" "$RUN/lease_at_boot" 2>/dev/null
     s="${SIM_TEST_DEVICES_DIR:-$HOME/Library/Developer/CoreSimulator/Devices}/$2/data/Library/Application Support/PRBPosterExtensionDataStore"
     if [ -e "$s" ] || [ -L "$s" ]; then echo "$2 present"; else echo "$2 absent"; fi >> "$RUN/store_at_boot"
     [ -n "${STUB_BOOT_RC:-}" ] && exit "$STUB_BOOT_RC"
-    if [ -n "${STUB_BOOT_HOLD:-}" ]; then : > "$RUN/boot_started"; n=0; while [ ! -e "$RUN/boot_release" ] && [ "$n" -lt 40 ]; do sleep 0.5; n=$((n + 1)); done; fi
-    case $2 in "$STUB_PRO_UDID") name="iPhone 18 Pro" ;; *) name="iPhone Duo" ;; esac; echo "    $name ($2) (Booted) " > "$RUN/booted" ;;
+    if [ -n "${STUB_BOOT_HOLD:-}" ]; then echo "$2" >> "$RUN/boot_started"; n=0; while [ ! -e "$RUN/boot_release" ] && [ "$n" -lt 40 ]; do sleep 0.5; n=$((n + 1)); done; fi
+    case $2 in "$STUB_PRO_UDID") name="iPhone 18 Pro" ;; "$STUB_DUO2_UDID") name="iPhone Duo 2" ;; *) name="iPhone Duo" ;; esac
+    mkdir -p "$RUN/booted.d"; echo "    $name ($2) (Booted) " > "$RUN/booted.d/$2"
+    echo "$(cat "$RUN/booted" "$RUN"/booted.d/* 2>/dev/null | grep -c '(Booted)')" >> "$RUN/boot_counts" ;;
   spawn) if [ -s "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/state/sim-boots.jsonl" ]; then echo recorded >> "$RUN/spawn_record"; else echo none >> "$RUN/spawn_record"; fi
     if [ -n "${STUB_SPAWN_HANG:-}" ]; then : > "$RUN/spawn_started"; sleep "${STUB_SPAWN_HANG_SECS:-30}"; fi
     [ -n "${STUB_SPAWN_RC:-}" ] && { echo "xcrun stub: simctl spawn refused" >&2; exit "$STUB_SPAWN_RC"; } ;;
   bootstatus) if [ -n "${STUB_BOOTSTATUS_HANG:-}" ]; then : > "$RUN/bootstatus_started"; sleep "${STUB_BOOTSTATUS_HANG_SECS:-30}"; fi
     [ -n "${STUB_BOOTSTATUS_RC:-}" ] && exit "$STUB_BOOTSTATUS_RC" ;;
-  shutdown) : > "$RUN/booted" ;;
+  shutdown) rm -f "$RUN/booted.d/$2" ;;
 esac
 exit 0
 SH
@@ -264,9 +275,10 @@ fresh() {
   rm -f "$work/topcalls" "$work/started" "$work/xc_finished" "$work/watchdog_fired" "$work/lock_during" \
     "$work/lock_alive" "$work/lock_pid_seen" "$work/lock_simctl" "$work/devices.json" \
     "$work/cmd_udid" "$work/cmd_args" "$work/cmd_lock_seen" "$work/cmd_lock_pid"
-  rm -rf "$work/home/.claude" "$work/home/Library" "$crashdir" "$work/sweep_root" "$devdir" "$link_target"
+  rm -rf "$work/home/.claude" "$work/home/Library" "$crashdir" "$work/sweep_root" "$devdir" "$link_target" "$work/booted.d"
   rm -f "$work/lease_at_boot" "$work/lease_at_xc" "$work/loadavg" "$work/load_reads" "$work/boot_started" "$work/boot_release" \
-    "$work/store_at_boot" "$work/spawn_record" "$work/spawn_started" "$work/bootstatus_started" "$work/xc_release"
+    "$work/store_at_boot" "$work/spawn_record" "$work/spawn_started" "$work/bootstatus_started" "$work/xc_release" \
+    "$work/boot_counts"
   devroot=$devdir; no_devices_seam=
   /bin/mkdir -p "$crashdir" "$work/home"
   fleet_json > "$work/devices.json"
@@ -1550,6 +1562,81 @@ need "destination is that Duo" dest_is "$DUO1"
 need "the 18 Pro gets no call" no_call_names "$PRO"
 need "steps are boot run shutdown" steps_are "boot run shutdown "
 end_case "112 (3) no --device with the 18 Pro booted: the Duo role boots its own Duo and leaves the 18 Pro alone"
+
+# ---- Cases 113 to 116: the cap, and the free Duo. The cap is counted before a boot and misses a boot in flight, so two
+# runs that start together can each see room (113, 114). A Duo held by a live run with no lease hides the free Duo 2 from
+# the second run (115, 116).
+# max_booted: the largest count any boot saw (boot_counts). Zero when no boot ran.
+max_booted() { local m; m=$(sort -n "$work/boot_counts" 2>/dev/null | tail -1); echo "${m:-0}"; }
+# no_boot_of UDID: no logged simctl boot names UDID.
+no_boot_of() { ! has_call "simctl boot $1"; }
+# no_run_names TEXT: no logged simctl or xcodebuild call holds TEXT. The lock folder's mkdir calls are not counted.
+no_run_names() { ! grep -E '^(simctl |xcodebuild)' "$calls" | grep -Fq -- "$1"; }
+# not_booted UDID: the fixture lists no booted device with UDID.
+not_booted() { ! grep -Fq "($1) (Booted)" "$booted_file"; }
+# lock_held_by_live: the Duo's lock folder names the live holder (holder_pid) in its pid file.
+lock_held_by_live() { [[ "$(cat "$lockdir/pid" 2>/dev/null)" == "$holder_pid" ]] && kill -0 "$holder_pid" 2>/dev/null; }
+# no_lease_file: no lease is on file, so no lease names the holder.
+no_lease_file() { [[ ! -e $lease_file ]]; }
+
+# Case 113: two duo runs start together with the 18 Pro booted by its owner, so one Duo beside it is the room under the cap.
+# Run A's boot is held in flight, so A's Duo is not listed yet when run B starts. B takes the next slot and boots its own
+# Duo while A's boot is in flight. The cap is then 3 devices, counted when A's boot writes its Duo. Main refuses run B at
+# its lock wait (exit 1, no boot), and the case pins that outcome.
+fresh; booted "iPhone 18 Pro" $PRO
+tool_out=a; ARGS=(--device duo -scheme X); start_tool STUB_BOOT_HOLD=1 STUB_WAIT=1; tool_out=; ARGS=(-scheme X)
+a_pid=$tool_pid; a_wd=$wd_pid
+need "fixture: run A's boot of its Duo is in flight" poll_for 20 test -e "$work/boot_started"
+tool_out=b; ARGS=(--device duo -scheme X); start_tool STUB_WAIT=1 SIM_TEST_LOCK_WAIT=2 SIM_LEASE_WAIT=2; tool_out=; ARGS=(-scheme X)
+b_pid=$tool_pid; b_wd=$wd_pid
+poll_for 16 has_call "simctl boot $DUO2"
+: > "$work/boot_release"
+need "fixture: run A finishes its boot and starts xcodebuild on Duo 1" poll_for 20 dest_is "$DUO1"
+release_wait
+tool_pid=$b_pid; wd_pid=$b_wd; tool_out=b; finish_tool; b_rc=$rc; tool_out=
+tool_pid=$a_pid; wd_pid=$a_wd; tool_out=a; finish_tool; a_rc=$rc; tool_out=
+peak=$(max_booted)
+need "sim-test kept at most the cap of 2 devices booted at once: a boot saw $peak" test "$peak" -le 2
+need "the extra run is refused: exit 1" test "$b_rc" -eq 1
+need "the extra run boots nothing: no simctl boot of Duo 2" no_boot_of "$DUO2"
+need "run A exit 0" test "$a_rc" -eq 0
+end_case "113 two duo runs start together beside the 18 Pro: at most 2 devices are booted at once, and the extra run is refused"
+
+# Case 114 (control): one duo run beside the owner-booted 18 Pro boots its Duo. The count sees 2, the cap's room.
+fresh; booted "iPhone 18 Pro" $PRO
+run
+need "exit code is 0" rc_is 0
+need "one Duo boots beside the 18 Pro: a boot saw 2" test "$(max_booted)" -eq 2
+need "boots the Duo the lease grants" has_call "simctl boot $DUO1"
+end_case "114 control: one duo run beside the owner-booted 18 Pro boots its Duo, exit 0, and the count sees 2"
+
+# Case 115: Duo 1 is booted, and a live run holds its lock with no lease (a reuse takes none). The second duo run takes the
+# free Duo 2. It does not wait on Duo 1's lock and exit 1. The holder is a sleep whose pid the lock's pid file names.
+fresh; booted "iPhone Duo" $DUO1
+holder_ends_after 60; hold_lock "$holder_pid"
+need "scope: Duo 1's lock names a live holder" lock_held_by_live
+need "scope: no lease is on file, so none names the holder" no_lease_file
+need "scope: Duo 2 is not booted" not_booted "$DUO2"
+run
+kill "$holder_pid" 2>/dev/null
+need "the second run takes the free Duo 2: exit 0" rc_is 0
+need "the second run boots Duo 2" has_call "simctl boot $DUO2"
+need "the second run's destination is Duo 2" dest_is "$DUO2"
+need "Duo 1 gets no simctl or xcodebuild call" no_run_names "$DUO1"
+end_case "115 Duo 1 booted and held by a live run with no lease: a second duo run takes the free Duo 2, exit 0"
+
+# Case 116 (control): the same Duo and holder, but the holder takes slot 1's lease first. The second run then takes slot 2
+# and Duo 2. The lease is the only difference from case 115.
+fresh; booted "iPhone Duo" $DUO1
+holder_ends_after 60; hold_lock "$holder_pid"
+taken=$(env -u CI -u GITHUB_ACTIONS -u CLAUDE_CONFIG_DIR HOME="$work/home" "$sim_lease" take --device duo --pid "$holder_pid" --wait 0 2>/dev/null)
+need "fixture: the holder takes slot 1 by lease" test "$taken" = 1
+run
+kill "$holder_pid" 2>/dev/null
+need "the second run takes the free Duo 2: exit 0" rc_is 0
+need "the second run boots Duo 2" has_call "simctl boot $DUO2"
+need "the second run's destination is Duo 2" dest_is "$DUO2"
+end_case "116 control: the Duo's holder holds slot 1's lease: the second duo run takes Duo 2, exit 0"
 
 echo "sim-test suite: $pass_n passed, $fail_n failed${failed:+: $failed}"
 exit $fail
