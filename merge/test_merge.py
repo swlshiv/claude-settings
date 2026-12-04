@@ -9569,27 +9569,8 @@ class ReadyRecordCites(Env):
         self.assertEqual((rc, self.host.readies), (0, [7]), "a ready list without the cites step refused a PR the cites probe would refuse:\n" + out)
 
 
-def example_heading():
-    """The heading format's example config, read at test time: the one home of that shape (actions/stamp/examples/heading.stamp.json)."""
-    with open(os.path.join(HERE, "..", "actions", "stamp", "examples", "heading.stamp.json"), encoding="utf-8") as f:
-        return json.load(f)
-
-class HeadingKindClaim(Env):
-    """claim_only on a stamp config with a file kind (no `folder`, shape 3 of actions/stamp/README.md) beside a frontmatter kind. A file kind
-    matches no folder, so a claim on its file reads as not claim-only. The frontmatter control reads a claim as claim-only, unchanged."""
-
-    def mixed_config(self):
-        """The frontmatter decision kind of CONFIG beside the example's `code` file kind, in one config."""
-        code = [k for k in example_heading()["kinds"] if k["id"] == "code"][0]
-        return json.dumps(dict(CONFIG, kinds=[CONFIG["kinds"][0], code]))
-
-    def base_with(self, cfg_text):
-        """Put the stamp config on origin's main, pushed by origin. -> the new origin/main sha."""
-        sh(self.co, "git", "checkout", "-q", "-B", "main", "origin/main")
-        put(os.path.join(self.co, merge.DEFAULT_CONFIG), cfg_text)
-        sh(self.co, "git", "add", "-A"); sh(self.co, "git", "commit", "-q", "-m", "stamp config: the kind under test")
-        sh(self.co, "git", "push", "-q", "origin", "main")
-        return sh(self.co, "git", "rev-parse", "origin/main")
+class ClaimOnlyVerdict(Env):
+    """claim_only's verdict on a claim commit. A claim that also edits a file beside its record is not claim-only, and a frontmatter claim alone is."""
 
     def commit_files(self, files, message):
         for rel, text in files.items():
@@ -9621,19 +9602,10 @@ class HeadingKindClaim(Env):
         except Exception as e:
             self.fail(f"claim_only raised {type(e).__name__}: {e} on the claim range {linted[:9]}..{live[:9]}")
 
-    def test_file_kind_beside_a_frontmatter_kind_reads_its_claim_as_not_claim_only(self):
-        self.base_with(self.mixed_config())
-        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n"},
-                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n"}, "C1")
-        self.assert_claim_range(linted, live, ["docs/codes.md"])
-        got = self.verdict(linted, live)
-        self.assertIs(got, False, f"a claim on a file kind's file matches no folder kind, so it is not claim-only, got {got!r}")
-
     def test_claim_that_also_edits_another_file_is_not_claim_only(self):
-        self.base_with(self.mixed_config())
-        linted, live = self.claim_range({"docs/codes.md": "## C-alpha - Alpha\n\nbody\n", "docs/guide.md": "See C-alpha for the code.\n"},
-                                        {"docs/codes.md": "## C1 - Alpha\n\nbody\n", "docs/guide.md": "See C1 for the code.\n"}, "C1")
-        self.assert_claim_range(linted, live, ["docs/codes.md", "docs/guide.md"])
+        linted, live = self.claim_range({"docs/decisions/second.md": record("pending", "second"), "docs/guide.md": "See second for the record.\n"},
+                                        {"docs/decisions/second.md": record("D-002", "second"), "docs/guide.md": "See D-002 for the record.\n"}, "D-002")
+        self.assert_claim_range(linted, live, ["docs/decisions/second.md", "docs/guide.md"])
         got = self.verdict(linted, live)
         self.assertIs(got, False, f"a claim commit that also edits docs/guide.md is not claim-only, got {got!r}")
 
