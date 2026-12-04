@@ -332,7 +332,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "case \"${MSYSTEM:-}\" in MINGW*) exit 0;; \"\") case \"$(uname -s 2>/dev/null)\" in MINGW*) exit 0;; esac;; esac; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; exec \"$c\" \"$g\" --hook; done; exit 0",
+            "command": "w=; case \"${MSYSTEM:-}\" in MINGW*) w=1;; \"\") case \"$(uname -s 2>/dev/null)\" in MINGW*) w=1;; esac;; esac; if [ -n \"$w\" ]; then if [ -n \"$BASH_VERSION\" ]; then IFS= read -r -d '' i; else i=$(cat); fi; case $i in *'\"run_in_background\":true'*|*'\"run_in_background\": true'*) ;; *) exit 0;; esac; fi; g=\"${CLAUDE_CONFIG_DIR:-$HOME/.claude}/hooks/stall_watch.py\"; [ -f \"$g\" ] || exit 0; for p in python3 python; do c=$(command -v \"$p\" 2>/dev/null) || continue; case \"$c\" in */WindowsApps/*) continue;; esac; if [ -n \"$w\" ]; then printf %s \"$i\" | \"$c\" \"$g\" --hook; exit $?; fi; exec \"$c\" \"$g\" --hook; done; exit 0",
             "timeout": 10
           }
         ]

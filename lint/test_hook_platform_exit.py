@@ -5,8 +5,9 @@ Run: python3 lint/test_hook_platform_exit.py -v
 Each case runs the row's command string from settings.json (never a copy) through `sh -c`, with PATH
 set to one folder of stubs. A stub python records each start. Where the script does nothing, the row
 must exit 0, silent, with no python start. Where it works, the row must reach python.
-- stall_watch --hook: does nothing off posix (hook() returns at once). --stop has no posix check, so
-  its row must still reach python on Windows.
+- stall_watch --hook: on MINGW a foreground call exits before python; a background call reaches python
+  with the payload, so the hook can give it the shell-job keeper prefix. Off MINGW the row reaches python.
+  --stop has no posix check, so its row must still reach python on Windows.
 - sim_boot_record (Pre and Post rows): does nothing without xcrun.
 - ci_wake: watches only a `gh pr ready` call in the COMMAND (ci_wake.triggers). The row reads the
   payload first. It starts python for `gh pr ready`, with runs of spaces or tabs between the words,
@@ -19,7 +20,7 @@ must exit 0, silent, with no python start. Where it works, the row must reach py
   The cloud's ready route (ci-wake-mcp-ready): an MCP update_pull_request call with draft false also
   reaches python, and the PostToolUse matcher covers that tool name. An MCP call with draft absent or
   true starts none, even when its body holds the ready words.
-- stall_watch: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
+- stall_watch --hook, a foreground call: a MSYSTEM MINGW* exits early; with MSYSTEM unset, a MINGW uname does. Cygwin and MSYS
   pythons report os.name "posix".
 Override the settings file with HOOK_PLATFORM_EXIT_SETTINGS.
 """
@@ -49,6 +50,11 @@ STUB_PYTHON = '#!/bin/sh\necho "$0 $*" >> "$STUB_LOG"\ncat > "$STUB_LOG.stdin"\n
 
 
 MCP_READY = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
+
+# The payloads a PreToolUse Bash row gets: a background call, and two foreground ones (no key, or false).
+BACKGROUND = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1", "run_in_background": True}})
+FOREGROUND = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1"}})
+FOREGROUND_FALSE = json.dumps({"tool_name": "Bash", "tool_input": {"command": "sleep 1", "run_in_background": False}})
 
 
 def script_entries(script):
@@ -128,8 +134,15 @@ class StallWatch(Quiet):
         self.assertEqual(len(hits), 1, "want one %s row" % flag)
         return hits[0]
 
-    def test_hook_row_exits_before_python_off_posix(self):
-        self.assert_does_nothing(run_row(self.row("--hook"), self.script, platform="nt"))
+    def test_hook_row_on_mingw_starts_python_only_for_a_background_call(self):
+        row = self.row("--hook")
+        for payload in (FOREGROUND, FOREGROUND_FALSE):
+            with self.subTest(payload=payload):
+                self.assert_does_nothing(run_row(row, self.script, payload=payload, platform="nt"))
+        with self.subTest(payload=BACKGROUND):
+            result = run_row(row, self.script, payload=BACKGROUND, platform="nt")
+            self.assert_reaches_python(result, self.script, "--hook")
+            self.assertEqual(result[2], BACKGROUND.encode("utf-8"), "the row did not hand python the payload")
 
     def test_hook_row_reaches_python_on_posix(self):
         self.assert_reaches_python(run_row(self.row("--hook"), self.script), self.script, "--hook")
