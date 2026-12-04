@@ -1108,19 +1108,25 @@ def agent_reader():
     return check_agent_models, load_hook("guard_frontmatter", GUARD_SOURCE)
 
 
-class DesignAgentsWithholdOutward(unittest.TestCase):
-    """Each design agent file withholds the outward MCP servers and keeps the browser pane. The list is read from each
-    file's disallowedTools, never copied from it."""
+class AgentWithholds:
+    """The reader the agent classes share. A mixin, so unittest runs no case from it. It reads each agent file's
+    disallowedTools, never a copy of it."""
 
     def denied(self, agent):
         agents, guard = agent_reader()
+        # Scope first: the file is there, it is the role it names, it has the list, and the list sits on its key's line.
+        self.assertTrue(os.path.isfile(os.path.join(AGENTS_DIR, agent)), "agents/%s is missing" % agent)
         with open(os.path.join(AGENTS_DIR, agent), encoding="utf-8") as f:
             keys = guard.frontmatter_keys(agents.frontmatter(f.read()) or [])
-        # Scope first: the file is the role it names, it has the list, and the list sits on its key's line.
         self.assertEqual(agents.scalar(keys.get("name", "")), agent[: -len(".md")], "%s: its name is not its file" % agent)
         self.assertIn("disallowedTools", keys, "%s has no disallowedTools key in its frontmatter" % agent)
         self.assertIsNone(agents.unread_list(keys), "%s: its disallowedTools list sits below its key" % agent)
         return agents.tokens(agents.scalar(keys["disallowedTools"]))
+
+
+class DesignAgentsWithholdOutward(AgentWithholds, unittest.TestCase):
+    """Each design agent file withholds the outward MCP servers and keeps the browser pane. The list is read from each
+    file's disallowedTools, never copied from it."""
 
     def test_each_design_agent_withholds_each_outward_server(self):
         for agent in DESIGN_AGENTS:
@@ -1146,6 +1152,52 @@ class DesignAgentsWithholdOutward(unittest.TestCase):
         self.assertEqual(browser_withheld(["mcp__*"]), ["mcp__*"])
         self.assertEqual(browser_withheld(["mcp__github__*"]), [])
         self.assertEqual(browser_withheld([]), [])
+
+
+# The guide withholds every MCP tool. The two catch-all agents draw on the built-in browser pane, so they withhold the
+# outward servers and the remote server, and keep the pane.
+GUIDE_AGENT = "claude-code-guide.md"
+CATCH_ALL_AGENTS = ("general-purpose.md", "claude.md")
+
+
+class GuideAndCatchAllAgents(AgentWithholds, unittest.TestCase):
+    """The guide withholds every MCP tool. Each catch-all agent withholds the outward servers and the remote server, and
+    keeps the browser pane. Each list is read from its file's disallowedTools, never copied from it."""
+
+    def test_claude_code_guide_withholds_every_mcp_tool(self):
+        agents, _ = agent_reader()
+        self.assertIn(agents.MCP_GLOB, self.denied(GUIDE_AGENT),
+                      "%s does not withhold %s in disallowedTools" % (GUIDE_AGENT, agents.MCP_GLOB))
+
+    def test_catch_all_agents_withhold_each_outward_server_and_the_remote_server(self):
+        agents, _ = agent_reader()
+        for agent in CATCH_ALL_AGENTS:
+            denied = self.denied(agent)
+            for pattern in OUTWARD_MCP + (agents.REMOTE_SERVER + "__*",):
+                with self.subTest(agent=agent, server=pattern):
+                    self.assertTrue(withheld_by(denied, pattern),
+                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
+
+    def test_catch_all_agents_keep_the_browser_pane(self):
+        for agent in CATCH_ALL_AGENTS:
+            with self.subTest(agent=agent):
+                self.assertEqual(browser_withheld(self.denied(agent)), [],
+                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
+
+    def test_the_guide_and_catch_all_checks_take_synthetic_lists(self):
+        # Controls on the three checks, so none passes on nothing: the MCP glob is withheld only by a list that names it,
+        # the remote server is withheld by its glob or its bare name and by no outward server, and the browser check
+        # catches a glob for the pane and passes a list of the outward servers.
+        agents, _ = agent_reader()
+        remote = agents.REMOTE_SERVER + "__*"
+        self.assertNotIn(agents.MCP_GLOB, [])
+        self.assertNotIn(agents.MCP_GLOB, list(OUTWARD_MCP) + [remote])
+        self.assertIn(agents.MCP_GLOB, ["mcp__*"])
+        self.assertFalse(withheld_by(list(OUTWARD_MCP), remote))
+        self.assertTrue(withheld_by(list(OUTWARD_MCP) + [remote], remote))
+        self.assertTrue(withheld_by([agents.REMOTE_SERVER], remote))
+        self.assertEqual(browser_withheld(["mcp__Claude_Browser__*"]), ["mcp__Claude_Browser__*"])
+        self.assertEqual(browser_withheld(list(OUTWARD_MCP) + [remote]), [])
 
 
 if __name__ == "__main__":
