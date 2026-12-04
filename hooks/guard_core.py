@@ -2423,7 +2423,7 @@ def refuse(tool: str, decision: str, rule: str, reason: str, matched: str, spawn
         try:  # an import or read failure is no override: the refusal stands
             import override
             lifted = override.take(_override_who[0], _override_who[1], override.now(), rule, spawn_role,
-                                   _override_cwd, _override_transcript, spawn_model)
+                                   _override_cwd, _override_transcript, spawn_model, _lifted_rules)
             step = override.step_read() if lifted in (override.STEP_LIFTED, override.STEP_UNREAD) else None
         except Exception:
             lifted = step = None
