@@ -8,4 +8,4 @@
 
 **Retire.** A case in `lint/test_cheap_lints.py` runs a docs-only diff whose steps all pass or skip, and expects PASS. The fix makes the verdict read PASS there.
 
-Seen: 2026-12-03 x2
+Seen: 2026-12-03 x3
