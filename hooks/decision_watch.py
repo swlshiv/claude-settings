@@ -70,6 +70,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -644,6 +645,33 @@ JUDGE_ENV_ALLOWLIST = (
 )
 
 
+ISOLATION_PREFIX = "decision_watch_judge_"  # the name every isolation folder starts with, and the sweep's only reach
+
+
+def _sweep_stale_isolation():
+    """Remove the isolation folders of earlier calls that the app killed, from the temp root, at the start of each call.
+    The app's kill skips `invoke_model`'s `finally`, and each leftover folder holds a copy of the login credential. A folder
+    is stale when it is older than the command-hook-timeout row: a younger one may be another session's live call. One
+    directory listing, no process start. A folder that cannot be removed, or any read that fails, never fails the judge."""
+    try:
+        import limits  # the one reader of the fixed limits (hooks/limits.json)
+        age_limit = limits.limit(limits.COMMAND_HOOK_ROW)
+        temp_root = tempfile.gettempdir()
+        now = time.time()
+        names = os.listdir(temp_root)
+    except Exception:
+        return
+    for name in names:
+        if not name.startswith(ISOLATION_PREFIX):
+            continue
+        try:
+            path = os.path.join(temp_root, name)
+            if os.path.isdir(path) and now - os.path.getmtime(path) > age_limit:
+                shutil.rmtree(path, ignore_errors=True)
+        except Exception:
+            continue  # one folder that cannot be read or removed leaves the rest to be swept
+
+
 def _judge_isolation():
     """Return (cwd, env) for the judgment subprocess: an empty directory that is not this
     project, holding only a copy of the login credential, and an environment built from
@@ -652,7 +680,8 @@ def _judge_isolation():
     there is nothing here for a tool call to inherit, write into, or signal back to, even
     if one somehow ran, and the call can still authenticate and reach the API host."""
     token = _hook_token()  # first, so a TokenUnreadable leaves no temp dir behind
-    root = tempfile.mkdtemp(prefix="decision_watch_judge_")
+    _sweep_stale_isolation()
+    root = tempfile.mkdtemp(prefix=ISOLATION_PREFIX)
     config_dir = os.path.join(root, "config")
     os.makedirs(config_dir, exist_ok=True)
     real_config_dir = guard.config_dir()

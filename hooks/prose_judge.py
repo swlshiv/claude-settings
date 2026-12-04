@@ -35,12 +35,11 @@ RULE_CITE = ("(decision rulings-declare-kind, each ruling in a decision record d
 # judge fails open on a timeout, as it does on the app's kill, so it keeps no margin under the kill.
 # The row is read when the call runs, so a path the judge skips loads no module, and an unreadable limits file fails open
 # in main's try (the same path as a model error).
-MODEL_LIMIT_ROW = "command-hook-timeout"
 
 
 def model_timeout():
     import limits  # the one reader of the fixed limits (hooks/limits.json)
-    return limits.limit(MODEL_LIMIT_ROW)
+    return limits.limit(limits.COMMAND_HOOK_ROW)
 
 
 def __getattr__(name):  # PEP 562: pj.MODEL_TIMEOUT reads the row on demand

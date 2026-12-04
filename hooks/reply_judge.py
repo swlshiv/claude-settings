@@ -462,7 +462,7 @@ def main():
         # Read here, not at import: a missing or unreadable limits file or row then takes the fail-open path below.
         # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is
         # async, so the app does not enforce its timeout; the call's limit is the row with no margin.
-        model_timeout = limits.limit("command-hook-timeout")
+        model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         verdict, error = decision_watch.invoke_model(
             build_prompt(reply, older), timeout=model_timeout,
             shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY)

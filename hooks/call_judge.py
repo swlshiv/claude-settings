@@ -79,7 +79,7 @@ QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed 
 # it takes the command-hook-timeout row whole (ruling 86e; spawn_timeout, read when the call runs) and the settings.json
 # PreToolUse entry for this hook takes the same row. The question call fails closed (an Unvetted refusal), so its 60 s
 # stays below that entry until the owner's answer on a margin.
-SPAWN_MODEL, SPAWN_LIMIT_ROW = "claude-sonnet-5-5", "command-hook-timeout"
+SPAWN_MODEL = "claude-sonnet-5-5"
 QUESTION_MODEL, QUESTION_TIMEOUT = "claude-opus-5-5", 60  # both at the model's default effort
 
 # The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 30, so OPUS_ASK_TIMEOUT plus
@@ -250,7 +250,7 @@ def spawn_timeout():
     """The spawn call's limit: the command-hook-timeout row. Read inside main's try, so an unreadable limits file fails the
     spawn judge open with one stderr line and touches no question call."""
     import limits
-    return limits.limit(SPAWN_LIMIT_ROW)
+    return limits.limit(limits.COMMAND_HOOK_ROW)
 
 
 def writes_an_item(args):
@@ -392,8 +392,11 @@ def refuse(payload, tool, args, rule, reason, verdict=None):
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
         guard_core.set_override_veto(lambda: vetoed)
-        from decision_watch import with_durations
-        guard_core.refuse(tool, "deny", rule, text, with_durations(verdict))
+        matched = ""
+        if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
+            from decision_watch import with_durations
+            matched = with_durations(verdict)
+        guard_core.refuse(tool, "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",

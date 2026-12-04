@@ -57,7 +57,7 @@ OK_SHAPE = {"ok": (True, False)}
 # (MODEL_TIMEOUT) run beside the wording call (WORDING_TIMEOUT, joined 5 s later at most), so the
 # longest path is 12 + 5 + 25 = 42 s, plus RULINGS_TIMEOUT = 5 s for the past-ruling read before them (one
 # shared deadline) = 47 s plus start-up. These inner limits stay below the settings.json PreToolUse entry's
-# "timeout", which takes the command-hook-timeout row (600 s): the wording check can hold a refusal while the
+# "timeout", which takes the command-hook-timeout row: the wording check can hold a refusal while the
 # busy call runs, so a cut at the app's limit would lose that refusal.
 READER_TIMEOUT = 12
 MODEL_TIMEOUT = 25
@@ -312,8 +312,11 @@ def refuse(payload, to, reason, rule=RULE, verdict=None):
         guard_core.set_log_session(payload.get("session_id"))
         guard_core.set_override_context(payload.get("session_id"), payload.get("agent_id"))
         guard_core.set_override_veto(lambda: False)  # a SendMessage holds no act that no override lifts
-        from decision_watch import with_durations
-        guard_core.refuse("SendMessage", "deny", rule, text, with_durations(verdict, to))
+        matched = to
+        if verdict:  # a refusal made before any model call imports nothing more, so an import error cannot cost it its override check or log line
+            from decision_watch import with_durations
+            matched = with_durations(verdict, to)
+        guard_core.refuse("SendMessage", "deny", rule, text, matched)
     except Exception:  # no guard_core: no override can be read, so the refusal stands
         pass
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
