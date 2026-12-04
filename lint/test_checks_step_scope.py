@@ -1844,5 +1844,49 @@ class MutateVerdictCache(unittest.TestCase):
                                  % (job, with_.get("path"), folder))
 
 
+WAVE2_STEP = "Handoff wave-2 fixture suite"
+WAVE2_JOBS = ("checks-hooks", "checks-macos", "checks-windows-rest")
+WAVE2_SCRIPT = "hooks/test_handoff_wave2.py"
+WAVE2_INTERPRETERS = ("python", "python3")  # the Linux and macOS jobs say python3, the Windows job says python
+
+
+class Wave2SuiteUnbuffered(unittest.TestCase):
+    """The wave-2 fixture suite runs with python's -u in each job that runs it, so each case line reaches the log as it prints and a hang
+    names its case (decision hang-stop, ruling R2)."""
+
+    def setUp(self):
+        self.text = read_repo(WORKFLOW)
+
+    def test_scope_is_the_three_jobs_that_run_the_suite(self):
+        found = sorted(job for job in all_jobs(self.text)
+                       if any(identity(st) == WAVE2_STEP for st in ws.step_blocks(ws.job_block(self.text, job) or "")))
+        self.assertEqual(found, sorted(WAVE2_JOBS), "%s: the jobs with a %r step are %s, want %s"
+                         % (WORKFLOW, WAVE2_STEP, found, sorted(WAVE2_JOBS)))
+
+    def test_each_wave2_step_runs_python_unbuffered(self):
+        for job in WAVE2_JOBS:
+            with self.subTest(job=job):
+                st = hang_step(self.text, job, WAVE2_STEP)
+                self.assertIsNotNone(st, "%s has no step named %r" % (job, WAVE2_STEP))
+                tokens = ws.drop_comment(ws.run_body(st) or "").split()
+                self.assertTrue(len(tokens) == 3 and tokens[0] in WAVE2_INTERPRETERS and tokens[1] == "-u" and tokens[2] == WAVE2_SCRIPT,
+                                "%s: step %r runs %r, want python -u %s (unbuffered, so a hang names its case)"
+                                % (job, WAVE2_STEP, " ".join(tokens), WAVE2_SCRIPT))
+
+
+class EntriesReadPythonU(unittest.TestCase):
+    """The step reader names the script of a run that passes python -u, so a step with -u keeps its scoped entry. Its other flags stay unread."""
+
+    def test_python_u_run_names_its_script(self):
+        step = "      - name: wave-2\n        run: python3 -u hooks/test_handoff_wave2.py\n"
+        self.assertEqual(entries(step), ["hooks/test_handoff_wave2.py"],
+                         "a python3 -u run names no script, so its step drops out of the scoped entries")
+
+    def test_python_m_run_names_no_script(self):
+        # Control, green on the old reader: -m is no script path, so it stays unread.
+        step = "      - name: unit\n        run: python3 -m unittest discover -s lint\n"
+        self.assertEqual(entries(step), [], "a python3 -m run names a script it does not run")
+
+
 if __name__ == "__main__":
     unittest.main()
