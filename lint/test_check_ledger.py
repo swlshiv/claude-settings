@@ -272,7 +272,7 @@ class ShapeTests(LedgerCase):
     def test_item_without_id_refused(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3,
                                                                         "- | roles | queued | PR none")})
-        self.assertRefusals(Fixture(clean(), head).check(), [("SHAPE", OPEN, line_no(head[OPEN], "| roles"))])
+        self.assertRefusals(Fixture(clean(), head).check(), [("SHAPE", OPEN, line_no(head[OPEN], "- | roles"))])
 
     def test_code_fence_refused(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, "```")})
@@ -619,7 +619,7 @@ class CliTests(LedgerCase):
         return done, before, after, origin
 
     def test_refusal_without_push_prints_rule_file_and_remedy_and_pushes_nothing(self):
-        head = with_files(clean(), ledger__notes_txt=b"scratch\n")
+        head = with_files(clean(), **{"ledger/notes.txt": b"scratch\n"})
         done, before, after, _ = self.cli(head, push=False)
         out = (done.stdout + done.stderr).decode("utf-8", "replace")
         self.assertNotEqual(done.returncode, 0, "a refused ledger must exit non-zero, got %d" % done.returncode)
@@ -629,7 +629,7 @@ class CliTests(LedgerCase):
         self.assertEqual(after, before, "a refused push must not move the branch")
 
     def test_refused_push_leaves_origin_unchanged(self):
-        head = with_files(clean(), ledger__notes_txt=b"scratch\n")
+        head = with_files(clean(), **{"ledger/notes.txt": b"scratch\n"})
         done, before, after, _ = self.cli(head, push=True)
         self.assertNotEqual(done.returncode, 0, "a refused push must exit non-zero, got %d" % done.returncode)
         self.assertEqual(after, before, "a refused push must not move the branch")
