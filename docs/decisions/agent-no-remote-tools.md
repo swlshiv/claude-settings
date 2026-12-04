@@ -41,7 +41,7 @@ Lane picks the owner may reverse:
 
 ## Cost
 
-- One guard process start per call to an MCP tool that the matcher names, in every session. An unlisted MCP tool starts none. The matcher is the only entry that starts the guard for a tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins that one guard entry.
+- One guard process start per call to an MCP tool that the matcher names, in every session, and none for an unlisted MCP tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins the one guard entry.
 - An agent MCP call reads settings.json at most twice: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.
 - A refused call appends a line to the guard log (`refuse`), and an allowed call writes no file. The same cost case pins both.
 
