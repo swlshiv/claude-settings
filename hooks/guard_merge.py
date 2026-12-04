@@ -2903,14 +2903,15 @@ RECORD_CITE = (
 )
 RECORD_REASON = (
     "roadmap-one-writer: the repo's record branch has one writer, the triage session, and this session does not "
-    "hold the triage hat. To take the hat, run `~/.claude/bin/lease take triage` (it needs no relaunch and no tag), then "
-    "retry. When the hat is held, run `~/.claude/bin/lease show triage`: it names the holder, so send the step change to "
+    "hold the triage hat. To take the hat, run `lease take triage` (it needs no relaunch and no tag), then "
+    "retry. When the hat is held, run `lease show triage`: it names the holder, so send the step change to "
     "that session. A lane may push only its own roadmap/outbox/<slug>-handoff.md, as plain commits that "
     "each add or change that file alone, with no force, lease or tags. If the lane's push was refused for that "
     "form: fetch the record branch's origin tip (a single-branch clone widens its fetch refspec first), then rebase "
     "the commits onto that tip, with no merge commit, since a pull's merge commit is refused. Make each commit in its "
     "own call first, then retry the handoff push in a later call: a push chained after a commit is read before that "
-    "commit exists. "
+    "commit exists. A cloud session that holds the triage tag: run get_session (no argument) alone in its own turn, "
+    "then retry. "
     + RECORD_CITE
 )
 
