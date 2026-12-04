@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+# push-ledger <repo> <message> [options]: check the ledger folder (lint/check_ledger.py), then commit its README.md and ledger/ on top of
+# origin/ledger/sim-manager and push, with no worktree, no index and no git environment variable: blobs by hash-object, trees by mktree, a
+# commit by commit-tree, then a plain push. A refusal prints each problem (rule, file and line, message, remedy), exits 1, and pushes nothing.
+# Without --push it prints the problems or the diff stat, and pushes nothing.
+# Options: --push; --folder DIR (the ledger working copy; default: the current folder); --dropped ID=REASON (repeatable; the reasons and their
+# count go into the commit message); --handoff PATH (the session handoff; each plan it names must have been read since the session's last
+# compaction); --transcript PATH (that session's transcript, when it is not found by the handoff's name); --prune (delete unnamed plans).
+# Cost: one run per push: the files of the folder, one git process for the base files, one merge-tool read, and with --handoff one transcript scan.
+import argparse
+import os
+import subprocess
+import sys
+
+OWN = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+sys.path.insert(0, os.path.join(OWN, "lint"))
+import check_ledger  # noqa: E402  the one home of the rules and of the file form that is pushed
+
+BRANCH = "ledger/sim-manager"
+
+
+def git(repo, *args, data=None):
+    out = subprocess.run(["git", "-C", repo, *args], input=data, capture_output=True)
+    if out.returncode:
+        sys.exit("git %s failed: %s" % (" ".join(args), out.stderr.decode("utf-8", "replace")))
+    return out.stdout.decode("utf-8", "replace").strip()
+
+
+def blob(repo, path):
+    return git(repo, "hash-object", "-w", "--stdin", "--no-filters", data=check_ledger.head_bytes(path))
+
+
+def tree_of(repo, folder):
+    lines = []
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if os.path.isdir(path):
+            lines.append("040000 tree %s\t%s" % (tree_of(repo, path), name))
+        else:
+            lines.append("100644 blob %s\t%s" % (blob(repo, path), name))
+    return git(repo, "mktree", data=("\n".join(lines) + "\n").encode("utf-8"))
+
+
+def commit_message(message, dropped):
+    if not dropped:
+        return message
+    return "%s\n\nDropped %d open item(s):\n%s\n" % (message, len(dropped), "\n".join("- " + entry for entry in dropped))
+
+
+def main(argv):
+    ap = argparse.ArgumentParser(prog="push-ledger", description="Check the ledger folder, then commit and push it.",
+                                 epilog="Item line form:\n" + check_ledger.ITEM_FORM + "\nCite form: " + check_ledger.CITE_FORM,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("repo", help="a checkout of the repo")
+    ap.add_argument("message", help="the commit message")
+    ap.add_argument("--push", action="store_true")
+    ap.add_argument("--folder", default=os.getcwd(), help="the ledger working copy (default: the current folder)")
+    ap.add_argument("--dropped", action="append", default=[], metavar="ID=REASON")
+    ap.add_argument("--handoff")
+    ap.add_argument("--transcript")
+    ap.add_argument("--prune", action="store_true")
+    args = ap.parse_args(argv)
+
+    repo, folder = args.repo, os.path.abspath(args.folder)
+    git(repo, "fetch", "origin", BRANCH)
+    base, base_tree = git(repo, "rev-parse", "FETCH_HEAD", "FETCH_HEAD^{tree}").split()
+    found = check_ledger.problems(folder, base_tree, repo, dropped=args.dropped, handoff=args.handoff, prune=args.prune,
+                                  transcript=args.transcript)
+    for p in found:
+        print("%s %s:%s: %s\n  remedy: %s" % (p.rule, p.path or "-", p.line if p.line is not None else "-", p.message, p.remedy))
+    if found:
+        sys.exit("push-ledger: %d problem(s); nothing pushed" % len(found))
+
+    readme = blob(repo, os.path.join(folder, "README.md"))
+    ledger = tree_of(repo, os.path.join(folder, "ledger"))
+    root = git(repo, "mktree", data=("100644 blob %s\tREADME.md\n040000 tree %s\tledger\n" % (readme, ledger)).encode())
+    print(git(repo, "diff-tree", "-r", "--stat", base, root) or "no change")
+    if not args.push:
+        return
+    new = git(repo, "commit-tree", root, "-p", base, "-m", commit_message(args.message, args.dropped))
+    print("base=%s new=%s" % (base, new))
+    out = subprocess.run(["git", "-C", repo, "push", "origin", "%s:refs/heads/%s" % (new, BRANCH)], capture_output=True)
+    print(out.stdout.decode() + out.stderr.decode())
+    sys.exit(out.returncode)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
