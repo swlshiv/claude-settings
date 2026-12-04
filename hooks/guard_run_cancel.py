@@ -25,10 +25,9 @@ from _nowindow import HANG_SECONDS_DEFAULT  # the one hang definition: a job who
 
 
 # A cancel of a CI run whose jobs show it moving or finished (rule run-cancel).
-# THE PICK: the Mac lane's and the Sim Manager's pick after a refuter consult, not an owner ruling; the owner was told at 02:57 CST Dec 4, 2026 and may overrule.
-# Mistake: a session cancels a run as hung 37 s after its long step ended green, or cancels a run that is finished. Harm: the
-# run's hour of work is lost and reruns. (Two measured cases on mailaudit PR 427, about 1 h of reruns each; the first is run
-# 47274485039, duo-ui.)
+# Why it refuses and where it passes: decision run-cancel.
+# Mistake: a session cancels a run as hung just after its long step ended green, or cancels a run that is finished. Harm: the
+# run's hour of work is lost and reruns (decision run-cancel holds the measured cases).
 # Window: HANG_SECONDS_DEFAULT, imported and never copied. A job whose step ended that recently is not hung by the repo's own
 # definition (decision hang-stop).
 # UNGUARDED GAP (passes): a cancel in the middle of a long step passes, because the rule reads the last step end and not how
