@@ -1,0 +1,1 @@
+- mjs-execute-runs-there-claim: actions/code-check/code_check.py:377 says execute "runs there", meaning the temp folder. tsc runs with the root as cwd (run_commands runs sh(c, root) at :410); only the tsconfig sits in the temp folder. Seen: 2026-12-04 x1

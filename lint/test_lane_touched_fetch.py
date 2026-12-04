@@ -61,9 +61,9 @@ WIN_CMD = "python"  # the interpreter a Windows test runs under, in the selector
 MAC_CMD = "python3"  # the interpreter a macOS test runs under, in the selector's map
 LINUX_FIVE = ["lint/test_lin_%02d.py" % i for i in range(5)]  # a Linux pick of five, already in path order
 LINUX_CMD = "python3"  # the interpreter a Linux test runs under, in the selector's map
-LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 2"  # the name of a Linux shard's matrix entry: the run job's check run carries it
-LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 2"
-LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 2, 4)]  # shard i mod 2 over the sorted pick: shard 1 takes the even positions
+LINUX_SHARD_1 = "ubuntu-latest, shard 1 of 3"  # the name of a Linux shard's matrix entry: the run job's check run carries it
+LINUX_SHARD_2 = "ubuntu-latest, shard 2 of 3"
+LINUX_SHARD_1_FILES = [LINUX_FIVE[i] for i in (0, 3)]  # shard i mod 3 over the sorted pick: shard 1 takes positions 0 and 3
 MATRIX_COMMANDS = "${{matrix.commands}}"  # squashed: a step env value reads its own shard's command map
 
 COMMANDS_MACOS = "${{needs.touched.outputs.commands_macos}}"  # squashed: a step env value reads the macOS command map
