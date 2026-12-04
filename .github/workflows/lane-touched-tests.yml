@@ -229,8 +229,8 @@ jobs:
           done <<< "$list"
           exit "$failed"
 
-      # The Linux twin of the macOS step: the same body with the Linux command map. A PowerShell test is skipped here (exit 77),
-      # as only the Windows PowerShell step runs it.
+      # The Linux twin of the macOS step: the same body with the Linux command map. A PowerShell test is skipped here (exit 77):
+      # the Windows PowerShell step runs it, and this leg has no PowerShell step.
       - name: Run the touched Linux tests
         if: ${{ runner.os == 'Linux' }}
         shell: bash
@@ -259,7 +259,7 @@ jobs:
               skills/plain-english-map/tests/*.test.mjs) pick_cmd "$2" && (cd skills/plain-english-map/tests && "${cmd[@]}" "${1##*/}") ;;
               *.test.mjs|*.test.js|*/test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
               test_*.mjs) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
-              # 77 is a skip: no Linux step runs a PowerShell test.
+              # 77 is a skip: the Windows PowerShell step runs a PowerShell test; this step has none.
               *.test.ps1) return 77 ;;
               *.py) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
               *.sh) pick_cmd "$2" && "${cmd[@]}" "$1" ;;
@@ -272,7 +272,7 @@ jobs:
             # No stdin from the loop: a test that reads it would eat the rest of the list.
             if run_one "$f" "$c" < /dev/null; then rc=0; else rc=$?; fi
             echo "::endgroup::"
-            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test, not run on Linux)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
+            if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (a PowerShell test: it runs in the Windows PowerShell step, not in this step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
 

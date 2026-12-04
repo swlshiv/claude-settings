@@ -721,8 +721,8 @@ def flag(listed):
     return "true" if listed else "false"
 
 
-def write_outputs(windows, macos, linux, cmds):
-    """`cmds` is {OS word: {test: command}}."""
+def write_outputs(windows, macos, cmds, linux=()):
+    """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty."""
     files = sorted(set(windows) | set(macos))
     matrix = [{"os": name, "files": json.dumps(sorted(listed))}
               for name, listed in (("windows-latest", windows), ("macos-latest", macos), ("ubuntu-latest", linux)) if listed]
@@ -731,7 +731,7 @@ def write_outputs(windows, macos, linux, cmds):
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
              f"matrix={json.dumps({'include': matrix})}\n"
              f"commands_windows={json.dumps(cmds['windows'])}\ncommands_macos={json.dumps(cmds['macos'])}\n"
-             f"commands_linux={json.dumps(cmds['linux'])}\n")
+             f"commands_linux={json.dumps(cmds.get('linux', {}))}\n")
     target = os.environ.get("GITHUB_OUTPUT")
     if target:
         with open(target, "a", encoding="utf-8", newline="\n") as f:
@@ -795,7 +795,7 @@ def main():
         for line in offences:
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
-    write_outputs(lists["windows"], lists["macos"], lists["linux"], cmds)
+    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"])
 
 
 if __name__ == "__main__":
