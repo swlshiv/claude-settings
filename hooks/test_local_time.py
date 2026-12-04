@@ -947,7 +947,7 @@ def case_override_takes_words():
 
 # SCOPED OVERRIDE. `override <rule-id>` lifts only the refusal of that rule, and only when this session's guard.log
 # holds a recent refusal of it. A bare typed `override` binds to the session's own newest refusal, or to an agent's newest
-# when only an agent was refused (owner ruling, 2026-12-04 01:43 CST, 91a; refuse_logged). The bare-override cases
+# when only an agent was refused (refuse_logged). The bare-override cases
 # pin that order, because a bare word that binds the wrong refusal lifts a block the owner did not name. These
 # cases seed that refusal through guard_core.log_line, then run refusals in this process (refuse_here) or in one child
 # that makes several calls (same_call_run). Each "not lifted" check follows a control with the same setup that is
@@ -1156,7 +1156,7 @@ def case_scoped_grant_leaves_another_rule_unlifted_and_unspent():
     lifted, reason = refuse_here(cfg, SCOPED_A)
     check("scoped: that refusal of %s did not spend the grant for %s" % (SCOPED_B, SCOPED_A), lifted,
           "lifted %r; reason %r" % (lifted, reason[-160:]))
-    # The same for an agent's call: owner ruling, 2026-12-03 22:15 CST, question 85 option 85a (a one-use grant reaches agents).
+    # The same for an agent's call: a one-use grant reaches an agent's next refusal of its rule.
     cfg = ov_cfg()
     seed_refusal(cfg, SCOPED_A)
     ov_type(cfg, "override " + SCOPED_A)
@@ -1309,8 +1309,7 @@ def case_rule_id_lifts_an_agents_refusal_the_bare_override_left():
 
 
 def case_one_act_grant_lifts_an_agents_call():
-    # Owner ruling, 2026-12-03 22:15 CST, question 85 option 85a (a one-use grant reaches agents). A one-use grant
-    # lifts the next refusal of its rule by one of the session's agents, once, and is then spent. A repeat of the rule
+    # A one-use grant reaches agents: it lifts the next refusal of its rule by one of the session's agents, once, and is then spent. A repeat of the rule
     # by that agent, or by the session after the agent's lift, is not lifted. The control first: the same grant lifts
     # the owner's call, so the agent's lift is about the agent path alone.
     cfg = ov_cfg()
@@ -1360,8 +1359,8 @@ def case_one_grant_covers_a_repeat_of_its_rule_in_one_call():
 
 def case_vetoed_rule_is_not_lifted_by_a_grant_for_it():
     # A grant that names a vetoed rule lifts nothing: the refusal prints the no-override line and names no rule, and the
-    # grant stays in its file. The agent pass at the end holds the same for an agent's call. Owner ruling, 2026-12-03
-    # 22:15 CST, question 85 option 85a: a one-use grant reaches agents; a vetoed rule is never lifted.
+    # grant stays in its file. The agent pass at the end holds the same for an agent's call: a one-use grant reaches
+    # agents, but a vetoed rule is never lifted.
     override, _ = hooks_modules()
     cfg = ov_cfg()
     seed_refusal(cfg, SCOPED_VETOED)

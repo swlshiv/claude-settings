@@ -355,7 +355,7 @@ class TriageHoldTests(StalledFixture, unittest.TestCase):
                          "10 minutes: %r" % (out,))
 
     def test_st_control_scoped_grant_of_another_rule_does_not_lift_the_hold(self):
-        # Held control, green on head: a grant for one rule must not lift the triage hold, so an override stays as narrow
+        # Held control: a grant for one rule must not lift the triage hold, so an override stays as narrow
         # as the block it names. It pins the one thing a fix may not widen.
         records = self.stalled_wake() + [assistant_text("Build read.")]
         self.seed_refusal(UNRELATED_RULE, age=timedelta(minutes=5))

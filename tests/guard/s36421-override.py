@@ -9,8 +9,7 @@ FAMILY = "override"
 # <config dir>/state/override/<session_id>.json, {"kind": "once" or "timed", "until": ISO-8601}.
 #
 # What an override does: a blanket one-act override covers only the session that typed it, and an agent's call
-# spends only a timed override or a scoped one-act grant of its rule (owner ruling, 2026-12-03 22:15 CST, question 85
-# option 85a). A valid override lets the act through, so the normal permission flow runs. A lift prints one line on
+# spends only a timed override or a scoped one-act grant of its rule. A valid override lets the act through, so the normal permission flow runs. A lift prints one line on
 # stdout: a PreToolUse JSON object whose hookSpecificOutput.additionalContext names the lifted rule and says override,
 # with no permissionDecision, so the normal permission flow runs (decision `owner-override`, an owner override
 # lets a refused or asked act through). It also logs one line with decision
@@ -285,8 +284,8 @@ def ov_offer_check(kind):
             return False, "the refusal offers a blanket `override 15m`, which the scoped line does not name: %s" % reason[-120:]
         if kind == "agent" and "it lifts the next refusal of this rule, once." not in reason:
             # A literal pin, as the Opus line has: the expected line comes from the module under test, so a mutant that offers
-            # a generic line would match its own copy. Owner ruling 85a (22:15 CST Dec 3 2026): a scoped one-use grant also
-            # lifts a session agent's next refusal of its rule, once, so an agent's refusal carries the scoped sentence.
+            # a generic line would match its own copy. A scoped one-use grant also lifts a session agent's next
+            # refusal of its rule, once, so an agent's refusal carries the scoped sentence.
             return False, "the agent's refusal lacks the scoped offer sentence: %s" % reason[-120:]
         if not expected:
             return False, "override.offer is missing, so the line cannot be read from its home"
@@ -1273,7 +1272,7 @@ def ov_restamp(config, seconds):
 
 
 def ov_agent_once_check():
-    """Owner ruling, 2026-12-03 22:15 CST, question 85 option 85a (approved): a one-use grant for a rule lifts that rule's
+    """A one-use grant for a rule lifts that rule's
     next refusal by one of the session's agents, once, and is then spent. The refusal the grant names is that agent's
     refusal of the rule, stamped a minute before the grant, so the grant binds its rule and reaches the agent."""
     config, session = ov_config("agent-once"), "ov-agent-once"

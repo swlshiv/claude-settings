@@ -596,8 +596,8 @@ def case_wording_call_carries_its_model_and_no_effort():
 
 def case_wording_judge_denies_any_receiver():
     # The wording judge reads every send, so an idle, busy or unseen receiver is denied on its FLAG. The deny names the
-    # rule twice: as its lead, and in the scoped offer line that names it (owner ruling, 2026-12-03 20:28 CST: the
-    # override is offered for the targeted bypass of the specific blocker). The line is hooks/override.py's, its one home.
+    # rule twice: as its lead, and in the scoped offer line that names it (the override is offered for the targeted
+    # bypass of the specific blocker). The line is hooks/override.py's, its one home.
     import override
     offer = override.offer("parallelism-no-mid-task-talk").strip()
     for label, kwargs in (("idle", {"reader_mode": "idle"}),
@@ -660,8 +660,8 @@ def case_override_lifts_a_deny():
 
 def case_deny_ends_with_the_override_line():
     # step c80 of decision owner-override: a refusal an override can lift ends with the line that names its typed word.
-    # The line names the rule and offers no blanket `override 15m` (owner ruling, 2026-12-03 20:28 CST: the override is
-    # offered for the targeted bypass of the specific blocker).
+    # The line names the rule and offers no blanket `override 15m`: the override is offered for the targeted bypass of
+    # the specific blocker.
     import override
     offer = override.offer("parallelism-no-mid-task-talk").strip()
     r = run_hook(hook_input(), reader_mode="idle", wording=FLAG)
