@@ -932,7 +932,7 @@ class Selector(SelectorBase):
         self.assertEqual(self.commands_of(outputs, "commands_linux"), {b: "python3"},
                          "commands_linux does not name the Linux job's test with the command its run line names")
 
-    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 2, so each shard is one matrix
+    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 3, so each shard is one matrix
     # entry. A sharded entry's job name carries the ubuntu token and its shard, and the entry has its own commands map.
     def linux_entries(self, outputs):
         """The ubuntu-latest entries of the matrix. Each entry's files and commands are JSON text."""
@@ -940,21 +940,25 @@ class Selector(SelectorBase):
         include = json.loads(outputs["matrix"])["include"]
         return [e for e in include if e.get("os") == "ubuntu-latest"]
 
-    def test_the_linux_leg_has_one_named_shard_count_of_two(self):
+    def test_the_linux_leg_has_one_named_shard_count_of_three(self):
         value = getattr(self.selector_module(), "LINUX_SHARDS", None)
-        self.assertEqual(value, 2, f"the selector's LINUX_SHARDS is {value!r}, not the two shards the Linux leg is sharded into")
+        self.assertEqual(value, 3, f"the selector's LINUX_SHARDS is {value!r}, not the three shards the Linux leg is sharded into")
 
-    def test_a_linux_pick_of_five_splits_into_two_shards_by_sorted_path(self):
+    def test_a_linux_pick_of_five_splits_into_three_shards_by_sorted_path(self):
         paths = ["lint/test_a.py", "lint/test_b.py", "lint/test_c.py", "lint/test_d.py", "lint/test_e.py"]
         shuffled = [paths[i] for i in (3, 0, 4, 1, 2)]  # the checks.yml order is not the path order, so the sort is probed
         outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in paths}, linux_checks(shuffled)), {p: "new\n" for p in paths})
         entries = {e.get("name"): e for e in self.linux_entries(outputs)}
-        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 2", "ubuntu-latest, shard 2 of 2"],
-                         f"the Linux pick of five is not two named shards: {outputs['matrix']}")
-        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 2"]["files"]), [paths[0], paths[2], paths[4]],
-                         "shard 1 of 2 is not the sorted suites at the even positions")
-        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 2"]["files"]), [paths[1], paths[3]],
-                         "shard 2 of 2 is not the sorted suites at the odd positions")
+        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 3", "ubuntu-latest, shard 2 of 3", "ubuntu-latest, shard 3 of 3"],
+                         f"the Linux pick of five is not three named shards: {outputs['matrix']}")
+        placed = sorted(f for entry in entries.values() for f in json.loads(entry["files"]))
+        self.assertEqual(placed, paths, f"the shards hold {placed}, not each suite of the pick on exactly one shard")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 3"]["files"]), [paths[0], paths[3]],
+                         "shard 1 of 3 is not the sorted suites at positions 0 and 3")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 3"]["files"]), [paths[1], paths[4]],
+                         "shard 2 of 3 is not the sorted suites at positions 1 and 4")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 3 of 3"]["files"]), [paths[2]],
+                         "shard 3 of 3 is not the sorted suite at position 2")
         for name, entry in entries.items():
             files = json.loads(entry["files"])
             self.assertEqual(json.loads(entry["commands"]), {f: "python3" for f in files},
