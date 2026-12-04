@@ -685,6 +685,139 @@ def case_batch_check_missing_echo_not_mistaken_for_blob():
     check("missing_echo_not_blob: blocks", bool(reason), reason)
 
 
+# --------------------------------------------------------------------------- the fast refs
+# A home on main, or on the record branch a step lives on, takes no all-refs batch: one cat-file
+# against the fast refs answers it. Every git read here goes through ruling_home._run_git, so a
+# case counts the reads a call makes by wrapping that one name.
+
+def main_repo(name):
+    """A repo whose one branch is `main` whatever git's default branch is, so the fast refs name it."""
+    repo = make_repo(name)
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    return repo
+
+
+def git_reads_during(fn):
+    """(fn's result, [(verb, input lines)]) for each for-each-ref and cat-file fn makes. A for-each-ref
+    has no input lines; a cat-file's input lines are its `<ref>:<path>` lines."""
+    seen = []
+    real_run_git = rh._run_git
+
+    def counting_run_git(cwd, args, input_text=None):
+        if args and args[0] in ("for-each-ref", "cat-file"):
+            seen.append((args[0], [ln for ln in (input_text or "").splitlines() if ln]))
+        return real_run_git(cwd, args, input_text=input_text)
+
+    rh._run_git = counting_run_git
+    try:
+        return fn(), seen
+    finally:
+        rh._run_git = real_run_git
+
+
+def case_value_on_main_skips_the_all_refs_batch():
+    repo = main_repo("case_main_fast_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "branch", "side-a")
+    _git(repo, "branch", "side-b")
+    check("value_on_main: scope, the repo has three refs for an all-refs batch to list",
+          len(rh._list_refs(repo)) >= 3, rh._list_refs(repo))
+    resolved, reads = git_reads_during(lambda: rh.value_resolves("x.md", repo))
+    verbs = [verb for verb, _ in reads]
+    cat_inputs = [lines for verb, lines in reads if verb == "cat-file"]
+    check("value_on_main: resolves", resolved is True, resolved)
+    check("value_on_main: no for-each-ref, so no all-refs batch", "for-each-ref" not in verbs, reads)
+    check("value_on_main: one cat-file of at most two refs", len(cat_inputs) == 1 and len(cat_inputs[0]) <= 2,
+          reads)
+
+
+def case_value_only_on_side_branch_still_resolves():
+    repo = main_repo("case_side_only_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "checkout", "-q", "-b", "side-only")
+    write(os.path.join(repo, "only-here.md"), "side\n")
+    commit_all(repo, "side only")
+    _git(repo, "checkout", "-q", "main")
+    check("side_only: scope, the file is absent from main's tree",
+          not os.path.exists(os.path.join(repo, "only-here.md")))
+    resolved = rh.value_resolves("only-here.md", repo)
+    check("side_only: a home on a side branch still resolves", resolved is True, resolved)
+
+
+def case_missing_value_still_false():
+    repo = main_repo("case_missing_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "branch", "side-missing")
+    resolved = rh.value_resolves("nowhere.md", repo)
+    check("missing: a home on no branch is still false", resolved is False, resolved)
+
+
+def case_step_homed_value_skips_the_all_refs_batch():
+    import override  # hooks/override.py: the one home of the record branch ref (STEP_REF) and its folder (STEP_DIR)
+    repo = main_repo("case_step_fast_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    step_path = override.STEP_DIR + "wheel-speed.json"
+    _git(repo, "checkout", "-q", "-b", "roadmap-work")
+    write(os.path.join(repo, *step_path.split("/")), "{}\n")
+    commit_all(repo, "step file")
+    _git(repo, "update-ref", override.STEP_REF, "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    check("step_homed: scope, the step file is on no branch main checks out",
+          not os.path.exists(os.path.join(repo, *step_path.split("/"))))
+    resolved, reads = git_reads_during(lambda: rh.value_resolves(step_path, repo))
+    verbs = [verb for verb, _ in reads]
+    cat_inputs = [lines for verb, lines in reads if verb == "cat-file"]
+    check("step_homed: resolves on the record branch ref", resolved is True, resolved)
+    check("step_homed: no for-each-ref, so no all-refs batch", "for-each-ref" not in verbs, reads)
+    check("step_homed: one cat-file of at most two refs", len(cat_inputs) == 1 and len(cat_inputs[0]) <= 2,
+          reads)
+    check("step_homed: the cat-file reads the record ref the constant names",
+          bool(cat_inputs) and (override.STEP_REF + ":" + step_path) in cat_inputs[0], reads)
+
+
+def case_default_branch_not_main_still_resolves():
+    repo = make_repo("case_trunk_repo")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/trunk")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    refs = rh._list_refs(repo)
+    check("trunk: scope, the repo's branch is trunk and it has no main",
+          "refs/heads/trunk" in refs and "refs/heads/main" not in refs, refs)
+    resolved, reads = git_reads_during(lambda: rh.value_resolves("x.md", repo))
+    verbs = [verb for verb, _ in reads]
+    check("trunk: a home on the default branch still resolves", resolved is True, resolved)
+    check("trunk: takes the slow path, for-each-ref runs, since no fast ref names a branch here",
+          "for-each-ref" in verbs, reads)
+
+
+def case_failed_read_is_not_cached_as_missing():
+    repo = main_repo("case_failed_read_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    state = {"injected": False}
+    real_run_git = rh._run_git
+
+    def fail_first_cat_file(cwd, args, input_text=None):
+        if args and args[0] == "cat-file" and not state["injected"]:
+            state["injected"] = True
+            return subprocess.CompletedProcess(args, 128, stdout="", stderr="fatal: simulated read failure")
+        return real_run_git(cwd, args, input_text=input_text)
+
+    rh._run_git = fail_first_cat_file
+    try:
+        rh.value_resolves("x.md", repo)  # the first read fails; whatever it answers, it must not be kept
+        check("failed_read: scope, the injected cat-file failure was reached", state["injected"], state)
+        resolved = rh.value_resolves("x.md", repo)
+    finally:
+        rh._run_git = real_run_git
+    check("failed_read: a later read of the same home answers from git, not from the failed read",
+          resolved is True, resolved)
+
+
 # --------------------------------------------------------------------------- main(), end to end
 
 def _run_main(hook_payload, env=None, timeout=30):
@@ -826,6 +959,12 @@ def main():
     case_batch_check_single_process_call()
     case_unreadable_file_skipped_others_still_reported()
     case_batch_check_missing_echo_not_mistaken_for_blob()
+    case_value_on_main_skips_the_all_refs_batch()
+    case_value_only_on_side_branch_still_resolves()
+    case_missing_value_still_false()
+    case_step_homed_value_skips_the_all_refs_batch()
+    case_default_branch_not_main_still_resolves()
+    case_failed_read_is_not_cached_as_missing()
     case_main_silent_no_memory_folder()
     case_main_blocks()
     case_main_missing_git_binary_stands_down()
