@@ -9,7 +9,7 @@ Item-line form, settled from the open sheet's bullets (575 at Dec 3; 404 end in 
   body   any text. It may hold `|`, backticks, `#` or quotes. The tail is read from the line end, never from the body.
   tail   the last three ` | ` fields: lane and state (text with no `|`), then `PR <field>`
   field  `none`; or `<n>`, a PR of this repo; or `<repo>#<n>`, another repo's PR, which is not judged.
-         A list joins with `, `, as the sheet's `PR 3286, 3709` does.
+         A list joins with `, `, as a sheet line with two PR numbers does.
 Cite (on a moved id's done line, or in a --dropped reason): `PR <n>` of this repo that is not open, `decision <slug>`,
 or `owner <h:mm>`.
 Done sheet: free bullets. An id is the first token of a bullet, and its cite is on that line. Not shape-checked.
@@ -36,6 +36,8 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import _test_git  # noqa: E402  the one home of the commit-signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+
+_test_git.apply(os.environ)  # the fixture repos commit without signing
 
 # A case's fixture names its own repo, so a caller's git or gh variable must not reach it.
 for _name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR",
@@ -136,7 +138,7 @@ def sized(n):
 
 
 def item(length, id_="K2"):
-    """An open item of exactly `length` bytes that names plan-a.md and holds PR 4232 (open)."""
+    """An open item of exactly `length` bytes that names plan-a.md and holds an open PR."""
     head = "- %s see plan-a.md " % id_
     tail = " | guard split | in build | PR 4232"
     return head + "w" * (length - len(head) - len(tail)) + tail
@@ -279,13 +281,13 @@ class ShapeTests(LedgerCase):
 
 class ScannerTests(LedgerCase):
     def test_pipe_in_body_passes_and_pr_is_read_from_the_tail(self):
-        # The body names closed PR 3354 and holds a `|`; only the tail's PR 4232 is the PR field, and it is open.
+        # The body names a closed PR and holds a `|`; only the tail's PR field counts, and it names an open PR.
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
             "made-up open sheet", K1, "- K2 fix a | b, see plan-a.md, the old try was PR 3354 | guard split | in build | PR 4232", N3)})
         self.assertClean(Fixture(clean(), head).check())
 
     def test_backtick_fake_tail_in_body_is_not_the_tail(self):
-        # `| x | y | PR 3354` in backticks is body text; the real tail names open PR 4232.
+        # A backticked fake tail is body text; the real tail names an open PR.
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet(
             "made-up open sheet", K1, "- K2 see plan-a.md, not `| x | y | PR 3354` | guard split | in build | PR 4232", N3)})
         self.assertClean(Fixture(clean(), head).check())
