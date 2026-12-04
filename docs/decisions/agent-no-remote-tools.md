@@ -3,7 +3,7 @@
 ## The ruling
 
 - An agent never starts, messages, tags or archives a session. It never sets a scheduled task, or attaches a repo or a computer. The session that spawned the agent makes that call. Rule `agent-no-remote-tools` refuses such a call from an agent.
-- An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer.
+- An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it, for each MCP tool the guard matcher names. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer.
 - An allow entry covers a call when it names the tool, its server, or a glob ending in `*`.
 - For agents, the remote server's other tools pass: its read tools, and every tool outside the 20 outward names. The session's own calls pass.
 - Seven roles withhold every MCP tool in their agent files: builder, test-author, record-writer, reviewer, Explore, Plan and refuter (`disallowedTools: mcp__*`). The designer and the design reviewer withhold the remote server only (`disallowedTools: mcp__claude-code-remote__*`), since they use the browser pane. Their other MCP calls still pass the allow list.
@@ -36,18 +36,18 @@ Lane picks the owner may reverse:
 - Rule `agent-no-remote-tools` (hooks/guard.py, rule 8b) refuses a call with a non-empty `agent_id` that names one of the 20 names in `REMOTE_OUTWARD_TOOLS` (hooks/shared_names.py). Those tools start, message, tag or archive sessions, set scheduled tasks, or attach repos and computers. The server has 32 tools (measured 2026-11-07 15:42 CST). Any non-empty `agent_id` counts, in any shape.
 - Rule `agent-no-mcp-tools` (hooks/guard.py, rule 8c) refuses a call with a non-empty `agent_id` to an MCP tool that the allow list does not cover. The remote server is skipped there, because rule 8b judges its outward tools first.
 - The allow list is read from settings.json: the install root's copy first, and the config folder's copy when the first cannot be read (`mcp_allow_entries`). Only `mcp__` entries count. When neither copy can be read, nothing is covered, so the call is refused. The cost cases in tests/guard/s43811-agent-no-mcp-tools.py pin this.
-- The PreToolUse matcher in settings.json (about line 269) ends `mcp__(?!ccd_session__start_session$).*`. The guard therefore starts for every MCP call except `ccd_session__start_session`. Measured 2026-11-25, 18:59 to 19:05 CST, in the desktop app's Manual mode on a scratch folder, with one call to an allow-listed browser-pane tool: no project hook, no card; the widened matcher with a hook that answers allow, no card (the transcript shows the hook fired); the widened matcher with a hook that prints nothing, as the guard does for a main-session call, no card.
+- The guard hook's PreToolUse matcher in settings.json lists tools by exact name only, with no regex. The desktop app shows the start-session approval card when a PreToolUse matcher is a regex, even in Bypass (owner test, 18:30 CST Dec 3, 2026: with the regex alternative `mcp__(?!ccd_session__start_session$).*` removed and nothing else changed, a Bypass session started a side session with no card). The guard therefore starts only for the tools the matcher names. An unlisted MCP tool starts no guard, and rule `agent-no-mcp-tools` judges any MCP tool the matcher names. Unlisted MCP tools are withheld from agents by the agent files (`mcp__*` in `disallowedTools`), not by the hook.
 - The guard stops a mistake, not an attacker (`guard-guards-mistakes-only`). The mistake is an agent that misreads its brief. That is why the guard exists (`building-guard-needs-incident`).
 
 ## Cost
 
-- One guard process start per MCP tool call in every session, from the matcher above; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins that one start.
+- One guard process start per call to an MCP tool that the matcher names, in every session. An unlisted MCP tool starts none. The matcher is the only entry that starts the guard for a tool; class `McpGuardStarts` in `lint/test_settings_matcher.py` pins that one guard entry.
 - An agent MCP call reads settings.json at most twice: once, or twice when the first copy cannot be read or has no permissions key. The cost case `agent_mcp_cost_case` pins it. Its file is tests/guard/s43811-agent-no-mcp-tools.py.
 - A refused call appends a line to the guard log (`refuse`), and an allowed call writes no file. The same cost case pins both.
 
 ## Gaps
 
-- An agent's call to the session-start tool never reaches the guard, because the matcher leaves that tool out for the main session's sake. The harness asks, as on main.
+- An agent's call to an MCP tool that the matcher does not name never reaches the guard, the session-start tool included. The agent files withhold it (`mcp__*` in `disallowedTools`), and the harness asks, as on main.
 - The remote-session read tools that are not outward pass the guard. The harness then asks, as on main.
 
 Kind: process
