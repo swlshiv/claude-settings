@@ -2148,3 +2148,11 @@ in principle i ruled an alteration to this ruling yes andi  believe a mac sessio
 
 
 ```
+### 2026-12-04 09:53 CST (UTC-06:00)
+```
+Check-in for PR 4277 (86e part 1, draft, head e3cc7d3353): the 09:36 CST check-in could not read it (the handoff audit held all calls). Read the check runs on that head by REST; when none runs and none is red, and the slot is free, run `~/.claude/bin/merge 4277 --ready` in the background (then the ready mark, a CI check-in, merge, log, MAIL THE SHA). If it is red or was cancelled at its cap, read the job's log for the slow or failing test and fix.
+```
+### 2026-12-04 09:55 CST (UTC-06:00)
+```
+let's ensure that we implement a shared savings style approach, you know how before you build anything new htere's a scan for prior work, how decisions are rewritten in place, and how this is all tying into my cultural commandment of shared concepts ? how can we ensure we don't redesign the wheel here when we've built very functional things already for decisions and prior work now on the tests part here
+```
