@@ -74,6 +74,8 @@
 # most SIM_TEST_NOISE_WAIT s (default 90); on expiry it stops the child and goes on to xcodebuild. INT and TERM stop the
 # child at once. Best effort: a failed bootstatus or spawn, or an expiry, changes no exit code, prints nothing and
 # stops no loop. A missing list file makes no disable call. The reuse path runs no disable call.
+# The reuse and hold paths run the same bootstatus on the run's UDID (a reused phone may still be booting), inside the same
+# bounded child, before the pref step; no disable call follows it.
 # Pref step (sim-keys-up-pref-check): on the own-boot, reuse and hold paths, before xcodebuild or CMD, after the noise step
 # on an own boot, it runs `xcrun simctl spawn UDID defaults read com.apple.keyboard.preferences AutomaticMinimizationEnabled`
 # on the run's UDID, so on-screen keys come up in keys-up UI tests. Unless the answer is 0 (false), it runs one `defaults
@@ -209,11 +211,12 @@ keys_pref() {
   return 0
 }
 
-# pre_run_step: the background child that runs before xcodebuild or the hold's CMD. On an own boot it waits for the boot
-# with bootstatus, then runs noise_off; then keys_pref on every path. The caller polls it, bounded by NOISE_WAIT.
+# pre_run_step: the background child that runs before xcodebuild or the hold's CMD. It waits for the run's device with
+# bootstatus on every path (a reused phone may still be booting), then on an own boot runs noise_off; then keys_pref.
+# The caller polls it, bounded by NOISE_WAIT.
 pre_run_step() {
+  xcrun simctl bootstatus "$udid" >/dev/null 2>&1 </dev/null || true
   if [ -n "$own_boot" ]; then
-    xcrun simctl bootstatus "$booted_by_me" >/dev/null 2>&1 </dev/null || true
     noise_off
   fi
   keys_pref
