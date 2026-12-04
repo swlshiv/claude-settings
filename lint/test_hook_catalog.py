@@ -2646,6 +2646,33 @@ class ConceptPage(unittest.TestCase):
         code, _out = self.cli(root, "--check")
         self.assertEqual(code, 0, "the page that --concepts just wrote should check clean, got %d" % code)
 
+    def raw(self, path):
+        """The bytes of the file at `path`."""
+        with open(path, "rb") as handle:
+            return handle.read()
+
+    # The store stamp moves with the store tip. A page whose rulings lines did not change keeps its bytes, old stamp included.
+    def test_concepts_keeps_the_bytes_of_a_page_whose_rulings_did_not_change_when_the_store_tip_moved(self):
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
+                               [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
+        path = os.path.join(root, *self.FIXTURE_PAGE.split("/"))
+        built = self.head(root)
+        self.assertEqual(self.cli(root)[0], 0, "--concepts should write the page at the first store commit")
+        before = self.raw(path)
+        self.assertIn(("\n" + self.built_from(built) + "\n").encode("utf-8"), before,
+                      "scope: the page must record the first store commit: %r" % before)
+        moved = self.add_store_commit(root, [concept_entry("r-two", AT, "Ruling two.", quote="Ruling two.")])
+        self.assertEqual(hook_catalog.ruled_store.store_commit(root), moved, "scope: the store tip must move to the new commit")
+        self.assertNotEqual(moved, built, "scope: the new store commit must differ from the page's commit")
+        code, out = self.cli(root)
+        self.assertEqual(code, 0, "--concepts should exit 0 on the moved store, got %d (stdout %r)" % (code, out))
+        after = self.raw(path)
+        changed = sorted(set(after.decode("utf-8").splitlines()) ^ set(before.decode("utf-8").splitlines()))
+        self.assertEqual(after, before, "the store tip moved and ruling r-one did not, so the page should keep its bytes; "
+                         "the write changed these lines: %r" % changed)
+        code, out = self.cli_text(root, "--check")
+        self.assertEqual(code, 0, "a page with current rulings and an old store stamp should pass --check, got %d (output %r)" % (code, out))
+
     def test_concept_check_fails_a_hand_edit_of_a_page_built_from_its_recorded_commit(self):
         root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"])},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
