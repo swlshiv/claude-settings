@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "merge"))
 import check_silent_undo as C  # noqa: E402
 sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import tracked_tree  # noqa: E402  copies what git lists, so no fixture lists files (testing/tracked_tree.py)
+import shallow_clone as SC  # noqa: E402  the one shallow-clone fixture (testing/shallow_clone.py)
 sys.path.append(os.path.join(HERE, "..", "hooks"))
 import answered_claims as AC  # noqa: E402  the owner citation the lost-quote read takes (hooks/answered_claims.py OWNER_CITE), imported, never copied
 import question_form as QF  # noqa: E402  the owner date the lost-quote read takes (hooks/question_form.py _OWNER_DATE), imported, never copied
@@ -99,11 +100,11 @@ class Repo:
         return got
 
     def shallow_clone(self, branch):
-        """`git clone --depth 1` of origin's `branch`, in this repo's temp folder. --depth implies --single-branch, which would
-        drop origin/main from the clone; --no-single-branch keeps it, so the read has its base."""
+        """A depth-1 clone of origin's `branch` in this repo's temp folder, made by the one shallow-clone fixture. Every branch
+        comes at depth 1, so origin/main is in the clone and the read has its base."""
         dst = os.path.join(self.tmp.name, "clone-" + branch)
-        subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-single-branch", "--branch", branch, "file://" + self.origin, dst],
-                       check=True, capture_output=True)
+        error = SC.make(self.origin, dst, self.sh("rev-parse", branch, cwd=self.origin), branch=branch)
+        assert not error, error
         return dst
 
 
