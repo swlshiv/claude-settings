@@ -265,7 +265,8 @@ DIFF_ROWS = ["Pass two", "other:Other pass"]  # merge.readyDiffChecks of the sam
 class DiffFlag(unittest.TestCase):
     """`bin/cheap-lints --diff <base>` runs only merge.readyDiffChecks, through the same pre_ready_rows path as the plain form.
     The cases check which rows a diff run executes, its exit code and its unknown lines: a run of zero rows is unknown, a name
-    outside readyChecks is refused, and a named row that fails exits 1. The plain-form control runs every readyChecks row."""
+    outside readyChecks is refused, and a named row that fails exits 1. The plain-form control runs every readyChecks row. A plain
+    run whose only row is scoped out is unknown too."""
 
     @staticmethod
     def rows_ran(lines):
@@ -316,10 +317,17 @@ class DiffFlag(unittest.TestCase):
                 self.assertFalse(any("Traceback" in line for line in lines), "%s prints a traceback: %r" % (label, lines))
 
     def test_diff_that_runs_zero_rows_is_unknown_and_never_passes(self):
-        """The records step is scoped out with no PR body, so the named list leaves no row to run: the run is unknown, never a pass."""
-        rc, lines = run_cheap(config_text(DIFF_READY, diff=[RECORDS_STEP]), args=["--diff", "main"])
-        self.assertEqual(rc, 2, "exit %d for --diff with every named row scoped out, want 2: zero rows run, which is unknown" % rc)
-        self.assertTrue(any(line.startswith("unknown cheap-lints:") for line in lines), "no `unknown cheap-lints:` line: %r" % lines)
+        """readyChecks lists the records step alone, and readyDiffChecks names only that row. PR_BODY is unset, so the records step
+        is scoped out and no row is left: the run is unknown, never a pass. The membership check passes first, because the row is
+        listed, so the empty-row refusal is what stops the run."""
+        rc, lines = run_cheap(config_text([RECORDS_STEP], diff=[RECORDS_STEP]), args=["--diff", "main"])
+        self.assertTrue(any(RECORDS_STEP in line and "not run" in line and "PR body" in line for line in lines),
+                        "premise: no `not run` line for the records step, so the scoped-out path did not run: %r" % lines)
+        self.assertFalse(any("merge.readyDiffChecks is not valid" in line for line in lines),
+                         "the shape check refused readyDiffChecks, so the empty-row refusal never ran: %r" % lines)
+        self.assertEqual(rc, 2, "exit %d for --diff with every named row scoped out, want 2: zero rows read as a pass" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints: no row left to run") for line in lines),
+                        "no `unknown cheap-lints: no row left to run` line: %r" % lines)
         self.assertEqual(self.rows_ran(lines), [], "--diff with every named row scoped out ran rows: %r" % lines)
         self.assertFalse(any(" 0 of 0 checks pass" in line for line in lines), "--diff with zero rows printed a pass summary: %r" % lines)
 
@@ -341,6 +349,18 @@ class DiffFlag(unittest.TestCase):
         self.assertEqual(sorted(verdicts(lines)), sorted([("pass", "Pass one"), ("pass", "Pass two"), ("fail", "Fail one"), ("pass", "other:Other pass")]),
                          "the plain form did not run every readyChecks row: %r" % lines)
         self.assertEqual(rc, 1, "exit %d for the plain form with Fail one, want 1" % rc)
+
+    def test_plain_form_whose_only_row_is_scoped_out_is_unknown_and_never_passes(self):
+        """The green control is test_records_step_with_a_pr_body_runs_and_its_verdict_counts: the same one-row list with a body passes.
+        With no PR body the records step is scoped out, no row is left, and the plain form is unknown too."""
+        rc, lines = run_cheap(config_text([RECORDS_STEP]))
+        self.assertTrue(any(RECORDS_STEP in line and "not run" in line and "PR body" in line for line in lines),
+                        "premise: no `not run` line for the records step, so the scoped-out path did not run: %r" % lines)
+        self.assertEqual(rc, 2, "exit %d for the plain form whose only row is scoped out, want 2: zero rows read as a pass" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints: no row left to run") for line in lines),
+                        "no `unknown cheap-lints: no row left to run` line: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "the plain form whose only row is scoped out ran rows: %r" % lines)
+        self.assertFalse(any(" 0 of 0 checks pass" in line for line in lines), "the plain form with zero rows printed a pass summary: %r" % lines)
 
 
 def fixture_git(repo, case, *args):
