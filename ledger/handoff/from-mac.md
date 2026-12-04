@@ -1,3 +1,15 @@
+## #4305 merged 1d03b0904, 16:09 CST Dec 4 (Mac lane)
+
+step:stop-kills-child-tree, Mac half. Before, a stop to compile-queue ended the build command (xcodebuild) but left its children running. Now a stop ends the whole process tree on Mac and Linux.
+- hooks/compile_queue.py: both kill sites use `_nowindow.kill_tree`. A stop that lands while the child is starting is recorded and still ends the tree. The 8-second follow-up KILL reaches every pid the TERM reached, plus the child. Windows keeps terminate/kill.
+- Tests: hooks/test_lease.py (interrupt INT/TERM, a real stop in the grant window, an orphan row); hooks/test_compile_queue_cpu.py StopDuringStartTest re-pointed.
+- Decision sim-test-is-the-one-boot-path, ruling 12: a stop ends the child tree, and sim-test builds after the lease wait.
+- Not done: Act 1 (sim-test exits when its call's shell dies) was dropped after a measure. TaskStop kills the whole process group, in the main session and in agents. The 03:41 orphan's path is still unknown: a foreground Esc, or a child that left the group.
+
+- Agents: test-author, builder, reviewer round 1 FAIL, round 2 FAIL (one stale CPU test, re-pointed), fix check PASS (sonnet).
+- Pace: 2 h 20 min from first lane commit (13:49) to merge. 10 agents, at most 2 at once. 78 min with no agent running (CI waits). Load-brake refusals: none.
+- Notes: PR 4307 (six notes on the review's small findings), waiting on its draft run.
+
 ## #4297 merged 0a61d15cc, 14:31 CST Dec 4 (Mac lane)
 
 The shell_macos scope flag, which runs the 5-min sim-test suite on a pull request, is now set only for hooks files the suite reads. Before, it was set for every hooks file. 18 unrelated hooks modules no longer start the suite.
