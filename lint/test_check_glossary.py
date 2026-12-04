@@ -724,6 +724,7 @@ class KeptNameTests(Fixture):
         rows_ = {term: list(names) for term, _homes, names in load_check().rows(text)}
         self.assertIn("review record", rows_.get("review log", []), "scope: the review log row lacks 'review record'")
         self.put("GLOSSARY.md", text)
+        return text
 
     def problems_of(self, out, rel):
         """The problems the check gives for one changed file, without the prefix. The temp tree holds no homes of
@@ -759,17 +760,16 @@ class KeptNameTests(Fixture):
                          "the kept flag's attribute a.review_record was flagged")
 
     def test_a_stamp_call_in_an_mjs_file_passes_by_the_real_glossary(self):
-        """A `stamp(root, config)` call in an .mjs file passes. `stamp` is the record engine's exported function name,
-        which the repo cannot rename, and the Verified line row lists it as a "not" name. The control file beside it
-        refuses one avoided string, so the same run still reads .mjs files and flags an unkept name."""
-        self.real_glossary()
-        _code, out = self.change("actions/probe_call.mjs", "stamp(root, config);\n")
-        self.assertEqual(self.problems_of(out, "actions/probe_call.mjs"), [],
-                         "the stamp call was flagged: the Verified line's not name is the code's own function name")
-        _code, out = self.change("actions/probe_ctl.mjs", "const plain = 1;\nconst g = 'gate';\n")
-        found = self.problems_of(out, "actions/probe_ctl.mjs")
+        """The Verified line row keeps `stamp` as the name of the tool in actions/stamp, so a stamp call in an .mjs
+        file passes. A kept name unflags nothing else: `gate` in the same file still refuses."""
+        kept = "`stamp` stays as the name of the tool in actions/stamp"
+        text = self.real_glossary()
+        row = next(line for line in text.splitlines() if line.startswith("| Verified line |"))
+        self.assertIn(kept, row, "scope: the Verified line row does not keep `stamp` as the tool's name")
+        _code, out = self.change("actions/probe_call.mjs", "stamp(root, config);\nconst g = 'gate';\n")
+        found = self.problems_of(out, "actions/probe_call.mjs")
         self.assertTrue(found, out)
-        self.assertTrue(all(p.startswith("actions/probe_ctl.mjs:2:") for p in found), found)
+        self.assertTrue(all(p.startswith("actions/probe_call.mjs:2:") for p in found), found)
 
     def test_a_kept_flag_read_as_an_attribute_of_any_object_passes(self):
         code, out = self.change(
