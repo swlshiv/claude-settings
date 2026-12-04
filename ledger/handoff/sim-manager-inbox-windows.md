@@ -2156,3 +2156,56 @@ Check-in for PR 4277 (86e part 1, draft, head e3cc7d3353): the 09:36 CST check-i
 ```
 let's ensure that we implement a shared savings style approach, you know how before you build anything new htere's a scan for prior work, how decisions are rewritten in place, and how this is all tying into my cultural commandment of shared concepts ? how can we ensure we don't redesign the wheel here when we've built very functional things already for decisions and prior work now on the tests part here
 ```
+### 2026-12-04 10:01 CST (UTC-06:00)
+- fb-1001-1 [note] -> noted (his lean, not a ruling: the three pieces may sit under one conceptual home; on the open-sheet item step:tests-extend-first-prior-test-line and mailed to the Mac lane for its Plan; keep him posted)
+```
+<!-- reply 1 -->
+> The map is on the open-sheet item with your words, and is mailed to the Mac lane, which holds that item. The rule for the build is: extend these three, and a part that needs a new home comes to you as a question first.
+> 
+> Two corrections to what I told you earlier:
+> 
+> - There is no Prior test: line on main. The check reads Prior work: for test authors too. The Mac lane's mail named a Prior test: line, and I have asked it which is right.
+> - An open debt already says a test commit can skip its red run by writing Red-run: none with any reason. That is the nearest hole to the one you described.
+
+conceptually maybe all three pieces themselves remain under one conceptual home too frankly but yea just keep me posted
+
+
+
+```
+### 2026-12-04 10:03 CST (UTC-06:00)
+- fb-1003-1 [note] -> noted (a "named thing must be real" guard exists for other elements; build the test check on one shared resolver; on the open-sheet item step:tests-extend-first-prior-test-line and mailed to the Mac lane) repeats roadmap:act-claims-read-back
+```
+<!-- reply 1 -->
+> . The guard that would have stopped both: the check this item builds (a test author's Prior work: line must name a real file::case),
+
+this kind of guard also already exists for other elements on the repo, frankly, yet another example of a shared savings creation that can come about i eblieve.
+
+
+
+```
+### 2026-12-04 10:11 CST (UTC-06:00)
+- fb-1011-1 [standing] -> handoff (question 98, 98c is the target: one shared "named thing is real" resolver and the four presence-only checks raised; on the open sheet as step:cite-resolver-one-home, to plan, not built) repeats inbox:fcd74fd0@2026-12-04 10:03
+```
+<!-- reply 1 -->
+> 98c: also raise the four presence-only checks to "must be real". Gain: closes holes like Prior work: n/a passing. Lose: the largest build, and more refusals until each is tuned.
+
+this is objectively the right answer but will need the most planning behind it right -- i'd say put it in your open work file
+
+
+
+```
+### 2026-12-04 10:26 CST (UTC-06:00)
+- fb-1026-1 [question] -> answered (how a Windows fix avoids burden on Mac and Linux: one code path, a test of the limit not the system, same verdicts; nothing mechanical refuses a per-system branch)
+```
+<!-- reply 1 -->
+> The code on main agrees with that read. I fed it to the win-lint lane as one item ahead of its rename step, because it blocks a whole repo: re-check the claim, show it red on a fixture past the limit, fix it inside t
+
+how do you ensure ifxes like this get fixed on windows without adding more burden to mac/linux? just curious
+
+
+
+```
+### 2026-12-04 10:47 CST (UTC-06:00)
+```
+CI check-in for PR 4277 (86e part 1, marked ready 10:05 CST Dec 4, head f444c7b50, a clean merge of main over e3cc7d3353): read its check runs by REST. All done and none red: run `~/.claude/bin/merge 4277 --confirm > confirm-4277.txt 2>&1` in the background, then log with pace and MAIL THE SHA to the Mac. Any red (watch the guard mutation shards): `gh pr ready 4277 --undo`, read the job log, fix. Still running: one more check-in.
+```
