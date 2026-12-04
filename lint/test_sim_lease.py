@@ -178,8 +178,10 @@ class LeaseCase(unittest.TestCase):
         return subprocess.run([sys.executable, SIM_LEASE, *args], env=self.env(**(env or {})),
                               capture_output=True, text=True, timeout=60)
 
-    def take(self, device, pid, wait=1, env=None, udid=False):
+    def take(self, device, pid, wait=1, env=None, udid=False, avoid=()):
         extra = ["--udid"] if udid else []
+        for device_udid in avoid:
+            extra += ["--avoid", device_udid]
         return self.run_tool("take", "--device", device, "--pid", str(pid), "--wait", str(wait), *extra, env=env)
 
     def give(self, pid):
@@ -448,6 +450,39 @@ class UdidTake(LeaseCase):
         r = self.take("duo", os.getpid(), udid=True)
         self.assertEqual(r.returncode, 1, "a take --udid at a 5-minute load of 100 is not refused with exit 1")
         self.assertEqual(r.stdout.strip(), "", "a refused take --udid prints a UDID")
+
+
+class Avoid(LeaseCase):
+    """take --avoid UDID never grants the slot whose device is UDID. With slot 1 avoided, slot 2 still waits on its load bar."""
+
+    def test_an_avoided_slot_1_is_not_granted_and_slot_2_is_granted_instead(self):
+        holder = self.spawn()
+        self.assertEqual(grant(self.take("duo", holder.pid, udid=True, avoid=[FLEET["iPhone Duo"]])),
+                         (0, FLEET["iPhone Duo 2"]), "a duo take avoiding slot 1's device is not granted slot 2's device")
+
+    def test_an_avoided_slot_2_is_not_granted_while_slot_1_is_held(self):
+        first, second = self.spawn(), self.spawn()
+        self.assertEqual(grant(self.take("duo", first.pid, udid=True)), (0, FLEET["iPhone Duo"]),
+                         "the first duo take is not granted slot 1's device")
+        r = self.take("duo", second.pid, udid=True, avoid=[FLEET["iPhone Duo 2"]])
+        self.assertEqual(r.returncode, 1, "a duo take avoiding slot 2's device is granted while slot 1 is held")
+        self.assertEqual(r.stdout.strip(), "", "a refused duo take with --avoid prints a UDID")
+
+    def test_an_avoided_pro_is_not_granted(self):
+        holder = self.spawn()
+        r = self.take("pro", holder.pid, udid=True, avoid=[FLEET["iPhone 18 Pro"]])
+        self.assertEqual(r.returncode, 1, "a pro take avoiding the 18 Pro is granted it")
+        self.assertEqual(r.stdout.strip(), "", "a refused pro take with --avoid prints a UDID")
+
+    def test_slot_2_keeps_its_load_bar_when_slot_1_is_avoided(self):
+        first, second = self.spawn(), self.spawn()
+        self.set_load("0.50", "60.00", "0.50")
+        r = self.take("duo", first.pid, udid=True, avoid=[FLEET["iPhone Duo"]])
+        self.assertEqual(r.returncode, 1, "slot 2 is granted at a 5-minute load of 60 when slot 1 is avoided")
+        self.assertEqual(r.stdout.strip(), "", "a refused duo take with --avoid prints a UDID")
+        self.set_load("0.50", "59.99", "0.50")
+        self.assertEqual(grant(self.take("duo", second.pid, udid=True, avoid=[FLEET["iPhone Duo"]])),
+                         (0, FLEET["iPhone Duo 2"]), "slot 2 is refused at a 5-minute load of 59.99 when slot 1 is avoided")
 
 
 class NameLookup(LeaseCase):
