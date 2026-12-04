@@ -131,7 +131,7 @@ def sim_bypass_hit(segment: str) -> str:
 
 
 SIM_BYPASS_REASON = (
-    "a simulator is booted through `sim-test` alone: it takes the one lock per Mac, boots, runs the "
+    "a simulator is booted through `sim-test` alone: it takes the lock of its device, boots, runs the "
     "tests and shuts down. Run `sim-test -scheme <scheme>` instead. "
     "(decision sim-test-is-the-one-boot-path)"
 )
