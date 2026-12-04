@@ -306,7 +306,6 @@ MAIN_KINDS = {
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
     "ready-mark-head-read": "outside-measured",
-    "reply-judge-model-seconds": "owner-ruling",
     "review-rounds": "owner-ruling",
     "transcript-cleanup-days": "outside-doc",
     "windows-cmdline-chars": "outside-doc",
