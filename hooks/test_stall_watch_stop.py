@@ -5442,7 +5442,7 @@ def CI162_running_completed_running_again_blocks():
 @case
 def CI163_ready_after_the_running_read_leaves_one_block_naming_the_pr():
     """CI163. a ready call after the running read: the ready call opens its own wait, so Stop blocks once and names the
-    PR. Green on main. Stop cannot see a ready closer apart from the wait a ready call opens (CI02)"""
+    PR. Stop cannot see a ready closer apart from the wait a ready call opens (CI02)"""
     run = opened("gh", head=OWN_HEAD) + status_read("checks", CI_PR, "pending")
     return expect_block(run + [ready()])
 
@@ -5621,7 +5621,7 @@ def CI181_push_result_of_the_pr_branch_ties_its_check_runs_and_blocks():
 
 @case
 def CI182_incident_form_first_10_characters_of_the_pr_head_sha_blocks():
-    """CI182. the incident form. The session opened PR 4217 on feat-own; a later gh pr view 4217 --json headRefOid shows
+    """CI182. the incident form. The session opened the PR CI_PR on feat-own; a later gh pr view of it --json headRefOid shows
     sha S; an in_progress check-runs read of S's first 10 characters returns in_progress. It blocks and names the PR"""
     return expect_block(opened("gh", head=OWN_HEAD) + head_read(CI_PR, OWN_SHA)
                         + status_read("check_runs", OWN_SHA[:10], "in_progress"))
@@ -5646,7 +5646,7 @@ def CI184_rev_parse_of_main_ties_nothing():
 
 @case
 def CI185_head_sha_of_another_pr_ties_nothing():
-    """CI185. a gh pr view of PR 1111, which this session did not open, naming sha S does not tie S to PR 4217, so a
+    """CI185. a gh pr view of CI_OTHER_PR, which this session did not open, naming sha S does not tie S to CI_PR, so a
     check-runs read of S opens no wait. Control: as CI183"""
     run = opened("gh", head=OWN_HEAD) + head_read(CI_OTHER_PR, OWN_SHA) \
         + status_read("check_runs", OWN_SHA, "in_progress")
@@ -5708,9 +5708,9 @@ def ci_in_process(records):
 
 @case
 def CI189_completed_read_of_another_pr_keeps_the_ready_wait_on_this_one():
-    """CI189. A ready call opens a wait on PR 4217, with no check-in. Then PR 1111, which this session opened,
-    gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on 4217:
-    Stop blocks and names 4217. Scope first: the ready call alone blocks on 4217. Control: CI190"""
+    """CI189. A ready call opens a wait on CI_PR, with no check-in. Then CI_OTHER_PR, which this session opened,
+    gets a pending read and a completed read. Both name another PR, so neither may close or replace the wait on CI_PR:
+    Stop blocks and names CI_PR. Scope first: the ready call alone blocks on CI_PR. Control: CI190"""
     run = opened("gh", head=OWN_HEAD) + [ready()]
     other = opened("gh", number=CI_OTHER_PR, head="feat-other") + status_read("checks", CI_OTHER_PR, "pending") \
         + status_read("checks", CI_OTHER_PR, "pass")
@@ -5720,9 +5720,9 @@ def CI189_completed_read_of_another_pr_keeps_the_ready_wait_on_this_one():
 
 @case
 def CI190_completed_read_of_the_wait_pr_keeps_the_ready_wait():
-    """CI190. Control for CI189: the same two reads, of PR 4217, the wait's own PR. The pending read keeps the wait.
+    """CI190. Control for CI189: the same two reads, of CI_PR, the wait's own PR. The pending read keeps the wait.
     The completed read does not close it either, since scan_ci_wait closes only a wait that a read opened, so a ready
-    wait stays until its own closer. Stop blocks and names 4217. Scope first: the ready call alone blocks"""
+    wait stays until its own closer. Stop blocks and names CI_PR. Scope first: the ready call alone blocks"""
     run = opened("gh", head=OWN_HEAD) + [ready()]
     reads = status_read("checks", CI_PR, "pending") + status_read("checks", CI_PR, "pass")
     return ["scope: " + p for p in expect_block(run)] + ["control: " + p for p in expect_block(run + reads)]
@@ -5730,10 +5730,10 @@ def CI190_completed_read_of_the_wait_pr_keeps_the_ready_wait():
 
 @case
 def CI191_bare_ready_then_bare_pending_read_of_the_same_pr_keeps_its_wait_and_checkin():
-    """CI191. The session opened PR 4217 on feat-own and checked feat-own out here. A bare `gh pr ready` opens a
+    """CI191. The session opened CI_PR on feat-own and checked feat-own out here. A bare `gh pr ready` opens a
     wait that names no number (stored as ''). A one-time check-in covers that wait. Then a bare pending `gh pr checks`
-    in this folder: the branch ties it to PR 4217, the wait's own PR, so the read keeps the wait and the check-in, and
-    Stop is silent. Scope first: the bare read with no check-in blocks on 4217, so the tie holds; and the check-in alone
+    in this folder: the branch ties it to CI_PR, the wait's own PR, so the read keeps the wait and the check-in, and
+    Stop is silent. Scope first: the bare read with no check-in blocks on CI_PR, so the tie holds; and the check-in alone
     covers the bare ready. Control: CI192"""
     recs, _ = cron_set(RET_A)
     bare = opened("gh", head=OWN_HEAD) + checked_out(OWN_HEAD) + [ready(command="gh pr ready")]
@@ -5749,7 +5749,7 @@ def CI192_numbered_ready_then_bare_pending_read_of_the_same_pr_keeps_its_wait_an
     """CI192. Control for CI191: a numbered `gh pr ready 4217` in place of the bare call, with the same check-in and the
     same bare pending read. The wait names the PR by number and the branch ties the read to that PR, so the read keeps
     the wait and its check-in: Stop is silent. Scope first: the check-in covers the numbered ready, and without the
-    check-in the same records block on PR 4217, so the tie holds"""
+    check-in the same records block on CI_PR, so the tie holds"""
     recs, _ = cron_set(RET_A)
     numbered = opened("gh", head=OWN_HEAD) + checked_out(OWN_HEAD) + [ready()]
     problems = ["scope: " + p for p in expect_block(numbered + status_read("checks", "", "pending"))]
@@ -5762,9 +5762,10 @@ def CI192_numbered_ready_then_bare_pending_read_of_the_same_pr_keeps_its_wait_an
 
 @case
 def CI193_read_without_r_from_another_repos_folder_opens_no_wait():
-    """CI193. The session opened PR 3297 in CI_REPO from FOLDER_A, and PR 4482 in OTHER_CI_REPO from FOLDER_B, so
-    FOLDER_B is in another repo. A pending `gh pr checks 3297` in FOLDER_B with no -R names no PR of FOLDER_B's repo, so
-    it opens no wait and Stop is silent. Scope first: the same read with -R of CI_REPO blocks on 3297. Control: CI194"""
+    """CI193. The session opened FOLDER_PR in CI_REPO from FOLDER_A, and OTHER_REPO_PR in OTHER_CI_REPO from FOLDER_B, so
+    FOLDER_B is in another repo. A pending `gh pr checks` of FOLDER_PR in FOLDER_B with no -R names no PR of FOLDER_B's
+    repo, so it opens no wait and Stop is silent. Scope first: the same read with -R of CI_REPO blocks on FOLDER_PR.
+    Control: CI194"""
     base = in_folder(opened("gh", number=FOLDER_PR, head=OWN_HEAD), FOLDER_A) \
         + in_folder(opened("gh", number=OTHER_REPO_PR, head="feat-b", repo=OTHER_CI_REPO), FOLDER_B)
     with_r = in_folder(status_read("checks", FOLDER_PR, "pending",
@@ -5776,8 +5777,8 @@ def CI193_read_without_r_from_another_repos_folder_opens_no_wait():
 
 @case
 def CI194_read_without_r_from_the_prs_own_folder_opens_the_wait():
-    """CI194. Control for CI193: the same records, and the same plain read with no -R, from FOLDER_A, where PR 3297 was
-    opened, so the folder is in CI_REPO. The read ties to PR 3297, the wait opens, and Stop blocks and names it"""
+    """CI194. Control for CI193: the same records, and the same plain read with no -R, from FOLDER_A, where FOLDER_PR was
+    opened, so the folder is in CI_REPO. The read ties to FOLDER_PR, the wait opens, and Stop blocks and names it"""
     base = in_folder(opened("gh", number=FOLDER_PR, head=OWN_HEAD), FOLDER_A) \
         + in_folder(opened("gh", number=OTHER_REPO_PR, head="feat-b", repo=OTHER_CI_REPO), FOLDER_B)
     return expect_block(base + in_folder(status_read("checks", FOLDER_PR, "pending"), FOLDER_A), pr=FOLDER_PR,
