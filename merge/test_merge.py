@@ -1557,6 +1557,20 @@ class ConfirmIdleLanes(Env):
         owed = [line for line in out + err if OWED_WORD.search(line)][0]
         self.assertIn("(decision session-tiers", owed, "the stale owed line cites no decision: %r" % owed)
 
+    def test_stale_live_file_whose_only_lane_is_held_prints_the_owed_line(self):
+        # The one idle lane is flagged HOLD: its handoff is not on the record branch. A flagged lane is still a lane line, so the
+        # list is not empty and the stale read owes the pass. Scope first: the list lists that lane with the HOLD flag and counts
+        # it held, so its count of lanes to archive is zero.
+        held = roadmap.session_row("session_a", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
+                                   "cs-archive-ready:c1", status_bucket=roadmap.BUCKET_COMPLETED)
+        rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [held])
+        report = self.report_for(self.live_text)
+        self.assertTrue([line for line in report if line.startswith("session_a (") and "HOLD: handoff c1 is not on the record branch" in line],
+                        "scope: the only lane is not listed with the HOLD flag: %r" % report)
+        self.assertTrue(report and report[-1].startswith("merge: 0 lanes to archive, 1 held"),
+                        "scope: the list does not count the held lane as held: %r" % report)
+        self.assert_owed_after_merge(rc, out, err)
+
     def test_read_at_equal_to_the_merge_time_prints_the_owed_line(self):
         # The boundary: "later than" is strict, so a readAt at the merge commit's own second is owed.
         rc, out, err = self.confirm(live_at=lambda at: live_json(at.isoformat(), IDLE_LANE))
