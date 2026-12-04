@@ -1,3 +1,10 @@
+## 06:05 CST Dec 4: PR 4284 merged as 420a3586b (mac-notes-batch-3)
+
+- Docs only: six new notes in docs/notes, two changed in place (boot-check-pr-4248-gaps extended; load-brake-no-cpu-read rewritten for the CPU ruling). Sources: PR 4247, 4248, 4276 and 4280 fix checks and prose judges. Merged on passing checks (docs-only, no review).
+- Agents: record-writer haiku.
+- Filed: prose judge flags docs/notes/load-brake-no-cpu-read.md:1 as unbacked (no quoted text from machine-load-brake or bin/ci-job).
+- Pace: 22 min from first lane commit (05:42 CST) to merge (06:04 CST); 2 agents, 2 at most at once; 0 min with no agent; 0 load-brake refusals.
+
 ## 05:37 CST Dec 4: PR 4276 merged as adec6a435 (sim-keys-up-pref-check)
 
 - bin/sim-test now sets the simulator pref AutomaticMinimizationEnabled false before every run (own boot, reuse and hold), after a bounded bootstatus, in one bounded silent child; it never changes the exit code and never touches the host. Measured 02:01 CST on the 18 Pro and the Duo: a spawn write takes effect with no reboot (true = keys-up test red, false = green); reads 0.23-0.75 s (n=30); host ConnectHardwareKeyboard had no effect. Recorded as ruling 11 in decision sim-test-is-the-one-boot-path, plus the ios-apps boot bullet.
