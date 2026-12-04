@@ -1124,12 +1124,39 @@ class ConfigWatchFilter(unittest.TestCase):
         return [row for row in rows_running(self.settings, script) if pre_tool_covers(row[2], tool)]
 
     def test_edit_and_write_filters_are_built_from_the_watched_names(self):
+        # Each watched name's extension, and its upper-case form, as an if on each tool. The names come from
+        # WATCHED_NAMES, never copied here. NotebookEdit has no filter: a NotebookEdit never reaches a settings file.
+        exts = {os.path.splitext(name)[1] for name in self.watched}
         for tool in ("Edit", "Write"):
-            want = {"%s(*%s)" % (tool, name.rsplit("/", 1)[-1]) for name in self.watched}
+            want = {"%s(*%s)" % (tool, form) for ext in exts for form in (ext, ext.upper())}
             got = {row[3].get("if") for row in self.covering(tool)}
             with self.subTest(tool=tool):
-                self.assertEqual(got, want, "config_watch runs on %s through handlers with if %s; want one per "
-                                 "watched name, %s" % (tool, sorted(map(str, got)), sorted(want)))
+                self.assertEqual(got, want, "config_watch runs on %s through handlers with if %s; want the extension "
+                                 "and its upper-case form, %s" % (tool, sorted(map(str, got)), sorted(want)))
+
+    def test_edit_and_write_matchers_are_anchored(self):
+        # The anchored matcher leaves MultiEdit to the unfiltered row alone.
+        for tool in ("Edit", "Write"):
+            matchers = {row[2] for row in self.covering(tool)}
+            with self.subTest(tool=tool):
+                self.assertEqual(matchers, {"^%s$" % tool}, "config_watch runs on %s under matchers %s; want ^%s$"
+                                 % (tool, sorted(map(str, matchers)), tool))
+
+    def test_upper_case_settings_outside_the_cwd_is_run_by_its_own_filter(self):
+        # A call spells the path as written. Outside the cwd the match is case-sensitive as spelled, so an upper-case
+        # name matches no lower-case filter and needs the upper-case one (probe (d) and (f)).
+        for tool in ("Edit", "Write"):
+            ifs = [row[3].get("if") for row in self.covering(tool)]
+            for name in self.watched:
+                head, _, base = name.rpartition("/")
+                ext = os.path.splitext(base)[1]
+                path = "C:\\work\\proj\\" + (head.replace("/", "\\") + "\\" if head else "") + base.upper()
+                with self.subTest(tool=tool, path=path):
+                    self.assertFalse(if_matches("%s(*%s)" % (tool, ext.lower()), tool, path),
+                                     "the lower-case filter already runs for %s, so this case would not test the "
+                                     "upper-case handler" % path)
+                    self.assertTrue(any(if_matches(text, tool, path) for text in ifs),
+                                    "no %s filter on config_watch runs for %s; if values %s" % (tool, path, ifs))
 
     def test_each_watched_path_is_run_by_its_filter(self):
         for tool in ("Edit", "Write"):
