@@ -24,9 +24,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
 from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
-from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, all_problems,  # noqa: E402  the one home of the rules
+from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, SHORT_RUN_CLAUSE, all_problems,  # noqa: E402  the one home of the rules
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
-                                   scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part)
+                                   scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part, without_short_run)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
@@ -204,9 +204,9 @@ def planned_nightly_skip(text):
 
 
 # checks-hooks' header and its job-level if in checks.yml. A case swaps that if line for its own, so the subject is the job's one if.
-# The if is the records-only skip alone: only the records file's own delta skips it (ruling own-830-c).
+# The if is the records-only skip, then the short-run clause (ruling MQa): only the records file's own delta skips it (ruling own-830-c).
 HOOKS_HEAD = "  checks-hooks:\n\n    runs-on: ubuntu-latest\n    needs: scope\n"
-HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + " }}\n"
+HOOKS_IF = "    if: ${{ " + RECORDS_ONLY_CONDITION + SHORT_RUN_CLAUSE + " }}\n"
 
 
 # The delta clauses a job-level if may join after the records-only skip. skip_comment_delta is read by checks (its lint steps read the
@@ -283,14 +283,14 @@ class DeltaClausesOnTheRealWorkflow(unittest.TestCase):
                 self.assertIn(form, unwrap(jobs[name]["if"]) or "", f"{name}'s job-level if does not name its delta clauses: {jobs[name]['if']}")
 
     # Named failure: checks-hooks or checks-rest reads a delta clause, so a decision, notes or debts file starts it on the record-folder
-    # skip. Their job-level if is main's form: the records-only skip alone.
+    # skip. Their job-level if is main's form: the records-only skip alone, then the short-run clause (ruling MQa), which comes off here.
     def test_checks_hooks_and_checks_rest_take_the_records_only_skip_alone(self):
         with open(CHECKS, encoding="utf-8") as f:
             jobs = all_jobs(f.read())
         for name in ("checks-hooks", "checks-rest"):
             with self.subTest(job=name):
                 self.assertIn(name, jobs, f"{name} is not a job of checks.yml")
-                self.assertEqual(unwrap(jobs[name]["if"]), RECORDS_ONLY_CONDITION,
+                self.assertEqual(unwrap(without_short_run(jobs[name]["if"])), RECORDS_ONLY_CONDITION,
                                  f"{name}'s job-level if is not the records-only skip alone: {jobs[name]['if']}")
 
 
@@ -338,7 +338,7 @@ class MacOnceByBatchRollup(unittest.TestCase):
         # Control: a job-level if that reads a scope flag is refused on a needed job that is no macOS job.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true' }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ needs.scope.outputs.checks_macos == 'true'" + SHORT_RUN_CLAUSE + " }}\n", 1)
         self.assertTrue(off_problems(text) or needs_problems(text), "a flag-reading job-level if on an unnamed job passes the rollup rules")
 
 
@@ -445,7 +445,7 @@ class DailyOnlyWiring(unittest.TestCase):
         # Control: a needed job with a job-level if that is no macOS job is refused, since all-jobs-passed would read its skip as red.
         self.assertEqual(self.text.count(HOOKS_HEAD + HOOKS_IF), 1,
                          "checks-hooks' if is not the records-only skip alone (or its header changed): this case must follow it")
-        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push' }}\n", 1)
+        text = self.text.replace(HOOKS_HEAD + HOOKS_IF, HOOKS_HEAD + "    if: ${{ github.event_name != 'push'" + SHORT_RUN_CLAUSE + " }}\n", 1)
         clean = all_problems(self.text)
         self.assertTrue([p for p in all_problems(text) if p not in clean], "a needed job with a job-level if passes the rules")
 
@@ -843,7 +843,7 @@ class LintJobsNeeded(unittest.TestCase):
 
 
 # The rollup on a records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). The heavy jobs the rollup needs skip on the short run,
-# and check.sh passes those skips. The lint family and the debt retire job still run, so a failed one reads red.
+# and check.sh passes those skips. The lint family and the debt retire job still run, so a failed or skipped one reads red.
 class ShortRunRollup(unittest.TestCase):
     def setUp(self):
         with open(CHECKS, encoding="utf-8") as f:

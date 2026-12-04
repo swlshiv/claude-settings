@@ -874,6 +874,15 @@ def delta_off(name, raw):
     return delta_clauses_off(name, raw)
 
 
+def short_run_off(raw):
+    """`raw` (a job-level `if:`, with its `${{ }}`) with the records-only short-run clause taken off (all_jobs_passed_rules.without_short_run,
+    the one home of that clause). A heavy job carries the clause last, after the records-only skip, so a pin that reads the job's own
+    condition reads it without the clause. Any other if comes back as it is. Imported here, not at the top, because that module imports
+    this one."""
+    from all_jobs_passed_rules import without_short_run
+    return without_short_run(raw)
+
+
 def condition_problem(name, st):
     """None when run step `st` of job `name` ends in the condition: `(E) && RECORDS_ONLY_CONDITION`, `success() && RECORDS_ONLY_CONDITION`
     (no if:), or RECORDS_ONLY_CONDITION alone (a step that reads no scope flag). checks' keep-running guard comes off first
@@ -1175,7 +1184,7 @@ def job_check_problems(name, job, flag=None):
     if not re.fullmatch(r"\[?\s*scope\s*\]?", job["needs"] or ""):
         problems.append(f"{name}: needs is {job['needs']}, want scope")
     expr = job["if"]
-    rest = job_if_without_records(delta_off(name, expr))  # the delta clauses come off first (delta_off)
+    rest = job_if_without_records(delta_off(name, short_run_off(expr)))  # the short-run clause, then the delta clauses come off first
     if shard_base(name):
         return problems + ([] if shard_daily_ok(name, rest) else [f"{name}: shard job if is {expr}, want {SHARD_JOB_IF}"])
     if name in LINT_JOBS:  # they run on every PR: no scope condition, and a job-level if only when it is the draft guard
@@ -2948,7 +2957,7 @@ class PushOffDaily(unittest.TestCase):
                 expr = self.jobs.get(name, {}).get("if")
                 self.assertIsNotNone(expr, f"{name} has no job-level if, so a push starts its runner")
                 # The records-only condition may join the push guard, so the push guard is read with that condition taken off.
-                self.assertTrue(push_off_job_if(name, job_if_without_records(expr)), f"{name} job-level if is not the push guard: {expr}")
+                self.assertTrue(push_off_job_if(name, job_if_without_records(short_run_off(expr))), f"{name} job-level if is not the push guard: {expr}")
 
     def test_no_windows_or_mutation_job_starts_on_a_push(self):
         # Named failure: the job-level if reads a push as a run, so the job starts on every push to main.
@@ -3030,7 +3039,7 @@ def runs_on(job, st, event, flag_value, draft):
     """True when a step of `job` runs on `event`, with every scope flag set to flag_value and the pull request's draft state.
     The job's own if counts, with the records-only condition taken off (job_if_without_records), so a shard's draft guard is read
     with its steps. The records-only skip is read by runs_with_condition, which sets it."""
-    jif = job_if_without_records(job["if"])
+    jif = job_if_without_records(short_run_off(job["if"]))  # the short-run clause is no flag: every flag here is one value, so it comes off too
     if jif is not None and not eval_if(jif, event, flag_value, draft=draft):
         return False
     expr = step_if(st)
@@ -3042,7 +3051,7 @@ def runs_with_condition(job, st, event, flag_value, draft, skip_value):
     condition with the records-only condition taken off."""
     def pin(raw):
         return None if raw is None else raw.replace("needs.scope.outputs.records_only_skip", repr(skip_value))
-    if job["if"] is not None and not eval_if(pin(job["if"]), event, flag_value, draft=draft):
+    if job["if"] is not None and not eval_if(pin(short_run_off(job["if"])), event, flag_value, draft=draft):
         return False
     expr = pin(st.get("if"))
     return expr is None or eval_if(expr, event, flag_value, draft=draft)
@@ -3248,8 +3257,9 @@ SLICE_OF = {GUARD_JOB: GUARD_SLICE, "checks-windows-merge": SLICE}  # the slice 
 
 
 def flags_in(*exprs):
-    """Every scope output the expressions name, each set to true: the most permissive read of each job's own ifs."""
-    return {flag: "true" for expr in exprs if expr for flag in re.findall(r"needs\.scope\.outputs\.(\w+)", expr)}
+    """Every scope output the expressions name, each set to true: the most permissive read of each job's own ifs. The short-run output is no
+    test flag, so it is left out: it stays at its default, which reads the short-run clause as not taken."""
+    return {flag: "true" for expr in exprs if expr for flag in re.findall(r"needs\.scope\.outputs\.(\w+)", expr) if flag != SHORT_RUN_OUTPUT}
 
 
 class ReadyPullFullSuite(unittest.TestCase):
@@ -3321,7 +3331,7 @@ class ReadyPullFullSuite(unittest.TestCase):
         for name in self.suite_jobs():
             if shard_base(name) is None:
                 continue
-            expr = self.jobs[name]["if"]
+            expr = short_run_off(self.jobs[name]["if"])
             with self.subTest(job=name):
                 self.assertIsNotNone(expr, f"{name} has no job-level if, so a draft pull_request starts its shard")
                 self.assertFalse(eval_if(expr, "pull_request", "true", draft=True), f"{name} runs on a draft pull_request: {expr}")

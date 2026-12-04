@@ -2690,12 +2690,13 @@ class WindowsGuardShards(unittest.TestCase):
         shards = guard_shards_run(got)
         self.assertEqual(set(shards.values()), {False}, f"a guard shard runs after a records-only push: {shards}")
 
-    # The gate adds one output and changes no other: each sample diff keeps the flags the pre-gate script set.
+    # The gate adds one output and changes no other: each sample diff keeps the flags the pre-gate script set. The records-only short run
+    # is that one output (RecordsOnlyShortRun), so it is no test flag and stays out of the set.
     def test_every_other_flag_keeps_its_value_for_the_sample_diffs(self):
         for paths, kw, want in SNAPSHOT_DIFFS:
             with self.subTest(paths=paths, kw=kw):
                 got = run(paths, **kw)
-                have = sorted(n for n, v in got.items() if v == "true" and n != "windows_guard")
+                have = sorted(n for n, v in got.items() if v == "true" and n not in ("windows_guard", split.SHORT_RUN_OUTPUT))
                 self.assertEqual(have, sorted(want), f"a flag changed for {paths}: {got}")
 
 
