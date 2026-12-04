@@ -91,6 +91,10 @@ class Unknown(Exception):
     notes = ()
 
 
+class ShallowUnknown(Unknown):
+    """The clone is shallow. The merge tool deepens it first, and no reason flag lifts one it could not deepen."""
+
+
 def git(cwd, *a, ok=(0,)):
     # literal pathspecs: a path that starts with `:` is a name, never magic. surrogateescape keeps a non-UTF-8 name exact.
     r = _nowindow.run(["git", "-C", cwd, *a], capture_output=True, encoding="utf-8", errors="surrogateescape", env=dict(os.environ, GIT_LITERAL_PATHSPECS="1"))
@@ -1148,7 +1152,7 @@ def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=No
     upstream gained after the branch was cut: from where the branch's own first-parent line left
     main, up, the fork commit included. The window starts at the fork point, never at a commit time (one-second resolution)."""
     if git(cwd, "rev-parse", "--is-shallow-repository")[1].strip() != "false":
-        raise Unknown("the history is shallow; fetch with depth 0")
+        raise ShallowUnknown("the history is shallow; fetch with depth 0")
     upstream = resolve_upstream(cwd, upstream)
     h = git(cwd, "rev-parse", head + "^{commit}")[1].strip()
     if git(cwd, "merge-base", "--is-ancestor", h, upstream, ok=(0, 1))[0] == 0:
@@ -1196,7 +1200,7 @@ def check(cwd, upstream, head, default=None, tool=None, pr_body="", run_state=No
 def history(cwd, rev, window):
     """(commits read, [problem line]) over a rev's first-parent line and every merge in it."""
     if git(cwd, "rev-parse", "--is-shallow-repository")[1].strip() != "false":
-        raise Unknown("the history is shallow; fetch with depth 0")
+        raise ShallowUnknown("the history is shallow; fetch with depth 0")
     line = first_parent(cwd, rev)
     out = []
     for m in git(cwd, "rev-list", "--merges", rev)[1].split():
