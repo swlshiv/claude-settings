@@ -1,3 +1,20 @@
+## #4297 merged 0a61d15cc, 14:31 CST Dec 4 (Mac lane)
+
+The shell_macos scope flag, which runs the 5-min sim-test suite on a pull request, is now set only for hooks files the suite reads. Before, it was set for every hooks file. 18 unrelated hooks modules no longer start the suite.
+- .github/scripts/ci-scope.sh: the hooks/* arm drops $S.
+- hooks/mutate_shared.py gets its own arm (main's flags minus $S, so checks_windows and sweep stay).
+- A list of 5 entries (compile_queue.py, config_watch.py, launch_guard.py, sim_boot_record.py, cc_compaction_baseline.json) sets $S. The rest come through hooks/guard-set.txt, which is the one home: a check refused a copied list.
+lint/test_ci_scope.py now checks three things:
+- Every file the suite reaches sets $S, and the 18 do not.
+- An ast scan for data-file literals in reached modules.
+- mutate_shared.py's full flag set.
+lint/test_checks_step_scope.py allows the test to name the prompt .md.
+
+- Agents: test-author ×4, builder ×3, reviewer round 1 FAIL (haiku), round 2 PASS (sonnet), fix check PASS (sonnet). CI went red twice (the guard-set copy; the step-scope allow list), and both were fixed.
+- Pace: 3 h 00 min from first lane commit (11:31) to merge. 20 agents, at most 2 at once. 50 min with no agent running (CI waits; one shard took 40 min). Load-brake refusals: none.
+- Notes already landed in PR 4301 (sim-scan-misses-built-names, sim-scan-hooks-prefix-untested).
+- In flight: PR 4305 (compile-queue: a stop ends the child's whole tree; the sim-test half of step:stop-kills-child-tree). Round 2 FAILed on one stale CPU test, which is being re-pointed.
+
 ## #4301 merged dafe70184, 13:28 CST Dec 4 (Mac lane)
 
 Docs-only: six notes for the open findings from PR 4295 and PR 4297.
