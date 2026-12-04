@@ -758,7 +758,7 @@ def pause_seconds(command):
     return seconds if at == 0 or seconds >= SLEEP_LIMIT else 0
 
 
-SHELL_JOB_READY_WAIT = 10  # seconds the shell waits for the keeper's ready line: a start handshake, not a limit on the command; on a miss the original runs unchanged
+SHELL_JOB_READY_WAIT = 10  # time-pinned-ok: a start handshake, not a limit on the command (decision hang-stop R2); a miss falls through to the original unchanged
 
 
 def shell_job_command(original):
