@@ -1578,6 +1578,10 @@ jobs:
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_lost_work.py
 
+      - name: Merge tool ledger --out root fixture suite
+        if: ${{ needs.scope.outputs.code == 'true' }}
+        run: python3 merge/test_ledger_out.py
+
       - name: Local holds_head fixture suite
         if: ${{ needs.scope.outputs.code == 'true' }}
         run: python3 merge/test_holds_head.py
@@ -2193,31 +2197,69 @@ jobs:
       - name: Shell syntax check, install.sh
         if: ${{ needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request' }}
         run: bash -n install.sh
-      - name: install.sh checkout-detection suite
+      - name: install.sh checkout-detection suite (shard 1 of 2)
         if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
-        # No step cap: bin/verdict stops the step only on a hang (decision hang-stop); the job cap stays as the net (decision ci-job-caps). The step ran 1293 s (21.6 min) in run 43184587111 and 1221 s in run 43164094808.
+        # No step cap: bin/verdict stops the step only on a hang (decision hang-stop); the job cap stays as the net (decision ci-job-caps). The whole suite ran 1293 s (21.6 min) in run 43184587111 and 1221 s in run 43164094808. INSTALL_SRC_SHARD splits it round-robin by case (hooks/test_install_src.sh; lint/test_install_src_shards.py).
         env:
+          INSTALL_SRC_SHARD: 1/2
+          VERDICT_HANG_SECONDS: 600
+          VERDICT_FULL_LOG: "1"
+        run: bin/verdict sh hooks/test_install_src.sh
+      - name: ios-ship fixture suite (/bin/bash 3.2)
+        if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
+        run: /bin/bash lint/test_ios_ship.sh
+      - name: sim-test fixture suite (/bin/bash 3.2)
+        if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
+        run: /bin/bash lint/test_sim_test.sh
+      - name: duo-fold fixture suite (/bin/bash 3.2)
+        if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
+        run: /bin/bash lint/test_duo_fold.sh
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: shell-macos
+
+  # The second half of shell-macos, split off for wall time: shell-macos took a median of 60.1 min (n 5; the window and run ids
+  # are not recorded here, so unmeasured). In the Nov 12 window (29 runs, median 23.0 min) the install.sh checkout-detection suite took 1293 s in run 43184587111. Shard 2 of that suite, the install_from_main suite and the bash-on-PATH runs of the three fixture suites run here;
+  # shell-macos keeps shard 1, the /bin/bash 3.2 runs, the shell report and the syntax check. Same job-level `if:` as shell-macos.
+  shell-macos-2:
+    runs-on: macos-latest
+    needs: scope
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') }}
+    # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
+    # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
+    # 75, the cap of the job it was split from (provisional: unmeasured until a full run has gone green five times).
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request' }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: install.sh checkout-detection suite (shard 2 of 2)
+        if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
+        # No step cap: bin/verdict stops the step only on a hang (decision hang-stop); the job cap stays as the net (decision ci-job-caps).
+        env:
+          INSTALL_SRC_SHARD: 2/2
           VERDICT_HANG_SECONDS: 600
           VERDICT_FULL_LOG: "1"
         run: bin/verdict sh hooks/test_install_src.sh
       - name: install_from_main suite
         if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
         run: sh merge/test_install_from_main.sh
-      - name: ios-ship fixture suite (/bin/bash 3.2)
-        if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
-        run: /bin/bash lint/test_ios_ship.sh
       - name: ios-ship fixture suite (bash on PATH)
         if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
         run: bash lint/test_ios_ship.sh
-      - name: sim-test fixture suite (/bin/bash 3.2)
-        if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
-        run: /bin/bash lint/test_sim_test.sh
       - name: sim-test fixture suite (bash on PATH)
         if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
         run: bash lint/test_sim_test.sh
-      - name: duo-fold fixture suite (/bin/bash 3.2)
-        if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
-        run: /bin/bash lint/test_duo_fold.sh
       - name: duo-fold fixture suite (bash on PATH)
         if: ${{ (needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request') && needs.scope.outputs.code == 'true' }}
         run: bash lint/test_duo_fold.sh
@@ -2227,7 +2269,7 @@ jobs:
         if: ${{ failure() && github.event_name == 'pull_request' }}
         uses: $/actions/ci-done-comment
         with:
-          job: shell-macos
+          job: shell-macos-2
 
   # The owner runs this repo on macOS. Before this job, every Python suite in the checks
   # and checks-windows jobs above proved itself only on Linux and Windows, never on a real
@@ -2244,11 +2286,11 @@ jobs:
     # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
     # Cap 75 min, a stopgap under the owner's 2026-11-01 18:44 CST ruling in decision ci-job-caps: slowest 30.5 min
     # is 41% of it (range 14.3-30.5, median 19.4, n 30 green runs, same window as `checks`), after the split into
-    # checks-macos and checks-macos-b. This job runs the janitor sweep mutation test on a dispatch and a daily that runs;
-    # a push and a pull request start no macOS runner, and checks-rest runs the push sweep test. Before R61 a push ran it here: push median 20.5 min,
-    # pull request median 18.7 (n 13 each).
-    # Now 75, above the 3600 s suite cap that the janitor sweep mutation test runs under (interim, owner 12:11 CST Nov 10; stopgap per decision ci-job-caps; ends with step time-pinned-tests-go).
-    # Unmeasured since R61: the guard shard became the macOS slice, so the figures above describe the old shape.
+    # checks-macos and checks-macos-b. The janitor sweep fixture suite and mutation test moved to checks-macos-sweep (ruling 70a, owner, 11:46 CST Dec 3:
+    # this job took a median of 43.9 min; window and run ids not recorded here, so unmeasured); a push and a pull request start no macOS runner, and checks-rest runs the push sweep test.
+    # Before R61 a push ran them here: push median 20.5 min, pull request median 18.7 (n 13 each).
+    # Now 75 (interim, owner 12:11 CST Nov 10; stopgap per decision ci-job-caps; ends with step time-pinned-tests-go).
+    # Unmeasured since R61 and since the sweep steps left: the figures above describe the old shape.
     timeout-minutes: 75
     permissions:
       contents: read
@@ -2291,14 +2333,6 @@ jobs:
 
       # No Guard mutation test here: it runs on the checks job (Linux) only. Accepted risk: a
       # macOS-only mutation regression is not caught. No mutant is marked macOS-only.
-
-      - name: Janitor sweep fixture suite
-        if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
-        run: python3 janitor/test_sweep.py
-
-      - name: Janitor sweep mutation test
-        if: ${{ !cancelled() && needs.scope.outputs.sweep == 'true' }}
-        run: python3 janitor/mutate_sweep.py
 
       - name: Config watch fixture suite
         if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() }}
@@ -2574,6 +2608,47 @@ jobs:
         uses: $/actions/ci-done-comment
         with:
           job: checks-macos-b
+
+  # The janitor sweep suites, split off checks-macos for wall time (ruling 70a, owner, 11:46 CST Dec 3: checks-macos took a median of 43.9 min; window and run ids not recorded here, so unmeasured), as
+  # checks-windows-sweep holds them on Windows. The fixture suite and the mutation test run here and nowhere else on macOS. Same job-level `if:` as
+  # checks-macos: a dispatch and a daily that runs start it, a pull request and a push never do.
+  checks-macos-sweep:
+    runs-on: macos-latest
+    needs: scope
+    if: ${{ github.event_name != 'pull_request' && github.event_name != 'push' && (needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request') }}
+    # A push to main and a pull_request start no macOS runner (owner, 01:33 CST Nov 16: "turn off all mac runs for now").
+    # It runs on a dispatch, and on a daily that runs (nightly-skip may skip the daily). all-jobs-passed does not need it.
+    # 75, above the 3600 s suite cap that the janitor sweep mutation test runs under (provisional: unmeasured until a full run has gone green five times; stopgap per decision ci-job-caps).
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request' }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request' }}
+        with:
+          python-version: "3.15"
+
+      - name: Janitor sweep fixture suite
+        if: ${{ (needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request') && !cancelled() && needs.scope.outputs.code == 'true' }}
+        run: python3 janitor/test_sweep.py
+
+      - name: Janitor sweep mutation test
+        if: ${{ !cancelled() && needs.scope.outputs.sweep == 'true' }}
+        run: python3 janitor/mutate_sweep.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-macos-sweep
 
   # The Windows suites run in four jobs (checks-windows, checks-windows-guard, checks-windows-merge, checks-windows-rest), and the guard and merge jobs add shard jobs. Six python suites in the checks job need a real Windows box to prove: no other
   # job in this workflow can show whether they pass there. This job runs those
@@ -3850,7 +3925,7 @@ jobs:
 
   # The rollup check. Main requires no check (merge.requiredChecks "none"); a repo set up with protect.py requires this one. It fails on a needed job that failed, was cancelled or was
   # skipped, so every needed job runs on a ready PR and puts its scope condition on its steps, never on the job. There are three
-  # exceptions. The three macOS jobs start on a dispatch and a daily that runs only (owner, 01:33 CST Nov 16), so a PR skips
+  # exceptions. The five macOS jobs start on a dispatch and a daily that runs only (owner, 01:33 CST Nov 16), so a PR skips
   # them and this job does not need them. The 13 Windows shard jobs (guard 2 to 5, merge 2 to 10) are the same: they start on a
   # schedule and a dispatch only (Nov 24 cut), so ci-done needs them and this job does not. The third is the job-level `if: needs.scope.outputs.records_only_skip != 'true'` on the
   # suite jobs: a records-only run skips them, and the rollup reads that all-skipped run as green only when scope's
@@ -3934,8 +4009,10 @@ jobs:
       - checks-waiting-page
       - pointer-windows
       - shell-macos
+      - shell-macos-2
       - checks-macos
       - checks-macos-b
+      - checks-macos-sweep
       - checks-windows
       - checks-mutate-guard
       - checks-mutate-guard-b

@@ -2270,6 +2270,8 @@ STOPWORDS = frozenset(("that", "this", "with", "from", "have", "will", "should",
 RECORD_FOLDERS = ("decisions", "debts", "notes", "todo", "gripes")
 # An id a refusal may cite: `<folder>/<slug>` of a RECORD_FOLDERS folder.
 RECORD_REF = re.compile(r"(?<![\w/-])(?:%s)/[\w.-]*\w" % "|".join(RECORD_FOLDERS))
+# The folders whose records rank before a note, a todo item or a gripe line in _best_first.
+RANKED_FIRST_FOLDERS = ("decisions", "debts")
 
 
 def has_unvetted(text) -> bool:
@@ -2704,7 +2706,7 @@ def _best_first(lines, weights, named) -> list:
     ruling first; the sort is stable, so lines equal in all keys keep the order the sources gave. candidates_block drops
     lines from the end, so the lowest-ranked go first."""
     out = sorted(lines, key=_line_date, reverse=True)
-    out.sort(key=lambda line: not line.startswith(("decisions/", "debts/")))
+    out.sort(key=lambda line: not ("/" in line and line.split("/", 1)[0] in RANKED_FIRST_FOLDERS))
     out.sort(key=lambda line: -_line_score(line, weights))
     out.sort(key=lambda line: (line.split(": ", 1)[0] not in named, not line.startswith("ruled:")))
     return out

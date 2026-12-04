@@ -1,0 +1,1 @@
+- guardset-lists-crlf-fail-all: lint/check_guardset_lists.py and hooks/test_install_src.sh guard_set_modules fail every name on a CRLF Windows checkout. Decision `shell-scripts-check-out-lf` sets which files check out LF. Seen: 2026-12-03 x1
