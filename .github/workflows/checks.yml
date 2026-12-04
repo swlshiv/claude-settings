@@ -3969,6 +3969,12 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python lint/test_report_guard_remedy.py
 
+      # The shell-job keeper cases (class ShellJob) run only here: they end a Git Bash shell and need a real Windows box. The Linux and macOS
+      # jobs run the same file, where that class reports SKIP.
+      - name: Shell-job keeper suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_nowindow.py
+
       # A red job wakes the watching session at once; ci-done names any the step could not.
       - name: Wake the batch runner (red job)
         if: ${{ failure() && github.event_name == 'pull_request' }}
