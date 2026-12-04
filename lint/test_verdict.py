@@ -2417,14 +2417,6 @@ def has_ended(h, cap):
     """True once the process behind handle h has ended, within `cap` seconds. A wait on the handle, never a fixed sleep."""
     return win_kernel32().WaitForSingleObject(h, int(cap * 1000)) == WAIT_OBJECT_0
 
-def end_held(held):
-    """Cleanup: ends each process whose handle is in held and waits for its end, so no file it holds keeps a run folder."""
-    k = win_kernel32()
-    for h in held:
-        k.TerminateProcess(h, 1)
-        has_ended(h, TREE_CAP)
-        k.CloseHandle(h)
-
 def win_hang_output(case, d, before_sleep="", extra_env=None):
     """The Windows run of an output-shape hang case (the POSIX run is run_hang_case): verdict runs a silent child that it stops at
     N = HANG_WIN_N s, with its log in d. -> (verdict's rc, its output text). The child and verdict are held, and ended at cleanup,
@@ -2453,10 +2445,12 @@ def win_hang_output(case, d, before_sleep="", extra_env=None):
 
 
 def end_held(handles):
-    """Ends each process a case still holds, by its handle, and closes the handle. Cleanup only: never a pid found by name."""
+    """Ends each process a case still holds, by its handle: terminates it, waits for its end, then closes the handle. Cleanup only:
+    never a pid found by name. The wait keeps a file the process holds from failing the run folder's removal after this."""
     k = win_kernel32()
     for h in handles:
         k.TerminateProcess(h, 1)
+        has_ended(h, TREE_CAP)
         k.CloseHandle(h)
 
 
