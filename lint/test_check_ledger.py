@@ -23,6 +23,7 @@ runs the command cases against PATH instead of bin/push-ledger. The red run pass
 (lint/_check_ledger_stub_test.py, lint/_push_ledger_stub_test.py).
 Run: python3 lint/test_check_ledger.py
 """
+import ast
 import contextlib
 import importlib.util
 import json
@@ -1080,6 +1081,19 @@ class CliTests(LedgerCase):
         self.assertEqual(done.returncode, 0, "a clean push must exit 0: %s" % out)
         self.assertNotEqual(after, before, "a clean push must advance the branch")
         self.assertFalse(os.path.exists(fx.path(PLAN_B)), "a clean push left the pruned plan on disk")
+
+    def test_push_branch_is_built_from_the_ledger_ref_prefix(self):
+        # One home for the ledger ref's name: BRANCH is built from ruling_home.LEDGER_REF_PREFIX, never a copy of it.
+        # The Python parser reads the assignment, so no text scan of the tool's source is needed.
+        with open(os.path.join(ROOT, "bin", "push-ledger"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        values = [node.value for node in tree.body if isinstance(node, ast.Assign)
+                  and any(isinstance(target, ast.Name) and target.id == "BRANCH" for target in node.targets)]
+        self.assertEqual(len(values), 1, "bin/push-ledger must assign BRANCH once")
+        used = {node.id for node in ast.walk(values[0]) if isinstance(node, ast.Name)}
+        used |= {node.attr for node in ast.walk(values[0]) if isinstance(node, ast.Attribute)}
+        self.assertIn("LEDGER_REF_PREFIX", used,
+                      "BRANCH is a copy of the ledger ref name, not built from LEDGER_REF_PREFIX")
 
 
 if __name__ == "__main__":
