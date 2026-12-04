@@ -2042,3 +2042,7 @@ CI check-in for PR 4251 (the staleness check, head 8aeb925c2): read its run stat
 ```
 CI check-in for PR 4251 (the staleness check, head 8aeb925c2; one job, checks-hooks, was still running at 00:26 CST): read its run status by REST; on green run `~/.claude/bin/merge 4251 --confirm`, log the merge with pace, push the ledger and mail the Mac; on red return it to draft and fix; if still running, set one more check-in.
 ```
+### 2026-12-04 01:00 CST (UTC-06:00)
+```
+CI check-in for PR 4256 (hats PR 1, the triage lease proof, head 4a942a655): read its run status by REST; on green run `~/.claude/bin/merge 4256 --confirm`, log the merge with pace, push the ledger and mail the Mac; on red return it to draft and fix; if still running, set one more check-in.
+```
