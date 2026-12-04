@@ -70,8 +70,8 @@ Rule index, in check order:
                        is refused only for a line it adds. A Bash write is judged as a Write of its text. The reason
                        names no line. A failed import, or a git read that fails, allows. An override lifts it. Cost: a
                        scan of the text; for a line that fails the cheap tests and holds a `step:` id, at most 3
-                       git starts per write (one ruling_home.resolve_values call over the distinct slugs), at most
-                       ITEM_DESC_RESOLVES slugs per write.
+                       git starts per text judged (one ruling_home.resolve_values call over the distinct slugs; an Edit
+                       judges two texts), at most ITEM_DESC_RESOLVES slugs per text.
                        Mistake it stops: a rewrite that kept four lanes' ids and lost their descriptions.
                        (precompact-handoff, rule 4)
   handoff-shell-write

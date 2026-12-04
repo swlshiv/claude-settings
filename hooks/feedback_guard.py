@@ -561,8 +561,11 @@ class Homes:
             reasons, failed = [], None
             for root, rel in places:  # a repo whose read fails is skipped; a readable one still decides
                 try:
-                    self._read_ok(root)
-                    reasons.append(self._judge(layout, item_id, kind, root, rel, grant))
+                    reason = self._form_reason(layout, item_id, kind, root, rel, grant)  # reads no git
+                    if reason is None:  # only a home that needs a git answer stands down on a failed batch
+                        self._read_ok(root)
+                        reason = self._judge(layout, item_id, kind, root, rel, grant)
+                    reasons.append(reason)
                 except (layout.LayoutError, ruling_home._GitFailure) as e:
                     failed = failed or e
             if not reasons:  # no repo could be read (or none resolved): stand down
