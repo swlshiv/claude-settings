@@ -585,7 +585,7 @@ class Homes:
         memo: one cat-file for the homes on main or the record branch, and the all-refs read once for the
         rest, however many items. It reads only a home the per-item check would reach (a relative path whose
         form passes), so a bad-form home costs no all-refs read. A read that cannot run is left to the per-item
-        check, which stands the Stop down as before."""
+        check, which stands the Stop down."""
         try:
             import layout  # lint/layout.py, the one home of where each kind lives
         except ImportError:

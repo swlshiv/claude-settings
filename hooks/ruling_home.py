@@ -451,8 +451,6 @@ def _screen(value, cwd):
     if not cwd or not os.path.isdir(cwd) or not is_git_work_tree(cwd):
         return False, None
     git_path = normalized.replace(os.sep, "/")
-    if "\n" in git_path:
-        return False, None  # one stdin line per lookup: a newline would split it into two
     return None, git_path
 
 
@@ -461,8 +459,8 @@ def resolve_values(values, cwd):
 
     One cat-file reads every value against its fast refs (`_fast_refs`). Only the values that missed there
     take the slow path: one for-each-ref plus one cat-file over every ref. A repo git cannot read raises
-    _GitFailure from the for-each-ref, as value_resolves always has. A read that failed gives False for the
-    values it covered and stores nothing in the memo.
+    _GitFailure from the for-each-ref. A read that failed gives False for the values it covered and stores
+    nothing in the memo.
     """
     out, pending = {}, {}  # pending: git_path -> [values that name it]
     for value in values:
