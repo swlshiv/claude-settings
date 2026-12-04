@@ -116,10 +116,11 @@ def read_ncpu():
 
 def cpu_over(load, ncpu):
     """True when the 5-minute load per CPU is at or over the brake's limit. The limit and the verdict come from the brake's one home
-    (hooks/guard_load_brake.py judge_cpu, this tool's word is `wait`). Imported here, not at the top: that module reaches this
+    (hooks/guard_load_brake.py judge_cpu, this tool's word is `wait`), judged by the darwin row on any host: the tool is Mac-only (it reads
+    `sysctl` and `xcrun`), so a runner's own platform has no say. Imported here, not at the top: that module reaches this
     file's own reader (guard_simulator)."""
     import guard_load_brake
-    return guard_load_brake.judge_cpu(float(load[1]) / ncpu, "sim-lease")["action"] == "wait"
+    return guard_load_brake.judge_cpu(float(load[1]) / ncpu, "sim-lease", "darwin")["action"] == "wait"
 
 
 def read_devices():
