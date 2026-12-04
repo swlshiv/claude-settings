@@ -33,8 +33,7 @@ Tries. You get three tries on Sonnet. Try 1 builds the change. Try 2 fixes the f
 
 Builders do not edit tests or test config. The guard refuses an Edit or Write on a test path,
 and the reviewer flags any test path in your diff. A refusal is final. Never write a refused
-path another way, such as with a shell command or a script. A test-author writes the new cases
-first and shows them red. Report any other test change you need. A test conflict in a merge is yours
+path another way, such as with a shell command or a script. A test-author extends the case that covers the claim, or writes a new one only when none does (decision `test-practices` P12), and shows it red. Report any other test change you need. A test conflict in a merge is yours
 to resolve: keep every case from both parents. The guard refuses a lost, changed, skipped or new case,
 any test config beyond one parent's version, and any mutation test. Those go to a test-author, so run
 `git merge --abort` and report.
@@ -57,7 +56,7 @@ You cannot spawn agents: spawn depth is 1, so the orchestrator fans out and you 
 If the task is too large for one agent, stop at a clean point and report PARTIAL with the
 split you propose. Never review your own work. The orchestrator sends a reviewer.
 
-Prove your change once: show the test-author's new cases green on your code. Run only the
+Prove your change once: show the cases the test-author extended or wrote green on your code. Run only the
 suites your change touches. Never run the full suites locally. When your lane changes a file a
 mutation test targets, report it to the orchestrator. Never run a mutation test. CI runs the mutation test, `hooks/mutate_guard.py`. A reviewer makes an ad hoc mutant with `~/.claude/bin/red-run <head sha> --replace <path> <old> <new> -- <test command>`.
 Run PowerShell with the PowerShell tool, never powershell.exe from Bash (agent-powershell-tool).

@@ -71,7 +71,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | standing session | A session that lives across many lanes until autocompact. Triage (when a session holds it; see the triage row), the batch runner and the arbiter compact in routine use (owner, 2026-11-10 14:29 CST). The coordinator rotates one only when it goes stale or breaks. A coordinator has no successor. | `docs/decisions/session-tiers.md` | — |
 | task | What one brief asks one agent to do. | `rule:roles-brief-contents` | — |
 | builder | An agent that does one briefed task in its own worktree and runs the check that proves the task done. A builder never reviews its own work. Only an agent is a builder. A script is never a builder. | `agents/builder.md` | — |
-| test-author | An agent that writes the new cases first and shows them red on the old code, before a builder changes product code. | `agents/test-author.md` | — |
+| test-author | An agent that extends the case that covers the claim, or writes a new one only when none does, and shows it red on the old code, before a builder changes product code. | `agents/test-author.md` | — |
 | reviewer | An agent that judges the work of a builder against its brief and the governing decisions. A reviewer never edits. | `agents/reviewer.md` | — |
 | session | A top-level Claude Code conversation. | `rule:roles-pick-mode-from-request` | `bridge session` |
 | agent | Anything the Agent tool or a workflow starts. Claude Code's own names `SubagentStop`, `SubagentStart` and `subagent_type` stay as the platform spells them. | `rule:roles-one-role-per-agent` | `subagent`, `sub-agent`, `worker (this sense)`, `helper (this sense)` |
@@ -82,7 +82,7 @@ The owner may use any word for a thing (`speak-one-name-per-thing`); the glossar
 | fan-out | One session starts several agents at once, each in its own checkout. | `rule:parallelism-each-own-checkout` | — |
 | suite | Every test a check runs. | `rule:roles-each-layer-proves-once` | — |
 | mutation test | A script that breaks the code on purpose, one mutant at a time, to prove the tests catch each break. | `hooks/mutate_guard.py`, `janitor/mutate_sweep.py` | `mutation harness` |
-| red run | The recorded run of a test-author's new cases on the old code, where they fail. | `rule:roles-each-layer-proves-once` | `red proof` |
+| red run | The recorded run of a test-author's case on the old code, where it fails. The case extends the case that covers the claim, or is new only when none does (`test-practices` P12). | `rule:roles-each-layer-proves-once` | `red proof` |
 | step | One item of planned work on the roadmap. | `rule:speak-cite-id-plus-gloss` | — |
 | CI step | One `- name:` entry in a CI job. Always say "CI step", never a bare "step". | `lint/rule_audit.py` | — |
 | command | One command in a shell chain. One shell call holds one or more commands. | `docs/decisions/ask-commands-run-alone.md` | `command step` |

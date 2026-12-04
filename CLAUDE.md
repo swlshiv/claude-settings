@@ -28,7 +28,7 @@ wait for my grant.<!-- rule:roles-opus-shaped-say-so --> Owner raises Opus. The 
 `outcomes-tests-are-statements`, and the check that proves the task done—in the fewest words. It
 asks for a report that is succinct and kept to the big rocks. It may name a size for that
 report, sized to the choice it feeds.<!-- rule:roles-brief-contents --> Each layer proves a change once. A
-test-author writes the new cases first and shows them red on the old code. The builder changes
+test-author extends the case that covers the claim, or writes a new one only when none does (decision `test-practices` P12, extend before add), and shows it red on the old code. The builder changes
 product code until they go green. The merge check is the first proof of the head: the PR run or a lane-lint PASS. Main's run after a merge skips when a passing PR run proved that tree, and runs the suites the unproven commits reach when none did. A
 reviewer hunts bypasses and false alarms and never replays a passing run. The test-author's
 recorded red run is enough. A reviewer re-runs it only when that record is missing or
