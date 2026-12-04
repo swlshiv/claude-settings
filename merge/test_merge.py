@@ -1613,11 +1613,14 @@ class ConfirmIdleLanes(Env):
                         "scope: the kept hold does not print: %r" % report)
         self.assertTrue([line for line in report if line.startswith("unknown (archive slug")], "scope: no unknown line prints: %r" % report)
         self.assertEqual([line for line in report if line.startswith("session_")], [], "scope: a lane line prints: %r" % report)
+        self.assertTrue(report and ARCHIVE_SUMMARY.match(report[-1]), "scope: the report has no summary line to withhold: %r" % report)
         self.assert_landed(rc, out, err)
         self.assertEqual([line for line in out + err if "owed" in line], [], "a partly read list with no lane printed the owed line: %r" % (out + err))
         could = [line for line in out + err if "could not read" in line]
         self.assertEqual(len(could), 1, "a partly read list with no lane did not print one could-not-read line: %r" % (out + err))
         self.assertRegex(could[0], r"could not read the (idle lanes in the )?live file", "the could-not-read line names no list: %r" % could[0])
+        self.assertEqual([line for line in out + err if ARCHIVE_SUMMARY.match(line)], [],
+                         "a partly read list with no lane printed its archive summary line: %r" % (out + err))
 
     def test_read_at_equal_to_the_merge_time_prints_the_owed_line(self):
         # The boundary: "later than" is strict, so a readAt at the merge commit's own second is owed.
