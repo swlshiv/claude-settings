@@ -37,7 +37,7 @@ output style load in each session on each repo.
   not covered. The yes binds to the head the pull request had when the consultant relayed it. That binding
   rests on the runner passing that head as `--head`, and on the classifier reading the chat. The merge tool
   accepts a live head that equals the `--head` passed, or sits on it with only a Record-claim commit,
-  its revert, a page-only commit, or, on the default branch, clean merges of main. It does not check that `--head` against the relay.
+  its revert, a page-only commit (a commit whose files are all generated pages: the records page, the catalog, or a concept page; a catalog or concept page counts only when proven, and on this path a records-only one is carried by its shape alone; owner, 09:26 CST Dec 4, 2026, "yes"; decision `records-index-at-merge`), or, on the default branch, clean merges of main. It does not check that `--head` against the relay.
   `relayed_head_holds` in `merge/merge.py` reads no review record.
 - **Lane draft PR** (owner, 2026-11-12 17:19 CST; changed by owner, 12:58 CST Nov 16, "No now everyone merges",
   and 13:06 CST Nov 20, "let's lock that"; changed by owner, 14:46 CST Nov 23, 2026, ruling Q4 a; ruling Q2). Any lane that a coordinator or another lane started may open its own draft PR. It marks that PR
