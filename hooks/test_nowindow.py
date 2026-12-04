@@ -367,7 +367,7 @@ class GhStartsResolve(unittest.TestCase):
                 self.assertEqual(bare_gh_starts(src), want)
 
 
-# ShellJob: the shell-job keeper, end to end on Git Bash (decision stall-watch; plan rules R1 to R6). The hook
+# ShellJob: the shell-job keeper, end to end on Git Bash (decision windows-shell-job-keeper; plan rules R1 to R6). The hook
 # rewrites a background Bash call, Git Bash runs the rewrite, and the test ends the shell alone. Windows only.
 STALL_WATCH = os.path.join(HERE, "stall_watch.py")
 KEEPER = os.path.join(HERE, "_nowindow.py")
@@ -543,8 +543,8 @@ class ShellJob(unittest.TestCase):
 
     def test_ending_the_real_shell_alone_ends_every_child(self):
         # The shell writes its own Windows pid first (/proc/$$/winpid, the pid the keeper gets). The case ends that
-        # process, the child of the Git launcher, and not the launcher. Red on the pre-keeper commit 14eb536, where no
-        # keeper joins the shell to its job; the fallback runs the original unchanged there.
+        # process, the child of the Git launcher, and not the launcher. The keeper joins the shell to its job, so
+        # ending the shell alone must end every child; without that join, the children outlive the shell.
         shellpid = os.path.join(self.dir, "shellpid.txt")
         original = "cat /proc/$$/winpid > %s\n%s" % (shlex.quote(self.posix(shellpid)), self.original("hold"))
         rewritten = self.hook_rewrite(original) or original
