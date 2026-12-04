@@ -1543,6 +1543,8 @@ WINDOWS_CHECKERS = {
     wsl_split_tag_keeps_backslash_case,
     process_start_ms_case,
     process_start_ms_windows_case,
+    process_start_ms_windows_exited_case,
+    process_start_ms_windows_exit_code_unreadable_case,
     session_is_live_case,
     session_is_live_backwards_clock_step_case,
     worktree_live_session_unreadable_case,
