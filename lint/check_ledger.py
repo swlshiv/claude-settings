@@ -106,7 +106,7 @@ MONTH = (r"(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug
          r"|Nov(?:ember)?|Dec(?:ember)?)\b\.?")
 DATE = r"(?:%s\s+(\d{1,2})\b|(\d{4})-(\d{2})-(\d{2}))" % MONTH
 DATE_FOUND = re.compile(DATE)
-# `owner <h:mm>`, then an optional zone, then its date: `Dec 3`, `December 3, 2026` or `2026-12-03`.
+# `owner <h:mm>`, then an optional zone, then its date: a month name and a day, or a year-month-day with dashes.
 CITE_OWNER_DATED = re.compile(r"\bowner\s+(\d{1,2}:\d{2})\b(?:\s+[A-Za-z]{2,5})?[ ,]+" + DATE)
 MONTH_NUMBER = {name: number for number, name in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 BOM = b"\xef\xbb\xbf"
