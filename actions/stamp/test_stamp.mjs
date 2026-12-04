@@ -264,6 +264,17 @@ test("--check refuses a duplicate id", () =>
     assert.equal(problems.some((p) => p.includes("duplicate id D-001")), true);
   }));
 
+test("--check refuses a duplicate slug, naming both records", () =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/a.md", "---\nid: D-001\nslug: same\ntitle: A\ndate: 2026-01-01\n---\n\nBody.\n");
+    write(root, "docs/decisions/b.md", "---\nid: D-002\nslug: same\ntitle: B\ndate: 2026-01-02\n---\n\nBody.\n");
+    commit(root, "two records, one slug");
+
+    const problems = check(root, frontmatterConfig());
+    assert.equal(problems.some((p) => p.includes('duplicate slug "same"') && p.includes("docs/decisions/a.md") && p.includes("docs/decisions/b.md")), true, problems.join(" | "));
+  }));
+
 test("--check refuses a cite that points at no record", () =>
   withTempDir((root) => {
     initRepo(root);
