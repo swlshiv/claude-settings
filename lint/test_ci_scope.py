@@ -887,6 +887,14 @@ class Scope(FlagAsserts, unittest.TestCase):
         for p in ("hooks/mutate_shared.py", "hooks/config_watch.py"):
             with self.subTest(path=p):
                 self.assertFlags(run([p], existing=[p]), want_false=["shoot"])
+        # hooks/mutate_shared.py keeps every flag origin/main gives it, less shell_macos: checks_windows and sweep, because
+        # janitor/mutate_sweep.py imports it and sweep gates the Janitor sweep mutation test (checks.yml, the sweep fixture steps).
+        # No shell-macos suite reads it, so shell_macos stays off. Named failure: the hooks/* arm drops checks_windows and sweep.
+        got = run(["hooks/mutate_shared.py"], existing=["hooks/mutate_shared.py"])
+        want = {"checks_guard", "checks_macos", "checks_windows", "checks_windows_rest", "checks_windows_rest_2",
+                "checks_windows_sweep", "code", "guard", "lint_comment_narration", "lint_red_run", "sweep", "windows_guard"}
+        self.assertEqual({k for k in got if got[k] == "true"}, want,
+                         "hooks/mutate_shared.py flags are not origin/main's less shell_macos")
 
     # Named failure: a file the suite reaches sets `shoot` off, so a pull request that changes only that file skips the suite.
     # The scope asserts come first. Named failure: a walk that reaches too little passes every file below and proves nothing.
