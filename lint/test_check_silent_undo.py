@@ -1564,6 +1564,18 @@ class ShallowDeepen(unittest.TestCase):
         self.assertEqual(r.sh("rev-parse", "HEAD", cwd=sh), r.sh("rev-parse", "origin/" + branch, cwd=sh),
                          "premise: HEAD is not origin/%s" % branch)
 
+    def failed_deepen_clone(self, how):
+        """A shallow clone of the landed-PR fixture whose deepen fetch fails and so stays shallow. `remote_gone` removes origin;
+        `no_remote` points the clone at a path that is not there."""
+        r = landed_pr_repo(revert=True)
+        sh = r.shallow_clone("lane")
+        self.assert_shallow_clone(r, sh, "lane")
+        if how == "remote_gone":
+            shutil.rmtree(r.origin)
+        else:
+            r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
+        return sh
+
     def test_a_shallow_clone_is_deepened_and_its_silent_undo_is_found(self):
         r = landed_pr_repo(revert=True)
         sh = r.shallow_clone("lane")
@@ -1582,15 +1594,22 @@ class ShallowDeepen(unittest.TestCase):
     def test_a_failed_deepen_stays_unknown_and_refuses(self):
         for how in ("remote_gone", "no_remote"):
             with self.subTest(how=how):
-                r = landed_pr_repo(revert=True)
-                sh = r.shallow_clone("lane")
-                self.assert_shallow_clone(r, sh, "lane")
-                if how == "remote_gone":
-                    shutil.rmtree(r.origin)
-                else:
-                    r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
-                kind, msg = undo_outcome(sh)
+                kind, msg = undo_outcome(self.failed_deepen_clone(how))
                 self.assertEqual(kind, "Unread", "a failed deepen is not refused as Unread; the read is %s: %s" % (kind, msg))
+
+    def test_the_reason_flag_does_not_lift_a_shallow_clone_it_could_not_deepen(self):
+        import merge
+        for how in ("remote_gone", "no_remote"):
+            with self.subTest(how=how):
+                sh = self.failed_deepen_clone(how)
+                try:
+                    lifted = merge.undo_check(sh, "origin/main", unknown_ok="octopus read it")
+                except merge.Unread:
+                    continue
+                self.fail("the reason flag lifted a shallow clone it could not deepen (undo_check returned %r); it must refuse as Unread" % (lifted,))
+        r = landed_pr_repo(revert=True)  # control: the flag still lifts an unknown that is not a shallow clone
+        lifted = merge.undo_check(r.dir, "origin/nope", unknown_ok="control reason")
+        self.assertEqual(lifted, "control reason", "control: the reason flag does not lift a whole clone's unknown; it returned %r" % (lifted,))
 
     def test_control_full_clone_reads_both_fixtures(self):
         for revert, want in ((True, "Dropped"), (False, "clean")):
