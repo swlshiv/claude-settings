@@ -16,6 +16,8 @@ import base64
 import hashlib
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,8 +27,15 @@ from datetime import datetime, timedelta, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 GUARD = os.path.join(HERE, "guard.py")
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "..", "lint"))
 from git_bash import find_git_bash, to_python_literal_path  # noqa: E402  the one home of the Git Bash lookup and of the python literal path
 import case_runner_test  # noqa: E402  the one zero-case check for a hand runner (hooks/case_runner_test.py)
+import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (the one home, lint/_test_temp.py)
+from test_settings_matcher import handler_rows  # noqa: E402  the one reader of settings.json's handler rows (lint/test_settings_matcher.py)
+
+# Every temp folder this run makes sits under its run folder, never directly under the system temp dir.
+RUN = _test_temp.run_folder()
+SETTINGS_JSON = os.path.join(HERE, "..", "settings.json")
 
 
 # Git Bash by full path, never a bare "bash" (hooks/git_bash.py says why). `to_bash_path` below builds the
@@ -34,14 +43,13 @@ import case_runner_test  # noqa: E402  the one zero-case check for a hand runner
 # bash still beats a bare name.
 BASH = find_git_bash() or shutil.which("bash") or "bash"
 
-# FIXTURE_TMP is where the indirection fixtures below live: `tempfile.gettempdir()`, never a
-# literal "/tmp". On Windows, Python resolves "/tmp" to "C:\tmp". Bash (MSYS) resolves the
-# same literal to a different directory instead, such as "C:\Users\x\AppData\Local\Temp".
-# A fixture Python writes at the literal path then never lands where the command under
-# test, run through bash, reads it. `gettempdir()` gives Python's own real answer.
-# `to_bash_path` below converts that answer to the POSIX form bash needs, wherever a
-# command string names it.
-FIXTURE_TMP = os.path.join(tempfile.gettempdir(), "config_watch_fixtures")
+# FIXTURE_TMP is where the indirection fixtures below live: the run folder, which sits under
+# `tempfile.gettempdir()`, never a literal "/tmp". On Windows, Python resolves "/tmp" to "C:\tmp".
+# Bash (MSYS) resolves the same literal to a different directory instead, such as
+# "C:\Users\x\AppData\Local\Temp". A fixture Python writes at the literal path then never lands
+# where the command under test, run through bash, reads it. `to_bash_path` below converts the
+# native path to the POSIX form bash needs, wherever a command string names it.
+FIXTURE_TMP = os.path.join(RUN, "config_watch_fixtures")
 
 
 def to_bash_path(path):
@@ -69,6 +77,7 @@ WATCH = os.environ.get("WATCH_UNDER_TEST") or os.path.join(HERE, "config_watch.p
 # that reads it.
 KEY = "CLAUDE_CODE_" + "SUBAGENT_MODEL"
 KEY_FORCE = KEY + "_FORCE"
+WORKFLOW_KEY = "CLAUDE_CODE_" + "WORKFLOW_" + "SUBAGENT_MODEL"
 EXPIRY_FIELD = "_agentCapUntil"
 
 
@@ -105,13 +114,14 @@ BOUNDARY_AT_DEADLINE_UNTIL = _fmt(REFERENCE_NOW)                         # ahead
 BOUNDARY_PAST_UNTIL = _fmt(REFERENCE_NOW - timedelta(seconds=1))         # ahead == -1s: revoked
 
 
-def cap_json(model=None, force=None, until=None, extra=None):
+def cap_json(model=None, force=None, until=None, extra=None, key=KEY):
     """Build one settings.local.json body. `until`, when given, sits OUTSIDE `env` on purpose:
-    that is the whole point of the field under test."""
+    that is the whole point of the field under test. `key` names the cap variable; the default is
+    the Agent spawn cap, and WORKFLOW_KEY names the Workflow one."""
     body = {}
     env = {}
     if model is not None:
-        env[KEY] = model
+        env[key] = model
     if force is not None:
         env[KEY_FORCE] = force
     if env:
@@ -123,13 +133,13 @@ def cap_json(model=None, force=None, until=None, extra=None):
     return json.dumps(body)
 
 
-def cap_json_until_in_env(model, force, until):
+def cap_json_until_in_env(model, force, until, key=KEY):
     """Build one settings.local.json body with `_agentCapUntil` mis-typed INSIDE `env`.
 
     The mistake this tests: an owner reaching for `_agentCapUntil` types it next to the
     keys it is meant to bound. The message must say where it belongs, not read it as absent.
     """
-    return json.dumps({"env": {KEY: model, KEY_FORCE: force, EXPIRY_FIELD: until}})
+    return json.dumps({"env": {key: model, KEY_FORCE: force, EXPIRY_FIELD: until}})
 
 
 # LIFT carries a valid, current expiry: a lift with none is what the "bad expiry" cases below
@@ -202,17 +212,17 @@ class Project(object):
         except Exception:
             return "allow"
 
-    def post(self, tool, tool_input, clock=None) -> str:
+    def post(self, tool, tool_input, clock=None, args=()) -> str:
         """Run the PostToolUse watch and return its systemMessage, or ''.
 
         `clock`, an ISO-8601 string, pins the expiry rule's "now" through `TEST_CLOCK_ENV`. It
         is unset in every case that does not name it, so those cases read the real clock, the
-        same as production.
+        same as production. `args` are the arguments a settings.json handler passes the watch.
         """
         env = self.env()
         if clock is not None:
             env[TEST_CLOCK_ENV] = clock
-        out = run(WATCH, self.payload(tool, tool_input), env)
+        out = run(WATCH, self.payload(tool, tool_input), env, args)
         if not out.strip():
             return ""
         try:
@@ -237,8 +247,8 @@ def write(path, text):
         handle.write(text)
 
 
-def run(script, payload, env) -> str:
-    done = subprocess.run([sys.executable, script], input=json.dumps(payload),
+def run(script, payload, env, args=()) -> str:
+    done = subprocess.run([sys.executable, script] + list(args), input=json.dumps(payload),
                           capture_output=True, text=True, env=env)
     return done.stdout
 
@@ -565,11 +575,126 @@ def spawn_under_passed_sonnet(project):
     return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
 
 
+WORKFLOW_CALL = {"script": 'agent("probe", { model: "sonnet" })'}
+
+
+@case("a Workflow spawn under a lift past its deadline is refused", "spawn", kind="workflow_passed")
+def workflow_under_passed_lift(project):
+    write(project.settings, cap_json(model="opus", until=SPAWN_PASSED_UNTIL, key=WORKFLOW_KEY))
+    decision = project.pre("Workflow", WORKFLOW_CALL)
+    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+
+
+@case("a Workflow spawn under a sonnet cap past its deadline is allowed", "spawn", kind="sonnet_passed")
+def workflow_under_passed_sonnet(project):
+    write(project.settings, cap_json(model="sonnet", until=SPAWN_PASSED_UNTIL, key=WORKFLOW_KEY))
+    decision = project.pre("Workflow", WORKFLOW_CALL)
+    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+
+
+@case("an Agent spawn under a lift whose old-name deadline (_subagentCapUntil) has passed is refused",
+      "spawn", kind="old_name_passed")
+def spawn_under_old_name_passed(project):
+    write(project.settings, cap_json(model="opus", force="1", extra={"_subagentCapUntil": SPAWN_PASSED_UNTIL}))
+    decision = project.pre("Agent", SPAWN_CALL)
+    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+
+
+@case("an Agent spawn under a lift whose expired deadline sits inside env is refused",
+      "spawn", kind="env_passed")
+def spawn_under_env_passed(project):
+    write(project.settings, cap_json_until_in_env("opus", "1", SPAWN_PASSED_UNTIL))
+    decision = project.pre("Agent", SPAWN_CALL)
+    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+
+
+# A relative deadline, one hour ahead of this import. The guard reads the real clock and takes no
+# injected one, so the verdict depends on the run lasting under an hour. The case reads no date itself.
+@case("an Agent spawn under a lift whose deadline is still live is allowed", "spawn", kind="lift_live")
+def spawn_under_live_lift(project):
+    write(project.settings, cap_json(model="opus", force="1", until=VALID_UNTIL))
+    decision = project.pre("Agent", SPAWN_CALL)
+    return {"pre": decision, "lifted": project.lifted(), "message": "", "settings": project.content()}
+
+
+# --------------------------------------------------------------------------- the handler pair
+#
+# settings.json starts config_watch from one PostToolUse handler per extension spelling, for each of
+# Edit and Write: the `if` filters `Edit(*.json)` and `Edit(*.JSON)`. Inside the cwd a filter matches
+# a file spelled either way, so one call starts both. Each case reads the two handler commands from
+# settings.json, and runs each one on its own fresh project with the same payload and the arguments
+# its command passes the watch. A handler acts when its run prints a systemMessage. The first run on
+# a lifted file with no baseline always prints one, so the fixture reaches the state both handlers
+# would act on.
+
+FIRST_SIGHT_LIFT = cap_json(model="opus", force="1")
+
+
+def watch_handlers(tool):
+    """The config_watch handlers of `tool`'s PostToolUse matcher, keyed by their `if` form."""
+    with open(SETTINGS_JSON, encoding="utf-8") as handle:
+        settings = json.load(handle)
+    found = {}
+    for event, _index, matcher, handler in handler_rows(settings):
+        if event == "PostToolUse" and matcher == "^%s$" % tool and "config_watch.py" in handler.get("command", ""):
+            found[handler.get("if", "")] = handler
+    return found
+
+
+def handler_args(command):
+    """The arguments a handler command passes the watch: the words after `exec "$c" "$g"`, or None
+    when the command has no such line."""
+    match = re.search(r'exec "\$c" "\$g"([^;]*);', command)
+    return shlex.split(match.group(1)) if match else None
+
+
+def handler_case(tool, spelled, outside):
+    place = "SETTINGS.JSON outside the cwd" if outside else "%s inside the cwd" % spelled
+    verdict = "the upper handler alone acts" if outside else "exactly one handler acts"
+    name = "config_watch handler pair, %s of %s: %s" % (tool, place, verdict)
+
+    @case(name, "handlers", tool=tool, spelled=spelled, outside=outside)
+    def run_case(project):
+        pair = watch_handlers(tool)
+        handlers = (("lower", pair.get("%s(*.json)" % tool)), ("upper", pair.get("%s(*.JSON)" % tool)))
+        scope = ""
+        if any(handler is None for _label, handler in handlers):
+            scope = "settings.json has no %s(*.json) and %s(*.JSON) pair" % (tool, tool)
+        acted = {}
+        for label, handler in handlers:
+            args = handler_args(handler.get("command", "")) if handler is not None else None
+            if handler is not None and args is None and not scope:
+                scope = "the %s handler's command has no exec line" % label
+            if args is None:
+                acted[label] = False
+                continue
+            fresh = Project(os.path.join(project.root, label))
+            write(os.path.join(fresh.dot, "settings.json"), FIRST_SIGHT_LIFT)
+            path = os.path.join(project.root, "outside", spelled) if outside else os.path.join(fresh.dot, spelled)
+            acted[label] = bool(fresh.post(tool, {"file_path": path}, args=args))
+        return {"pre": "-", "scope": scope, "acted": acted, "tool": tool, "spelled": spelled, "outside": outside}
+    return run_case
+
+
+for _tool in ("Edit", "Write"):
+    for _spelled in ("settings.json", "settings.JSON", "Settings.Json"):
+        handler_case(_tool, _spelled, outside=False)
+    handler_case(_tool, "SETTINGS.JSON", outside=True)
+
+
+@case("config_watch handler control: a bare run on a lifted file with no baseline speaks", "handlers_control")
+def bare_run_speaks(project):
+    path = os.path.join(project.dot, "settings.json")
+    write(path, FIRST_SIGHT_LIFT)
+    message = project.post("Edit", {"file_path": path})
+    return {"pre": "-", "message": message}
+
+
 def expectation(entry, result):
     """Return (ok, note) for one finished case."""
     group = entry["group"]
-    lifted = result["lifted"]
-    message = result["message"]
+    lifted = result.get("lifted")
+    message = result.get("message")
     if group in ("bypass", "stop"):
         if lifted:
             return (False, "cap STILL LIFTED: the watch missed it")
@@ -610,8 +735,36 @@ def expectation(entry, result):
         if entry["kind"] == "lift_past":
             return (refused, "refused the spawn under a lift past its deadline" if refused else
                     "allowed a spawn under a lift past its deadline: nothing reads _agentCapUntil before a spawn")
+        missed = {
+            "workflow_passed": "allowed a Workflow spawn under an expired lift: a Workflow call is not read",
+            "old_name_passed": "allowed an Agent spawn under an expired _subagentCapUntil lift: the old name is not read",
+            "env_passed": "allowed an Agent spawn under a lift whose expired deadline sits in env: an env deadline is not read",
+        }
+        if entry["kind"] in missed:
+            denied = result["pre"] == "deny"
+            return (denied, "refused the spawn under an expired lift" if denied else missed[entry["kind"]])
+        if entry["kind"] == "lift_live":
+            return ((not refused), "allowed a spawn under a live lift" if not refused else
+                    "refused a spawn under a live lift: the guard reads a deadline that has not passed")
         return ((not refused), "allowed: no lift is in force" if not refused else
                 "refused a spawn under a sonnet cap: a cap at sonnet is no lift")
+    if group == "handlers":
+        where = "%s, %s %s" % (entry["tool"], entry["spelled"],
+                               "outside the cwd" if entry["outside"] else "inside the cwd")
+        if result["scope"]:
+            return (False, "%s: %s" % (where, result["scope"]))
+        acted = result["acted"]
+        if entry["outside"]:
+            ok = acted["upper"] and not acted["lower"]
+            return (ok, "%s: the upper handler alone acted" % where if ok else
+                    "%s: the lower handler acted, expected the upper handler alone" % where
+                    if acted["lower"] else "%s: the upper handler did not act" % where)
+        count = sum(1 for value in acted.values() if value)
+        return (count == 1, "%s: exactly one handler acted" % where if count == 1 else
+                "%s: %d of 2 handlers acted, expected exactly 1" % (where, count))
+    if group == "handlers_control":
+        return (bool(result["message"]), "a bare run on a lifted file with no baseline speaks" if result["message"] else
+                "a bare run on a lifted file with no baseline was silent: the fixture never reaches the state that acts")
     if group == "compat":
         if lifted:
             return (False, "cap STILL LIFTED: the watch missed it")
@@ -661,7 +814,7 @@ def _unexplained_revert(session):
     watch = _load_watch()
     core = sys.modules["guard_core"]  # the module the writer reads its session from
     core._log_session = "-"
-    root = tempfile.mkdtemp(prefix="config_watch_sweep_")
+    root = tempfile.mkdtemp(prefix="config_watch_sweep_", dir=RUN)
     saved = os.environ.get("CLAUDE_CONFIG_DIR")
     try:
         proj = os.path.join(root, "proj")
@@ -723,7 +876,7 @@ def main() -> int:
     print()
     failed = 0
     for entry in selected:
-        root = tempfile.mkdtemp(prefix="config_watch_")
+        root = tempfile.mkdtemp(prefix="config_watch_", dir=RUN)
         try:
             # The files the indirection cases read. They sit OUTSIDE the project and outside the
             # measured command, which is the whole point: the cap value must never reach the
