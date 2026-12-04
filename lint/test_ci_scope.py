@@ -581,11 +581,12 @@ class Scope(FlagAsserts, unittest.TestCase):
 
     # lint/_clause.py: report_guard.py imports it, and test_clause.py is its suite. It sits in the hooks/* arm of ci-scope.sh,
     # so an edit turns on that arm's jobs and no merge job (only the transcript reader and guard_log_report.py reach that one).
+    # The sim-test suite reads _clause.py too, so an edit also sets shell_macos (ci-scope.sh's sim-test list).
     # An edit, not a new file: a new file under lint/ also turns on the landed-dir jobs, which is another arm's rule.
     def test_clause_parser_change_selects_the_jobs_the_arm_names(self):
         self.assertEqual(self.true_set(run(["lint/_clause.py"], existing=["lint/_clause.py"])),
-                         {"checks_windows_rest", "checks_macos", "code", "guard", "shoot"},
-                         "lint/_clause.py must select the hooks/* arm's jobs and no merge job")
+                         {"checks_windows_rest", "checks_macos", "shell_macos", "code", "guard", "shoot"},
+                         "lint/_clause.py must select the hooks/* arm's jobs, shell_macos for the sim-test suite, and no merge job")
 
     # Guard family: hooks/guard_<anything>.py is split out of hooks/guard.py. Each sibling must set
     # exactly the flags guard.py sets, as a new file and as an edit. Today the generic hooks/* rule
