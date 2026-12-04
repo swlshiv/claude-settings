@@ -72,7 +72,7 @@ Applies to: guards and checks.
 
 P12. Extend before add. Before a test-author writes a case, it searches the suite for the case that covers the behaviour. It adds a row or parameter to that case's table or fixture, or re-points that case. It writes a new case only when none covers the behaviour. Red first either way (P2, red on a named old commit). Each failure names one cause (P4). A row added to an existing case counts as a case.
 - Owner, 2026-12-03 19:38 CST, via Degen, in part: "it should be more like how decisions are done where if it's relevant it just expands/rewrites a current decision (i think it does osmething like that) and only when like past work isn't there then it makes a new thing".
-The rest is our reading, not the owner's words. A ruling needs a red case only when it changes behaviour a test can reach, pinned by extension. A process ruling names its home instead (decision `rulings-declare-kind`).
+The rest is our reading, not the owner's words. A ruling needs a red case only when it changes behaviour a test can reach. The red case extends an existing case where one covers the behaviour. A process ruling names its home instead (decision `rulings-declare-kind`).
 Applies to: every test-author case that adds or extends a test.
 
 P2 (red on a named old commit) is held by lint/check_red_run.py (decision red-run-trailer-on-test-commits).

@@ -33,7 +33,7 @@ Tries. You get three tries on Sonnet. Try 1 builds the change. Try 2 fixes the f
 
 Builders do not edit tests or test config. The guard refuses an Edit or Write on a test path,
 and the reviewer flags any test path in your diff. A refusal is final. Never write a refused
-path another way, such as with a shell command or a script. A test-author extends the case that covers the claim, or writes a new one only when none does (decision `test-practices` P12), and shows it red. Report any other test change you need. A test conflict in a merge is yours
+path another way, such as with a shell command or a script. A test-author extends the case that covers the behaviour, or writes a new one only when none does (decision `test-practices` P12, extend before add), and shows it red. Report any other test change you need. A test conflict in a merge is yours
 to resolve: keep every case from both parents. The guard refuses a lost, changed, skipped or new case,
 any test config beyond one parent's version, and any mutation test. Those go to a test-author, so run
 `git merge --abort` and report.
