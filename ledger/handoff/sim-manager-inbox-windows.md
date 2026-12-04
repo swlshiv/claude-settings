@@ -2285,3 +2285,80 @@ approved
 ```
 Check-in for PR 4277 (86e PR 1, branch judge-hooks-app-limit, draft, head 96bafb2b6c = clean merge of main over f444c7b50e, pushed 13:36 CST; record posted for e3cc7d3353): read its check runs on 96bafb2b6c by REST (both pages if over 100). When the draft run of lane-touched-tests is done with none red and no ready pass is out, run `~/.claude/bin/merge 4277 --ready > ready-4277c.txt 2>&1` in the background, Read the output, `gh pr ready 4277 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, MAIL THE SHA to the Mac, tell guard-split (PR 4282 waits). If a shard is red or capped again, read its log first and tell the owner. If still running, one more check-in.
 ```
+### 2026-12-04 14:29 CST (UTC-06:00)
+```
+Check-in for PR 4277 (86e PR 1, draft, head 96bafb2b6ccebe0ec45c75496b71d994b67e0569; record posted for e3cc7d3353): at 14:17 CST the three Linux shards and macOS of its draft run were green and `run (windows-latest)` was still in progress (started 13:36 CST). Read that check run by REST. When it is done green and no ready pass is out, run `~/.claude/bin/merge 4277 --ready > ready-4277c.txt 2>&1` in the background, Read the output, `gh pr ready 4277 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, MAIL THE SHA to the Mac, tell guard-split (PR 4282 waits). If it is red or capped, read its log first and tell the owner. If still running, one more check-in.
+```
+### 2026-12-04 14:34 CST (UTC-06:00)
+```
+Check-in for PR 4285 (89e PR 2, draft, head 7407d0c7c05aae5b77c3dc708b67aec576c45bec = merge of main over the round-3 head, fix check PASS, record posted 13:57 CST): read its check runs on that head by REST (both pages if over 100). When the draft run is done with none red and no ready pass is out (the win-lint lane held the slot for PR 4303 and PR 4304; check it sent "slot back"), run `~/.claude/bin/merge 4285 --ready > ready-4285.txt 2>&1` in the background, Read the output, `gh pr ready 4285 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, mail the Mac; then notes for F25 to F27. If a job is red, read its log first. If still running, one more check-in.
+```
+### 2026-12-04 15:19 CST (UTC-06:00)
+- fb-1519-1 [question] -> answered
+```
+back after a couple of hours. status?
+```
+### 2026-12-04 15:27 CST (UTC-06:00)
+```
+Check-in for PR 4277 (86e PR 1, draft, head f5f6fea23, pushed by its ready pass at 14:41 CST; the pass passed on that head but the ready-mark guard did not count it because it ran inside a compound command; a re-run was refused while the head's draft run 47421093152 was unfinished). If the owner typed `override` meanwhile, `gh pr ready 4277 --repo swlshiv/claude-settings` alone is already done or to do. Else: read the draft run on the head by REST; when done green and no pass is out, run `~/.claude/bin/merge 4277 --ready > <scratchpad>/ready-4277e.txt 2>&1` AS ITS OWN COMMAND (no cd, no echo, no chain) in the background, Read the output, then `gh pr ready 4277 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, MAIL THE SHA to the Mac, tell guard-split (PR 4282 waits). If still running, one more check-in.
+```
+### 2026-12-04 15:30 CST (UTC-06:00)
+- fb-1530-1 [question] -> answered (why a compound command ran and the guard did not count it: an audit reads the guard's matcher; a gap item goes on the sheet)
+- fb-1530-2 [note] -> once:ready mark of PR 4277 ("yes override 15m"; the guard still refused, so no act rested on it) repeats inbox:fcd74fd0@2026-12-04 10:11
+- fb-1530-3 [standing] -> handoff (question 102, on 102a "approved": delete the touched-tests job's 60-minute cap in PR 4306; home decisions hang-stop and ci-job-caps with that PR) repeats inbox:fcd74fd0@2026-12-04 10:11
+- fb-1530-4 [question] -> answered (103a is the second refuter's own simpler route) repeats inbox:fcd74fd0@2026-12-04 10:11
+```
+<!-- reply 4 -->
+> PR 4277 (judge hooks to the 600 s limit): its three-shard draft run was green and its ready pass passed, but I ran the pass inside a compound command, so the ready-mark guard did not count it. That costs one more draft run unless you type override. The guard exists and worked; my handoff now says to run the pass alone.
+
+why did the compound command work and then the guard not count it that sounds like a gap of its own?
+
+<!-- reply -->
+> override for PR 4277's ready mark: yours because only your typed word lifts a guard's refusal; check: the guard ready-mcp-mark-guard refused gh pr ready 4277 at 14:41 CST.
+
+yes override 15m
+
+<!-- reply -->
+> 102a (my pick): delete the cap in PR 4306. Gain: no healthy shard is cut by a number we chose. Lose: a busy loop could burn up to 6 hours of runner time.
+
+approved
+
+<!-- reply -->
+> 103a (my pick): the first PR refuses n/a and demands a backed none found, with no resolver yet. Gain: the proven hole closes at no added cost per spawn. Lose: the shared resolver waits for a check that needs it.
+
+did this go through a refuter?
+
+
+
+```
+### 2026-12-04 15:32 CST (UTC-06:00)
+- fb-1532-1 [question] -> answered (are categorized overrides landed: the scoped override is PR 4263, not merged)
+```
+<!-- reply 1 -->
+> Type override 15m as a message of its own, with nothing else in it, if you still want PR 4277 marked now: yours because only your typed word lifts a guard's refusal; check: the guard refused gh pr ready 4277 again at 15:30 CST after your reply.
+
+are categorized overrides not yet landed?
+
+
+
+```
+### 2026-12-04 15:33 CST (UTC-06:00)
+- fb-1533-1 [standing] -> handoff (question 103, on 103a "ok 103a is fine": the first PR of step:cite-resolver-one-home refuses n/a and demands a backed none found, with no resolver yet)
+```
+<!-- reply 1 -->
+> : 103a (first
+
+ok 103a is fine
+
+
+
+```
+### 2026-12-04 15:39 CST (UTC-06:00)
+```
+Check-in for PR 4277 (86e PR 1, draft, head f5f6fea23): at 15:27 CST its draft run 47421093152 was green on macOS and all three Linux shards; `run (windows-latest)` was still in progress (started 14:41 CST; the last one took 44 min). No `override` was typed by 15:27. Read that leg by REST. When green and the slot is back from the lane worker (PR 4300, Go 15:28), run `~/.claude/bin/merge 4277 --ready > /c/Users/ShivamSemwal/AppData/Local/Temp/claude/650500ca57419506/fcd74fd0-e16f-4087-8b1b-a1b41ce392eb/scratchpad/ready-4277e.txt 2>&1` AS ITS OWN COMMAND in the background, Read the output, then `gh pr ready 4277 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, MAIL THE SHA to the Mac, tell guard-split (PR 4282 waits). Note: if the pass merges main again it pushes a new head and a new draft run starts; the pass in that same run counts for the mark (mark right after it, once the draft run shows). If still running, one more check-in.
+```
+### 2026-12-04 15:48 CST (UTC-06:00)
+- fb-1548-1 [note] -> not-a-grant (a check-in this session set for itself, not the owner's words) repeats inbox:fcd74fd0@2026-12-04 14:34
+```
+Check-in for PR 4285 (89e PR 2, draft, head 64e41b69ac1c5a0ca258ffabd71574658cec1dc8, pushed about 15:00 CST; fix check PASS; record posted 15:05 CST): read its draft run on that head by REST. When done green and no ready pass is out, run `~/.claude/bin/merge 4285 --ready > /c/Users/ShivamSemwal/AppData/Local/Temp/claude/650500ca57419506/fcd74fd0-e16f-4087-8b1b-a1b41ce392eb/scratchpad/ready-4285b.txt 2>&1` AS ITS OWN COMMAND (no cd, no chain, no echo) in the background, Read the output; if it merges main again, read that merge for lines lost from merge/test_merge.py by hand (the Drops-lines trailer now hides them from the silent undo check); then `gh pr ready 4285 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, mail the Mac; then notes for F25 to F27 and step:page-only-grant-lines-align (100a). If still running, one more check-in.
+```
