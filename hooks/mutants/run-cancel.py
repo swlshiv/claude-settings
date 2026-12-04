@@ -17,6 +17,6 @@ ROWS = [
      "guard", "every job is completed, is refused"),
     ("run-cancel: a failed jobs read is refused, so a cancel the guard could not read is refused as well",
      '        print(RUN_CANCEL_WARNING % cap_safe(why, 120), file=sys.stderr)\n        return',
-     '        guard_core.refuse(tool, "deny", "run-cancel", "the jobs read failed", "cancel run %s: the jobs read failed" % run)',
+     '        guard_core.refuse(tool, "deny", "run-cancel", "the jobs read failed", "cancel run %s: the jobs read failed" % run)',  # glossary-ok: "deny" is the hook API's decision value, which the guard emits
      "guard", "the jobs read fails, is allowed"),
 ]
