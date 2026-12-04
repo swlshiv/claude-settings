@@ -202,6 +202,17 @@
       "note": "A Read with allow_large can go past it."
     },
     {
+      "id": "ready-mark-head-read",
+      "value": 2.868,
+      "unit": "s",
+      "samples": 40,
+      "imposer": "GitHub REST read time, measured",
+      "source": "Set 1, under a full CI loop on this PC, Dec 2-3: 20 samples, in one fresh Python process run through `verdict python -I`, on this Windows machine, 2026-12-03 00:29 CST. Each sample is timed with time.monotonic around the whole head-read block of rule ready-mcp-mark-guard: host = merge_module().Host(repo=None, cwd=<clone>); number = host.pr_number(\"4180\"); host.pr(int(number)). Readings in s, in run order: 2.868 (cold), 1.802, 0.763, 0.854, 0.839, 0.854, 0.839, 0.772, 0.850, 0.782, 0.789, 0.862, 0.816, 0.746, 0.807, 0.852, 0.815, 0.838, 0.930, 1.046; max 2.868, median 0.839, n 20. Set 2, machine not idle, 2026-12-03 04:17 CST: the full CI loop had stopped, but other agents' `run_tests --changed` and guard test runs were live in other trees, CPU 36-37% in three 1 s readings just before. The same block, 20 samples, on a checkout of a5dc515df9 (the head of PR 4180), in one fresh Python process run through `verdict python -I`; the script mirrors the block above and imports merge_module from hooks/guard_merge.py. Readings in s, in run order: 1.808 (cold), 0.830, 0.864, 0.761, 0.815, 0.792, 0.827, 0.749, 0.783, 0.765, 0.839, 0.796, 0.891, 0.825, 0.984, 0.964, 0.751, 0.738, 0.791, 0.762; max 1.808, median 0.805, n 20. Over all 40 samples (n = 40): max 2.868, median 0.826.",
+      "date": "2026-12-03",
+      "source_kind": "outside-measured",
+      "note": "Owner ruling 65a (\"ya\", 11:17 CST Dec 3 2026). The value is the max over all 40 samples (set 1 and set 2 together), because the reserve must cover a loaded machine too; that is the re-measure lane's pick, owner to confirm. It equals set 1's max, so the value did not change. The agent scan stops once the call's budget left is at or below it, so the head read that follows keeps its time. Measured on Windows only: Mac and cloud are unmeasured. A shell selector that is a branch or empty adds a pull request list read, which this block did not time."
+    },
+    {
       "id": "review-rounds",
       "value": 3,
       "unit": "rounds",
