@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests for bin/sim-test. CI runs this under /bin/bash (3.2) and under bash on PATH (shell-macos job).
+# Tests for bin/sim-test. CI runs this under /bin/bash (3.2) and under bash on PATH in the shell-macos jobs, which skip pull requests.
+# On a pull request, the ubuntu checks-rest job runs it under bash on PATH when shell_macos is set.
 # SIM_TEST=PATH picks the script under test; the default is bin/sim-test in this repo. A red run points it at a stub.
 # No real simulator or xcodebuild is touched. xcrun, xcodebuild, top and mkdir are PATH shims, and the tool runs under
 # a temp HOME with no CLAUDE_CONFIG_DIR. Temp files follow decisions/test-temp-standard.md: one run folder <pid>-<UUID>
