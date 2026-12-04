@@ -73,9 +73,18 @@ HOLD_MS = 30000  # the held child writes "done" only after this, far later than 
 HARNESS_CAP = HOLD_MS // 1000 + 30  # a hang guard for the harness call, never a timing check
 
 STUB_SITE = r'''
-import json, os, subprocess
+import itertools, json, os, subprocess, uuid
 _real_run = subprocess.run
 _real_popen = subprocess.Popen
+_seq = itertools.count()
+
+
+def _record(entry):
+    """One file per call under SM_RECORD. No two writers share a file, so no line is cut; the name sorts in call order."""
+    folder = os.environ["SM_RECORD"]
+    os.makedirs(folder, exist_ok=True)
+    with open(os.path.join(folder, "%06d-%s.json" % (next(_seq), uuid.uuid4().hex)), "x", encoding="utf-8") as f:
+        f.write(json.dumps(entry))
 
 
 class _RecordingPopen(_real_popen):
@@ -85,8 +94,7 @@ class _RecordingPopen(_real_popen):
         try:
             argv = [str(x) for x in args] if isinstance(args, (list, tuple)) else [str(args)]
             if argv and os.path.basename(argv[0]).lower() in ("git", "git.exe"):
-                with open(os.environ["SM_RECORD"], "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"argv": argv, "kind": "git"}) + "\n")
+                _record({"argv": argv, "kind": "git"})
         except Exception:
             pass  # a record that cannot be written never stops the git start
         _real_popen.__init__(self, args, *a, **kw)
@@ -102,8 +110,7 @@ def _fake_run(argv, **kwargs):
     prompt = kwargs.get("input") or b""
     prompt = prompt.decode("utf-8", "replace") if isinstance(prompt, bytes) else str(prompt)
     kind = "wording" if prompt.startswith("Judge this SendMessage call") else "busy"
-    with open(os.environ["SM_RECORD"], "a", encoding="utf-8") as f:
-        f.write(json.dumps({"argv": list(argv), "kind": kind}) + "\n")
+    _record({"argv": list(argv), "kind": kind})
     if os.environ.get("SM_MODEL_FAIL"):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
     answer = os.environ["SM_WORDING_ANSWER" if kind == "wording" else "SM_ANSWER"]
@@ -117,9 +124,11 @@ with open(os.path.join(os.environ["SM_LOADED_DIR"], "loaded"), "w", encoding="ut
 '''
 
 FAKE_CLAUDE = r'''
-import json, os, sys
-with open(os.environ["SM_RECORD"], "a", encoding="utf-8") as f:
-    f.write(json.dumps({"argv": sys.argv[1:]}) + "\n")
+import json, os, sys, uuid
+folder = os.environ["SM_RECORD"]
+os.makedirs(folder, exist_ok=True)
+with open(os.path.join(folder, "000000-%s.json" % uuid.uuid4().hex), "x", encoding="utf-8") as f:
+    f.write(json.dumps({"argv": sys.argv[1:]}))
 if os.environ.get("SM_AGENTS_FAIL"):
     sys.exit(1)
 if "-p" in sys.argv:
@@ -226,6 +235,17 @@ def argv_lines(path, kind=None):
     return [r["argv"] for r in rows if kind is None or r.get("kind") == kind]
 
 
+def record_lines(folder, kind=None):
+    """The argv of each call record under one folder, in call order, of one kind (or of all kinds)."""
+    if not os.path.isdir(folder):
+        return []
+    rows = []
+    for name in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, name), encoding="utf-8") as f:
+            rows.append(json.load(f))
+    return [r["argv"] for r in rows if kind is None or r.get("kind") == kind]
+
+
 def read_text(path):
     if not os.path.exists(path):
         return None
@@ -244,13 +264,13 @@ class Run:
         self.started = os.path.exists(os.path.join(base, "started.flag"))  # the hold child's first act
         self.done = os.path.exists(os.path.join(base, "done.flag"))  # the hold child's last act
         self.word = read_text(os.path.join(base, "word.txt"))  # the state the stub printed, if it got that far
-        self.calls = argv_lines(os.path.join(base, "calls.jsonl"))
+        self.calls = record_lines(os.path.join(base, "calls"))
         self.reader_calls = argv_lines(os.path.join(base, "reader.jsonl"))
-        self.model_calls = [a for a in argv_lines(os.path.join(base, "calls.jsonl"), "busy") if "-p" in a]  # the busy judge
-        self.wording_calls = [a for a in argv_lines(os.path.join(base, "calls.jsonl"), "wording") if "-p" in a]
+        self.model_calls = [a for a in record_lines(os.path.join(base, "calls"), "busy") if "-p" in a]  # the busy judge
+        self.wording_calls = [a for a in record_lines(os.path.join(base, "calls"), "wording") if "-p" in a]
         self.log = read_text(os.path.join(base, "config", "guard.log")) or ""
         self.agents_calls = [a for a in self.calls if a[:2] == ["agents", "--json"]]
-        self.git_starts = argv_lines(os.path.join(base, "calls.jsonl"), "git")
+        self.git_starts = record_lines(os.path.join(base, "calls"), "git")
         self.rulings_reads = [a for a in self.git_starts if any("roadmap" in x for x in a)]  # any git start naming the roadmap
 
     def deny(self):
@@ -300,7 +320,7 @@ def run_hook(stdin_text, rows=None, answer=ALLOW, model_fail=False, agents_fail=
         "PATH": STUB_DIR + os.pathsep + os.environ.get("PATH", ""),
         "PYTHONPATH": STUB_DIR,
         "SM_LOADED_DIR": base,
-        "SM_RECORD": os.path.join(base, "calls.jsonl"),
+        "SM_RECORD": os.path.join(base, "calls"),
         "SM_AGENTS_FILE": agents,
         "SM_ANSWER": answer,
         "SM_WORDING_ANSWER": wording,
@@ -861,12 +881,12 @@ def case_git_popen_is_recorded():
     base = os.path.join(ROOT, "git-canary")
     os.makedirs(base)
     env = {k: v for k, v in os.environ.items() if not k.startswith(("SM_", "GIT_"))}
-    env.update({"PYTHONPATH": STUB_DIR, "SM_LOADED_DIR": base, "SM_RECORD": os.path.join(base, "calls.jsonl")})
+    env.update({"PYTHONPATH": STUB_DIR, "SM_LOADED_DIR": base, "SM_RECORD": os.path.join(base, "calls")})
     code = ("import subprocess\n"
             "subprocess.run(['git', '--version'], capture_output=True)\n"
             "subprocess.Popen(['git', '--version'], stdout=subprocess.DEVNULL).wait()\n")
     subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=60)
-    starts = argv_lines(os.path.join(base, "calls.jsonl"), "git")
+    starts = record_lines(os.path.join(base, "calls"), "git")
     check("git recorder (canary): the stub loaded, and subprocess.run and Popen each recorded one git start",
           os.path.exists(os.path.join(base, "loaded")) and len(starts) == 2, "starts=%r" % starts)
 
