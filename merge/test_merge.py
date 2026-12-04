@@ -28119,11 +28119,21 @@ class PageOnlyRecordCarry(ReviewEnv, RecordsEnv):
         tool = self.concept_commit(stale)
         text = subprocess.run(["git", "show", f"{tool}:{CONCEPT_PAGE}"], cwd=self.co, capture_output=True).stdout.decode("utf-8")
         self.assertIn("Purpose: keep the merge pilot small.", text, "fixture: the concept page the generator wrote has no purpose line to edit")
-        hand = self.generated_commit(stale, {CONCEPT_PAGE: text.replace("Purpose: keep the merge pilot small.", "Purpose: a hand edit.")}, generate=False)
+        hand = self.generated_commit(stale, {CONCEPT_PAGE: text.replace("Purpose: keep the merge pilot small.", "Purpose: a hand edit.").encode("utf-8")}, generate=False)  # bytes: put_lf writes text in the platform codepage
         self.facts(fx, [stale, hand])
         self.assert_page_scope(hand, stale, files=[CONCEPT_PAGE])
         self.reviewed_line(self.record_at(fx, hand, stale), hand, "stale",
                            "a concept page with its prose edited outside the generated block must not carry the record")
+        with self.subTest("a line added outside the generated block does not carry the record"):
+            extra = "A hand line added outside the block.\n"
+            added_text = text.replace("Purpose: keep the merge pilot small.\n", "Purpose: keep the merge pilot small.\n" + extra)
+            self.assertEqual(added_text.count(extra), 1, "fixture: the added line is not in the concept page once")
+            self.assertEqual(added_text.replace(extra, ""), text, "fixture: removing the added line does not give back the generator's page")
+            added = self.generated_commit(stale, {CONCEPT_PAGE: added_text.encode("utf-8")}, generate=False)  # bytes: the dash must stay UTF-8, as the generator writes it
+            self.facts(fx, [added])
+            self.assert_page_scope(added, stale, files=[CONCEPT_PAGE])
+            self.reviewed_line(self.record_at(fx, added, stale), added, "stale",
+                               "a concept page with one line added outside the generated block must not carry the record")
 
     def walked_lane_head(self, head):
         """head_under_claims as the confirm calls it, on the default base."""
