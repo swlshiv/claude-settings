@@ -2058,3 +2058,7 @@ CI check-in for PR 4264 (the reply judge's 45 s limit, head 6ce21a616, marked re
 ```
 Stall check-in for agent aa3aee854fbffb3de (test author fixing PR 4256's two red CI steps: the scope detector suite and guard mutation shard 1): if it has not reported, read the last records of its transcript, then ask it by SendMessage for its findings so far, or stop it and tell the owner.
 ```
+### 2026-12-04 02:54 CST (UTC-06:00)
+```
+CI check-in for PR 4256 (hats PR 1, the triage lease proof, head 17e44866f, marked ready 02:24 CST): read its run status by REST; on green run `~/.claude/bin/merge 4256 --confirm`, log the merge with pace, delete its open-sheet lines, push the ledger and mail the Mac; on red return it to draft and fix; if still running, set one more check-in.
+```
