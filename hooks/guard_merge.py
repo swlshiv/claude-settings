@@ -2977,7 +2977,7 @@ def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None
     """True when the own newest get_session record lists cs-build:<role> and no set_session_tags call
     follows it. A session with no cloud id is local: it is proved when the launcher's role file for its own id (the hook payload's id,
     local_session_id) names `role` and the repo of the checkout at `root`. Triage is also proved by a live lease/triage on the checkout's
-    origin that holds the payload's id (_lease_proves), read last and only when the tag or the role file did not prove it. Fails closed: no id,
+    origin that holds the payload's id (_lease_proves), read last and only when the tag or the role file did not prove it and no set_session_tags call follows the record. Fails closed: no id,
     no transcript or any read error is False."""
     try:
         from override import remote_session_id
@@ -2988,7 +2988,9 @@ def _own_role_proved(transcript: str, role: str, session_id: str = "", root=None
                 return True
         elif transcript:
             tags, tagged_after = _own_session_read(transcript, own_id)
-            if tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags:
+            if tags is not None and tagged_after:
+                return False  # tags set after the record are no proof, and no lease makes them one
+            if tags is not None and ROLE_TAG_PREFIX + role in tags:
                 return True
     except Exception:
         pass
