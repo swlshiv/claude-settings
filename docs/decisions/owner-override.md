@@ -53,11 +53,18 @@ Orchestrator's call, not an owner grant:
 
 ## The scope of a grant
 
-The owner's words at 21:57 CST on 2026-12-03 (Mac mail 6297b61d54e6, question 82, quoted above) are a question. They are not a design. The design below was worked out by the Sim Manager and a refuter, and accepted by the Sim Manager (2026-12-03, about 22:04 CST, mail to the lane). The owner did not type it, and it is not his ruling. His own rulings on the design are his 20:28 CST words (above) and option 85a, approved at 22:15 CST (above).
+The owner's words at 21:57 CST on 2026-12-03 (Mac mail 6297b61d54e6, question 82, quoted above) are a question. They are not a design. The design below was worked out by the Sim Manager and a refuter, and accepted by the Sim Manager (2026-12-03, about 22:04 CST, mail to the lane). The owner did not type it. His own rulings on the design are his 20:28 CST words (above), option 85a, approved at 22:15 CST (above), and option 91a, which rules its binding (below).
 
-The design, the lane's and the Sim Manager's: a one-use grant for one rule lifts only the next refusal of that rule, within the one-act window. A bare `override` binds to the rule of this session's latest refusal. `override <rule-id>` needs a recent refusal of that rule.
+The design, the lane's and the Sim Manager's, except the binding that option 91a rules (below): a one-use grant for one rule lifts only the next refusal of that rule, within the one-act window. A bare `override` binds to the rule of this session's latest refusal. `override <rule-id>` needs a recent refusal of that rule.
 
-The lane's reading of his 20:28 CST words, "the specific blocker im encountering": a bare `override` binds to the newest refusal by the session's own calls, not an agent's. An agent's blocker is lifted by `override <rule-id>`. This is the lane's reading, not the owner's.
+Owner, 2026-12-04 01:43 CST, typed on the Mac and relayed by Mac mail e0972f2f34e3 (inbox entry fb-0143-1), on question 90 (the Mac's key Q91), option 91a, as the Sim Manager's 01:27 CST text gave it:
+
+- the session's own call was refused: a bare `override` lifts its own newest refusal;
+- only an agent was refused: a bare `override` lifts the agent's newest;
+- nothing refused yet: today's one-act grant;
+- `override <rule-id>` lifts that rule, an agent's too.
+
+"91a approved"
 
 What is true now:
 
