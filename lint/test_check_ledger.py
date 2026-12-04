@@ -1009,8 +1009,10 @@ class CliTests(LedgerCase):
         git(fx.repo, "remote", "add", "origin", origin)
         git(fx.repo, "push", "-q", "origin", "HEAD:refs/heads/ledger/sim-manager")
         if refuse_push:  # after the setup push above: the origin refuses every push that the command makes
-            with open(os.path.join(origin, "hooks", "pre-receive"), "wb") as handle:
+            hook = os.path.join(origin, "hooks", "pre-receive")
+            with open(hook, "wb") as handle:  # raw bytes: LF endings, no text-mode translation
                 handle.write(b"#!/bin/sh\nexit 1\n")
+            os.chmod(hook, 0o755)  # Linux git skips a hook that is not executable
         before = git(origin, "rev-parse", "refs/heads/ledger/sim-manager")
         argv = [sys.executable, CLI, fx.repo, "checked push test", "--folder", fx.folder, *extra]
         if push:
