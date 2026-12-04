@@ -1109,6 +1109,22 @@ def render_concept(page_text, repo_root, entries=None, steps=None, commit=None, 
     return page_text[:begin + len(CONCEPT_BEGIN)] + "\n" + built + "".join(line + "\n" for line in lines) + page_text[end:]
 
 
+def _without_stamps(text):
+    """`text` with each `Built from store commit` and `Built from records commit` line, and the blank line after it, removed."""
+    return re.sub(r"^Built from (?:store|records) commit [0-9a-f]{40}\n\n", "", text, flags=re.M)
+
+
+def concept_write_needed(on_disk, rendered):
+    """True when write mode must write a concept page: its generated lines differ from the file's other than in the two
+    stamp lines, or the file lacks a stamp that `rendered` carries (--check needs the store stamp). A page whose rulings
+    lines are unchanged keeps its bytes, old stamps included, so a store-tip move alone makes no diff."""
+    if on_disk == rendered:
+        return False
+    lacks = (recorded_commit(on_disk) is None and recorded_commit(rendered) is not None) or \
+            (recorded_records_commit(on_disk) is None and recorded_records_commit(rendered) is not None)
+    return lacks or _without_stamps(on_disk) != _without_stamps(rendered)
+
+
 def is_concept_page(rel):
     """True for a concept page: a .md file directly under CONCEPTS_DIR, but not its README.md. `rel` is a repo-relative path."""
     folder, _, name = rel.replace("\\", "/").rpartition("/")
@@ -1159,7 +1175,7 @@ def run_concepts(check):
 def _run_concepts(check):
     """The exit code of `--concepts`: rewrite each concept page from the store's tip commit and, per page, from the
     newest commit on HEAD that touched one of that page's own `- record:` member files (a page with no record member
-    records none), or with `check` render each page from the commits it records and compare. 1 on a stale page, a page
+    records none), writing a page only when concept_write_needed says so, or with `check` render each page from the commits it records and compare. 1 on a stale page, a page
     that cannot render, a page with no recorded store commit, a page whose member record is gone from the working tree
     since its recorded records commit (deleted or renamed), or listed record files with uncommitted changes (write
     mode: HEAD would not hold what the write read), 2 when the ruled store or HEAD cannot be read, EXIT_UNKNOWN when a
@@ -1266,7 +1282,7 @@ def _run_concepts(check):
             if note_records:
                 emit("note: %s was built from records commit %s, and the records in the working tree have moved since: run %s --concepts to catch up\n"
                      % (rel, records_commit, REGEN))
-        elif text != page:
+        elif concept_write_needed(text, page):
             with open(os.path.join(ROOT, *rel.split("/")), "w", encoding="utf-8", newline="\n") as handle:
                 handle.write(page)
             emit("wrote %s\n" % rel)
