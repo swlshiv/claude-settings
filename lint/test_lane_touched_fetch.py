@@ -1249,13 +1249,35 @@ class VerdictWrapLegs(unittest.TestCase):
                                  % (leg, got, want))
 
 
-class RunJobCap(unittest.TestCase):
-    """The run job keeps its sixty-minute cap: the net under each leg's hang stop, which replaces no leg's job cap."""
+# Each job's job-level timeout-minutes on main, written out here as the expected set. None is no cap. The run job's cap is
+# gone (owner ruling 102a, 15:30 CST Dec 4, 2026), so GitHub's 360-minute job limit is its only net under the hang stop.
+EXPECTED_JOB_CAPS = {"touched": "5", "run": None}
 
-    def test_the_run_job_keeps_its_sixty_minute_cap(self):
-        m = re.search(r"^    timeout-minutes:[ \t]*(\d+)", job_block(read_lane(), "run") or "", re.M)
-        self.assertIsNotNone(m, "the run job has no job-level timeout-minutes, so no net under the hang stop")
-        self.assertEqual(m.group(1), "60", "the run job cap is %s minutes, want 60 (the net under the hang stop)" % m.group(1))
+
+def job_names(text):
+    """The job names under `jobs:`, in file order. The `on:` block's `pull_request:` key sits above `jobs:` and names no job."""
+    m = re.search(r"^jobs:[ \t]*$(.*)", text, re.M | re.S)
+    return re.findall(r"^  ([\w-]+):[ \t]*$", m.group(1), re.M) if m else []
+
+
+def job_cap(text, name):
+    """The job-level timeout-minutes of one job as written (`60`), or None when the job has none."""
+    m = re.search(r"^    timeout-minutes:[ \t]*([^\s#]+)", job_block(text, name) or "", re.M)
+    return m.group(1) if m else None
+
+
+class RunJobCap(unittest.TestCase):
+    """The run job has no job-level cap, and each other job keeps the cap main gives it: the workflow's jobs are main's set."""
+
+    def test_the_run_job_has_no_cap_and_each_other_job_keeps_main_cap(self):
+        text = read_lane()
+        self.assertEqual(sorted(job_names(text)), sorted(EXPECTED_JOB_CAPS),
+                         "the workflow's jobs differ from main's set, so a job was added or dropped without its cap being pinned here")
+        for name, want in sorted(EXPECTED_JOB_CAPS.items()):
+            with self.subTest(job=name):
+                got = job_cap(text, name)
+                self.assertEqual(got, want, "the %s job's timeout-minutes is %s, want %s: the run job has no cap (ruling 102a), "
+                                 "and every other job keeps main's" % (name, got or "none", want or "none"))
 
 
 if __name__ == "__main__":
