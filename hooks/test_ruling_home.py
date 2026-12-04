@@ -577,7 +577,19 @@ def case_git_failure_for_one_value_keeps_other_findings():
 
 
 # --------------------------------------------------------------------------- decision item 5
-# A deleted path resolves through no ref. A local branch that is not pushed still counts.
+# A deleted path resolves through no ref. A local branch that is not pushed still counts. A ledger ref is no
+# home: after `refs/heads/` or `refs/remotes/<remote>/`, a name that starts with `ledger/` or `archive/ledger/`
+# (archived copies, numbered or not) is dropped. A lane branch with a `ledger` folder under another name still counts.
+
+def ref_holding(repo, ref, rel):
+    """Points `ref` at a commit that adds `rel` to main's tree and nothing else. The commit is made on a detached
+    HEAD, so no branch name is left behind that could hold the file."""
+    _git(repo, "checkout", "-q", "--detach")
+    write(os.path.join(repo, *rel.split("/")), "only on %s\n" % ref)
+    commit_all(repo, "add %s" % rel)
+    _git(repo, "update-ref", ref, "HEAD")
+    _git(repo, "checkout", "-q", "-")
+
 
 def case_deleted_path_and_unpushed_branch():
     repo = make_repo("case_branches_repo")
@@ -591,6 +603,16 @@ def case_deleted_path_and_unpushed_branch():
     commit_all(repo, "add only-on-side.md")
     _git(repo, "checkout", "-q", "-")
 
+    # One file per ref, so each check has one cause. The ledger refs refuse; the near name and the lane
+    # branches, whose names hold a `ledger` folder below their own first segment, still resolve.
+    ref_holding(repo, "refs/heads/ledger/x", "ledger-head.md")
+    ref_holding(repo, "refs/remotes/origin/ledger/x", "ledger-remote.md")
+    ref_holding(repo, "refs/remotes/origin/archive/ledger/x", "ledger-archive.md")
+    ref_holding(repo, "refs/remotes/origin/archive/ledger/x-1", "ledger-numbered.md")
+    ref_holding(repo, "refs/heads/ledger-notes", "ledger-notes.md")
+    ref_holding(repo, "refs/heads/fix/ledger/x", "fix-branch-home.md")
+    ref_holding(repo, "refs/remotes/fork/fix/ledger/x", "fork-branch-home.md")
+
     session_dir, memory_dir = new_session("case_branches")
     deleted_path = os.path.join(memory_dir, "deleted.md")
     side_path = os.path.join(memory_dir, "side.md")
@@ -601,11 +623,38 @@ def case_deleted_path_and_unpushed_branch():
         assistant_record(tool_use=write_tool_use(deleted_path)),
         assistant_record(tool_use=write_tool_use(side_path)),
     ]
+    ledger_rulings = {  # memory file: the home it names
+        "ledger-head-ruling.md": "ledger-head.md",
+        "ledger-remote-ruling.md": "ledger-remote.md",
+        "ledger-archive-ruling.md": "ledger-archive.md",
+        "ledger-numbered-ruling.md": "ledger-numbered.md",
+        "ledger-near-ruling.md": "ledger-notes.md",
+        "fix-branch-ruling.md": "fix-branch-home.md",
+        "fork-branch-ruling.md": "fork-branch-home.md",
+    }
+    for name, home in ledger_rulings.items():
+        ruling_path = os.path.join(memory_dir, name)
+        write(ruling_path, "# Ruling\n\nhome: %s\n" % home)
+        records.append(assistant_record(tool_use=write_tool_use(ruling_path)))
     path = write_transcript(session_dir, records)
     hook = {"transcript_path": path, "cwd": repo}
     reason = rh.run(hook)
     check("deleted_path: blocks (deleted.md, not resolved)", "deleted.md" in reason, reason)
     check("unpushed_branch: side.md resolves, not named", "side.md" not in reason, reason)
+    check("ledger_head: a home only on refs/heads/ledger/x refuses, its memory file is named",
+          "ledger-head-ruling.md" in reason, reason)
+    check("ledger_remote: a home only on refs/remotes/origin/ledger/x refuses, its memory file is named",
+          "ledger-remote-ruling.md" in reason, reason)
+    check("ledger_archive: a home only on an archived ledger ref refuses, its memory file is named",
+          "ledger-archive-ruling.md" in reason, reason)
+    check("ledger_archive_numbered: a home only on an archived ledger ref with a -1 suffix refuses, named",
+          "ledger-numbered-ruling.md" in reason, reason)
+    check("near_name_branch: a home on refs/heads/ledger-notes still resolves, not named",
+          "ledger-near-ruling.md" not in reason, reason)
+    check("lane_branch: a home only on refs/heads/fix/ledger/x still resolves, not named",
+          "fix-branch-ruling.md" not in reason, reason)
+    check("lane_remote: a home only on refs/remotes/fork/fix/ledger/x still resolves, not named",
+          "fork-branch-ruling.md" not in reason, reason)
 
 
 # ---------------------------------------------------------------------------
@@ -623,21 +672,24 @@ def case_batch_check_single_process_call():
     refs = rh._list_refs(repo)
     check("batch_check: at least two refs to test with", len(refs) >= 2, refs)
 
-    calls = {"cat_file": 0}
+    calls = {"cat_file": []}
     real_run_git = rh._run_git
 
     def counting_run_git(cwd, args, input_text=None):
         if args and args[0] == "cat-file":
-            calls["cat_file"] += 1
+            calls["cat_file"].append([ln for ln in (input_text or "").splitlines() if ln])
         return real_run_git(cwd, args, input_text=input_text)
 
     rh._run_git = counting_run_git
     try:
-        resolved = rh._resolve_value(repo, refs, "x.md")
+        # y.md is on side-branch-2 only: a miss on the fast refs, then the slow path's one all-refs read.
+        resolved = rh.resolve_values(["y.md"], repo)["y.md"]
     finally:
         rh._run_git = real_run_git
     check("batch_check: resolves", resolved is True, resolved)
-    check("batch_check: exactly one cat-file process for every ref", calls["cat_file"] == 1, calls["cat_file"])
+    all_refs = [lines for lines in calls["cat_file"] if any("side-branch-2" in ln for ln in lines)]
+    check("batch_check: exactly one cat-file process names every ref", len(all_refs) == 1
+          and len(all_refs[0]) == len(refs), calls)
 
 
 # --------------------------------------------------------------------------- post-review fix 1
@@ -683,6 +735,217 @@ def case_batch_check_missing_echo_not_mistaken_for_blob():
     hook = {"transcript_path": path, "cwd": repo}
     reason = rh.run(hook)
     check("missing_echo_not_blob: blocks", bool(reason), reason)
+
+
+# --------------------------------------------------------------------------- the fast refs
+# A home on main, or on the record branch a step lives on, takes no all-refs batch: one cat-file
+# against the fast refs answers it. Every git read here goes through ruling_home._run_git, so a
+# case counts the reads a call makes by wrapping that one name.
+
+def main_repo(name):
+    """A repo whose one branch is `main` whatever git's default branch is, so the fast refs name it."""
+    repo = make_repo(name)
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/main")
+    return repo
+
+
+def git_calls_during(fn):
+    """(fn's result, [(verb, input lines, limit)]) for each for-each-ref and cat-file fn makes, in order. A for-each-ref
+    has no input lines; a cat-file's input lines are its `<ref>:<path>` lines. The limit is the seconds the caller
+    passed, GIT_TIMEOUT when it passed none (_batch_types passes none for the default limit)."""
+    seen = []
+    real_run_git = rh._run_git
+
+    def counting_run_git(cwd, args, input_text=None, timeout=None):
+        if args and args[0] in ("for-each-ref", "cat-file"):
+            limit = timeout if timeout is not None else rh.GIT_TIMEOUT
+            seen.append((args[0], [ln for ln in (input_text or "").splitlines() if ln], limit))
+        return real_run_git(cwd, args, input_text=input_text, timeout=timeout)
+
+    rh._run_git = counting_run_git
+    try:
+        return fn(), seen
+    finally:
+        rh._run_git = real_run_git
+
+
+def git_reads_during(fn):
+    """(fn's result, [(verb, input lines)]) for each for-each-ref and cat-file fn makes: git_calls_during without
+    the limits, so a case that reads only verbs and lines sees what it always saw."""
+    result, calls = git_calls_during(fn)
+    return result, [(verb, lines) for verb, lines, _ in calls]
+
+
+def all_refs_reads(calls):
+    """(input lines, limit) of each cat-file after a for-each-ref: the all-refs reads of the slow path, in order."""
+    reads, listed = [], False
+    for verb, lines, limit in calls:
+        if verb == "for-each-ref":
+            listed = True
+        elif verb == "cat-file" and listed:
+            reads.append((lines, limit))
+    return reads
+
+
+def case_value_on_main_skips_the_all_refs_batch():
+    repo = main_repo("case_main_fast_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "branch", "side-a")
+    _git(repo, "branch", "side-b")
+    check("value_on_main: scope, the repo has three refs for an all-refs batch to list",
+          len(rh._list_refs(repo)) >= 3, rh._list_refs(repo))
+    resolved, reads = git_reads_during(lambda: rh.value_resolves("x.md", repo))
+    verbs = [verb for verb, _ in reads]
+    cat_inputs = [lines for verb, lines in reads if verb == "cat-file"]
+    check("value_on_main: resolves", resolved is True, resolved)
+    check("value_on_main: no for-each-ref, so no all-refs batch", "for-each-ref" not in verbs, reads)
+    check("value_on_main: one cat-file of at most two refs", len(cat_inputs) == 1 and len(cat_inputs[0]) <= 2,
+          reads)
+
+
+def case_value_only_on_side_branch_still_resolves():
+    repo = main_repo("case_side_only_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "checkout", "-q", "-b", "side-only")
+    write(os.path.join(repo, "only-here.md"), "side\n")
+    commit_all(repo, "side only")
+    _git(repo, "checkout", "-q", "main")
+    check("side_only: scope, the file is absent from main's tree",
+          not os.path.exists(os.path.join(repo, "only-here.md")))
+    resolved = rh.value_resolves("only-here.md", repo)
+    check("side_only: a home on a side branch still resolves", resolved is True, resolved)
+
+
+def case_missing_value_still_false():
+    repo = main_repo("case_missing_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "branch", "side-missing")
+    resolved = rh.value_resolves("nowhere.md", repo)
+    check("missing: a home on no branch is still false", resolved is False, resolved)
+
+
+def case_step_homed_value_skips_the_all_refs_batch():
+    import override  # hooks/override.py: the one home of the record branch ref (STEP_REF) and its folder (STEP_DIR)
+    repo = main_repo("case_step_fast_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    step_path = override.STEP_DIR + "wheel-speed.json"
+    _git(repo, "checkout", "-q", "-b", "roadmap-work")
+    write(os.path.join(repo, *step_path.split("/")), "{}\n")
+    commit_all(repo, "step file")
+    _git(repo, "update-ref", override.STEP_REF, "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    check("step_homed: scope, the step file is on no branch main checks out",
+          not os.path.exists(os.path.join(repo, *step_path.split("/"))))
+    resolved, reads = git_reads_during(lambda: rh.value_resolves(step_path, repo))
+    verbs = [verb for verb, _ in reads]
+    cat_inputs = [lines for verb, lines in reads if verb == "cat-file"]
+    check("step_homed: resolves on the record branch ref", resolved is True, resolved)
+    check("step_homed: no for-each-ref, so no all-refs batch", "for-each-ref" not in verbs, reads)
+    check("step_homed: one cat-file of at most two refs", len(cat_inputs) == 1 and len(cat_inputs[0]) <= 2,
+          reads)
+    check("step_homed: the cat-file reads the record ref the constant names",
+          bool(cat_inputs) and (override.STEP_REF + ":" + step_path) in cat_inputs[0], reads)
+
+
+def case_default_branch_not_main_still_resolves():
+    repo = make_repo("case_trunk_repo")
+    _git(repo, "symbolic-ref", "HEAD", "refs/heads/trunk")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    refs = rh._list_refs(repo)
+    check("trunk: scope, the repo's branch is trunk and it has no main",
+          "refs/heads/trunk" in refs and "refs/heads/main" not in refs, refs)
+    resolved, reads = git_reads_during(lambda: rh.value_resolves("x.md", repo))
+    verbs = [verb for verb, _ in reads]
+    check("trunk: a home on the default branch still resolves", resolved is True, resolved)
+    check("trunk: takes the slow path, for-each-ref runs, since no fast ref names a branch here",
+          "for-each-ref" in verbs, reads)
+
+
+def case_failed_read_is_not_cached_as_missing():
+    repo = main_repo("case_failed_read_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    state = {"injected": False}
+    real_run_git = rh._run_git
+
+    def fail_first_cat_file(cwd, args, input_text=None):
+        if args and args[0] == "cat-file" and not state["injected"]:
+            state["injected"] = True
+            return subprocess.CompletedProcess(args, 128, stdout="", stderr="fatal: simulated read failure")
+        return real_run_git(cwd, args, input_text=input_text)
+
+    rh._run_git = fail_first_cat_file
+    try:
+        rh.value_resolves("x.md", repo)  # the first read fails; whatever it answers, it must not be kept
+        check("failed_read: scope, the injected cat-file failure was reached", state["injected"], state)
+        resolved = rh.value_resolves("x.md", repo)
+    finally:
+        rh._run_git = real_run_git
+    check("failed_read: a later read of the same home answers from git, not from the failed read",
+          resolved is True, resolved)
+
+
+def case_failed_slow_read_is_not_cached_as_missing():
+    """The twin of case_failed_read_is_not_cached_as_missing. That case fails the fast read, which never reaches the
+    slow read's store. Here the value sits on a side branch only, so the fast read misses and the all-refs read fails:
+    the failed read answers False for its value and stores nothing, so the next read answers from git."""
+    repo = main_repo("case_failed_slow_read_repo")
+    write(os.path.join(repo, "x.md"), "hello\n")
+    commit_all(repo)
+    _git(repo, "checkout", "-q", "-b", "side-slow")
+    write(os.path.join(repo, "only-here.md"), "side\n")
+    commit_all(repo, "side only")
+    _git(repo, "checkout", "-q", "main")
+    state = {"listed": False, "injected": False}
+    real_run_git = rh._run_git
+
+    def fail_first_all_refs_read(cwd, args, input_text=None, timeout=None):
+        if args and args[0] == "for-each-ref":
+            state["listed"] = True
+        if args and args[0] == "cat-file" and state["listed"] and not state["injected"]:
+            state["injected"] = True
+            return subprocess.CompletedProcess(args, 128, stdout="", stderr="fatal: simulated read failure")
+        return real_run_git(cwd, args, input_text=input_text, timeout=timeout)
+
+    rh._run_git = fail_first_all_refs_read
+    try:
+        first = rh.value_resolves("only-here.md", repo)
+        check("failed_slow_read: scope, the injected all-refs cat-file failure was reached", state["injected"], state)
+        check("failed_slow_read: the failed all-refs read answers False for its value", first is False, first)
+        resolved = rh.value_resolves("only-here.md", repo)
+    finally:
+        rh._run_git = real_run_git
+    check("failed_slow_read: a later read of the same home answers from git, not from the failed read",
+          resolved is True, resolved)
+
+
+def case_slow_read_limit_grows_with_misses_then_caps():
+    """The all-refs read's limit is GIT_TIMEOUT per missed value, capped at SLOW_BATCH_TIMEOUT_CAP (resolve_values).
+    One missed value keeps the default limit. Each count is its own repo, so no memo answer carries over."""
+    for misses, want in ((1, 10), (2, 20), (3, 30), (4, 30)):
+        repo = main_repo("case_slow_limit_%d_repo" % misses)
+        write(os.path.join(repo, "x.md"), "hello\n")
+        commit_all(repo)
+        side = "side-limit-%d" % misses
+        _git(repo, "checkout", "-q", "-b", side)
+        values = ["limit-%d-%d.md" % (misses, i) for i in range(misses)]
+        for value in values:
+            write(os.path.join(repo, value), "side\n")
+        commit_all(repo, "side only")
+        _git(repo, "checkout", "-q", "main")
+        resolved, calls = git_calls_during(lambda: rh.resolve_values(values, repo))
+        reads = all_refs_reads(calls)
+        check("slow_limit %d: scope, one all-refs cat-file names the side branch's ref" % misses,
+              len(reads) == 1 and any(ln.startswith("refs/heads/%s:" % side) for ln in reads[0][0]), calls)
+        check("slow_limit %d: the all-refs cat-file's limit is %d" % (misses, want),
+              [limit for _, limit in reads] == [want], [limit for _, limit in reads])
+        check("slow_limit %d: every value resolves on the side branch" % misses,
+              len(resolved) == misses and all(resolved.values()), resolved)
 
 
 # --------------------------------------------------------------------------- main(), end to end
@@ -826,6 +1089,14 @@ def main():
     case_batch_check_single_process_call()
     case_unreadable_file_skipped_others_still_reported()
     case_batch_check_missing_echo_not_mistaken_for_blob()
+    case_value_on_main_skips_the_all_refs_batch()
+    case_value_only_on_side_branch_still_resolves()
+    case_missing_value_still_false()
+    case_step_homed_value_skips_the_all_refs_batch()
+    case_default_branch_not_main_still_resolves()
+    case_failed_read_is_not_cached_as_missing()
+    case_failed_slow_read_is_not_cached_as_missing()
+    case_slow_read_limit_grows_with_misses_then_caps()
     case_main_silent_no_memory_folder()
     case_main_blocks()
     case_main_missing_git_binary_stands_down()

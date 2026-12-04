@@ -69,8 +69,9 @@ Rule index, in check order:
                        counts). One shared description on a line of several ids counts for the line. An Edit or MultiEdit
                        is refused only for a line it adds. A Bash write is judged as a Write of its text. The reason
                        names no line. A failed import, or a git read that fails, allows. An override lifts it. Cost: a
-                       scan of the text; for a line that fails the cheap tests and holds a `step:` id, two git starts
-                       per distinct slug (ruling_home.value_resolves), at most ITEM_DESC_RESOLVES slugs per write.
+                       scan of the text; for a line that fails the cheap tests and holds a `step:` id, at most 3
+                       git starts per text judged (one ruling_home.resolve_values call over the distinct slugs; an Edit
+                       judges two texts), at most ITEM_DESC_RESOLVES slugs per text.
                        Mistake it stops: a rewrite that kept four lanes' ids and lost their descriptions.
                        (precompact-handoff, rule 4)
   handoff-shell-write
@@ -310,12 +311,12 @@ def _desc_words(text):
 def handoff_item_desc_lines(text, cwd):
     """The lines of `text` that hold a `step:` or `lane:` id and describe none, in order. A line describes its ids when
     it has ITEM_DESC_WORDS or more words outside them, a pointer (HANDOFF_POINTER), a `step:` id whose step file some
-    branch holds (ruling_home.value_resolves on override.STEP_DIR), or a lead-in: the line directly above is text (no
+    branch holds (ruling_home.resolve_values on override.STEP_DIR), or a lead-in: the line directly above is text (no
     heading, blank line, fence, or line that holds a `step:` or `lane:` id itself), ends with `:` and has ITEM_DESC_WORDS or
     more words. Fenced code is not read, but only a fence that closes: an unclosed fence hides nothing, so the lines after
     it are judged as if it never opened. Each line is judged alone. A git read that fails lets the line pass. Reads no
     file."""
-    found, above, resolved = [], "", {}
+    found, above, bare = [], "", []   # bare: (line, its step slugs) for each line the cheap tests leave undescribed
     lines = text.replace("\r\n", "\n").split("\n")
     fenced, opened = set(), None
     for number, line in enumerate(lines):
@@ -340,16 +341,23 @@ def handoff_item_desc_lines(text, cwd):
                 and len(_desc_words(lead)) >= ITEM_DESC_WORDS):
             continue
         slugs = [m.group(0)[len("step:"):] for m in HANDOFF_ITEM_ID.finditer(line) if m.group(0).startswith("step:")]
-        try:
-            ruling_home, override = importlib.import_module("ruling_home"), importlib.import_module("override")
-            for slug in slugs:
-                if slug not in resolved:
-                    resolved[slug] = len(resolved) >= ITEM_DESC_RESOLVES or ruling_home.value_resolves(
-                        override.STEP_DIR + slug + ".json", cwd)
-            if any(resolved[slug] for slug in slugs):
-                continue
-        except Exception:
-            continue   # a git read or an import that fails lets the line pass: a refusal needs a read that worked
+        bare.append((line, slugs))
+    if not bare:
+        return found
+    try:
+        ruling_home, override = importlib.import_module("ruling_home"), importlib.import_module("override")
+    except Exception:
+        return found   # an import that fails lets every line pass: a refusal needs a read that worked
+    distinct = list(dict.fromkeys(slug for _line, slugs in bare for slug in slugs))[:ITEM_DESC_RESOLVES]
+    try:  # one read for every slug; a slug past ITEM_DESC_RESOLVES is not in `resolved` and lets its line pass
+        steps = {slug: override.STEP_DIR + slug + ".json" for slug in distinct}
+        held = ruling_home.resolve_values(list(steps.values()), cwd) if steps else {}
+        resolved = {slug: held[path] for slug, path in steps.items()}
+    except Exception:
+        resolved = None   # a git read that fails lets each line with a slug pass
+    for line, slugs in bare:
+        if slugs and (resolved is None or any(resolved.get(slug, True) for slug in slugs)):
+            continue
         found.append(line)
     return found
 

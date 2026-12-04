@@ -568,7 +568,7 @@ ALLOWED = {
     "lint/check_python_floor.py": (["README.md"], "named in the module docstring; the check does not open it"),
     "hooks/test_sendmessage_state.py": (["CLAUDE.md", "README.md"], "written into a temp CLAUDE_CONFIG_DIR and a temp repo"),
     "skills/project-ops/tests/test_scaffold.py": (["CLAUDE.md"], "written into temp folders; the scaffold's own file list names it"),
-    "lint/test_all_jobs_passed.py": (["README.md"], "a changed path handed to the scope detector as a fixture; the file is never read"),
+    "lint/test_all_jobs_passed.py": (["CLAUDE.md", "README.md"], "a changed path handed to the scope detector as a fixture; the file is never read"),
     "lint/test_ci_scope.py": ([
         "README.md", "reference/copies-and-accounts.md", "reference/repo-pages.md", "skills/ci-hygiene/SKILL.md",
         "CLAUDE.md", ".claude/CLAUDE.md", "AGENTS.md", "GLOSSARY.md", "output-styles/shiv-stylisms.md", "skills/waiting-page/SKILL.md",

@@ -1504,11 +1504,12 @@ def goal_cites(text):
     return seen
 
 
-def _goal_pr_state(number, cwd, cache, now, deadline=None):
+def _goal_pr_state(number, cwd, cache, now, deadline=None, repo=None):
     """OPEN, CLOSED, MERGED, NOTPR (no pull request has the number, such as an issue) or None (unknown)
     for `number`, read from `cache` (the nudge state's "goal_prs") or by one bounded REST read. Sets the
     cache entry, with the head ref and sha of an open PR. A failed read is cached as UNKNOWN for the TTL,
-    so a dead network costs one bounded read per TTL. None, and no read, once `deadline` (monotonic) is spent."""
+    so a dead network costs one bounded read per TTL. None, and no read, once `deadline` (monotonic) is spent.
+    `repo` ("OWNER/NAME") names the repo to read; with none, gh fills it from GH_REPO or the checkout's remote."""
     entry = cache.get(str(number))
     if isinstance(entry, dict):
         state, at = entry.get("state"), entry.get("at")
@@ -1522,7 +1523,8 @@ def _goal_pr_state(number, cwd, cache, now, deadline=None):
     import ci_wake  # the one home of the PR read
     head = {}
     try:
-        raw = ci_wake.gh_json(["api", "repos/{owner}/{repo}/pulls/%d" % number], cwd, gone="http 404", timeout=timeout)
+        raw = ci_wake.gh_json(["api", "repos/%s/pulls/%d" % (repo or "{owner}/{repo}", number)], cwd, gone="http 404",
+                              timeout=timeout)
         state = ci_wake.pr_state(raw)   # a closed or merged PR needs no head fields
         if state == "OPEN":
             pr = ci_wake.pr_fields(raw)
