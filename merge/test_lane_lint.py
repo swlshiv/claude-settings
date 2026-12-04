@@ -6079,7 +6079,8 @@ class LintPostsPassComment(CiJobStub, tm.CloudSession):
 
     def lane(self, *argv, host=None):
         """-> (rc, stdout and stderr together) of merge in the lane checkout, outside the cloud as LaneLint runs it. host None is the fake."""
-        rc, out, err = self.lane_streams(*argv, host=host)
+        # Named by class, not self.lane_streams: a class that borrows this lane (ReplacedAtHandIn) has a lane_streams of its own, which takes no host.
+        rc, out, err = LintPostsPassComment.lane_streams(self, *argv, host=host)
         return rc, out + err
 
     def seed_owner_token(self, **more):
