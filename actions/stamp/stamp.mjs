@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url";
 export function loadConfig(path) {
   const config = JSON.parse(readFileSync(path, "utf8"));
   if (config.format === "heading") {
-    throw new Error(`config.format "heading" is retired (owner, Dec 3, 2026): number each kind in frontmatter, with location "frontmatter" or "frontmatter+filename", or pin actions/stamp to an older commit.`);
+    throw new Error(`config.format "heading" is retired (owner, Dec 3, 2026): number each kind in frontmatter, with location "frontmatter" or "frontmatter+filename".`);
   }
   if (config.format !== undefined) throw new Error(`config.format "${config.format}" is not a format this tool builds`);
   if (!Array.isArray(config.kinds)) {  // [] is allowed: a repo with no records
@@ -498,7 +498,7 @@ const inSpans = (spans, i) => spans.some(([a, b]) => i >= a && i < b);
 // each ".md" file directly in `folder`, and carries a named group `slug` (checkUnclaimedConfig
 // refuses one without). The problem names the matched line, trimmed, unless `label` is set: then it
 // names `<label> <slug>`. Nothing is numbered, renamed or rewritten, only refused, in `--check` and
-// `stamp()`, before either writes. Every format shares this one reader.
+// `stamp()`, before either writes. Both shapes share this one reader.
 function unclaimedProblems(root, config) {
   const problems = [];
   for (const spec of config.unclaimed ?? []) {
@@ -522,7 +522,7 @@ function unclaimedProblems(root, config) {
 // starts at a bullet. A cite already followed by ` (` or `, word` is left alone, so a gloss is never
 // doubled. Only the first match of a cite on a line is looked at. Heading lines are skipped. `claims`
 // is [{ id, gloss }]. The gloss is cut to its first six words, with ( ) and backticks dropped; a gloss
-// already cut that way comes out the same. Every format shares this one.
+// already cut that way comes out the same. Both shapes share this one.
 export function glossFirstUses(text, claims) {
   let seen = new Set();
   const lines = text.split("\n").map((line) => {
@@ -929,7 +929,7 @@ function claimedByTrailer(root, config, base) {
 //     pending on the base and has a number now. A record whose number the base holds under
 //     another key was renamed, and gets its own message.
 //   - a record may be deleted. Its number stays taken: the claim reads the history of the base ref
-//     (everTaken) and never hands the number out again. A RETIRED list, where a format has one,
+//     (everTaken) and never hands the number out again. A RETIRED list, where a kind has one,
 //     is append-only: a number the base list names stays named.
 // The base tree is the merge base of HEAD and the base ref, never the ref's tip: the tip may have
 // taken the same number since, for another record, and that reads as "already there" and hides
