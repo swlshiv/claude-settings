@@ -1,0 +1,1 @@
+- frozen-path-python-rmtree: `python3 -c "import shutil; shutil.rmtree('<frozen dir>')"` still passes the frozen-path rule after PR 4211. Decision: protected-path (the frozen-path rule's decision). Seen: 2026-12-03 x1
