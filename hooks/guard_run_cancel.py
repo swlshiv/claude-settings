@@ -13,13 +13,15 @@ Rule index:
       actions/runs/<id>/jobs, whose steps come in the same response. A failed read passes, with one stderr line, as
       ready-pr-push does. An owner override lifts it. Quoted and heredoc text that only mentions the command is no cancel.
 """
+import os
 import re
 import subprocess
 import sys
 
-from guard_core import cap_safe, resolve_default_base, split_segments
+from guard_core import cap_safe, resolve_default_base, segment_tokens, split_segments
 import guard_core  # attribute call keeps `refuse` readable by rule_audit
-from guard_merge import DISPATCH_REPO_NAME, READY_PUSH_LIST_SECONDS, _gh_root_repo_flag, gh_call_of, merge_module
+from guard_merge import (DISPATCH_REPO_NAME, READY_PUSH_LIST_SECONDS, _gh_root_repo_flag, gh_api_parts, gh_call_of,
+                         gh_root_repo_value, merge_module)
 from guard_push_delete import DEFAULT_BRANCH_FALLBACK, push_target
 from _nowindow import HANG_SECONDS_DEFAULT  # the one hang definition: a job whose step ended inside it is not hung
 
@@ -37,7 +39,6 @@ from _nowindow import HANG_SECONDS_DEFAULT  # the one hang definition: a job who
 MCP_TOOL = "mcp__github__actions_run_trigger"
 MCP_METHOD = "cancel_workflow_run"
 CANCEL_ROUTE = re.compile(r"^(?:https?://[^/\s]+)?/?(?:repos/([^/\s]+)/([^/\s]+)/)?actions/runs/(\d+)/(?:force-)?cancel/?$")
-POST_FLAGS = ("-X", "--method")
 NAME_PART = re.compile(r"^[\w.-]+$")
 RUN_CANCEL_WARNING = "run-cancel: the jobs read failed (%s), so the cancel is allowed unchecked (decision run-cancel)"
 RUN_CANCEL_CITE = "(decision run-cancel, a cancel reads the run's step times first) "
@@ -54,65 +55,47 @@ DEFAULT_REASON = (
 MOVING_REASON = (
     "Rule (CI runs): job %s of run %s finished a step %d s ago, and a job whose step ended inside the %d s hang window is "
     "moving, not hung (decision hang-stop). Stopping it loses the work of every step before. "
-    "Remedy: the window ends at %s, in %d s. Read the run's jobs again after that time; the run counts as hung when its "
-    "newest step end is older than the window. "
+    "Remedy: let the run go on and read its result. The window is the time since a step finished; it ends at %s, in %d s, "
+    "and its end alone does not make the run hung. A step that is truly stuck is the hang stop's case (decision hang-stop). "
     + RUN_CANCEL_CITE
 )
 
 
-def _flag_value(args, index):
-    """(value, tokens taken) of a gh api option at `index` that carries one, else (None, 0): `-X POST`, `-XPOST`, `--method=POST`."""
-    arg = args[index]
-    if arg in POST_FLAGS:
-        return (args[index + 1] if index + 1 < len(args) else ""), 2
-    if arg.startswith("--method="):
-        return arg[len("--method="):], 1
-    if arg.startswith("-X") and len(arg) > 2 and not arg.startswith("--"):
-        return arg[2:].removeprefix("="), 1
-    return None, 0
-
-
 def _repo_name(text: str):
-    """OWNER/NAME from a `-R` value (a URL or HOST/OWNER/NAME too), or "" when it names none."""
-    found = DISPATCH_REPO_NAME.match(text or "")
+    """OWNER/NAME from a `-R` or GH_REPO value (a URL or HOST/OWNER/NAME too), or "" when it names none or holds a shell expansion."""
+    found = None if "$" in (text or "") or "`" in (text or "") else DISPATCH_REPO_NAME.match(text or "")
     return found.group(1) if found else ""
 
 
 def cancel_of(rest):
     """(run id, repo) of a `gh run cancel <id>` or a `gh api` POST to .../cancel or .../force-cancel, read from gh_call_of's
-    tokens, else None. `repo` is OWNER/NAME or "" for the folder's own repo."""
+    tokens, else None. `repo` is OWNER/NAME or "" for the folder's own repo. A `gh api` call is read by gh_api_parts, so each
+    option that takes a value is skipped before the route, and a field or input flag with no method is a POST."""
     if not rest:
         return None
-    args = rest[2:] if rest[:2] == ["run", "cancel"] else rest[1:] if rest[:1] == ["api"] else None
-    if args is None or "-h" in args or "--help" in args:
+    if rest[0] == "api":
+        parts = gh_api_parts(rest[1:])
+        if parts is None:
+            return None
+        method, fields, route, repo = parts
+        found = CANCEL_ROUTE.match(route or "")
+        if not found or (method or ("POST" if fields else "GET")) != "POST":
+            return None
+        named = "%s/%s" % (found.group(1), found.group(2)) if found.group(1) and "{" not in found.group(1) + found.group(2) else ""
+        return found.group(3), named or _repo_name(repo)
+    if rest[:2] != ["run", "cancel"] or "-h" in rest or "--help" in rest:
         return None
-    is_api = rest[0] == "api"
-    repo, run, route, post, index = "", None, None, False, 0
-    while index < len(args):
-        arg = args[index]
-        taken = _gh_root_repo_flag(args, index)
+    run, repo, index = None, "", 2
+    while index < len(rest):
+        taken = _gh_root_repo_flag(rest, index)
         if taken:
-            repo = args[index + 1] if taken == 2 and index + 1 < len(args) else arg.split("=", 1)[-1] if arg.startswith("--repo=") else arg[2:].removeprefix("=")
+            repo = gh_root_repo_value(rest, index, taken)
             index += taken
             continue
-        value, taken = _flag_value(args, index) if is_api else (None, 0)
-        if taken:
-            post = post or value.upper() == "POST"
-            index += taken
-            continue
-        if not arg.startswith("-"):
-            if is_api and route is None:
-                route = arg
-            elif not is_api and run is None:
-                run = arg
+        if run is None and not rest[index].startswith("-"):
+            run = rest[index]
         index += 1
-    if not is_api:
-        return (run, _repo_name(repo)) if run and run.isdigit() else None
-    found = CANCEL_ROUTE.match(route or "")
-    if not found or not post:
-        return None
-    named = "%s/%s" % (found.group(1), found.group(2)) if found.group(1) and "{" not in found.group(1) + found.group(2) else ""
-    return found.group(3), named or _repo_name(repo)
+    return (run, _repo_name(repo)) if run and run.isdigit() else None
 
 
 def _when(text):
@@ -189,14 +172,25 @@ def judge(tool: str, run: str, repo: str, where: str):
 
 
 def shell_hit(call):
-    """Refuse a Bash or PowerShell cancel of a run whose jobs show it moving, finished, or on the default branch."""
+    """Refuse a Bash or PowerShell cancel of a run whose jobs show it moving, finished, or on the default branch. The repo is
+    the call's -R, else the GH_REPO its own prefix or an earlier `export` sets, else the hook's own GH_REPO, which gh reads
+    for the jobs read too (ci_wake.prefix_repo and exported_repo, the one reading of GH_REPO)."""
     stripped = getattr(call, "stripped", None)
     if not stripped or "cancel" not in stripped:
         return
+    import ci_wake
+    exported = ""
     for segment in split_segments(stripped):
-        found = cancel_of(gh_call_of(segment))
+        rest = gh_call_of(segment)
+        tokens = segment_tokens(segment) or []
+        if rest is None:
+            new = ci_wake.exported_repo(tokens)
+            exported = exported if new is None else new
+            continue
+        found = cancel_of(rest)
         if found:
-            judge(call.tool, found[0], found[1], push_target(segment, stripped, call.cwd)[0] or call.cwd)
+            repo = found[1] or _repo_name(ci_wake.prefix_repo(tokens, exported) or os.environ.get("GH_REPO", ""))
+            judge(call.tool, found[0], repo, push_target(segment, stripped, call.cwd)[0] or call.cwd)
 
 
 def hit(call):
