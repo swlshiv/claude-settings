@@ -3393,12 +3393,12 @@ MUTATIONS = [
     # RULE roadmap-one-writer. A push to the record branch needs the triage tag in the own record, with no
     # set_session_tags call after it (_own_proved_tags, read by record_writer_hit).
     ("roadmap-one-writer: the triage tag is not checked, so any own record is a proof",
-     '            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags',
-     '            return tags is not None and not tagged_after', "guard",
+     '            if tags is not None and ROLE_TAG_PREFIX + role in tags:',
+     '            if tags is not None:', "guard",
      "a lane's push that names roadmap is refused"),
     ("roadmap-one-writer: a set_session_tags call after the record is ignored",
-     '            return tags is not None and not tagged_after and ROLE_TAG_PREFIX + role in tags',
-     '            return tags is not None and ROLE_TAG_PREFIX + role in tags', "guard",
+     '                return False  # tags set after the record are no proof, and no lease makes them one',
+     '                pass', "guard",
      "a triage record with a set_session_tags call after it is refused a push to roadmap"),
     ("roadmap-one-writer: a push never counts as reaching the record branch",
      '            if not {record, DEFAULT_RECORD_BRANCH} & set(destinations):',

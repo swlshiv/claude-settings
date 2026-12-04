@@ -32,13 +32,6 @@ const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // ---------------------------------------------------------------- config
 
-// Names captured by every `(?<name>...)` GROUP in a regex source string, never a lookbehind
-// (`(?<=` or `(?<!`): the character class right after `<` excludes both `=` and `!` already, by
-// construction, so this needs no separate lookbehind exclusion.
-function namedGroups(source) {
-  return [...source.matchAll(/\(\?<([A-Za-z_$][\w$]*)>/g)].map((m) => m[1]);
-}
-
 export function normalizeConfig(config) {
   if (!config.slugRegex) throw new Error('format "heading" needs "slugRegex"');
   const walk = (config.walk ??= {});
@@ -50,25 +43,6 @@ export function normalizeConfig(config) {
   cite.before ??= `(?<![-\\p{L}\\p{N}_])`;
   cite.after ??= `(?![-\\p{L}\\p{N}_])`;
   cite.glossFirstUse ??= [];
-  if (!Array.isArray(cite.glossFirstUse) || cite.glossFirstUse.some((g) => typeof g !== "string")) {
-    throw new Error("config.cite.glossFirstUse must be an array of glob strings");
-  }
-  // A bad `unclaimed` entry is a config error, caught here, before any tree is read — never a
-  // TypeError mid-walk from a pattern with no "slug" group, and never a run that silently walks
-  // right past an unparseable pattern.
-  for (const spec of config.unclaimed ?? []) {
-    for (const field of ["folder", "pattern", "message"]) {
-      if (!spec[field]) throw new Error(`config.unclaimed entry is missing "${field}"`);
-    }
-    try {
-      new RegExp(spec.pattern, "gmu");
-    } catch (e) {
-      throw new Error(`config.unclaimed entry's "pattern" is not a valid regex: ${e.message}`);
-    }
-    if (!namedGroups(spec.pattern).includes("slug")) {
-      throw new Error(`config.unclaimed entry's "pattern" needs a named group "(?<slug>...)"`);
-    }
-  }
   for (const kind of config.kinds) {
     for (const field of ["id", "prefix", "pendingRegex", "numberedRegex", "idTemplate"]) {
       if (!kind[field]) throw new Error(`kind ${kind.id ?? "(unnamed)"} is missing "${field}"`);
@@ -191,40 +165,10 @@ function tailOf(kind, slug, name) {
   return slug.startsWith(kind.prefix + "-") ? slug.slice(kind.prefix.length + 1) : slug;
 }
 
-// ---------------------------------------------------------------- unclaimed markers
-//
-// A marker this engine does not number at all, because the repo has no rule for it yet.
-// config.unclaimed:
-// [{ folder, pattern, message, label }]. `pattern` runs with the "gmu" flags over each ".md"
-// file directly in `folder`, and must carry a named group `slug` (normalizeConfig refuses a
-// pattern without one, before any tree is read). The problem names the matched line, trimmed,
-// unless `label` is set, in which case it names `<label> <slug>` instead (with `label: "step"`
-// the refusal reads "step add-widget", not the raw matched line).
-// Nothing here is numbered, renamed, or rewritten — only refused, in both `--check` and
-// `stamp()`, before either writes anything. Absent config.unclaimed, this is a no-op, same as
-// before it existed.
-function unclaimedProblems(root, config) {
-  const problems = [];
-  for (const spec of config.unclaimed ?? []) {
-    const dir = join(root, spec.folder);
-    if (!existsSync(dir)) continue;
-    const re = new RegExp(spec.pattern, "gmu");
-    for (const name of readdirSync(dir).sort()) {
-      if (!name.endsWith(".md") || !lstatSync(join(dir, name)).isFile()) continue;
-      const text = readFileSync(join(dir, name), "utf8");
-      for (const m of text.matchAll(re)) {
-        const detail = spec.label ? `${spec.label} ${m.groups.slug}` : m[0].trim();
-        problems.push(`${spec.folder}/${name}: ${detail}. ${spec.message}`);
-      }
-    }
-  }
-  return problems;
-}
-
 // ---------------------------------------------------------------- validation, shared by both modes
 
 function validate(root, config, h) {
-  const problems = [...unclaimedProblems(root, config)];
+  const problems = [...h.unclaimedProblems(root, config)];
   const kinds = config.kinds.map((kind) => readKind(root, config, kind, h));
   const slugsSeen = new Map();
   for (const k of kinds) {
@@ -314,6 +258,9 @@ function textFiles(root, walk) {
 
 // A docs/map page names a debt by its file stem on a `- Debts:` line (the form the map check reads),
 // so a claimed debt's token becomes the stem of its rename target there, not the numbered id.
+// Duplicate on purpose: stamp.mjs's `cite.stemLines` walker does this for the frontmatter path from
+// config. This hard-coded copy stays only until the heading format is deleted, so heading behaviour
+// does not change in the meantime.
 const MAP_PAGE = /^docs\/map\/.+\.md$/;
 const MAP_DEBTS_LINE = /^\s*- Debts:/;
 
@@ -347,30 +294,6 @@ function substitute(text, config, claims, rel) {
     text = text.replace(re, () => c.id);
   }
   return text;
-}
-
-// At a claimed cite's first use in a paragraph, add ` (gloss)`. A paragraph ends at a blank line
-// and starts at a bullet. A cite already followed by ` (` or `, word` is left alone, so a gloss
-// is never doubled. Only the first match of a cite on a line is looked at. Heading lines are
-// skipped. Only a `folder` kind carries a gloss: a flat-file record has no entry file.
-function glossFirstUses(text, claims) {
-  let seen = new Set();
-  const lines = text.split("\n").map((line) => {
-    if (!line.trim() || /^\s*[-*] /.test(line)) seen = new Set();
-    if (line.startsWith("#")) return line;
-    for (const c of claims) {
-      if (!c.rec.gloss) continue;
-      const re = new RegExp(`(?<![-\\p{L}\\p{N}_])${escapeRe(c.id)}(\`?)(?![-\\p{L}\\p{N}_])`, "u");
-      line = line.replace(re, (all, tick, offset, whole) => {
-        if (seen.has(c.id)) return all;
-        seen.add(c.id);
-        if (/^`?( \(|,\s+[\p{L}\p{N}_])/u.test(whole.slice(offset + all.length))) return all;
-        return `${c.id}${tick} (${c.rec.gloss})`;
-      });
-    }
-    return line;
-  });
-  return lines.join("\n");
 }
 
 // Python's `json.dumps(obj, indent=2)`, the byte shape a Python generator writes a manifest in.
@@ -424,7 +347,7 @@ export function stamp(root, config, h, extra) {
     const abs = join(root, rel);
     const { text, eol } = h.readFileEol(abs);
     let next = substitute(text, config, claims, rel);
-    if (glossMatch(rel)) next = glossFirstUses(next, claims);
+    if (glossMatch(rel)) next = h.glossFirstUses(next, claims.map((c) => ({ id: c.id, gloss: c.rec.gloss })));
     if (next !== text) { writeFileSync(abs, h.withEol(next, eol)); glossed += 1; }
   }
 
