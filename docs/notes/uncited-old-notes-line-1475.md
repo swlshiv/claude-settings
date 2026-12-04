@@ -1,1 +1,0 @@
-- uncited-old-notes-line-1475: PR 4239 (records page pushed before the debt-retire check), prose judge: line 1475 of docs/debts/notes.md is unbacked. Its cite, merge.py:1369, is the batch-brake assignment and says nothing about a 70% warning. Seen: 2026-12-03 x1
