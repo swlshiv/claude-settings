@@ -55,7 +55,8 @@ Written for GitHub Actions. The same ideas apply to other CI systems. Commands a
    `action-pins-follow-sessions`). `bin/ste-changed` reads those pins. It prints drift. A direct run exits 3; lane lint shows it as a note. The
    session then moves the pin in a lane of its own. No bot and no schedule moves it. That tool reads
    only the `ste-lint` and `zizmor` pins. Other claude-settings pins can drift unseen.
-   Other pins keep full-SHA pinning. Which bot, if any, bumps them is set per repo.
+   Other pins keep full-SHA pinning, except `all-jobs-passed`, which pins `@stable`. Which bot, if
+any, bumps them is set per repo.
 8. **Batch lanes.** Degen and home switch to the per-lane flow on stable now (ruling `own-degen-home-switch-now`, degen and home switch now). Every repo except degen and home waits for the drain, and the batch rules below stay live there until the cutover (decision `all-repos-switch-together`).
 
    Per-lane flow (in use in degen and home; target, not live elsewhere): each PR merges alone through the merge tool, on its own green run and the review its risk needs, or joins a batch by the situation (rule `git-integration-branch-merge`; decision `session-tiers`, the owner's 10:23 CST Nov 20 ruling). Joining a batch after the cutover is decided by the batch verdict, not a count: `combine_train.batch_verdict` folds a backlog when k lane lints cost more minutes than one batch lint plus the clash rate times one rebuild, on measures read from the closed integration PRs, and any unknown measure goes alone (decision `session-tiers`, 'Merge alone or combine', design item 2; owner 15:27 CST Nov 25: no fixed count triggers a batch). Each lane PR goes ready after its last review, and again after any return to draft. It merges on whichever proof of its head arrives first: a green `all-jobs-passed` rollup or a local lane-lint PASS or the green rollup of the head under this tool's own heal commits (decision `merge-needs-current-base`; decision `draft-until-reviewed`, owner ruling 2026-11-20 13:06 CST). Lint first by default where the lint is likely to finish before CI, and only while the 5-minute load is under 4 per CPU (decision `draft-until-reviewed`, ruling Q2, when a lane PR goes ready; owner, 12:44 CST Dec 1, 2026: "correct"). After a merge, main's run skips when a passing PR run proved the tree (rule `roles-each-layer-proves-once`). A breaking merge is one after which main's newest finished run is red. Its revert PR is an ordinary lane PR, with no flag on a known red (decision `no-merge-onto-red-main`). A PR may merge onto a red main (owner ruling Q5 v, 2026-11-20 10:42 CST): the red becomes the top lane at once, by revert or fix, and the merge tool prints main's red checks and failing tests on each merge. A revert merged with its tree proven reads main green, so the red line stops (owner ruling `own-823-b-revert-merge-lifts-red`, 2026-11-14 15:04 CST).
@@ -289,7 +290,8 @@ CI claims in README or docs go stale too. See the `fresh-prose` skill.
 
 Each template has one home: a composite action under `actions/<name>/`, or a plain file (decision
 `opt-in-ci-templates-composite`, opt-in templates are composite actions). Adopt an action with
-`uses: swlshiv/claude-settings/actions/<name>@<full-sha>`, or copy the file. Each line below
+`uses: swlshiv/claude-settings/actions/<name>@<full-sha>`, or copy the file. The exception is
+`all-jobs-passed`, which pins `@stable` (decision `all-jobs-passed-pins-stable`). Each line below
 gives the action's purpose from its `action.yml`.
 
 The seven opt-in templates of that decision:
@@ -355,7 +357,8 @@ n/a where an item says so. A no is a finding. A read that cannot run is unknown,
    run? Read the block. Compare it with `snippets.md`, section 4.
 7. Does every job set `timeout-minutes`? Run `grep -c "^    runs-on:"` and
    `grep -c "^    timeout-minutes:"` on each workflow file. The two counts must match.
-8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions? Run
+8. Is every `uses:` pinned by a full 40-character SHA, except same-repo `$/` actions and
+   `all-jobs-passed` (`@stable`, decision `all-jobs-passed-pins-stable`)? Run
    `grep -n "uses:" .github/workflows/*.yml` and read each line. A local `./` call is a finding under
    zizmor 1.30.0 or later (step 7).
 9. Does every `actions/checkout` set `persist-credentials: false`? Run
