@@ -295,17 +295,25 @@ def ratchet(rel, new, old):
     return out
 
 
-def lost_line(old, new):
-    """-> (line number in old, line) of the first line of old that no line of new starts with, or None. A line grown in place
-    keeps its start, so it is kept. Blank lines are not judged."""
+def lost_lines(old, new):
+    """-> [(line number in old, line)] of each line of old that no line of new starts with. A line grown in place keeps its
+    start, so it is kept. Blank lines are not judged."""
     heads = sorted(new.split(b"\n"))
+    out = []
     for number, line in enumerate(old.split(b"\n"), 1):
         line = line.rstrip()
-        if not line:
-            continue
-        at = bisect.bisect_left(heads, line)
-        if at == len(heads) or not heads[at].startswith(line):
-            return number, line
+        if line:
+            at = bisect.bisect_left(heads, line)
+            if at == len(heads) or not heads[at].startswith(line):
+                out.append((number, line))
+    return out
+
+
+def head_line_of(who, new):
+    """The number of the first line of new that is a bullet with id `who`, or None: where a changed line now stands."""
+    for number, line in enumerate(text_lines(new), 1):
+        if who and line_id(line) == who:
+            return number
     return None
 
 
@@ -574,9 +582,12 @@ def problems(folder, base_tree, repo, *, dropped=(), handoff=None, prune=False, 
                     out.append(Problem("CITE", rel, None, "the dropped file %s has no cite in its reason" % rel,
                                        "give the reason a cite: %s" % CITE_FORM))
             for rel in (DONE, GRIPES):
-                lost = lost_line(sheets[rel], files[rel]) if sheets.get(rel) and rel in files else None
+                lost = lost_lines(sheets[rel], files[rel]) if sheets.get(rel) and rel in files else []
                 if lost:
-                    out.append(Problem("L6", rel, None, "base line %d is gone or shorter at the head: %s" % (lost[0], lost[1][:80].decode("utf-8", "replace")),
+                    first = lost[0][1]
+                    out.append(Problem("L6", rel, head_line_of(line_id(first.decode("utf-8", "replace")), files[rel]),
+                                       "%d base line(s) are gone or shorter at the head; the first, base line %d: %s"
+                                       % (len(lost), lost[0][0], first[:80].decode("utf-8", "replace")),
                                        "restore the line; a line may grow in place, never shrink, change or vanish"))
     finally:
         if batch is not None:
