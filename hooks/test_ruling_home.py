@@ -577,7 +577,19 @@ def case_git_failure_for_one_value_keeps_other_findings():
 
 
 # --------------------------------------------------------------------------- decision item 5
-# A deleted path resolves through no ref. A local branch that is not pushed still counts.
+# A deleted path resolves through no ref. A local branch that is not pushed still counts. A ledger ref is no
+# home: after `refs/heads/` or `refs/remotes/<remote>/`, a name that starts with `ledger/` or `archive/ledger/`
+# (archived copies, numbered or not) is dropped. A lane branch with a `ledger` folder under another name still counts.
+
+def ref_holding(repo, ref, rel):
+    """Points `ref` at a commit that adds `rel` to main's tree and nothing else. The commit is made on a detached
+    HEAD, so no branch name is left behind that could hold the file."""
+    _git(repo, "checkout", "-q", "--detach")
+    write(os.path.join(repo, *rel.split("/")), "only on %s\n" % ref)
+    commit_all(repo, "add %s" % rel)
+    _git(repo, "update-ref", ref, "HEAD")
+    _git(repo, "checkout", "-q", "-")
+
 
 def case_deleted_path_and_unpushed_branch():
     repo = make_repo("case_branches_repo")
@@ -591,6 +603,16 @@ def case_deleted_path_and_unpushed_branch():
     commit_all(repo, "add only-on-side.md")
     _git(repo, "checkout", "-q", "-")
 
+    # One file per ref, so each check has one cause. The ledger refs refuse; the near name and the lane
+    # branches, whose names hold a `ledger` folder below their own first segment, still resolve.
+    ref_holding(repo, "refs/heads/ledger/x", "ledger-head.md")
+    ref_holding(repo, "refs/remotes/origin/ledger/x", "ledger-remote.md")
+    ref_holding(repo, "refs/remotes/origin/archive/ledger/x", "ledger-archive.md")
+    ref_holding(repo, "refs/remotes/origin/archive/ledger/x-1", "ledger-numbered.md")
+    ref_holding(repo, "refs/heads/ledger-notes", "ledger-notes.md")
+    ref_holding(repo, "refs/heads/fix/ledger/x", "fix-branch-home.md")
+    ref_holding(repo, "refs/remotes/fork/fix/ledger/x", "fork-branch-home.md")
+
     session_dir, memory_dir = new_session("case_branches")
     deleted_path = os.path.join(memory_dir, "deleted.md")
     side_path = os.path.join(memory_dir, "side.md")
@@ -601,11 +623,38 @@ def case_deleted_path_and_unpushed_branch():
         assistant_record(tool_use=write_tool_use(deleted_path)),
         assistant_record(tool_use=write_tool_use(side_path)),
     ]
+    ledger_rulings = {  # memory file: the home it names
+        "ledger-head-ruling.md": "ledger-head.md",
+        "ledger-remote-ruling.md": "ledger-remote.md",
+        "ledger-archive-ruling.md": "ledger-archive.md",
+        "ledger-numbered-ruling.md": "ledger-numbered.md",
+        "ledger-near-ruling.md": "ledger-notes.md",
+        "fix-branch-ruling.md": "fix-branch-home.md",
+        "fork-branch-ruling.md": "fork-branch-home.md",
+    }
+    for name, home in ledger_rulings.items():
+        ruling_path = os.path.join(memory_dir, name)
+        write(ruling_path, "# Ruling\n\nhome: %s\n" % home)
+        records.append(assistant_record(tool_use=write_tool_use(ruling_path)))
     path = write_transcript(session_dir, records)
     hook = {"transcript_path": path, "cwd": repo}
     reason = rh.run(hook)
     check("deleted_path: blocks (deleted.md, not resolved)", "deleted.md" in reason, reason)
     check("unpushed_branch: side.md resolves, not named", "side.md" not in reason, reason)
+    check("ledger_head: a home only on refs/heads/ledger/x refuses, its memory file is named",
+          "ledger-head-ruling.md" in reason, reason)
+    check("ledger_remote: a home only on refs/remotes/origin/ledger/x refuses, its memory file is named",
+          "ledger-remote-ruling.md" in reason, reason)
+    check("ledger_archive: a home only on an archived ledger ref refuses, its memory file is named",
+          "ledger-archive-ruling.md" in reason, reason)
+    check("ledger_archive_numbered: a home only on an archived ledger ref with a -1 suffix refuses, named",
+          "ledger-numbered-ruling.md" in reason, reason)
+    check("near_name_branch: a home on refs/heads/ledger-notes still resolves, not named",
+          "ledger-near-ruling.md" not in reason, reason)
+    check("lane_branch: a home only on refs/heads/fix/ledger/x still resolves, not named",
+          "fix-branch-ruling.md" not in reason, reason)
+    check("lane_remote: a home only on refs/remotes/fork/fix/ledger/x still resolves, not named",
+          "fork-branch-ruling.md" not in reason, reason)
 
 
 # ---------------------------------------------------------------------------

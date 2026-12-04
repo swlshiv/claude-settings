@@ -1,0 +1,1 @@
+- ready-page-fmt-untested: PR 4239 (records page pushed before the debt-retire check), review F3 (Nit): no test in merge/test_merge.py asserts the wording of `READY_PAGE_FIRST_FMT`. A mutant that changes that wording stays green. Seen: 2026-12-03 x1
