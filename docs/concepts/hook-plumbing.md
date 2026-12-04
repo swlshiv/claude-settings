@@ -43,7 +43,7 @@ Hook plumbing covers hook wiring, the transcript reader, the hook catalog, and j
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 5ace2ae1fb84784f6f82f8840849fb691981d2f0
+Built from records commit bd7c9aca9d454311385ba26f4883bb0d997c0b7e
 
 - owner, 2026-11-15T01:43:00-06:00: `"a"` — store own-3381-a, step start-session-not-pretooluse
 - owner, 2026-11-14T00:12:37-06:00: `"Reopen 809. Fix: the Claude desktop app shows an "Allow Claude to start the session?" card on every mcp__ccd_session__start_session call, even in Bypass mode, because our guard hook lists that tool."` — store own-809-reopen-hook-card, step start-session-not-pretooluse
