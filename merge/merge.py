@@ -588,6 +588,8 @@ NET_ERROR = re.compile(r"(?:^|: )(?:(?:Post|Get|Put|Patch|Delete|Head) \x22https
 # `{"message": "Server Error"}gh: Server Error (HTTP 502)` and `<html>...</html>gh: HTTP 502`. That line ends the output.
 GH_API_TAIL = re.compile(r"gh: (?:[^\n]*\()?HTTP (?:5\d\d|429)\)?\s*\Z|" + _RATE_API_TAIL, re.I)
 
+AUTH_REJECTED = re.compile(r"\(HTTP 401\)|^HTTP/\d(?:\.\d)? 401\b", re.M)  # gh's error line, or the status line of a `-i` reply, for a rejected token
+
 def is_net(c, out):
     """A failed call whose output is a network error line. JSON is gh's answer (a check named EOF), not its error line,
     unless gh's own 5xx line ends it."""
@@ -1385,6 +1387,7 @@ class Host:
 
         def call():
             c, out = sh(["gh", *args], cwd=cwd, stdout_only=True, env=env)
+            out = out.replace(token, "***") if token else out  # at the source, so no retry line, NetStop text or caller's output can carry the token
             raw[:] = [out]
             return c, out
         c, out, self.net_retries = retry_net(call, self.pause, NET_RETRIES if _READ_DEADLINE is None else 0, f"`gh {' '.join(args[:2])}`", self.now, self.before_wait, net_method(args), idempotent, landed)
@@ -1670,28 +1673,45 @@ class Host:
     post_as = None  # a login: the next post_comment goes out with that login's token. lane_lint sets it around the PASS post alone, so no other post carries one
 
     def login_token(self, login):
-        """-> `login`'s token from gh's own store (`gh auth token --user <login>`), or None when it cannot be read. It is read per post and held in no file, log or printed line; the active account is never switched."""
+        """-> `login`'s token from gh's own store (`gh auth token --user <login>`), or None when it cannot be read. It is read per post and held in no file, log or printed line; the active account is never switched.
+        The call's environment drops GH_TOKEN and GITHUB_TOKEN: gh reads one of them in place of its store, which would hand back the parent's token and not the login's."""
+        env = {k: v for k, v in os.environ.items() if k.upper() not in ("GH_TOKEN", "GITHUB_TOKEN")}
         try:
-            c, out = sh(["gh", "auth", "token", "--user", login], cwd=self.cwd, stdout_only=True)
+            c, out = sh(["gh", "auth", "token", "--user", login], cwd=self.cwd, stdout_only=True, env=env)
         except (OSError, subprocess.SubprocessError):
             return None
         tok = out.strip()
         return tok if c == 0 and tok and len(tok.split()) == 1 else None
 
+    def active_login(self):
+        """-> the login gh posts as with no token, or None when it cannot be read."""
+        try:
+            c, out = self.gh(["api", "user", "--jq", ".login"], self.cwd)
+        except Stop:
+            return None
+        return out.strip() if c == 0 and out.strip() and len(out.split()) == 1 else None
+
+    def say_will_not_count(self, n, why):
+        """Say a post under the active login is no lane-lint PASS, unless that login is `post_as`: then it counts, and nothing is said."""
+        if self.active_login() != self.post_as:
+            say(f"merge: {why}, so the comment on #{n} posts under the active login. "
+                f"A lane-lint PASS posted that way will not count; only {self.post_as}'s comment does.")
+
     def post_comment(self, n, body):
         """Post `body` as a comment on pull request n (REST POST issues/n/comments, through gh). A failed post is a Stop.
-        With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read posts under the active login and says
-        so: only the owner's login counts as a lane-lint PASS (LANE_LINT_MEMBER)."""
+        With `post_as` set, the post carries that login's token in its own environment alone. A token that cannot be read, or that GitHub rejects (HTTP 401),
+        posts once under the active login and says so: only the owner's login counts as a lane-lint PASS (LANE_LINT_MEMBER). Nothing new refuses."""
         token = None
         if self.post_as:
             token = self.login_token(self.post_as)
             if token is None:
-                say(f"merge: no token for {self.post_as} could be read (`gh auth token --user {self.post_as}`), so the comment on #{n} posts under the active login. "
-                    f"A lane-lint PASS posted that way will not count; only {self.post_as}'s comment does.")
+                self.say_will_not_count(n, f"no token for {self.post_as} could be read (`gh auth token --user {self.post_as}`)")
         c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body}, token=token)
+        if c and token and AUTH_REJECTED.search(out):
+            self.say_will_not_count(n, f"GitHub rejected the token of {self.post_as} for the post on #{n}")
+            c, out = self.api(f"issues/{n}/comments", method="POST", body={"body": body})
         if c:
-            out = out.replace(token, "***") if token else out
-            raise Stop(f"posting the comment on #{n} failed {LANE_LINT_CITE}: {out}")
+            raise Stop(f"posting the comment on #{n} failed {LANE_LINT_CITE}: {out}")  # Host.gh already hid the token in `out`
 
     def set_pr_state(self, m, state, by, merged=False):
         """Set pull request m to `state` (REST PATCH state=<state>): "closed" as replaced by pull request `by` (as merged in `by` when `merged`), or "open" as dropped from the batch of `by`.
