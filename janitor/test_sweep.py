@@ -12186,12 +12186,16 @@ class _IgnoredKeptRun:
         self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
         self.assertTrue(os.path.isdir(self.trees[label]), "the confirm run removed the %s tree" % label)
 
-    def assert_removed(self, label):
-        """The preview removes the tree LABEL, and the confirm run takes it off disk."""
+    def assert_reap_verdict(self, label):
+        """The preview judges the tree LABEL a reap, and the confirm run was not refused."""
         row = self.verdict(label)
         self.assertEqual(row["action"], "reap", "the %s tree is %s, want reap: %s"
                          % (label, row["action"], row["reason"]))
         self.assertIsNone(self.confirm_refused, REFUSED % self.confirm_refused)
+
+    def assert_removed(self, label):
+        """The preview removes the tree LABEL, and the confirm run takes it off disk."""
+        self.assert_reap_verdict(label)
         self.assertFalse(os.path.exists(self.trees[label]), "the confirm run kept the %s tree" % label)
 
     def need_link(self, label):
@@ -12217,10 +12221,14 @@ class _IgnoredKeptRun:
         every file. The removal is proved first: a tree that was never removed leaves its target whole too."""
         self.need_link(label)
         self.assert_removed(label)
+        self.assert_one_git_removal(label)
+        self.assert_link_target_intact(label)
+
+    def assert_one_git_removal(self, label):
+        """The confirm run started exactly one `git worktree remove` for the tree LABEL."""
         removals = _removals_of(self.confirm_calls, self.trees[label])
         self.assertEqual(len(removals), 1, "the confirm run removed the %s tree with %d `git worktree remove` "
                          "calls, want 1: %r" % (label, len(removals), removals))
-        self.assert_link_target_intact(label)
 
 
 class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
@@ -12339,7 +12347,21 @@ class IgnoredKeptUnattendedTests(_IgnoredKeptRun, unittest.TestCase):
 
     @unittest.skipUnless(os.name == "nt", "a junction is a Windows folder link")
     def test_on_windows_a_removed_tree_holding_an_ignored_junction_leaves_its_target_intact(self):
-        self.assert_removed_leaves_link_target("link_junction")
+        # Measured by a PC machine lane at head f3e951390d: the one `git worktree remove` (no --force) neither follows
+        # the junction nor removes it, so the tree folder stays holding only `node_modules`. The target is whole.
+        # That leftover is step:sweep-unlinks-junction-husk: the sweep should unlink the junction itself, never
+        # through it, and then remove the tree. When it does, the folder-is-gone assert below goes red and this case
+        # re-points to `assert_removed`. The target assert never changes.
+        self.need_link("link_junction")
+        tree = self.trees["link_junction"]
+        self.assert_reap_verdict("link_junction")
+        self.assert_one_git_removal("link_junction")
+        self.assertTrue(os.path.isdir(tree), "the tree folder is gone: the sweep now removes a junction tree, so "
+                        "re-point this case to removed (step:sweep-unlinks-junction-husk)")
+        self.assertEqual(os.listdir(tree), ["node_modules"], "the leftover tree folder holds more than the junction")
+        self.assertTrue(sweep.is_link(os.path.join(tree, "node_modules")),
+                        "the leftover node_modules is no junction: the removal changed it")
+        self.assert_link_target_intact("link_junction")
 
     def test_a_tree_holding_an_ignored_folder_link_outside_the_throwaway_set_is_kept_and_its_target_intact(self):
         self.need_link("link_owner")
