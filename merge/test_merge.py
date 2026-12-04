@@ -31965,7 +31965,7 @@ class DraftReady(CloudSession):
     def test_a_ready_pass_leaves_a_catalog_the_head_generator_already_renders(self):  # new: none covers a head whose own generator renders the catalog differently
         self.use_fake_generator()
         self.hook_catalog_check_on_main()
-        head = self.lane(101, files={"hooks/guard.sh": "echo guard\n", "docs/records.md": "records\n", merge.CATALOG_PAGE: "head catalog\n- hooks/guard.sh\n",
+        self.lane(101, files={"hooks/guard.sh": "echo guard\n", "docs/records.md": "records\n", merge.CATALOG_PAGE: "head catalog\n- hooks/guard.sh\n",
                                      "lint/hook_catalog.py": fake_generator(catalog="head catalog")})
         self.host.batch_pulls[101]["draft"] = True
         with self.ready_check_answers("pass", generator=True) as ran:
