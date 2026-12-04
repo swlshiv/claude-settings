@@ -102,6 +102,12 @@ def ci_for(paths):
     return "name: fixture checks\non: pull_request\njobs:\n  windows:\n    runs-on: windows-latest\n    steps:\n" + steps
 
 
+def linux_checks(paths):
+    """A checks.yml whose ubuntu-latest job runs each of `paths`, in the order given, so the derivation selects them on the Linux leg."""
+    steps = "".join(f"      - run: python3 {p}\n" for p in paths)
+    return "name: fixture checks\non: pull_request\njobs:\n  linux:\n    runs-on: ubuntu-latest\n    steps:\n" + steps
+
+
 def with_checks(base, text):
     """`base` with `text` as the checks.yml the selector reads, in place of the real one."""
     out = dict(base)
@@ -912,6 +918,41 @@ class Selector(SelectorBase):
                          f"the matrix has no ubuntu-latest entry for the test the Linux job runs: {outputs['matrix']}")
         self.assertEqual(self.commands_of(outputs, "commands_linux"), {b: "python3"},
                          "commands_linux does not name the Linux job's test with the command its run line names")
+
+    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 2, so each shard is one matrix
+    # entry. A sharded entry's job name carries the ubuntu token and its shard, and the entry has its own commands map.
+    def linux_entries(self, outputs):
+        """The ubuntu-latest entries of the matrix. Each entry's files and commands are JSON text."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        include = json.loads(outputs["matrix"])["include"]
+        return [e for e in include if e.get("os") == "ubuntu-latest"]
+
+    def test_the_linux_leg_has_one_named_shard_count_of_two(self):
+        value = getattr(self.selector_module(), "LINUX_SHARDS", None)
+        self.assertEqual(value, 2, f"the selector's LINUX_SHARDS is {value!r}, not the two shards the Linux leg is sharded into")
+
+    def test_a_linux_pick_of_five_splits_into_two_shards_by_sorted_path(self):
+        paths = ["lint/test_a.py", "lint/test_b.py", "lint/test_c.py", "lint/test_d.py", "lint/test_e.py"]
+        shuffled = [paths[i] for i in (3, 0, 4, 1, 2)]  # the checks.yml order is not the path order, so the sort is probed
+        outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in paths}, linux_checks(shuffled)), {p: "new\n" for p in paths})
+        entries = {e.get("name"): e for e in self.linux_entries(outputs)}
+        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 2", "ubuntu-latest, shard 2 of 2"],
+                         f"the Linux pick of five is not two named shards: {outputs['matrix']}")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 2"]["files"]), [paths[0], paths[2], paths[4]],
+                         "shard 1 of 2 is not the sorted suites at the even positions")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 2"]["files"]), [paths[1], paths[3]],
+                         "shard 2 of 2 is not the sorted suites at the odd positions")
+        for name, entry in entries.items():
+            files = json.loads(entry["files"])
+            self.assertEqual(json.loads(entry["commands"]), {f: "python3" for f in files},
+                             f"{name} does not carry a commands map for its own files: {entry}")
+
+    def test_a_linux_pick_of_one_gives_exactly_one_linux_entry(self):  # control: green on the old code
+        a = "lint/test_a.py"
+        outputs, _ = self.run_outputs(with_checks({a: "old\n"}, linux_checks([a])), {a: "new\n"})
+        entries = self.linux_entries(outputs)
+        self.assertEqual(len(entries), 1, f"a Linux pick of one gave {len(entries)} Linux entries: {outputs['matrix']}")
+        self.assertEqual(json.loads(entries[0]["files"]), [a], f"the one Linux entry does not hold the picked suite: {outputs['matrix']}")
 
     # F4: a mod source with no sibling test lists the mod's tests by the lint form, mods/<mod>/**/*.test.mjs.
     def test_a_mod_source_with_no_sibling_test_lists_the_mods_tests(self):

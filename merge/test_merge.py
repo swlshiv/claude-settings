@@ -31695,6 +31695,34 @@ class DraftRunJudge(unittest.TestCase):
         state, lines = self.judge([draft_row("touched"), draft_row("run (ubuntu-latest)", job=3)])
         self.assertEqual(state, "pass", "a passed run (ubuntu-latest) beside a touched pass was judged %r, not pass: %s" % (state, lines))
 
+    # The Linux leg is two shards, each a test job with its own name (`run (ubuntu-latest, shard i of 2)`). Both names match the judge's
+    # pattern, and a red in either shard, or a cancelled shard, reads the draft as fail. Each case is green on the old code: the pattern
+    # already matches the shard names, and a cancelled row already reads fail, so these pin both.
+    SHARD_1, SHARD_2 = "run (ubuntu-latest, shard 1 of 2)", "run (ubuntu-latest, shard 2 of 2)"
+
+    def test_both_linux_shard_names_match_the_judge_test_job_pattern(self):  # control: green on the old code
+        for name in (self.SHARD_1, self.SHARD_2):
+            with self.subTest(name=name):
+                self.assertIsNotNone(merge.Host.DRAFT_TEST_JOB.match(name), "the judge reads no test job named %r, so its red row is skipped" % name)
+
+    def test_a_failed_linux_shard_two_fails_the_draft_and_names_its_link(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, job=3), draft_row(self.SHARD_2, "failure", job=4)])
+        self.assertEqual(state, "fail", "a failed Linux shard 2 of 2 left the draft judged %r, not fail: %s" % (state, lines))
+        self.assertIn(job_link(DRAFT_RUN, 4), "\n".join(lines), "the failure does not name shard 2's link: %s" % lines)
+
+    def test_a_failed_linux_shard_one_fails_the_draft_and_names_its_link(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, "failure", job=3), draft_row(self.SHARD_2, job=4)])
+        self.assertEqual(state, "fail", "a failed Linux shard 1 of 2 left the draft judged %r, not fail: %s" % (state, lines))
+        self.assertIn(job_link(DRAFT_RUN, 3), "\n".join(lines), "the failure does not name shard 1's link: %s" % lines)
+
+    def test_a_cancelled_linux_shard_fails_the_draft_and_is_never_a_pass_or_unknown(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, job=3), draft_row(self.SHARD_2, "cancelled", job=4)])
+        self.assertEqual(state, "fail", "a cancelled Linux shard 2 of 2 was judged %r, not fail: %s" % (state, lines))
+
+    def test_both_linux_shards_passing_with_a_touched_pass_passes(self):  # control: green on the old code
+        state, lines = self.judge([draft_row("touched"), draft_row(self.SHARD_1, job=3), draft_row(self.SHARD_2, job=4)])
+        self.assertEqual(state, "pass", "two passed Linux shards beside a touched pass were judged %r, not pass: %s" % (state, lines))
+
 
 class TouchesHost(PullsHost):
     """The reads of `merge --touches`, scripted over PullsHost: the open pulls (`pages("pulls")`, PullsHost's list read, whose Stop is `pulls_error`),

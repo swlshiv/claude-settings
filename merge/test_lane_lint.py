@@ -5952,6 +5952,10 @@ class DraftRunJobNames(unittest.TestCase):
     and the selector's OS names with ast. The pin passes when each test job the selector names, and the Linux leg, is one the judge reads."""
 
     ROOT = os.path.dirname(HERE)
+    # The run job's name: the matrix entry's own name when it has one (a Linux shard's), else its os. A Linux shard's name
+    # carries its shard, so the judge reads each shard's check run under its own name.
+    NAME_EXPR = "${{ matrix.name || matrix.os }}"
+    LINUX_SHARD_NAMES = ("ubuntu-latest, shard 1 of 2", "ubuntu-latest, shard 2 of 2")
 
     def read_workflow(self):
         with open(os.path.join(self.ROOT, ".github", "workflows", "lane-touched-tests.yml"), encoding="utf-8") as f:
@@ -5972,17 +5976,28 @@ class DraftRunJobNames(unittest.TestCase):
         block = job_block(self.read_workflow(), "run")
         self.assertIsNotNone(block, "lane-touched-tests.yml has no `run` job, so the judge reads no test row")
         template = self.check_run_name(block, "run")
-        self.assertIn("${{ matrix.os }}", template, "the test job's name is not built from the matrix os: %r" % template)
+        self.assertIn(self.NAME_EXPR, template, "the test job's name is not built from matrix.name or matrix.os: %r" % template)
         with open(os.path.join(self.ROOT, ".github", "scripts", "touched-tests.py"), encoding="utf-8") as f:
             tree = ast.parse(f.read())
         oses = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.endswith("-latest")}
         self.assertTrue({"windows-latest", "macos-latest"} <= oses, "the selector names no windows or macos matrix entry: %s" % sorted(oses))
         # The draft run's Linux leg is a test job the judge reads, so its ubuntu-latest row must match DRAFT_TEST_JOB too.
         for os_name in sorted(oses | {"ubuntu-latest"}):
-            shown = template.replace("${{ matrix.os }}", os_name)
+            shown = template.replace(self.NAME_EXPR, os_name)
             with self.subTest(os=os_name):
                 self.assertIsNotNone(merge.Host.DRAFT_TEST_JOB.match(shown),
                                      "the judge reads no test job named %r, so a red %s run is skipped" % (shown, os_name))
+
+    def test_each_linux_shard_name_is_one_the_judge_matches_under_its_own_name(self):
+        block = job_block(self.read_workflow(), "run")
+        self.assertIsNotNone(block, "lane-touched-tests.yml has no `run` job, so the judge reads no test row")
+        template = self.check_run_name(block, "run")
+        for shard in self.LINUX_SHARD_NAMES:
+            shown = template.replace(self.NAME_EXPR, shard)
+            with self.subTest(shard=shard):
+                self.assertIn(shard, shown, "the run job's name does not carry the Linux shard %r, so both shards would share one name: %r" % (shard, shown))
+                self.assertIsNotNone(merge.Host.DRAFT_TEST_JOB.match(shown),
+                                     "the judge reads no test job named %r, so a red %s shard is skipped" % (shown, shard))
 
 
 def other_comment(cid, n=7):
