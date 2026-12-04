@@ -21,6 +21,11 @@ import tempfile  # noqa: E402
 PRIOR_WORK_RULE = "spawn-searches-existing-builds"
 PRIOR_WORK_DEFAULT = "Prior work: none found"
 PRIOR_WORK_WORDS = re.compile(re.escape(PRIOR_WORK_LINE.rstrip(":")), re.IGNORECASE)
+# The Prior test line a test-author Agent spawn carries (rule spawn-searches-existing-tests). A literal, as the rule's name is:
+# the guard's constant does not exist on a guard without the rule, and a read at import would crash this module there.
+PRIOR_TEST_RULE = "spawn-searches-existing-tests"
+PRIOR_TEST_DEFAULT = "Prior test: none found"
+PRIOR_TEST_WORDS = re.compile(r"prior test", re.IGNORECASE)
 
 
 def _is_build_spawn(tool, tool_input):
@@ -39,31 +44,41 @@ def _is_build_spawn(tool, tool_input):
     return False
 
 
-def _with_default_line(text):
-    """The brief text with PRIOR_WORK_DEFAULT on a line of its own, at the end. When the last line is a command, the
-    default goes above it: brief-claim-has-probe reads the line right under a command as that command's result, so a
-    default line under a trailing probe would make the probe pass. A closing fence stays last, so the line is outside it."""
+def _with_default_line(text, line=PRIOR_WORK_DEFAULT):
+    """The brief text with `line` on a line of its own, at the end. When the last line is a command, the default goes
+    above it: brief-claim-has-probe reads the line right under a command as that command's result, so a default line
+    under a trailing probe would make the probe pass. A closing fence stays last, so the line is outside it."""
     lines = text.split("\n") if text else []
     last = next((i for i in range(len(lines) - 1, -1, -1) if lines[i].strip()), None)
     probe = lines[last].strip() if last is not None else ""
     is_command = (probe.startswith("`") and not probe.startswith("```")) or probe.startswith(("$ ", "> "))
-    lines.insert(last if is_command else len(lines), PRIOR_WORK_DEFAULT)
+    lines.insert(last if is_command else len(lines), line)
     return "\n".join(lines)
 
 
-def with_prior_work(tool, tool_input, rule=None):
-    """The tool input a case judges. A build spawn that never mentions prior work gets the default line (see
-    _with_default_line). A case that names this rule, a spawn that mentions prior work, and every other call keep
-    their input as written. Returns a copy when it changes one."""
-    if (rule or "").startswith(PRIOR_WORK_RULE) or not _is_build_spawn(tool, tool_input):
-        return tool_input
-    key = "message" if tool == BRIEF_TOOL else "prompt"
+def _defaulted(tool_input, key, words, line):
+    """The tool input with `line` added under `key`, unless the text under `key` already matches `words`. A copy."""
     text = tool_input.get(key)
-    if isinstance(text, str) and PRIOR_WORK_WORDS.search(text):
+    if isinstance(text, str) and words.search(text):
         return tool_input
     named = dict(tool_input)
-    named[key] = _with_default_line(text if isinstance(text, str) else "")
+    named[key] = _with_default_line(text if isinstance(text, str) else "", line)
     return named
+
+
+def with_prior_work(tool, tool_input, rule=None):
+    """The tool input a case judges. A build spawn that never mentions prior work gets the Prior work default line, and a
+    test-author Agent spawn that never mentions a prior test gets the Prior test default line (rule
+    spawn-searches-existing-tests); see _with_default_line. A case that names one of these rules, a spawn that mentions
+    the words, and every other call keep their input as written. Returns a copy when it changes one."""
+    if (rule or "").startswith((PRIOR_WORK_RULE, PRIOR_TEST_RULE)):
+        return tool_input
+    if _is_build_spawn(tool, tool_input):
+        tool_input = _defaulted(tool_input, "message" if tool == BRIEF_TOOL else "prompt", PRIOR_WORK_WORDS,
+                                PRIOR_WORK_DEFAULT)
+    if tool in SPAWN_TOOLS and role_key(tool_input.get("subagent_type")) == "test-author":
+        tool_input = _defaulted(tool_input, "prompt", PRIOR_TEST_WORDS, PRIOR_TEST_DEFAULT)
+    return tool_input
 
 
 def decide(case):
