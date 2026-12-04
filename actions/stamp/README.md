@@ -208,7 +208,7 @@ tree. A default applies when a field is not set.
 | `form` | not set | The cite form as a literal, with `{slug}` and `{prefix}` filled in, such as `{prefix}‹{slug}›` or `[[{slug}]]`. The near-miss check names it in its remedy. Without it, the remedy points at `pattern`. |
 | `scanGlobs` | `["**/*.md"]` | The files the rewrite and the dangling-cite check read. |
 | `excludeGlobs` | `[]` | Files that neither reads. |
-| `glossFirstUse` | `[]` | Globs of files. In each, a claimed cite gains ` (gloss)` at its first use in a paragraph. The gloss is the first six words of the record's `glossField`, with `(`, `)` and backticks dropped. A blank line or a bullet starts a paragraph. A cite already followed by ` (` or `, word` is left alone. A heading line is skipped. Only a file that `scanGlobs` also names is read. |
+| `glossFirstUse` | `[]` | Globs of files. In each, a claimed cite gains ` (gloss)` at its first use in a paragraph. The gloss is the first six words of the record's `glossField`, with `(`, `)` and backticks dropped. A blank line or a bullet starts a paragraph. A cite already followed by ` (` is left alone, and so is one followed by `, title words`. A cite followed by a comma and another cite claimed in this run, or by `, and` or `, or`, still gains its gloss. A comma then a cite of a record numbered earlier stays unglossed, as before. A heading line is skipped. Only a file that `scanGlobs` also names is read. |
 | `stemLines` | `[]` | Entries `{ "files": [globs], "line": "<regex>", "kinds": [kind ids] }`. On a line of a listed file that matches `line`, a cite of a listed kind is written as the stem of the record's new file name, not as `template`. Any other cite takes `template`. |
 
 The near-miss check flags a record's prefix letter and known slug in a wrapper that is not the cite form, such as ``D`slug` ``. It skips ``` and ~~~ fences only.
@@ -245,7 +245,7 @@ after `<slug>-`.
 | Field | Default | Meaning |
 |---|---|---|
 | `cite.before`, `cite.after` | `(?<![-\p{L}\p{N}_])`, `(?![-\p{L}\p{N}_])` | The boundary around a slug token. Write Python's Unicode `\w` as `[\p{L}\p{N}_]`. |
-| `cite.glossFirstUse` | `[]` | Globs of files. In each, a claimed cite of a `folder` record gains ` (gloss)` at its first use in a paragraph. The gloss is the first six words of the record title, with `(`, `)` and backticks dropped. A blank line or a bullet starts a paragraph. A cite already followed by ` (` or `, word` is left alone. A heading line is skipped. A `file` record has no gloss. The gloss boundary is fixed, and it ignores `cite.before` and `cite.after`. |
+| `cite.glossFirstUse` | `[]` | Globs of files. In each, a claimed cite of a `folder` record gains ` (gloss)` at its first use in a paragraph. The gloss is the first six words of the record title, with `(`, `)` and backticks dropped. A blank line or a bullet starts a paragraph. A cite already followed by ` (` is left alone, and so is one followed by `, title words`. A cite followed by a comma and another cite claimed in this run, or by `, and` or `, or`, still gains its gloss. A comma then a cite of a record numbered earlier stays unglossed, as before. A heading line is skipped. A `file` record has no gloss. The gloss boundary is fixed, and it ignores `cite.before` and `cite.after`. |
 | `walk.textSuffixes` | required | The file suffixes the rewrite opens. |
 | `walk.skipDirs` | `[]` | Folder names the walk does not enter. |
 | `walk.skipDotDirs` | `true` | The walk does not enter a folder whose name starts with a dot. |

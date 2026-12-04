@@ -54,6 +54,10 @@ if HERE not in sys.path:
 # failed import ends in an unknown line, never a traceback and exit 1.
 
 MCP_READY_TOOL = "mcp__github__update_pull_request"   # the cloud's ready route: draft false marks a PR ready
+# The word every shell ready call carries, as written (`gh pr ready`). The hook's own check, ready_call and
+# the `if` filters on its Bash and PowerShell rows in settings.json (`Bash(*ready*)`) all read it, so a call
+# the hook acts on is a call the filter starts it for.
+READY_WORD = "ready"
 DEFAULT_DEADLINE = 3300   # seconds; the hook timeout in settings.json is 3600
 STATUS_PAUSE = 30         # seconds between two reads in the first BACKOFF_FLAT seconds, and before a retry
 BACKOFF_FLAT = 240        # seconds the gap stays STATUS_PAUSE
@@ -174,7 +178,7 @@ def watch_run(run_id, cwd, deadline, repo=""):
 def ready_call(rest, env_repo=""):
     """-> (selector, repo) for the args of a `gh pr ready` call, else None. The repo is the -R or
     --repo value (`-R o/r`, `-Ro/r`, `-R=o/r`, `--repo o/r`, `--repo=o/r`), else env_repo (GH_REPO)."""
-    if rest[:2] != ["pr", "ready"] or any(a in ("--undo", "-h", "--help") for a in rest):
+    if rest[:2] != ["pr", READY_WORD] or any(a in ("--undo", "-h", "--help") for a in rest):
         return None
     pos, repo, i = [], env_repo, 2
     while i < len(rest):
@@ -652,7 +656,7 @@ def main():
         calls = mcp_ready_calls(data.get("tool_input"))
     else:
         command = data["tool_input"]["command"]
-        if "ready" not in command.lower():
+        if READY_WORD not in command:
             return 0   # no `gh pr ready` can hide here: no import, so a broken install wakes no `ls`
         calls = triggers(command, data["tool_name"] == "PowerShell")
     if not calls:
