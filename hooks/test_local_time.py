@@ -2102,19 +2102,32 @@ def case_opus_model_ask_reminder_and_unclosed_paste_never_reach_the_judge():
 
 
 def case_opus_model_ask_logs_the_grant_text():
-    """The opus grant's guard.log line: the envelope's durations open the matched field, and the owner's words follow it
-    whole, with the newline folded to a space, inside the log's cut."""
-    # The verdict carries the envelope's durations, as decision_watch.invoke_model returns them (ruling 86e).
-    cfg, calls, _, _ = opus_type("use opus\nreviewers",
-                                 answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
+    """The opus grant's guard.log line keeps the owner's words whole, with the newline folded to a space. The envelope's
+    durations go after the words, at the end of the matched field, when the field has room (ruling 86e)."""
+    import guard_core  # the one home of the log's cut (LOG_MAX_MATCHED)
+    long_prompt, folded = "use opus reviewers\nfor the audit", "use opus reviewers for the audit"
+    # Scope: with no durations the words read whole inside the log's cut, so a failure below is the durations' doing.
+    cfg, _, _, _ = opus_type(long_prompt, answer={"ok": True})
+    plain = [line.split("\t") for line in ov_log(cfg) if "opus-grant" in line]
+    plain_matched = plain[0][4] if len(plain) == 1 and len(plain[0]) >= 5 else ""
+    check("opus ask: with no durations the opus-grant field holds the owner's words whole, inside the log's cut (scope)",
+          folded in plain_matched and len(plain_matched) <= guard_core.LOG_MAX_MATCHED, "field %r" % (plain_matched,))
+    # The envelope's durations must not push the words past the cut.
+    cfg, _, _, _ = opus_type(long_prompt, answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
     grants = [line for line in ov_log(cfg) if "opus-grant" in line]
     check("opus ask: a judge-approved grant writes one opus-grant line to guard.log", len(grants) == 1,
           "log %r" % (ov_log(cfg),))
-    check("opus ask: the opus-grant line holds the owner's words, newlines folded",
-          len(grants) == 1 and "use opus reviewers" in grants[0], "log %r" % (ov_log(cfg),))
     fields = grants[0].split("\t") if len(grants) == 1 else []
-    check("opus ask: the opus-grant line's matched field opens with the envelope's durations (ruling 86e)",
-          len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS), "fields %r" % (fields,))
+    matched = fields[4] if len(fields) >= 5 else ""
+    check("opus ask: the durations do not push the owner's words past the log's cut", folded in matched,
+          "field %r" % (matched,))
+    # With room in the field, the durations come last.
+    cfg, _, _, _ = opus_type("use opus\nreviewers", answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
+    grants = [line for line in ov_log(cfg) if "opus-grant" in line]
+    fields = grants[0].split("\t") if len(grants) == 1 else []
+    matched = fields[4] if len(fields) >= 5 else ""
+    check("opus ask: with room in the field, the envelope's durations follow the owner's words at its end (ruling 86e)",
+          "use opus reviewers" in matched and matched.endswith(cost_probe.LINE_DURATIONS), "field %r" % (matched,))
 
 
 def case_opus_model_ask_full_size_prompt():
