@@ -1,4 +1,4 @@
-# section 43883
+# section 43884
 FAMILY = "run-cancel"
 from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the one hang definition (hooks/_nowindow.py), read here and never copied
 # `run-cancel`. A cancel of a CI run is refused while the run's jobs show it moving. Three Bash forms reach it (`gh run cancel <id>`,
