@@ -127,7 +127,7 @@ class LeaseCase(unittest.TestCase):
                 f.write(text)
             os.chmod(path, 0o755)
         self.set_load("0.50", "0.50", "0.50")
-        self.set_ncpu(10)
+        self.set_ncpu(15)  # 15 CPUs: the absolute caps of 59.99 and 100 stay on their side of 4.0 per CPU, so they keep their meaning
         self.set_fleet(FLEET_PAIRS)
 
     def set_load(self, one, five, fifteen):
@@ -135,7 +135,7 @@ class LeaseCase(unittest.TestCase):
             f.write("{ %s %s %s }\n" % (one, five, fifteen))
 
     def set_ncpu(self, count):
-        """The CPU count `sysctl -n hw.ncpu` answers. Each case sets its own; the setUp default is 10."""
+        """The CPU count `sysctl -n hw.ncpu` answers. Each case sets its own; the setUp default is 15."""
         with open(self.ncpu_file, "w") as f:
             f.write("%d\n" % count)
 
