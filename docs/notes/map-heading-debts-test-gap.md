@@ -1,1 +1,0 @@
-- map-heading-debts-test-gap: PR 4229 (merged): no test case pins the debts-folder check in actions/stamp/formats/heading.mjs:321 (`c.kind.folder.split("/").pop() === "debts"`). Replacing it with true leaves the suite green. Seen: 2026-12-03 x1

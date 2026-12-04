@@ -45,6 +45,15 @@ MACOS_KEY = re.compile(r"macos", re.IGNORECASE)
 NO_JOB_KEY = re.compile(r"\bno\b.*\bjob runs it", re.IGNORECASE)  # "no CI job runs it", or a worded "no Windows or macOS job runs it"
 # The per-OS output names: one JSON list for the Windows job and one for the macOS job.
 OS_KEYS = ("files_windows", "files_macos")
+# The suites a Linux job runs after setup the draft Linux leg does not do, each with the word its skip line must name for that setup.
+LINUX_SETUP_SUITES = {
+    "actions/code-check/test_action.py": "pinned tools",
+    "hooks/test_mutate_replay.py": "npm ci",
+    "hooks/test_mutate_js.py": "npm ci",
+    "lint/test_zero_case_runs.py": "tsc",
+    "lint/test_retired_names.py": "history",
+    "lint/test_check_comment_narration.py": "tsc",
+}
 CI_PATH = ".github/workflows/checks.yml"
 # The checks.yml the derivation cases commit in place of the real one. Each runner names one test: the Windows job
 # test_a, the Linux job test_b, the macOS job test_c. A test named by none of them is in no job.
@@ -822,20 +831,24 @@ class Selector(SelectorBase):
         outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
         self.assert_linux_leg_skips(outputs, stdout, a)
 
-    def test_a_code_check_suite_the_linux_leg_cannot_set_up_is_skipped_on_the_leg_with_its_reason(self):
-        # The suite needs the pinned tools its checks job installs (pipx pins, npm ci). The draft leg installs none of them.
-        a = "actions/code-check/test_action.py"
-        text = dedent("""\
-            name: fixture checks
-            on: pull_request
-            jobs:
-              checks:
-                runs-on: ubuntu-latest
-                steps:
-                  - run: python3 actions/code-check/test_action.py
-            """)
-        outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
-        self.assert_linux_leg_skips(outputs, stdout, a)
+    def test_each_known_setup_suite_is_skipped_on_the_leg_naming_its_setup(self):
+        # Each suite needs setup its checks job gives it and the draft leg does not. The leg skips it, and the skip line names that
+        # setup. hooks/test_mutate_ci.py is not listed: its profiles install nothing, and no case in it runs a typescript suite.
+        for suite, word in LINUX_SETUP_SUITES.items():
+            with self.subTest(suite=suite):
+                text = dedent(f"""\
+                    name: fixture checks
+                    on: pull_request
+                    jobs:
+                      checks:
+                        runs-on: ubuntu-latest
+                        steps:
+                          - run: python3 {suite}
+                    """)
+                outputs, stdout = self.run_outputs(with_checks({suite: "old\n"}, text), {suite: "new\n"})
+                self.assert_linux_leg_skips(outputs, stdout, suite)
+                self.assertTrue(skipped_on(stdout, suite, re.compile(re.escape(word))),
+                                f"the Linux skip of {suite} does not name its setup ({word!r}): {stdout}")
 
     def test_a_linux_env_prefix_with_no_interpreter_exits_1_naming_its_line(self):  # control: green on the old code, which exits 1 on any env word
         a = "lint/test_x.mjs"
@@ -919,7 +932,7 @@ class Selector(SelectorBase):
         self.assertEqual(self.commands_of(outputs, "commands_linux"), {b: "python3"},
                          "commands_linux does not name the Linux job's test with the command its run line names")
 
-    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 2, so each shard is one matrix
+    # The Linux leg is sharded: its pick is sorted by path, and suite i (0-based) goes to shard i mod 3, so each shard is one matrix
     # entry. A sharded entry's job name carries the ubuntu token and its shard, and the entry has its own commands map.
     def linux_entries(self, outputs):
         """The ubuntu-latest entries of the matrix. Each entry's files and commands are JSON text."""
@@ -927,21 +940,25 @@ class Selector(SelectorBase):
         include = json.loads(outputs["matrix"])["include"]
         return [e for e in include if e.get("os") == "ubuntu-latest"]
 
-    def test_the_linux_leg_has_one_named_shard_count_of_two(self):
+    def test_the_linux_leg_has_one_named_shard_count_of_three(self):
         value = getattr(self.selector_module(), "LINUX_SHARDS", None)
-        self.assertEqual(value, 2, f"the selector's LINUX_SHARDS is {value!r}, not the two shards the Linux leg is sharded into")
+        self.assertEqual(value, 3, f"the selector's LINUX_SHARDS is {value!r}, not the three shards the Linux leg is sharded into")
 
-    def test_a_linux_pick_of_five_splits_into_two_shards_by_sorted_path(self):
+    def test_a_linux_pick_of_five_splits_into_three_shards_by_sorted_path(self):
         paths = ["lint/test_a.py", "lint/test_b.py", "lint/test_c.py", "lint/test_d.py", "lint/test_e.py"]
         shuffled = [paths[i] for i in (3, 0, 4, 1, 2)]  # the checks.yml order is not the path order, so the sort is probed
         outputs, _ = self.run_outputs(with_checks({p: "old\n" for p in paths}, linux_checks(shuffled)), {p: "new\n" for p in paths})
         entries = {e.get("name"): e for e in self.linux_entries(outputs)}
-        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 2", "ubuntu-latest, shard 2 of 2"],
-                         f"the Linux pick of five is not two named shards: {outputs['matrix']}")
-        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 2"]["files"]), [paths[0], paths[2], paths[4]],
-                         "shard 1 of 2 is not the sorted suites at the even positions")
-        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 2"]["files"]), [paths[1], paths[3]],
-                         "shard 2 of 2 is not the sorted suites at the odd positions")
+        self.assertEqual(sorted(entries), ["ubuntu-latest, shard 1 of 3", "ubuntu-latest, shard 2 of 3", "ubuntu-latest, shard 3 of 3"],
+                         f"the Linux pick of five is not three named shards: {outputs['matrix']}")
+        placed = sorted(f for entry in entries.values() for f in json.loads(entry["files"]))
+        self.assertEqual(placed, paths, f"the shards hold {placed}, not each suite of the pick on exactly one shard")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 1 of 3"]["files"]), [paths[0], paths[3]],
+                         "shard 1 of 3 is not the sorted suites at positions 0 and 3")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 2 of 3"]["files"]), [paths[1], paths[4]],
+                         "shard 2 of 3 is not the sorted suites at positions 1 and 4")
+        self.assertEqual(json.loads(entries["ubuntu-latest, shard 3 of 3"]["files"]), [paths[2]],
+                         "shard 3 of 3 is not the sorted suite at position 2")
         for name, entry in entries.items():
             files = json.loads(entry["files"])
             self.assertEqual(json.loads(entry["commands"]), {f: "python3" for f in files},
