@@ -302,6 +302,7 @@ MAIN_KINDS = {
     "hook-stop-reason-table-chars": "outside-code",
     "hook-system-message-table-chars": "outside-code",
     "hook-text-chars": "outside-doc",
+    "load-per-cpu-darwin": "owner-ruling",
     "prompt-cache-ttl": "outside-doc",
     "prompt-hook-timeout": "outside-doc",
     "read-tool-tokens": "outside-doc",
