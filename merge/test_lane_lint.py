@@ -4265,6 +4265,10 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         rc, out, err = self.run_args("7", "--ready")
         return rc, out + err
 
+    def refs_but(self, text, ref):
+        """The ls-remote lines of `text` (a self.refs() read) without the line for refs/heads/`ref`."""
+        return [line for line in text.splitlines() if not line.endswith("\trefs/heads/" + ref)]
+
     def runs_split(self, base):
         """-> (head runs, base reads) of the stub's calls. A failing check is read once more in a copy checked out at origin/`base`, so the stub
         logs that commit as the run's head; a head run logs the tree the ready check would push, and the lane head is never that commit here."""
@@ -4531,11 +4535,16 @@ class ReadyChecks(CiJobStub, tm.RecordsEnv):
         self.pr_on_debt(1)  # feat deletes docs/debts/retire-target.md, and its Retire test exits 1
         self.use_ci_job(steps_for(), 0)
         refs_before = self.refs()
+        feat_before = self.head("feat")
         rc, out = self.pre_ready()
         self.assertTrue(verdict_line(out, "fail", "debt retire"), "the pre-ready run printed no `fail debt retire` line for a closed debt with a red Retire check: " + out)
         self.assertEqual(rc, 1, "a closed debt with a red Retire check did not refuse the pre-ready run: " + out)
         self.assertEqual(self.host.readies, [], "a draft that closes a red-retire debt was marked ready: " + out)
-        self.assertEqual(self.refs(), refs_before, "the pre-ready run pushed beside a red Retire check: " + out)
+        feat_after = self.head("feat")  # the page goes first, even when the retire check refuses: feat moves, so the scope is checked before its commit
+        self.assertNotEqual(feat_after, feat_before, "the pre-ready run did not push the rebuilt records page to feat beside a red Retire check: " + out)
+        self.assertEqual(self.refs_but(self.refs(), "feat"), self.refs_but(refs_before, "feat"), "the pre-ready run moved a ref other than feat beside a red Retire check: " + out)
+        self.assertEqual(self.log1("%P", feat_after).split(), [feat_before], "feat's new commit does not have the old feat as its only parent: " + out)
+        self.assertEqual(tm.sh(self.co, "git", "diff", "--name-only", feat_before, feat_after).split(), [merge.RECORDS_PAGE], "feat's new commit does not touch only the records page: " + out)
 
     def test_pre_ready_runs_the_checks_on_the_merge_of_a_behind_head(self):  # on a non-default base: the default base refuses a behind head before any check
         self.base_stamp("integ", DECLARED_READY)  # the PR's base declares the steps; host.base is integ
