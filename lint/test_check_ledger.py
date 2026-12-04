@@ -134,11 +134,15 @@ PR_STAND_IN = '''#!/usr/bin/env python3
 import json
 import os
 import sys
+import time
+import uuid
 
 with open(os.environ["LEDGER_PR_FIXTURE"], encoding="utf-8") as handle:
     fixture = json.load(handle)
 path = sys.argv[-1]
-with open(fixture["log"], "a", encoding="utf-8") as log:
+# One file per call. The check reads pull requests in parallel, and parallel appends to one file lose lines on Windows.
+call = os.path.join(fixture["calls"], "%020d.%d.%s" % (time.time_ns(), os.getpid(), uuid.uuid4().hex))
+with open(call, "w", encoding="utf-8") as log:
     log.write(path + "\\n")
 parts = path.split("/")
 if len(parts) != 5 or parts[0] != "repos" or parts[3] != "pulls":
@@ -171,20 +175,22 @@ class PrStandIn:
     def __init__(self, folder):
         self.folder = folder
         self.fixture = os.path.join(folder, "prs.json")
-        self.log = os.path.join(folder, "calls.log")
+        self.calls = os.path.join(folder, "calls")
+        os.makedirs(self.calls)
         _test_standin.write_standin(folder, "gh", PR_STAND_IN)
         self.set_repos(DEFAULT_PRS)
 
     def set_repos(self, repos):
         with open(self.fixture, "w", encoding="utf-8") as handle:
-            json.dump({"log": self.log, "repos": repos}, handle)
+            json.dump({"calls": self.calls, "repos": repos}, handle)
 
     def reads(self):
-        """The numbers of the pull requests this case asked gh for, in call order."""
-        if not os.path.exists(self.log):
-            return []
-        with open(self.log, encoding="utf-8") as handle:
-            return [int(line.rsplit("/", 1)[1]) for line in handle if "/pulls/" in line]
+        """The numbers of the pull requests this case asked gh for, in the order the calls started, to the clock's resolution."""
+        numbers = []
+        for name in sorted(os.listdir(self.calls)):
+            with open(os.path.join(self.calls, name), encoding="utf-8") as handle:
+                numbers.extend(int(line.rsplit("/", 1)[1]) for line in handle if "/pulls/" in line)
+        return numbers
 
 
 def use_pr_stand_in(case):
