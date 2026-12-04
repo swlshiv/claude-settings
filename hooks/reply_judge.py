@@ -92,7 +92,6 @@ OK_SHAPE = {"ok": (True, False)}
 # The newer-rules-only prompt reads no `ok`, so an answer that leaves it out still counts: its `new_rules` items are
 # the finding. The older prompt keeps OK_SHAPE and still needs `ok`.
 OK_SHAPE_NEW_ONLY = {"ok": (True, False, None)}
-MODEL_TIMEOUT = limits.limit("reply-judge-model-seconds")  # the Stop entry allows 50
 SAMPLE_EVERY = 5  # the judge runs on Stops 1, 6, 11 of a session
 COUNT_SUB = "reply-judge"  # <config dir>/state/reply-judge/<sha256 of session_id>.count
 LEAD = re.compile(r"^[\s>]*(?:\*\*)?\s*")
@@ -457,8 +456,10 @@ def main():
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
         # guard.log append per finding; no process beyond the call; no timer. The log's named reader is the
         # owner, at his review of the two newer rules' lines.
+        # Read here, not at import: a missing or unreadable limits file or row then takes the fail-open path below.
+        model_timeout = limits.limit("reply-judge-model-seconds")  # the Stop entry allows 50
         verdict, error = decision_watch.invoke_model(
-            build_prompt(reply, older), timeout=MODEL_TIMEOUT,
+            build_prompt(reply, older), timeout=model_timeout,
             shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY)
     except Exception as exc:
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
