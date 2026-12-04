@@ -1,0 +1,1 @@
+- map-debts-folder-by-name: PR 4229 (merged): heading.mjs finds the debts folder by name, but the map reads it from lint/layout.json (skills/plain-english-map/scripts/lib/decisions.mjs). If the layout's debts path changes name, stems stop with no error. Seen: 2026-12-03 x1
