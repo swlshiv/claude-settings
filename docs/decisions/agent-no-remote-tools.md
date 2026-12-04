@@ -6,12 +6,12 @@
 - An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it, for each MCP tool the guard matcher names. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer.
 - An allow entry covers a call when it names the tool, its server, or a glob ending in `*`.
 - For agents, the remote server's other tools pass: its read tools, and every tool outside the 20 outward names. The session's own calls pass.
-- Eight roles withhold every MCP tool in their agent files: builder, test-author, record-writer, reviewer, Explore, Plan, refuter and claude-code-guide (`disallowedTools: mcp__*`). The designer and the design reviewer withhold the outward servers: `claude-code-remote`, `ccd_session_mgmt`, `ccd_session`, `ccd_pr`, `github`, `claude-artifacts`, `claude-in-chrome`, `computer-use` and the connector server `d724dd59-4596-4cc7-bfe7-4306516d07ce`. They keep the built-in browser pane (`mcp__Claude_Browser__*`), which they use to render mockups.
+- Eight roles withhold every MCP tool in their agent files: builder, test-author, record-writer, reviewer, Explore, Plan, refuter and claude-code-guide (`disallowedTools: mcp__*`). The designer, the design reviewer, `general-purpose` and `claude` (the catch-all agent) withhold the outward servers: `claude-code-remote`, `ccd_session_mgmt`, `ccd_session`, `ccd_pr`, `github`, `claude-artifacts`, `claude-in-chrome`, `computer-use` and the connector server `d724dd59-4596-4cc7-bfe7-4306516d07ce`. They keep every other tool, the built-in browser pane (`mcp__Claude_Browser__*`) included. The two catch-all files override the built-in agents of those names.
 - The owner's typed override lifts either rule (`owner-override`).
 
 Lane picks the owner may reverse:
 
-- The lint checks every agent file, and requires the full MCP withhold in every role but the design pair.
+- The lint checks every agent file, and requires the full MCP withhold in every role but the four that keep the browser pane (the design pair, `general-purpose` and `claude`), which must withhold the remote server.
 - The remote read tools stay allowed for agents. `tests/guard/s29526-agent-remote-tools.py` pins them.
 
 ## The mistake
@@ -37,7 +37,7 @@ Lane picks the owner may reverse:
 - Rule `agent-no-mcp-tools` (hooks/guard.py, rule 8c) refuses a call with a non-empty `agent_id` to an MCP tool that the allow list does not cover. The remote server is skipped there, because rule 8b judges its outward tools first.
 - The allow list is read from settings.json: the install root's copy first, and the config folder's copy when the first cannot be read (`mcp_allow_entries`). Only `mcp__` entries count. When neither copy can be read, nothing is covered, so the call is refused. The cost cases in tests/guard/s43811-agent-no-mcp-tools.py pin this.
 - The guard hook's PreToolUse matcher in settings.json lists tools by exact name only, with no regex. The matcher's alternative `mcp__(?!ccd_session__start_session$).*` made the desktop app show the start-session approval card, even in Bypass mode (owner test, 18:30 CST Dec 3, 2026: with that alternative removed and nothing else changed, a Bypass session started a side session with no card). The matcher names each MCP tool that a guard rule judges by exact name, and the test `GuardCodeNamesListed` in `lint/test_settings_matcher.py` pins that every MCP name the guard code writes is in it. The matcher never lists `mcp__ccd_session__start_session`.
-- Rule `agent-no-mcp-tools` judges only the MCP tools the matcher names. The eight roles that withhold `mcp__*` and the two design agents, for the outward servers, never reach the call. An MCP call from any other agent, such as the general-purpose agent, that the matcher does not name starts no guard, and the harness raises its permission prompt.
+- Rule `agent-no-mcp-tools` judges only the MCP tools the matcher names. The eight roles that withhold `mcp__*` and the four agents that withhold the outward servers never reach the call for those servers. An MCP call from any other agent, or to a server the four do not withhold, that the matcher does not name starts no guard, and the harness raises its permission prompt.
 - The guard stops a mistake, not an attacker (`guard-guards-mistakes-only`). The mistake is an agent that misreads its brief. That is why the guard exists (`building-guard-needs-incident`).
 
 ## Cost
@@ -48,7 +48,7 @@ Lane picks the owner may reverse:
 
 ## Gaps
 
-- An agent's call to an MCP tool that the matcher does not name never reaches the guard, the session-start tool included. Only the agent files stop it, for the ten roles above. Any other agent's call raises a permission prompt that no one answers.
+- An agent's call to an MCP tool that the matcher does not name never reaches the guard, the session-start tool included. Only the agent files stop it, for the twelve roles above. Any other agent's call raises a permission prompt that no one answers.
 - The remote-session read tools that are not outward pass the guard.
 
 Kind: process
