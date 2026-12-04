@@ -16,7 +16,9 @@ Why: claude-settings is public, so Actions minutes are free. The `concurrency` g
 
 Degen and home switched to per-lane merge earlier (ruling `own-degen-home-switch-now`, degen and home switch now).
 
-One exception, owner ruling 44b, 13:05 CST Dec 3, 2026, typed in the Sim Manager's chat: "id say approve this for now, with the want of wanting to approve 44a but after linux test suites are properly cleaned up and culled and spliced". A draft-only job runs just the test files a lane touches, on Windows, macOS and Linux. It began on Windows and macOS (owner item 400 a, 2026-11-08 06:08 CST), because lane lint runs on Linux only, and a Windows-only red (T11b of the map skill, batch run 42449331095) first showed in a batch and dropped a lane. In plain words: the draft run gains a Linux leg that runs the narrow pick (no chain of imports), and the ready pass refuses a lane unless that draft run passed on the head. The wide pick (44a) is not approved.
+A draft-only job runs just the test files a lane touches, on Windows, macOS and Linux. It began on Windows and macOS (owner item 400 a, 2026-11-08 06:08 CST), because lane lint runs on Linux only, and a Windows-only red (T11b of the map skill, batch run 42449331095) first showed in a batch and dropped a lane. The Linux leg rests on owner ruling 44b, 13:05 CST Dec 3, 2026, typed in the Sim Manager's chat: "id say approve this for now, with the want of wanting to approve 44a but after linux test suites are properly cleaned up and culled and spliced".
+
+Approved option text, not his typed words: the Sim Manager's option 44b, quoted to him as "the same, with the narrow pick (no following of imports)". "The same" is option 44a's text: "the draft run gains a Linux leg that runs the picker's full pick, and the ready pass refuses unless that draft run passed on the head." So 44b runs that gate with the narrow pick. The wide pick (44a) is not approved.
 
 Owner, 22:09 CST Nov 24 2026, on the question "a small macOS job on PRs that touch macOS-tested files": "yes this is what's desired, but likely is to arrive only after all the best practices that are occuring when it comes to reviewing/fixing ci/tests/lint right? or they can be done partially in side by side?" It changes, for the lane workflow's macOS leg only, the 01:33 CST Nov 16 2026 ruling that turned off macOS runs on pull requests. Scope (consultant's pick, undoable, not the owner's words): draft lane PRs, in the lane workflow.
 
@@ -37,7 +39,7 @@ Owner, 22:09 CST Nov 24 2026, on the question "a small macOS job on PRs that tou
   - (a) run 47230580543, head 9609eb663d: one leg, 19 min 18 s, failed on real reds.
   - (b) run 47252296145, head 93ace00e08: one leg, cancelled at the 60-min cap. 137 suites listed, 117 finished in 3600 s, median 5 s, max 690 s (`hooks/test_mutate_ci.py`).
   - (c) run 47275369770, head 2073708783: shard 1 PASS 34 min 13 s, shard 2 PASS 41 min 46 s. On the same head, Windows PASS 40 min 50 s and macOS PASS 16 min 20 s.
-- The stopgap weighed first: decision `ci-job-caps` (owner, 2026-11-01 18:44 CST), "each owner repo raises its job caps generously, as a stopgap, until its time-pinned tests are gone". The draft cap was set after it (PRs 3279, 4151). No cap was raised: sharding was chosen.
+- The stopgap weighed first: decision `ci-job-caps` (owner, 2026-11-01 18:44 CST), "each owner repo raises its job caps generously, as a stopgap, until its time-pinned tests are gone". The draft cap was set after it (PRs 3279, 4151). This leg raised no cap: sharding was chosen.
 
 Why: a draft run that arrives while a ready run is in progress cancels it, and a pending ready run is replaced. Pushes to a PR branch also spent CI on commits known to be red.
 

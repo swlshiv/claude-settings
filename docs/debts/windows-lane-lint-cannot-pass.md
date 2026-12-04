@@ -7,4 +7,8 @@
 
 ## Ruling
 
-Owner, 19:40 CST Dec 3, 2026 (Mac mail e495adbcbf07), on the question "may a PC session post a lane-lint PASS as shivinate7 by a per-command token, with no account switch": "of course it can". Limits on that fix: per command only, never a machine-wide switch; the lint must still pass first.
+Owner, 19:40 CST Dec 3, 2026 (Mac mail e495adbcbf07), on the question "may a PC session post a lane-lint PASS as shivinate7 by a per-command token, with no account switch": "of course it can".
+
+## Scope
+
+The Mac lane relayed these limits with the ruling. They are not the owner's words: per command only, never a machine-wide switch; the lint must still pass first.
