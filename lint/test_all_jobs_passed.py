@@ -23,7 +23,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_JOBS, MACOS_JOBS, all_jobs, eval_with, job_if_of, yaml_scalar  # noqa: E402  the one home of the checks.yml path, the job names and the guard shards
-from test_windows_split import ALL_JOBS_PASSED_JOB, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SUITE_FLAG, unwrap  # noqa: E402  the one home of the rollup job name, the shard list, the records-only skip and the suite flags
+from test_windows_split import ALL_JOBS_PASSED_JOB, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, unwrap  # noqa: E402  the one home of the rollup job name, the shard list, the records-only skip, the short run output and the suite flags
 from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, all_problems,  # noqa: E402  the one home of the rules
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
                                    scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part)
@@ -712,7 +712,9 @@ class ShardsRunWithTheirFlagFalse(unittest.TestCase):
                     self.assertFalse(eval_with(expr, "pull_request", {"records_only_skip": "false"}),
                                      f"{name} runs on a ready pull_request; the ruling takes a Windows shard off it: if {expr}")
                     continue
-                self.assertTrue(eval_with(expr, "pull_request", {flag: "false", "records_only_skip": "false"}, default="true"),
+                # The short run output is read too: false here, so the case still reads the flags alone.
+                self.assertTrue(eval_with(expr, "pull_request", {flag: "false", "records_only_skip": "false", SHORT_RUN_OUTPUT: "false"},
+                                          default="true"),
                                 f"{name} is skipped at job level on a ready pull_request with {flag} false: if {expr}")
 
     def test_a_ready_pull_request_run_with_the_thirteen_shards_skipped_passes_the_rollup(self):

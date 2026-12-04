@@ -768,6 +768,17 @@ RECORDS_ONLY_CONDITION = "needs.scope.outputs.records_only_skip != 'true'"
 CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3")
 SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-rest")
 SPEC_JOBS = CONDITIONED_JOBS + SUITE_CONDITIONED_JOBS
+# The records-only short run (ruling MQa, owner, 19:08 CST Dec 3, 2026). A run whose diff turns no test flag on gets the scope output
+# SHORT_RUN_OUTPUT, true. Its heavy jobs (short_run_heavy_jobs) skip on it, and the lint family and the debt retire job still run.
+# The short run never widens RECORDS_ONLY_CONDITION: that skip would also drop the STE, ruling-kind and slug lints.
+SHORT_RUN_OUTPUT = "records_only_short_run"
+
+
+def short_run_heavy_jobs(text):
+    """The jobs a records-only short run skips: all-jobs-passed's needs, less the lint family, the debt retire job and the three decision
+    jobs (scope, nightly-skip, push-skip). Read from the rollup's needs, the list all-jobs-passed judges."""
+    keep = {*LINT_FAMILY, CHECKS_DEBT_JOB, "scope", NIGHTLY_SKIP_JOB, PUSH_SKIP_JOB}
+    return [name for name in job_needs_of(text, ALL_JOBS_PASSED_JOB) if name not in keep]
 
 
 def suite_names(text, job):
