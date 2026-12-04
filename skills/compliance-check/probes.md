@@ -42,6 +42,7 @@ session transcripts, not a repo.
 | Git | records folders, and `$PY $P/lint/compliance_probes.py slugs <child root>` | one file per record, one folder per kind, no added slug over 32 characters |
 | Git | `check_silent_undo.py --history` | no lost lines |
 | Verification | `ci-hygiene` skill on `.github/workflows/` | no top finding |
+| Verification | `grep -l "labeled" .github/workflows/*.yml`; for each file it names, read its `concurrency:` group | a workflow whose `pull_request` types include `labeled` keeps the label run out of the main run's group: the group key holds the event action, or `labeled` has its own group (decision `run-cancel`, the cancel guard). A file with no `labeled` is `n/a` |
 | Verification | `$PY $P/lint/compliance_probes.py playwright .` reads workflows, actions, Makefiles, shell scripts, Dockerfiles, justfiles, Taskfiles, dev container files and package.json scripts | exit 0. No Playwright install runs apt (`--with-deps`, `install-deps`); a repo that does moves to `actions/playwright-setup` (decision one-browser-setup-no-apt, one shared Playwright setup) |
 | Verification | list the screens, if any, and the sizes and themes they ship in | a check per screen |
 | Verification | `git grep -n sleep`; read each hit in its file and judge it | no waiter loop. A loop that sleeps to wait on a condition is a waiter. A lone delay is not |
