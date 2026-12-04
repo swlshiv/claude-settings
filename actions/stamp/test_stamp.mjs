@@ -2368,22 +2368,25 @@ test("unclaimed (frontmatter): a config entry missing a required field is a conf
   }));
 
 // glossFirstUse. A claimed decision cite gains its gloss at first use in a paragraph, in the files the glob
-// names. The gloss is the title's first six words, with ( ) and backticks dropped.
-const fmGlossRun = (claude, title = "A (paren) `tick` title with many more words") => withTempDir((root) => {
-  initRepo(root);
-  write(root, "docs/decisions/two-thing.md", pendingRec("two-thing", "02", title));
-  write(root, "docs/specs/a.md", "[[two-thing]] here.\n");
-  write(root, "CLAUDE.md", claude);
-  const base = fmExample();
-  const config = configAt(root, { ...base, cite: { ...base.cite, template: "{id}", glossFirstUse: ["CLAUDE.md"] } });
-  commit(root, "a pending decision and its cites");
+// names. The gloss is the title's first six words, with ( ) and backticks dropped. With `second`, a second
+// pending decision sits beside it. In that fixture other-thing takes D-001 and two-thing takes D-002.
+const fmGlossRun = (claude, title = "A (paren) `tick` title with many more words", { second = false } = {}) =>
+  withTempDir((root) => {
+    initRepo(root);
+    write(root, "docs/decisions/two-thing.md", pendingRec("two-thing", "02", title));
+    if (second) write(root, "docs/decisions/other-thing.md", pendingRec("other-thing", "03", "Other thing"));
+    write(root, "docs/specs/a.md", "[[two-thing]] here.\n");
+    write(root, "CLAUDE.md", claude);
+    const base = fmExample();
+    const config = configAt(root, { ...base, cite: { ...base.cite, template: "{id}", glossFirstUse: ["CLAUDE.md"] } });
+    commit(root, "a pending decision and its cites");
 
-  const result = stamp(root, config);
-  assert.deepEqual(result.problems, []);
-  assert.equal(result.assigned.length, 1, "scope: the pending decision must be numbered, or its cites are not judged");
-  assert.equal(read(root, "docs/specs/a.md"), "D-001 here.\n", "a file outside glossFirstUse gets the bare id");
-  return read(root, "CLAUDE.md");
-});
+    const result = stamp(root, config);
+    assert.deepEqual(result.problems, []);
+    assert.equal(result.assigned.length, second ? 2 : 1, "scope: the pending decisions must be numbered, or their cites are not judged");
+    assert.equal(read(root, "docs/specs/a.md"), `${second ? "D-002" : "D-001"} here.\n`, "a file outside glossFirstUse gets the bare id");
+    return read(root, "CLAUDE.md");
+  });
 
 test("glossFirstUse (frontmatter): the first cite in a paragraph gains the first six title words", () =>
   assert.equal(fmGlossRun("[[two-thing]] and [[two-thing]].\n"),
@@ -2394,11 +2397,34 @@ test("glossFirstUse (frontmatter): a blank line or a bullet starts a new paragra
     "D-001 (A paren tick title with many).\n\nD-001 (A paren tick title with many).\n" +
     "- D-001 (A paren tick title with many)\n- D-001 (A paren tick title with many)\n"));
 
-// The last paragraph is a fresh first use, so the case is red on the old code for the missing gloss, and the
-// doubling rule is checked beside it in the same run.
-test("glossFirstUse (frontmatter): a gloss already there is never doubled, and a heading line is skipped", () =>
-  assert.equal(fmGlossRun("# [[two-thing]]\n[[two-thing]] (mine) then [[two-thing]], words\n\n[[two-thing]] alone\n"),
-    "# D-001\nD-001 (mine) then D-001, words\n\nD-001 (A paren tick title with many) alone\n"));
+// The table. Each row is its own case, so a red row names its own form. Row one is the case that was here,
+// unchanged. A cite followed by ", <cite>" or ", and" is a list, not a title, so it takes its gloss (red on
+// main, which skips any ", <word>"). A title after the comma, "D12, short titles", is the author's own
+// gloss, so it stays unglossed (the guard row).
+const FM_GLOSS_ROWS = [
+  { name: "a gloss already there is never doubled, and a heading line is skipped",
+    claude: "# [[two-thing]]\n[[two-thing]] (mine) then [[two-thing]], words\n\n[[two-thing]] alone\n",
+    want: "# D-001\nD-001 (mine) then D-001, words\n\nD-001 (A paren tick title with many) alone\n" },
+  { name: "control: a plain first cite still gains its gloss",
+    claude: "[[two-thing]] here.\n",
+    want: "D-001 (A paren tick title with many) here.\n" },
+  { name: "control: two cites with no comma both gain their glosses", second: true,
+    claude: "[[two-thing]] and [[other-thing]] here.\n",
+    want: "D-002 (A paren tick title with many) and D-001 (Other thing) here.\n" },
+  { name: "red: a cite followed by a comma and another cite gains its gloss", second: true,
+    claude: "[[two-thing]], [[other-thing]] here.\n",
+    want: "D-002 (A paren tick title with many), D-001 (Other thing) here.\n" },
+  { name: "red: a cite followed by a comma and 'and' gains its gloss",
+    claude: "[[two-thing]], and more.\n",
+    want: "D-001 (A paren tick title with many), and more.\n" },
+  { name: "guard: a title after the comma, house style, stays unglossed",
+    claude: "[[two-thing]], short title words here.\n",
+    want: "D-001, short title words here.\n" },
+];
+for (const row of FM_GLOSS_ROWS) {
+  test(`glossFirstUse (frontmatter): ${row.name}`, () =>
+    assert.equal(fmGlossRun(row.claude, undefined, { second: row.second }), row.want));
+}
 
 test("glossFirstUse (frontmatter): a backticked cite keeps its tick before the gloss", () =>
   assert.equal(fmGlossRun("`[[two-thing]]` ok\n"), "`D-001` (A paren tick title with many) ok\n"));
