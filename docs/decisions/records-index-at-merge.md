@@ -24,13 +24,13 @@ The same two allow rules cover both steps, so no new rule is needed.
 
 The ready pass rebuilds three generated pages (owner, 23:38 and 23:40 CST Dec 3, 2026: "for sure approved" and "agreed", the tool rebuilds and
 no manual check; owner, 01:38 CST Dec 4, 2026, question 88, Mac key 89e: approved "do both, in order. 89a lands now: the tool rebuilds all three
-pages during the ready pass, each proven, so misses stop this week"). `draft_step` calls `rebuild_pages`: the records generator, then the catalog
-generator when the head already tracks `docs/catalog.md`, then the concept write (it writes only a page whose generated lines changed) when the head
-tracks at least one concept page, in the merge worktree, and makes one commit with the subject `PAGE_SUBJECT` only when a page changed. It never
+pages during the ready pass, each proven, so misses stop this week"). `draft_step` calls `rebuild_pages`: the catalog
+generator (the plain run) when the head already tracks `docs/catalog.md`, then the concept write (it writes only a page whose generated lines changed) when the head
+tracks at least one concept page, then the records generator, in the merge worktree, and makes one commit with the subject `PAGE_SUBJECT` only when a page changed. It never
 creates a repo's first catalog or concept page, and a kind the head does not track starts no generator. This keeps main's call site for the
 records rebuild, read at `draft_step`: `--ready`, and `--confirm` on a draft. `heal_page` and the ready confirm still rebuild the records page
-alone, and `ready_page_state` and the guard `records-page-ready` still judge only the records page. The open-PR clash is read first, as before
-(`clash_verdict`). A page-only commit (`page_only`) is a commit whose files are all generated pages: `is_generated_page` and the constant
+alone, and `ready_page_state` and the guard `records-page-ready` still judge only the records page. The open-PR clash is read by the ready checks
+(`clash_verdict`, first among them), which run after the rebuild and before the first ci-job run. A page-only commit (`page_only`) is a commit whose files are all generated pages: `is_generated_page` and the constant
 `GENERATED_PAGES` in `lint/hook_catalog.py` (`docs/records.md`, `docs/catalog.md`, and each `docs/concepts/*.md` except its README).
 `page_is_generated` proves only the pages the commit touches. Records and catalog: byte for byte against the generator at that commit. A concept
 page: the text outside its block equals the parent's, and `concept_regenerated` (`lint/check_silent_undo.py`) accepts it (the recorded commits
@@ -38,22 +38,30 @@ descend, the block is the render), never `--concepts --check` alone, which passe
 not page-only in any walk that carries a page commit: `claim_only` and `clean_merges_after` (the carry of a review record and of a lint) prove every page commit,
 a records-only one too, and the walks that read a commit by its shape (`head_under_claims`, `proven_head` and through it the relayed yes, `relayed_head_holds`)
 prove a commit that touches the catalog or a concept page through `page_only` with `proven`. The commit then owes a fix verifier like any commit. One exception:
-in those two shape walks a records-only page commit is carried by its shape alone, as on main, so a hand-edited records page under the page subject still
+in those two shape walks a records-only page commit is carried by its shape alone (its subject and files, never the page's bytes), so a hand-edited records page under the page subject still
 carries there (note `hand-edited-records-page-carries`). A commit that mixes a
 generated page with another file is no page-only commit, and `page_is_generated` refuses it when it touches the catalog or a concept page. The
-tool's commit carries a `Drops-lines` line for the records page and for the catalog, and the silent-undo check accepts no new commit shape. The
+tool's commit carries a `Drops-lines` line for the records page and for the catalog, and for a concept page the head's own generator wrote when that copy differs from the base's
+(`head_render_differs`); the silent-undo check accepts no new commit shape. The
 relayed-yes grant in `.claude/CLAUDE.md` says "a page-only commit": its meaning widens with this ruling (the PR body asks the Sim Manager to put
 that to the owner).
+Which copy of the generator writes (the Sim Manager's pick after a refuter, not an owner ruling): the pass writes the catalog and the concept pages with the head's own
+`lint/hook_catalog.py` when the head has one, else with the tool's copy. The ready check "Hook catalog check" runs the head's copy, and the tool runs from `stable`, which can differ from the head, so a
+page written by the tool's copy could fail the head's own check on every rerun. The proof of a carried page commit does not change: the tool's copy for the catalog (`page_is_generated`), the base's generator for
+a concept page (`concept_regenerated`). When the two renders differ, the tool's page commit is not proven, so it carries no relayed yes and its head gets its own checks. The records step stays the tool's copy
+and runs last, so the records page is the tool's render even when the head's plain run wrote it first. The silent-undo check renders a concept page with the base's generator, so a page the head's copy
+rendered may drop lines the base's render keeps: that is why the commit then carries the `Drops-lines` line above. This reads the code and no run measured it.
 Picks inside that ruling, none of them the owner's words. The Sim Manager's pick, not an owner ruling: the always-on `Drops-lines` trailer for the
-records page and the catalog; the generator used for each page kind (the plain run for the catalog, the concept write for concept pages); the
-mixed-commit rule. The Sim Manager's pick on a review finding, not an owner ruling (taken on finding F2 of review round 1; the brief does not hold it): the
-tracked-only rebuild (the pass never creates a first page). The builder's pick: the proof in a walk that reads a commit by its shape is made inside `page_only`,
-so each walk proves a catalog or concept commit itself, and no walk reuses another's proof (no cache).
+records page and the catalog; the generator used for each page kind (the plain run for the catalog, the concept write for concept pages). The Sim Manager's pick on a review finding, not an owner ruling (the brief does not hold it): the
+tracked-only rebuild (the pass never creates a first page). The builder's picks: the mixed-commit rule; the proof in a walk that reads a commit by its shape is made inside `page_only`,
+so each walk proves a catalog or concept commit itself, and no walk reuses another's proof (no cache); the fetch of `origin/roadmap` before the concept write, chosen over skipping the concept rebuild when the
+local ref does not descend from the page's recorded store commit, because it is one call and the write then reads the newest store. A failed fetch refuses when this checkout holds a copy of the ref,
+which may be behind; a checkout with no copy leaves the absent store to the generator, which stops.
 Known and left: the printed lines still say "records page" for a catalog or concept push, because a guard and a test pin those forms; a
-hand-edited records page still carries in `head_under_claims` and `proven_head`, as on main (note `hand-edited-records-page-carries`).
-Cost (one timing each on the PC, Dec 3, 2026): the catalog generator about 15 s and the concept write about 14 s per ready pass. Per carried commit that touches the catalog or a concept page,
-up to three proofs in one confirm: `head_under_claims`, `proven_head`, and, under a list of required checks, `clean_merges_after`. Each proof is about 15 s for a catalog commit, about 14 s for a
-concept commit, and about 29 s for a commit that touches both. The total per confirm is unmeasured. A records-only commit is unchanged (at most one records-only run, median 0.56 s).
+hand-edited records page still carries in `head_under_claims` and `proven_head`, which carry it by its shape (note `hand-edited-records-page-carries`); a confirm proves the same top commit again in each walk (note `confirm-repeats-page-proofs`).
+Cost (one timing each on the PC, Dec 3, 2026): the catalog generator about 15 s and the concept write about 14 s per ready pass, the concept write after one `git fetch` of `origin/roadmap`. A relayed-yes confirm walks the same top commit
+at least four times with no cache between the walks (the relayed-head check in `main`, `relayed_head_holds` in `confirm`, `head_under_claims`, `proven_head`), and `clean_merges_after` adds one more when it carries a review record or a lint.
+Each walk makes the page proof again for a commit that touches the catalog or a concept page. The total is unmeasured, and so is a proof's time: the 15 s and 14 s above are write times, not proof times. A records-only commit is unchanged (at most one records-only run, median 0.56 s).
 
 Take a ready PR on the default branch with no record number to claim or resume. Unless the base sets requiredChecks "none" (below), when its rebuilt page would
 change the tree, `--confirm` refuses before any wait, claim or push. The refusal and the preview name
