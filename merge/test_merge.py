@@ -1545,6 +1545,20 @@ class ConfirmIdleLanes(Env):
         self.assertEqual(len(owed), 1, "the mixed case printed %d owed lines, not one: %r" % (len(owed), out + err))
         self.assertIn("merge --idle-lanes --live FILE", owed[0], "the mixed case's owed line does not name the fixing command: %r" % owed[0])
 
+    def test_stale_mixed_lane_and_unknown_report_prints_one_owed_line_that_names_the_command(self):
+        # The stale file's report holds a lane to archive beside an unknown line, so it is only partly read, and the pass is owed.
+        # One owed line prints and names the fixing command. A stale read prints no report lines, so the unknown line stays unprinted.
+        # Scope first: the list holds a lane line and the unknown line, as the fresh case above expects.
+        bad = roadmap.session_row("session_bad", "SESSION_STATUS_IDLE", "cs-build:lane", "cs-step:c1", "cs-repo:owner/fixture",
+                                  "cs-archive-ready:a/b", status_bucket=roadmap.BUCKET_COMPLETED)
+        rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [IDLE_LANE, bad])
+        report = self.report_for(self.live_text)
+        self.assertTrue([line for line in report if line.startswith("session_a (")], "scope: the list has no lane line: %r" % report)
+        self.assertTrue([line for line in report if line.startswith("unknown (archive slug")], "scope: the list has no unknown line: %r" % report)
+        self.assert_owed_after_merge(rc, out, err)
+        owed = [line for line in out + err if OWED_WORD.search(line)]
+        self.assertIn("merge --idle-lanes --live FILE", owed[0], "the stale owed line does not name the fixing command: %r" % owed[0])
+
     def test_stale_live_file_prints_the_owed_line(self):
         # readAt one minute before the merge commit: the file was read before the batch landed.
         rc, out, err = self.confirm(live_at=lambda at: live_json((at - _timedelta(seconds=60)).isoformat(), IDLE_LANE))
@@ -1759,6 +1773,7 @@ class ConfirmIdleLanes(Env):
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [RUNNING_LANE])
         self.assert_empty_list()  # scope: the pass's list for this file is empty
         self.assert_no_owed_line(rc, out, err)
+        self.assert_no_pass_line(out, err)  # no zero summary either: a stale read prints no report line for an empty list
         self.assertEqual(self.check_lines(out, err), [], "a lane still running got a check-this-lane line: %r" % (out + err))
 
     def test_no_check_line_while_a_step_is_still_doing_under_the_lane(self):
@@ -1767,6 +1782,7 @@ class ConfirmIdleLanes(Env):
         rc, out, err = self.stale_merge(roadmap_files(lane="session_a", others=OTHER_DOING_STEP), [IDLE_LANE])
         self.assert_empty_list()  # scope: the doing step holds the lane, so the pass's list is empty
         self.assert_no_owed_line(rc, out, err)
+        self.assert_no_pass_line(out, err)  # no zero summary either: a stale read prints no report line for an empty list
         merged = sh(self.other, "git", "log", "--format=%B", "origin/main")
         self.assertIn("Step: c1", merged, "scope: the merge does not carry the merged step's Step trailer: %r" % merged)
         self.assertNotIn("Step: c2", merged, "scope: the doing step c2 carries a Step trailer on main, so it is in the merge")
