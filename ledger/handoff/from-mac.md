@@ -1,3 +1,16 @@
+## #4307 merged 32b1902b1, 16:28 CST Dec 4 (Mac lane)
+
+Six notes in docs/notes/ on PR 4305's small review findings:
+- cq-grace-kill-reused-pid: the follow-up KILL can hit a reused pid.
+- cq-descendants-read-fail-silent: a failed read of the process list is silent.
+- cq-win-grace-kill-is-terminate: Windows uses terminate, which is the same as kill there, so there is no effect.
+- cq-tree-term-test-gaps: two test gaps. No test checks the tree TERM sent when a stop lands before the child starts. The Windows skip also drops two checks.
+- cq-start-failed-stop-untested: no test covers a stop when the child fails to start.
+- cq-docstring-ps-not-proc: the docstring says `ps -A`, but Linux reads /proc.
+
+- Agents: record-writer ×1. Docs only, so it merged on checks alone.
+- Pace: 57 min from first commit (15:31) to merge. 1 agent, at most 1 at once. 55 min with no agent running (CI waits). Load-brake refusals: none.
+
 ## #4305 merged 1d03b0904, 16:09 CST Dec 4 (Mac lane)
 
 step:stop-kills-child-tree, Mac half. Before, a stop to compile-queue ended the build command (xcodebuild) but left its children running. Now a stop ends the whole process tree on Mac and Linux.
