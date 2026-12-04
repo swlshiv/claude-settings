@@ -6,12 +6,12 @@
 - An agent's call to an MCP tool that the `permissions.allow` list of settings.json does not cover is refused. Rule `agent-no-mcp-tools` refuses it, for each MCP tool the guard matcher names. An agent cannot answer the permission prompt the call would raise, so the call would wait with no one to answer.
 - An allow entry covers a call when it names the tool, its server, or a glob ending in `*`.
 - For agents, the remote server's other tools pass: its read tools, and every tool outside the 20 outward names. The session's own calls pass.
-- Eight roles withhold every MCP tool in their agent files: builder, test-author, record-writer, reviewer, Explore, Plan, refuter and claude-code-guide (`disallowedTools: mcp__*`). The designer, the design reviewer, `general-purpose` and `claude` (the catch-all agent) withhold the outward servers: `claude-code-remote`, `ccd_session_mgmt`, `ccd_session`, `ccd_pr`, `github`, `claude-artifacts`, `claude-in-chrome`, `computer-use` and the connector server `d724dd59-4596-4cc7-bfe7-4306516d07ce`. They also withhold the remote desktop's computer tools (`mcp__remote-devices__computer_*`), and keep the rest of the remote server, the cloud browser pane. They keep every other tool, the built-in browser pane (`mcp__Claude_Browser__*`) included. The two catch-all files override the built-in agents of those names.
+- Eight roles withhold every MCP tool in their agent files: builder, test-author, record-writer, reviewer, Explore, Plan, refuter and claude-code-guide (`disallowedTools: mcp__*`). The designer, the design reviewer, `general-purpose` and `claude` (the catch-all agent) withhold the outward servers: `claude-code-remote`, `ccd_session_mgmt`, `ccd_session`, `ccd_pr`, `github`, `claude-artifacts`, `claude-in-chrome`, `computer-use`, the connector server `d724dd59-4596-4cc7-bfe7-4306516d07ce`, and the computer tools of the `remote-devices` server (`mcp__remote-devices__computer_*`). They keep the rest of `remote-devices`, the cloud browser pane, and every other tool, the built-in browser pane (`mcp__Claude_Browser__*`) included. The two catch-all files override the built-in agents of those names.
 - The owner's typed override lifts either rule (`owner-override`).
 
 Lane picks the owner may reverse:
 
-- The lint checks every agent file, and requires the full MCP withhold in every role but the four that keep the browser pane (the design pair, `general-purpose` and `claude`), which must withhold the remote desktop's computer tools (`lint/test_settings_matcher.py`, class `KeepRolesWithholdRemoteDesktop`) and not the rest of the remote server.
+- The lint checks every agent file, and requires the full MCP withhold in every role but the four that keep the browser pane (the design pair, `general-purpose` and `claude`), which must withhold the remote desktop's computer tools (`lint/test_settings_matcher.py`, class `KeepRolesWithholdRemoteDesktop`) and not the rest of `remote-devices`.
 - The remote read tools stay allowed for agents. `tests/guard/s29526-agent-remote-tools.py` pins them.
 
 ## The mistake
@@ -27,7 +27,7 @@ Lane picks the owner may reverse:
 
 ## Why the agent files alone did not stop it
 
-- An agent with no agent file held all 32 tools of the remote server. Measured 2026-11-07 15:42 CST. That covers the general-purpose agent and a Workflow `agent()` call with no `agentType`. The guard reads the `agent_id` key, not the agent file, so it also refuses an agent with no agent file.
+- An agent with no agent file held all 32 tools of the `claude-code-remote` server (measured 2026-11-07 15:42 CST; not re-measured since). The guard reads the `agent_id` key, not the agent file, so it also refuses an agent with no agent file.
 - The check `session_tools_problem` in `lint/check_agent_models.py` reads the withhold line of each agent file. It does not block a call at run time.
 - A brief's "use no MCP tool" line is prose only.
 
