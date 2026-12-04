@@ -523,6 +523,12 @@ class RatchetTests(LedgerCase):
                                        OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3, K8)})
         self.assertClean(Fixture(base, head).check())
 
+    def test_done_sheet_over_cap_with_grown_long_line_passes(self):
+        # A done line may grow in place: its head line starts with the whole base line. The done sheet is exempt from L4.
+        base = with_files(clean(), **{DONE.replace("/", "__"): b"w" * 2099 + b"\n" + sized(88000 - 2100)})
+        head = with_files(clean(), **{DONE.replace("/", "__"): b"w" * 2199 + b"\n" + sized(88500 - 2200)})
+        self.assertClean(Fixture(base, head).check())
+
     def test_done_sheet_over_cap_with_new_long_line_passes(self):
         # The done sheet is exempt from L4: it may take a new long line and grow past the cap, and its base lines stay.
         done = b"w" * 2099 + b"\n" + sized(88000 - 2100)
@@ -671,6 +677,17 @@ class AppendOnlyTests(LedgerCase):
         base = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, K6_DONE)})
         head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE)})
         self.assertRefusedOnlyAt(Fixture(base, head).check(), DONE)
+
+    def test_done_line_shortened_in_place_refused(self):
+        # A done line may grow in place. Shortened, its head line no longer starts with the whole base line.
+        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", "- K9 shipped the thing")})
+        self.assertRefusals(Fixture(clean(), head).check(), [("L6", DONE, line_no(head[DONE], "- K9"))])
+
+    def test_done_line_first_words_changed_refused(self):
+        # The head line is longer, but its first words differ from the base line's, so it does not start with the base line.
+        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet",
+                                                                     "- K9 finished another thing: PR 4100 merged 2026-12-01")})
+        self.assertRefusals(Fixture(clean(), head).check(), [("L6", DONE, line_no(head[DONE], "- K9"))])
 
     def absent_plan_case(self):
         """The base has plan-b.md, and the open sheet names it at the base and at the head. The head lacks the file."""
