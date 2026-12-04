@@ -70,7 +70,6 @@ Done items are on claude-settings-done-work.md; the owner's words are on claude-
 
 ## In the works
 - PR 4268 Run the verdict runner's shell and bash cases on Windows | Unowned | draft; next: no item on the sheet | PR 4268
-- PR 4266 Stable readers fixture copies only tracked files | Unowned | draft; next: no item on the sheet | PR 4266
 - PR 4264 Reply judge limit 45 s (question 81b) | Sim Manager | draft; next: in build | PR 4264
 - PR 4263 Scoped override: the offer names the refused rule (part 1) | Roles lane | draft; next: queued | PR 4263
 - PR 4261 Print the idle-lanes owed line only when a pass is owed | Sim Manager | draft; next: in build | PR 4261
@@ -499,6 +498,7 @@ Unplanned gripes:
 - step:readonly-shell-write-refuses-a-r `readonly-shell-write` refuses a reviewer's read-only loop for its `2>&1`: the loop only reads, and the guard refused it. A queue-cleanup writer also reported that a read-only shell loop was refused as a "removal" check at about 17:10. Owner words kept: 'x=$(git status 2>&1)' | Guard split lane | queued | PR none
 
 ## Machine lane
+- step:win-git-reads-tree-kill the git tree kill for hung Windows git reads, split from PR 4259 after its red (00:41 CST Dec 4: `tree=True` sends Windows git calls through Popen, which skips the subprocess.run fakes, so test_session_end_sweep read 0 git reads and the sweep reap tests broke on three Windows jobs); brief in the lane's notes lane-git-reads-tree-kill.md; starts after PR 4259's harness half merges | machine | queued | PR none
 - step:windows-lane-lint-never-passes his question 'why would lane lint never pass on this pc how does that make sense' (answered from group-plans/windows-lint-repair-plan.md); lane lint trial stopped at 20 min with no end; whole-file merge/test_merge.py run stopped at 71 min | Machine lane | queued | PR none
 - step:windows-run-control-findings three Windows run-control findings from the first ready passes (BIT 20:55 Nov 30): (1) stall_watch reports a STALL after 300 s with no new output and the background task ends in the harness while the job runs on, so the ready-mark guard cannot count it (workaround: `verdict merge N --ready`) | Machine lane | queued | PR none
 - step:agent-overrun-wake a spawner gets one wake when an agent runs past a measured time for its role, and the ready step refuses with a reason while the session's own heavy jobs run (OFCI coordinator gripe 14:07 CST Dec 3 on the owner's word "im convinced they're not being ran effectively": two... | Machine lane | queued, rank by relief | PR none
