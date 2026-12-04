@@ -445,10 +445,10 @@ def make_repo(name, tracked=(), untracked=(), extras=None, unreadable=False, sid
     return root
 
 
-def lane_file(root, rel):
-    """Commits `rel` on a lane branch only, then checks main out again: a branch's tree holds the file,
-    main's work tree does not. Returns the file's absolute path."""
-    git(root, "checkout", "-q", "-b", "lane")
+def lane_file(root, rel, branch="lane"):
+    """Commits `rel` on `branch` (a lane branch by default) only, then checks main out again: a branch's tree
+    holds the file, main's work tree does not. Returns the file's absolute path."""
+    git(root, "checkout", "-q", "-b", branch)
     path = os.path.join(root, *rel.split("/"))
     write_file(path, "x\n")
     git(root, "add", "-A")
@@ -2634,6 +2634,16 @@ def step_repo(debts=True):
     return shared_repo(key, build)
 
 
+def ledger_repo():
+    """A repo whose one file sits on the Sim Manager's ledger branch only. A ledger ref is no home, so a
+    home that names the file must refuse."""
+    def build():
+        root = make_repo("ledger-homes", tracked=("decisions/a-ruling.md",))
+        lane_file(root, "decisions/ledger-only.md", branch="ledger/sim-manager")
+        return root
+    return shared_repo("ledger-homes", build)
+
+
 def names_number(reason, n):
     """True when n is in reason as a whole number: 143 is not 1430, and not the 143 of case-143."""
     return re.search(r"(?<![A-Za-z0-9-])%s(?![A-Za-z0-9-])" % re.escape(n), reason) is not None
@@ -2938,7 +2948,7 @@ def case_closed_note_without_a_home_blocks():
 
 def case_closed_note_with_a_home_passes():
     """A closed note with a tracked file, a step on a lane branch, or a page passes. So do a closed question
-    and an open note. Each passes today too."""
+    and an open note. A file that exists only on the ledger branch is no home: a closed note homed to it blocks."""
     p = homed(new_cfg(), "close-file", ("- fb-0958-4 [note] -> decisions/a-ruling.md [closed]",))
     expect_silent("close home: a closed note homed to a tracked file passes", p)
     p = homed(new_cfg(), "close-step", ("- fb-0958-4 [note] -> step:%s [closed]" % STEP_SLUG,), cwd=step_repo())
@@ -2951,6 +2961,10 @@ def case_closed_note_with_a_home_passes():
     expect_silent("close home: a closed question homed to answered stays green", p)
     p = homed(new_cfg(), "open-note", ("- fb-0958-4 [note] -> noted",))
     expect_silent("close home: an open note homed to noted stays green", p)
+    p = homed(new_cfg(), "close-ledger", ("- fb-0958-4 [note] -> decisions/ledger-only.md [closed]",),
+              cwd=ledger_repo())
+    expect_block("close home: a closed note homed to a file only on a ledger branch blocks", p,
+                 named=("fb-0958-4",))
 
 
 # Task homes: a task may name a step, as a closed note may. A ruling may not: steps hold tasks, not rulings.
