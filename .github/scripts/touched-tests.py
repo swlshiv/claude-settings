@@ -3,7 +3,7 @@
 
 Input (env): BASE_SHA, the PR's base commit. The checkout is at HEAD.
 Output: lines written to $GITHUB_OUTPUT (stdout when unset):
-  files, any                    every test either OS runs (the union), and whether it is non-empty
+  files, any                    every test the Windows or macOS job runs (their union; the Linux leg's tests are in matrix and commands_linux only), and whether it is non-empty
   files_windows, any_windows    the tests the Windows job runs
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per OS that has tests (windows-latest, macos-latest, ubuntu-latest); files is a JSON list as text
@@ -39,13 +39,17 @@ Each selected test then lands in one of these places, each printed with its reas
                   A touched HEAVY .py suite is read with `ast` first, and the job exits 1 when it uses a POSIX_ONLY name outside a guard
                   that excludes Windows, on a line the change adds (see posix_offences). No lane run reaches a HEAVY suite on Windows, so this is its only read.
   NEEDS_SETUP     needs a browser or a tool this workflow does not install, or runs on one OS only
+  LINUX_NEEDS_SETUP, or a Linux job line that leads with `VAR=value`
+                  skipped on the Linux leg only, with its reason: the leg installs no Playwright, node_modules or pinned tools, and
+                  a line led by `VAR=value` would run without those variables. The full checks job runs it.
   per OS          listed for an OS when a job of checks.yml at HEAD runs on that OS and names it (see os_runs);
                   skipped on each other OS, and on both with "no CI job runs it" when no Windows or macOS job names it
 An unreadable diff (no BASE_SHA, git fails) or a checks.yml it cannot read exits 1 and writes no output
 (decision ci-unknown-is-red). A checks.yml it cannot read is a runs-on it cannot place, no jobs, a tab indent, a
 flow-style step (`- {`), a one-line `steps: [...]`, a `defaults:` block, or a run line that names a test after anything but
-an interpreter (`FOO=x node t`, `cd a && node t`) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
-The exit names the line. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
+an interpreter (`cd a && node t`; `FOO=x node t` too, except on a Linux job, see below) or after a chain (`&&`, `;`, `|` outside quotes: `node a.mjs && node t`).
+The exit names the line. A Linux job's line may lead with `VAR=value` words before its interpreter: the leg skips that test
+with a reason, and a line with no interpreter after the words still exits 1. A trailing backslash joins a line to the next. A step with `shell: powershell` or `pwsh` is read
 with each backslash as a slash, and a trailing backtick joins its line to the next.
 """
 import ast
@@ -101,6 +105,13 @@ NEEDS_SETUP = {
     "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",
     "lint/test_sim_test.sh": "needs macOS tooling (bin/sim-test); runs in shell-macos and shell-macos-2 only",
 }
+
+# Suites a Linux job of checks.yml runs after setup the draft Linux leg does not do (glob -> reason). The leg skips them on Linux only.
+LINUX_NEEDS_SETUP = {
+    "actions/code-check/test_action.py": "needs the pinned tools its checks job installs (pipx pins, npm ci of the code-check tools), which the draft Linux leg does not",
+}
+# The reason for a Linux job line that leads with `VAR=value` words (the leg would run the interpreter without them).
+LINUX_ENV_PREFIX_WHY = "needs the setup its Linux job gives the line ({words}), which the draft Linux leg does not"
 
 # R61 part 4: the macOS leg of a lane runs a test only when its subject is macOS. A shared suite (one that runs the same on every
 # OS) proves nothing more on a lane push, and the batch's macOS run covers it. A hooks test is shared by default (MACOS_SHARED,
@@ -667,9 +678,9 @@ def line_command(start, text, match, join, env_ok=False):
     trailing `join` (a backslash, or a backtick in a powershell step) joins the next line. Anything else before the
     interpreter (an env prefix, `cd a &&`, `if`, the path itself), or a chain between the interpreter and the path,
     exits 1 naming the line: the run could not be reproduced from its command word alone.
-    `env_ok` (a Linux job's lines, whose shell reads `VAR=value command`): leading `VAR=value` words are read past, and the
-    command is the interpreter after them. A line with no interpreter after them still exits 1. The leg runs the interpreter
-    without those variables."""
+    Returns (command, env words). `env_ok` (a Linux job's lines, whose shell reads `VAR=value command`): leading `VAR=value`
+    words are read past and returned, and the command is the interpreter after them. A line with no interpreter after them
+    still exits 1. The leg would run the interpreter without those variables, so a caller skips a test whose words are not empty."""
     rows = text.split("\n")
     index = text.count("\n", 0, match.start())
     first = index
@@ -682,14 +693,15 @@ def line_command(start, text, match, join, env_ok=False):
     if chain:
         fail(f"{CI_PATH} line {start + first} names a test after a chain ({chain!r}), so its command cannot be read from "
              f"the line's first word: {' '.join(words)!r}")
+    env = []
     if env_ok:
         while words and ENV_ASSIGNMENT.fullmatch(words[0]):
-            words = words[1:]
+            env.append(words.pop(0))
     interpreter = interpreter_word(words[0]) if words else None
     if interpreter is None:
         fail(f"{CI_PATH} line {start + first} names a test after {words[0] if words else 'nothing'!r}, not an interpreter "
              f"({', '.join(INTERPRETERS)}), so its command cannot be read: {' '.join(words)!r}")
-    return "node --test" if interpreter == "node" and words[1:2] == ["--test"] else interpreter
+    return ("node --test" if interpreter == "node" and words[1:2] == ["--test"] else interpreter), env
 
 
 def script_globs(text):
@@ -714,16 +726,16 @@ def os_runs():
 
 
 def command_for(test, runs, env_ok=False):
-    """The command a run text of `runs` runs `test` with: the interpreter its run line starts with, or the command of
-    the runner script whose globs cover it. None when no run text names it. `runs` is [(line, run text, line join)]."""
+    """(command, env words) a run text of `runs` runs `test` with: the interpreter its run line starts with, or the command of
+    the runner script whose globs cover it. (None, []) when no run text names it. `runs` is [(line, run text, line join)]."""
     for start, text, join in runs:
         found = name_match(text, test)
         if found:
             return line_command(start, text, found, join, env_ok)
         for glob, cmd in script_globs(text):
             if fnmatch.fnmatchcase(test, glob):
-                return cmd
-    return None
+                return cmd, []
+    return None, []
 
 
 def flag(listed):
@@ -773,6 +785,7 @@ def main():
     cmds = {word: {} for word in texts}
     labels = {"windows": "Windows", "macos": "macOS", "linux": "Linux"}
     offences = []
+    linux_skips = {}  # test -> why the Linux leg skips a test its checks.yml job runs
     for test in sorted(selected):
         why = reason(test, HEAVY) or reason(test, NEEDS_SETUP)
         if reason(test, HEAVY) and test.endswith(".py") and test in touched:
@@ -781,10 +794,17 @@ def main():
             print(f"skip {test}: {why}")
             continue
         for word in texts:
-            cmd = command_for(test, texts[word], env_ok=word == "linux")
-            if cmd is not None:
-                cmds[word][test] = cmd
+            cmd, env = command_for(test, texts[word], env_ok=word == "linux")
+            if cmd is None:
+                continue
+            if word == "linux" and (env or reason(test, LINUX_NEEDS_SETUP)):
+                linux_skips[test] = LINUX_ENV_PREFIX_WHY.format(words=" ".join(env)) if env else reason(test, LINUX_NEEDS_SETUP)
+                continue
+            cmds[word][test] = cmd
         on = [word for word in texts if word in cmds and test in cmds[word]]
+        if not on and test in linux_skips:
+            print(f"skip {test} on Linux: {linux_skips[test]}; the full checks job runs it")
+            continue
         if not on:
             print(f"skip {test} on {' and '.join(texts)}: no CI job runs it on Windows, macOS or Linux ({CI_PATH})")
             continue
@@ -793,6 +813,8 @@ def main():
         for word in texts:
             if word in listed:
                 lists[word].append(test)
+            elif word == "linux" and test in linux_skips:
+                print(f"skip {test} on Linux: {linux_skips[test]}; the full checks job runs it")
             elif word in on:
                 del cmds[word][test]
                 print(f"skip {test} on {word}: not a macOS subject ({shared}), so a lane's macOS leg leaves it to the batch's macOS run")
