@@ -1587,6 +1587,20 @@ class ConfirmIdleLanes(Env):
                         "scope: the list does not count the held lane as held: %r" % report)
         self.assert_owed_after_merge(rc, out, err)
 
+    def test_a_stale_kept_hold_whose_reason_has_a_newline_prints_no_owed_line(self):
+        # A kept session's reason with a newline prints on two lines, and the second is neither a hold nor a summary line. The list
+        # holds that one hold and no lane, so no owed line prints: the lane count comes from the list, never from the printed text.
+        # Scope first: the report prints the hold across two lines, and the list has no lane to archive.
+        keep = [{"id": "session_a", "reason": "kept for\na reader"}]
+        rc, out, err = self.stale_merge(roadmap_files(lane="session_a"), [IDLE_LANE], keep=keep)
+        report = self.report_for(self.live_text)
+        self.assertTrue(report and report[-1].startswith("merge: 0 lanes to archive"), "scope: the list is not empty: %r" % report)
+        self.assertEqual(len([line for line in report if line.startswith("hold (kept: kept for")]), 1,
+                         "scope: the kept hold does not print its reason's first line: %r" % report)
+        self.assertEqual(len([line for line in report if not line.startswith(("hold (", "merge:"))]), 1,
+                         "scope: the reason's second line does not print: %r" % report)
+        self.assert_no_owed_line(rc, out, err)
+
     def test_read_at_equal_to_the_merge_time_prints_the_owed_line(self):
         # The boundary: "later than" is strict, so a readAt at the merge commit's own second is owed.
         rc, out, err = self.confirm(live_at=lambda at: live_json(at.isoformat(), IDLE_LANE))
