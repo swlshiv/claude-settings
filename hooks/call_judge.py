@@ -465,6 +465,11 @@ def main():
                 return refuse(payload, tool, args, code_rule, reason)
             shown = json.dumps(args, ensure_ascii=False)
             units = question_form.chat_units(args)
+            if units:  # a none of the sheet or the repo in a box rests on an item-search 0 hits line, or the box is refused
+                import guard_search_claim  # the send-side family: one reader of a Sheet check line, shared with Stop
+                why = guard_search_claim.box_refusal("\n".join(words for _, words in units), payload.get("transcript_path"))
+                if why:
+                    return refuse(payload, tool, args, guard_search_claim.RULE, why)
         elif tool == DATA_TOOL:
             if args.get("action") not in PAGE_WRITE_ACTIONS or not writes_an_item(args):
                 return 0

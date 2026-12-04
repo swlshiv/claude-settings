@@ -686,6 +686,10 @@ def _process_start_ms_windows(pid: int):
     A valid handle's `GetProcessTimes` creation FILETIME is UTC-anchored by definition, so no
     zone is assumed and `_process_start_ms` needs no `ps` zone override on Windows.
 
+    A valid handle is not proof of life: `GetExitCodeProcess` is read too, and any code but
+    STILL_ACTIVE (259) is a confirmed dead process (`None`), while a failed read of the code is
+    unreadable.
+
     Cost on the reference machine: 0.137 ms per call.
     """
     import ctypes
@@ -710,6 +714,13 @@ def _process_start_ms_windows(pid: int):
         )
         if not ok:
             return PROCESS_START_UNREADABLE
+        # An exited process stays openable while any handle to its pid is open, and GetProcessTimes still answers for it: only its
+        # exit code tells it is dead. STILL_ACTIVE (259) is live; a failed read of the code is unreadable, never dead.
+        code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return PROCESS_START_UNREADABLE
+        if code.value != 259:  # STILL_ACTIVE
+            return None
         value = (creation.dwHighDateTime << 32) | creation.dwLowDateTime
         return value // 10000 - 11644473600000
     finally:

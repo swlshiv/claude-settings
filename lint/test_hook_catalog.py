@@ -2897,12 +2897,18 @@ class ConceptPage(unittest.TestCase):
         env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
         return subprocess.run(["git", "-C", root, *args], env=env, capture_output=True, timeout=60).returncode
 
+    def drop_loose(self, root, obj, what):
+        """Remove the loose object `obj` of the fixture repo `root`; `what` names it in a scope message. Git writes loose
+        objects read-only, which Windows will not let os.remove take."""
+        loose = os.path.join(root, ".git", "objects", obj[:2], obj[2:])
+        self.assertTrue(os.path.isfile(loose), "scope: %s must be a loose object this case can remove" % what)
+        os.chmod(loose, 0o666)
+        os.remove(loose)
+
     def drop_tree(self, root, commit):
         """Remove the loose root tree of `commit`: git still reads the commit, but cannot read the files it holds."""
         tree = self.git_out(root, "rev-parse", commit + "^{tree}")
-        loose = os.path.join(root, ".git", "objects", tree[:2], tree[2:])
-        self.assertTrue(os.path.isfile(loose), "scope: the root tree must be a loose object this case can remove")
-        os.remove(loose)
+        self.drop_loose(root, tree, "the root tree")
         self.assertNotEqual(self.git_rc(root, "cat-file", "-e", tree), 0, "scope: the root tree must be unreadable after the removal")
 
     def test_concept_check_stays_green_when_a_member_record_is_committed_after_the_build(self):
@@ -3236,10 +3242,7 @@ class ConceptPage(unittest.TestCase):
     def drop_blob(self, root, commit, rel):
         """Remove the loose object of `rel` at `commit`: git still reads the commit, but cannot read that file."""
         blob = self.git_out(root, "rev-parse", "%s:%s" % (commit, rel))
-        loose = os.path.join(root, ".git", "objects", blob[:2], blob[2:])
-        self.assertTrue(os.path.isfile(loose), "scope: the blob of %s is not a loose object, so this case cannot remove it" % rel)
-        os.chmod(loose, 0o666)  # git writes loose objects read-only, which Windows will not let os.remove take
-        os.remove(loose)
+        self.drop_loose(root, blob, "the blob of %s" % rel)
         self.assertNotEqual(self.git_rc(root, "cat-file", "-e", blob), 0, "scope: the blob of %s is still readable" % rel)
 
     def test_doubling_the_record_members_leaves_the_layout_opens_of_the_check_unchanged(self):
