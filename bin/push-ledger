@@ -6,7 +6,8 @@
 # Options: --push; --folder DIR (the ledger working copy; default: the current folder); --dropped ID=REASON or PATH=REASON (repeatable; an item
 # id that left the open sheet, or a base file that left the folder; the reasons and their count go into the commit message); --handoff PATH (the
 # session handoff; each plan it names must have been read since the session's last compaction); --transcript PATH (that session's transcript,
-# named for the handoff's session id); --prune (delete unnamed plans when the push is clean).
+# named for the handoff's session id); --prune (leave unnamed plans out of the push, and delete them from the folder after a successful
+# push; without --push it prints "would delete <path>" for each and deletes nothing).
 # Cost: one run per push. Git starts: a fetch of main, a fetch of the ledger branch, one rev-parse, the check's one cat-file process (the base
 # tree, the base files and the decision list at origin/main), then, after a clean check, one hash-object per file, one mktree per folder and one
 # for the root, one diff-tree, and with --push one commit-tree and one push. Also one merge-tool read, and with --handoff one transcript scan.
@@ -33,14 +34,17 @@ def blob(repo, path):
     return git(repo, "hash-object", "-w", "--stdin", "--no-filters", data=check_ledger.head_bytes(path))
 
 
-def tree_of(repo, folder):
+def tree_of(repo, folder, skip=()):
+    """The tree object of a folder. A path in skip (absolute) is left out: a plan --prune will delete after the push."""
     lines = []
     for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
+        if path in skip:
+            continue
         if check_ledger.is_link(path):
             sys.exit("push-ledger: %s is a symlink; the check refuses it, and the push never follows one" % path)
         if os.path.isdir(path):
-            lines.append("040000 tree %s\t%s" % (tree_of(repo, path), name))
+            lines.append("040000 tree %s\t%s" % (tree_of(repo, path, skip), name))
         else:
             lines.append("100644 blob %s\t%s" % (blob(repo, path), name))
     return git(repo, "mktree", data=("\n".join(lines) + "\n").encode("utf-8"))
@@ -80,16 +84,25 @@ def main(argv):
     if found:
         sys.exit("push-ledger: %d problem(s); nothing pushed" % len(found))
 
+    # The check deletes nothing: a plan --prune names is left out of the pushed tree, and the file goes only after the push succeeds.
+    plans = check_ledger.prunable(folder) if args.prune else []
+    skip = {os.path.join(folder, *rel.split("/")) for rel in plans}
     readme = blob(repo, os.path.join(folder, "README.md"))
-    ledger = tree_of(repo, os.path.join(folder, "ledger"))
+    ledger = tree_of(repo, os.path.join(folder, "ledger"), skip)
     root = git(repo, "mktree", data=("100644 blob %s\tREADME.md\n040000 tree %s\tledger\n" % (readme, ledger)).encode())
     print(git(repo, "diff-tree", "-r", "--stat", base, root) or "no change")
     if not args.push:
+        for rel in plans:
+            print("would delete %s" % rel)
         return
     new = git(repo, "commit-tree", root, "-p", base, "-m", commit_message(args.message, args.dropped))
     print("base=%s new=%s" % (base, new))
     out = subprocess.run(["git", "-C", repo, "push", "origin", "%s:refs/heads/%s" % (new, BRANCH)], capture_output=True)
     print(out.stdout.decode() + out.stderr.decode())
+    if not out.returncode:
+        for rel in plans:
+            os.remove(os.path.join(folder, *rel.split("/")))
+            print("deleted %s" % rel)
     sys.exit(out.returncode)
 
 
