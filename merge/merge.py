@@ -307,7 +307,7 @@ A list read asks for each page by number (`Host.pages`), so no `gh` flag beyond 
 A cloud session runs the whole flow (c53): its proxy passes `gh api` reads, PUT pulls/N/merge and a push to refs/heads, so the lock is a
 git push there (default_lock). Its proxy refuses a ref delete: the lock is released by an expired commit, and the branch deletes print "not deleted".
 """
-import argparse, ast, calendar, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
+import argparse, ast, calendar, collections, concurrent.futures, contextlib, datetime, email.utils, fnmatch, functools, hashlib, importlib.util, inspect, io, json, math, os, pathlib, re, shlex, shutil, posixpath, signal, socket, subprocess, sys, tempfile, threading, time, urllib.parse, uuid
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks"))
 try:
     import _nowindow  # the one home of a no-window child start (hooks/_nowindow.py)
@@ -2514,9 +2514,10 @@ def claim_only(root, cfgrel, base, linted, live):
     carry). A generator that cannot run raises Stop (unknown), never True: the callers keep it at stale or unknown, never done. Any other commit is
     False, and so is every claim when the base holds no stamp kinds. Any other read that fails is False. Commits come from the clone, so the caller fetches the branch first.
     Cost: per page-only commit one `git diff-tree` and one proof (page_is_generated). A records-only commit: one temporary worktree, one `git show` and one records-only generator
-    run (median 0.56 s, n=5, on a real tool records-page commit). A commit that touches the catalog: the plain generator (about 15 s); one that touches a concept page: the concept probe
-    (about 14 s); both together about 29 s (one timing each, the PC, Dec 3, 2026). A walk proves each such commit once and keeps no cache: head_under_claims, proven_head and
-    clean_merges_after each prove the same top commit again, so up to three proofs in one confirm (the total is unmeasured)."""
+    run (median 0.56 s, n=5, on a real tool records-page commit). A commit that touches the catalog: the plain generator; one that touches a concept page: the concept probe; the time of each proof is
+    unmeasured (about 15 s, about 14 s and about 29 s for both are one page-write timing each, the PC, Dec 3, 2026, not proof times). A walk proves each such commit once and keeps no cache. A relayed-yes
+    confirm on the default base with a proof needed proves the same top commit at least four times (the relayed-head check in `main`, `relayed_head_holds` in `confirm`, head_under_claims, proven_head); three under
+    `merge.requiredChecks` "none" (the proven_head call is skipped) or on a non-default base (head_under_claims is skipped); clean_merges_after adds one more. The total is unmeasured."""
     try:
         _, kinds = base_stamp(root, cfgrel, f"origin/{base}")
     except Stop:
@@ -2759,17 +2760,19 @@ def head_render_differs(wt, base_ref):
         c2, theirs = git(wt, "hash-object", RECORDS)
     return bool(c or c2) or mine != theirs
 
-def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None):
+def commit_claim(wt, trailer, verified=None, pages=None, ran=None, base_ref=None, dropped=None):
     """One commit for the claim and the rebuilt records page. No trailer: the page alone. `verified`: the Verified line of a page-only commit whose page is not
     the generator's output (take_base_page), so the commit keeps PAGE_SUBJECT, which page_only reads, and carries no Drops-lines line: the rebuilt page that follows it has one.
     `pages`: the paths rebuild_pages changed, for the ready pass's one commit. It carries a Drops-lines line for the records page and for the catalog when it holds them,
     and the pass's own Verified line, which names the generator commands `ran` (rebuild_pages' second result) and no other. A concept page needs none while the silent-undo check
-    reads it through concept_regenerated, which renders with the base's generator; it gets one when `base_ref` is given and the head's own generator differs from that one
-    (head_render_differs), since a page rendered by another copy may drop lines the base's render keeps. None, or the records page alone: the line of old."""
+    reads it through concept_regenerated, which renders with the base's generator. It gets one only when it is in `dropped` (rebuild_pages' third result: the concept pages whose
+    lines the concept write itself dropped) and `base_ref` is given and the head's own generator differs from that one (head_render_differs), since a page rendered by another
+    copy may drop lines the base's render keeps. The trailer excuses the page's path for the whole PR range, so it cannot tell a line the write dropped from a line the lane
+    dropped earlier on the same page. None, or the records page alone: the line of old."""
     git(wt, "add", "-A")
     # One last paragraph holds each trailer, so git reads Record-claim and Drops-lines beside the Verified line (lint/check_red_run.py).
     drops = [f"Drops-lines: {p} -- a generated page, rebuilt by the generator" for p in (pages or [RECORDS_PAGE]) if p in GENERATED_PAGES]  # the silent-undo check reads a rebuilt whole page as generated
-    concepts = [p for p in pages or () if is_concept_page(p)]
+    concepts = [p for p in dropped or () if p in (pages or ()) and is_concept_page(p)]
     if concepts and base_ref and head_render_differs(wt, base_ref):
         drops += [f"Drops-lines: {p} -- a concept page, rebuilt by the head's own generator" for p in concepts]
     verified_pages = VERIFIED_PAGE if pages in (None, [RECORDS_PAGE]) else VERIFIED_PAGES.format(ran="; ".join(ran or [_GENERATOR]))
@@ -2813,13 +2816,22 @@ def fetch_store(wt):
         if ruled_store.store_commit(wt):
             raise
 
+def page_lines(wt, rel):
+    """-> how often each line occurs in the file `rel` of the worktree `wt`: a Counter, empty when the file is absent. A Counter difference names the lines one read of a page lost against another."""
+    try:
+        with open(os.path.join(wt, *rel.split("/")), encoding="utf-8", errors="replace", newline="") as f:
+            return collections.Counter(f.read().splitlines())
+    except OSError:
+        return collections.Counter()
+
 def rebuild_pages(wt):
     """The ready pass's rebuild: the catalog generator (the plain run) when the head tracks docs/catalog.md, then the concept write when it tracks a concept page, then the records
     generator, on the worktree, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). The catalog and concept pages are written by the head's own
     lint/hook_catalog.py when it has one, else by the tool's copy (head_generator), so the head's own "Hook catalog check" reads what the pass wrote. The records step is last and is always the tool's copy,
     so the records page is the tool's render even when the plain catalog run wrote it first. A kind the head does not track is skipped with no generator start: the pass never creates a repo's first catalog or concept page.
-    The concept write first fetches origin/roadmap (fetch_store). -> (the paths the runs changed, the commands that ran in the order the Verified line lists them: `_GENERATOR` always, and the catalog and concept commands only for a kind that ran),
-    ([], ran) when none did. The tree hash before and after is the proof, as in rebuild_records. The concept write writes only a page whose generated lines changed
+    The concept write first fetches origin/roadmap (fetch_store). -> (the paths the runs changed; the commands that ran as the Verified line lists them: `_GENERATOR` first and always, though its step runs last, then the catalog and concept
+    commands only for a kind that ran; the concept pages whose lines the concept write itself dropped, each page as it stood just before that write against the page after it), ([], ran, []) when no run changed a file.
+    The tree hash before and after is the proof, as in rebuild_records. The concept write writes only a page whose generated lines changed
     (hook_catalog concept_write_needed), so a store-tip move alone changes no page. Called from draft_step alone: not heal_page, not the ready confirm.
     Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks, and one `git fetch` of origin/roadmap before the concept run."""
     def tree():
@@ -2829,24 +2841,28 @@ def rebuild_pages(wt):
     ran = [_GENERATOR]
     tracked = tracked_pages(wt)
     own = head_generator(wt)
+    dropped = []
 
     def write(mode, what):
         run_records(wt, mode, what, **({"generator": own} if own else {}))  # the tool's copy is run_records's default: a head with no copy of its own passes nothing extra
     if CATALOG_PAGE in tracked:
         write((), "the catalog")
         ran.append(_CATALOG_GENERATOR)
-    if any(is_concept_page(f) for f in tracked):
+    concept_pages = [f for f in tracked if is_concept_page(f)]
+    if concept_pages:
         fetch_store(wt)
+        held = {f: page_lines(wt, f) for f in concept_pages}  # each page as the write finds it
         write(("--concepts",), "the concept pages")
         ran.append(_CONCEPT_GENERATOR)
+        dropped = [f for f in concept_pages if held[f] - page_lines(wt, f)]
     rebuild_records(wt)  # the records step is rebuild_records's own, so its call is still the one the draft step made
     after = tree()
     if after == before:
-        return [], ran
+        return [], ran, []
     c, out = git(wt, "diff-tree", "--name-only", "-r", before, after)
     if c:
         raise Stop(f"cannot tell which pages the rebuild changed, so nothing was pushed {RECORDS_CITE}: {out}")
-    return out.split(), ran
+    return out.split(), ran, dropped
 
 def run_records(wt, mode=("--records-only",), what="the records page", generator=None):
     """Run the generator on the worktree in `mode`, nothing else: the records-only mode by default, the plain run `()` (the catalog, and the records page
@@ -6593,8 +6609,8 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
                     if merge_main:
                         merged = merge_base_in(wt, base, info["branch"])  # the clean merge holds_base read; the page and the checks below read its tree
                         say(READY_MERGED_FMT.format(base=base, branch=info["branch"], sha=merged[:9]))
-                rebuilt, ran = rebuild_pages(wt)  # the changed generated pages, one commit; the call site rebuild_records had (decision records-index-at-merge)
-                sha = commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}") if rebuilt else None
+                rebuilt, ran, dropped = rebuild_pages(wt)  # the changed generated pages, one commit; the call site rebuild_records had (decision records-index-at-merge)
+                sha = commit_claim(wt, None, pages=rebuilt, ran=ran, base_ref=f"origin/{base}", dropped=dropped) if rebuilt else None
                 sent = False
 
                 def send():  # the one push of the step: HEAD holds the tool's own commits only (the merge of the base, the page), in a worktree cut from the head
@@ -7562,8 +7578,10 @@ def clean_merges_after(h, head, live, base=None, claims=None, root=None, merges_
     merge-tree start); and at most one fetch_branch_heads a run (merge_state's, for a commit the checkout lacks), with or without `merges_only`. Without
     `merges_only`, also per one-parent commit, page_only's git reads (one per commit, two only for a commit with the subject PAGE_SUBJECT), and for a page commit
     one `git diff-tree`, one temporary worktree, one `git show` and one generator run (at most one per commit within this walk, never repeated for a sha here; measured median 0.56 s, n=5, on a real tool records-page commit).
-    A page commit that touches the catalog runs the plain generator (about 15 s), and one that touches a concept page the concept probe (about 14 s), a page commit touching both up to about 29 s (one timing each, the PC, Dec 3, 2026).
-    No cache spans walks: head_under_claims and proven_head prove the same top catalog or concept commit again in one confirm, so a carried commit is proved up to three times there (total unmeasured)."""
+    A page commit that touches the catalog runs the plain generator, and one that touches a concept page the concept probe; the time of each proof is unmeasured (about 15 s, about 14 s and about 29 s for both
+    are one page-write timing each, the PC, Dec 3, 2026, not proof times). No cache spans walks: a relayed-yes confirm on the default base with a proof needed proves the same top catalog or concept commit at least four times
+    (the relayed-head check in `main`, `relayed_head_holds` in `confirm`, head_under_claims, proven_head), and three under `merge.requiredChecks` "none" or on a non-default base; this walk adds one more when it carries a review record
+    or a lint. The total is unmeasured."""
     sha, read, root = live, {}, root or h.cwd or "."
 
     def commit(s):
