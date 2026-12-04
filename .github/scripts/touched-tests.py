@@ -105,7 +105,7 @@ NEEDS_SETUP = {
     "skills/waiting-page/tests/test_check_designs.mjs": "needs Playwright and Chromium; runs in checks-waiting-page on Linux only",
     "lint/test_shoot.mjs": "needs Playwright and Chromium; runs in checks-shoot on Linux only",
     "lint/test_ios_ship.sh": "needs macOS tooling (bin/ios-ship); runs in shell-macos and shell-macos-2 only",
-    "lint/test_sim_test.sh": "fakes every macOS tool but runs long; runs in the checks job (shell_macos flag) on a pull request, and in shell-macos and shell-macos-2",
+    "lint/test_sim_test.sh": "fakes every macOS tool but runs long; runs in the checks-rest job (shell_macos flag) on a pull request, and in shell-macos and shell-macos-2",
 }
 
 # Suites a Linux job of checks.yml runs after setup the draft Linux leg does not do (glob -> reason). The leg skips them on Linux only.
@@ -114,6 +114,7 @@ LINUX_NEEDS_SETUP = {
     "hooks/test_mutate_replay.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
     "hooks/test_mutate_js.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
     "lint/test_zero_case_runs.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
+    "lint/test_check_comment_narration.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
     "lint/test_retired_names.py": "needs the full git history (its exemption reads an old store commit); its checks job checks out fetch-depth 0 and the draft Linux leg fetch-depth 50",
 }
 # The reason for a Linux job line that leads with `VAR=value` words (the leg would run the interpreter without them).
