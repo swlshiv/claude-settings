@@ -632,8 +632,8 @@ def case_wording_judge_denies_any_receiver():
     r = run_hook(hook_input(message="Chat."), reader_mode="idle", wording=FLAG)
     check("wording FLAG: the deny writes one guard.log line", "\tdeny\tparallelism-no-mid-task-talk\t" in r.log,
           detail(r) + " log=%r" % r.log)
-    deny_lines = [line for line in r.log.split("\n") if "\tdeny\tparallelism-no-mid-task-talk\t" in line]
-    fields = deny_lines[0].split("\t") if deny_lines else []
+    refuse_lines = [line for line in r.log.split("\n") if "\tdeny\tparallelism-no-mid-task-talk\t" in line]
+    fields = refuse_lines[0].split("\t") if refuse_lines else []
     check("wording FLAG: the deny line's matched field opens with the envelope's durations (ruling 86e)",
           len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS), detail(r) + " fields=%r" % (fields,))
 
