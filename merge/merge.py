@@ -2629,7 +2629,7 @@ def concepts_generated(root, sha, parent, pages, upstream="origin/main"):
         except Exception:  # a page with no block pair, or not UTF-8, is no generated page
             return False
     try:
-        return undo.concept_regenerated(root, upstream, parent, sha, set(pages), tool=RECORDS) == set(pages)
+        return undo.concept_regenerated(root, upstream, parent, sha, set(pages)) == set(pages)  # no `tool`: the generator is upstream's own, else the check's sibling in lint/
     except undo.Unknown as e:
         raise Stop(f"cannot read the concept pages of {sha[:9]} to prove them: {' '.join(str(e).split())[:200]} " + REVIEW_CITE)
 
