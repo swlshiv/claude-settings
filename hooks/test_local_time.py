@@ -2102,14 +2102,16 @@ def case_opus_model_ask_reminder_and_unclosed_paste_never_reach_the_judge():
 
 
 def case_opus_model_ask_logs_the_grant_text():
+    """The opus grant's guard.log line: the envelope's durations open the matched field, and the owner's words follow it
+    whole, with the newline folded to a space, inside the log's cut."""
     # The verdict carries the envelope's durations, as decision_watch.invoke_model returns them (ruling 86e).
-    cfg, calls, _, _ = opus_type("use opus reviewers\nfor the audit",
+    cfg, calls, _, _ = opus_type("use opus\nreviewers",
                                  answer=dict({"ok": True}, **cost_probe.ENVELOPE_DURATIONS))
     grants = [line for line in ov_log(cfg) if "opus-grant" in line]
     check("opus ask: a judge-approved grant writes one opus-grant line to guard.log", len(grants) == 1,
           "log %r" % (ov_log(cfg),))
     check("opus ask: the opus-grant line holds the owner's words, newlines folded",
-          len(grants) == 1 and "use opus reviewers for the audit" in grants[0], "log %r" % (ov_log(cfg),))
+          len(grants) == 1 and "use opus reviewers" in grants[0], "log %r" % (ov_log(cfg),))
     fields = grants[0].split("\t") if len(grants) == 1 else []
     check("opus ask: the opus-grant line's matched field opens with the envelope's durations (ruling 86e)",
           len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS), "fields %r" % (fields,))

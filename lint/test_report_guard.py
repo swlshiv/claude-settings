@@ -8074,7 +8074,8 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["files"], [], "an allow writes no file")
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
-        run = self.stop(self.decided, RELAY, [[json.loads(REFUSE_APPS), None]])
+        verdict = dict(json.loads(REFUSE_APPS), **cost_probe.ENVELOPE_DURATIONS)  # the envelope a model call returns
+        run = self.stop(self.decided, RELAY, [[verdict, None]])
         self.assertEqual(len(run["models"]), 1)
         self.assertEqual(json.loads(run["out"]).get("decision"), "block", "the ruling blocks the Stop once")
         self.assertEqual(run["files"], ["guard.log"],
