@@ -34,7 +34,7 @@ Owner, 22:09 CST Nov 24 2026, on the question "a small macOS job on PRs that tou
 - A job skipped by `if:` reports as passing, unless an `all-jobs-passed` rollup needs it (skill ci-hygiene, "Before you skip a job"). A draft needs no check, because GitHub does not merge a draft. Marking it ready fires `ready_for_review`, with the same scoped range as a `synchronize` run (`.github/scripts/ci-scope.sh`). A skipped draft run satisfies each required check (`main-branch-protection`, the one home of required-check state). The merge tool refuses a head whose checks all skipped.
 - The Linux leg's gate is the coordinator's pick, not an owner ruling. The ready pass gates a repo whose `merge.requiredChecks` is not `"none"` (first-proof included), when the lane head holds `.github/workflows/lane-touched-tests.yml`. A repo with no such workflow is not gated.
 - The Linux leg skips setup-dependent suites, each with a stated reason. Two sources: a Linux job line that leads with `VAR=value`, and the `LINUX_NEEDS_SETUP` table in `.github/scripts/touched-tests.py`. The table is hand-kept, so a new setup-dependent suite is not caught until it reds (debt `linux-leg-false-reds-setup`).
-- The Linux leg runs in `LINUX_SHARDS = 2` shards, by alternation over the sorted pick. This is the Sim Manager's pick.
+- The Linux leg runs in `LINUX_SHARDS = 3` shards, by alternation over the sorted pick. This is the Sim Manager's pick.
 - Measured Linux-leg times, three runs of this PR's own diffs:
   - (a) run 47230580543, head 9609eb663d: one leg, 19 min 18 s, failed on real reds.
   - (b) run 47252296145, head 93ace00e08: one leg, cancelled at the 60-min cap. 137 suites listed, 117 finished in 3600 s, median 5 s, max 690 s (`hooks/test_mutate_ci.py`).
