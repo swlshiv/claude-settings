@@ -680,13 +680,29 @@ class CitationTests(unittest.TestCase):
         problem = self.problem("def test_f(x):\n    assert x\n", "test_g", exists_only=True)
         self.assertIn("no test", problem or "", "exists_only passed a name the file does not define")
 
-    def test_exists_only_starts_no_node_for_an_mjs_id(self):
+    def test_exists_only_resolves_a_non_py_id_by_its_literal_name(self):
         # The scope: the file is a node:test file that registers the name. Default mode starts node to list it.
         src = NODE_TEST + 'test("it works", () => {});\n'
         self.assertIn("node:test", src, "scope: the .mjs file must register a node:test case")
         with mock.patch.object(rule_audit._nowindow, "run") as run:
-            self.problem(src, "it works", "t.mjs", exists_only=True)
+            present = self.problem(src, "it works", "t.mjs", exists_only=True)
+            absent = self.problem(src, "it fails", "t.mjs", exists_only=True)
         self.assertFalse(run.called, "exists_only started node for a .mjs id: %s" % (run.call_args,))
+        self.assertIsNone(present, "exists_only refused a .mjs name the file holds: %s" % present)
+        shell = "run_case 'it works'\n"
+        with self.subTest(case="a .mjs name the file does not hold"):
+            self.assertIsNotNone(absent, "exists_only passed a .mjs name the file does not hold")
+        with self.subTest(case="a .sh name the file holds"):
+            self.assertIsNone(self.problem(shell, "it works", "t.sh", exists_only=True),
+                              "exists_only refused a .sh name the file holds")
+        with self.subTest(case="a .sh name the file does not hold"):
+            self.assertIsNotNone(self.problem(shell, "it fails", "t.sh", exists_only=True),
+                                 "exists_only passed a .sh name the file does not hold")
+        with self.subTest(case="a non-.py file that is absent"):
+            with tempfile.TemporaryDirectory(dir=RUN_FOLDER) as root:
+                self.assertIn("does not exist",
+                              rule_audit.citation_problem("missing.sh::it works", root, exists_only=True) or "",
+                              "exists_only passed a non-.py file that is absent")
 
 
 # The ids hooks/guard.py writes that the old regex reader (a call with the rule third and a plain
