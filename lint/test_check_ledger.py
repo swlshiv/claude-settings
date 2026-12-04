@@ -80,13 +80,17 @@ K1_NONE = "- K1 make the widget | roles | queued | PR none"
 K1_OPEN = "- K1 make the widget | roles | queued | PR 4232"
 K1_DONE = "- K1 make the widget: PR 3354 merged 2026-12-02"
 OWNER_9 = 'Owner, 9:05 CST Dec 3: "answer kept".'
+OWNER_0905 = 'Owner, 09:05 CST Dec 3, 2026: "answer kept".'  # the hour padded, and a year on the line
+OWNER_2350 = 'Owner, 23:50 CST Dec 3, 2026: "closed items need proof before closing".'
 BOM = b"\xef\xbb\xbf"
 L3_REMEDY = "move the item to the done sheet with a cite, or name the open PR that replaced it"
 L1_OUTSIDE = "move it out of the ledger folder"
 L1_LINK = "replace it with a real file or folder"
 L1_README = "add README.md to the folder"
+# Owner, 23:50 CST Dec 3, 2026: a time alone refuses, so the remedy names the date and the sheet line as well.
 L5_REMEDY = ("put it back, move it to the done sheet with a cite, or move its words to the owner-decisions sheet "
-             "and pass --dropped K7=owner <h:mm>")
+             "and pass --dropped K7=owner <h:mm> <zone> <Mon d>, with that time and its date on one line of "
+             "the owner-decisions sheet")
 FAKE_MERGE = '''import os
 import sys
 
@@ -286,9 +290,10 @@ def describe(problems):
     return "; ".join("%s %s:%s" % (p.rule, p.path, p.line) for p in problems) or "none"
 
 
-def line_no(data, needle):
+def line_no(data, needle, exact=False):
+    """The number of the first line that holds needle, or that equals it when exact is set."""
     for number, line in enumerate(data.decode("utf-8").split("\n"), 1):
-        if needle in line:
+        if (line == needle) if exact else (needle in line):
             return number
     raise RuntimeError("fixture: %r is not in the file" % needle)
 
@@ -844,6 +849,12 @@ class IdTests(LedgerCase):
                                                                      K9_DONE + ", and the follow-up was not needed")})
         self.assertClean(Fixture(clean(), head).check())
 
+    def test_new_bullet_cut_from_an_old_done_line_needs_proof(self):
+        # K9's done line is in the base. A new bullet that holds only its opening words is a new entry, not growth: it has no cite.
+        head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, "- K9 shipped the thing")})
+        self.assertRefusals(Fixture(clean(), head).check(),
+                            [("CITE", DONE, line_no(head[DONE], "- K9 shipped the thing", exact=True))])
+
     def test_id_leaving_with_only_an_old_base_done_line_refused(self):
         # K7's done line is an old base line, with a decision cite or a PR cite. Its id leaving the open sheet needs a new entry.
         for line in ("- K7 retire the old check: decision " + DECISION_SLUG, "- K7 retire the old check: PR 4100 merged 2026-12-01"):
@@ -995,6 +1006,16 @@ class IdTests(LedgerCase):
                 done = with_files(bare, **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, line),
                                            GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_9)})
                 self.assertRefusals(Fixture(self.base_with_k7(), done).check(), [("CITE", DONE, line_no(done[DONE], "- K7"))])
+        # A year in the cite must match the year on the sheet line. This line's year is 2026, and the cite's is 2019.
+        dated = with_files(bare, **{GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_2350)})
+        with self.subTest(row="wrong year, dropped"):
+            self.assertRefusals(Fixture(self.base_with_k7(), dated).check(dropped=["K7=owner 23:50 CST Dec 3, 2019"]),
+                                [("CITE", None, None)])
+        wrong_year_done = with_files(dated, **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
+                                                                             "- K7 retire the old check: owner 23:50 CST Dec 3, 2019")})
+        with self.subTest(row="wrong year, done"):
+            self.assertRefusals(Fixture(self.base_with_k7(), wrong_year_done).check(),
+                                [("CITE", DONE, line_no(wrong_year_done[DONE], "- K7"))])
 
     def test_owner_cite_time_on_the_sheet_passes(self):
         head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
@@ -1004,6 +1025,20 @@ class IdTests(LedgerCase):
         done = with_files(head, **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE,
                                                                   "- K7 retire the old check: owner 9:05 CST Dec 3")})
         self.assertClean(Fixture(self.base_with_k7(), done).check())
+        # The sheet pads the hour (09:05); the cite does not. The sheet holds no unpadded hour, so the row cannot pass by chance.
+        padded = sheet("made-up owner decisions", OWNER_A, OWNER_0905)
+        self.assertIn("09:05 CST Dec 3, 2026", padded.decode("utf-8"), "the sheet must hold the padded hour")
+        self.assertNotIn(" 9:05", padded.decode("utf-8"), "the sheet must hold no unpadded hour")
+        padded_head = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                             GRIPES.replace("/", "__"): padded})
+        # A cite with no year matches its sheet line by month and day, and so does a cite with the sheet line's year.
+        dated = with_files(clean(), **{OPEN.replace("/", "__"): sheet("made-up open sheet", K1, K2, N3),
+                                       GRIPES.replace("/", "__"): sheet("made-up owner decisions", OWNER_A, OWNER_2350)})
+        for row, head_files, reason in (("padded hour", padded_head, "K7=owner 9:05 CST Dec 3"),
+                                        ("same year", dated, "K7=owner 23:50 CST Dec 3, 2026"),
+                                        ("no year", dated, "K7=owner 23:50 CST Dec 3")):
+            with self.subTest(row=row):
+                self.assertClean(Fixture(self.base_with_k7(), head_files).check(dropped=[reason]))
 
     def test_owner_time_remedy_names_the_owner_sheet_and_the_date(self):
         # The remedy for an owner time says that the time and its date must be on the owner-decisions sheet.
@@ -1061,9 +1096,13 @@ class AppendOnlyTests(LedgerCase):
                 self.assertRefusedOnlyAt(Fixture(base, head).check(), DONE)
 
     def test_done_line_shortened_in_place_refused(self):
-        # A done line may grow in place. Shortened, its head line no longer starts with the whole base line.
+        # A done line may grow in place. Shortened, its head line no longer starts with the whole base line, so L6 refuses it.
+        # The shortened line is also a new entry with no cite, so CITE may refuse it at the same line. This case pins the L6 one.
         head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", "- K9 shipped the thing")})
-        self.assertRefusals(Fixture(clean(), head).check(), [("L6", DONE, line_no(head[DONE], "- K9"))])
+        ps = Fixture(clean(), head).check()
+        self.assertEqual([(p.path, p.line) for p in ps if p.rule == "L6"], [(DONE, line_no(head[DONE], "- K9"))],
+                         "the shortened line must refuse as L6: %s" % describe(ps))
+        self.assertTrue(all(p.rule in ("L6", "CITE") for p in ps), "only L6, or CITE for lacking proof, may refuse: %s" % describe(ps))
 
     def test_done_line_first_words_changed_refused(self):
         # The head line is longer, but its first words differ from the base line's, so it does not start with the base line.
