@@ -27,7 +27,17 @@ atexit.register(shutil.rmtree, RUN, True)
 
 ENV = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_AUTHOR_NAME="t",
            GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+# Fixture-only git config. The workflow's gc.auto=0 and maintenance.auto=false (checks.yml:34-39) never reach this suite:
+# bin/ci-job gives a step its own env only. Without these keys every commit, merge, fetch and revert starts a background
+# `git maintenance run --auto`. Appended after the signing opt-out's entries (lint/_test_git.py), which stay.
+GIT_FIXTURE_CONFIG = (("gc.auto", "0"), ("maintenance.auto", "false"), ("receive.autogc", "false"))
+_first = int(ENV.get("GIT_CONFIG_COUNT") or 0)
+for _index, (_key, _value) in enumerate(GIT_FIXTURE_CONFIG, start=_first):
+    ENV["GIT_CONFIG_KEY_%d" % _index] = _key
+    ENV["GIT_CONFIG_VALUE_%d" % _index] = _value
+ENV["GIT_CONFIG_COUNT"] = str(_first + len(GIT_FIXTURE_CONFIG))
 os.environ.update({k: ENV[k] for k in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")})
+os.environ.update({k: v for k, v in ENV.items() if k.startswith(("GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))})
 
 BODY = "".join("line %d\n" % i for i in range(1, 21))
 
@@ -1612,7 +1622,8 @@ class ShallowDeepen(unittest.TestCase):
         sh = r.shallow_clone("lane")
         self.assert_shallow_clone(r, sh, "lane")
         if how == "remote_gone":
-            shutil.rmtree(r.origin)
+            _test_temp.rmtree_quiet(r.origin)  # swallows its errors, so the premise below checks the remote is gone
+            self.assertFalse(os.path.exists(r.origin), "premise: the fixture remote survived its removal, so the deepen would not fail")
         else:
             r.sh("remote", "set-url", "origin", "file://" + os.path.join(r.tmp.name, "absent.git"), cwd=sh)
         return sh
