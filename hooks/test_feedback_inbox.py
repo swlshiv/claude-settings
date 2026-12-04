@@ -6008,6 +6008,29 @@ class CostTests(unittest.TestCase):
         self.assertEqual(bytes_written(before, snapshot(cfg)), set(),
                          "a quiet Stop changes no byte under the config folder")
 
+    def test_a_stop_with_many_ruling_homes_starts_git_a_fixed_number_of_times(self):
+        # Thirty ruling items, each homed on main, in one Stop. Their homes cost a fixed number of git starts,
+        # not two per item. The root read (rev-parse --show-toplevel) is not counted.
+        homes = tuple("docs/decisions/d-%02d.md" % i for i in range(30))
+        root = make_repo("cost-many-homes", tracked=homes, extras=ROLLED_OUT)
+        git(root, "checkout", "-q", "-B", "main")
+        cfg, sid = new_cfg(), "cost-many-homes"
+        env = git_counter(cfg)
+        captured = capture(cfg, sid, MSG_ONE, cwd=root)
+        for i in range(30):
+            add_item(cfg, sid, "- fb-0959-%d [ruling] -> docs/decisions/d-%02d.md" % (i + 1, i))
+        start = len(git_lines(env))
+        stopped, _ = stop(cfg, sid, root, answer=ANSWER_NONE, extra_env=env)
+        beyond = [ln for ln in git_lines(env, start)
+                  if not ("rev-parse" in ln.split() and "--show-toplevel" in ln.split())]
+        self.assertEqual(captured.code, 0, "the capture exits 0; got %r" % (captured.code,))
+        self.assertEqual(stopped.code, 0, "the Stop exits 0; got %r" % (stopped.code,))
+        self.assertGreaterEqual(len(beyond), 1,
+                                "the Stop checked the homes, so it starts git beyond the root read; got %r" % beyond)
+        self.assertLessEqual(len(beyond), 3,
+                             "30 ruling homes cost at most 3 git starts beyond the root read; got %d: %r"
+                             % (len(beyond), beyond))
+
 
 def main():
     if case_runner_test.no_cases_exit(CASES, "test_feedback_inbox"):
