@@ -3003,7 +3003,7 @@ def after_merge(root, cmds):
 # ------------------------------------------------------------------ the flow
 
 MERGE_DEFAULTS = {"method": "merge", "deadlineMinutes": 45, "requiredChecks": "protection", "afterMerge": []}
-MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyChecks", "lintSuites", "standingGrant"}
+MERGE_FIELDS = set(MERGE_DEFAULTS) | {"deleteBranch", "ignoreChecks", "keepBranches", "lintJobs", "readyDiffChecks", "readyChecks", "lintSuites", "standingGrant"}
 
 def host_default_branch(root):
     # time.sleep is looked up at call time, so a test's patch of it holds. No retry inside `shared_deadline`, as in Host.gh.
@@ -3181,9 +3181,10 @@ def base_config(root, base, path, cite):
         raise Stop(f"cannot read the config {path} on {ref}: {e}{cite}")
     return parse_config(root, cfg, ref, ref, path, cite)
 
-def parse_config(root, cfg, ref, where, path, cite, fill=True):
+def parse_config(root, cfg, ref, where, path, cite, fill=True, caps=True):
     """Check the stamp object `cfg` and fill its defaults: the one home of that check, for the base's stamp and a setup head's. `ref` is the commit the workflow
-    caps are read at; `where` names it in each stop. `fill=False` only checks, for a head stamp that gives requiredChecks and nothing else."""
+    caps are read at; `where` names it in each stop. `fill=False` only checks, for a head stamp that gives requiredChecks and nothing else.
+    `caps=False` skips the workflow-cap read (the deadline floor): bin/cheap-lints --diff checks the shape in a checkout that may hold no commit."""
     m = cfg.setdefault("merge", {})
     unknown = sorted(set(m) - MERGE_FIELDS)
     if unknown:
@@ -3193,12 +3194,12 @@ def parse_config(root, cfg, ref, where, path, cite, fill=True):
     dm = m.get("deadlineMinutes", MERGE_DEFAULTS["deadlineMinutes"])
     if not isinstance(dm, int) or isinstance(dm, bool) or not 1 <= dm <= 360:  # 360: GitHub's longest job run
         raise ConfigValueStop(f"{path} on {where}: merge.deadlineMinutes must be a whole number from 1 to 360, not {dm!r}.{cite}")
-    caps = base_job_caps(root, ref)
-    floor = min(max(caps.values(), default=0) + 5, 360)  # clamped: 360 is the most a deadline may be
-    if caps and dm < floor:  # the wait must outlast the slowest job's cap, or a job still within its cap reads as a deadline miss
+    job_timeouts = base_job_caps(root, ref) if caps else {}
+    floor = min(max(job_timeouts.values(), default=0) + 5, 360)  # clamped: 360 is the most a deadline may be
+    if job_timeouts and dm < floor:  # the wait must outlast the slowest job's cap, or a job still within its cap reads as a deadline miss
         # Wait the floor, never stop: a stop here would block the very PR that raises the deadline.
         m["deadlineMinutes"] = floor
-        say(f"merge: the largest job timeout-minutes in .github/workflows is {max(caps.values())}, so the wait is {floor} minutes, not {dm}. "
+        say(f"merge: the largest job timeout-minutes in .github/workflows is {max(job_timeouts.values())}, so the wait is {floor} minutes, not {dm}. "
             f"raise merge.deadlineMinutes in {path} to at least {floor}")
     ne = lambda v: isinstance(v, str) and v.strip()
     # A branch name as `git ls-remote` lists it: no ref path, no glob, and one that `git check-ref-format --branch` takes as is
@@ -3211,6 +3212,8 @@ def parse_config(root, cfg, ref, where, path, cite, fill=True):
                   (isinstance(m.get("standingGrant", True), bool), "standingGrant"),
                   (isinstance(am, list) and all(map(ne, am)), "afterMerge"),
                   ("readyChecks" not in m or isinstance(m["readyChecks"], list) and m["readyChecks"] and all(map(ne, m["readyChecks"])), "readyChecks"),
+                  ("readyDiffChecks" not in m or isinstance(m["readyDiffChecks"], list) and m["readyDiffChecks"] and all(map(ne, m["readyDiffChecks"]))
+                   and all(c in (m["readyChecks"] if isinstance(m.get("readyChecks"), list) else []) for c in m["readyDiffChecks"]), "readyDiffChecks"),  # the rows `bin/cheap-lints --diff` runs, in readyChecks' form; each is one of readyChecks' entries, as declared
                   ("lintJobs" not in m or isinstance(m["lintJobs"], list) and LINT_JOB in m["lintJobs"] and all(map(ne, m["lintJobs"])), "lintJobs"),  # job names of the lint family bin/ci-job plans under `ci-job <a listed name> --lint`; a list without LINT_JOB (the job lane lint runs) is refused, and so is an empty one
                   ("lintSuites" not in m or isinstance(m["lintSuites"], list) and all(map(ne, m["lintSuites"])), "lintSuites"),  # a list of step names, in readyChecks' form; empty is allowed: it lists nothing
                   (isinstance(m.get("keepBranches", []), list) and all(map(plain_name, m.get("keepBranches", []))), "keepBranches"),

@@ -1,0 +1,1 @@
+- fail-closed-main-means-branch: PR 4262 (agent MCP prompt hook, head cd8ef714d, merged or not), fix verifier F10: decision guard-hooks-fail-closed (hooks fail closed) says the `mcp__.*` entry fails to the prompt "as main does". Read as the main session, that wording misleads. It means: as the main branch behaved before this hook. Seen: 2026-12-03 x1
