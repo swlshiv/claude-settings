@@ -113,7 +113,8 @@ if [ -n "$files" ]; then
       bin/ci-job) on="$on code " ;;
       # bin/ios-ship: macOS only. Its suite runs in the shell-macos job under /bin/bash 3.2 and in shell-macos-2 under bash on PATH.
       bin/ios-ship|lint/test_ios_ship.sh) on="$on $S code " ;;
-      # bin/sim-test: macOS only, like bin/ios-ship. Its suite runs in the shell-macos and shell-macos-2 jobs, and runs the real bin/sim-lease
+      # bin/sim-test: the script is macOS only, like bin/ios-ship, but its suite fakes every macOS tool. The suite runs in the shell-macos and
+      # shell-macos-2 jobs, and in the ubuntu job checks-rest on a pull request (checks.yml, "sim-test fixture suite"). It runs the real bin/sim-lease
       # beside the script, so an edit to bin/sim-lease turns the same jobs on. bin/sim-lease is also a guard-suite read file
       # (GUARD_READ_FILES in hooks/mutate_guard.py), so it sets `guard` too.
       bin/sim-test|lint/test_sim_test.sh) on="$on $S code " ;;
