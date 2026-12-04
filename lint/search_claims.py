@@ -377,7 +377,7 @@ def _shell_searches(command):
     return found
 
 
-MCP_GITHUB_PREFIX = "mcp__github__"  # the cloud session's GitHub tools; a pull-request search there stands for gh
+MCP_GITHUB_PREFIXES = ("mcp__github__", "mcp__plugin_github_github__")  # the cloud session's GitHub tools and its own connector's; a pull-request search there stands for gh
 MCP_PR_STATE_RE = re.compile(r"(?:state\W+|is:)(?:open|closed)\b")
 
 
@@ -412,7 +412,7 @@ def _calls(use):
         return [Search(None, _names_sheet([str(data.get("file_path") or "")], directory=False), False, True)]
     if name in ("Bash", "PowerShell") and isinstance(data.get("command"), str):
         return _shell_searches(data["command"])
-    if isinstance(name, str) and name.startswith(MCP_GITHUB_PREFIX):
+    if isinstance(name, str) and name.startswith(MCP_GITHUB_PREFIXES):
         return _mcp_pr_search(name, data)
     return []
 

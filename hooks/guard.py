@@ -395,9 +395,12 @@ Other tools, in `judge` order:
   spawn-searches-existing-builds
                        deny. A builder or test-author Agent or Task spawn, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
-                       has no `Prior work:` line with text after the colon, outside a fence. A bare line counts as none. A
-                       reviewer, an Explore and any other role pass. The text alone decides: nothing is read from GitHub.
-                       An override lifts it. (spawn-searches-existing-builds)
+                       has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
+                       (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
+                       only when the session transcript shows a pull-request listing in every state and a branch or main
+                       search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
+                       named line passes with no read. A reviewer, an Explore and any other role pass. An override lifts it.
+                       (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
                        pin and no default model is set. An Explore whose brief's first line
