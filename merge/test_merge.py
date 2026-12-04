@@ -27798,6 +27798,10 @@ class PageOnlyRecordCarry(ReviewEnv, RecordsEnv):
                 out = self.reviewed_line(self.record_at(fx, page, fx.fixed), page, "stale",
                                          "a page commit that also changes %s must not carry the record" % name)
                 self.assertNotIn("unknown", list_line(self, out, 7), "the stale line says unknown: the walk stopped on a read, not on the other file")
+        with self.subTest("a page-subject commit that changes no file"):
+            empty = self.git_commit(fx.fixed, {}, message=merge.PAGE_SUBJECT)
+            self.assertEqual(sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", empty).split(), [], "fixture: the commit changes a file")
+            self.assertIsNone(merge.page_only(self.co, empty), "page_only reads a commit that changes no file, under the page subject, as a page-only commit: no generated page changed, so there is no page commit")
 
     def test_f_a_hand_edited_page_under_the_page_subject_does_not_carry_the_record(self):  # control: green on the old code
         fx = self.real_commits()
@@ -28059,6 +28063,31 @@ class PageOnlyRecordCarry(ReviewEnv, RecordsEnv):
         self.assert_page_scope(mixed, hooked, files=[merge.RECORDS_PAGE, "docs/catalog.md", "notes.txt"])
         self.reviewed_line(self.record_at(fx, mixed, hooked), mixed, "stale",
                            "a generated catalog that also writes notes.txt must not carry the record")
+        # The reviewed line above never reaches page_is_generated: page_only refuses a mixed commit first. These rows call it directly.
+        with self.subTest("page_is_generated refuses the mixed catalog commit"):
+            self.assertIs(merge.page_is_generated(self.co, mixed), False,
+                          "page_is_generated proves a catalog commit that also writes notes.txt by its records page: a generated page mixed with another file is refused")
+        with self.subTest("page_is_generated refuses a mixed concept commit"):
+            base = self.tool_page(fx.fixed)  # a records page the generator wrote, so the records-page proof alone would pass
+            mixed_concept = self.git_commit(base, {CONCEPT_PAGE: concept_page_text(), "notes.txt": "notes\n"}, message=merge.PAGE_SUBJECT)
+            self.assert_page_scope(mixed_concept, base, files=[CONCEPT_PAGE, "notes.txt"])
+            self.assertIs(merge.page_is_generated(self.co, mixed_concept), False,
+                          "page_is_generated proves a concept commit that also writes notes.txt by its records page: a generated page mixed with another file is refused")
+        with self.subTest("a records-page commit beside another file is still proved on its records page"):
+            beside = self.tool_page(fx.fixed, {"x.txt": "x\n"})
+            self.assert_page_scope(beside, fx.fixed, files=[merge.RECORDS_PAGE, "x.txt"])
+            self.assertIs(merge.page_is_generated(self.co, beside), True,
+                          "page_is_generated refuses a records-page commit that writes x.txt beside it, so the records-page proof the stable reader asks is gone")
+        with self.subTest("the files of the commit cannot be read"):
+            real_git = merge.git
+
+            def unreadable_files(cwd, *a, input=None):
+                if a[:1] == ("diff-tree",) and "--no-commit-id" in a:
+                    return 128, "fatal: cannot read the tree"
+                return real_git(cwd, *a, input=input)
+            with unittest.mock.patch.object(merge, "git", side_effect=unreadable_files):
+                with self.assertRaises(merge.Stop, msg="page_is_generated answered a verdict for a commit whose files it could not read, where the contract is Stop (unknown)"):
+                    merge.page_is_generated(self.co, mixed)
 
     def test_a_commit_that_touches_only_the_concepts_readme_does_not_carry_the_record(self):  # control: green on the old code
         fx = self.real_commits()
@@ -28136,6 +28165,15 @@ class PageOnlyRecordCarry(ReviewEnv, RecordsEnv):
         self.assert_page_scope(tool, claim, files=[merge.RECORDS_PAGE, "docs/catalog.md"])
         got = self.walked_lane_head(tool)
         self.assertEqual(got, hooked, f"head_under_claims did not walk past a generated catalog commit to the commit under the claim: it named {got[:9]}, not {hooked[:9]}")
+        with self.subTest("the generator cannot run on the catalog commit"):
+            self.assertEqual(merge.page_only(self.co, tool), claim, "fixture: the unproven shape of the catalog commit is not carried, so the proof below is what refuses it")
+            with self.generator_mode("fail"):
+                self.assertIsNone(merge.page_only(self.co, tool, proven=True), "page_only carried a catalog commit whose proof could not run: a failed proof must read as not page-only")
+                with self.assertRaises(merge.Stop, msg="page_only with strict and proven did not re-raise the Stop of a catalog commit whose proof could not run") as caught:
+                    merge.page_only(self.co, tool, strict=True, proven=True)
+                self.assertIn("the catalog cannot be rebuilt", str(caught.exception), "the Stop does not name the catalog rebuild that failed: %s" % caught.exception)
+                got = self.walked_lane_head(tool)
+            self.assertEqual(got, tool, f"head_under_claims walked past a catalog commit whose proof could not run: it named {got[:9]}, not the commit itself")
 
     def test_a_generated_concept_above_a_claim_is_walked_past_to_the_commit_under_it(self):
         fx = self.real_commits()
@@ -31734,6 +31772,11 @@ class DraftReady(CloudSession):
             return LINT_STATES["pass"]
         return ("fail", ["FAIL: Hook catalog check"] + [l for l in (done.stdout + done.stderr).splitlines() if l.strip()], [], False)
 
+    def commit_message(self, sha):
+        """-> the full message of commit `sha`. The commit lands on origin by a push, so origin is fetched first."""
+        sh(self.co, "git", "fetch", "-q", "origin")
+        return sh(self.co, "git", "log", "-1", "--format=%B", sha)
+
     def pushed_files(self, sha):
         """-> the paths that commit `sha` changes, against its first parent."""
         return sh(self.co, "git", "diff-tree", "--no-commit-id", "--name-only", "-r", sha).split()
@@ -31751,6 +31794,9 @@ class DraftReady(CloudSession):
         self.assertIn("docs/catalog.md", self.pushed_files(pushed[-1]), "the ready pass did not rebuild the stale catalog page into its commit: " + out)
         self.assertEqual(len(pushed), 1, "the ready pass pushed more than one commit for its pages: %s" % pushed)
         self.assertEqual(self.parents(pushed[-1]), [head], "the page commit does not stack on the lane's head: " + out)
+        message = self.commit_message(pushed[-1])
+        self.assertIn(merge.VERIFIED_PAGES, message, "the ready pass's commit for two generated pages does not carry the pass's Verified line: " + message)
+        self.assertIn(f"Drops-lines: {merge.CATALOG_PAGE} -- ", message, "the ready pass's commit does not drop the rebuilt catalog's lines: " + message)
         self.assertEqual(rc, 0, "the draft with a rebuilt catalog exited %s, not 0: %s" % (rc, out))
         self.assertEqual(self.host.readies, [101], "the catalog check did not let the draft go ready once: " + out)
 
@@ -31793,6 +31839,9 @@ class DraftReady(CloudSession):
         self.assertIn(CONCEPT_PAGE, self.pushed_files(pushed[-1]), "the ready pass did not rebuild the stale concept page into its commit: " + out)
         self.assertEqual(len(pushed), 1, "the ready pass pushed more than one commit for its pages: %s" % pushed)
         self.assertEqual(self.parents(pushed[-1]), [head], "the page commit does not stack on the lane's head: " + out)
+        message = self.commit_message(pushed[-1])
+        self.assertNotIn(f"Drops-lines: {CONCEPT_PAGE}", message, "the ready pass's commit drops the concept page's lines, which its silent-undo check does not need: " + message)
+        self.assertIn(merge.VERIFIED_PAGES, message, "the ready pass's commit for a concept page does not carry the pass's Verified line: " + message)
         self.assertEqual(rc, 0, "the draft with a rebuilt concept page exited %s, not 0: %s" % (rc, out))
         self.assertEqual(self.host.readies, [101], "the concept check did not let the draft go ready once: " + out)
 
@@ -31808,6 +31857,7 @@ class DraftReady(CloudSession):
         self.assertEqual(self.host.readies, [101], "the ready pass did not mark #101 ready once: %s" % out)
         pushed = self.lane_pushes(101)
         self.assertEqual([self.pushed_files(sha) for sha in pushed], [[merge.RECORDS_PAGE]], "the ready pass's commit is not the records page alone: %s" % out)
+        self.assertIn(merge.VERIFIED_PAGE, self.commit_message(pushed[-1]), "the ready pass's records-page commit does not carry the records page's own Verified line")
 
     def test_a_ready_pass_in_a_repo_with_no_concept_page_runs_no_concept_write(self):
         self.use_fake_generator()
@@ -31821,6 +31871,50 @@ class DraftReady(CloudSession):
         pushed = self.lane_pushes(101)
         self.assertTrue(pushed, "control: the ready pass pushed no commit for the tracked catalog: %s" % out)
         self.assertIn("docs/catalog.md", self.pushed_files(pushed[-1]), "control: the ready pass did not rebuild the tracked catalog: %s" % out)
+
+    def test_a_ready_pass_that_cannot_read_the_tracked_pages_stops_and_pushes_nothing(self):  # new: none covers a failed read of the tracked pages
+        self.use_fake_generator()
+        self.hook_catalog_check_on_main()
+        self.lane(101, debt=True, files={"hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n"})
+        self.host.batch_pulls[101]["draft"] = True
+        real_git, reached = merge.git, []
+
+        def unreadable_tracks(cwd, *a, input=None):
+            if a[:2] == ("ls-tree", "-r") and merge.CATALOG_PAGE in a:
+                reached.append(a)
+                return 128, "fatal: cannot read the tree"
+            return real_git(cwd, *a, input=input)
+
+        with unittest.mock.patch.object(merge, "git", side_effect=unreadable_tracks), self.ready_check_answers("pass", generator=True):
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertTrue(reached, "fixture: the tracked-page read never ran, so the stop below tests nothing: " + out)
+        self.assertIn("cannot read which generated pages the head tracks", out, "the ready pass does not name the tracked-page read it could not make: " + out)
+        self.assertEqual(self.lane_pushes(101), [], "the ready pass pushed a commit after it could not read which pages the head tracks, so it rebuilt blind: " + out)
+        self.assertEqual(self.host.readies, [], "the ready pass marked the draft ready after the tracked-page read failed: " + out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "the draft left draft after the tracked-page read failed: " + out)
+        self.assertNotEqual(rc, 0, "the ready pass exited 0 after the tracked-page read failed: " + out)
+
+    def test_a_ready_pass_that_cannot_tell_which_pages_its_rebuild_changed_stops_and_pushes_nothing(self):  # new: none covers a failed diff of the rebuild
+        self.use_fake_generator()
+        self.hook_catalog_check_on_main()
+        self.lane(101, debt=True, files={"hooks/guard.sh": "echo guard\n", "docs/catalog.md": "stale catalog\n"})
+        self.host.batch_pulls[101]["draft"] = True
+        real_git, reached = merge.git, []
+
+        def unreadable_diff(cwd, *a, input=None):
+            if a[:2] == ("diff-tree", "--name-only") and "--no-commit-id" not in a:
+                reached.append(a)
+                return 128, "fatal: cannot diff the trees"
+            return real_git(cwd, *a, input=input)
+
+        with unittest.mock.patch.object(merge, "git", side_effect=unreadable_diff), self.ready_check_answers("pass", generator=True):
+            rc, out = self.run_merge("101", "--confirm")
+        self.assertTrue(reached, "fixture: the rebuild's diff never ran, so the stop below tests nothing: " + out)
+        self.assertIn("cannot tell which pages the rebuild changed", out, "the ready pass does not name the rebuild diff it could not read: " + out)
+        self.assertEqual(self.lane_pushes(101), [], "the ready pass pushed a commit after it could not tell which pages its rebuild changed: " + out)
+        self.assertEqual(self.host.readies, [], "the ready pass marked the draft ready after its rebuild diff failed: " + out)
+        self.assertTrue(self.host.batch_pulls[101]["draft"], "the draft left draft after its rebuild diff failed: " + out)
+        self.assertNotEqual(rc, 0, "the ready pass exited 0 after its rebuild diff failed: " + out)
 
     def test_a_ready_pass_whose_concept_page_the_rebuild_leaves_stale_refuses_on_the_hook_catalog_check(self):  # control: green on the old code
         concept_store(self, "Keep the merge pilot small.")
