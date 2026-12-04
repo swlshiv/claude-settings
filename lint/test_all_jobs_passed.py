@@ -26,7 +26,8 @@ from test_windows_split import CHECKS, CHECKS_DEBT_JOB, CHECKS_JOB, LINUX_GUARD_
 from test_windows_split import ALL_JOBS_PASSED_JOB, LINT_FAMILY, PUSH_OFF_SHARDS, RECORDS_ONLY_CONDITION, SHORT_RUN_OUTPUT, SUITE_FLAG, short_run_heavy_jobs, unwrap  # noqa: E402  the one home of the rollup job name, the lint family, the shard list, the records-only skip, the short run output and the suite flags
 from all_jobs_passed_rules import (ALL_JOBS_PASSED_USES, COMMENT_DELTA_CLAUSE, DELTA_CLAUSES, SHORT_RUN_CLAUSE, all_problems,  # noqa: E402  the one home of the rules
                                    child_problems, ci_done_problems, needs_of, needs_problems, off_problems, scope_if_problems,
-                                   scope_skips_problems, shape_problems, split_jobs, step_with, steps_problems, steps_part, without_short_run)
+                                   scope_skips_problems, shape_problems, short_run_jobs, split_jobs, step_with, steps_problems, steps_part,
+                                   without_short_run)
 from workflow_steps import job_block, step_blocks, step_key  # noqa: E402  the one home of the job parser
 from test_windows_split import MERGE_CONFIG  # noqa: E402  the one home of the merge config path (.github/stamp.json)
 from all_jobs_passed_rules import FAN_IN  # noqa: E402  the one home of the comment job's name (ci-done)
@@ -876,6 +877,15 @@ class ShortRunRollup(unittest.TestCase):
                 self.assertIn(name, self.needed, f"{ALL_JOBS_PASSED_JOB} does not need {name}, so its failure is no verdict")
                 code, out = check_sh(self.needs_json(skipped=self.heavy, failed=name), self.skips)
                 self.assertNotEqual(code, 0, f"a failed {name} passes a short run: {out}")
+
+    def test_a_short_run_with_a_skipped_lint_job_fails_the_rollup(self):
+        # Named failure: check.sh passes a skipped lint job on a short run. No lint job carries the short-run clause, so its skip stays red.
+        for name in self.lint:
+            with self.subTest(lint=name):
+                self.assertIn(name, self.needed, f"{ALL_JOBS_PASSED_JOB} does not need {name}, so its skip is no verdict")
+                self.assertNotIn(name, short_run_jobs(self.text), f"scope: {name} carries the short-run clause, so its skip is a heavy skip")
+                code, out = check_sh(self.needs_json(skipped=[*self.heavy, name]), self.skips)
+                self.assertNotEqual(code, 0, f"a skipped {name} passes a short run: {out}")
 
     def test_heavy_jobs_skipped_without_a_short_run_still_fail(self):
         code, out = check_sh(self.needs_json(short="false", skipped=self.heavy), self.skips)
