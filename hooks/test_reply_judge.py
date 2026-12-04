@@ -3105,6 +3105,22 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["files"]), 1, "a judged allow writes the counter only; got %r" % run["files"])
         self.assertTrue(run["files"][0].startswith("state/reply-judge/"), run["files"])
 
+    def test_a_judged_stop_waits_the_ruled_45_seconds_for_its_one_call(self):
+        run = self.stop(self.folder(), stop_hook(), [[{"ok": True}, None]])
+        self.assertEqual(len(run["models"]), 1, "Stop 1 is judged: one model call, got %r" % run["models"])
+        self.assertEqual(run["models"][0]["timeout"], 45,
+                         "the one call waits %r s, want the ruled 45 s (owner ruling 21:54 CST Dec 3, 2026)"
+                         % run["models"][0]["timeout"])
+
+    def test_the_reply_judge_settings_row_allows_the_ruled_50_seconds(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertEqual(row, 50, "the reply judge's Stop row allows %r s, want the ruled 50 s" % row)
+
+    def test_the_one_call_fits_the_reply_judge_settings_row_timeout(self):
+        row = cost_probe.settings_timeout("reply_judge.py", "Stop")
+        self.assertIsNotNone(row, "settings.json has a Stop row for reply_judge.py")
+        self.assertLess(self.model_timeout, row, "the model call's timeout must end before the row's hook timeout")
+
     def test_a_stop_the_older_rules_skip_costs_one_model_call_and_writes_only_the_counter(self):
         folder = self.folder()
         first = self.stop(folder, stop_hook(), [[{"ok": True}, None]])
