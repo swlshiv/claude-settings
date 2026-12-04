@@ -340,6 +340,12 @@ EXPORT_SUITE_DIRS = ("skills/waiting-page", "lint", "hooks", "janitor")
 # Run or read by the suite, never imported, so the walk cannot reach them. lint/layout.json is read at run time by
 # lint/layout.py artifacts(), which the export calls.
 EXPORT_SUITE_FILES = ("skills/waiting-page/check_designs.mjs", "skills/waiting-page/page.html", "lint/layout.json")
+# The sim-test suite (lint/test_sim_test.sh) runs bin/sim-test beside the real bin/sim-lease, copies hooks/_nowindow.py (copy_tool),
+# runs hooks/sim_boot_record.py by path (bin/sim-test) and loads hooks/guard_load_brake.py through sim-lease. The walk starts from these.
+SIM_SUITE_ROOTS = ("bin/sim-lease", "hooks/_nowindow.py", "hooks/sim_boot_record.py", "hooks/guard_load_brake.py")
+# Run or read by the sim-test suite and never imported, so the walk cannot reach them: the suite and its script, the noise list (copy_tool
+# copies it), the compile queue bin/sim-test calls when it is present, and the limits JSON that hooks/limits.py reads.
+SIM_SUITE_FILES = ("bin/sim-test", "lint/test_sim_test.sh", "bin/sim-noise-services", "bin/compile-queue", "hooks/limits.json")
 
 
 def imported_names(tree):
@@ -360,29 +366,37 @@ def imported_names(tree):
                 yield node.args[0].value
 
 
-def repo_module(root, name):
-    """The repo file a module name stands for in EXPORT_SUITE_DIRS, or None: a/b.py, or a/b/__init__.py for a package."""
+REPO = os.path.realpath(os.path.join(HERE, ".."))
+
+
+def repo_module(root, name, folders):
+    """The repo file a module name stands for in `folders`, or None: a/b.py, or a/b/__init__.py for a package."""
     rel = name.replace(".", "/")
-    for folder in EXPORT_SUITE_DIRS:
+    for folder in folders:
         for cand in ("%s/%s.py" % (folder, rel), "%s/%s/__init__.py" % (folder, rel)):
             if os.path.isfile(os.path.join(root, cand)):
                 return cand
     return None
 
 
-def export_suite_files():
-    """-> the repo files the export suite reaches, sorted: its import closure from its own file, plus EXPORT_SUITE_FILES."""
-    root = os.path.realpath(os.path.join(HERE, ".."))
-    found, todo = {EXPORT_SUITE}, [EXPORT_SUITE]
+def import_closure(root, roots, folders):
+    """-> the repo files the roots import, at any depth, the roots included. A module name counts only when it resolves under
+    `folders`, the folders the suite puts on sys.path; any other name (a stdlib module, a function) counts nothing."""
+    found, todo = set(roots), list(roots)
     while todo:
         with open(os.path.join(root, todo.pop()), encoding="utf-8") as f:
             tree = ast.parse(f.read())
         for name in imported_names(tree):
-            hit = repo_module(root, name)
+            hit = repo_module(root, name, folders)
             if hit and hit not in found:
                 found.add(hit)
                 todo.append(hit)
-    return sorted(found | set(EXPORT_SUITE_FILES))
+    return found
+
+
+def export_suite_files():
+    """-> the repo files the export suite reaches, sorted: its import closure from its own file, plus EXPORT_SUITE_FILES."""
+    return sorted(import_closure(REPO, [EXPORT_SUITE], EXPORT_SUITE_DIRS) | set(EXPORT_SUITE_FILES))
 
 
 class FlagAsserts:
@@ -589,9 +603,11 @@ class Scope(FlagAsserts, unittest.TestCase):
                 self.assertEqual(run([p]), want)
 
     def test_guard_sibling_edit_sets_the_same_flags_as_guard_py(self):
+        # guard.py is in the sim-test suite's import closure (bin/sim-lease loads the brake, which imports the guard family),
+        # so an edit to it also sets shell_macos: the PR step that runs that suite starts.
         want = run(["hooks/guard.py"], existing=["hooks/guard.py"])
-        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "code", "guard", "sweep"],
-                         want_false=["checks_windows_merge", "shell_macos", "pointer_windows"])
+        self.assertFlags(want, want_true=["checks_windows", "checks_windows_rest", "checks_macos", "shell_macos", "code", "guard", "sweep"],
+                         want_false=["checks_windows_merge", "pointer_windows"])
         for p in self.GUARD_SIBLINGS:
             with self.subTest(path=p):
                 self.assertEqual(run([p], existing=[p]), want)
@@ -755,8 +771,35 @@ class Scope(FlagAsserts, unittest.TestCase):
     # bin/sim-lease is in GUARD_READ_FILES, so the guard suite reads it and an edit also sets `guard`. Otherwise the flags
     # of bin/sim-test above. Named failure: without the guard arm the set lacks `guard`, and the guard suite skips a change
     # to the lease it reads.
+    # The suite's other reads: every file its run imports (SIM_SUITE_ROOTS, walked by import_closure: sim-lease loads the brake,
+    # and the brake imports the guard family) and the files of SIM_SUITE_FILES. Each one's own edit must set shell_macos.
+    # Named failure: a hooks/ arm sets no shell_macos, so a change to that file skips the job that runs the suite that imports it.
+    # Cost: one scope run per file (about 60 for the brake's closure).
     def test_sim_lease_edit_turns_on_the_macos_shell_job_and_guard(self):
         self.assertEqual(self.true_set(run(["bin/sim-lease"], existing=["bin/sim-lease"])), {"shell_macos", "code", "guard"})
+        reached = import_closure(REPO, SIM_SUITE_ROOTS, ("hooks",)) | set(SIM_SUITE_FILES)
+        self.assertIn("hooks/guard_load_brake.py", reached, "the walk from sim-lease does not reach the brake")
+        self.assertIn("hooks/_nowindow.py", reached, "the walk does not reach the module copy_tool copies")
+        misses = sorted(p for p in reached if "shell_macos" not in self.true_set(run([p], existing=[p])))
+        self.assertEqual(misses, [], "the sim-test suite reads these files, and an edit to each sets no shell_macos")
+
+    # The sim-test suite's macOS job starts on no pull request (owner, 01:33 CST Nov 16: "turn off all mac runs for now"), so a change
+    # to the suite's closure ran no test before merge. An ubuntu job must run the suite on a pull request when shell_macos is set.
+    # Only shell_macos is set true; the records-only and skip-comment flags stay unset (false), so each condition reads its usual value.
+    # Named failure: no ubuntu job runs the suite, or its step does not run under shell_macos alone.
+    def test_sim_test_suite_runs_on_a_pull_request_in_an_ubuntu_job_when_shell_macos_is_set(self):
+        with open(os.path.join(REPO, ".github", "workflows", "checks.yml"), encoding="utf-8") as f:
+            jobs = split.all_jobs(f.read())
+        hits = [(name, job, st) for name, job in jobs.items() if job["os"] == "ubuntu-latest"
+                for st in job["steps"] if st.get("run") == "bash lint/test_sim_test.sh"]
+        self.assertTrue(hits, "no ubuntu job runs `bash lint/test_sim_test.sh`, so the suite runs on no pull request")
+        for name, job, st in hits:
+            step = st.get("name")
+            with self.subTest(job=name, step=step):
+                self.assertTrue(split.runs_with_values(job, st, "pull_request", {"shell_macos": "true"}),
+                                f"{name}: step {step!r} does not run on a pull request when shell_macos is set")
+                self.assertFalse(split.runs_with_values(job, st, "pull_request", {"shell_macos": "false"}),
+                                 f"{name}: step {step!r} runs on a pull request with shell_macos unset")
 
     # bin/duo-fold and its suite run in the shell-macos job only, like bin/sim-test (bash 3.2 on macOS).
     # Named failure: without the arm, bin/duo-fold turns every flag on, and the suite turns on `code` alone.

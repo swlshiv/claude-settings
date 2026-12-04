@@ -77,7 +77,9 @@ if [ -n "$files" ]; then
       # are read as hooks/guard.py (gk, from hooks/guard-set.txt, the one list); an edit to that list sets the same flags.
       # guard_<family>.py modules are guard.py; guard_test_* is not (it falls to hooks/* below).
       hooks/guard_test_*) on="$on $R $Z $X code guard " ;;
-      hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt|hooks/mutate_shared.py) on="$on $W $R $Z $X code guard sweep " ;;
+      # The sim-test suite imports the guard family through bin/sim-lease (hooks/guard_load_brake.py and what it imports), so each
+      # guard_*.py edit also sets $S: shell_macos names every edit that can change that suite's result.
+      hooks/guard.py|hooks/guard_*.py|hooks/guard-set.txt|hooks/mutate_shared.py) on="$on $W $R $Z $X $S code guard sweep " ;;
       # settings.json: the same jobs, plus merge/test_merge.py (CloudAllow reads it).
       settings.json) on="$on $M $W $R $Z $X code guard sweep " ;;
       landed-dirs.txt) on="$on $W $R $Z $X $S code guard " ;;
@@ -95,7 +97,10 @@ if [ -n "$files" ]; then
       # guard_log_report.py: decision_watch imports it at run time, as it does _transcript.py.
       # _clause.py and search_claims.py: report_guard.py imports them, and test_clause.py is _clause.py's suite.
       hooks/*|lint/_transcript.py|lint/_clause.py|lint/search_claims.py|lint/test_clause.py|lint/guard_log_report.py|lint/ste_lint.py|lint/ui_suffixes.py|lint/report_guard.py|lint/ruling_census.py|lint/test_report_guard.py|lint/test_report_guard_route.py|lint/test_report_guard_stamped.py|lint/test_report_guard_landing.py|lint/test_report_guard_remedy.py|lint/test_report_guard_refusal.py|lint/test_report_guard_handoff.py|lint/test_report_guard_cannot.py|lint/test_report_guard_review.py|lint/test_ruling_census.py|lint/check_unknown_reads_contract.py)
-        on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; hooks/compile_queue.py) on="$on $S " ;; esac ;;
+        on="$on $R $Z $X code guard "; case "$f" in lint/_transcript.py|lint/guard_log_report.py) on="$on $M " ;; hooks/compile_queue.py) on="$on $S " ;; esac
+        # The sim-test suite runs bin/sim-lease, which loads hooks/guard_load_brake.py and so most hooks modules (the closure
+        # lint/test_ci_scope.py walks as SIM_SUITE_ROOTS); a hooks/ edit sets $S, as that suite may read it.
+        case "$f" in hooks/test_*) ;; hooks/*) on="$on $S " ;; esac ;;
       # bin/claude-janitor: test_install_src reads it.
       bin/claude-janitor) on="$on $W $S $R $Z $X code guard sweep " ;;
       janitor/*) on="$on $R $Z $X code sweep " ;;

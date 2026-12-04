@@ -515,6 +515,7 @@ MAIN_STEPS = [
     'Retired names, one word per meaning',
     'project-ops skill scaffold suite',
     'ios-apps skill starter suite',
+    'sim-test fixture suite',
     'Mod version bump',
     'Ruling kind fixture suite',
     'Ruling kind check',
