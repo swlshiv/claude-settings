@@ -1653,6 +1653,11 @@ PW_LINES = {
                              pw_bash("pw14", PW_LOG, "")),
     "mcp-get": pw_session(pw_mcp("pw15", "mcp__github__get_pull_request", {"pull_number": 3285}),
                           pw_bash("pw16", PW_LOG, "")),
+    "mcp-plugin": pw_session(
+        pw_mcp("pw21", "mcp__plugin_github_github__search_pull_requests", {"query": "repo:o/r prior work"}),
+        pw_bash("pw22", PW_LOG, "")),
+    "mcp-plugin-me": pw_session(pw_mcp("pw23", "mcp__plugin_github_github__get_me", {}),
+                                pw_bash("pw24", PW_LOG, "")),
     "agent": pw_session(),  # its agent ran both searches: see write_pw_transcripts
     "test-zero": pw_session(pw_bash("pw17", PW_ITEM, PW_ZERO)),
     "test-hits": pw_session(pw_bash("pw18", PW_ITEM, PW_HITS)),
@@ -1761,11 +1766,17 @@ add("prior-work: a builder spawn whose none found for its words is allowed when 
 add("prior-work: a builder spawn whose none found for its words is allowed for the cloud form, a GitHub MCP pull-request search and a branch search",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
+add("prior-work: a builder spawn whose none found for its words is allowed for the session connector form, a plugin GitHub MCP pull-request search and a branch search",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-plugin"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 add("prior-work: a builder spawn whose none found for its words is refused when the pull-request search is not a GitHub MCP tool",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-prefix"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 add("prior-work: a builder spawn whose none found for its words is refused when the GitHub MCP call reads one pull request",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-get"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
+add("prior-work: a builder spawn whose none found for its words is refused when the session connector's call is not a pull-request search",
+    "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("mcp-plugin-me"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_FOR))
 add("prior-work: a builder spawn whose none found for its words is allowed when its transcript cannot be read", "allow",
     config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unreadable"),
