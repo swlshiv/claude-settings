@@ -600,10 +600,10 @@ def refresh_case(uname_value, runs):
 # appends its name to a log when it starts, so a case reads the programs the wrapper started. A shell builtin
 # logs nothing, so it does not count as a start.
 WINDOWS_UNAME = "MINGW64_NT-10.0-26200"  # what this PC's uname prints
-POSIX_TOOLS = os.path.dirname(SH or "")  # Git's usr/bin: sh, cat, grep and uname sit together
+POSIX_TOOLS = os.path.dirname(SH or "")  # sh's folder: Git's bin/ or usr/bin/, /bin on macOS
 BASH = shutil.which("bash", path=POSIX_TOOLS) if POSIX_TOOLS else None  # beside sh, never the System32 WSL launcher
-REAL_CAT = shutil.which("cat", path=POSIX_TOOLS) if POSIX_TOOLS else None
-REAL_GREP = shutil.which("grep", path=POSIX_TOOLS) if POSIX_TOOLS else None
+REAL_CAT = shutil.which("cat")  # on PATH, not beside sh: Git's bin/sh.exe has no cat or grep (usr/bin has both)
+REAL_GREP = shutil.which("grep")
 MCP_UPDATE = "mcp__github__update_pull_request"  # the GitHub MCP tool in the ci_wake matcher
 BIG = "x" * 65536  # full size: 64 KiB of command text
 _RUN = []  # this run's folder from lint/_test_temp.py, made on the first request
@@ -643,7 +643,7 @@ def stand_in_run(command, stdin, ostype=None, unset_ostype=False, uname_value="L
     """Run `command` in the shell (sh by default) with the stand-ins first on PATH and each wrapper's script present.
     MSYSTEM is unset unless `msystem` names it. Returns (process result, names of the programs started, in order)."""
     if not (REAL_CAT and REAL_GREP):
-        raise RuntimeError("no cat or grep beside sh (%s)" % POSIX_TOOLS)
+        raise RuntimeError("no cat or grep on PATH")
     folder = tempfile.mkdtemp(prefix="stand-in-", dir=run_dir())
     try:
         cfg, stubs = os.path.join(folder, "cfg"), os.path.join(folder, "stubs")
