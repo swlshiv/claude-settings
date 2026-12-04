@@ -34,7 +34,7 @@ Owner, 2026-12-03 20:28 CST, relayed by Mac mail 53c55a17f87f:
 "override should moreso be scoped to the exact element its blocked and the override is offered for the targeted bypass of the specific blocker im encountering"
 
 Owner, 2026-12-03 21:57 CST, Mac mail 6297b61d54e6, on question 82:
-"why do i have to accept tradeoffs rather than better thought out solution?" The settled design is in "The scope of a grant".
+"why do i have to accept tradeoffs rather than better thought out solution?" That is a question. The design that answers it is in "The scope of a grant". It is not his ruling.
 
 Owner, 2026-12-03 22:15 CST, typed on the Mac and relayed by Mac mail de3cb06585cd (inbox entry fb-2215-1), on option 85a, "let the one-use grant reach agents. Gain: an agent's blocker takes the same narrow lift as yours, with no 15-minute window over every rule. Lose: an agent act that main refuses passes on your typed word, for that one rule, once.":
 "approved"
@@ -53,7 +53,11 @@ Orchestrator's call, not an owner grant:
 
 ## The scope of a grant
 
-Settled design, owner, 2026-12-03 21:57 CST (question 82): a one-use grant for one rule lifts only the next refusal of that rule, within the one-act window. A bare `override` binds to the rule of this session's latest refusal. `override <rule-id>` needs a recent refusal of that rule.
+The owner's words at 21:57 CST on 2026-12-03 (Mac mail 6297b61d54e6, question 82, quoted above) are a question. They are not a design. The design below was worked out by the Sim Manager and a refuter, and accepted by the Sim Manager (2026-12-03, about 22:04 CST, mail to the lane). The owner did not type it, and it is not his ruling. His own rulings on the design are his 20:28 CST words (above) and option 85a, approved at 22:15 CST (above).
+
+The design, the lane's and the Sim Manager's: a one-use grant for one rule lifts only the next refusal of that rule, within the one-act window. A bare `override` binds to the rule of this session's latest refusal. `override <rule-id>` needs a recent refusal of that rule.
+
+The lane's reading of his 20:28 CST words, "the specific blocker im encountering": a bare `override` binds to the newest refusal by the session's own calls, not an agent's. An agent's blocker is lifted by `override <rule-id>`. This is the lane's reading, not the owner's.
 
 What is true now:
 
