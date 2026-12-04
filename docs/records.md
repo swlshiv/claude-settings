@@ -686,6 +686,7 @@ Each row has the slug, the first sentence of the record, and a link to it. A rec
 | `start-session-checks-after` | Handoff-unread no longer refuses a `start_session` call. | [`docs/debts/start-session-checks-after.md`](../docs/debts/start-session-checks-after.md) |
 | `start-session-load-unbraked` | Status: open. | [`docs/debts/start-session-load-unbraked.md`](../docs/debts/start-session-load-unbraked.md) |
 | `stops-holds-reword-gap` | `stops_hit` judges a `set` and an `update` that carry `stops`, and passes an update or a `str_replace` that carries `holds` alone, since the stored `stops` is unseen. | [`docs/debts/stops-holds-reword-gap.md`](../docs/debts/stops-holds-reword-gap.md) |
+| `suite-cap-default-slow-pc` | The stamp suite hits its 180 s default cap on this PC: the 2026-12-04 01:40 CST mutant run hit it, and the control took 204 s. | [`docs/debts/suite-cap-default-slow-pc.md`](../docs/debts/suite-cap-default-slow-pc.md) |
 | `sweep-reaps-local-stable` | The sweep reaps a local `stable` on main, because its work is on the base. | [`docs/debts/sweep-reaps-local-stable.md`](../docs/debts/sweep-reaps-local-stable.md) |
 | `taskstop-leaves-tree` | On Windows, TaskStop of a background Bash ends only its shell. | [`docs/debts/taskstop-leaves-tree.md`](../docs/debts/taskstop-leaves-tree.md) |
 | `time-pinned-first-line-only` | A finding is keyed to the first line of its statement. | [`docs/debts/time-pinned-first-line-only.md`](../docs/debts/time-pinned-first-line-only.md) |
