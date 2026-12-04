@@ -25,12 +25,16 @@ runs the command cases against PATH instead of bin/push-ledger. The red run pass
 Run: python3 lint/test_check_ledger.py
 """
 import contextlib
+import importlib
 import importlib.util
+import itertools
 import json
 import os
 import subprocess
 import sys
+import time
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -337,6 +341,24 @@ def started_by(call):
     return result, starts
 
 
+class StepClock:
+    """The clock that hooks/reread_check.py and hooks/precompact_handoff.py read for a PR budget. monotonic() moves 10 seconds
+    on each call, from 0, so a case sees the same budget each run and waits for no clock. time() is a fixed moment. Every
+    other attribute is the real time module's."""
+
+    def __init__(self):
+        self.ticks = itertools.count(0, 10)  # next() is atomic under the GIL, so the read threads share one count
+
+    def monotonic(self):
+        return next(self.ticks)
+
+    def time(self):
+        return 1800000000.0
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 class Fixture:
     """One base tree in a fixture repo, and one head ledger folder to judge against it."""
 
@@ -440,6 +462,13 @@ class ShapeTests(LedgerCase):
         shape = next(p for p in ps if p.rule == "SHAPE")
         self.assertIn("--dropped", shape.remedy, "the SHAPE remedy must name --dropped: %s" % shape.remedy)
         self.assertIn("owner-decisions", shape.remedy, "the SHAPE remedy must name the owner-decisions sheet: %s" % shape.remedy)
+        # The id is still on the open sheet, in a line SHAPE refuses. L5 tells the line's form to be fixed, and neither to move
+        # nor to drop the id.
+        l5 = [p for p in ps if p.rule == "L5"]
+        self.assertEqual(len(l5), 1, "expected one L5 refusal: %s" % describe(ps))
+        self.assertIn("fix the line's form", l5[0].remedy, "the L5 remedy must say to fix the line's form: %s" % l5[0].remedy)
+        for word in ("--dropped", "move"):
+            self.assertNotIn(word, l5[0].remedy, "the L5 remedy for a malformed line must not say %r: %s" % (word, l5[0].remedy))
 
     def test_shape_remedy_path_passes_with_owner_dropped(self):
         # The remedy's own path: the words move to the owner-decisions sheet, the line goes, and --dropped names the id.
@@ -1222,20 +1251,41 @@ class CostTests(LedgerCase):
         self.assertEqual(sorted(self.prs.reads()), [3354, 4101], "one REST read per distinct new cited PR, none for old cites")
         self.assertEqual(len([s for s in starts if s.startswith("gh")]), 2, "the REST reads start one gh process each, got %s" % starts)
 
-    def test_more_new_prs_than_the_read_budget_leave_the_rest_unknown(self):
-        # 30 new entries cite 30 different merged PRs, more than today's read cap. However many the check reads, a PR it did not
-        # read refuses as UNKNOWN; it never passes unread.
+    def test_more_new_prs_than_the_read_cap_or_budget_leave_the_rest_unknown(self):
+        # 30 new entries cite 30 merged PRs. Past the read cap, or past the time budget, a PR is not read and refuses as UNKNOWN;
+        # it never passes unread. The cap row reads the 5 lowest numbers. The budget row: the budget is 25 seconds and the clock
+        # moves 10 a call, so the deadline is 25 and two reads start, each cut to 5 seconds. Each row has its own stand-in log.
         numbers = list(range(5000, 5030))
-        self.prs.set_repos({"claude-settings": {str(n): "MERGED" for n in numbers}})
         lines = ["- D%d shipped the %d thing: PR %d merged 2026-12-02" % (i, i, n) for i, n in enumerate(numbers, 1)]
         head = with_files(clean(), **{DONE.replace("/", "__"): sheet("made-up done sheet", K9_DONE, *lines)})
-        ps = Fixture(clean(), head).check()
-        read = len(set(self.prs.reads()))
-        if read < len(numbers):
-            self.assertTrue(ps, "%d of %d cited PRs were read, and the rest passed unread" % (read, len(numbers)))
-            self.assertTrue(all(p.rule == "UNKNOWN" for p in ps), "the unread PRs must refuse as UNKNOWN: %s" % describe(ps))
-        else:
-            self.assertClean(ps)
+        reread_check = importlib.import_module("reread_check")
+        precompact_handoff = importlib.import_module("precompact_handoff")
+        with self.subTest(row="cap"):
+            self.assertLess(5, len(numbers), "the cap must sit below the cited PRs")
+            self.prs = use_pr_stand_in(self)
+            self.prs.set_repos({"claude-settings": {str(n): "MERGED" for n in numbers}})
+            with mock.patch.object(CHECK, "PR_READ_MAX", 5, create=True):
+                ps = Fixture(clean(), head).check()
+            self.assertEqual(set(self.prs.reads()), set(numbers[:5]), "the cap reads the 5 lowest numbers, and no more")
+            self.assertRefusals(ps, [("UNKNOWN", None, None)])
+            for n in numbers[:5]:
+                self.assertNotIn(str(n), ps[0].message, "a PR the cap read is named as unread: %s" % ps[0].message)
+            for n in numbers[5:]:
+                self.assertIn(str(n), ps[0].message, "a PR past the cap is not named as unread: %s" % ps[0].message)
+        with self.subTest(row="budget"):
+            self.assertLess(2, len(numbers), "the budget must reach fewer reads than there are cited PRs")
+            self.prs = use_pr_stand_in(self)
+            self.prs.set_repos({"claude-settings": {str(n): "MERGED" for n in numbers}})
+            clock = StepClock()  # one count for both modules: the deadline is set in one, each read is checked in the other
+            with mock.patch.object(CHECK, "PR_READ_BUDGET", 25, create=True), \
+                    mock.patch.object(reread_check, "time", clock), mock.patch.object(precompact_handoff, "time", clock):
+                ps = Fixture(clean(), head).check()
+            reads = self.prs.reads()
+            self.assertEqual(len(reads), 2, "the 25-second budget starts two reads, each with 5 seconds left: got %s" % reads)
+            self.assertRefusals(ps, [("UNKNOWN", None, None)])
+            unread = [n for n in numbers if str(n) in ps[0].message]
+            self.assertEqual(len(unread), 28, "the 28 PRs past the budget must be named as unread: %s" % ps[0].message)
+            self.assertFalse(set(reads) & set(unread), "a read ran past the budget: %s" % reads)
 
 
 class CliTests(LedgerCase):
