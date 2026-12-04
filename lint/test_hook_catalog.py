@@ -3504,5 +3504,24 @@ class OutsiderNumbersSection(Tree):
         self.assertIn("catalog", out + err, "--check does not name the stale page: %r" % (out + err))
 
 
+class GeneratedPageSet(unittest.TestCase):
+    """The generated pages a page-only commit may carry (decision records-index-at-merge). One constant names the fully generated pages, and
+    is_generated_page answers for a path: the concept pages come from is_concept_page. merge.py asks the predicate and keeps no copy of the list."""
+
+    def test_generated_pages_names_the_records_and_catalog_pages_as_one_constant(self):
+        pages = getattr(hook_catalog, "GENERATED_PAGES", None)
+        self.assertIsNotNone(pages, "lint/hook_catalog.py has no GENERATED_PAGES constant, so the page-only set has no home")
+        self.assertEqual(set(pages), {"docs/records.md", "docs/catalog.md"}, "GENERATED_PAGES does not list exactly the records and catalog pages")
+
+    def test_is_generated_page_accepts_the_two_pages_and_each_concept_page_and_no_other_path(self):
+        predicate = getattr(hook_catalog, "is_generated_page", None)
+        self.assertIsNotNone(predicate, "lint/hook_catalog.py has no is_generated_page predicate, so merge.py has no home to ask")
+        for rel in ("docs/records.md", "docs/catalog.md", "docs/concepts/merge-pilot.md"):
+            self.assertTrue(predicate(rel), "is_generated_page refuses %s, which the generator writes" % rel)
+        for rel in ("docs/concepts/README.md", "docs/concepts/sub/merge-pilot.md", "docs/decisions/merge-pilot.md", "docs/notes.md",
+                    "docs/catalog.md.bak", "notes.txt"):
+            self.assertFalse(predicate(rel), "is_generated_page accepts %s, which the generator does not write" % rel)
+
+
 if __name__ == "__main__":
     unittest.main()
