@@ -790,8 +790,19 @@ class Selector(SelectorBase):
         self.assertIn(f"line {self.line_of(text, 'PYTHONPATH')}", stderr,
                       f"the exit does not name the env-prefixed python3 run line: {stderr}")
 
-    # A Linux job's shell reads `VAR=value command`, so its env words are read past. The leg runs the interpreter without them.
-    def test_a_linux_env_prefix_before_node_selects_the_test_with_node(self):
+    # A Linux job's line with a leading VAR=value needs its job's setup, as NEEDS_SETUP's suites do: the job sets up what the
+    # line uses, and the draft leg does not. The leg skips the line with its reason, the full checks job runs it, and the
+    # selector does not exit 1 on it.
+    def assert_linux_leg_skips(self, outputs, stdout, path):
+        """The Linux leg lists no `path`, and the log skips `path` on Linux with a reason that names what it needs (NEEDS_SETUP_KEY)."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
+        self.assertNotIn(path, entries.get("ubuntu-latest", []),
+                         f"the Linux leg lists {path}, though its run line needs setup the leg lacks: {outputs['matrix']}")
+        self.assertTrue(skipped_on(stdout, path, NEEDS_SETUP_KEY),
+                        f"the log does not skip {path} on Linux with a reason that names what it needs: {stdout}")
+
+    def test_a_linux_env_prefix_before_node_is_skipped_on_the_leg_with_its_reason(self):
         a = "lint/test_x.mjs"
         text = dedent("""\
             name: fixture checks
@@ -802,13 +813,23 @@ class Selector(SelectorBase):
                 steps:
                   - run: NODE_PATH="$PWD/x" node lint/test_x.mjs
             """)
-        outputs, _ = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
-        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
-        entries = {e["os"]: e["files"] for e in self.include_entries(outputs["matrix"])}
-        self.assertEqual(entries.get("ubuntu-latest"), [a],
-                         f"the Linux job's env-prefixed test is not in its ubuntu-latest entry: {outputs['matrix']}")
-        self.assertEqual(self.commands_of(outputs, "commands_linux"), {a: "node"},
-                         "commands_linux does not name the env-prefixed Linux test with the interpreter after the variables")
+        outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assert_linux_leg_skips(outputs, stdout, a)
+
+    def test_a_code_check_suite_the_linux_leg_cannot_set_up_is_skipped_on_the_leg_with_its_reason(self):
+        # The suite needs the pinned tools its checks job installs (pipx pins, npm ci). The draft leg installs none of them.
+        a = "actions/code-check/test_action.py"
+        text = dedent("""\
+            name: fixture checks
+            on: pull_request
+            jobs:
+              checks:
+                runs-on: ubuntu-latest
+                steps:
+                  - run: python3 actions/code-check/test_action.py
+            """)
+        outputs, stdout = self.run_outputs(with_checks({a: "old\n"}, text), {a: "new\n"})
+        self.assert_linux_leg_skips(outputs, stdout, a)
 
     def test_a_linux_env_prefix_with_no_interpreter_exits_1_naming_its_line(self):  # control: green on the old code, which exits 1 on any env word
         a = "lint/test_x.mjs"
