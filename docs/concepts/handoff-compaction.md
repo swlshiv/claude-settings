@@ -25,7 +25,7 @@ Handoff-compaction covers handoffs, compaction, and what a session keeps across 
 <!-- concept-rulings:begin -->
 Built from store commit 38366d1a5f4adbeb75c698813475ed0278b1799d
 
-Built from records commit 6620e1c2be5d563e3e49726810b00e74e435e45f
+Built from records commit d0956266f945c20cf378cd0bb8c5a37447576aeb
 
 - owner, 2026-11-13T22:58:00-06:00: `"i mean cant it just have a subagent doing the handoff write for it at the thresholds that remind it to edit its handoff? and currently as a stopgap dont i have it always run a sonnet agent to check its transcript vs its handoff just like for all of u rn given the model hooks rnt working well?"` — store own-810-subagent-writes-handoff, step handoff-written-by-hook
 - owner, 2026-11-13T22:48:38-06:00: `"the batch runner seems like it had amnesia post compaction im a little confused shudnt its handoff be resillient to tbis"` — store own-runner-handoff-resilient, step runner-queue-on-record
