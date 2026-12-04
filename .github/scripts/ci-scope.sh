@@ -36,6 +36,8 @@ JOBS="checks_windows checks_windows_merge checks_windows_rest checks_windows_swe
 LINTS="lint_red_run lint_plan_refuter lint_ruling_kind lint_comment_narration"
 DOCS="doc_decisions doc_rules doc_skills doc_agents doc_glossary doc_map doc_other doc_any"
 ALL="$JOBS checks_guard code mods guard sweep shoot $LINTS $DOCS"
+# The test flags: the job and suite flags. A run with none of them on is a records-only short run (records_only_short_run, below).
+TESTS="$JOBS checks_guard code mods guard sweep shoot windows_guard"
 range=""
 [ "${EVENT:-}" = pull_request ] && [ -n "${BASE_SHA:-}" ] && range="$BASE_SHA...HEAD"
 # A push scopes only from a proven base (push-skip's base output): a full 40-hex sha that names a commit, is an ancestor of HEAD and is not
@@ -315,7 +317,7 @@ fi
 if [ "$delta_ok" = true ]; then
   kept=" "
   for t in $on; do
-    case " $JOBS checks_guard code mods guard sweep shoot windows_guard " in *" $t "*) ;; *) kept="$kept$t " ;; esac
+    case " $TESTS " in *" $t "*) ;; *) kept="$kept$t " ;; esac
   done
   on="$kept"
   skip=true
@@ -323,6 +325,11 @@ if [ "$delta_ok" = true ]; then
 else
   skip_comment=false
 fi
+# records_only_short_run: true when no test flag is on (ruling MQa). Only a pull request gets it, so a push keeps every job it ran before.
+short=true
+[ -n "${on// /}" ] || short=false
+for t in $on; do case " $TESTS " in *" $t "*) short=false ;; esac; done
+[ "${EVENT:-}" = pull_request ] || short=false
 echo "CI scope: event=${EVENT:-} range=${range:-none} on=$on"
 for n in $ALL windows_guard; do
   case "$on" in *" $n "*) v=true ;; *) v=false ;; esac
@@ -342,3 +349,5 @@ echo "mutation_report=$v" >> "$GITHUB_OUTPUT"
 echo "records_only_skip=$skip" >> "$GITHUB_OUTPUT"
 # skip_comment_delta: a skip whose delta holds a comment-only code file. Its changed text is what the lint steps read, so the `checks` job starts on it.
 echo "skip_comment_delta=$skip_comment" >> "$GITHUB_OUTPUT"
+# records_only_short_run: true when no test flag is on (see short above). checks.yml reads it in the heavy jobs' job-level `if:`; the lint jobs do not.
+echo "records_only_short_run=$short" >> "$GITHUB_OUTPUT"
