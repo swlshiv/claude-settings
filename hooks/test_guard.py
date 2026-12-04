@@ -1087,6 +1087,31 @@ for _prefix, _family_name in LOG_RULE_FAMILY:
                  % (_prefix, len(_hits)))
     LOG_FAMILY[_hits[0]] = _family_name
 
+
+# B4, ruling 59a: the clock the ready budget counts from is the guard's load start. guard.py sets guard_merge's HOOK_START to its own
+# _load_start after its load loop. Both names are read with getattr, so a name that is absent is an assert, not a crash.
+RB_B4_LABEL = "ready-budget: guard_merge counts its budget from the guard's load start, _load_start (ruling 59a)"
+
+
+def rb_case_guard_hands_its_load_start_to_guard_merge():
+    guard = _load_guard_module()  # the guard under test, loaded in this process; its load loop runs at import
+    merge = sys.modules.get("guard_merge")
+    if merge is None:
+        return False, "scope: guard.py loaded no guard_merge module, so no clock is handed over"
+    hook_start = getattr(merge, "HOOK_START", None)
+    load_start = getattr(guard, "_load_start", None)
+    if not isinstance(hook_start, (int, float)) or isinstance(hook_start, bool):
+        return False, "guard_merge.HOOK_START is %r, want guard's load start: the ready budget counts from the first read" % (hook_start,)
+    if not isinstance(load_start, (int, float)) or isinstance(load_start, bool):
+        return False, "guard.py holds no load start (_load_start) to hand guard_merge"
+    if hook_start != load_start:
+        return False, "guard_merge.HOOK_START is %r, want guard's _load_start %r" % (hook_start, load_start)
+    return True, "guard_merge counts its budget from guard's load start, %r" % (load_start,)
+
+
+LOG_FAMILY[RB_B4_LABEL] = "ready-mcp-mark-guard"
+LOG_CHECKS = LOG_CHECKS + ((RB_B4_LABEL, rb_case_guard_hands_its_load_start_to_guard_merge),)
+
 # A case or log check with a family that FAMILIES does not name would hide from GUARD_FAMILY.
 _UNNAMED = sorted({c["family"] for c in CASES} - set(FAMILIES))
 _BAD_LOG = [(label, LOG_FAMILY.get(label)) for label, _ in LOG_CHECKS

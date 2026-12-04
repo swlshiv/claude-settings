@@ -1,0 +1,1 @@
+- uncited-load-brake-busy-line: `docs/decisions/machine-load-brake.md` line 10 (Busy) states its thresholds, its Agent, Task and Workflow refusal rules, and the 2026-10-22 owner choice with no file or test cite. Source: prose judge at the merge of PR 4247 (load-brake-cpu-home), Dec 4. Not a debt: the gap is the missing cite, and no wrong value is known. Seen: 2026-12-04 x1
