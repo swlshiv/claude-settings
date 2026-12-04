@@ -57,6 +57,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "testing"))
 import cost_probe  # noqa: E402  the shared cost counters (testing/cost_probe.py)
 sys.path.insert(0, os.path.join(HERE, "..", "tests"))
 import lift_line  # noqa: E402  the one reader of the lift line (tests/lift_line.py)
+import limits  # noqa: E402  the one reader of the fixed limits (hooks/limits.json)
 atexit.register(shutil.rmtree, ROOT, ignore_errors=True)  # a pass, a failed case or a crash leaves no folder
 STUB_DIR = os.path.join(ROOT, "stub")
 FAILED = []
@@ -106,7 +107,8 @@ def _fake_run(argv, **kwargs):
     if os.environ.get("SM_MODEL_FAIL"):
         return subprocess.CompletedProcess(argv, 1, stdout="", stderr="stub model failure")
     answer = os.environ["SM_WORDING_ANSWER" if kind == "wording" else "SM_ANSWER"]
-    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"result": answer}), stderr="")
+    envelope = dict(json.loads(os.environ.get("SM_DURATIONS") or "{}"), result=answer)
+    return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(envelope), stderr="")
 
 
 subprocess.run = _fake_run
@@ -121,7 +123,7 @@ with open(os.environ["SM_RECORD"], "a", encoding="utf-8") as f:
 if os.environ.get("SM_AGENTS_FAIL"):
     sys.exit(1)
 if "-p" in sys.argv:
-    sys.stdout.write(json.dumps({"result": os.environ["SM_ANSWER"]}))
+    sys.stdout.write(json.dumps(dict(json.loads(os.environ.get("SM_DURATIONS") or "{}"), result=os.environ["SM_ANSWER"])))
 else:
     with open(os.environ["SM_AGENTS_FILE"], encoding="utf-8") as f:
         sys.stdout.write(f.read())
@@ -302,6 +304,7 @@ def run_hook(stdin_text, rows=None, answer=ALLOW, model_fail=False, agents_fail=
         "SM_AGENTS_FILE": agents,
         "SM_ANSWER": answer,
         "SM_WORDING_ANSWER": wording,
+        "SM_DURATIONS": json.dumps(cost_probe.ENVELOPE_DURATIONS),  # the envelope a model call returns (ruling 86e)
     })
     if model_fail:
         env["SM_MODEL_FAIL"] = "1"
@@ -609,6 +612,10 @@ def case_wording_judge_denies_any_receiver():
     r = run_hook(hook_input(message="Chat."), reader_mode="idle", wording=FLAG)
     check("wording FLAG: the deny writes one guard.log line", "\tdeny\tparallelism-no-mid-task-talk\t" in r.log,
           detail(r) + " log=%r" % r.log)
+    deny_lines = [line for line in r.log.split("\n") if "\tdeny\tparallelism-no-mid-task-talk\t" in line]
+    fields = deny_lines[0].split("\t") if deny_lines else []
+    check("wording FLAG: the deny line's matched field opens with the envelope's durations (ruling 86e)",
+          len(fields) >= 5 and fields[4].startswith(cost_probe.LINE_DURATIONS), detail(r) + " fields=%r" % (fields,))
 
 
 FUTURE, PAST = "2099-01-01T00:00:00+00:00", "2000-01-01T00:00:00+00:00"
@@ -1274,11 +1281,44 @@ class CostTests(unittest.TestCase):
     def test_a_plain_message_to_a_busy_receiver_costs_two_model_calls_and_one_reader_child(self):
         run = self.hook(self.send("peer", "Done"), state="busy")
         self.assertEqual(len(run["models"]), 2, "the wording call and the busy call; got %r" % run["models"])
-        self.assertEqual(sorted(m["timeout"] for m in run["models"]),
-                         sorted([self.sm.WORDING_TIMEOUT, self.sm.MODEL_TIMEOUT]))
+        row = limits.limit("command-hook-timeout")  # ruling 86e: both calls take the row, no margin (fail-open judge)
+        self.assertEqual(sorted(m["timeout"] for m in run["models"]), sorted([row, row]),
+                         "the two calls wait %r s, want the command-hook-timeout row's %r s each"
+                         % (sorted(m["timeout"] for m in run["models"]), row))
         self.assertEqual(cost_probe.names(run["children"]), ["node"],
                          "one reader child and no other; got %r" % run["children"])
         self.assertEqual(run["files"], [], "the reader writes no file under the config dir")
+
+    def test_the_wording_call_the_busy_call_and_their_join_take_the_row_on_every_platform(self):
+        # Ruling 86e: a fail-open judge's calls and the join that waits for them take the command-hook-timeout row, with no
+        # margin. main() runs in this process with its calls stubbed, so the case holds on Windows too, where the POSIX
+        # cost case above does not run.
+        import contextlib
+        import io
+        import threading
+        row = limits.limit("command-hook-timeout")
+        calls, joins = [], []
+
+        def fake_ask(answers, key, prompt, **kwargs):
+            calls.append((key, kwargs.get("timeout")))
+            answers[key] = ({"ok": True}, None)
+
+        class RecordingThread(threading.Thread):
+            def join(self, timeout=None):
+                joins.append(timeout)
+                return super().join(timeout)
+
+        payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+        with mock.patch.object(self.sm, "ask", fake_ask), \
+                mock.patch.object(self.sm, "receiver_state", lambda to: "busy"), \
+                mock.patch.object(self.sm, "threading", types.SimpleNamespace(Thread=RecordingThread)), \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(io.StringIO()):
+            code = self.sm.main()
+        self.assertEqual(code, 0, "an ok wording and an ok busy answer allow the send")
+        self.assertEqual(sorted(calls), sorted([("busy", row), ("wording", row)]),
+                         "the busy and wording calls wait %r, want the command-hook-timeout row's %r s each" % (calls, row))
+        self.assertEqual(joins, [row], "the join that waits for the wording call waits the row's %r s, got %r" % (row, joins))
 
     @POSIX_ONLY
     def test_a_plain_message_to_an_idle_receiver_costs_one_model_call_and_one_reader_child(self):
