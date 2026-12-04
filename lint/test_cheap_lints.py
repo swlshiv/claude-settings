@@ -264,7 +264,8 @@ DIFF_ROWS = ["Pass two", "other:Other pass"]  # merge.readyDiffChecks of the sam
 
 class DiffFlag(unittest.TestCase):
     """`bin/cheap-lints --diff <base>` runs only merge.readyDiffChecks, through the same pre_ready_rows path as the plain form.
-    The cases that pass --diff fail on origin/main, where --diff is not a flag. The plain-form control passes on both."""
+    The cases check which rows a diff run executes, its exit code and its unknown lines: a run of zero rows is unknown, a name
+    outside readyChecks is refused, and a named row that fails exits 1. The plain-form control runs every readyChecks row."""
 
     @staticmethod
     def rows_ran(lines):
@@ -313,6 +314,27 @@ class DiffFlag(unittest.TestCase):
                                 "no `unknown cheap-lints:` line with the shape check's refusal for %s: %r" % (label, lines))
                 self.assertEqual(self.rows_ran(lines), [], "%s ran rows: %r" % (label, lines))
                 self.assertFalse(any("Traceback" in line for line in lines), "%s prints a traceback: %r" % (label, lines))
+
+    def test_diff_that_runs_zero_rows_is_unknown_and_never_passes(self):
+        """The records step is scoped out with no PR body, so the named list leaves no row to run: the run is unknown, never a pass."""
+        rc, lines = run_cheap(config_text(DIFF_READY, diff=[RECORDS_STEP]), args=["--diff", "main"])
+        self.assertEqual(rc, 2, "exit %d for --diff with every named row scoped out, want 2: zero rows run, which is unknown" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints:") for line in lines), "no `unknown cheap-lints:` line: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "--diff with every named row scoped out ran rows: %r" % lines)
+        self.assertFalse(any(" 0 of 0 checks pass" in line for line in lines), "--diff with zero rows printed a pass summary: %r" % lines)
+
+    def test_diff_refuses_a_readyDiffChecks_name_that_readyChecks_does_not_list(self):
+        """Pass two is a step of the workflow but no readyChecks row, so --diff refuses the list and runs no row."""
+        rc, lines = run_cheap(config_text(["Pass one", "Fail one", "other:Other pass"], diff=["Pass two"]), args=["--diff", "main"])
+        self.assertEqual(rc, 2, "exit %d for a readyDiffChecks name that readyChecks does not list, want 2: the shape check refuses it, which is unknown" % rc)
+        self.assertTrue(any(line.startswith("unknown cheap-lints:") and "readyDiffChecks" in line for line in lines),
+                        "no `unknown cheap-lints:` line naming readyDiffChecks: %r" % lines)
+        self.assertEqual(self.rows_ran(lines), [], "--diff ran a row that readyChecks does not list: %r" % lines)
+
+    def test_diff_exits_one_when_a_named_row_fails(self):
+        rc, lines = run_cheap(config_text(DIFF_READY, diff=["Fail one"]), args=["--diff", "main"])
+        self.assertIn(("fail", "Fail one"), verdicts(lines), "--diff did not run the named failing row as a fail: %r" % lines)
+        self.assertEqual(rc, 1, "exit %d for --diff with a named row that fails, want 1" % rc)
 
     def test_plain_form_still_runs_every_readyChecks_row(self):  # control: the plain form ignores readyDiffChecks
         rc, lines = run_cheap(config_text(DIFF_READY, diff=DIFF_ROWS))
