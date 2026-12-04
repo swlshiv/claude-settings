@@ -1132,5 +1132,86 @@ class DesignShape(unittest.TestCase):
         self.assertIsNone(other_jobs_problem(text, "run"), "the design expression trips the scan of other lines")
 
 
+def hang_default_skip():
+    """bin/ci-job's HANG_DEFAULT_SKIP, read from its source with the ast module: the file's code never runs here, and no copy of
+    the value lives in this test."""
+    with open(CI_JOB, encoding="utf-8") as f:
+        tree = ast.parse(f.read(), CI_JOB)
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "HANG_DEFAULT_SKIP" for t in node.targets):
+            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+                return node.value.value
+    raise AssertionError("bin/ci-job has no top-level string constant HANG_DEFAULT_SKIP")
+
+
+LEG_NAMES = ("Windows", "macOS", "Linux")
+LEG_CMD = {"Windows": WIN_CMD, "macOS": MAC_CMD, "Linux": LINUX_CMD}
+PAIR = ["lint/test_pair_00.py", "lint/test_pair_01.py"]  # two files a leg runs, in this order
+
+
+def leg_step(leg):
+    """The run step of one leg, found by the reads the cases above use, or None."""
+    steps = run_steps()
+    if leg == "Windows":
+        return next((s for s in steps if has_value(s, COMMANDS_WINDOWS) and (step_key(s, "shell") or "").strip() == "bash"), None)
+    if leg == "macOS":
+        return next((s for s in steps if has_value(s, COMMANDS_MACOS)), None)
+    return next((s for s in steps if has_value(s, MATRIX_COMMANDS)), None)
+
+
+def leg_env(leg, step, files):
+    """The step's env as the runner gives it for `files` on this leg: the file list, and the command map of the leg."""
+    files_json = json.dumps(files)
+    commands_json = json.dumps({f: LEG_CMD[leg] for f in files})
+    env = {}
+    for key, raw in step_env(step).items():
+        if squash(raw) == squash(MATRIX_FILES):
+            env[key] = files_json
+        elif squash(raw) in (squash(COMMANDS_WINDOWS), squash(COMMANDS_MACOS), squash(MATRIX_COMMANDS)):
+            env[key] = commands_json
+        else:
+            env[key] = raw
+    return env
+
+
+def run_leg(leg, files, hang=None):
+    """(process, recorded lines, verdict calls) of one leg's run step on `files`, in this order."""
+    step = leg_step(leg)
+    if step is None:
+        raise AssertionError("no run step reads the %s leg's command map" % leg)
+    return run_step(step, leg_env(leg, step, files), leg, hang)
+
+
+class VerdictWrapLegs(unittest.TestCase):
+    """Each leg's per-file loop, run on stubs. A file that exits 124 prints HANG, not FAIL, and the loop runs on. A file whose
+    path names the bin/ci-job skip value runs without bin/verdict, and each other file runs through it."""
+
+    def test_a_file_that_exits_124_prints_hang_not_fail_and_the_loop_runs_on(self):
+        hung, ok = PAIR
+        for leg in LEG_NAMES:
+            with self.subTest(leg=leg):
+                proc, _recorded, _calls = run_leg(leg, PAIR, hang=hung)
+                lines = proc.stdout.splitlines()
+                self.assertTrue(any(line.startswith("HANG " + hung) for line in lines),
+                                "the %s leg prints no HANG line for %s, which exits 124: %r" % (leg, hung, proc.stdout[-400:]))
+                self.assertFalse(any(line.startswith("FAIL " + hung) for line in lines),
+                                 "the %s leg prints FAIL for %s, which exits 124: a hang is a HANG line" % (leg, hung))
+                self.assertTrue(any(line.startswith("PASS " + ok) for line in lines),
+                                "the %s leg stopped at the hung file: %s did not run" % (leg, ok))
+                self.assertNotEqual(proc.returncode, 0, "the %s leg exits 0 with a hung file: a hang is red" % leg)
+
+    def test_a_file_whose_path_names_the_skip_value_runs_without_bin_verdict(self):
+        plain = PAIR[0]
+        skip_file = "lint/test_%s_probe.py" % hang_default_skip()
+        for leg in LEG_NAMES:
+            with self.subTest(leg=leg):
+                _proc, recorded, calls = run_leg(leg, [plain, skip_file])
+                cmd = LEG_CMD[leg]
+                self.assertEqual(recorded, [f"{cmd} {plain}", f"{cmd} {skip_file}"],
+                                 "the %s leg runs other files or another interpreter than the listed pair" % leg)
+                self.assertEqual(calls, [(HANG_SECONDS, FULL_LOG, f"{cmd} {plain}")],
+                                 "the %s leg wraps the file that names the skip value, or does not wrap %s" % (leg, plain))
+
+
 if __name__ == "__main__":
     unittest.main()
