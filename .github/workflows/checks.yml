@@ -157,6 +157,7 @@ jobs:
       doc_other: ${{ steps.scope.outputs.doc_other }}
       doc_any: ${{ steps.scope.outputs.doc_any }}
     steps:
+      # reads history, so depth 0: ci-scope.sh runs merge-base and git diff over the push base and the PR head (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -214,6 +215,7 @@ jobs:
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
     steps:
+      # reads history, so depth 0: the base..HEAD range, and the roadmap and stable refs, are read by its lint steps (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -612,6 +614,7 @@ jobs:
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
     steps:
+      # reads history, so depth 0: lint/test_stale_cites.py reads evidence commits with git cat-file and git show in this checkout, and skips each row on a shallow clone (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -776,6 +779,7 @@ jobs:
     # Every step after setup carries !cancelled(), so a failed step stops none of the later ones and the job ends red with each red
     # step shown (lint/test_checks_step_scope.py KeepRunningAfterFailure). The checkout and setup steps need no such guard.
     steps:
+      # reads history, so depth 0: find_time_pinned.py reads origin/$BASE_REF, and the lint steps diff against the base (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           fetch-depth: 0
@@ -1026,6 +1030,7 @@ jobs:
       actions: read
       pull-requests: write
     steps:
+      # reads history, so depth 0: git archive and check_debt_retire.py read origin/$BASE_REF and the PR head (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name == 'pull_request' }}
         with:
@@ -1094,9 +1099,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -1347,9 +1352,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -1504,9 +1509,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -1619,9 +1624,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -1654,9 +1659,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -1689,9 +1694,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -1725,9 +1730,9 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -1760,10 +1765,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       # The tree this shard's checkout holds. The Debt retire check reads it, so a shard that tested another tree than the debt check's proves nothing; a skipped step leaves it empty, and an empty tree proves nothing.
@@ -1815,10 +1820,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       # The tree this shard's checkout holds. The Debt retire check reads it, so a shard that tested another tree than the debt check's proves nothing; a skipped step leaves it empty, and an empty tree proves nothing.
@@ -1873,10 +1878,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       # The tree this shard's checkout holds. The Debt retire check reads it, so a shard that tested another tree than the debt check's proves nothing; a skipped step leaves it empty, and an empty tree proves nothing.
@@ -1927,10 +1932,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       # The tree this shard's checkout holds. The Debt retire check reads it, so a shard that tested another tree than the debt check's proves nothing; a skipped step leaves it empty, and an empty tree proves nothing.
@@ -1980,10 +1985,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -2128,10 +2133,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.pointer_windows == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Pointer encoding test, Windows PowerShell 5.1
@@ -2183,10 +2188,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Report the shell this job actually runs
@@ -2238,10 +2243,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.shell_macos == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: install.sh checkout-detection suite (shard 2 of 2)
@@ -2297,10 +2302,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
 
@@ -2547,10 +2552,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_macos == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -2625,10 +2630,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_macos == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -2671,10 +2676,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_windows == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
 
@@ -2797,10 +2802,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -2869,10 +2874,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -2932,10 +2937,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.guard == 'true' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3010,6 +3015,7 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # reads history, so depth 0: the mutation-report action diffs the PR base (actions/mutation-report/action.yml) (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.mutation_report == 'true' }}
         with:
@@ -3061,10 +3067,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3101,10 +3107,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3135,10 +3141,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3169,10 +3175,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3203,10 +3209,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3240,10 +3246,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
 
@@ -3290,10 +3296,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3325,10 +3331,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3360,10 +3366,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3395,10 +3401,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3430,10 +3436,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3465,10 +3471,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3500,10 +3506,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3535,10 +3541,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3570,10 +3576,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3606,10 +3612,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ needs.scope.outputs.checks_windows_sweep == 'true' || needs.scope.outputs.sweep == 'true' || github.event_name != 'pull_request' }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
@@ -3645,10 +3651,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
 
@@ -3804,10 +3810,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
 
@@ -3892,10 +3898,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
+      # head tree only; history readers keep depth 0 (decision ci-checkout-cut)
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
         with:
-          fetch-depth: 0
           persist-credentials: false
 
 
