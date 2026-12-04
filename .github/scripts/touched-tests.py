@@ -109,6 +109,10 @@ NEEDS_SETUP = {
 # Suites a Linux job of checks.yml runs after setup the draft Linux leg does not do (glob -> reason). The leg skips them on Linux only.
 LINUX_NEEDS_SETUP = {
     "actions/code-check/test_action.py": "needs the pinned tools its checks job installs (pipx pins, npm ci of the code-check tools), which the draft Linux leg does not",
+    "hooks/test_mutate_replay.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
+    "hooks/test_mutate_js.py": "needs `npm ci` (typescript), which its checks job runs and the draft Linux leg runs only for skills/plain-english-map files",
+    "lint/test_zero_case_runs.py": "needs tsc on PATH, which its checks job sets up and the draft Linux leg does not",
+    "lint/test_retired_names.py": "needs the full git history (its exemption reads an old store commit); its checks job checks out fetch-depth 0 and the draft Linux leg fetch-depth 50",
 }
 # The reason for a Linux job line that leads with `VAR=value` words (the leg would run the interpreter without them).
 LINUX_ENV_PREFIX_WHY = "needs the setup its Linux job gives the line ({words}), which the draft Linux leg does not"
