@@ -319,7 +319,7 @@ ALARM_EVENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "a
 RECORDS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lint", "hook_catalog.py")  # the records-page generator; the tool brings it, a repo adds nothing
 sys.path.insert(0, os.path.dirname(RECORDS))
 try:
-    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, is_generated_page, is_concept_page, text_outside_block  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
+    from hook_catalog import RECORDS_PAGE, GENERATED_PAGES, CONCEPTS_DIR, PAGE as CATALOG_PAGE, is_generated_page, is_concept_page, text_outside_block  # noqa: E402  the pages the generator writes; one home, so a conflict on the page is told from any other and page_only reads the generator's own list
 except Exception as e:  # a missing or broken module: one line, no traceback when run; an ImportError when imported
     _why = "merge: cannot load the records generator, module hook_catalog (lint/hook_catalog.py): " + " ".join(f"{type(e).__name__}: {e}".split())
     if __name__ == "__main__":
@@ -2547,11 +2547,18 @@ VERIFIED_PAGE = f"Verified: {_GENERATOR} -> exited 0 and changed the records pag
 VERIFIED_PAGES = f"Verified: {_GENERATOR}; python3 lint/{os.path.basename(RECORDS)}; python3 lint/{os.path.basename(RECORDS)} --concepts -> each exited 0 and the tree changed"  # the ready pass's commit exists only when rebuild_pages changed the tree
 VERIFIED_BASE_PAGE = "Verified: git show {ref}:" + RECORDS_PAGE + " -> the page was taken from the base byte for byte"  # take_base_page's commit: the page is the base's, not the generator's; {ref} is the base ref
 
-def page_only(wt, sha, strict=False):
+def beyond_records(rel):
+    """True for a generated page other than the records page: the catalog or a concept page, the pages a hand edit may not carry (page_only `proven`, page_is_generated)."""
+    return is_generated_page(rel) and rel != RECORDS_PAGE
+
+def page_only(wt, sha, strict=False, proven=False):
     """-> the parent of `sha` when it is a page-only commit: one parent, the subject PAGE_SUBJECT, and only generated pages changed (is_generated_page:
     the records page, the catalog, a concept page; owner, 01:38 CST Dec 4, 2026). Else None, a read that fails too. A lane resumes a claim by
     pushing one when the page goes stale, so it is no move of the head. `strict`: a read that
-    fails raises Stop (unknown) instead, for the carry of a review record, which must never read a commit it could not see as no page commit."""
+    fails raises Stop (unknown) instead, for the carry of a review record, which must never read a commit it could not see as no page commit.
+    `proven`: a commit that touches the catalog or a concept page is page-only only when page_is_generated proves it, the one home of that proof
+    for the walks that carry a commit by its shape (head_under_claims, proven_head); a proof that cannot run is None, or Stop under `strict`. A commit of the
+    records page alone is not proved here, as on origin/main: claim_only and clean_merges_after prove every page commit themselves."""
     def fail(what, out):
         if strict:
             raise Stop(f"cannot read {what} of {sha[:9]} to tell whether it is a records-page commit: {' '.join(out.split())[:200]} " + REVIEW_CITE)
@@ -2566,7 +2573,17 @@ def page_only(wt, sha, strict=False):
     if c:
         return fail("the files", files)
     names = files.split()
-    return parents.strip() if names and all(is_generated_page(f) for f in names) else None
+    if not (names and all(is_generated_page(f) for f in names)):
+        return None
+    if proven and any(beyond_records(f) for f in names):
+        try:
+            if not page_is_generated(wt, sha):
+                return None
+        except Stop:
+            if strict:
+                raise
+            return None
+    return parents.strip()
 
 PAGE_CLEANUP_SECONDS = 20  # the budget of the temporary tree's removal, its own: the read's deadline may be spent when the removal runs
 
@@ -2637,7 +2654,8 @@ def page_is_generated(root, sha):
     """True when each generated page the commit `sha` touches is what the generator writes, and False when one differs or `sha` deletes it. Only the
     pages the commit touches are proved, so a records-only commit keeps its one records-only run. The records page and the catalog are proved byte for
     byte (pages_generated, the proof lint/check_silent_undo.py generated_page makes); a concept page by its block plus the text outside it
-    (concepts_generated). A commit that holds any file but generated pages is read as a records-page commit, the proof this function first made (check_stable_readers asks it of any head). A generator that is
+    (concepts_generated). A commit that holds another file beside generated pages is False when it touches the catalog or a concept page; otherwise it is read as a records-page
+    commit, the proof this function first made (check_stable_readers asks it of any head). A generator that is
     missing, exits nonzero, or writes no page, a commit read that fails, and a tree that cannot be made raise Stop (unknown), never True.
     A commit that deletes a page is False once the generator has written one, Stop when it writes none.
     Cost: a records-only commit makes one `git diff-tree`, one worktree add and remove, one `git show` (plus one `git ls-tree` when the page is not in `sha`),
@@ -2647,7 +2665,12 @@ def page_is_generated(root, sha):
     if c:
         raise Stop(f"cannot read the files of {sha[:9]} to prove its pages: {' '.join(files.split())[:200]} " + REVIEW_CITE)
     names = files.split()
-    touched = names if names and all(is_generated_page(f) for f in names) else [RECORDS_PAGE]  # a commit with any other file is no page commit: the records page, as this function always proved
+    if names and all(is_generated_page(f) for f in names):
+        touched = names
+    elif any(beyond_records(f) for f in names):
+        return False  # a generated page mixed with another file is no page commit: the records-page fallback must not stand in for the catalog or a concept page
+    else:
+        touched = [RECORDS_PAGE]  # a commit with any other file is no page commit: the records page, as this function always proved
     whole = [f for f in touched if f in GENERATED_PAGES]
     concepts = [f for f in touched if is_concept_page(f)]
     if whole and not pages_generated(root, sha, whole):
@@ -2662,11 +2685,11 @@ def page_is_generated(root, sha):
 
 def head_under_claims(wt, cfgrel, base, sha):
     """The commit under the claim and page-only commits at the top of `sha`, or `sha` itself when none is there. A claim commit is claim_only's: one
-    parent, a Record-claim trailer, record files alone; a page-only commit is page_only's. The second confirm of a claim reads a head one claim
-    above the one a cited run was made on."""
+    parent, a Record-claim trailer, record files alone; a page-only commit is page_only's, proved (`proven`) when it touches the catalog or a concept page.
+    The second confirm of a claim reads a head one claim above the one a cited run was made on."""
     while True:
         if not head_claim(wt, sha):
-            parent = page_only(wt, sha)
+            parent = page_only(wt, sha, proven=True)
             if not parent:
                 return sha
             sha = parent
@@ -2740,19 +2763,31 @@ def rebuild_records(wt):
     run_records(wt)
     return tree() != before
 
+def tracked_pages(wt):
+    """-> the generated pages the head of `wt` tracks other than the records page: docs/catalog.md when it is tracked, and each tracked concept page. A read
+    that fails raises Stop (nothing was pushed), never an empty list: an unread head would skip a rebuild the repo wants."""
+    c, out = git(wt, "ls-tree", "-r", "--name-only", "HEAD", "--", CATALOG_PAGE, CONCEPTS_DIR)
+    if c:
+        raise Stop(f"cannot read which generated pages the head tracks, so nothing was pushed {RECORDS_CITE}: {' '.join(out.split())[:200]}")
+    return [f for f in out.split() if beyond_records(f)]
+
 def rebuild_pages(wt):
-    """The ready pass's rebuild: run the records generator, the catalog generator (the plain run), then the concept write on the worktree, in that
-    order, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). -> the paths the three runs changed, [] when none did.
-    The tree hash before and after is the proof, as in rebuild_records. The concept write writes only a page whose generated lines changed
+    """The ready pass's rebuild: run the records generator, then the catalog generator (the plain run) when the head tracks docs/catalog.md, then the concept
+    write when it tracks a concept page, on the worktree, in that order, and nothing else (decision records-index-at-merge, owner 01:38 CST Dec 4, 2026). A kind
+    the head does not track is skipped with no generator start: the pass never creates a repo's first catalog or concept page. -> the paths the runs changed,
+    [] when none did. The tree hash before and after is the proof, as in rebuild_records. The concept write writes only a page whose generated lines changed
     (hook_catalog concept_write_needed), so a store-tip move alone changes no page. Called from draft_step alone: not heal_page, not the ready confirm.
-    Cost: three generator runs, about 2 s, 15 s and 14 s on the PC (Dec 3, 2026); the catalog and concept runs add about 29 s to a pass."""
+    Cost: the records run, the catalog run (about 15 s on the PC, Dec 3, 2026) and the concept run (about 14 s), the last two only for a kind the head tracks."""
     def tree():
         git(wt, "add", "-A")
         return git(wt, "write-tree")[1]
     before = tree()
     rebuild_records(wt)  # the records step is rebuild_records's own, so its call is still the one the draft step made
-    run_records(wt, (), "the catalog")
-    run_records(wt, ("--concepts",), "the concept pages")
+    tracked = tracked_pages(wt)
+    if CATALOG_PAGE in tracked:
+        run_records(wt, (), "the catalog")
+    if any(is_concept_page(f) for f in tracked):
+        run_records(wt, ("--concepts",), "the concept pages")
     after = tree()
     if after == before:
         return []
@@ -6606,7 +6641,7 @@ def heals_stale_page(root, base, path):
 
 def proven_head(root, live, base, merges=None, claims=False, until=None):
     """The one reader of which head a PR's checks prove. Walk first parents down from `live` over this tool's own commits only, and return the commit under them, or
-    `live` when none sits on top: a page-only commit (page_only), and, where `merges()` is true, a merge of `base` that is git's clean merge of its parents
+    `live` when none sits on top: a page-only commit (page_only, `proven`: a catalog or concept commit counts only when the generator proves it), and, where `merges()` is true, a merge of `base` that is git's clean merge of its parents
     (base_merge_commit). A heal pushes exactly those two: the base merged in, then the page rebuilt on it. `claims`: a Record-claim commit and its revert count too, for a relayed
     yes (relayed_head_holds), which binds to a head and needs no run; the checks of a claim commit are its own, so confirm leaves `claims` off. Any other commit ends the walk: a lane commit,
     an edited merge, a merge of a commit the base never got. `until`: stop at that sha (the relayed head). `merges` is called at each merge commit, and
@@ -6633,7 +6668,7 @@ def proven_head(root, live, base, merges=None, claims=False, until=None):
         read could not run. `above` is the commit the walk came from, None at the live head."""
         first, second = parents
         try:
-            page_parent = page_only(root, first, strict=True)  # a failed read of the commit raises Stop: unknown, never "no page commit"
+            page_parent = page_only(root, first, strict=True)  # the shape only: the loop below reads `first` next with `proven`, so a catalog or concept commit under the merge is proved once, there. A failed read raises Stop: unknown, never "no page commit"
         except Stop:
             return False
         if not page_parent:
@@ -6662,7 +6697,7 @@ def proven_head(root, live, base, merges=None, claims=False, until=None):
         parents = parents.split()
         if c or not parents:
             return sha
-        if (claims and (ids.strip() or subject.startswith('Revert "Claim record numbers"'))) or page_only(root, sha):
+        if (claims and (ids.strip() or subject.startswith('Revert "Claim record numbers"'))) or page_only(root, sha, proven=True):
             pass
         elif len(parents) == 2 and base_merge(sha):
             if not repair_shape(parents, above):

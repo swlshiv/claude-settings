@@ -1,0 +1,1 @@
+- hand-edited-records-page-carries: a hand-edited records page under the page subject still carries in the walks that read a page commit by its shape (head_under_claims, proven_head), as on main; only the catalog and concept pages are proved there (decision `records-index-at-merge`, ruling of 01:38 CST Dec 4, 2026).
