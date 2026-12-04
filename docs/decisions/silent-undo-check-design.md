@@ -12,8 +12,8 @@
   later. The branch check has no time bound and no commit-count floor.
 - **Lost line.** A merge commit in the branch loses a line one parent added since the merge base. It
   catches a conflict taken "ours" and a hand edit of a merge. A line main only gained is main's. A line a
-  commit added on the branch alone is the branch's. A merge of three or more parents is not read, and the
-  check reports it as UNKNOWN only after the other reads finish. The merge tool refuses an UNKNOWN that
+  commit added on the branch alone is the branch's. A merge of three or more parents is read pairwise: each parent against its merge
+  bases with each other parent (`lost_lines`). The merge tool refuses an UNKNOWN that
   carries a finding, and the reason flag cannot lift it (step notes-union-batch-revival).
 - **Refs read.** The lost-line read uses upstream, then the first of `origin/HEAD`, `origin/main`, `main` whose commit differs from upstream's. A ref at upstream's commit holds no line upstream lacks, so an unpushed local `main` counts. A `default` argument to `check()` replaces that list. A failed read of upstream's commit is UNKNOWN. Why: with `origin/HEAD` present (every real clone) the check never read local `main`, so a merge that dropped a line held only there passed. The same gap failed 4 `OctopusCommonBase` subtests on a Mac (default branch `main`) and passed on Linux CI. This order is the check's alone. Decision `default-branch-read-order` ("the first ref that resolves wins") governs the branch-delete rule, the sweep and the push guard, not this check. This is a consultant's reading, undoable, not an owner ruling.
 - **Revived note.** A note the branch deleted is back at head, because a union merge of main put it back
@@ -112,13 +112,15 @@ changed lines are a new edit, so the reversal dial stays at one line until a mea
   differs from both the lost line and the base line, and its operators and negation match the lost line.
   Numbers may differ only when both sides changed the base line (a third value).
 
-**Unknown is red in CI.** No upstream, a shallow clone, a merge of three or more parents, an old git, or a
+**Unknown is red in CI.** No upstream, a shallow clone, an old git, or a
 failed git read prints UNKNOWN. Locally it exits 0 unless the UNKNOWN carries a finding. With env `CI` or `--strict` it exits 1
 (ci-unknown-is-red). `merge.py` refuses on unknown, because its merge cannot be taken back. The
 way out that does not depend on the check is the reason flag
 `merge <pr> --confirm --undo-check-unknown-ok "<reason>"`. Claude may type it, with a reason (owner
 ruling, Cockpit item 178 a, 2026-11-03 22:31 CST). Each lift is printed and written to the merge
 commit message as `Reason flag: --undo-check-unknown-ok: <reason>`. It never excuses a finding.
+
+The merge tool deepens a shallow clone itself before it runs the check. Of the cases the check cannot run (git older than 2.38, a shallow clone; an octopus merge is read pairwise), the flag lifts only git older than 2.38: a shallow clone the tool could not deepen refuses even with the flag. Other unreadable reads (a failed git read, no upstream) are unchanged (owner ruling M2 a, "approved", 17:31 CST Dec 3, 2026, typed in the Mac lane's chat).
 
 Kind: process
 Home: lint/check_silent_undo.py

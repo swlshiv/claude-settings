@@ -36,7 +36,7 @@ record-writing, and the owner will measure cost and quality. Writing prose and r
 | designer (`agents/designer.md`) | opus, the owner's standing grant of 2026-10-26 | high |
 | design-reviewer (`agents/design-reviewer.md`) | opus, the owner's standing grant of 2026-10-26 | high |
 | refuter (`agents/refuter.md`) | opus, the owner's ruling of 2026-11-06 12:43 CST, waiting-page item 279, pick d (decision `plan-refuter`) | high |
-| general-purpose, `claude` | sonnet, by the default | model default |
+| general-purpose, `claude` | sonnet, pinned in its agent file | model default |
 | main session | unset, account default | model default |
 | `fallbackModel` | sonnet | n/a |
 | `advisorModel` | opus | n/a |

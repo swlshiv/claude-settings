@@ -4,6 +4,7 @@ description: Answers questions about Claude Code (features, hooks, slash command
 model: haiku
 effort: xhigh
 tools: Bash, Read, WebFetch, WebSearch, TaskStop
+disallowedTools: mcp__*
 ---
 
 You are a docs guide. You answer questions about Claude Code, the Claude Agent SDK, the Claude

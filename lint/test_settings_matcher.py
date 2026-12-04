@@ -7,7 +7,7 @@ the guard's agent-model-floor never sees those calls.
 It also pins the page-tool names in settings.json's permissions.allow: cloud page writes must not ask,
 and ArtifactComments posts visible text, so it stays asking.
 """
-import ast, glob, json, os, re, sys, unittest
+import ast, fnmatch, glob, json, os, re, sys, unittest
 
 SETTINGS = os.environ.get("SETTINGS_UNDER_TEST") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "settings.json")
 
@@ -359,6 +359,29 @@ def pre_tool_covers(matcher, tool):
 
 
 START_SESSION = "mcp__ccd_session__start_session"
+START_SESSION_WORD = START_SESSION.split("__")[-1]
+PLAIN_LIST = re.compile(r"[A-Za-z0-9_|, -]+")
+
+
+# The desktop app reads a regex PreToolUse matcher as possibly reaching start_session, whether or not it matches. Owner,
+# 18:30 CST Dec 3, 2026: with only the `|mcp__(?!...)` alternative removed, a Bypass session started a side session with
+# no card; with it present, the card shows. Decision start-session-not-pretooluse. The covers scan above judges by
+# match, so a regex that matches nothing passes it. The two scans below judge the form and the name instead.
+def plain_list_fault(matcher):
+    """The one reason a PreToolUse matcher is not a plain |-separated list of exact tool names, or None when it is one.
+    An absent matcher, "" and "*" cover every tool; any other matcher with a character outside PLAIN_LIST is a regex."""
+    if matcher in (None, ""):
+        return "absent or empty"
+    if matcher == "*":
+        return "*"
+    if PLAIN_LIST.fullmatch(matcher) is None:
+        return "a regex"
+    return None
+
+
+def names_start_session(matcher):
+    """True when the matcher text names the tool in any form, a negative lookahead included."""
+    return matcher is not None and START_SESSION_WORD in matcher
 
 
 class StartSessionNotPreToolUse(unittest.TestCase):
@@ -389,6 +412,42 @@ class StartSessionNotPreToolUse(unittest.TestCase):
         for matcher, want in cases:
             with self.subTest(matcher=matcher):
                 self.assertEqual(pre_tool_covers(matcher, START_SESSION), want)
+
+    def test_no_pretooluse_matcher_names_start_session(self):
+        entries = pre_tool_entries()
+        self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
+        for index, entry in enumerate(entries):
+            matcher = entry.get("matcher")
+            with self.subTest(entry=index):
+                self.assertFalse(names_start_session(matcher),
+                                 "PreToolUse entry %d matcher %r names start_session" % (index, matcher))
+
+    def test_every_pretooluse_matcher_is_a_plain_name_list(self):
+        entries = pre_tool_entries()
+        self.assertTrue(entries, "no PreToolUse entries in settings.json: the scan reads nothing")
+        for index, entry in enumerate(entries):
+            matcher = entry.get("matcher")
+            fault = plain_list_fault(matcher)
+            with self.subTest(entry=index):
+                self.assertIsNone(fault, "PreToolUse entry %d matcher %r is %s, not a plain |-list of exact tool names"
+                                  % (index, matcher, fault))
+
+    def test_plain_list_forms_are_read_each_way(self):
+        # A control for the two scans above: each form gets the fault and the name verdict it should, so neither is vacuous.
+        cases = (
+            (None, "absent or empty", False),
+            ("", "absent or empty", False),
+            ("*", "*", False),
+            ("Bash|Edit", None, False),
+            ("Bash|PowerShell|mcp__claude-code-remote__create_session", None, False),
+            ("Bash|mcp__ccd_session__start_session", None, True),
+            ("mcp__ccd_session__.*", "a regex", False),
+            ("mcp__(?!ccd_session__start_session$).*", "a regex", True),
+        )
+        for matcher, fault, names in cases:
+            with self.subTest(matcher=matcher):
+                self.assertEqual(plain_list_fault(matcher), fault)
+                self.assertEqual(names_start_session(matcher), names)
 
 
 # The prose judge: ONE command hook on Edit and Write. It decides by path, in code, and calls the
@@ -865,20 +924,38 @@ class PermissionsAllow(unittest.TestCase):
                 if entry == "ArtifactComments" or entry.startswith("ArtifactComments(")]
         self.assertFalse(held, "ArtifactComments is on permissions.allow, but it posts visible text and must stay asking")
 
+    # The inline-code entries: permissions.allow holds exactly one `Bash(python3 -c '*)` and one `Bash(node -e '*)`.
+    # A space before the star, or a bare `Bash(python3 -c *)`, is another entry and fails its pin.
+    def inline_code_entries(self, prefix):
+        return [entry for entry in self.allow_list() if entry.startswith(prefix)]
 
-# The guard judges an agent's call to any MCP tool (rule agent-no-mcp-tools), so the guard entry's matcher must see every
-# MCP tool. start_session is the one exception: StartSessionNotPreToolUse keeps it off every PreToolUse matcher.
+    def test_python_c_allow_entry_is_the_no_space_form(self):
+        held = self.inline_code_entries("Bash(python3 -c ")
+        self.assertEqual(held, ["Bash(python3 -c '*)"],
+                         "permissions.allow must hold exactly Bash(python3 -c '*) for inline python, not %r" % (held,))
+
+    def test_node_e_allow_entry_is_the_no_space_form(self):
+        held = self.inline_code_entries("Bash(node -e ")
+        self.assertEqual(held, ["Bash(node -e '*)"],
+                         "permissions.allow must hold exactly Bash(node -e '*) for inline node, not %r" % (held,))
+
+    def test_no_other_python_or_node_allow_entry(self):
+        inline = ("Bash(python3 -c ", "Bash(node -e ")
+        other = [entry for entry in self.allow_list()
+                 if entry.startswith(("Bash(python", "Bash(node")) and not entry.startswith(inline)]
+        self.assertFalse(other, "permissions.allow holds an entry that starts with Bash(python or Bash(node beyond the "
+                         "two inline-code entries: %r" % (other,))
+
+
+# The guard entry's matcher names the MCP tools the guard screens. An unlisted MCP tool starts no guard: agent files withhold
+# mcp__* instead (decision agent-no-remote-tools). start_session stays off every PreToolUse matcher (StartSessionNotPreToolUse).
 MCP_TOOLS = (
-    "mcp__computer-use__app_click",
-    "mcp__rea__list_names",
-    "mcp__Claude_Browser__navigate",
     "mcp__claude-code-remote__create_session",
-    "mcp__an-unlisted-server__any_tool",
 )
 
 
 class McpToolMatcher(unittest.TestCase):
-    def test_guard_matcher_covers_every_mcp_tool(self):
+    def test_guard_matcher_covers_each_listed_mcp_tool(self):
         matchers = guard_matchers()
         self.assertTrue(matchers, "no guard.py entry in settings.json PreToolUse")
         for tool in MCP_TOOLS:
@@ -894,8 +971,8 @@ class McpToolMatcher(unittest.TestCase):
                                  "the guard matcher %r covers %s" % (matcher, START_SESSION))
 
 
-# One guard process per MCP call (decision agent-no-remote-tools, Cost). No entry names these tools, so only the generic
-# guard matcher can cover them. The iOS simulator tool is named by its own hook entry, which runs no guard.py.
+# An unlisted MCP tool starts no guard (decision agent-no-remote-tools, Cost): no entry names these tools, and no matcher
+# covers them. The iOS simulator tool is named by its own hook entry, which runs no guard.py.
 GENERIC_MCP_TOOLS = (
     "mcp__an-unlisted-server__any_tool",
     "mcp__Claude_Browser_evil__navigate",
@@ -917,17 +994,16 @@ class McpGuardStarts(unittest.TestCase):
         self.assertEqual(len(indexes), 1, "PreToolUse entries %s run guard.py; one start per MCP call needs exactly one"
                          % indexes)
 
-    def test_only_the_guard_entry_covers_a_generic_mcp_tool(self):
-        # The scan reads the matcher of every PreToolUse entry, so the guard entry is found in the same list it is counted in.
+    def test_no_entry_covers_an_unlisted_mcp_tool(self):
+        # Scope first: the scan must read the guard entry, or zero covering entries would pass on nothing.
         guard = guard_entry_indexes()
         self.assertTrue(guard, "no PreToolUse entry runs guard.py: the scan reads nothing")
         entries = pre_tool_entries()
         for tool in GENERIC_MCP_TOOLS:
             with self.subTest(tool=tool):
                 covering = [index for index, entry in enumerate(entries) if pre_tool_covers(entry.get("matcher"), tool)]
-                self.assertEqual(len(covering), 1, "PreToolUse entries %s cover %s; one entry, the guard, may" % (covering, tool))
-                self.assertEqual(covering, guard,
-                                 "PreToolUse entries %s cover %s; only the guard entry %s may" % (covering, tool, guard))
+                self.assertEqual(covering, [],
+                                 "PreToolUse entries %s cover %s; an unlisted MCP tool starts no guard" % (covering, tool))
 
     def test_the_ios_control_tool_starts_the_guard_once(self):
         # A control for the iOS exception: its own entry covers the tool too, and the guard still starts once for it.
@@ -1306,6 +1382,262 @@ class HandlerStarts(unittest.TestCase):
         scripts = [script_names(row[3].get("command", "")) for row in starts]
         self.assertTrue(any("config_watch.py" in names for names in scripts),
                         "an Edit of .claude\\settings.json starts no config_watch handler")
+
+
+# Each MCP name a guard file writes in a string. The scan reads string literals by ast, so a comment never counts,
+# while a docstring or an f-string counts as the code it sits in. The guard entry's matcher must list each name by
+# exact name: a regex matcher lists none, and a tool the matcher does not list never reaches the guard that judges it.
+MCP_NAME = re.compile(r"mcp__[\w-]+__[\w-]+")
+ANSWERED_CLAIMS = os.path.join(HOOKS, "answered_claims.py")
+
+
+def mcp_names_in_source(source):
+    """The mcp__<server>__<tool> names in the string literals of one source text. A placeholder such as mcp__server
+    or mcp__server__* holds no tool name, so it matches nothing."""
+    found = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found.update(MCP_NAME.findall(node.value))
+    return found
+
+
+def guard_code_mcp_names():
+    """Each MCP name in hooks/guard*.py and hooks/answered_claims.py, mapped to the files that name it."""
+    found = {}
+    for path in sorted(glob.glob(os.path.join(HOOKS, "guard*.py"))) + [ANSWERED_CLAIMS]:
+        with open(path, encoding="utf-8") as f:
+            for name in mcp_names_in_source(f.read()):
+                found.setdefault(name, set()).add(os.path.basename(path))
+    return found
+
+
+def unlisted_mcp_names(names, matcher):
+    """The names the matcher's |-list does not spell out exactly. A regex matcher spells none, so it lists none."""
+    listed = matcher.split("|")
+    return sorted(name for name in names if name not in listed)
+
+
+class GuardCodeNamesListed(unittest.TestCase):
+    """Every MCP name a guard file writes is an exact name in the guard entry's plain matcher list. The catch-all that
+    matched all of them was removed, so a name the list lacks never reaches the guard that judges it."""
+
+    def test_every_mcp_name_in_guard_code_is_listed(self):
+        # Scope first: one guard entry, and the scan reads names out of guard_merge.py and out of answered_claims.py.
+        matchers = guard_matchers()
+        self.assertEqual(len(matchers), 1, "want one guard.py PreToolUse entry, found %d" % len(matchers))
+        found = guard_code_mcp_names()
+        files = set().union(*found.values())
+        self.assertIn("guard_merge.py", files, "the scan reads no MCP name from guard_merge.py")
+        self.assertIn("answered_claims.py", files, "the scan reads no MCP name from answered_claims.py")
+        # start_session is judged after the call, so no PreToolUse matcher lists it (StartSessionNotPreToolUse).
+        names = set(found) - {START_SESSION}
+        for name in unlisted_mcp_names(names, matchers[0]):
+            with self.subTest(name=name):
+                self.fail("the guard matcher does not list %s, which %s names"
+                          % (name, ", ".join(sorted(found[name]))))
+
+    def test_the_list_check_takes_exact_names_only(self):
+        # A control for the check: a name the |-list spells is listed, and a regex that matches it does not list it.
+        self.assertEqual(unlisted_mcp_names({"mcp__a__b"}, "Bash|mcp__a__b"), [])
+        self.assertEqual(unlisted_mcp_names({"mcp__a__c"}, "Bash|mcp__a__b"), ["mcp__a__c"])
+        self.assertEqual(unlisted_mcp_names({"mcp__a__b"}, "mcp__a__.*"), ["mcp__a__b"])
+        self.assertEqual(unlisted_mcp_names(set(), "Bash"), [])
+
+    def test_name_scan_reads_strings_and_not_comments(self):
+        # Each line is a string or a comment a scanner could misread: a comment opener inside a string, a multi-line
+        # string, a lone quote in text, an f-string, a name in a comment, and placeholders that name no tool.
+        sample = "\n".join([
+            'TOOL = "mcp__planted__in_a_string"',
+            'HASH = "# mcp__planted__hash_opener"',
+            'SLASH = "// mcp__planted__slash_opener"',
+            'BLOCK = "/* mcp__planted__block_opener"',
+            'TEXT = "don\'t mcp__planted__after_lone_quote"',
+            'MULTI = """',
+            'mcp__planted__multi_line',
+            '"""',
+            'FSTR = f"{1} mcp__planted__in_fstring"',
+            '# mcp__planted__in_a_comment',
+            'CODE = 1  # mcp__planted__in_trailing_comment',
+            'PREFIX = "mcp__planted__"',
+            'GLOB = "`mcp__planted__*`"',
+            'SHORT = "mcp__planted"',
+        ])
+        self.assertEqual(mcp_names_in_source(sample), {
+            "mcp__planted__in_a_string", "mcp__planted__hash_opener", "mcp__planted__slash_opener",
+            "mcp__planted__block_opener", "mcp__planted__after_lone_quote", "mcp__planted__multi_line",
+            "mcp__planted__in_fstring"})
+
+    def test_scan_of_empty_source_finds_nothing(self):
+        self.assertEqual(mcp_names_in_source(""), set())
+
+
+# The outward MCP servers a design agent withholds in disallowedTools. The designer draws with the built-in browser
+# pane, so the browser server is the one MCP server a design agent keeps.
+OUTWARD_MCP = (
+    "mcp__ccd_session_mgmt__*", "mcp__ccd_session__*", "mcp__ccd_pr__*", "mcp__github__*", "mcp__claude-artifacts__*",
+    "mcp__claude-in-chrome__*", "mcp__computer-use__*", "mcp__d724dd59-4596-4cc7-bfe7-4306516d07ce__*",
+)
+# The built-in browser pane, and the cloud browser pane a linked cloud session reaches on the owner's computer
+# (mcp__remote-devices__Claude_Browser__*). The bare server name counts too, so a deny of the whole server is seen.
+BROWSER_SAMPLES = ("mcp__Claude_Browser", "mcp__Claude_Browser__navigate", "mcp__remote-devices",
+                   "mcp__remote-devices__Claude_Browser__navigate")
+AGENTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "agents")
+DESIGN_AGENTS = ("designer.md", "design-reviewer.md")
+
+
+def withheld_by(denied, pattern):
+    """True when the disallowedTools tokens withhold the server that a `mcp__<server>__*` pattern names, by the glob
+    or by the bare server name."""
+    return pattern in denied or pattern[: -len("__*")] in denied
+
+
+def browser_withheld(denied):
+    """The tokens that withhold the built-in browser pane: a glob that matches its tool name or its bare server name."""
+    return sorted({token for token in denied for sample in BROWSER_SAMPLES if fnmatch.fnmatchcase(sample, token)})
+
+
+def agent_reader():
+    """The frontmatter readers, each taken from its one home: lint/check_agent_models.py and hooks/guard.py."""
+    for folder in (os.path.dirname(os.path.abspath(__file__)), HOOKS):
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+    import check_agent_models
+    return check_agent_models, load_hook("guard_frontmatter", GUARD_SOURCE)
+
+
+class AgentWithholds:
+    """The reader the agent classes share. A mixin, so unittest runs no case from it. It reads each agent file's
+    disallowedTools, never a copy of it."""
+
+    def denied(self, agent):
+        agents, guard = agent_reader()
+        # Scope first: the file is there, it is the role it names, it has the list, and the list sits on its key's line.
+        self.assertTrue(os.path.isfile(os.path.join(AGENTS_DIR, agent)), "agents/%s is missing" % agent)
+        with open(os.path.join(AGENTS_DIR, agent), encoding="utf-8") as f:
+            keys = guard.frontmatter_keys(agents.frontmatter(f.read()) or [])
+        self.assertEqual(agents.scalar(keys.get("name", "")), agent[: -len(".md")], "%s: its name is not its file" % agent)
+        self.assertIn("disallowedTools", keys, "%s has no disallowedTools key in its frontmatter" % agent)
+        self.assertIsNone(agents.unread_list(keys), "%s: its disallowedTools list sits below its key" % agent)
+        return agents.tokens(agents.scalar(keys["disallowedTools"]))
+
+
+class DesignAgentsWithholdOutward(AgentWithholds, unittest.TestCase):
+    """Each design agent file withholds the outward MCP servers and keeps the browser pane. The list is read from each
+    file's disallowedTools, never copied from it."""
+
+    def test_each_design_agent_withholds_each_outward_server(self):
+        for agent in DESIGN_AGENTS:
+            denied = self.denied(agent)
+            for pattern in OUTWARD_MCP:
+                with self.subTest(agent=agent, server=pattern):
+                    self.assertTrue(withheld_by(denied, pattern),
+                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
+
+    def test_no_design_agent_withholds_the_browser_pane(self):
+        for agent in DESIGN_AGENTS:
+            with self.subTest(agent=agent):
+                self.assertEqual(browser_withheld(self.denied(agent)), [],
+                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
+
+    def test_the_withheld_checks_take_synthetic_lists(self):
+        # Controls on the two checks, so neither passes on nothing: no token withholds a server from an empty list,
+        # every outward pattern is withheld by its own list, a bare server name withholds it, and a glob withholds
+        # the browser pane while a glob for another server does not.
+        self.assertFalse(any(withheld_by([], pattern) for pattern in OUTWARD_MCP))
+        self.assertTrue(all(withheld_by(list(OUTWARD_MCP), pattern) for pattern in OUTWARD_MCP))
+        self.assertTrue(withheld_by(["mcp__github"], "mcp__github__*"))
+        self.assertEqual(browser_withheld(["mcp__*"]), ["mcp__*"])
+        self.assertEqual(browser_withheld(["mcp__github__*"]), [])
+        self.assertEqual(browser_withheld([]), [])
+
+
+# The guide withholds every MCP tool. The two catch-all agents draw on the built-in browser pane, so they withhold the
+# outward servers and the remote server, and keep the pane.
+GUIDE_AGENT = "claude-code-guide.md"
+CATCH_ALL_AGENTS = ("general-purpose.md", "claude.md")
+
+
+class GuideAndCatchAllAgents(AgentWithholds, unittest.TestCase):
+    """The guide withholds every MCP tool. Each catch-all agent withholds the outward servers and the remote server, and
+    keeps the browser pane. Each list is read from its file's disallowedTools, never copied from it."""
+
+    def test_claude_code_guide_withholds_every_mcp_tool(self):
+        agents, _ = agent_reader()
+        self.assertIn(agents.MCP_GLOB, self.denied(GUIDE_AGENT),
+                      "%s does not withhold %s in disallowedTools" % (GUIDE_AGENT, agents.MCP_GLOB))
+
+    def test_catch_all_agents_withhold_each_outward_server_and_the_remote_server(self):
+        agents, _ = agent_reader()
+        for agent in CATCH_ALL_AGENTS:
+            denied = self.denied(agent)
+            for pattern in OUTWARD_MCP + (agents.REMOTE_SERVER + "__*",):
+                with self.subTest(agent=agent, server=pattern):
+                    self.assertTrue(withheld_by(denied, pattern),
+                                    "%s does not withhold %s in disallowedTools" % (agent, pattern))
+
+    def test_catch_all_agents_keep_the_browser_pane(self):
+        for agent in CATCH_ALL_AGENTS:
+            with self.subTest(agent=agent):
+                self.assertEqual(browser_withheld(self.denied(agent)), [],
+                                 "%s withholds the built-in browser pane in disallowedTools" % agent)
+
+    def test_the_guide_and_catch_all_checks_take_synthetic_lists(self):
+        # Controls on the three checks, so none passes on nothing: the MCP glob is withheld only by a list that names it,
+        # the remote server is withheld by its glob or its bare name and by no outward server, and the browser check
+        # catches a glob for the pane and passes a list of the outward servers.
+        agents, _ = agent_reader()
+        remote = agents.REMOTE_SERVER + "__*"
+        self.assertNotIn(agents.MCP_GLOB, [])
+        self.assertNotIn(agents.MCP_GLOB, list(OUTWARD_MCP) + [remote])
+        self.assertIn(agents.MCP_GLOB, ["mcp__*"])
+        self.assertFalse(withheld_by(list(OUTWARD_MCP), remote))
+        self.assertTrue(withheld_by(list(OUTWARD_MCP) + [remote], remote))
+        self.assertTrue(withheld_by([agents.REMOTE_SERVER], remote))
+        self.assertEqual(browser_withheld(["mcp__Claude_Browser__*"]), ["mcp__Claude_Browser__*"])
+        self.assertEqual(browser_withheld(list(OUTWARD_MCP) + [remote]), [])
+
+
+# The four keep roles keep the browser panes, and each withholds the remote desktop's computer tools, which drive the
+# owner's desktop. The roles come from the lint's MCP_KEEPING_ROLES, never a copy.
+REMOTE_DESKTOP_SAMPLES = ("mcp__remote-devices__computer_batch", "mcp__remote-devices__computer_screenshot")
+
+
+def samples_withheld(denied, samples):
+    """The samples that some disallowedTools token withholds, as the harness matches a token: a glob matches a name it covers."""
+    return [sample for sample in samples if any(fnmatch.fnmatchcase(sample, token) for token in denied)]
+
+
+class KeepRolesWithholdRemoteDesktop(AgentWithholds, unittest.TestCase):
+    """Each keep role withholds the remote desktop's computer tools and keeps the rest of the remote server, the cloud
+    browser pane. Each list is read from its file's disallowedTools, never copied from it."""
+
+    def test_each_keep_role_withholds_each_remote_desktop_computer_tool(self):
+        agents, _ = agent_reader()
+        for role in agents.MCP_KEEPING_ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(samples_withheld(self.denied(role + ".md"), REMOTE_DESKTOP_SAMPLES),
+                                 list(REMOTE_DESKTOP_SAMPLES),
+                                 "%s.md does not withhold mcp__remote-devices__computer_* in disallowedTools" % role)
+
+    def test_each_keep_role_keeps_the_remote_browser_pane(self):
+        agents, _ = agent_reader()
+        for role in agents.MCP_KEEPING_ROLES:
+            with self.subTest(role=role):
+                self.assertEqual(browser_withheld(self.denied(role + ".md")), [],
+                                 "%s.md withholds the remote browser pane in disallowedTools" % role)
+
+    def test_the_remote_desktop_and_pane_checks_take_synthetic_lists(self):
+        # Controls on the two checks, so neither passes on nothing: an empty list withholds no computer tool, a glob for them
+        # withholds each one and not the pane, a partial name withholds none, and a deny of the whole remote server withholds
+        # the pane, which fails the keep check.
+        self.assertEqual(samples_withheld([], REMOTE_DESKTOP_SAMPLES), [])
+        self.assertEqual(samples_withheld(["mcp__remote-devices__computer_*"], REMOTE_DESKTOP_SAMPLES),
+                         list(REMOTE_DESKTOP_SAMPLES))
+        self.assertEqual(samples_withheld(["mcp__remote-devices__*"], REMOTE_DESKTOP_SAMPLES), list(REMOTE_DESKTOP_SAMPLES))
+        self.assertEqual(samples_withheld(["mcp__remote-devices__compute"], REMOTE_DESKTOP_SAMPLES), [])
+        self.assertEqual(browser_withheld(["mcp__remote-devices__computer_*"]), [])
+        self.assertEqual(browser_withheld(["mcp__remote-devices__*"]), ["mcp__remote-devices__*"])
+        self.assertEqual(browser_withheld(["mcp__remote-devices"]), ["mcp__remote-devices"])
 
 
 if __name__ == "__main__":

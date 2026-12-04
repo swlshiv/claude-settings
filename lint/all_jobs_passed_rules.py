@@ -38,7 +38,7 @@ FAN_IN = "ci-done"  # comments on a red run; it needs all-jobs-passed, and all-j
 CHECKOUT_PIN = re.compile(r"actions/checkout@[0-9a-f]{40}")
 STEP_KEYS_BARRED = ("if", "continue-on-error")  # either one lets a failed needed job leave the action step green
 REMOTE_ACTION = SETTINGS_REPO + "/actions/all-jobs-passed"  # how a child repo names the shared action
-COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+ACTION_REF = "stable"  # the one ref a child repo may pin the shared action at (ruling 68b)
 
 
 def job_key(block, key):
@@ -342,15 +342,15 @@ def child_if_problems(block):
 
 
 def child_action_problems(block):
-    """One step uses the shared action at a 40-hex commit, fed toJSON(needs). A tag or branch can move, so it is red."""
+    """One step uses the shared action at @stable, fed toJSON(needs). Any other ref is red."""
     uses = [(yaml_scalar(step_key(st, "uses") or ""), st) for st in step_blocks(steps_part(block))]
     ours = [(u, st) for u, st in uses if u.partition("@")[0] == REMOTE_ACTION]
     if len(ours) != 1:
         return [f"{ALL_JOBS_PASSED_JOB} has {len(ours)} steps that use {REMOTE_ACTION}, want 1"]
     ref, step = ours[0][0].partition("@")[2], ours[0][1]
     problems = []
-    if not COMMIT_SHA.fullmatch(ref):
-        problems.append(f"{REMOTE_ACTION} is pinned to {ref!r}, want a 40-hex commit: a tag or branch can move")
+    if ref != ACTION_REF:
+        problems.append(f"{REMOTE_ACTION} is pinned to {ref!r}, want @{ACTION_REF}")
     if step_with(step, "needs") != TO_JSON:
         problems.append(f"the action gets needs {step_with(step, 'needs')!r}, want {TO_JSON}")
     return problems + step_key_problems(step)
