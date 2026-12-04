@@ -6235,6 +6235,20 @@ class HomeReadTests(unittest.TestCase):
                              "two roots, a timed-out all-refs read in the second, 3 homes: main starts 14; got "
                              + describe(starts))
 
+    # The form check reads no git, so a home it refuses is reported even when its repo's batch failed. Only a home
+    # that needs a git answer stands down on a failed batch.
+
+    def test_a_bad_form_home_is_reported_when_the_batch_failed(self):
+        root = home_repo("home-reads-bad-form-failed", on_side=ruling_paths(3))
+        self.assertFalse(in_work_tree(root, ruling_paths(3)[0]),
+                         "scope: the valid homes are on the side branch only, so their all-refs read times out")
+        bad_form = "- fb-0959-9 [ruling] -> README.md"  # a README is no ruling home, so the form check refuses it
+        with counted_git(timed_out_all_refs_read):
+            found, error = inbox_problems(root, ruling_inbox(ruling_paths(3), extra_items=(bad_form,)))
+        self.assertIsNone(error, "problems() raised on a timed-out batch with a bad-form home: %r" % (error,))
+        self.assertTrue(any("fb-0959-9" in reason and "README.md" in reason for reason in found),
+                        "a bad-form home is reported though its repo's batch failed; got %r" % (found,))
+
 
 def main():
     if case_runner_test.no_cases_exit(CASES, "test_feedback_inbox"):
