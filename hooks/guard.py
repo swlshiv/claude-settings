@@ -262,6 +262,12 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        tool in shared_names.REMOTE_OUTWARD_TOOLS: starting, messaging, tagging or archiving sessions,
                        scheduled tasks, repos and computers. The session's own call, and the read tools, pass.
                        An override lifts it.
+  agent-browser-file-open
+                       deny. A call by an agent (the payload carries a non-empty agent_id) that opens a `file:` URL (the scheme
+                       read in any case) through navigate or preview_start (`url`), or through a browser_batch item named navigate
+                       or preview_start, short or full (its input `url`), of the built-in browser or of the cloud session's
+                       computer link (guard_rule9.BROWSER_URL_TOOLS). The reason names `shoot --file <path>`. The main session, an empty
+                       agent_id and any other URL pass. Judged before agent-no-mcp-tools. An override lifts it.
   agent-no-mcp-tools   deny. A call by an agent (the payload carries a non-empty agent_id) to an MCP tool that the
                        `permissions.allow` list of settings.json does not cover: an agent cannot answer the permission
                        prompt the call would raise, so it would wait with no one to answer. A whole-server entry
@@ -3864,6 +3870,11 @@ def judge(payload) -> None:
     # agent's create_session is refused here. An override lifts it.
     if payload.get("agent_id") and tool in REMOTE_OUTWARD_TOOLS:
         refuse(tool, "deny", "agent-no-remote-tools", AGENT_NO_REMOTE_REASON, tool)
+
+    # 8b2. agent-browser-file-open (guard_rule9.early_hit). It runs before 8c, so an agent's file: open on a cloud-linked
+    # browser name is refused with its own remedy, and not as an unlisted MCP tool.
+    guard_core.run_family_hits(("guard_rule9",), "early_hit", payload, tool, tool_input, cwd, session_id_of(payload),
+                               agent_role(payload), payload.get("transcript_path") if isinstance(payload.get("transcript_path"), str) else "")
 
     # 8c. agent-no-mcp-tools. An agent's call to an MCP tool that the allow list does not cover would raise a permission
     # prompt that no one answers. The claude-code-remote server is judged by 8b, which refuses its outward tools first;

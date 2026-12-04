@@ -26,7 +26,7 @@ Its writes are git objects (`git merge-tree`, `git commit-tree`) in the checkout
   pushes the branch and opens the draft PR, so the build pushes nothing. A branch of that name that exists is never replaced.
 
 The verdict (batch_verdict): a backlog folds when k lane lints, one at a time, cost more minutes than one lint of the batch head plus the clash rate times one rebuild,
-k being the members that hold no proof. A load of 4.0 per CPU or more goes alone (a local lane lint starts only under that load: decision draft-until-reviewed, ruling Q2), and so does any unknown
+k being the members that hold no proof. A load at or over the load brake's CPU limit (the `load-per-cpu-darwin` row of `hooks/limits.json`) goes alone (a local lane lint starts only under that load: decision draft-until-reviewed, ruling Q2), and so does any unknown
 input, named in the reason (a clash rate of 0 needs no rebuild time: its term is 0). read_measures reads the inputs on demand, with no log, file or timer: the machine load (merge.mutate_load_per_cpu), the clash rate and the rebuild time from the
 closed integration PRs (one pull-list read, then the checks run of each of the three newest rebuilt ones; at most four host reads), and the lint time from LINT_SECONDS, a floor: the reason says "at least".
 
@@ -75,7 +75,7 @@ BASE = "origin/main"
 STATES = ("in-ci", "next-in-line", "queued")
 FROZEN = ("in-ci", "next-in-line")
 NO_HOME = "unknown (fast-checks-before-ready not landed)"
-LOAD_LIMIT = 4.0  # the 5-minute load per CPU at which no new local lane lint starts (decision draft-until-reviewed, ruling Q2: a local lane lint starts only while the load is under 4 per CPU)
+LOAD_PLATFORM = "darwin"  # the row of the one CPU limit (hooks/limits.json load-per-cpu-darwin) that this tool judges by on every host: only the Mac has a row, and the tool judged load on any host before the row existed
 LINT_SECONDS = 550.0  # a floor, not a measure: one lane lint idle, measured once on one PR head (the usage text of merge.py lane_lint). A lint under load or on a wide change takes longer, and (k-1) * lint only grows with lint, so a low reading can miss a fold but never make a false one. No run records a lint's time, so this stays the reading until one does
 REBUILT_READ = 3  # the newest rebuilt integration PRs whose checks run is timed
 CHECKS_RUN = "checks"  # the workflow run a batch head's rebuild waits on (.github/workflows/checks.yml)
@@ -154,13 +154,14 @@ def tag(members):
 def batch_verdict(members, measures):
     """-> BatchVerdict(fold, reason): fold when k lane lints, one at a time, cost more seconds than one lint of the batch head plus the clash rate times one
     rebuild (k * lint > lint + clash_rate * rebuild; lint is a floor, so each time in the reason reads "at least"), with k the members that hold no proof (a head with a proof merges alone: stamp first-proof). `members` are
-    {"number": N, "proof": bool}; `measures` is read_measures' dict. Any input that is None, and a load at or over LOAD_LIMIT per CPU, go alone, and the reason says which.
-    A pure function: it reads nothing. The reason carries no PR number, so a hint line that holds it names only the members."""
+    {"number": N, "proof": bool}; `measures` is read_measures' dict. Any input that is None, and a load at or over the CPU limit (guard_load_brake.cpu_limit), go alone, and the reason says which.
+    A pure function of its inputs: it reads only the CPU limit's row. The reason carries no PR number, so a hint line that holds it names only the members."""
     unknown = [label for key, label in MEASURES if measures.get(key) is None and not (key == "rebuild_seconds" and measures.get("clash_rate") == 0)]  # clash 0 times any rebuild is 0: a clean history needs no rebuild time
     if unknown:
         return BatchVerdict(False, f"unmeasured {', '.join(unknown)}, so no minutes verdict is made")  # not the word `unknown`: a hint line with it and `clash` reads as an unknown clash read
-    if measures["load"] >= LOAD_LIMIT:
-        return BatchVerdict(False, f"the load is {measures['load']:.1f} per CPU, at or over the limit of {LOAD_LIMIT:.1f}, so no new lint starts")
+    import guard_load_brake  # the one home of the CPU limit and of this caller's word for an over CPU; hooks/ is on sys.path through merge.py
+    if guard_load_brake.judge_cpu(measures["load"], "combine", LOAD_PLATFORM)["action"] == "merge alone":
+        return BatchVerdict(False, f"the load is {measures['load']:.1f} per CPU, at or over the limit of {guard_load_brake.cpu_limit(LOAD_PLATFORM):.1f}, so no new lint starts")
     k = sum(1 for m in members if not m.get("proof"))
     rebuild = measures["rebuild_seconds"] or 0.0  # None only when the clash rate is 0 (unknown above), so the term is 0
     one_by_one = k * measures["lint_seconds"]
