@@ -3,7 +3,7 @@
 ## The ruling
 
 One shared parser in claude-settings handles every repo's record format. Each repo keeps a config file in its
-own tree. A repo may move its own records to a shared format in its own lane (owner 66d, "Yes, remove", 11:51 CST Dec 3, 2026; owner, 00:53 CST Dec 4, 2026, "already ruled on, have banchi coordinator confirm the move is done on its side and then delete from claude settings"). No existing record is ever renumbered or renamed. `actions/stamp`
+own tree. A repo may move its own records to a shared format in its own lane (owner 66d, "Yes, remove", 11:51 CST Dec 3, 2026; owner, 00:53 CST Dec 4, 2026, q89, "already ruled on, have banchi coordinator confirm the move is done on its side and then delete from claude settings"). No existing record is ever renumbered or renamed. `actions/stamp`
 names no repo: it describes record shapes, config fields and a contract. The merge tool gets no
 setting that names a repo's own claim command. A behavior that only one repo needs
 becomes a config field with a generic name, or the engine drops it. A shape that no config field can state

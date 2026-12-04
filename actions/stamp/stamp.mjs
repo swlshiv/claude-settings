@@ -113,7 +113,8 @@ function checkUnclaimedConfig(config) {
 
 function checkGlossFirstUseConfig(config) {
   const globs = config.cite?.glossFirstUse;
-  if (globs !== undefined && (!Array.isArray(globs) || globs.some((g) => typeof g !== "string"))) {
+  // null reads as unset: both formats default it with ??= below
+  if (globs != null && (!Array.isArray(globs) || globs.some((g) => typeof g !== "string"))) {
     throw new Error("config.cite.glossFirstUse must be an array of glob strings");
   }
 }

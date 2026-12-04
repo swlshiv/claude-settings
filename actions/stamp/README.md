@@ -195,7 +195,7 @@ tree. A default applies when a field is not set.
 | `glossField` | `title` | The frontmatter field that `{gloss}` renders. |
 | `requireFieldsOnPending` | `[]` | A pending record without one of these fields is malformed. |
 | `filenamePad` | the kind's `pad` | Shape 2. The number width in the filename, apart from the id. With `pad: 0` and `filenamePad: 3`, the id is `D2` and the file is `D002_...md`. |
-| `pathCite` | not set | A regex for a path cite of a pending record. `{token}` is the slug. The match becomes the bare id, with no `cite.template` and no gloss. It needs `cite`, which names the files it reads. The longest slug is tried first. |
+| `pathCite` | not set | A regex for a path cite of a pending record. `{token}` is the slug. The match becomes the bare id, with no `cite.template`. In a file that `glossFirstUse` names, that id gains a gloss like any other claimed cite. It needs `cite`, which names the files it reads. The longest slug is tried first. |
 
 ### Cite fields, shapes 1 and 2
 
