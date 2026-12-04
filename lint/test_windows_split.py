@@ -311,7 +311,7 @@ MACOS_JOBS = ("shell-macos", "shell-macos-2", "checks-macos", "checks-macos-b", 
 # every mutation job. The daily scheduled run runs them. Each job keeps `github.event_name != 'push'` as its job-level if; a shard's is
 # daily only (SHARD_JOB_IF). Linux fast jobs are every other ubuntu job (the default reading of item 880).
 WINDOWS_PUSH_OFF_JOBS = ("pointer-windows", "checks-windows", *WINDOWS_GUARD_JOBS, *WINDOWS_MERGE_JOBS,
-                         "checks-windows-sweep", "checks-windows-rest", "checks-windows-rest-2")
+                         "checks-windows-sweep", "checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3")
 MUTATE_PUSH_OFF_JOBS = ("checks-mutate-guard", "checks-mutate-guard-b", "checks-mutate-guard-c", "mutation-report")
 PUSH_OFF_JOBS = MACOS_JOBS + WINDOWS_PUSH_OFF_JOBS + MUTATE_PUSH_OFF_JOBS
 # The shards, whose job-level if is daily only (SHARD_JOB_IF, shard_daily_ok).
@@ -765,7 +765,7 @@ def unwrap(raw):
 #   SUITE_CONDITIONED_JOBS: each run step that runs a test suite (suite_names), and no other run step. A step that runs no suite,
 #   such as a doc step or a lint check, takes none. Every suite step of the three lint jobs reads the skip (SuiteStepsTakeTheRecordsOnlySkip).
 RECORDS_ONLY_CONDITION = "needs.scope.outputs.records_only_skip != 'true'"
-CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2")
+CONDITIONED_JOBS = WINDOWS_GUARD_JOBS + WINDOWS_MERGE_JOBS + ("checks-windows-rest", "checks-windows-rest-2", "checks-windows-rest-3")
 SUITE_CONDITIONED_JOBS = ("checks", "checks-hooks", "checks-rest")
 SPEC_JOBS = CONDITIONED_JOBS + SUITE_CONDITIONED_JOBS
 
@@ -1087,7 +1087,7 @@ DRAFT_GUARD = "github.event_name != 'pull_request' || !github.event.pull_request
 # Each merge and rest job's scope output, read by its suite steps as the gated Windows jobs read theirs (checks-windows reads
 # checks_windows). checks-windows-rest-2 reads its own output, which repeats checks_windows_rest's value.
 SUITE_FLAG = {**{name: "checks_windows_merge" for name in WINDOWS_MERGE_JOBS}, "checks-windows-rest": "checks_windows_rest",
-              "checks-windows-rest-2": "checks_windows_rest_2"}
+              "checks-windows-rest-2": "checks_windows_rest_2", "checks-windows-rest-3": "checks_windows_rest_2"}
 SWEEP_STEP_CMDS = ("python3 janitor/mutate_sweep.py", "python janitor/mutate_sweep.py")
 # checks-macos keeps its sweep-union checkout and setup (sweep_job_problems reads them), so it stays a sweep job after its sweep steps left.
 SWEEP_JOBS = ("checks-macos", "checks-macos-sweep", "checks-windows-sweep")
