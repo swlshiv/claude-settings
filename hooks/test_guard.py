@@ -250,6 +250,7 @@ FAMILIES = {
     "search-claim-matches-search": "a Sheet check line in an outgoing message (SendMessage, mcp__ccd_session_mgmt__send_message, mcp__claude-code-remote__send_message) is refused at send time unless a search of the open sheet ran earlier in the session; a quoted, blockquoted or template line is no claim; a send with no Sheet check line opens no transcript",
     "check-before-add": "an Edit that adds a top-level gripe under the open sheet's Open gripes heading states Check: new, Check: fits <id> or Check: changes <id>, after an item-search whose stores line names the sheet; the guard never judges whether the gripe is new",
     "hook-timeout": "the PreToolUse guard.py hook's timeout in settings.json equals the command-hook-timeout row in hooks/limits.json (ruling 58b); the SubagentStop entry is not judged",
+    "run-cancel": "a cancel of a CI run (gh run cancel, gh api POST to .../cancel or .../force-cancel, or the MCP cancel_workflow_run call) is refused while the run's jobs show it moving: a job in progress whose step finished within the last few minutes, a run on the default branch, or a run whose jobs are all completed; a job in progress whose last step finished 2 h before passes; a failed jobs read passes (rests on owner question 95); quoted or heredoc text passes; a cancel makes exactly one gh call",
     "misc": "anything outside a tagged section",
 }
 GUARD_FAMILY = os.environ.get("GUARD_FAMILY", "")

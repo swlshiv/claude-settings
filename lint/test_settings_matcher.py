@@ -299,6 +299,14 @@ class Matcher(unittest.TestCase):
         self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
                         "no guard matcher covers %s: %r" % (tool, matchers))
 
+    def test_guard_matcher_covers_mcp_run_trigger(self):
+        # Rule run-cancel judges a cancel of a CI run made by the MCP call actions_run_trigger with method cancel_workflow_run,
+        # so a guard matcher must see that call.
+        matchers = guard_matchers()
+        tool = "mcp__github__actions_run_trigger"
+        self.assertTrue(any(re.fullmatch(m, tool) for m in matchers),
+                        "no guard matcher covers %s: %r" % (tool, matchers))
+
     def test_guard_matcher_covers_mcp_update_pull_request(self):
         # Rule records-page-ready refuses marking a pull request ready by MCP update_pull_request draft:false, so a guard matcher must see that call.
         matchers = guard_matchers()

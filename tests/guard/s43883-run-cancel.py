@@ -1,0 +1,221 @@
+# section 43883
+FAMILY = "run-cancel"
+from _nowindow import HANG_SECONDS_DEFAULT  # noqa: E402  the one hang definition (hooks/_nowindow.py), read here and never copied
+# `run-cancel`. A cancel of a CI run is refused while the run's jobs show it moving. Three Bash forms reach it (`gh run cancel <id>`,
+# `gh api -X POST repos/o/r/actions/runs/<id>/cancel`, and the `force-cancel` form), and so does the MCP call
+# mcp__github__actions_run_trigger with method cancel_workflow_run. The guard makes one REST read, the run's jobs
+# (`actions/runs/<id>/jobs`). Each job carries its steps in that same response, so one read decides.
+#
+# REFUSED: every job is completed (nothing to cancel); a job in progress whose step finished within HANG_SECONDS_DEFAULT (the
+# run is moving: incident 1 cancelled duo-ui 37 s after its flat-pass step finished, 24 s into its next step); a run on the default
+# branch. ALLOWED: a job in progress whose last step finished 2 h before the cancel; a failed jobs read (rests on owner question 95,
+# the recommended default); quoted and heredoc text that only mentions the command. UNGUARDED GAP (allowed, pinned): a cancel in the
+# middle of a long step whose last step ended past the window passes, because the rule reads the last step end, not the step's age.
+#
+# THE WINDOW. HANG_SECONDS_DEFAULT is the one hang definition (hooks/_nowindow.py). The pick is the Mac lane's and the Sim Manager's,
+# after a refuter consult (question 95, 02:57 CST Dec 4 2026), not an owner ruling. The premise check below stops the run if a
+# case's age sits on the wrong side of it.
+#
+# THE CLOCK. Every case runs with LOCAL_TIME_NOW set to RUNC_NOW, the instant the cancel lands, so the guard's "now" is the
+# hook clock (local_time.clock) and no verdict reads the real time. The steps are cut from RUNC_NOW: 37 s and 24 s before it for
+# incident 1, 2 h before it for the allowed cases.
+#
+# THE FIXTURES. One make_fake_gh stand-in per jobs state (its `jobs=` option, section 442). RUNC_COUNT is the call log of the
+# cost pin: one line per gh call of a fake that names it. RUNC_BROKEN answers every call with text that is not JSON.
+#
+# NAMES. The helpers take the RUNC_ and _runc_ prefixes: RC_ is taken by the red-run commit section (s43410).
+
+RUNC_RULE = "run-cancel"
+RUNC_RUN = 98765                                   # the run every case cancels
+RUNC_NOW = "2026-12-04T06:49:42+00:00"             # the cancel's instant: incident 1's cancel landed at 06:49:42Z
+RUNC_ENV = {"LOCAL_TIME_NOW": RUNC_NOW}            # the hook clock, for every case in this section
+RUNC_MCP = "mcp__github__actions_run_trigger"
+RUNC_MCP_INPUT = {"method": "cancel_workflow_run", "owner": "y", "repo": "x", "run_id": RUNC_RUN}
+RUNC_DIR = os.path.join(ROOT, "run-cancel")
+RUNC_COUNT = os.path.join(RUNC_DIR, "gh-calls.log")          # the cost pin's call log: one line per gh call of a fake that names it
+RUNC_FLIGHT = os.path.join(RUNC_DIR, "gh-in-flight")          # incident 1: duo-ui in progress, a step ended 37 s before the cancel
+RUNC_DONE = os.path.join(RUNC_DIR, "gh-all-done")             # every job completed, 2 h before the cancel
+RUNC_DEFAULT = os.path.join(RUNC_DIR, "gh-default-branch")    # a job in progress, its last step ended 2 h before, on main
+RUNC_OLD = os.path.join(RUNC_DIR, "gh-step-old")              # the same job on a feature branch: the allowed control
+RUNC_BROKEN = os.path.join(RUNC_DIR, "gh-broken")             # the jobs read answers text that is not JSON
+RUNC_GAP = os.path.join(RUNC_DIR, "gh-unguarded-gap")         # a long step in progress, its last step ended 2 h before: the Unguarded gap
+RUNC_OWNER_Q = "rests on owner question 95"
+
+# GitHub's times. 06:49:42Z is the cancel; 04:49:42Z is 2 h before it.
+RUNC_T_FLAT_END = "2026-12-04T06:49:05Z"      # the flat-pass step ended 37 s before the cancel
+RUNC_T_NEXT_START = "2026-12-04T06:49:18Z"    # the next step began 24 s before the cancel
+RUNC_T_2H = "2026-12-04T04:49:42Z"            # 2 h before the cancel
+RUNC_T_2H_NEXT = "2026-12-04T04:49:50Z"       # the next step began 8 s after that finish
+
+# THE PREMISE CHECK. The ages the cases name sit clear of the window: the 37 s and 24 s steps inside it, the 2 h steps past it.
+# A window that moved across one of them would make the cases test the wrong side, so the run stops before any case.
+RUNC_AGES_INSIDE_S = (37, 24)
+RUNC_AGE_PAST_S = 2 * 60 * 60
+if not all(age < HANG_SECONDS_DEFAULT for age in RUNC_AGES_INSIDE_S) or RUNC_AGE_PAST_S <= HANG_SECONDS_DEFAULT:
+    sys.exit("fixture setup failed: the run-cancel ages sit on the wrong side of HANG_SECONDS_DEFAULT (%s s) in hooks/_nowindow.py"
+             % HANG_SECONDS_DEFAULT)
+
+# (command, label) for the three Bash forms. Each is one cancel; the label names it in a case's name.
+RUNC_BASH = (("gh run cancel %d" % RUNC_RUN, "gh run cancel"),
+             ("gh api -X POST repos/y/x/actions/runs/%d/cancel" % RUNC_RUN, "gh api cancel"),
+             ("gh api -X POST repos/y/x/actions/runs/%d/force-cancel" % RUNC_RUN, "gh api force-cancel"))
+
+
+def _runc_step(number, name, status, conclusion, started, completed):
+    """One step of a job, as GitHub's jobs read sends it."""
+    return {"number": number, "name": name, "status": status, "conclusion": conclusion,
+            "started_at": started, "completed_at": completed}
+
+
+def _runc_job(job_id, name, branch, status, conclusion, steps):
+    """One job, as GitHub's jobs read sends it: its branch, its steps, and its own finish (none while it runs)."""
+    done = status == "completed"
+    return {"id": job_id, "run_id": RUNC_RUN, "run_attempt": 1, "name": name, "status": status, "conclusion": conclusion,
+            "head_branch": branch, "head_sha": "a" * 40, "started_at": steps[0]["started_at"],
+            "completed_at": steps[-1]["completed_at"] if done else None, "steps": steps}
+
+
+def _runc_flight():
+    """Incident 1 as the read shows it: duo-ui still in progress. Its long flat-pass step ended 37 s before the cancel, and the
+    next step, close the Duo, began 24 s before it."""
+    steps = [_runc_step(1, "set up job", "completed", "success", "2026-12-04T05:45:50Z", "2026-12-04T05:46:00Z"),
+             _runc_step(2, "flat pass", "completed", "success", "2026-12-04T05:46:05Z", RUNC_T_FLAT_END),
+             _runc_step(3, "close the Duo", "in_progress", None, RUNC_T_NEXT_START, None)]
+    return [_runc_job(101, "duo-ui", "feat-duo", "in_progress", None, steps)]
+
+
+def _runc_done():
+    """Every job completed, the last step of each 2 h before the cancel."""
+    lint = [_runc_step(1, "run lint", "completed", "success", "2026-12-04T04:45:00Z", RUNC_T_2H)]
+    flat = [_runc_step(1, "flat pass", "completed", "success", "2026-12-04T03:46:00Z", RUNC_T_2H)]
+    return [_runc_job(201, "lint", "feat-duo", "completed", "success", lint),
+            _runc_job(202, "duo-ui", "feat-duo", "completed", "success", flat)]
+
+
+def _runc_running(branch):
+    """duo-ui in progress: its last finished step ended 2 h before the cancel, and its current step began 8 s after that."""
+    steps = [_runc_step(1, "flat pass", "completed", "success", "2026-12-04T03:46:00Z", RUNC_T_2H),
+             _runc_step(2, "close the Duo", "in_progress", None, RUNC_T_2H_NEXT, None)]
+    return [_runc_job(202, "duo-ui", branch, "in_progress", None, steps)]
+
+
+def _runc_gap():
+    """The Unguarded gap as the read shows it: a long step (flat pass) in progress since 2 h before the cancel, after a step that
+    ended 2 h before it. The rule reads the last step end, so this run passes."""
+    steps = [_runc_step(1, "set up job", "completed", "success", "2026-12-04T04:49:30Z", RUNC_T_2H),
+             _runc_step(2, "flat pass", "in_progress", None, RUNC_T_2H_NEXT, None)]
+    return [_runc_job(301, "duo-ui", "feat-duo", "in_progress", None, steps)]
+
+
+def _build_run_cancel():
+    make_fake_gh(RUNC_FLIGHT, "main", jobs=_runc_flight(), count_file=RUNC_COUNT)
+    make_fake_gh(RUNC_DONE, "main", jobs=_runc_done(), count_file=RUNC_COUNT)
+    make_fake_gh(RUNC_DEFAULT, "main", jobs=_runc_running("main"), count_file=RUNC_COUNT)
+    make_fake_gh(RUNC_OLD, "main", jobs=_runc_running("feat-duo"), count_file=RUNC_COUNT)
+    make_fake_gh(RUNC_BROKEN, "main", broken=True, count_file=RUNC_COUNT)
+    make_fake_gh(RUNC_GAP, "main", jobs=_runc_gap(), count_file=RUNC_COUNT)
+
+
+lazy_fixture([RUNC_FLIGHT, RUNC_DONE, RUNC_DEFAULT, RUNC_OLD, RUNC_BROKEN, RUNC_GAP], _build_run_cancel)
+
+
+def runc_bash(name, command, expected, fake, cwd=RPR_NOSEL):
+    """A Bash cancel, or a quoted mention, judged on one fake's jobs. A deny names the run-cancel rule."""
+    sh(name, command, expected, rule=RUNC_RULE if expected == "deny" else None, cwd=cwd, env_path=_rpr_env(fake), env=RUNC_ENV)
+
+
+def runc_mcp(name, expected, fake):
+    """The MCP cancel_workflow_run call, judged on one fake's jobs. It names the run through its own input, not a command."""
+    add(name, expected, rule=RUNC_RULE if expected == "deny" else None, tool=RUNC_MCP, cwd=RPR_NOSEL,
+        env_path=_rpr_env(fake), env=RUNC_ENV, **RUNC_MCP_INPUT)
+
+
+# REFUSED. Each scenario is refused in every form, and each is red on the old code: the old guard lets every cancel through.
+RUNC_SCENARIOS = (
+    ("every job is completed", RUNC_DONE),
+    ("a job in progress whose step finished 37 s before the cancel and whose next step began 24 s before it", RUNC_FLIGHT),
+    ("the run is on the default branch, its job in progress and its last step 2 h old", RUNC_DEFAULT),
+)
+
+
+def _runc_refused():
+    for scenario, fake in RUNC_SCENARIOS:
+        for command, label in RUNC_BASH:
+            runc_bash("run-cancel: %s, %s, is refused" % (label, scenario), command, "deny", fake)
+        runc_mcp("run-cancel: the MCP cancel_workflow_run call, %s, is refused" % scenario, "deny", fake)
+
+
+_runc_refused()
+
+
+# ALLOWED. The controls: each passes on the old code too. The in-progress run is the control beside the refusals (same job, its
+# last step 2 h old, on a feature branch), and the failed read is the recommended default (owner question 95).
+def _runc_allowed():
+    for command, label in RUNC_BASH:
+        runc_bash("run-cancel: %s, a job in progress whose last step finished 2 h before the cancel, is allowed" % label,
+                  command, "allow", RUNC_OLD)
+        runc_bash("run-cancel: %s, the jobs read fails, is allowed (%s)" % (label, RUNC_OWNER_Q), command, "allow", RUNC_BROKEN)
+    runc_mcp("run-cancel: the MCP cancel_workflow_run call, a job in progress whose last step finished 2 h before, is allowed",
+             "allow", RUNC_OLD)
+    runc_mcp("run-cancel: the MCP cancel_workflow_run call, the jobs read fails, is allowed (%s)" % RUNC_OWNER_Q, "allow", RUNC_BROKEN)
+    # Quoted and heredoc text only mentions the command. The fake is one whose run is all done, so a guard that read the text as a
+    # cancel would refuse it, and the case would fail.
+    runc_bash("run-cancel: a quoted gh run cancel is text, not a cancel, and is allowed",
+              'echo "gh run cancel %d"' % RUNC_RUN, "allow", RUNC_DONE)
+    runc_bash("run-cancel: a quoted gh api cancel is text, not a cancel, and is allowed",
+              'echo "gh api -X POST repos/y/x/actions/runs/%d/cancel"' % RUNC_RUN, "allow", RUNC_DONE)
+    runc_bash("run-cancel: a gh run cancel in a heredoc body is text, not a cancel, and is allowed",
+              "cat <<'EOF'\ngh run cancel %d\nEOF" % RUNC_RUN, "allow", RUNC_DONE)
+
+
+_runc_allowed()
+
+# THE UNGUARDED GAP, an allowed control. A cancel in the middle of a long step passes when the last step ended past the window: the
+# rule reads the last step end, not how long the current step has run. Passes on the old code too. The record lists it under Unguarded.
+runc_bash("run-cancel: Unguarded gap, gh run cancel in the middle of a long step whose last step ended past the window, is allowed",
+          RUNC_BASH[0][0], "allow", RUNC_GAP)
+
+
+# THE COST PIN. Each cancel form makes exactly one gh call, on a run that is moving and on one that is not. Why: the guard reads
+# the run's jobs once, steps included. A second read (a run view, a job list) would double the cost of every cancel the guard sees.
+def _runc_reads(command, fake, tool_input=None):
+    """(the gh calls the guard made for one cancel, its verdict). A Bash cancel names `command`; the MCP call names `tool_input`.
+    The call log is RUNC_COUNT, reset first."""
+    materialize(fake)
+    if os.path.exists(RUNC_COUNT):
+        os.remove(RUNC_COUNT)
+    case = _rr_case(command, RPR_NOSEL, _rpr_env(fake))
+    case["env"] = RUNC_ENV
+    if tool_input is not None:
+        case["tool"] = RUNC_MCP
+        case["tool_input"] = dict(tool_input)
+    got, _reason = decide(case)
+    calls = 0
+    if os.path.exists(RUNC_COUNT):
+        with open(RUNC_COUNT, encoding="utf-8") as log:
+            calls = len([line for line in log if line.strip()])
+    return calls, got
+
+
+def runc_cost_case():
+    """Each cancel form makes exactly one gh call, whatever its verdict. Why: the cost of a cancel is one read, so a second read
+    would show here before it reached a run."""
+    for fake, want, state in ((RUNC_OLD, "allow", "a job in progress, its last step 2 h old"),
+                              (RUNC_FLIGHT, "deny", "a job in progress, a step 37 s old")):
+        for command, label in RUNC_BASH:
+            calls, got = _runc_reads(command, fake)
+            if got != want:
+                return False, "%s on %s is %s, want %s before its read is counted" % (label, state, got, want)
+            if calls != 1:
+                return False, "%s on %s makes %d gh call(s), want exactly 1" % (label, state, calls)
+        calls, got = _runc_reads(None, fake, tool_input=RUNC_MCP_INPUT)
+        if got != want:
+            return False, "the MCP cancel_workflow_run call on %s is %s, want %s before its read is counted" % (state, got, want)
+        if calls != 1:
+            return False, "the MCP cancel_workflow_run call on %s makes %d gh call(s), want exactly 1" % (state, calls)
+    return True, "a cancel makes exactly one gh call, whatever its form and whatever the verdict"
+
+
+RUNC_COST_LABEL = "run-cancel: a cancel makes exactly one gh call, whatever its form and whatever the verdict"
+LOG_FAMILY[RUNC_COST_LABEL] = FAMILY
+LOG_CHECKS = LOG_CHECKS + ((RUNC_COST_LABEL, runc_cost_case),)
