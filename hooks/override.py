@@ -16,10 +16,11 @@ writes, so a session cannot grant itself an override. It is valid only while now
   the block). `override <rule-id>` is a one-act grant of that rule, `override <rule-id> <n>[m|h]` a timed one. The id is
   accepted only when this session's guard.log holds a refusal of it within ONCE_WINDOW of the prompt (_recent_refusal),
   so an unknown id grants nothing: a hyphenated word that is no such rule is no reason either. A bare `override`, or one
-  with a reason, binds to the rule of the session's most recent refusal in that window, and is the blanket one-act
+  with a reason, binds to the rule of the newest refusal made by the session's own calls in that window, else the newest
+  made by an agent (_recent_refusal; an agent's rule is lifted by `override <rule-id>`), and is the blanket one-act
   override only when the log holds none. The file's kind is `once-rule` or `timed-rule` with a `rule` field, a kind
-  an older reader does not know, so it reads UNREAD and the refusal stands. timed_live ignores it. A scoped one-act grant
-  lifts the next refusal of its rule, by the session or by one of its agents (owner, 22:15 CST Dec 3 2026, question 85a),
+  an older reader does not know, so it reads UNREAD and the refusal stands. timed_live ignores it unless asked for that
+  rule. A scoped one-act grant lifts the next refusal of its rule, by the session or by one of its agents (owner, 22:15 CST Dec 3 2026, question 85a),
   and every refusal of that rule in the call that spends it (take, `lifted`); the blanket one-act override still never
   reaches an agent.
   `override off` ends any override at once. `override`, `override <n>[m|h]` and `override off` mean
@@ -284,9 +285,10 @@ def _write_override(session_id, path, kind, until, rule=None):
     return (kind, until, rule) if rule else (kind, until)
 
 
-def _recent_refusals(session_id, at):
-    """The rules this session's guard.log holds a refusal of within ONCE_WINDOW before `at`, newest first, each once. It
-    reads the log's tail. A log that cannot be read, or a line that is no refusal of this session, adds nothing."""
+def _refusal_rows(session_id, at):
+    """(rule, by_agent) of each refusal this session's guard.log holds within ONCE_WINDOW before `at`, newest first, each
+    pair once. `by_agent` is true when the line's seventh field names an agent (guard_core.log_line). It reads the log's
+    tail. A log that cannot be read, or a line that is no refusal of this session, adds nothing."""
     path = os.path.join(config_dir(), "guard.log")
     try:
         with open(path, "rb") as handle:
@@ -297,25 +299,40 @@ def _recent_refusals(session_id, at):
         return []
     found = []
     for line in reversed(text.split("\n")):
-        fields = line.split("\t")
-        if len(fields) < 6 or fields[5] != session_id or fields[2] not in REFUSALS or fields[3] in found:
+        fields = line.rstrip("\r").split("\t")  # a Windows line ends CRLF, and the last field must not keep its CR
+        if len(fields) < 6 or fields[5] != session_id or fields[2] not in REFUSALS:
+            continue
+        row = (fields[3], len(fields) > 6 and bool(fields[6]))
+        if row in found:
             continue
         try:
             logged_at = datetime.fromisoformat(fields[0])
         except ValueError:
             continue
         if logged_at.tzinfo is not None and -FUTURE_SLACK <= at - logged_at <= ONCE_WINDOW:
-            found.append(fields[3])
+            found.append(row)
     return found
 
 
+def _recent_refusals(session_id, at):
+    """The rules this session's guard.log holds a refusal of within ONCE_WINDOW before `at`, newest first, each once, whoever
+    made the call (_refusal_rows)."""
+    rules = []
+    for rule, _ in _refusal_rows(session_id, at):
+        if rule not in rules:
+            rules.append(rule)
+    return rules
+
+
 def _recent_refusal(session_id, at, rule=None):
-    """The rule of this session's most recent refusal (_recent_refusals), or with `rule` that rule as the log spells it,
-    else None."""
-    rules = _recent_refusals(session_id, at)
-    if rule is None:
-        return rules[0] if rules else None
-    return next((r for r in rules if r.lower() == rule.lower()), None)
+    """The rule a typed `override` binds to, or with `rule` that rule as the log spells it, else None. The one home of the
+    choice of refusal (owner, "the targeted bypass of the specific blocker im encountering"): with `rule` named, a refusal
+    of it by the session or by an agent. With none named, the newest refusal made by the session's own calls, else the
+    newest made by an agent, else None."""
+    rows = _refusal_rows(session_id, at)
+    if rule is not None:
+        return next((r for r, _ in rows if r.lower() == rule.lower()), None)
+    return next((r for r, by_agent in rows if not by_agent), rows[0][0] if rows else None)
 
 
 def _scoped_form(reason):
@@ -334,8 +351,8 @@ def _scoped_form(reason):
 
 
 def _write_once(session_id, path, at):
-    """The one-act override for a prompt with no rule id: bound to the rule of the session's most recent refusal when the
-    log holds one, else the blanket one-act override. Returns what _write_override returns."""
+    """The one-act override for a prompt with no rule id: bound to the rule _recent_refusal picks when the log holds a
+    refusal, else the blanket one-act override. Returns what _write_override returns."""
     return _write_override(session_id, path, "once", at + ONCE_WINDOW, _recent_refusal(session_id, at))
 
 
@@ -1330,12 +1347,17 @@ def _read_override(path):
     return kind, until, raw, rule
 
 
-def timed_live(session_id, at):
-    """True when the session holds a timed override that is live at `at`. It only reads: a one-act override is never
-    spent, and an unreadable file is no grant."""
+def timed_live(session_id, at, rule=None):
+    """True when the session holds a timed override that is live at `at`. With `rule`, a timed grant scoped to that rule
+    counts too: the owner's grant of it. It only reads: a one-act override is never spent, and an unreadable file is no
+    grant."""
     path = _path(session_id)
     read = _read_override(path) if path else None
-    return isinstance(read, tuple) and read[0] == "timed" and at < read[1]
+    if not isinstance(read, tuple) or at >= read[1]:
+        return False
+    if read[0] == "timed":
+        return True
+    return read[0] == TIMED_RULE and rule is not None and read[3].lower() == rule.lower()
 
 
 def _take_override(session_id, agent_id, at, rule=None, lifted=()):
