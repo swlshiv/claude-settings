@@ -4986,6 +4986,9 @@ def run_case(case):
 
 
 def main() -> int:
+    # Line buffering on both streams: each PASS, FAIL and case line reaches the CI log as it prints, so a hang names its case.
+    sys.stdout.reconfigure(line_buffering=True)
+    sys.stderr.reconfigure(line_buffering=True)
     print("Part 1: SessionEnd pointer, SessionStart reorient (hooks/precompact_handoff.py)")
     run_case(case_session_end_clear_writes_pointer)
     run_case(case_session_end_clear_drops_checkpoint_flag)
