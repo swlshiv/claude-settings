@@ -104,7 +104,6 @@ def _add_guard_set_dir() -> None:
 _add_guard_set_dir()
 
 from shared_names import PROJECT_FROZEN_FILES, config_dir  # noqa: E402  stdlib only
-from cap_deadline import expiry_location, instant_of  # noqa: E402  the one reader of `_agentCapUntil`, stdlib only (hooks/cap_deadline.py)
 
 # The guard is imported lazily, by `_load_guard`, so a call where nothing changed exits on the
 # stdlib alone (see `unchanged`). GUARD_UNDER_TEST points the suite at another copy of the guard,
@@ -429,6 +428,8 @@ def expiry_problem(content, clock=None) -> str:
     the fixture and once more, later, inside this function, are never the same instant, so no
     fixture could otherwise land ON the boundary rather than near it.
     """
+    # Imported here, not at the top: a call that changes no watched file never reads a deadline, and the fast exit loads only the stdlib and shared_names.
+    from cap_deadline import expiry_location, instant_of  # the one reader of `_agentCapUntil` (hooks/cap_deadline.py)
     where, raw = expiry_location(content)
     if where is None:
         return "missing"
@@ -690,6 +691,7 @@ def _test_clock():
     raw = os.environ.get(TEST_CLOCK_ENV)
     if not raw:
         return None
+    from cap_deadline import instant_of  # lazy, as in `expiry_problem`
     return instant_of(raw)
 
 
