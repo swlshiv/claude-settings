@@ -25,11 +25,11 @@ These read history, so they stay at `fetch-depth: 0`, each with its reader named
 
 ## What was cut
 
-The other 40 checkouts in `checks.yml` run suites over the head tree and keep the default depth. A suite that builds its own fixture repo reads that repo, not the checkout's history.
+`checks.yml` has 52 checkouts. Before this change 46 were at depth 0 and 6 were at the default depth (`nightly-skip`, `push-skip`, `checks-shoot`, the page job, `all-jobs-passed` and `ci-done`, so this change left them alone). The change cut 40 of the 46, and 6 stay at depth 0. The 40 run suites over the head tree and now keep the default depth. A suite that builds its own fixture repo reads that repo, not the checkout's history.
 
 A green run does not prove a suite free of history reads. A suite that skips its rows on a shallow clone, as `lint/test_stale_cites.py` does, stays green on the default depth with its rows skipped. The cut therefore rests on reading each suite for history reads and for shallow-clone skips, and the PR run only catches a suite that fails on a shallow clone. The fix for a reader found later is to name it and restore depth 0, never to weaken the test.
 
-A PR run runs a macOS or Windows job only when `scope` sets that job's flag (the `if:` on its checkout), so a job whose flag stays off was traced by reading and not run. Read which jobs the PR run started before counting it as their proof. A dispatched full run after the merge runs every job.
+A PR run does not start every macOS and Windows job. The five macOS jobs and the Windows jobs `pointer-windows`, `checks-windows` and `checks-windows-sweep` start only when `scope` sets their flag. The other 17 Windows jobs (`checks-windows-guard` to `-5`, `checks-windows-merge` to `-10`, `checks-windows-rest` and `-2`) start on every ready PR, since their checkout `if:` is the draft guard alone. A flag-gated job whose flag stays off was traced by reading and not run, so read which jobs the PR run started before counting it as their proof. A dispatched full run after the merge runs every job.
 
 Kind: process
 Home: skills/ci-hygiene/SKILL.md
