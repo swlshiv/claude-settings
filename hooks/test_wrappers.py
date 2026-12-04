@@ -281,6 +281,20 @@ def make_stubs(root):
     return alias_dir, real_dir
 
 
+def make_exe_stubs(root):
+    """This PC's shape, with Windows file names: the WindowsApps folder holds the python3.exe and python.exe aliases, each
+    printing ALIAS and exiting 9, and the real folder holds one python.exe that prints REAL."""
+    alias_dir = os.path.join(root, "WindowsApps")
+    real_dir = os.path.join(root, "real")
+    for d, names, body in ((alias_dir, ("python3.exe", "python.exe"), "echo ALIAS\nexit 9"),
+                           (real_dir, ("python.exe",), "echo REAL")):
+        for name in names:
+            path = os.path.join(d, name)
+            write_file(path, "#!/bin/sh\n%s\n" % body)
+            os.chmod(path, 0o755)
+    return alias_dir, real_dir
+
+
 # Git for Windows' bin/sh.exe puts /usr/bin (the real uname) ahead of PATH. A row that calls uname would
 # then see MINGW whatever stub is on PATH. This prefix sets PATH again, in POSIX form, before the row runs.
 PATH_FIRST = 'if command -v cygpath >/dev/null 2>&1; then PATH=$(cygpath -up "$STUB_PATH"); export PATH; fi; '
@@ -306,10 +320,12 @@ def launcher_real_ok(r):
     return ok, "exit %d; stdout %r; stderr %s" % (r.returncode, r.stdout.strip()[:120], r.stderr.strip()[:120])
 
 
-def case_launcher(h, script, alias_first):
+def case_launcher(h, script, alias_first, exe=False):
+    """exe names the stubs as Windows names them (make_exe_stubs): the PATH holds python.exe files, and a skipped alias
+    must not hide the real python.exe in the next folder. Without exe, the plain names of make_stubs."""
     def check():
         with tempfile.TemporaryDirectory() as stubs:
-            alias_dir, real_dir = make_stubs(stubs)
+            alias_dir, real_dir = make_exe_stubs(stubs) if exe else make_stubs(stubs)
             path = os.pathsep.join([alias_dir, real_dir]) if alias_first else real_dir
             r = run_launcher(h, script, path)
         return launcher_real_ok(r)
@@ -838,6 +854,35 @@ def ci_no_cat_case():
     return check
 
 
+FORK_TEXT = "$(command -v"  # a subshell fork that asks the PATH for one candidate name's file
+
+
+def forks_per_name(command):
+    return FORK_TEXT in command
+
+
+def no_fork_case():
+    """Every python hook wrapper holds no $(command -v) subshell. A text check, a proxy for the fork (test-practices P1): the
+    stand-in log counts programs, and a subshell fork is not a program start. The scope is checked first (P7)."""
+    def check():
+        wrappers = launcher_wrappers()
+        if not wrappers:
+            return False, "scope: no python hook wrapper found in settings.json"
+        bad = [i for i, _s, h in wrappers if forks_per_name(command_of(h))]
+        return not bad, "%d of %d python hook wrappers fork $(command -v) per candidate name, e.g. %s" % (
+            len(bad), len(wrappers), bad[:1])
+    return check
+
+
+def no_fork_control_case():
+    """Green control beside no_fork_case: the same predicate passes a walk with no subshell and flags the subshell form."""
+    def check():
+        clean = not forks_per_name('for p in python3 python; do exec "$p" "$g"; done')
+        flagged = forks_per_name('c=$(command -v "$p") || continue')
+        return clean and flagged, "walk without a subshell passes: %s; subshell form flagged: %s" % (clean, flagged)
+    return check
+
+
 def ci_no_grep_pipe_case():
     """The bash path of ci_wake's gate pipes to no grep: under bash, the match is [[ =~ ]]."""
     def check():
@@ -912,6 +957,8 @@ def wrapper_start_cases():
     ci += [
         ("ci_wake: a plain Bash call starts no cat, grep, uname or python process", ci_plain_starts_case()),
         ("ci_wake: the bash path holds no $(cat)", ci_no_cat_case()),
+        ("no subshell fork: every python hook wrapper holds no $(command -v)", no_fork_case()),
+        ("no subshell fork control: a walk with no subshell passes the same check", no_fork_control_case()),
         ("ci_wake: the bash path pipes to no grep", ci_no_grep_pipe_case()),
         ("ci_wake: each handler keeps timeout 3600 and asyncRewake true", ci_keeps_async_case()),
     ]
@@ -945,6 +992,11 @@ def build_cases():
         cases.append(("launcher control %s: real python alone runs REAL" % i, case_launcher(h, s, False)))
     for i, s, h in launcher_wrappers():
         cases.append(("launcher %s: WindowsApps python3 skipped, REAL runs" % i, case_launcher(h, s, True)))
+    for i, s, h in launcher_wrappers():
+        cases.append(("launcher exe control %s: real python.exe alone runs REAL" % i, case_launcher(h, s, False, exe=True)))
+    for i, s, h in launcher_wrappers():
+        cases.append(("launcher exe %s: WindowsApps python.exe ahead of real python.exe, alias skipped, REAL runs" % i,
+                      case_launcher(h, s, True, exe=True)))
     cases.append(("launcher alias-only guards: exit 2 with no-python remedy, no ALIAS", check_alias_only_guards))
     cases.append(("launcher alias-only advisory: exit 0, no ALIAS", check_alias_only_advisory))
     cases.append(("no advisory entry carries onFailure", check_advisory_no_onfailure))
@@ -975,9 +1027,17 @@ def build_cases():
     return cases
 
 
+def name_filters(argv):
+    """The texts that `--name TEXT` names, in order. A case runs when its name holds one of them; with none, every case runs."""
+    return [argv[i + 1] for i, arg in enumerate(argv[:-1]) if arg == "--name"]
+
+
 def main():
     # `--starts` runs only the wrapper-start cases. The guard-split cases launch test_guard.py whole, which is slow.
     cases = wrapper_start_cases() if "--starts" in sys.argv[1:] else build_cases()
+    filters = name_filters(sys.argv[1:])
+    if filters:
+        cases = [(name, fn) for name, fn in cases if any(text in name for text in filters)]
     if case_runner_test.no_cases_exit(cases, "test_wrappers"):
         return 1
     failed = 0
