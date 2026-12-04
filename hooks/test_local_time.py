@@ -976,14 +976,37 @@ def guard_core_module():
     return guard_core
 
 
-def seed_refusal(cfg, rule, age=SCOPED_RECENT, session=OV_SESSION):
+LF, CRLF = "\n", "\r\n"
+SEED_EOL = CRLF  # the ending the real writer leaves on Windows (guard_core.append_log_line, a text-mode append)
+
+
+def seed_refusal(cfg, rule, age=SCOPED_RECENT, session=OV_SESSION, eol=SEED_EOL):
     """Write one guard.log refusal of `rule`, `age` before OV_NOW. The line is guard_core.log_line's, with only its stamp
-    replaced by an explicit UTC offset, so no test reads the machine's zone."""
+    replaced by an explicit UTC offset, so no test reads the machine's zone. It ends with `eol`, CRLF by default, so the
+    session column of a seeded line ends in a carriage return as a real Windows line does."""
     guard_core = guard_core_module()
     _, rest = guard_core.log_line("Bash", "deny", rule, SCOPED_MATCHED, session=session).split("\t", 1)
     os.makedirs(cfg, exist_ok=True)
     with open(os.path.join(cfg, "guard.log"), "a", encoding="utf-8", newline="") as handle:
-        handle.write((OV_NOW - age).isoformat(timespec="seconds") + "\t" + rest + "\n")
+        handle.write((OV_NOW - age).isoformat(timespec="seconds") + "\t" + rest + eol)
+
+
+def ov_pass_body(cfg, session=OV_SESSION):
+    """The session's override file as it was written (kind, rule, until, id), or None when it is missing or unreadable."""
+    try:
+        with open(os.path.join(cfg, "state", "override", session + ".json"), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def reader_found(cfg, at=OV_NOW):
+    """The rules override._recent_refusals reads from this config's guard.log for OV_SESSION, in process."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import override
+    with config_dir_env(cfg), local_now(at):
+        return override._recent_refusals(OV_SESSION, at)
 
 
 def refuse_here(cfg, rule, agent=None, vetoed=False, at=OV_NOW):
@@ -1171,6 +1194,37 @@ def case_bare_override_binds_to_the_most_recent_refusal():
     lifted, reason = refuse_here(cfg, newer)
     check("bare override: the older rule's refusal did not spend the grant", lifted,
           "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_crlf_log_line_session_column_is_the_id():
+    # guard.log is read on \n. A Windows line ends \r\n, so its session column reads "<id>\r" unless the reader strips the
+    # carriage return, and then no line is this session's. The LF row is the control: the same refusal is read.
+    for eol_name, eol in (("LF control", LF), ("CRLF", CRLF)):
+        cfg = ov_cfg()
+        seed_refusal(cfg, SCOPED_A, eol=eol)
+        found = reader_found(cfg)
+        check("crlf: %s: the reader finds the refusal for its session" % eol_name, found == [SCOPED_A],
+              "reader found %r for session %r; the line's session column is %r" % (
+                  found, OV_SESSION, ov_log(cfg)[-1].split("\t")[-1]))
+
+
+def case_crlf_log_lines_bind_scoped_grants():
+    # The bare, rule-id and timed forms bind their rule from a CRLF line as from an LF line. The LF rows pass on the old
+    # reader, so a red CRLF row is the line ending alone.
+    forms = (("override " + SCOPED_A, "once-rule", SCOPED_A),
+             ("override", "once-rule", SCOPED_A),
+             ("override " + SCOPED_A + " 15m", "timed-rule", SCOPED_A))
+    for eol_name, eol in (("LF control", LF), ("CRLF", CRLF)):
+        for prompt, want_kind, want_rule in forms:
+            cfg = ov_cfg()
+            seed_refusal(cfg, SCOPED_A, eol=eol)
+            ov_type(cfg, prompt)
+            body = ov_pass_body(cfg) or {}
+            got = (body.get("kind"), body.get("rule"))
+            check("crlf: %s: %r writes a %s grant of %s" % (eol_name, prompt, want_kind, SCOPED_A),
+                  got == (want_kind, want_rule),
+                  "want %r, got %r; files %r; the reader found %r" % (
+                      (want_kind, want_rule), got, ov_pass_files(cfg), reader_found(cfg)))
 
 
 def case_one_act_grant_lifts_an_agents_call():
@@ -4645,6 +4699,8 @@ def suite_cases():
         case_scoped_one_act_lifts_its_rule_then_is_spent,
         case_scoped_grant_leaves_another_rule_unlifted_and_unspent,
         case_bare_override_binds_to_the_most_recent_refusal,
+        case_crlf_log_line_session_column_is_the_id,
+        case_crlf_log_lines_bind_scoped_grants,
         case_one_act_grant_lifts_an_agents_call,
         case_one_grant_covers_a_repeat_of_its_rule_in_one_call,
         case_vetoed_rule_is_not_lifted_by_a_grant_for_it,
