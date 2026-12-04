@@ -10,8 +10,12 @@ to the repo (`rule:building-land-design-or-abandon` had no mechanism).
 (predicate-is-the-act).
 
 - Each section of a memory file that this session wrote needs a `home:` line. The value is
-  `process-only`, or a repo-relative path to a file that the tree of some branch holds now. A brief is
-  not a home, because it is not tracked. `MEMORY.md`, the index, is exempt.
+  `process-only`, or a repo-relative path to a file that the tree of some branch holds now, a ledger
+  branch left out. A brief is not a home, because it is not tracked. `MEMORY.md`, the index, is exempt.
+- A ledger ref is no home. A ref with a `ledger` path segment (`LEDGER_REF_PREFIX` in `hooks/ruling_home.py`),
+  an archived copy included, answers no home read, so a file that only a ledger branch holds does not
+  resolve. A branch whose name only starts with `ledger` (`ledger-notes`) still counts. This is the Sim
+  Manager's reading of decisions gripe-loop and memory-is-never-a-rulings-only-home, not an owner ruling.
 - The hook checks only that the value resolves. It never compares text, so a paraphrase cannot
   make it cry wolf.
 - When git or the transcript cannot be read, the hook stands down with no refusal

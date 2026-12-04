@@ -17,7 +17,7 @@ a turn end in these cases:
     (KIND_WORDS: the home each kind without a file home takes);
   - a ruling or task item, open or closed, whose home is not a file under a home of its kind
     (HOME_KINDS, paths from lint/layout.py for the repo of the hook's cwd) that some branch's tree
-    holds (ruling_home.value_resolves). Memory and the handoff hold only in-flight notes, so they
+    holds, a ledger branch left out (ruling_home.value_resolves). Memory and the handoff hold only in-flight notes, so they
     never count for these two kinds (rule building-memory-is-short-term). A home outside them is
     reported as "<path> is not a tracked <kind> home", with the homes listed (kind_homes). A task item,
     open or closed, may instead name `step:<slug>`: it passes when roadmap/data/steps/<slug>.json is a blob
@@ -101,7 +101,7 @@ a turn end in these cases:
     shared template). Cost: one regex per block plus the transcript read the guard already makes, and one
     cat-file per step home, inside the Stop process. No process, timer or file. A repo, layout or git read that
     fails passes the block;
-  - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks,
+  - inbox-close-needs-home. A closed note needs a home that is a file some branch tracks (a ledger branch does not count),
     `step:<slug>` (roadmap/data/steps/<slug>.json, resolved by ruling_home.value_resolves), `page:<n>`
     or `not-a-grant`. `noted` and `process-only` are not one. An item is closed by `[closed]` as a
     whole token after the home, with trailing text allowed (CLOSED_TOKEN), or by `[closed]` at the
@@ -581,7 +581,7 @@ class Homes:
         if reason:
             return reason
         if not ruling_home.value_resolves(rel, root):
-            return "%s [%s]: its home is not a file that git tracks on any branch" % (item_id, kind)
+            return "%s [%s]: its home is not a file that git tracks on any branch but a ledger branch" % (item_id, kind)
         return None
 
     @staticmethod
