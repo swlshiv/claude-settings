@@ -6370,7 +6370,7 @@ def draft_step(root, cfg, n, host, info, merge_main=False):
 
                 def send():  # the one push of the step: HEAD holds the tool's own commits only (the merge of the base, the page), in a worktree cut from the head
                     nonlocal sent
-                    push_branch(wt, info["branch"])
+                    push_branch(wt, info["branch"], cite=DEBT_CITE)
                     sent = True
                     if merged:
                         say(f"merge: the merge of {base} pushed to {info['branch']}.")
