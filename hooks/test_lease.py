@@ -891,6 +891,7 @@ ITEM7_POLL_S = 5.0  # item 7 of the CPU queue's plan: a waiting run polls the st
 SIM_BOOT_SKIP = "the case's xcrun, xcodebuild and swift stand-ins are POSIX shell scripts (RAN_SHIM), so the case runs on POSIX only"
 TERM_SKIP = "POSIX only: the command kills itself with TERM, which Windows reports as exit 15, not 143"
 INT_SKIP = "POSIX only: a SIGINT sent with send_signal is not delivered on Windows, which has no console group here"
+TREE_SKIP = "POSIX only: the case reads a grandchild's state with ps and ends a tree with signals, which Windows has no use for here"
 # RAN_SHIM is a stand-in tool (xcrun, xcodebuild, swift): it leaves the file named by $RAN_MARK behind, so a case reads whether the command ran.
 RAN_SHIM = '#!/bin/sh\ntouch "$RAN_MARK"\n'
 # PY_LATCH is one run's command: it leaves `started` behind, writes `<label>-start` to the events file, holds until the latch file exists,
@@ -920,6 +921,15 @@ PY_WRAP = ("import os, subprocess, sys\n"
            "    handle.write('%d\\n' % grand.pid)\n"
            "os.replace(tmp, pid_file)\n"
            "sys.exit(grand.wait())\n")
+# STOP_LANDED_BODY sets the stop flag just before the run starts its child, the grant-to-start window. The run TERMs the child at once.
+# The queue and what it starts ignore TERM (an ignored signal survives exec), so only the KILL after KILL_GRACE_S ends them.
+STOP_LANDED_BODY = ("import signal\n"
+                    "_real_run_cmd = q.run_cmd\n"
+                    "def _run_cmd_stop_landed(cmd, slot, cost=None):\n"
+                    "    signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                    "    q._child['got'] = signal.SIGTERM\n"
+                    "    return _real_run_cmd(cmd, slot, cost)\n"
+                    "q.run_cmd = _run_cmd_stop_landed\n")
 # LAUNCH runs one case's call in a child Python process: the queue module as q, argparse, the lease module (a case may patch it).
 LAUNCH = ("import argparse, sys\n"
           "sys.path.insert(0, %(hooks)r)\n"
@@ -1696,6 +1706,19 @@ class CompileGiveBackTest(CompileCase):
                 code = self.give_back(label, "0", signal_to_run=sig, via="main", tree=True)
                 self.assertNotEqual(code, 0, "the run exited 0 after %s" % name)
                 self.assert_grandchild_gone(label, "the run took %s and ended its child, but the child's grandchild ran on" % name)
+
+    @unittest.skipIf(os.name == "nt", TREE_SKIP)
+    def test_a_stop_landing_as_the_child_starts_leaves_the_grandchild_to_the_kill_after_the_grace(self):
+        """The grant-to-start window: the stop lands as the run starts its child, so the run TERMs the child at once. The child and its
+        grandchild ignore TERM, so the KILL after KILL_GRACE_S must reach the grandchild too (the same pids the TERM reached)."""
+        self.need_queue()
+        self.slots(1)
+        holder = self.spawn("S", [], self.tree_cmd("S"), via="main", body=STOP_LANDED_BODY)
+        self.wait_for("S-start")
+        self.assertIsNone(holder.poll(), "scope: the run ended before its grandchild started, so the KILL had no grandchild to reach")
+        rc = self.finish(holder)
+        self.assertEqual(rc, 143, "control: the run did not end 143 after its stop: rc=%s %s" % (rc, self.text("S")))
+        self.assert_grandchild_gone("S", "the KILL after the grace reached the child but not its grandchild, which ran on")
 
 
 class CompileSlotCountTest(CompileCase):
