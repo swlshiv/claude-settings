@@ -1,3 +1,12 @@
+## #4293 merged 6eefb9962, 11:14 CST Dec 4 (Mac lane)
+
+13 files the sim-test suite reads outside hooks/ now set the shell_macos scope flag, so an edit to any of them runs the suite on the pull request. The files: janitor/sweep.py, janitor/temp_sweep.py, and 11 lint/ modules. The scope test now walks every folder on the suite's import path (lint/test_ci_scope.py), and the stale comments in ci-scope.sh, touched-tests.py and test_sim_test.sh are fixed. The two notes it made stale (sim-suite-walk-hooks-only, sim-suite-comments-checks-rest) are deleted.
+
+- Agents: test-author (red walk case; re-pointed the clause-parser case; janitor assert), builder (list arm; comments; note deletes), reviewer round 1 PASS, fix check PASS (sonnet).
+- Pace: 1 h 40 min from first lane commit (09:34) to merge. 17 agents, at most 2 at once. 1 min with no agent running. Load-brake refusals: none.
+- Still open: F1, narrow the ci-scope.sh hooks/* arm to the closure (note sim-suite-hooks-arm-scope; its line cites moved). Stale: lint/test_ci_scope.py:815 says duo-fold runs "in the shell-macos job only, like bin/sim-test".
+- In flight: PR 4295 (test commits name the case they extend, step:tests-extend-first-prior-test-line). Round 2 passed; fix check running.
+
 ## #4291 merged 4228ca096, 09:58 CST Dec 4 (Mac lane)
 
 Docs-only: notes for PR 4288's review findings. New notes sim-suite-hooks-arm-scope (F1), sim-suite-comments-checks-rest (F2), sim-suite-walk-hooks-only (F3, corrected: the walk followed hooks/ only, so 13 lint/ and janitor/ files the suite reads set no flag). test-comments-old-macos-counts rewritten in place. Merged on checks, no review (docs-only).
