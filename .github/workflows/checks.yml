@@ -3632,8 +3632,8 @@ jobs:
           job: checks-windows-sweep
 
   # Split in two by R62 (step ci-linux-windows-once): the job took 30.1 to 31.7 min on the batch PR runs 43234925158 and 43288661492, and
-  # the cost is Windows process start, so a split is a bandaid. Each suite runs in exactly one of checks-windows-rest and
-  # checks-windows-rest-2 (lint/test_windows_rest_split.py).
+  # the cost is Windows process start, so a split is a bandaid. checks-windows-rest-2 split again into -2 and -3 for wall time (ruling 70a, owner,
+  # 11:46 CST Dec 3, 2026). Each suite runs in exactly one of checks-windows-rest, -2 and -3 (lint/test_windows_rest_split.py).
   checks-windows-rest:
     runs-on: windows-latest
     needs: scope
@@ -3792,7 +3792,7 @@ jobs:
         with:
           job: checks-windows-rest
 
-  # The second half of the Windows rest suites, from the Guard wrappers suite on. Same scope flag and step shape as checks-windows-rest.
+  # The second part of the Windows rest suites: the Guard wrappers, verdict runner, janitor and record stamp suites. Same scope flag and step shape as checks-windows-rest.
   checks-windows-rest-2:
     runs-on: windows-latest
     needs: scope
@@ -3819,53 +3819,9 @@ jobs:
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_wrappers.py
 
-      - name: Session start notice suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python hooks/test_session_start.py
-
       - name: Start check suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
         run: python hooks/test_start_check.py
-
-      - name: Refusal settle fixture suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_refusal.py
-
-      - name: Stop-hook guard fixture suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard.py
-
-      - name: Stop-hook question route suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_route.py
-
-      - name: Stop-hook stamped copy suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_stamped.py
-
-      - name: Stop-hook route row falsifier suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_falsifier.py
-
-      - name: Stop-hook hand-off cite suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_handoff.py
-
-      - name: Clause parser suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_clause.py
-
-      - name: Stop-hook cannot-claim suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_cannot.py
-
-      - name: Stop-hook landing fixture suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_landing.py
-
-      - name: Stop-hook owner-safe reason suite
-        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
-        run: python lint/test_report_guard_remedy.py
 
       - name: Ruling home fixture suite
         if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
@@ -3923,6 +3879,81 @@ jobs:
         with:
           job: checks-windows-rest-2
 
+  # The third part of the Windows rest suites, split out of checks-windows-rest-2 for wall time (ruling 70a, owner, 11:46 CST Dec 3, 2026):
+  # the Session start notice suite and the Stop-hook suites. It reads checks-windows-rest-2's scope flag, which repeats the rest flag.
+  checks-windows-rest-3:
+    runs-on: windows-latest
+    needs: scope
+    if: ${{ (github.event_name != 'push') && needs.scope.outputs.records_only_skip != 'true' }}
+    # Cap 60 min, provisional and unmeasured: see checks-windows-rest (decision ci-job-caps).
+    timeout-minutes: 60   # provisional
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+
+      - uses: actions/setup-python@e797f83bcb11b83ae66e0230d6156d7c80228e7c # v6.0.0
+        if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+        with:
+          python-version: "3.15"
+
+      - name: Session start notice suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python hooks/test_session_start.py
+
+      - name: Refusal settle fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_refusal.py
+
+      - name: Stop-hook guard fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard.py
+
+      - name: Stop-hook question route suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_route.py
+
+      - name: Stop-hook stamped copy suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_stamped.py
+
+      - name: Stop-hook route row falsifier suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_falsifier.py
+
+      - name: Stop-hook hand-off cite suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_handoff.py
+
+      - name: Clause parser suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_clause.py
+
+      - name: Stop-hook cannot-claim suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_cannot.py
+
+      - name: Stop-hook landing fixture suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_landing.py
+
+      - name: Stop-hook owner-safe reason suite
+        if: ${{ ((github.event_name != 'pull_request' || !github.event.pull_request.draft) && !cancelled() && (needs.scope.outputs.checks_windows_rest_2 == 'true' || github.event_name != 'pull_request')) && needs.scope.outputs.records_only_skip != 'true' }}
+        run: python lint/test_report_guard_remedy.py
+
+      # A red job wakes the watching session at once; ci-done names any the step could not.
+      - name: Wake the batch runner (red job)
+        if: ${{ failure() && github.event_name == 'pull_request' }}
+        uses: $/actions/ci-done-comment
+        with:
+          job: checks-windows-rest-3
+
   # The rollup check. Main requires no check (merge.requiredChecks "none"); a repo set up with protect.py requires this one. It fails on a needed job that failed, was cancelled or was
   # skipped, so every needed job runs on a ready PR and puts its scope condition on its steps, never on the job. There are three
   # exceptions. The five macOS jobs start on a dispatch and a daily that runs only (owner, 01:33 CST Nov 16), so a PR skips
@@ -3965,6 +3996,7 @@ jobs:
       - checks-windows-merge
       - checks-windows-rest
       - checks-windows-rest-2
+      - checks-windows-rest-3
       - checks-windows-sweep
     if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     timeout-minutes: 5
@@ -4035,6 +4067,7 @@ jobs:
       - checks-windows-merge-10
       - checks-windows-rest
       - checks-windows-rest-2
+      - checks-windows-rest-3
       - checks-windows-sweep
       - all-jobs-passed
     if: ${{ (!cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft) && needs.scope.outputs.records_only_skip != 'true' }}
