@@ -340,5 +340,33 @@ class WaitsAndWorkTest(CompileCpuCase):
         self.assertFalse(os.path.exists(os.path.join(self.config, "state", "compile-queue.log")), "a refused --work label wrote a log line")
 
 
+class CpuWaitTest(CompileCpuCase):
+    """The compile queue waits while the CPU is over its row (owner B1 a, 18:02 CST Dec 3 2026: the brake's compile-queue
+    action is "wait"). Two stand-ins are injected, so no case reads this host's load or platform: COMPILE_QUEUE_LOAD_PER_CPU
+    is the 5-minute load per CPU, and COMPILE_QUEUE_PLATFORM is the platform whose row judges it. Whether the command ran
+    is read from a marker file the command writes, so the case needs no message text from the queue."""
+
+    def run_at(self, marker_name, per_cpu, platform):
+        """Runs `run` with the reading and platform injected. Returns (the process, whether the command ran)."""
+        marker = os.path.join(self.config, marker_name)
+        proc = self.run_queue([], [sys.executable, "-c", "import sys; open(sys.argv[1], 'w').close()", marker],
+                              COMPILE_QUEUE_LOAD_PER_CPU=per_cpu, COMPILE_QUEUE_PLATFORM=platform, COMPILE_QUEUE_WAIT_S="0.5")
+        return proc, os.path.exists(marker)
+
+    def test_a_run_waits_and_does_not_start_its_command_at_a_darwin_load_per_cpu_of_4_0(self):
+        proc, ran = self.run_at("ran-under", "3.9", "darwin")
+        self.assertTrue(ran, "scope: the command did not run at a darwin load per CPU of 3.9, under the row's limit of 4.0, "
+                             "so the 4.0 case below proves nothing: %s" % proc.stderr.strip())
+        self.assert_exit(proc, 0)
+        proc, ran = self.run_at("ran-at", "4.0", "darwin")
+        self.assertFalse(ran, "the command ran at a darwin load per CPU of 4.0 (the row's limit): the queue must wait, not start it")
+        self.assertNotEqual(proc.returncode, 0, "exit 0 at a darwin load per CPU of 4.0: a run that waits must not read as granted")
+
+    def test_control_a_platform_with_no_row_judges_no_cpu(self):
+        proc, ran = self.run_at("ran-linux", "9.0", "linux")
+        self.assertTrue(ran, "the command did not run on linux at 9.0 per CPU: linux has no CPU row, so it judges no CPU")
+        self.assert_exit(proc, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
