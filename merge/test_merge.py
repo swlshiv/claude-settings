@@ -4499,6 +4499,15 @@ d = os.environ["FAKE_GH_DIR"]; a = sys.argv[1:]
 sp = os.path.join(d, "state.json"); S = json.load(open(sp))
 def save(): json.dump(S, open(sp, "w"))
 def note(name, line): open(os.path.join(d, name), "a").write(line + "\n")
+def label_call(a):  # a case sets S label_calls: each call's argv, and its caller's token as a label, in labels.log. owner: the token a seeded login holds; none: no token in the env; other: any else. The value is never written, and the --input file is read here, since Host.api deletes it after the call.
+    seeded = list((S.get("auth_tokens") or {}).values())
+    tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
+    label = "none" if not tok else "owner" if tok in seeded else "other"
+    body_has = None
+    if "--input" in a:
+        try: body_has = any(t in open(a[a.index("--input") + 1], encoding="utf-8").read() for t in seeded)
+        except OSError: body_has = None
+    open(os.path.join(d, "labels.log"), "a").write(json.dumps({"argv": a, "label": label, "input_has_token": body_has}) + "\n")
 def git(*c):  # subprocess is imported here, not at the top: most calls never start git, and the import is a measurable part of a start (a Windows .cmd shim pays it per call)
     import subprocess
     return subprocess.run(["git", *c], capture_output=True, text=True, cwd=S["other"]).stdout.strip()  # the "other" clone shares origin with the test's checkout, and gh runs wherever the caller does
@@ -4569,6 +4578,8 @@ def graphql():
     note("graphql.log", " ".join(a))
     print(GRAPHQL_403); sys.exit(1)
 
+if S.get("label_calls"):
+    label_call(a)
 if a[:1] != ["api"]:
     note("calls.log", " ".join(a))
     hold(" ".join(a[:2]))
@@ -4585,6 +4596,13 @@ if a[:1] != ["api"]:
         print(run_list_json(next_runs(commit or feat_head()), commit or feat_head(), a))
         sys.exit(0)
     if a[:2] == ["run", "watch"]:
+        sys.exit(0)
+    if a[:1] == ["auth"]:  # `gh auth token --user <login>` prints the login's seeded token, or exits 1 when none is seeded; any other auth call (gh auth switch) only logs
+        if a[1:2] == ["token"]:
+            tok = (S.get("auth_tokens") or {}).get(a[a.index("--user") + 1] if "--user" in a else "")
+            if tok is None:
+                sys.stderr.write("no token found for that user\n"); sys.exit(1)
+            print(tok); sys.exit(0)
         sys.exit(0)
     graphql()  # gh pr ..., gh repo view, any other command: GraphQL
 
@@ -4775,6 +4793,8 @@ try:
             answer_list(cur["check_runs"], "check_runs", {"total_count": len(cur["check_runs"])})
         answer_list(cur["statuses"], "statuses", {"state": combined_state(cur["statuses"]), "sha": sha, "total_count": len(cur["statuses"])})
 
+    elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and S.get("post_rejects_token") and os.environ.get("GH_TOKEN"):  # a case's rejected token: a post that carries GH_TOKEN gets GitHub's 401 and keeps no comment; a post with none goes through
+        raise Refused(api_error(401, "Bad credentials"))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel) and refused(S.get("post_fail"), rel.split("/")[1]):  # a case's failed post: the text gh prints, and no comment kept
         raise Refused(refused(S["post_fail"], rel.split("/")[1]))
     elif method == "POST" and re.fullmatch(r"issues/\d+/comments", rel):  # a comment a lane posts (Host.post_comment): kept in the state, as GitHub files it
