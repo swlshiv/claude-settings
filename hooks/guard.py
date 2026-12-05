@@ -117,6 +117,11 @@ Shell tools (Bash, PowerShell), in judge_shell order:
   check-timeout        deny. A `merge --lane-lint` run in the foreground with a time limit set, or in the
                        background under a time limit below its bound. A run with no limit passes.
                        (background-check-through-verdict)
+  agent-full-lint      deny. A call from an agent that runs a full local check: `cheap-lints` with no `--diff`
+                       (also `.cmd`, `python bin/cheap-lints`, chained, in the background or inside `verdict`),
+                       `merge <N> --fast-checks`, or `ci-job ... --lint`. The session's own call passes, and so does
+                       text that only names a command (a quoted string, a heredoc body, a comment). The reason names
+                       the diff-scoped run and the PR's own base. (lanes-run-no-full-ci-job)
   fg-bash-while-bg     deny. A foreground call that can run long (a test, lint, merge, build or install, or a time
                        limit over 60000 ms), while this session has a background command or agent running, read from
                        the transcript. A call from an agent, a missing transcript and a failed read allow.
@@ -395,9 +400,12 @@ Other tools, in `judge` order:
   spawn-searches-existing-builds
                        deny. A builder or test-author Agent or Task spawn, a `create_session` tagged cs-build:lane and a
                        lane brief (a `send_message` whose first line after any Grant line starts `Lane brief:`) whose text
-                       has no `Prior work:` line with text after the colon, outside a fence. A bare line counts as none. A
-                       reviewer, an Explore and any other role pass. The text alone decides: nothing is read from GitHub.
-                       An override lifts it. (spawn-searches-existing-builds)
+                       has no `Prior work:` line that names something, outside a fence. An empty or placeholder line
+                       (nothing, `n/a`, a dash, `tbd`) is refused. A `none found` passes only as `none found for <words>`, and
+                       only when the session transcript shows a pull-request listing in every state and a branch or main
+                       search for those words; a test-author none needs a 0-hit item-search of the test suite instead. A
+                       named line passes with no read. A reviewer, an Explore and any other role pass. An override lifts it.
+                       (spawn-searches-existing-builds)
   agent-role-model     deny. A spawn whose model ranks above its role's row in the decision record
                        (haiku < sonnet < opus), or that names no model where the role has no `model:`
                        pin and no default model is set. An Explore whose brief's first line
@@ -723,7 +731,7 @@ while True:
             HOOK_BYPASS_REASON, conflict_markers_hit, hook_bypass_hit, octopus_push_hit, red_run_reason, _push_calls, gh_write_of, merge_call_of, merge_check, merge_check_reason, merge_tool_merges, merge_tool_target, record_writer_hit,
             records_page_hit, repo_proof_hit, role_proof_hit, lane_ready_hit, lane_mcp_ready_hit, self_role_child_hit, self_role_hit,
             settings_roots,  # noqa: F401  re-export: tests patch guard.settings_roots
-            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, PRIOR_WORK_REASON, prior_work_lane_hit, prior_work_named, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
+            DEFAULT_RECORD_BRANCH, record_reason, TRUST_REASON, archive_hit, brief_hit, brief_roster_hit, prior_work_agent_hit, prior_work_lane_hit, header_time_hit, step_dup_hit, step_pr_hit, target_roster_hit, trust_card_hit, written_time_hit,
             BRIEF_ID_REASON, BRIEF_TOPIC_REASON, STEP_DUP_REASON,
             undrafted_pr_create, uses_merge_tool, ready_page_hit, ready_mark_hit, ready_push_hit, create_pr_link_hit,
         )
@@ -753,9 +761,9 @@ while True:
         from guard_argv import PROCESS_ARGS_REASON, process_args_hit
         _loading = "guard_stream"
         from guard_stream import (
-            BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
+            AGENT_FULL_LINT_REASON, BACKGROUND_END_REASON, CHECK_TAIL_REASON, CHECK_TIMEOUT_TEMPLATE, FG_BACKGROUND_REASON, LIVE_STREAM_REASON, LN_DESCENDS_REASON,
             NARRATED_TAIL_REASON, PATTERN_POLLER_REASON, PIPE_HIDES_GIT_FAILURE_REASON, VERDICT_PIPE_REASON, WAITER_REASON,
-            background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
+            agent_full_lint_hit, background_end_hit, background_work_running, check_tail_hit, check_timeout_hit, check_timeout_limit_text, fg_long_hit,
             live_stream_hit, ln_descends_hit,
             loop_condition_polls_a_pattern, narrated_tail_hit, pipe_hides_git_failure_hit, verdict_pipe_hit, waiter_verdict,
         )
@@ -1860,13 +1868,6 @@ def brief_claim_hit(tool: str, tool_input) -> list:
     if tool not in SPAWN_TOOLS or role_key(tool_input.get("subagent_type")) not in BRIEF_CLAIM_ROLES:
         return []
     return brief_claim_gaps(tool_input.get("prompt"))
-
-
-def prior_work_agent_hit(tool: str, tool_input) -> bool:
-    """True when an Agent or Task brief to a builder or a test-author names no prior work (rule
-    spawn-searches-existing-builds; the reader and the lane forms are in guard_merge). Another role passes."""
-    return (tool in SPAWN_TOOLS and role_key(tool_input.get("subagent_type")) in BRIEF_CLAIM_ROLES
-            and not prior_work_named(tool_input.get("prompt")))
 
 
 # A BRIEF MUST NOT ORDER A DISCARD (rule brief-destructive-git, rule shared-trees-no-destructive-git). A brief that tells a
@@ -3119,6 +3120,10 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
     matched = check_timeout_hit(stripped, background, timeout_ms)
     if matched:
         refuse(tool, "deny", "check-timeout", CHECK_TIMEOUT_TEMPLATE % check_timeout_limit_text(), matched)
+    # 3b'. An agent's full local check: cheap-lints with no --diff, merge --fast-checks, ci-job --lint (decision lanes-run-no-full-ci-job). The session's own call passes.
+    matched = agent_full_lint_hit(stripped) if agent else ""
+    if matched:
+        refuse(tool, "deny", "agent-full-lint", AGENT_FULL_LINT_REASON, matched)
     matched = background_end_hit(split_segments(stripped), background, description)
     if matched:
         refuse(tool, "deny", "background-end", BACKGROUND_END_REASON, matched)
@@ -3965,8 +3970,9 @@ def judge(payload) -> None:
 
     # 9e1. A build spawn names the prior work it searched (rule spawn-searches-existing-builds): a builder or test-author
     # spawn, a lane start, a lane brief. An override lifts it: the owner may mean the spawn as it stands.
-    unsearched = ("build spawn with no Prior work line", PRIOR_WORK_REASON) if prior_work_agent_hit(tool, tool_input) \
-        else prior_work_lane_hit(tool, tool_input)
+    unsearched = prior_work_agent_hit(tool, tool_input, BRIEF_CLAIM_ROLES, trust_transcript)
+    if not unsearched:  # two plain bindings, so the refusal audit reads both reasons (an `or` it cannot read)
+        unsearched = prior_work_lane_hit(tool, tool_input, trust_transcript)
     if unsearched:
         refuse(tool, "deny", "spawn-searches-existing-builds", unsearched[1], unsearched[0])
 

@@ -3930,9 +3930,36 @@ def build_dir_names(optout):
 IGNORED_SHOWN = 3  # ignored entries a keep reason names before it counts the rest
 
 
-def _is_throwaway_ignored(entry: str, names) -> bool:
+def _links_outside_tree(tree: str, parts) -> bool:
+    """True when the entry at TREE/PARTS is a true symlink whose target resolves outside TREE, a dangling
+    target included. A link is a pointer, so its target is not the tree's to keep. `os.path.islink` is
+    used and `is_link` is not: `is_link` also reads a Windows junction, and a junction stays judged by
+    name until the sweep can unlink one (step sweep-unlinks-junction-husk). The target is inside when it
+    or one of its parents is the tree's own folder by file identity (`os.path.samefile`), not by spelling:
+    on a case-blind file system a target spelled in another letter case is still inside, and `realpath`
+    does not fold that case. A parent that does not exist, as in a dangling target, cannot be the tree.
+    A target that cannot be resolved is not outside: the name decides."""
+    link = os.path.join(tree, *parts)
+    try:
+        if not os.path.islink(link):
+            return False
+        probe = os.path.realpath(link)
+        while True:
+            if os.path.exists(probe) and os.path.samefile(probe, tree):
+                return False
+            above = os.path.dirname(probe)
+            if above == probe:
+                return True
+            probe = above
+    except (OSError, ValueError):
+        return False
+
+
+def _is_throwaway_ignored(entry: str, names, tree=None) -> bool:
     """True when the git-ignored ENTRY (a status path, a folder with a trailing `/`) is build output,
-    a package or cache folder, a reap trash folder, or an env file. A name with `/` matches the path from
+    a package or cache folder, a reap trash folder, or an env file. With TREE given, an entry that is a
+    symlink to a target outside TREE is throwaway whatever its name (owner, 17:02 CST Dec 4 2026, Q106a).
+    A name with `/` matches the path from
     the tree root. A bare name matches any one folder in the path. NAMES is the set `build_dir_names`
     gives, plus the package, cache and named-path sets. An env file is throwaway by `ENV_THROWAWAY_RE`, tested
     here and not in the guard. A path that cannot be read as a plain name is not throwaway."""
@@ -3941,6 +3968,8 @@ def _is_throwaway_ignored(entry: str, names) -> bool:
     parts = [part for part in entry.rstrip("/").split("/") if part]
     if not parts:
         return False
+    if tree is not None and _links_outside_tree(tree, parts):
+        return True
     whole = "/".join(parts)
     for name in names:
         if "/" in name:
@@ -3967,7 +3996,7 @@ def _ignored_keep(where: str, path: str):
         return None
     build_names = build_dir_names(read_optout(where))
     names = set(PACKAGE_DIRS) | set(THROWAWAY_PATHS) | (build_names or set())
-    outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names)]
+    outside = [entry for entry in ignored if not _is_throwaway_ignored(entry, names, path)]
     if not outside:
         return None
     shown = ", ".join(outside[:IGNORED_SHOWN])
