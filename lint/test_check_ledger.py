@@ -26,6 +26,7 @@ Run: python3 lint/test_check_ledger.py
 """
 import ast
 import contextlib
+import datetime
 import importlib
 import importlib.util
 import itertools
@@ -1328,10 +1329,58 @@ class CostTests(LedgerCase):
             self.assertFalse(set(reads) & set(unread), "a read ran past the budget: %s" % reads)
 
 
+PUSH_TIME = "2026-12-04T10:00:00-06:00"  # the push's clock: bin/push-ledger stamps its marker from LOCAL_TIME_NOW
+
+
+def state_files(cfg):
+    """Every file under the config folder's state folder, found by a walk. Empty when the folder is absent."""
+    return [os.path.join(d, name) for d, _, names in os.walk(os.path.join(cfg, "state")) for name in names]
+
+
+def _flatten(value):
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from _flatten(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _flatten(item)
+    else:
+        yield value
+
+
+def _same_instant(value, when):
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):  # epoch seconds
+        return abs(value - datetime.datetime.fromisoformat(when).timestamp()) < 1
+    if isinstance(value, str):
+        try:
+            return datetime.datetime.fromisoformat(value) == datetime.datetime.fromisoformat(when)
+        except ValueError:
+            return False
+    return False
+
+
+def marker_holds(path, folder, when):
+    """True when a marker file holds the ledger folder and the push time. A string in it (a JSON value, or the raw text
+    of a plain file) must name the folder, and the time must sit in it as an ISO-8601 string, or as epoch seconds."""
+    with open(path, "rb") as handle:
+        raw = handle.read().decode("utf-8", "replace")
+    try:
+        values = list(_flatten(json.loads(raw)))
+    except ValueError:
+        values = [raw]
+    want = os.path.normcase(os.path.normpath(folder))
+    named = any(want in os.path.normcase(os.path.normpath(v)) for v in values if isinstance(v, str))
+    stamped = when in raw or any(_same_instant(v, when) for v in values)
+    return named and stamped
+
+
 class CliTests(LedgerCase):
     def cli(self, head, push, extra=(), refuse_push=False):
         fx = Fixture(clean(), head)
         origin = fresh("origin")
+        self.cfg = fresh("cfg")  # the config folder: the marker goes under its state folder, never the real one
         git(origin, "init", "-q", "--bare")
         git(fx.repo, "remote", "add", "origin", origin)
         git(fx.repo, "push", "-q", "origin", "HEAD:refs/heads/ledger/sim-manager")
@@ -1344,7 +1393,8 @@ class CliTests(LedgerCase):
         argv = [sys.executable, CLI, fx.repo, "checked push test", "--folder", fx.folder, *extra]
         if push:
             argv.append("--push")
-        done = subprocess.run(argv, capture_output=True)
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=self.cfg, LOCAL_TIME_NOW=PUSH_TIME)
+        done = subprocess.run(argv, capture_output=True, env=env)
         after = git(origin, "rev-parse", "refs/heads/ledger/sim-manager")
         return done, before, after, origin, fx
 
@@ -1363,12 +1413,29 @@ class CliTests(LedgerCase):
         done, before, after, _, _ = self.cli(head, push=True)
         self.assertNotEqual(done.returncode, 0, "a refused push must exit non-zero, got %d" % done.returncode)
         self.assertEqual(after, before, "a refused push must not move the branch")
+        self.assertEqual(state_files(self.cfg), [], "a refused push must write no file under the state folder")
 
     def test_clean_push_advances_origin_on_top_of_its_base(self):
-        done, before, after, origin, _ = self.cli(clean(), push=True)
+        done, before, after, origin, fx = self.cli(clean(), push=True)
         self.assertEqual(done.returncode, 0, "a clean push must exit 0: %s" % (done.stdout + done.stderr).decode("utf-8", "replace"))
         self.assertNotEqual(after, before, "a clean push must advance the branch")
         self.assertEqual(git(origin, "rev-parse", after + "^"), before, "the new commit must sit on the base")
+        markers = state_files(self.cfg)
+        self.assertEqual(len(markers), 1, "a clean push must write one marker under the state folder: %r" % markers)
+        self.assertTrue(marker_holds(markers[0], fx.folder, PUSH_TIME),
+                        "the marker must hold the ledger folder and the push time")
+
+    def test_clean_push_with_handoff_writes_marker(self):
+        handoff = os.path.join(fresh("handoff"), "session.md")
+        write_files(os.path.dirname(handoff), {"session.md": b"# Handoff\n\nNo plan named here.\n"})
+        done, before, after, origin, fx = self.cli(clean(), push=True, extra=["--handoff", handoff])
+        out = (done.stdout + done.stderr).decode("utf-8", "replace")
+        self.assertEqual(done.returncode, 0, "a clean push with --handoff must exit 0: %s" % out)
+        self.assertNotEqual(after, before, "a clean push with --handoff must advance the branch")
+        markers = state_files(self.cfg)
+        self.assertEqual(len(markers), 1, "a clean push with --handoff must write one marker: %r" % markers)
+        self.assertTrue(marker_holds(markers[0], fx.folder, PUSH_TIME),
+                        "the marker must hold the ledger folder and the push time")
 
     def test_folder_without_readme_exits_as_a_refusal_not_a_crash(self):
         head = dict(clean())
@@ -1398,6 +1465,7 @@ class CliTests(LedgerCase):
         self.assertNotEqual(done.returncode, 0, "the remote refused the push, so the run must exit non-zero: %s" % out)
         self.assertEqual(after, before, "a refused push must not move the branch")
         self.assertTrue(os.path.exists(fx.path(PLAN_B)), "a push the remote refused deleted the unnamed plan")
+        self.assertEqual(state_files(self.cfg), [], "a push the remote refused must write no file under the state folder")
 
     def test_clean_push_with_prune_removes_the_plan(self):
         head = dict(clean())
