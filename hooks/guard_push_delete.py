@@ -1607,7 +1607,8 @@ def cmd_exe_delete_hit(segment: str) -> str:
 # name the same branch by text: `${b}` folds to `$b`, and `$b` pairs with `$b` by equality, with no expansion
 # read. An explicit source `origin/<name>` is `<name>` alone. A `HEAD` or `@` source takes its names from the
 # archive name, with and without `-N`. One push that carries both the archive refspec and the delete never
-# pairs. `bash -c` bodies, heredocs, script files and PowerShell are not read (`guard-guards-mistakes-only`).
+# pairs. `bash -c` bodies, heredocs and script files are not read (`guard-guards-mistakes-only`). A PowerShell call
+# is not read by `archive_guard_hits`, since `&&` is not its join, but `archive_copy_hits` needs no join and reads it.
 ARCHIVE_JOIN = "&&"   # the join that keeps the push's exit status, and the one word the remedy names
 ARCHIVE_PREFIX = "archive/"
 ARCHIVE_COPY_SUFFIX = r"(-[0-9]+)?"   # a taken archive name: `archive/<branch>` or `archive/<branch>-<digits>`
@@ -1689,37 +1690,60 @@ def archive_guard_hits(segments, ends):
             if paired and not all(link)]
 
 
-def _archive_copy_missing(where: str, remote: str, name: str) -> bool:
-    """True only when the local remote-tracking head of `<remote>/<name>` is readable and sits in neither the
-    remote's default branch nor any of its `archive/` branches other than `<name>` itself, which the delete removes.
-    An unreadable head (no tracking ref, a git read that failed, no default branch found) is False: a guard stops
-    mistakes, and the network read that would settle it can time out on every push. Two local reads for the branch,
-    after the default-branch resolver's own."""
-    own = "refs/remotes/%s/%s" % (remote, name)
-    head = guard_core._git(where, "rev-parse", "--verify", "--quiet", own + "^{commit}")
-    if head is None or head.returncode != 0 or not head.stdout.strip():
-        return False
-    base = guard_core.resolve_default_base(where, remote)
+def _archive_copies_missing(where: str, remote: str, names, deleted) -> set:
+    """The names in `names` (remote branches the command deletes) whose local remote-tracking head is readable and
+    sits in neither the remote's default branch nor any of its `archive/` branches. Every ref in `deleted` (all the
+    branches the command deletes on this remote) goes with the delete, so none of them is a copy. An unreadable head
+    (no tracking ref, a git read that failed, no default branch found) is not missing: a guard stops mistakes, and
+    the network read that would settle it can time out on every push. The default branch is resolved once for the
+    folder and remote, and a several-branch delete first asks in one process whether the default branch holds every
+    head, since a merged-branch cleanup is the usual case."""
+    prefix = "refs/remotes/%s/" % remote
+    heads = {}
+    for name in names:
+        head = guard_core._git(where, "rev-parse", "--verify", "--quiet", prefix + name + "^{commit}")
+        if head is not None and head.returncode == 0 and head.stdout.strip():
+            heads[name] = head.stdout.strip()
+    base = guard_core.resolve_default_base(where, remote) if heads else None
     if base is None:
-        return False
+        return set()
     default_name = base.removeprefix(remote + "/")
-    if name == default_name:  # the default branch's delete is the force-push rule's, and no other ref could cover it
-        return False
-    default = "refs/remotes/%s/%s" % (remote, default_name)
-    held = guard_core._git(where, "for-each-ref", "--format=%(refname)", "--contains", head.stdout.strip(),
-                           default, "refs/remotes/%s/archive/" % remote)
-    return held is not None and held.returncode == 0 and not [ref for ref in held.stdout.split() if ref != own]
+    heads.pop(default_name, None)  # the default branch's delete is the force-push rule's, and no other ref could cover it
+    if not heads:
+        return set()
+    gone = {prefix + name for name in deleted}
+    patterns = [] if default_name in deleted else [prefix + default_name]
+    if len(heads) > 1 and patterns:
+        every = guard_core._git(where, "rev-list", "-n", "1", *heads.values(), "--not", patterns[0])
+        if every is not None and every.returncode == 0 and not every.stdout.strip():
+            return set()
+    patterns.append(prefix + "archive/")
+    missing = set()
+    for name, head in heads.items():
+        held = guard_core._git(where, "for-each-ref", "--format=%(refname)", "--contains", head, *patterns)
+        if held is not None and held.returncode == 0 and not [ref for ref in held.stdout.split() if ref not in gone]:
+            missing.add(name)
+    return missing
 
 
 def archive_copy_hits(segments, ends, cwd: str):
     """Each remote branch a delete names that no archive push of the same command (joined by `&&`) and no
-    remote-tracking head keeps, once per name. A delete after a loose archive push is `archive_guard_hits`'s."""
-    hits = []
+    remote-tracking head keeps, once per name. A delete after a loose archive push is `archive_guard_hits`'s.
+    Every delete of the command on one folder and remote is read first, so two refs that share a head and go
+    together are no copy of each other."""
+    candidates = []   # ((folder, remote), name) in order, for a name no joined archive push covers
+    deleted = {}      # (folder, remote) -> every name the command deletes there, covered by an archive push or not
     for reading, closes, number, name, remote, paired, _link in _delete_walk(segments, ends):
-        if paired or name in hits:
-            continue
-        where = _push_folder(reading, closes, number, cwd)
-        if _archive_copy_missing(where, remote or "origin", name):
+        key = (_push_folder(reading, closes, number, cwd), remote or "origin")
+        deleted.setdefault(key, set()).add(name)
+        if not paired and (key, name) not in candidates:
+            candidates.append((key, name))
+    missing = {}
+    for key in {key for key, _name in candidates}:
+        missing[key] = _archive_copies_missing(key[0], key[1], [n for k, n in candidates if k == key], deleted[key])
+    hits = []
+    for key, name in candidates:
+        if name in missing[key] and name not in hits:
             hits.append(name)
     return hits
 
