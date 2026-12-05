@@ -334,14 +334,13 @@ def job_files(cmd):
     return flag_value(cmd, "--log"), flag_value(cmd, "--beat")
 
 
-def stall_problems(rc, text, sleep_args=None):
-    """Checks shared by the stall cases. Return a list of problems. The report's latency is not read here:
-    a real-clock bound flakes under load, so case 23c checks the latency on the fake clock. A watch that
-    never returns hits the run's timeout, and its rc is then None, which fails the first check."""
+def stall_problems(rc, text, secs, sleep_args=None):
+    """Checks shared by the stall cases. Return a list of problems."""
     problems = expect(rc == 3, f"exit {rc}, want 3")
     lines = text.splitlines()
     stall_at = next((i for i, line in enumerate(lines) if line.startswith("STALL:")), None)
     problems += expect(stall_at is not None, "no line starts with STALL:")
+    problems += expect(secs <= 5.0, f"rewritten command ran {secs:.1f}s, want about 4s")
     m = PID_RE.search(text)
     if not m:
         return problems + ["report names no pid="]
@@ -437,10 +436,10 @@ def zsh_glob_fails_as_zsh_does():
 
 @posix_case
 def quiet_sleep_stalls_and_exits_3():
-    """3a. quiet sleep 30: STALL with a pid, exit 3, sleep still alive. The report's time is case 23c's"""
+    """3a. quiet sleep 30: STALL with a pid within about 4 s, exit 3, sleep still alive"""
     def shell_problems(shell):
-        rc, text, _secs, _cmd = run_rewritten("sleep 30", shell=shell)
-        found = [f"{shell}: {p}" for p in stall_problems(rc, text, sleep_args="sleep 30")]
+        rc, text, secs, _cmd = run_rewritten("sleep 30", shell=shell)
+        found = [f"{shell}: {p}" for p in stall_problems(rc, text, secs, sleep_args="sleep 30")]
         reap()
         return found
     return [p for found in per_shell(shell_problems) for p in found]
@@ -492,9 +491,9 @@ def silence_after_the_leading_pause_still_stalls():
 
 @posix_case
 def a_later_pause_gets_no_allowance():
-    """3b5. `true; sleep 30` at quiet 2: a trailing pause with no command after it gets no allowance, so this stalls"""
-    rc, text, _secs, _cmd = run_rewritten("true; sleep 30")
-    problems = stall_problems(rc, text, sleep_args="sleep 30")
+    """3b5. `true; sleep 30` at quiet 2: a trailing pause with no command after it gets no allowance, so this stalls within about 4 s"""
+    rc, text, secs, _cmd = run_rewritten("true; sleep 30")
+    problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     reap()
     return problems
 
@@ -871,8 +870,8 @@ def job_problems(shell, template, pidfiles=()):
     mark = new_mark()
     never = os.path.join(new_dir(), mark + ".b")
     orig = template.replace("@MARK@", mark).replace("@NEVER@", never)
-    rc, text, _secs, _cmd = run_rewritten(orig, shell=shell, timeout=10, mark=mark)
-    problems = stall_problems(rc, text)
+    rc, text, secs, _cmd = run_rewritten(orig, shell=shell, timeout=10, mark=mark)
+    problems = stall_problems(rc, text, secs)
     problems += expect("Traceback" not in text, "the watcher crashed: " + (crash_line(text) or "traceback"))
     listed = stall_pids(text)
     args_of = {pid: args for pid, _ppid, args in process_table()}
@@ -1275,11 +1274,11 @@ def stall_prompt_problems():
 
 @posix_case
 def named_log_that_stops_growing_stalls():
-    """23c. the same job whose log stops growing: STALL, exit 3, the job alive. The report's time is checked on the
-    fake clock (stall_prompt_problems), not on the real one, which flakes under load"""
+    """23c. the same job whose log stops growing: STALL within about 4 s, exit 3, the job alive. The fake clock
+    (stall_prompt_problems) gives the window the report must fall in, to the second"""
     log = shlex.quote(os.path.join(new_dir(), "merge.log"))
-    rc, text, _secs, _cmd = run_rewritten("echo once >> %s; sleep 30 >> %s 2>&1" % (log, log))
-    problems = stall_problems(rc, text, sleep_args="sleep 30")
+    rc, text, secs, _cmd = run_rewritten("echo once >> %s; sleep 30 >> %s 2>&1" % (log, log))
+    problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     reap()
     return problems + stall_prompt_problems()
 
@@ -1293,11 +1292,11 @@ def log_named_only_in_a_string_or_comment_still_stalls():
     writer = subprocess.Popen([PY, "-c", "import sys, time\nwhile True:\n    open(sys.argv[1], 'a').write('x\\n'); time.sleep(0.3)", log])
     try:
         orig = "echo '> %s' \"--log %s\" >%s; sleep 30 # >> %s" % (log, log, os.devnull, q)
-        rc, text, _secs, _cmd = run_rewritten(orig)
+        rc, text, secs, _cmd = run_rewritten(orig)
     finally:
         writer.kill()
         writer.wait()
-    problems = stall_problems(rc, text, sleep_args="sleep 30")
+    problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     reap()
     return problems
 
@@ -1305,8 +1304,8 @@ def log_named_only_in_a_string_or_comment_still_stalls():
 @posix_case
 def quiet_job_with_no_named_log_stalls():
     """23e. a quiet job whose only redirection is to the null device, with no other log: STALL"""
-    rc, text, _secs, _cmd = run_rewritten("sleep 30 >%s 2>&1" % os.devnull)
-    problems = stall_problems(rc, text, sleep_args="sleep 30")
+    rc, text, secs, _cmd = run_rewritten("sleep 30 >%s 2>&1" % os.devnull)
+    problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     reap()
     return problems
 
@@ -1403,8 +1402,8 @@ def busy_child_behind_a_pipe_is_no_stall():
 @posix_case
 def sleeping_child_behind_a_pipe_still_stalls():
     """25b. control: sleep 30 behind `| tail -1` has no CPU time and no output: STALL, exit 3, the sleep alive"""
-    rc, text, _secs, _cmd = run_rewritten(pipe_job("sleep 30"))
-    problems = stall_problems(rc, text, sleep_args="sleep 30")
+    rc, text, secs, _cmd = run_rewritten(pipe_job("sleep 30"))
+    problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     reap()
     return problems
 
@@ -1616,8 +1615,8 @@ def cd_to_an_unknown_dir_reports_the_log_as_unwatched():
         return ["the rewrite passes no --unwatched log, so the unknown directory is not reported"]
     if " --also " in cmd:
         return ["the rewrite still passes --also for a log whose directory is unknown"]
-    rc, text, _secs, _cmd = run_rewritten(orig, env=job_env(REPO=repo))
-    problems = stall_problems(rc, text, sleep_args="sleep 30")
+    rc, text, secs, _cmd = run_rewritten(orig, env=job_env(REPO=repo))
+    problems = stall_problems(rc, text, secs, sleep_args="sleep 30")
     if not any(line.startswith("Named log not watched") and line.endswith(": log") for line in text.splitlines()):
         problems += ["the STALL report has no 'Named log not watched' line for log"]
     reap()
