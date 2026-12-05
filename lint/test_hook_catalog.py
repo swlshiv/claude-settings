@@ -2858,13 +2858,15 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 0, "--records-only --check should check docs/records.md alone, so a stale concept page passes, got %d (output %r)" % (code, out + err))
 
     def test_concept_unknown_with_a_catalog_failure_exits_with_the_unknown_code(self):
+        # A present, tracked, stale records page is a page failure that still stands. A missing page passes (ruled 23:16 CST Dec 4, 2026, slice A).
         block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n" + self.built_from("1" * 40) + "\n"
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block), "debts/gap-one.md": DEBT},
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block), "debts/gap-one.md": DEBT,
+                                "docs/records.md": "# stale copy\n"},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
         code, out = self.cli(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "scope: --concepts --check should exit unknown on the unreadable commit, got %d (stdout %r)" % (code, out))
         code, out, err = generator(root, "--records-only", "--check")
-        self.assertEqual(code, 1, "scope: --records-only --check should fail on the missing records page, got %d (output %r)" % (code, out + err))
+        self.assertEqual(code, 1, "scope: --records-only --check should fail on the stale records page, got %d (output %r)" % (code, out + err))
         code, out, err = generator(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "plain --check should exit unknown, not the catalog's 1, got %d (output %r)" % (code, out + err))
 
