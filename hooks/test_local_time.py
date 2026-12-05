@@ -945,6 +945,455 @@ def case_override_takes_words():
                   got, len(hits), ov_log(cfg), ov_files(cfg), proc.stderr.strip()[-120:] if proc else "timed out"))
 
 
+# SCOPED OVERRIDE. `override <rule-id>` lifts only the refusal of that rule, and only when this session's guard.log
+# holds a recent refusal of it. A bare typed `override` binds to the session's own newest refusal, or to an agent's newest
+# when only an agent was refused (refuse_logged). The bare-override cases
+# pin that order, because a bare word that binds the wrong refusal lifts a block the owner did not name. These
+# cases seed that refusal through guard_core.log_line, then run refusals in this process (refuse_here) or in one child
+# that makes several calls (same_call_run). Each "not lifted" check follows a control with the same setup that is
+# lifted, so the check cannot pass only because no grant exists.
+SCOPED_A, SCOPED_B, SCOPED_VETOED = "test-rule-alpha", "test-rule-beta", "test-rule-vetoed"
+SCOPED_MATCHED = "fixture matched text"
+SCOPED_RECENT = timedelta(minutes=2)  # the seeded refusal's age before OV_NOW: recent in any window the guard reads
+SAME_CALL_DRIVER = (
+    "import sys\n"
+    "hooks, rule_a, rule_b, matched, session = sys.argv[1:6]\n"
+    "sys.path.insert(0, hooks)\n"
+    "import guard_core\n"
+    "guard_core.set_override_context(session, None, hooks, None)\n"
+    "guard_core.set_override_veto(lambda: False)\n"
+    "first = guard_core.refuse('Bash', 'deny', rule_a, 'fixture refusal', matched, continue_on_lift=True)\n"
+    "print('FIRST', first)\n"
+    "second = guard_core.refuse('Bash', 'deny', rule_a, 'fixture refusal', matched, continue_on_lift=True)\n"
+    "print('SECOND', second)\n"
+    "guard_core.refuse('Bash', 'deny', rule_b, 'fixture refusal', matched, continue_on_lift=True)\n"
+)
+
+
+def guard_core_module():
+    """guard_core, imported from this folder."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import guard_core
+    return guard_core
+
+
+LF, CRLF = "\n", "\r\n"
+SEED_EOL = CRLF  # the ending the real writer leaves on Windows (guard_core.append_log_line, a text-mode append)
+
+
+def seed_refusal(cfg, rule, age=SCOPED_RECENT, session=OV_SESSION, eol=SEED_EOL):
+    """Write one guard.log refusal of `rule`, `age` before OV_NOW. The line is guard_core.log_line's, with only its stamp
+    replaced by an explicit UTC offset, so no test reads the machine's zone. It ends with `eol`, CRLF by default, so the
+    session column of a seeded line ends in a carriage return as a real Windows line does."""
+    guard_core = guard_core_module()
+    _, rest = guard_core.log_line("Bash", "deny", rule, SCOPED_MATCHED, session=session).split("\t", 1)
+    os.makedirs(cfg, exist_ok=True)
+    with open(os.path.join(cfg, "guard.log"), "a", encoding="utf-8", newline="") as handle:
+        handle.write((OV_NOW - age).isoformat(timespec="seconds") + "\t" + rest + eol)
+
+
+def ov_pass_body(cfg, session=OV_SESSION):
+    """The session's override file as it was written (kind, rule, until, id), or None when it is missing or unreadable."""
+    try:
+        with open(os.path.join(cfg, "state", "override", session + ".json"), encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def reader_found(cfg, at=OV_NOW):
+    """The rules override._recent_refusals reads from this config's guard.log for OV_SESSION, in process."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import override
+    with config_dir_env(cfg), local_now(at):
+        return override._recent_refusals(OV_SESSION, at)
+
+
+def refuse_here(cfg, rule, agent=None, vetoed=False, at=OV_NOW):
+    """One refusal of `rule` in this process, as the guard makes it: guard_core.refuse with the call's session and agent,
+    the veto at `vetoed`, the clock at `at`. Returns (lifted, reason). A lift prints a context line and no decision; a
+    refusal prints its reason, which ends with the offer line. A refusal that prints nothing returns (False, "")."""
+    guard_core = guard_core_module()
+    guard_core._lifted_rules[:] = []  # a lift in an earlier call of this process must not reach this reason
+    guard_core.set_override_context(OV_SESSION, agent, HERE, None)
+    guard_core.set_override_veto(lambda: vetoed)
+    out = io.StringIO()
+    with config_dir_env(cfg), local_now(at), contextlib.redirect_stdout(out):
+        try:
+            guard_core.refuse("Bash", "deny", rule, "fixture refusal", SCOPED_MATCHED)
+        except SystemExit:
+            pass  # refuse() ends the hook with sys.exit(0), lifted or refused
+    try:
+        body = json.loads(out.getvalue().strip().splitlines()[-1])["hookSpecificOutput"]
+    except (IndexError, KeyError, TypeError, ValueError):
+        return False, ""
+    if "permissionDecision" in body:
+        return False, body.get("permissionDecisionReason", "")
+    return True, body.get("additionalContext", "")
+
+
+def same_call_run(cfg, rule_a, rule_b):
+    """One child process for one tool call: two refusals of `rule_a` with continue_on_lift, then one of `rule_b`.
+    Returns the finished child."""
+    env = dict(os.environ)
+    env.update(CLAUDE_CONFIG_DIR=cfg, HOME=cfg, USERPROFILE=cfg, LOCAL_TIME_NOW=OV_NOW.isoformat())
+    env.pop(REMOTE_ENV, None)
+    return subprocess.run([sys.executable, "-c", SAME_CALL_DRIVER, HERE, rule_a, rule_b, SCOPED_MATCHED, OV_SESSION],
+                          capture_output=True, text=True, env=env, timeout=30)
+
+
+def timed_grant(rule=SCOPED_A):
+    """A config holding a recent refusal of `rule` and the owner's `override <rule-id> 15m`, typed with the plain
+    override judge stood in. Returns (config dir, the judge)."""
+    cfg = ov_cfg()
+    seed_refusal(cfg, rule)
+    judge = JudgeRecorder(False)
+    opus_type("override " + rule + " 15m", answer={"ok": False}, override=judge, cfg=cfg)
+    return cfg, judge
+
+
+def case_offer_names_the_refused_rule():
+    # The line a refusal prints names the rule the owner's grant lifts. It offers no blanket `override 15m` and no bare
+    # one-act `override`, for the owner's call or an agent's call.
+    for name, agent in (("the owner's call", None), ("an agent's call", "agent-1")):
+        lifted, reason = refuse_here(ov_cfg(), SCOPED_A, agent=agent)
+        check("offer: %s: the refusal names `override %s`" % (name, SCOPED_A),
+              not lifted and ("override " + SCOPED_A) in reason, "reason %r" % reason[-200:])
+        check("offer: %s: the refusal offers no blanket `override 15m`" % name,
+              not lifted and "override 15m" not in reason, "reason %r" % reason[-200:])
+        check("offer: %s: the refusal offers no bare one-act `override`" % name,
+              not lifted and "`override`" not in reason, "reason %r" % reason[-200:])
+
+
+def case_scoped_id_without_a_recent_refusal_grants_nothing():
+    # The control first: with a recent refusal of the rule in this session, `override <rule-id>` writes a grant.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    check("scoped id: control: a recent refusal of the rule lets `override <rule-id>` write a grant",
+          bool(ov_pass_files(cfg)), "files %r; log %r" % (ov_files(cfg), ov_log(cfg)))
+    for name, seeds in (
+            ("no guard.log", []),
+            ("a refusal of another rule only", [(SCOPED_B, OV_SESSION)]),
+            ("a refusal of the rule in another session", [(SCOPED_A, "other-session-0002")])):
+        cfg = ov_cfg()
+        for rule, session in seeds:
+            seed_refusal(cfg, rule, session=session)
+        ov_type(cfg, "override " + SCOPED_A)
+        check("scoped id: %s: `override <rule-id>` grants nothing" % name, not ov_pass_files(cfg),
+              "files %r" % ov_files(cfg))
+    cfg = ov_cfg()
+    ov_type(cfg, "override " + SCOPED_A + " 15m")
+    check("scoped id: no refusal: `override <rule-id> 15m` grants nothing", not ov_pass_files(cfg),
+          "files %r" % ov_files(cfg))
+
+
+def case_scoped_one_act_is_not_kept_as_a_reason():
+    # `override <rule-id>` is the scoped form: the id names the rule and is never logged as the owner's reason.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A)
+    check("scoped id: `override <rule-id>` lifts the next refusal of its rule", lifted, "reason %r" % reason[-160:])
+    kept = [line for line in ov_log(cfg) if line.split("\t")[2:3] == ["override-reason"] and SCOPED_A in line]
+    check("scoped id: the rule id is not logged as the owner's reason", not kept, "reason lines %r" % kept)
+
+
+def case_scoped_timed_is_not_judged_and_lifts_its_rule():
+    # `override <rule-id> 15m` is the scoped timed form, parsed before the plain ask: the override judge is never asked.
+    cfg, judge = timed_grant()
+    check("scoped timed: `override <rule-id> 15m` never asks the override judge", not judge.texts,
+          "judge calls %d" % len(judge.texts))
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=12))
+    check("scoped timed: lifts a refusal of its rule 12 minutes after the grant", lifted, "reason %r" % reason[-160:])
+    cfg, _ = timed_grant()  # the 12-minute lift above proves this same grant is live before the 16-minute check
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=16))
+    check("scoped timed: the 15-minute grant has ended 16 minutes after it was written", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_scoped_one_act_lifts_its_rule_then_is_spent():
+    # The next refusal of the rule is lifted. A second, later refusal of it is not. The grant ends with its 10-minute
+    # window, which the 9-minute control shows is live.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A)
+    check("scoped one-act: the next refusal of its rule is lifted", lifted, "reason %r" % reason[-160:])
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=1))
+    check("scoped one-act: a second, later refusal of its rule is not lifted", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=9))
+    check("scoped one-act: control: the grant is live 9 minutes after it was written", lifted,
+          "reason %r" % reason[-160:])
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=11))
+    check("scoped one-act: the grant ends with its 10-minute window", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_scoped_grant_leaves_another_rule_unlifted_and_unspent():
+    # The control first: the grant lifts its own rule. Then a refusal of another rule is not lifted, and that refusal
+    # does not spend the grant: the next refusal of the rule is lifted.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A)
+    check("scoped: control: the grant lifts a refusal of its own rule", lifted, "reason %r" % reason[-160:])
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_B)
+    check("scoped: a refusal of %s is not lifted by a grant for %s" % (SCOPED_B, SCOPED_A),
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A)
+    check("scoped: that refusal of %s did not spend the grant for %s" % (SCOPED_B, SCOPED_A), lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    # The same for an agent's call: a one-use grant reaches an agent's next refusal of its rule.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
+    check("scoped: agent: control: the grant lifts an agent's call of its own rule", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_B, agent="agent-1")
+    check("scoped: agent: a refusal of %s is not lifted by a grant for %s" % (SCOPED_B, SCOPED_A),
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1", at=OV_NOW + timedelta(minutes=1))
+    check("scoped: agent: that refusal of %s did not spend the grant for %s" % (SCOPED_B, SCOPED_A), lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_bare_override_binds_to_the_most_recent_refusal():
+    # A bare `override` binds to the rule of the session's most recent refusal in guard.log. The control: that rule's
+    # refusal is lifted. Then an older rule's refusal is not lifted, and does not spend the grant.
+    older, newer = SCOPED_A, SCOPED_B
+
+    def seeded():
+        cfg = ov_cfg()
+        seed_refusal(cfg, older, age=timedelta(minutes=5))
+        seed_refusal(cfg, newer)
+        ov_type(cfg, "override")
+        return cfg
+
+    lifted, reason = refuse_here(seeded(), newer)
+    check("bare override: control: lifts a refusal of the most recent refused rule", lifted,
+          "reason %r" % reason[-160:])
+    cfg = seeded()
+    lifted, reason = refuse_here(cfg, older)
+    check("bare override: a refusal of an older rule is not lifted", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, newer)
+    check("bare override: the older rule's refusal did not spend the grant", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_crlf_log_line_session_column_is_the_id():
+    # guard.log is read on \n. A Windows line ends \r\n, so its session column reads "<id>\r" unless the reader strips the
+    # carriage return, and then no line is this session's. The LF row is the control: the same refusal is read.
+    for eol_name, eol in (("LF control", LF), ("CRLF", CRLF)):
+        cfg = ov_cfg()
+        seed_refusal(cfg, SCOPED_A, eol=eol)
+        found = reader_found(cfg)
+        check("crlf: %s: the reader finds the refusal for its session" % eol_name, found == [SCOPED_A],
+              "reader found %r for session %r; the line's session column is %r" % (
+                  found, OV_SESSION, ov_log(cfg)[-1].split("\t")[-1]))
+
+
+def case_crlf_log_lines_bind_scoped_grants():
+    # The bare, rule-id and timed forms bind their rule from a CRLF line as from an LF line. The LF rows pass on the old
+    # reader, so a red CRLF row is the line ending alone.
+    forms = (("override " + SCOPED_A, "once-rule", SCOPED_A),
+             ("override", "once-rule", SCOPED_A),
+             ("override " + SCOPED_A + " 15m", "timed-rule", SCOPED_A))
+    for eol_name, eol in (("LF control", LF), ("CRLF", CRLF)):
+        for prompt, want_kind, want_rule in forms:
+            cfg = ov_cfg()
+            seed_refusal(cfg, SCOPED_A, eol=eol)
+            ov_type(cfg, prompt)
+            body = ov_pass_body(cfg) or {}
+            got = (body.get("kind"), body.get("rule"))
+            check("crlf: %s: %r writes a %s grant of %s" % (eol_name, prompt, want_kind, SCOPED_A),
+                  got == (want_kind, want_rule),
+                  "want %r, got %r; files %r; the reader found %r" % (
+                      (want_kind, want_rule), got, ov_pass_files(cfg), reader_found(cfg)))
+
+
+def refuse_logged(cfg, rule, agent=None, age=SCOPED_RECENT, eol=LF):
+    """One refusal of `rule` by the session (agent None) or by one of its agents, as refuse_here makes it, logged the way the
+    guard logs it: under the session id, and for an agent's refusal with the agent id as a seventh field. Its stamp is `age`
+    before OV_NOW, the clock the grant reads, and its line ends `eol`. Returns (lifted, reason) as refuse_here does."""
+    guard_core_module().set_log_session(OV_SESSION)
+    lifted, reason = refuse_here(cfg, rule, agent=agent)
+    with open(os.path.join(cfg, "guard.log"), encoding="utf-8", newline="") as handle:
+        text = handle.read()
+    head, sep, last = text.rstrip("\r\n").rpartition("\n")  # the line refuse_here wrote is the last one
+    fields = last.split("\t")
+    fields[0] = (OV_NOW - age).isoformat(timespec="seconds")
+    with open(os.path.join(cfg, "guard.log"), "w", encoding="utf-8", newline="") as handle:
+        handle.write(head + sep + "\t".join(fields) + eol)
+    return lifted, reason
+
+
+# A bare `override` binds to the session's own newest refusal, or to an agent's newest when only an agent was refused.
+# The owner ruled this as option 91a of the owner-override decision (01:43 CST Dec 4). The owner's words: "the targeted
+# bypass of the specific blocker". `override <rule-id>` lifts a named rule's refusal, an agent's too. Both fixtures below
+# are LF lines, so the line ending (the CRLF cases above) does not decide these binds.
+def case_bare_override_binds_to_the_sessions_own_refusal():
+    # The session refused SCOPED_A, then an agent was refused SCOPED_B, newer. The bare `override` binds the session's own
+    # rule A and no agent's refusal. The agent's B stays refused until `override <rule-id>` names it.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A, age=timedelta(minutes=5), eol=LF)
+    lifted, reason = refuse_logged(cfg, SCOPED_B, agent="agent-1", age=timedelta(minutes=1))
+    check("own refusal: control: the agent's refusal of %s is refused before any grant" % SCOPED_B,
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-120:]))
+    ov_type(cfg, "override")
+    body = ov_pass_body(cfg) or {}
+    check("own refusal: the bare override binds the session's own rule %s, not the newer agent's %s" % (SCOPED_A, SCOPED_B),
+          body.get("kind") == "once-rule" and body.get("rule") == SCOPED_A,
+          "bound to kind %r, rule %r; files %r" % (body.get("kind"), body.get("rule"), ov_pass_files(cfg)))
+    lifted, reason = refuse_here(cfg, SCOPED_B, agent="agent-1")
+    check("own refusal: the agent's refusal of %s stays refused after the bare override" % SCOPED_B,
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A)
+    check("own refusal: the session's own refusal of %s is lifted by the bare override" % SCOPED_A, lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_bare_override_lifts_an_agents_refusal_with_no_session_refusal():
+    # Edge: the session has no refusal of its own, and an agent was refused. The bare `override` falls back to the newest
+    # agent refusal and lifts it. Control: the agent's refusal is refused before the grant.
+    cfg = ov_cfg()
+    lifted, reason = refuse_logged(cfg, SCOPED_B, agent="agent-1", age=timedelta(minutes=1))
+    check("agent only: control: the agent's refusal of %s is refused before any grant" % SCOPED_B,
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-120:]))
+    ov_type(cfg, "override")
+    body = ov_pass_body(cfg) or {}
+    check("agent only: the bare override binds the newest agent refusal, %s" % SCOPED_B,
+          body.get("kind") == "once-rule" and body.get("rule") == SCOPED_B,
+          "bound to kind %r, rule %r" % (body.get("kind"), body.get("rule")))
+    lifted, reason = refuse_here(cfg, SCOPED_B, agent="agent-1", at=OV_NOW + timedelta(minutes=1))
+    check("agent only: the bare override lifts the agent's refusal of %s" % SCOPED_B, lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_rule_id_lifts_an_agents_refusal_the_bare_override_left():
+    # The owner names the agent's rule: `override <rule-id>` lifts the agent's refusal of it, even with the session's own
+    # newer refusal of another rule. The grant reaches the agent once, and the session's own refusal stays refused.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A, age=timedelta(minutes=5), eol=LF)
+    lifted, reason = refuse_logged(cfg, SCOPED_B, agent="agent-1", age=timedelta(minutes=1))
+    check("rule id: control: the agent's refusal of %s is refused before any grant" % SCOPED_B,
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-120:]))
+    ov_type(cfg, "override " + SCOPED_B)
+    body = ov_pass_body(cfg) or {}
+    check("rule id: `override %s` writes a grant of that rule" % SCOPED_B,
+          body.get("kind") == "once-rule" and body.get("rule") == SCOPED_B,
+          "kind %r, rule %r; files %r" % (body.get("kind"), body.get("rule"), ov_pass_files(cfg)))
+    lifted, reason = refuse_here(cfg, SCOPED_B, agent="agent-1", at=OV_NOW + timedelta(minutes=1))
+    check("rule id: the agent's refusal of %s is lifted by the grant that names it" % SCOPED_B, lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=2))
+    check("rule id: the session's refusal of %s is not lifted by a grant for %s" % (SCOPED_A, SCOPED_B),
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_one_act_grant_lifts_an_agents_call():
+    # A one-use grant reaches agents: it lifts the next refusal of its rule by one of the session's agents, once, and is then spent. A repeat of the rule
+    # by that agent, or by the session after the agent's lift, is not lifted. The control first: the same grant lifts
+    # the owner's call, so the agent's lift is about the agent path alone.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A)
+    check("one-act reach: control: the grant lifts the owner's call of its rule", lifted, "reason %r" % reason[-160:])
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
+    check("one-act reach: an agent's call of that rule is lifted by a one-act grant", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1", at=OV_NOW + timedelta(minutes=1))
+    check("one-act reach: the same agent's second refusal of that rule is not lifted: the grant is spent",
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
+    check("one-act reach: control: the agent's lift comes before the session's second refusal", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    lifted, reason = refuse_here(cfg, SCOPED_A, at=OV_NOW + timedelta(minutes=1))
+    check("one-act reach: the session's second refusal of that rule after the agent's lift is not lifted",
+          not lifted and bool(reason), "lifted %r; reason %r" % (lifted, reason[-160:]))
+
+
+def case_one_grant_covers_a_repeat_of_its_rule_in_one_call():
+    # One tool call: two refusals of the granted rule, then one of another rule. The grant lifts both of its rule's
+    # refusals in the call; the other rule's refusal in that call is not lifted.
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    proc = same_call_run(cfg, SCOPED_A, SCOPED_B)
+    lines = proc.stdout.strip().splitlines()
+    check("scoped call: one grant lifts the first refusal of its rule in a call", "FIRST True" in lines,
+          "stdout %r; stderr %r" % (proc.stdout[-300:], proc.stderr[-200:]))
+    check("scoped call: one grant lifts a second refusal of the same rule in that call", "SECOND True" in lines,
+          "stdout %r" % proc.stdout[-300:])
+    try:
+        last = json.loads(lines[-1])["hookSpecificOutput"]["permissionDecisionReason"]
+    except (IndexError, KeyError, TypeError, ValueError):
+        last = ""
+    check("scoped call: a refusal of another rule in that call is not lifted", last.startswith(SCOPED_B + ": "),
+          "last line %r" % (lines[-1][-200:] if lines else ""))
+
+
+def case_vetoed_rule_is_not_lifted_by_a_grant_for_it():
+    # A grant that names a vetoed rule lifts nothing: the refusal prints the no-override line and names no rule, and the
+    # grant stays in its file. The agent pass at the end holds the same for an agent's call: a one-use grant reaches
+    # agents, but a vetoed rule is never lifted.
+    override, _ = hooks_modules()
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_VETOED)
+    ov_type(cfg, "override " + SCOPED_VETOED)
+    check("vetoed: control: the grant is in its file before the refusal", bool(ov_pass_files(cfg)),
+          "files %r" % ov_files(cfg))
+    lifted, reason = refuse_here(cfg, SCOPED_VETOED, vetoed=True)
+    check("vetoed: a grant for the rule does not lift the refusal", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    check("vetoed: the refusal prints the no-override line", override.NO_OVERRIDE in reason,
+          "reason %r" % reason[-160:])
+    check("vetoed: the refusal offers no `override <rule-id>` line", ("override " + SCOPED_VETOED) not in reason,
+          "reason %r" % reason[-160:])
+    check("vetoed: the grant is still in its file after the refusal", bool(ov_pass_files(cfg)),
+          "files %r" % ov_files(cfg))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_A)
+    ov_type(cfg, "override " + SCOPED_A)
+    lifted, reason = refuse_here(cfg, SCOPED_A, agent="agent-1")
+    check("vetoed: agent: control: the grant lifts an agent's call of a rule that is not vetoed", lifted,
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    cfg = ov_cfg()
+    seed_refusal(cfg, SCOPED_VETOED)
+    ov_type(cfg, "override " + SCOPED_VETOED)
+    lifted, reason = refuse_here(cfg, SCOPED_VETOED, vetoed=True, agent="agent-1")
+    check("vetoed: agent: a grant for the vetoed rule does not lift an agent's refusal", not lifted and bool(reason),
+          "lifted %r; reason %r" % (lifted, reason[-160:]))
+    check("vetoed: agent: the agent's refusal prints the no-override line", override.NO_OVERRIDE in reason,
+          "reason %r" % reason[-160:])
+    check("vetoed: agent: the grant is still in its file after the agent's refusal", bool(ov_pass_files(cfg)),
+          "files %r" % ov_files(cfg))
+
+
 # None of these starts with the word `override` as a word of its own, so none grants an override and none
 # writes a log line. The word as a plural, a past participle or an -ing form is a different word. So is
 # a name that only begins with it: a hyphenated flag, a call, a possessive.
@@ -4343,6 +4792,21 @@ def suite_cases():
         case_override_off_with_a_full_stop_is_a_reason,
         case_opus_context_line,
         case_override_takes_words,
+        case_offer_names_the_refused_rule,
+        case_scoped_id_without_a_recent_refusal_grants_nothing,
+        case_scoped_one_act_is_not_kept_as_a_reason,
+        case_scoped_timed_is_not_judged_and_lifts_its_rule,
+        case_scoped_one_act_lifts_its_rule_then_is_spent,
+        case_scoped_grant_leaves_another_rule_unlifted_and_unspent,
+        case_bare_override_binds_to_the_most_recent_refusal,
+        case_crlf_log_line_session_column_is_the_id,
+        case_crlf_log_lines_bind_scoped_grants,
+        case_bare_override_binds_to_the_sessions_own_refusal,
+        case_bare_override_lifts_an_agents_refusal_with_no_session_refusal,
+        case_rule_id_lifts_an_agents_refusal_the_bare_override_left,
+        case_one_act_grant_lifts_an_agents_call,
+        case_one_grant_covers_a_repeat_of_its_rule_in_one_call,
+        case_vetoed_rule_is_not_lifted_by_a_grant_for_it,
         case_override_reason_goes_through_the_log_writer,
         case_override_reason_with_a_lone_surrogate,
         case_override_not_the_first_word,

@@ -74,6 +74,7 @@ import tempfile
 import textwrap
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -82,6 +83,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "lint"))
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lint/_test_temp.py)
+from git_bash import find_git_bash  # noqa: E402  the one home of the Git Bash lookup (hooks/git_bash.py)
 import mutate_guard  # noqa: E402  REPORT_TARGETS, and the mode entry points once built
 import mutate_shared  # noqa: E402
 import rule_audit  # noqa: E402  SECTION_DIR's one ast reader (lint/rule_audit.py)
@@ -95,7 +97,7 @@ ENTRY = {"--changed": "changed_main", "--known-defects": "known_defects_main", "
          "--lint-suites": "lint_suites_main"}
 
 RUN = ""  # this run's folder, made in setUpModule and removed in tearDownModule
-CACHE = {}  # the fixture of a case built once per run, where a case reuses it
+CACHE = {}  # built once per run and reused: a case's fixture, and each real-tree --tests-for child's result (run_cli)
 
 
 def setUpModule():
@@ -392,14 +394,23 @@ def walk_suites(target, repo=REPO, union=False, chain=False):
         os.chdir(previous)
 
 
-def run_cli(args, cwd=REPO):
-    """`hooks/mutate_guard.py <args>` in a child Python, from `cwd`: the repository root, or a fixture repository, whose
-    `git ls-files` the mode reads. Returns (exit code, stdout, stderr). The mode's entry point is checked first: when it
-    is missing, the case fails by name and nothing runs. A run past CLI_LIMIT is killed with its group and fails."""
-    flag = args[0]
-    name = ENTRY[flag]
-    if getattr(mutate_guard, name, None) is None:
-        raise AssertionError("the %s mode is missing: hooks/mutate_guard.py has no %s" % (flag, name))
+# The key below omits tree state: it names the arguments, the folder and the environment, not the files a child reads.
+# So the cache is sound only while no case writes the real tree. A case that writes the real tree must not use cached_child.
+def tests_for_key(args, cwd):
+    """The CACHE key of a `--tests-for` child on the real tree: its full argument list, its working folder and the
+    environment it inherits. A case that changes any of them runs its own child."""
+    return ("run_cli", tuple(args), os.path.realpath(cwd), tuple(sorted(os.environ.items())))
+
+
+def cached_child(args, cwd):
+    """True when a child's result is kept in CACHE: a `--tests-for` on the real tree. It reads the tracked files and
+    writes nothing, so one run of it answers every case that asks the same question. Any other child runs fresh."""
+    return args[0] == "--tests-for" and os.path.realpath(cwd) == os.path.realpath(REPO)
+
+
+def run_child(args, cwd):
+    """One `hooks/mutate_guard.py <args>` child, run now, from `cwd`. A run past CLI_LIMIT is killed with its group and
+    fails."""
     command = [PY, os.path.join(HERE, "mutate_guard.py")] + list(args)
     proc = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             encoding="utf-8", start_new_session=True)
@@ -408,8 +419,45 @@ def run_cli(args, cwd=REPO):
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
-        raise AssertionError("%s did not finish in %d s" % (flag, CLI_LIMIT))
+        raise AssertionError("%s did not finish in %d s" % (args[0], CLI_LIMIT))
     return proc.returncode, out, err
+
+
+def run_cli(args, cwd=REPO):
+    """`hooks/mutate_guard.py <args>` in a child Python, from `cwd`: the repository root, or a fixture repository, whose
+    `git ls-files` the mode reads. Returns (exit code, stdout, stderr). The mode's entry point is checked first: when it
+    is missing, the case fails by name and nothing runs. A `--tests-for` child on the real tree runs once per run: its
+    result, or its failure, stays in CACHE, and a later call with the same key reads it back and does not run it again."""
+    flag = args[0]
+    name = ENTRY[flag]
+    if getattr(mutate_guard, name, None) is None:
+        raise AssertionError("the %s mode is missing: hooks/mutate_guard.py has no %s" % (flag, name))
+    if not cached_child(args, cwd):
+        return run_child(args, cwd)
+    key = tests_for_key(args, cwd)
+    if key not in CACHE:
+        try:
+            CACHE[key] = run_child(args, cwd)
+        except Exception as failure:
+            CACHE[key] = failure
+    if isinstance(CACHE[key], BaseException):
+        raise CACHE[key]
+    return CACHE[key]
+
+
+def prefetch_tests_for(targets):
+    """Run the real-tree `--tests-for` child of each target in a pool of os.cpu_count() threads, so the cases that ask for
+    them find each result in CACHE. A child that failed keeps its failure there, and the case that asks for it raises that
+    failure. Every thread is joined before this returns: walk_suites changes the folder the process reads from, so no
+    case may run beside the pool."""
+    def run_one(target):
+        try:
+            run_cli(["--tests-for", target])
+        except Exception:
+            pass  # run_cli kept the failure in CACHE: the case that asks for this child raises it
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+        list(pool.map(run_one, dict.fromkeys(targets)))
 
 
 def changed_run(repo, profile, base="main", head="feat", extra=(), log=None, limit=1000):
@@ -1340,7 +1388,8 @@ class ReportSummaryTests(unittest.TestCase):
         summary = os.path.join(folder, "summary.md")
         env = dict(os.environ, TOOL=tool, PROFILE="claude_settings", LIMIT="10", BUDGET="300", SUITE_TIMEOUT="180",
                    BASE_REF="main", EVENT="pull_request", OUT=os.path.join(folder, "out"), GITHUB_STEP_SUMMARY=summary)
-        proc = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", script], cwd=repo, env=env,
+        bash = find_git_bash() or "bash"  # never the System32 WSL launcher on Windows
+        proc = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", script], cwd=repo, env=env,
                               capture_output=True, text=True, encoding="utf-8")
         text = ""
         if os.path.isfile(summary):
@@ -2211,6 +2260,11 @@ def unlisted_guard_modules(folder, table, exempt):
 class GuardModuleFamilyTests(unittest.TestCase):
     """GUARD_MODULE_FAMILIES. Each hooks/guard_*.py on disk has a row, is REPORT_GOLD's file, or is exempt with a reason."""
 
+    @classmethod
+    def setUpClass(cls):
+        """Each row's `--tests-for` child runs once here, in parallel, and the cases below read it from CACHE."""
+        prefetch_tests_for(sorted(guard_table()))
+
     def test_every_guard_module_on_disk_has_a_row_or_is_gold_or_exempt(self):
         missing = unlisted_guard_modules(REPO, guard_table(), guard_exempt())
         self.assertEqual(missing, [], "each hooks/guard_*.py needs a row in GUARD_MODULE_FAMILIES, or a reason in "
@@ -2770,6 +2824,224 @@ class GuardSearchClaimRowTests(unittest.TestCase):
         row = guard_table().get("hooks/guard_search_claim.py") or []
         self.assertIn("search-claim-matches-search", row,
                       "the row %s names no send-time family, so a mutant of the send check meets no family line" % (row,))
+
+
+# The class-level reach of a test file. Its one home is hooks/mutate_guard.py, beside suites_for_paths: the function
+# reached_test_classes(src, changed_lines) returns the set of class names a diff reaches. src is the test file's text;
+# changed_lines is the set of 1-based line numbers of src that the diff adds or edits. A class is reached when a changed
+# line lies inside it, when it inherits from a reached class, or when it names a changed module-level helper or constant.
+REACH_FN = "reached_test_classes"
+REACH_SRC = "\n".join([
+    "import unittest",
+    "",
+    "FAKE = '''class Fake(unittest.TestCase):",
+    "    def test_fake(self):",
+    "        pass",
+    "'''",
+    "",
+    "",
+    "def helper(path):",
+    "    return path",
+    "",
+    "",
+    "class A(unittest.TestCase):",
+    "    def test_a(self):",
+    "        helper('x')",
+    "",
+    "",
+    "class B(A):",
+    "    def test_b(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class G(B):",
+    "    def test_g(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class C(unittest.TestCase):",
+    '    """Names helper here only: a docstring is no use."""',
+    "    def test_c(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class D(unittest.TestCase):",
+    "    def test_d(self):",
+    "        text = '#'; helper(text)  # don't stop the scan here",
+    "",
+])
+
+
+def line_of(src, marker):
+    """The 1-based number of the one line of `src` that holds `marker`."""
+    hits = [n for n, line in enumerate(src.split("\n"), 1) if marker in line]
+    if len(hits) != 1:
+        raise ValueError(f"marker {marker!r} is on {len(hits)} lines of the fixture, not one")
+    return hits[0]
+
+
+class ReachedTestClasses(unittest.TestCase):
+    """The class-level reach over REACH_SRC. Each case names the lines a diff changes by a marker on each line."""
+
+    def reached_in(self, src, *markers):
+        """The classes reached when the lines of `src` holding `markers` change. Reads the function by name: a missing one fails here."""
+        fn = getattr(mutate_guard, REACH_FN, None)
+        self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
+        return set(fn(src, {line_of(src, m) for m in markers}))
+
+    def reached(self, *markers):
+        return self.reached_in(REACH_SRC, *markers)
+
+    def test_a_change_inside_a_class_reaches_it_and_its_subclass(self):
+        self.assertEqual(self.reached("def test_b"), {"B", "G"}, "a change inside B does not reach B and its subclass G")
+
+    def test_a_change_inside_a_leaf_class_reaches_only_that_class(self):
+        self.assertEqual(self.reached("def test_c"), {"C"}, "a change inside the leaf class C reaches a class other than C")
+
+    def test_a_change_to_a_base_class_reaches_the_base_its_subclass_and_the_grandchild(self):
+        self.assertEqual(self.reached("def test_a"), {"A", "B", "G"},
+                         "a change inside A does not reach A, its subclass B and the grandchild G")
+
+    def test_a_change_to_a_helper_reaches_each_class_that_names_it_and_their_subclasses(self):
+        # C names helper only in its docstring, so C is not reached. D names it after a '#' in a string, and its comment has a
+        # lone quote: D is reached.
+        self.assertEqual(self.reached("return path"), {"A", "B", "G", "D"},
+                         "a change to helper does not reach each class that names it, their subclasses and D, or it reaches C")
+
+    def test_a_change_to_a_triple_quoted_class_line_reaches_no_class(self):
+        self.assertEqual(self.reached("FAKE = '''"), set(), "the class line inside FAKE's string is read as a class")
+
+    def test_a_change_outside_any_class_and_helper_reaches_nothing(self):
+        self.assertEqual(self.reached("import unittest"), set(), "a change outside any class and helper reaches a class")
+
+    def test_an_empty_diff_reaches_nothing(self):  # empty-state control
+        fn = getattr(mutate_guard, REACH_FN, None)
+        self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
+        self.assertEqual(set(fn(REACH_SRC, set())), set(), "an empty diff reaches a class")
+
+    def test_a_change_inside_a_non_test_helper_class_lists_the_test_classes_that_name_it(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "def ping"), {"Lane", "Idle"},
+                         "a change inside the helper class FakeHost lists the helper itself, or misses a test class that names it")
+
+    def test_a_change_inside_a_fixture_class_with_no_test_method_lists_only_its_test_subclass(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "class Env("), {"Lane"},
+                         "a change inside Env, a TestCase with no test method, lists Env or misses its test subclass Lane")
+
+    def test_a_change_inside_a_fixture_class_with_no_test_method_lists_no_class(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "def helper_only"), set(),
+                         "a change inside Scratch, a TestCase with no test method, lists a class")
+
+    def test_a_change_to_a_helper_named_by_another_helper_reaches_the_class_that_names_the_other(self):
+        self.assertEqual(self.reached_in(REACH_CHAIN_SRC, "return 1"), {"Chain"},
+                         "a change to leaf_value does not reach Chain, which names middle, which names leaf_value")
+
+    def test_a_change_to_the_test_class_at_the_end_of_a_chain_reaches_only_that_class(self):
+        self.assertEqual(self.reached_in(REACH_CHAIN_SRC, "self.assertTrue(True)"), {"Plain"},
+                         "a change inside Plain reaches a class other than Plain")
+
+    def test_a_change_to_a_helper_defined_after_its_caller_reaches_the_class_through_both(self):
+        self.assertEqual(self.reached_in(REACH_LATE_SRC, "return 1"), {"Chain"},
+                         "a change to leaf_value, defined after middle, does not reach Chain: the closure stops after one pass")
+
+    def test_a_change_to_a_class_decorator_line_reaches_that_class(self):
+        self.assertEqual(self.reached_in(REACH_DECORATOR_SRC, "@unittest.skipIf"), {"Dec"},
+                         "a change to the decorator line of Dec does not reach Dec: the class span drops its decorators")
+
+
+# A non-test helper class (FakeHost, no TestCase base) and a TestCase with no test method (Env, Scratch) are helpers: a change
+# inside one lists the test classes that name it, never the helper itself. Lane derives from Env, so it is listed through Env.
+REACH_HELPER_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "class FakeHost(object):",
+    "    def ping(self):",
+    "        return 1",
+    "",
+    "",
+    "class Env(unittest.TestCase):",
+    "    def setUp(self):",
+    "        self.host = FakeHost()",
+    "",
+    "",
+    "class Lane(Env):",
+    "    def test_lane(self):",
+    "        self.assertTrue(self.host.ping())",
+    "",
+    "",
+    "class Idle(unittest.TestCase):",
+    "    def test_idle(self):",
+    "        FakeHost()",
+    "",
+    "",
+    "class Scratch(unittest.TestCase):",
+    "    def setUp(self):",
+    "        self.host = FakeHost()",
+    "",
+    "    def helper_only(self):",
+    "        return None",
+    "",
+])
+
+# A helper chain: Chain reaches leaf_value only through middle, which names leaf_value. Plain is a control.
+REACH_CHAIN_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "def leaf_value():",
+    "    return 1",
+    "",
+    "",
+    "def middle():",
+    "    return leaf_value()",
+    "",
+    "",
+    "class Chain(unittest.TestCase):",
+    "    def test_chain(self):",
+    "        middle()",
+    "",
+    "",
+    "class Plain(unittest.TestCase):",
+    "    def test_plain(self):",
+    "        self.assertTrue(True)",
+    "",
+])
+
+# A callee defined after its caller, with the test class before both: a closure that runs one pass misses Chain.
+REACH_LATE_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "class Chain(unittest.TestCase):",
+    "    def test_chain(self):",
+    "        middle()",
+    "",
+    "",
+    "def middle():",
+    "    return leaf_value()",
+    "",
+    "",
+    "def leaf_value():",
+    "    return 1",
+    "",
+])
+
+# A class whose decorator line is the changed line: the decorator sits above the class line.
+REACH_DECORATOR_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "@unittest.skipIf(False, 'decorated')",
+    "class Dec(unittest.TestCase):",
+    "    def test_dec(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class Plain(unittest.TestCase):",
+    "    def test_plain(self):",
+    "        self.assertTrue(True)",
+    "",
+])
 
 
 if __name__ == "__main__":

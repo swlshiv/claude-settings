@@ -1,0 +1,1 @@
+- expand-home-msys-home-untested: hooks/stall_watch.py expand_home (:242-251). When HOME is in MSYS form (`/c/Users/x`), the `~` branch (:244-245) and the `$HOME` branch (:247-250) return a path that starts `/c/`, which Python on Windows reads as a path on the current drive, not C:. No test calls expand_home. From PR 4319 (stall-watch-windows) round 1 review. Seen: 2026-12-04 x1

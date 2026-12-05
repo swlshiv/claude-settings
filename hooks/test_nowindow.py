@@ -14,6 +14,8 @@ Pins the contract that lint/test_no_window_spawn.py relies on:
 - On Windows the wrapper also sets stdin=DEVNULL when the caller gives no stdin (or stdin=None) and no input,
   unless this process's stdin is a pipe or a file, which the child inherits. The check_output wrapper then drops
   input=None. A no-window child cannot use an inherited console stdin. The suite patches fstat(0) for the type.
+- Popen's share_console=True, on Windows with a console, adds no CREATE_NO_WINDOW: the child stays on the caller's console.
+  With no console, or with the default share_console=False, the flag stays.
 - Elsewhere the wrapper adds no creationflags key. The kwargs reach subprocess unchanged.
 - ShellJob (Windows only, SKIP elsewhere): the shell-job keeper on Git Bash, end to end. The hook rewrites a
   background Bash call, the rewrite runs in Git Bash, and the test ends the Git launcher alone, then the real
@@ -109,6 +111,33 @@ class HelperContract(unittest.TestCase):
         with on_platform(True):
             self.h.Popen(["x"], creationflags=CREATE_NEW_PROCESS_GROUP)
         self.assertEqual(rec.call_args.kwargs["creationflags"], CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
+
+    def popen_on_windows(self, console, **kwargs):
+        """Popen with a caller flag on Windows, with _has_console reporting `console`. -> the kwargs subprocess.Popen got."""
+        rec = self.recorder("Popen")
+        with on_platform(True), mock.patch.object(self.h, "_has_console", return_value=console):
+            self.h.Popen(["x"], creationflags=CREATE_NEW_PROCESS_GROUP, **kwargs)
+        self.assertEqual(rec.call_count, 1, "scope: subprocess.Popen was not called once")
+        return rec.call_args.kwargs
+
+    def test_share_console_with_a_console_adds_no_window_flag(self):
+        # lease.py starts a CTRL_BREAK child that must stay on the caller's console: it gets the caller's flags and nothing more.
+        kwargs = self.popen_on_windows(console=True, share_console=True)
+        self.assertEqual(kwargs.get("creationflags"), CREATE_NEW_PROCESS_GROUP,
+                         "share_console=True with a console: CREATE_NO_WINDOW was ORed into the child's flags")
+        self.assertEqual(kwargs, {"creationflags": CREATE_NEW_PROCESS_GROUP},
+                         "share_console=True with a console: the wrapper changed the kwargs it passed on")
+
+    def test_share_console_without_a_console_still_hides_the_window(self):
+        kwargs = self.popen_on_windows(console=False, share_console=True)
+        self.assertEqual(kwargs.get("creationflags"), CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+                         "share_console=True with no console: CREATE_NO_WINDOW was dropped, so a window can open")
+        self.assertNotIn("share_console", kwargs, "share_console=True reached subprocess.Popen")
+
+    def test_default_share_console_with_a_console_still_hides_the_window(self):
+        kwargs = self.popen_on_windows(console=True)
+        self.assertEqual(kwargs.get("creationflags"), CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
+                         "share_console off (the default) with a console: CREATE_NO_WINDOW was dropped")
 
     def test_windows_gives_an_empty_stdin_when_the_caller_names_none(self):
         # A no-window child's inherited console stdin is an invalid handle: its own subprocess calls hit WinError 6.

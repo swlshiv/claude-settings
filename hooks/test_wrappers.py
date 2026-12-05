@@ -17,6 +17,8 @@ Contract, from decision guard-hooks-fail-closed:
   and exits 0 when the script is missing.
 - Advisory entries (SessionStart, Stop, PreCompact, SessionEnd, PostToolUse, SubagentStop) exit 0
   when their script is missing, and carry no `onFailure`.
+- SubagentStart holds one hook entry, and it runs hooks/agent_brief.py. The brief prints the local time line itself,
+  so the event starts one process, not two.
 - CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL equals CLAUDE_CODE_SUBAGENT_MODEL in `env`.
 - From decision agent-model-cap, `env` holds CLAUDE_CODE_SUBAGENT_MODEL = "sonnet" and
   CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH = "1", both as strings.
@@ -772,6 +774,29 @@ def wiring_case():
     return True, "one SessionStart entry runs install_from_main.sh"
 
 
+def agent_start_check(settings):
+    """SubagentStart in `settings` holds one hook, and it runs agent_brief.py. No second entry runs local_time.py --agent."""
+    hooks = [h for group in settings["hooks"].get("SubagentStart", []) for h in group.get("hooks", [])]
+    if len(hooks) != 1:
+        return False, "SubagentStart holds %d hook entries, want exactly 1" % len(hooks)
+    if "/hooks/agent_brief.py\"" not in command_of(hooks[0]):
+        return False, "the one SubagentStart entry does not run hooks/agent_brief.py: %s" % command_of(hooks[0])[:80]
+    return True, "one SubagentStart entry runs hooks/agent_brief.py"
+
+
+def agent_start_case():
+    """SubagentStart in settings.json: one hook, and it runs agent_brief.py."""
+    return agent_start_check(load())
+
+
+def agent_start_control():
+    """Control, green on the old code: a settings holding one SubagentStart entry that runs agent_brief.py passes the same
+    check, so the red above is the entry count and not the check."""
+    one = {"hooks": {"SubagentStart": [{"hooks": [{"type": "command",
+                                                   "command": 'g="$HOME/.claude/hooks/agent_brief.py"; exec python3 "$g"'}]}]}}
+    return agent_start_check(one)
+
+
 def refresh_case(uname_value, runs):
     """The helper runs install.sh in the pin on Linux and Darwin. Under MINGW, MSYS or CYGWIN it runs install.ps1,
     and install.sh must not run there: it takes 80 to 90 s at each start. The helper runs in a throwaway clone on
@@ -1215,6 +1240,9 @@ def build_cases():
     cases.append(("no advisory entry carries onFailure", check_advisory_no_onfailure))
     cases.append(("CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL equals CLAUDE_CODE_SUBAGENT_MODEL",
                   check_env_agent_model))
+    cases.append(("SubagentStart: one hook entry in settings.json, and it runs hooks/agent_brief.py", agent_start_case))
+    cases.append(("SubagentStart: one hook control, a settings with one agent_brief entry passes the same check",
+                  agent_start_control))
     cases.append(("CLAUDE_CODE_SUBAGENT_MODEL is \"sonnet\"",
                   check_env_equals("CLAUDE_CODE_SUBAGENT_MODEL", "sonnet")))
     cases.append(("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH is \"1\"",

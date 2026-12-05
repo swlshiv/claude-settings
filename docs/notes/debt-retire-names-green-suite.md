@@ -1,0 +1,1 @@
+- debt-retire-names-green-suite: The debts `pre-slot-reach-map-in-prose` and `merge-only-no-class-units` name Retire suites that already pass. So a close check cannot show the gap closed. Found in PR 4324 (the Linux draft leg for reached test classes), round 3, finding F4. Seen: 2026-12-05 x1

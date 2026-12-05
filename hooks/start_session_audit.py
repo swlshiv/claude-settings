@@ -2,10 +2,12 @@
 """PostToolUse audit of a desktop session start (docs/decisions/start-session-not-pretooluse.md).
 
 After a start_session call, flags a start that earns any of four reasons: the calling session's handoff unread
-(reread_check.unread_handoff, the guard's own read); a lane start (a prompt whose first line after the Grant line is the
-Lane brief line, as guard_merge reads it) that names no model; a lane start that names Opus when the calling session
-holds no Opus override (override._take_opus) and no live timed override (override.timed_live), both read only, so
-nothing is spent; and a top-level `env` that carries a session role key, since only bin/claude-role sets a role and a
+(reread_check.unread_handoff, the guard's own read); a start that names no model, whatever its prompt opens with (the
+started session refuses its first prompt above Sonnet, hooks/start_check.py, so the caller restarts it with `model`);
+a lane start (a prompt whose first line after the Grant line is the Lane brief line, as guard_merge reads it) that
+names Opus when the calling session
+holds no Opus override (override._take_opus) and no live timed override (override.timed_live, which counts a timed grant
+scoped to the Opus rule), both read only, so nothing is spent; and a top-level `env` that carries a session role key, since only bin/claude-role sets a role and a
 start never claims one. A lane's own Grant line is not an owner grant for Opus. An Opus override file that cannot be
 read adds no flag. It does not flag a Haiku start: the owner's model name lifts the floor, and a started session
 cannot read that word (decision start-checks-after-call). A flagged start prints
@@ -82,25 +84,27 @@ def lane_opus_without_grant(payload, model="opus"):
     cannot be read is no flag."""
     import override
     sid, at = payload.get("session_id"), override.now()
-    return override._take_opus(sid, "general-purpose", at, model=model) is None and not override.timed_live(sid, at)
+    return (override._take_opus(sid, "general-purpose", at, model=model) is None
+            and not override.timed_live(sid, at, override.OPUS_RULE))
 
 
 def reasons(payload):
-    """The flags a start earns, as short phrases: a lane start with no model or with Opus or Fable and no owner grant, a role
-    claimed in env, and an unread handoff. Empty for a start that passes."""
+    """The flags a start earns, as short phrases: a start with no model, a lane start with Opus or Fable and no owner grant, a
+    role claimed in env, and an unread handoff. Empty for a start that passes."""
     from reread_check import unread_handoff
     found = []
     tool_input = payload.get("tool_input")
     if isinstance(tool_input, dict):
-        if lane_from_prompt(tool_input):
-            model = tool_input.get("model")
-            if not (isinstance(model, str) and model.strip()):
-                found.append("it is a lane start that names no model")
-            else:
-                import override
-                family = override._family(model)
-                if family in override.ABOVE_SONNET and lane_opus_without_grant(payload, model):
-                    found.append("it is a lane start that names %s with no owner grant for %s" % (model, family.capitalize()))
+        model = tool_input.get("model")
+        if not (isinstance(model, str) and model.strip()):
+            who = "it is a lane start that" if lane_from_prompt(tool_input) else "it"
+            found.append("%s names no model: the started session will refuse its first prompt when it runs above Sonnet, so "
+                         "restart it with `model` set" % who)
+        elif lane_from_prompt(tool_input):
+            import override
+            family = override._family(model)
+            if family in override.ABOVE_SONNET and lane_opus_without_grant(payload, model):
+                found.append("it is a lane start that names %s with no owner grant for %s" % (model, family.capitalize()))
         env = tool_input.get("env")
         if isinstance(env, dict) and ROLE_ENV_KEY in env:
             found.append("its env sets %s, which only bin/claude-role may set" % ROLE_ENV_KEY)

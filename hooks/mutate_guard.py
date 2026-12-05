@@ -70,7 +70,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "testing"))
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 GUARD = os.path.join(HERE, "guard.py")
 SUITE = os.path.join(HERE, "test_guard.py")
@@ -3172,8 +3172,10 @@ MUTATIONS = [
      'or role_model_check(tool, tool_input)[1].startswith(ROLE_NO_MODEL_MATCH)',
      'or False',
      "guard", 'role-model: the no-model refusal stays under an owner override, and spends none'),
+    # The take anchor follows take's call form, which passes the rule and the lifted set. Re-pointing a mutation
+    # anchor to a changed call form is a test-only change (decision owner-override).
     ("take: a one-act override is never read, so no refusal is lifted",
-     'return _take_override(session_id, agent_id, at) or opus or step',
+     'return _take_override(session_id, agent_id, at, rule, lifted) or opus or step',
      'return opus or step',
      "override", 'override: a one-act override lets through'),
     ("veto: refuse() takes an override even when the veto holds, so a never-lifted act is lifted",
@@ -3186,10 +3188,6 @@ MUTATIONS = [
      'line = override.NO_OVERRIDE if vetoed else override.offer(rule, spawn_role, _override_who[1])',
      'line = override.offer(rule, spawn_role, _override_who[1])',
      "guard", 'override: a kill of pid 1 ends with the no-override line'),
-    ("override line: an agent's refusal offers the one-act word that does not reach an agent",
-     'else override.offer(rule, spawn_role, _override_who[1])',
-     'else override.offer(rule, spawn_role)',
-     "guard", 'override: a refusal an override lifts ends with the agent override line'),
     ("override line: the line leads the reason, so the fix is not first",
      'reason = reason.rstrip() + " " + line',
      'reason = line + " " + reason',
@@ -3204,10 +3202,6 @@ MUTATIONS = [
      '    if rule == OPUS_RULE and spawn_role is not None:\n        return ("The owner lifts this by naming',
      '    if False:\n        return ("The owner lifts this by naming',
      "override", 'override: a refusal an override lifts ends with the opus override line'),
-    ("override line: an agent's refusal offers the main session's line",
-     '    if agent_id:\n        return ("To allow this act',
-     '    if False:\n        return ("To allow this act',
-     "override", 'override: a refusal an override lifts ends with the agent override line'),
     # THE CALL JUDGE (step c85, hooks/call_judge.py). Its refusal goes through refuse(); an Explore spawn
     # on a model that is neither Sonnet nor Opus is a model guard that no override lifts.
     ("call judge: the veto is dropped, so an override lifts the Explore model guard",
@@ -5296,6 +5290,72 @@ def reading_suites(paths, tracked, chain: bool, root: str, cache: dict) -> set:
                     or (extension == ".py" and stem in reached_stems.get(item, ())):
                 names.add(item)
     return names
+
+
+def reached_test_classes(src: str, changed_lines: set) -> set:
+    """The names of the top-level test classes of the test file text `src` that a diff reaches. `changed_lines` is the set of
+    1-based lines of `src` that the diff adds or edits. A module-level name (a def, a class or an assignment) is changed when a
+    changed line lies inside it, or when it names a changed name; the closure runs to a fixed point, so a chain of helpers and a
+    chain of base classes both reach. A test class is listed when it derives from unittest.TestCase, directly or through a
+    module-level base, and has a test* method of its own or inherited. A helper class, or a TestCase with no test method, is never
+    listed. Names come from `ast`, so a name in a string or a docstring is no use. Raises SyntaxError when `src` does not parse:
+    the caller decides what an unread file means."""
+    import ast
+    tree = ast.parse(src)
+
+    def span(node):
+        first = min([node.lineno] + [d.lineno for d in getattr(node, "decorator_list", [])])
+        return range(first, (node.end_lineno or node.lineno) + 1)
+
+    def holds_change(node):
+        return any(line in changed_lines for line in span(node))
+
+    def names_in(node):
+        return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+    bound = []  # (name, the module-level node that binds it)
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.append((node.name, node))
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            for target in targets:
+                bound.extend((n.id, node) for n in ast.walk(target) if isinstance(n, ast.Name))
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+
+    changed = {name for name, node in bound if holds_change(node)}
+    grew = True
+    while grew:
+        grew = False
+        for name, node in bound:
+            if name not in changed and names_in(node) & changed:
+                changed.add(name)
+                grew = True
+
+    def base_names(cls):
+        out = []
+        for base in cls.bases:
+            if isinstance(base, ast.Name):
+                out.append(base.id)
+            elif isinstance(base, ast.Attribute):
+                out.append(base.attr)
+        return out
+
+    def derives_testcase(name, seen=frozenset()):
+        if name not in classes or name in seen:
+            return False
+        bases = base_names(classes[name])
+        return "TestCase" in bases or any(derives_testcase(b, seen | {name}) for b in bases)
+
+    def has_test_method(name, seen=frozenset()):
+        if name not in classes or name in seen:
+            return False
+        cls = classes[name]
+        own = any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith("test") for n in cls.body)
+        return own or any(has_test_method(b, seen | {name}) for b in base_names(cls))
+
+    return {name for name in changed
+            if name in classes and derives_testcase(name) and has_test_method(name)}
 
 
 def suites_for_paths(paths, tracked, union: bool, chain: bool = False, cache=None) -> set:

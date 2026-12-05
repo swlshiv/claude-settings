@@ -136,7 +136,7 @@ threads is not measured.
   it prints nothing, set the variable as an environment variable, as above.
 * On Windows in copy mode, check `~\.claude\claude-settings-install.log` for a dated line from
   the last run.
-  The line reads `settings.json=<mode> agents/lint=<mode>`. A mode is `symlink`, `copy`, or `kept`.
+  The line reads `settings.json=<mode> agents/lint=<mode>`. `settings.json` is `file` (written in place) or `kept`; agents/lint is `symlink`, `copy`, or `kept`.
   `kept` means that a replace failed (a file lock, say) and nothing was copied, so the old files
   stay in place. `copy+failed` (agents/lint only) means that some files were copied and at least
   one replace failed; that file keeps its old copy. The run prints why. Run `install.ps1` again

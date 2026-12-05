@@ -4016,45 +4016,139 @@ def step_pr_hit(tool: str, tool_input, transcript: str):
 
 
 # ---- a build spawn names the prior work it searched (rule spawn-searches-existing-builds)
-# The line is `Prior work: #N (state) | <branch> | none found`, on a line of its own, with some text after the colon. The
-# text is not checked against GitHub: the guard reads the brief only. A line inside a ``` fence is a quoted example and
-# does not count. The marker matches without case, after optional markdown lead characters.
+# The line is `Prior work: #N (state) | <branch>` or `Prior work: none found for <words>`, on a line of its own, with some
+# text after the colon. A line that names something passes with no read: it is not checked against GitHub. A line that is
+# only `n/a`, a dash, `tbd` or a placeholder names nothing and is refused. A none passes only as `none found for <words>`
+# and only when the session's transcript (or its agents') shows the searches that back it (lint/search_claims.py): a
+# builder or a lane needs an every-state pull-request listing and one branch or main search of the words, a test-author an
+# item-search of a test suite with 0 hits. An unreadable or missing transcript lets the spawn through, as a hook timeout
+# does (decision guard-hooks-fail-closed). A line inside a ``` fence is a quoted example and does not count. The marker
+# matches without case, after optional markdown lead characters.
 PRIOR_WORK_LINE = "Prior work:"
 PRIOR_WORK_REASON = (
-    "this build spawn has no `Prior work:` line with text after it. Search the open and closed pull requests, the "
-    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch> "
-    "| none found`. A bare `Prior work:` line does not count. "
+    "this build spawn has no `Prior work:` line that names anything. Search the open and closed pull requests, the "
+    "branches and main for an existing build first, then add one line to the brief: `Prior work: #N (state) | <branch>`, "
+    "or `Prior work: none found for <words>`. A bare `Prior work:` line, a placeholder, `n/a`, a dash and `tbd` name "
+    "nothing. "
     "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
 )
+PRIOR_WORK_NONE_REASON = (
+    "this build spawn says `none found` for its prior work, and this session shows no search that backs it. Run an "
+    "every-state pull-request listing of the words (`gh pr list --state all --search \"<words>\"`) and one search of the "
+    "branches or main (`git branch -a`, `git log --all --grep \"<words>\"` or `git grep <words> origin/main`) in this "
+    "session, then write the line as `Prior work: none found for <words>`. A bare `none found` does not count. "
+    "(decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+PRIOR_WORK_NONE_TEST_REASON = (
+    "this test-author spawn says `none found` for its prior work, and this session shows no item-search of the test suite "
+    "with 0 hits that backs it. Run `bin/item-search --in <the test suite> <words>`, read its last line "
+    "(`0 hits in <suite> for <words>`), then write the line as `Prior work: none found for <words>`. A bare `none found` "
+    "does not count. (decision spawn-searches-existing-builds, a build spawn names the prior work it searched)"
+)
+TEST_AUTHOR_ROLE = "test-author"  # the role whose none means no covering case, so an item-search of the suite backs it
 # The colon may sit outside bold (`**Prior work**: x`), and a numbered-list lead (`1. `) may come before the marker.
 _PRIOR_WORK_LINE = re.compile(
     r"[-#*_>\s]*(?:\d+[.)]\s+)?[-#*_>\s]*" + re.escape(PRIOR_WORK_LINE[:-1]) + r"[*_]*:[ \t*_]*(?P<text>\S.*)?$",
     re.IGNORECASE)
 # An unfilled template placeholder (`<what you searched>`) names nothing.
 _PLACEHOLDER = re.compile(r"<[^<>]*>")
+# What a Prior work piece may say and still name nothing: `n/a`, a dash, `tbd`, a question mark.
+_PRIOR_WORK_NOTHING = re.compile(r"(?:|n/?a|-+|\u2013|\u2014|tbd|tba|todo|\?+)$")
+# A none: `none found ...` or the bare word. Another line that starts with a word of its own names something.
+_PRIOR_WORK_NONE = re.compile(r"none(?:\s+found\b|\s*[.!]?$)", re.IGNORECASE)
 
 
-def prior_work_named(text) -> bool:
-    """True when `text` has a Prior work line with text after the marker, outside a fence. Text that is only angle-bracket
-    placeholders does not count."""
+# A parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) adds no name, so a line's kind is read without it.
+_PRIOR_WORK_QUALIFIER = re.compile(r"(?<=[^ (])[ ]*[(][^()]*(?:[)]|$)")  # follows a word: `(#3560)` alone names the number
+
+
+def prior_work_lines(text) -> list:
+    """The Prior work lines of `text` outside a fence, as (kind, text) pairs. `text` is what follows the marker, with the
+    angle-bracket placeholders cut. `kind` is "empty" (nothing, or only `n/a`, a dash, `tbd`), "none" (`none found ...`, or a
+    bare `none`) or "named" (anything else: it names something). No line, or a non-string, gives []."""
     if not isinstance(text, str):
-        return False
-    fenced = False
+        return []
+    lines, fenced = [], False
     for line in text.split("\n"):
         if opens_fence(line.strip()):
             fenced = not fenced
             continue
         found = None if fenced else _PRIOR_WORK_LINE.match(line.rstrip())
-        if found and found.group("text") and _PLACEHOLDER.sub("", found.group("text")).strip(" \t|,;"):
+        if not found:
+            continue
+        held = _PLACEHOLDER.sub("", found.group("text") or "").strip(" \t|,;")
+        bare = _PRIOR_WORK_QUALIFIER.sub(" ", held).strip(" \t|,;")
+        pieces = [piece.strip(" \t*_`.").lower() for piece in re.split(r"[|,;]", bare)]
+        if all(_PRIOR_WORK_NOTHING.match(piece) for piece in pieces):
+            lines.append(("empty", held))
+        elif _PRIOR_WORK_NONE.match(bare):
+            lines.append(("none", held))
+        else:
+            lines.append(("named", held))
+    return lines
+
+
+def _none_unbacked(held, transcript, test_author) -> bool:
+    """True when a none's line text `held` is unbacked: it names no words, or the session transcript (read once; the
+    agents' transcripts only when the session's own searches leave it unbacked) shows no search that backs it (see the
+    header above). An unreadable or missing transcript, or a failed read, is False: unknown is not a refusal."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.insert(0, lint)
+        import search_claims
+        claim = search_claims.none_claim(held)
+        if claim is None:
             return True
-    return False
+        if not isinstance(transcript, str) or not os.path.isfile(transcript):
+            return False
+        from _transcript import read_transcript
+        backed = search_claims.suite_none_backed if test_author else search_claims.none_backed
+        found = search_claims.searches(read_transcript(transcript))
+        if backed(claim, found):
+            return False
+        return not backed(claim, found + search_claims.agent_searches(transcript))
+    except Exception as error:
+        print("prior-work none check failed open: %s: %s" % (type(error).__name__, " ".join(str(error).split())[:100]),
+              file=sys.stderr)  # unknown is not clear
+        return False
 
 
-def prior_work_lane_hit(tool: str, tool_input):
-    """Return (matched, reason) when a lane start or a lane brief names no prior work, else None. A lane start is a
-    create_session that tags a lane (its prompt). A lane brief is a send_message whose first non-blank line after any
-    Grant line starts the Lane brief marker (its message), read as _step_call reads it. Pure text work: no read, no file.
-    The Agent side of the rule is guard.prior_work_agent_hit."""
+def _prior_work_verdict(text, what, transcript, test_author):
+    """(matched, reason) when the Prior work line(s) of `text` do not stand, else None. `what` names the call in the
+    matched text. A line that names something passes with no read of the transcript."""
+    lines = prior_work_lines(text)
+    if any(kind == "named" for kind, _ in lines):
+        return None
+    nones = [held for kind, held in lines if kind == "none"]
+    if not nones:
+        return what + " with no Prior work line that names anything", PRIOR_WORK_REASON
+    if any(not _none_unbacked(held, transcript, test_author) for held in nones):
+        return None
+    return (what + " whose none found rests on no search",
+            PRIOR_WORK_NONE_TEST_REASON if test_author else PRIOR_WORK_NONE_REASON)
+
+
+def prior_work_agent_hit(tool: str, tool_input, build_roles, transcript=""):
+    """Return (matched, reason) when an Agent or Task brief to a builder or a test-author names no prior work or rests a
+    none on no search (rule spawn-searches-existing-builds), else None. `build_roles` is guard.BRIEF_CLAIM_ROLES, the one
+    home of the roles judged, passed in because guard.py holds it. Another role passes. The lane forms are
+    prior_work_lane_hit."""
+    from guard_rule9 import SPAWN_TOOLS  # lazy: a later family
+    if tool not in SPAWN_TOOLS or not isinstance(tool_input, dict):
+        return None
+    role = str(tool_input.get("subagent_type") or "").strip().lower()
+    if role not in build_roles:
+        return None
+    return _prior_work_verdict(tool_input.get("prompt"), "build spawn", transcript,
+                               role == TEST_AUTHOR_ROLE)
+
+
+def prior_work_lane_hit(tool: str, tool_input, transcript=""):
+    """Return (matched, reason) when a lane start or a lane brief names no prior work or rests a none on no search, else
+    None. A lane start is a create_session that tags a lane (its prompt). A lane brief is a send_message whose first
+    non-blank line after any Grant line starts the Lane brief marker (its message), read as _step_call reads it. The
+    Agent side of the rule is prior_work_agent_hit."""
     if not isinstance(tool_input, dict):
         return None
     if tool == BRIEF_TOOL:
@@ -4064,12 +4158,12 @@ def prior_work_lane_hit(tool: str, tool_input):
             lines = lines[1:]
         if not (lines and _BRIEF_MARKER_LINE.match(lines[0])):
             return None
-        text, matched = message, "lane brief with no Prior work line"
+        text, what = message, "lane brief"
     elif is_lane_create_session(tool, tool_input):
-        text, matched = tool_input.get("prompt"), "lane start with no Prior work line"
+        text, what = tool_input.get("prompt"), "lane start"
     else:
         return None
-    return None if prior_work_named(text) else (matched, PRIOR_WORK_REASON)
+    return _prior_work_verdict(text, what, transcript, False)
 
 
 # ---- A lane brief names a slug or a role, never a session id (rule brief-ids-in-roster)

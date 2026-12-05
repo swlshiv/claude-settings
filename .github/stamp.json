@@ -27,6 +27,12 @@
       "checks-rest:project-ops skill scaffold suite",
       "checks-3:Time-pinned new-finding check"
     ],
+    "readyDiffChecks": [
+      "STE lint",
+      "Comment narration check",
+      "Ruling kind check",
+      "Silent undo check"
+    ],
     "lintJobs": ["checks", "checks-2", "checks-3"],
     "lintSuites": [
       "Opt-in CI template fixture suites",

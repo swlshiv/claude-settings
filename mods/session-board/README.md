@@ -120,3 +120,13 @@ AskUserQuestion is refused while an agent, a background command or a workflow of
 - The refusal says to ask in the reply, send the question to the waiting page's writer in the same turn, and keep working.
 - An unreadable agent list lets the box through, and the debug log and `guard.log` say unknown.
 - Each refusal writes one `guard.log` line through `hooks/guard_core.py`, rule `question-box-while-work`.
+
+## The usage brake
+
+On a subscription account, usage is read from the host's `session.measure` event: the higher of the `five_hour` and `seven_day` windows. An account with no windows never brakes.
+
+- At 90%, no new work: `Workflow`, session starts, and `Agent` or `Task` spawns are refused. A reviewer, a refuter, an Explore agent, or a brief that opens with `Round 2 of 3`, `Round 3 of 3` or `Fix check` still passes, so open work can land.
+- At 93%, the session gets one `/safe-stop` prompt per crossing. The store key `brake:<id>` keeps it from repeating after a reload.
+- At 97%, every call is refused, except in the main session: one `git push`, `git status`, `git add` or `git commit` line, and a write to the session's own handoff file. A command that chains a second one is refused. Outside quotes, `;`, `|`, `&`, a backtick, `$(`, a line break and a `<` or `>` redirect chain. A fd duplicate such as `2>&1` or `>&2` does not. Inside double quotes, only a backtick and `$(` chain; single quotes hide everything. So at 97%, a heredoc commit message (`git commit -m "$(cat <<'EOF' ... EOF)"`) is refused: commit with a plain `-m` instead. The full list, with comments and escapes, is in `chainsCommands` (`hooks/lib.mjs`) and decision `usage-brake`. An agent's call is refused whatever it is. A session pick, not an owner ruling (decision `usage-brake`).
+- Each refusal names rule `usage-brake`, writes one `guard.log` line and honours an owner override (`hooks/override.py`), all in one python start (a second with `python` when `python3` fails). Nothing starts while nothing is refused, except the python the 93% prompt runs once per crossing.
+- Not known: whether a refusal reaches the calls inside agents. See decision `usage-brake`.
