@@ -333,6 +333,57 @@ class SweepStaleReadOnly(unittest.TestCase):
         self.assertFalse(os.path.exists(folder), "sweep left a stale run folder that holds a writable file: the sweep did not remove it")
 
 
+STALE_TOOL_SOURCE = "def held_by_live_process(path, owner=None):\n    return False\n"  # the merge tool before windows_settled_only
+
+
+class LinkedHelper(unittest.TestCase):
+    """The installer lands ~/.claude/lint/_test_temp.py as a link into the pinned checkout. The merge tool the helper loads must be the one
+    beside the link's target, never one beside the link. abspath does not follow a link, so MERGE_TOOL pointed at ~/.claude/merge/merge.py,
+    a stale hand copy with no windows_settled_only: held()'s call raised TypeError, held() read that as held, and sweep kept every sibling."""
+
+    def setUp(self):
+        self.tree = tempfile.mkdtemp(prefix="linked-", dir=RUN)
+        self.addCleanup(shutil.rmtree, self.tree, True)
+        self.addCleanup(make_writable, self.tree)  # runs first, so a read-only file of a failed case comes out
+
+    def link_with_stale_tool(self):
+        """Make <tree>/lint/_test_temp.py a symlink to the checkout's helper, and put a stale merge tool at <tree>/merge/merge.py, beside the link.
+        Skips when this host cannot make a symlink, since the link is the subject of the case. Returns the link and the helper it names."""
+        helper = os.path.realpath(os.path.join(ROOT, "lint", "_test_temp.py"))
+        os.mkdir(os.path.join(self.tree, "lint"))
+        os.mkdir(os.path.join(self.tree, "merge"))
+        link = os.path.join(self.tree, "lint", "_test_temp.py")
+        try:
+            os.symlink(helper, link)
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest("symlinks cannot be made here, so the linked-helper case has no link to reach the helper through: %s" % exc)
+        with open(os.path.join(self.tree, "merge", "merge.py"), "w", encoding="utf-8") as handle:
+            handle.write(STALE_TOOL_SOURCE)
+        return link, helper
+
+    def test_linked_helper_loads_the_merge_tool_beside_its_target_and_sweeps_a_stale_folder(self):
+        link, helper = self.link_with_stale_tool()
+        # Scope first: the helper is reached through a link, and the tool beside the link is the stale one.
+        self.assertTrue(os.path.islink(link), "the helper is not a link, so the case does not reach it through one")
+        with open(os.path.join(self.tree, "merge", "merge.py"), encoding="utf-8") as handle:
+            self.assertNotIn("windows_settled_only", handle.read(), "the stale tool beside the link has windows_settled_only, so it is not stale")
+        spec = importlib.util.spec_from_file_location("test_temp_linked", link)
+        linked = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(linked)
+        target = os.path.realpath(os.path.join(os.path.dirname(os.path.dirname(helper)), "merge", "merge.py"))
+        self.assertEqual(os.path.realpath(linked.MERGE_TOOL), target,
+                         "the helper loads %r, not the merge tool beside its target %r: its path is built from abspath, which does not follow the link"
+                         % (linked.MERGE_TOOL, target))
+        temp_root = tempfile.mkdtemp(prefix="sweep-", dir=RUN)
+        self.addCleanup(shutil.rmtree, temp_root, True)
+        self.addCleanup(make_writable, temp_root)
+        folder = stale_sibling(temp_root, read_only=False)
+        own = os.path.join(temp_root, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
+        linked.sweep(temp_root, own, now=SYNTHETIC_NOW + _test_temp.MAX_AGE + 60)
+        self.assertFalse(os.path.exists(folder),
+                         "sweep through the linked helper left an old run folder that nothing holds: held() read the stale tool as held")
+
+
 if __name__ == "__main__":
     if "--stand-in" in sys.argv:  # this suite's own entry point sets its stand-in; unittest never sees the flag
         at = sys.argv.index("--stand-in")
