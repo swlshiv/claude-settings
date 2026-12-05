@@ -39,8 +39,10 @@ from _transcript import result_text, tool_results, tool_uses
 # is a valid result (a grep). Only an item-search call sets the last two: `roots` is the set of word roots it searched,
 # and `zero` says its printed last line was `0 hits`; `stores` is the tuple of store labels that line printed. Only a Search
 # with `zero` backs a none. `branch` says the search reads branches or main (git log -S/-G/--grep, git grep, a branch
-# listing, a grep of a git show): for a listing of every branch, `words` is None and it holds every word.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch", defaults=(None, False, None, False))
+# listing, a grep of a git show): for a listing of every branch, `words` is None and it holds every word. `pr_state` is
+# "open" or "closed" for a pull-request listing of that one state; an open one and a closed one together list every state.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch pr_state",
+                    defaults=(None, False, None, False, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -257,6 +259,23 @@ def _pr_all_listing(tokens):
     return False
 
 
+def _pr_state_listing(tokens):
+    """"open" or "closed" when the call is a `gh pr list` or `gh search prs` of that one state, else None. A `merged` state
+    (`--state merged`, `is:merged`) gives None, so it counts toward neither half of an open and closed pair; _pr_all_listing
+    still reads a `gh search prs` with no open or closed term, `is:merged` included, as every state."""
+    if os.path.basename(tokens[0]).lower() not in ("gh", "gh.exe"):
+        return None
+    rest = tokens[1:]
+    joined = " ".join(rest)
+    if rest[:2] == ["pr", "list"]:
+        found = re.search(r"(?:--state[= ]|-s[= ]?)(open|closed)(?!\w)", joined)
+    elif rest[:2] == ["search", "prs"]:
+        found = re.search(r"(?:--state[= ]|is:)(open|closed)(?!\w)", joined)
+    else:
+        return None
+    return found.group(1) if found else None
+
+
 LEDGER_DIR_IN_PATH_RE = re.compile(r"(?:^|/)ledger/")
 SHEET_SAMPLES = ("ledger/claude-settings-open-work.md", "x/ledger/claude-settings-open-work.md")  # files a glob may match
 
@@ -347,7 +366,7 @@ def _shell_searches(command):
                 hit = ((patterns, values, paths + flat_hit[0][2]), lenient, reads_pipe)
         if hit:
             hits.append((index, hit))
-        elif _pr_all_listing(tokens):
+        elif _pr_all_listing(tokens) or _pr_state_listing(tokens):
             hits.append((index, tokens))
         else:
             listing = _branch_listing(segment, guard_core)
@@ -360,7 +379,7 @@ def _shell_searches(command):
             found.append(Search(words_held, False, False, True, branch=True))
     for index, hit in hits:
         if isinstance(hit, list):
-            found.append(Search(words_of(" ".join(hit)), False, True, False))
+            found.append(Search(words_of(" ".join(hit)), False, _pr_all_listing(hit), False, pr_state=_pr_state_listing(hit)))
             continue
         (patterns, _, paths), lenient, reads_pipe = hit
         branch = os.path.basename(_tokens(segments[index], guard_core)[0]).lower() in ("git", "git.exe")
@@ -636,20 +655,27 @@ def added_gripes(before, after):
 
 
 def every_state_pr_search(claims, found):
-    """True when a Search in `found` lists pull requests in every state and holds each word of a term of one of `claims`."""
-    return any(s.pr_all and term <= s.words for s in found if s.words for claim in claims for term in claim.terms)
+    """True when `found` lists pull requests in every state and holds each word of a term of one of `claims`: one listing of
+    every state, or one open and one closed listing that each hold the words."""
+    return any(_pr_every_state(term, found) for claim in claims for term in claim.terms)
+
+
+def _pr_every_state(term, found):
+    held = [s for s in found if s.words and term <= s.words]
+    return any(s.pr_all for s in held) or {"open", "closed"} <= {s.pr_state for s in held}
 
 
 NONE_FOR_RE = re.compile(r"none\s+found\s+for\s+(?P<words>\S.*)$", re.I)
 
 
 def none_claim(text):
-    """The Claim of a Prior work line's text that reads `none found for <words>`, else None. The words are cut into terms
-    as a Sheet check line cuts them. A bare `none found` names no words, so it makes no claim."""
+    """The Claim of a Prior work line's text that reads `none found for <words>`, else None. The words end at a `(` or an em
+    dash, and are cut into terms as a Sheet check line cuts them. A bare `none found` names no words, so it makes no claim."""
     found = NONE_FOR_RE.match(text.strip())
     if not found or PLACEHOLDER_RE.search(found.group("words")):
         return None
-    terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(found.group("words").replace("`", ""))) if t]
+    words = re.split(r"[(\u2014]", found.group("words"), 1)[0]  # a parenthesis or an em dash starts a qualifier, not a word
+    terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(words.replace("`", ""))) if t]
     return Claim(text.strip(), terms, True) if terms else None
 
 

@@ -3976,6 +3976,10 @@ _PRIOR_WORK_NOTHING = re.compile(r"(?:|n/?a|-+|\u2013|\u2014|tbd|tba|todo|\?+)$"
 _PRIOR_WORK_NONE = re.compile(r"none(?:\s+found\b|\s*[.!]?$)", re.IGNORECASE)
 
 
+# A parenthesised qualifier (`n/a (new area)`, `none (checked open PRs)`) adds no name, so a line's kind is read without it.
+_PRIOR_WORK_QUALIFIER = re.compile(r"(?<=[^ (])[ ]*[(][^()]*(?:[)]|$)")  # follows a word: `(#3560)` alone names the number
+
+
 def prior_work_lines(text) -> list:
     """The Prior work lines of `text` outside a fence, as (kind, text) pairs. `text` is what follows the marker, with the
     angle-bracket placeholders cut. `kind` is "empty" (nothing, or only `n/a`, a dash, `tbd`), "none" (`none found ...`, or a
@@ -3991,10 +3995,11 @@ def prior_work_lines(text) -> list:
         if not found:
             continue
         held = _PLACEHOLDER.sub("", found.group("text") or "").strip(" \t|,;")
-        pieces = [piece.strip(" \t*_`.").lower() for piece in re.split(r"[|,;]", held)]
+        bare = _PRIOR_WORK_QUALIFIER.sub(" ", held).strip(" \t|,;")
+        pieces = [piece.strip(" \t*_`.").lower() for piece in re.split(r"[|,;]", bare)]
         if all(_PRIOR_WORK_NOTHING.match(piece) for piece in pieces):
             lines.append(("empty", held))
-        elif _PRIOR_WORK_NONE.match(held):
+        elif _PRIOR_WORK_NONE.match(bare):
             lines.append(("none", held))
         else:
             lines.append(("named", held))
