@@ -400,6 +400,15 @@ def added_lines(base, path):
     return added
 
 
+def deleted_points(base, path):
+    """The set of line numbers in the new `path` after which the change from `base` to HEAD only deletes lines (a `+c,0` hunk). In a
+    zero-context diff `c` is the line before the deletion, and 0 means the top of the file, which maps to line 1."""
+    points = set()
+    for start in re.findall(r"^@@ -\S+ \+(\d+),0 @@", git("diff", "-U0", "--no-renames", f"{base}...HEAD", "--", path), re.MULTILINE):
+        points.add(max(int(start), 1))
+    return points
+
+
 # The one HEAVY suite whose touched classes the Linux leg runs, one unit `<path>::<Class>` each (reached_test_classes in the home).
 # Windows and macOS keep its HEAVY skip.
 CLASS_UNIT_SUITE = "merge/test_merge.py"
@@ -416,7 +425,7 @@ def reached_units(test, base):
     try:
         with open(test, "rb") as f:
             source = f.read().decode("utf-8")
-        classes = reach(source, added_lines(base, test))
+        classes = reach(source, added_lines(base, test) | deleted_points(base, test))
     except (OSError, ValueError, SyntaxError) as e:
         return [], [f"{test}:1: cannot read which classes the change reaches ({e})"]
     return [f"{test}{UNIT_SEP}{name}" for name in sorted(classes)], []
