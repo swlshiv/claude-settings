@@ -36,7 +36,7 @@ RECMAIN = os.path.join(RECROOT, "main")
 REC_LANES = {name: os.path.join(RECROOT, "lane-" + name) for name in (
     "staged", "staged-edit", "unstaged", "product", "merge", "merge-rebuilt", "copy-base", "deleted",
     "deleted-ignored", "deleted-other-ignore", "deleted-negated", "edited-ignored",
-    "deleted-worktree-unlisted", "deleted-on-disk-ignored")}
+    "deleted-worktree-unlisted", "deleted-worktree-listed", "deleted-on-disk-ignored")}
 REC_NOPAGE = os.path.join(RECROOT, "nopage")   # a repository that has no page at all
 REC_NOBASE = os.path.join(RECROOT, "nobase")   # a page change staged, and no origin, main or master
 REC_GITSTUB = os.path.join(RECROOT, "gitstub")   # a one-folder PATH whose git fails one .gitignore read (POSIX only)
@@ -137,7 +137,8 @@ def _build_records_page():
     run(REC_LANES["edited-ignored"], "add", "docs/records.md", ".gitignore")
     # Two lanes whose index and working copies differ in the .gitignore a commit would hold. The first: the page
     # removed and staged, the index's .gitignore lists it, and the working .gitignore is emptied and unstaged. The
-    # second: the page removed from disk only, and both copies of .gitignore list it.
+    # second: the page removed from disk only, and both copies of .gitignore list it. The third is the mirror of the
+    # first: the page removed and staged, the index has no .gitignore, and the working .gitignore lists the page.
     run(REC_LANES["deleted-worktree-unlisted"], "rm", "docs/records.md")
     write(os.path.join(REC_LANES["deleted-worktree-unlisted"], ".gitignore"), "docs/records.md\n")
     run(REC_LANES["deleted-worktree-unlisted"], "add", ".gitignore")
@@ -145,11 +146,18 @@ def _build_records_page():
     os.remove(page(REC_LANES["deleted-on-disk-ignored"]))
     write(os.path.join(REC_LANES["deleted-on-disk-ignored"], ".gitignore"), "docs/records.md\n")
     run(REC_LANES["deleted-on-disk-ignored"], "add", ".gitignore")
+    run(REC_LANES["deleted-worktree-listed"], "rm", "docs/records.md")
+    write(os.path.join(REC_LANES["deleted-worktree-listed"], ".gitignore"), "docs/records.md\n")
+    need(run(REC_LANES["deleted-worktree-listed"], "ls-files", "--", ".gitignore") == ""
+         and run(REC_LANES["deleted-worktree-listed"], "ls-files", "--", "docs/records.md") == ""
+         and open(os.path.join(REC_LANES["deleted-worktree-listed"], ".gitignore"), encoding="utf-8").read()
+         == "docs/records.md\n",
+         "the deleted-worktree-listed lane is not 'page removed, index has no .gitignore, working .gitignore lists it'")
     need(run(REC_LANES["deleted-ignored"], "show", ":.gitignore") == "docs/records.md"
          and run(REC_LANES["deleted-ignored"], "ls-files", "--", "docs/records.md") == "",
          "the deleted-ignored lane does not stage the page's removal and its own .gitignore line")
     need(run(REC_LANES["deleted-ignored"], "ls-tree", "HEAD", "--", ".gitignore") == "",
-         "the deleted-ignored lane's HEAD has a .gitignore, so a path commit would hold one")
+         "the deleted-ignored lane's HEAD must hold no .gitignore, so a path commit holds no line the index lists")
     need(run(REC_LANES["deleted-worktree-unlisted"], "show", ":.gitignore") == "docs/records.md"
          and run(REC_LANES["deleted-worktree-unlisted"], "ls-files", "--", "docs/records.md") == ""
          and open(os.path.join(REC_LANES["deleted-worktree-unlisted"], ".gitignore"), encoding="utf-8").read() == "",
@@ -679,6 +687,21 @@ records_refuse("a commit -a that deletes the page while the working .gitignore n
                VCS + " commit -a -m x", "deleted-worktree-unlisted")
 records_allow("a commit -a that deletes the page from disk and lists it in both .gitignore copies",
               VCS + " commit -a -m x", REC_LANES["deleted-on-disk-ignored"])
+# A stage before the commit can change which .gitignore the commit holds: `git add -A`, `git add .` and `git add .gitignore`
+# each stage one copy, and the hook reads the index before the chain runs. Each form is judged both ways: refused where the
+# copy it stages unlists the page, allowed where that copy lists it.
+for _form, _stage in (("add -A", VCS + " add -A"), ("add .", VCS + " add ."), ("add .gitignore", VCS + " add .gitignore")):
+    records_refuse("%s and commit of a deleted page, the working .gitignore unlists it and the index lists it" % _form,
+                   _stage + " && " + VCS + " commit -m x", "deleted-worktree-unlisted")
+    records_allow("%s and commit of a removed page, the working .gitignore lists it and the index does not" % _form,
+                  _stage + " && " + VCS + " commit -m x", REC_LANES["deleted-worktree-listed"])
+# Controls, green before and after: a plain commit holds the index's copy, and a stage whose two copies agree is allowed.
+records_allow("a plain commit of a deleted page, the index's .gitignore lists it and the working copy does not",
+              VCS + " commit -m x", REC_LANES["deleted-worktree-unlisted"])
+records_allow("add -A and commit of a page deleted from disk, both .gitignore copies list it",
+              VCS + " add -A && " + VCS + " commit -m x", REC_LANES["deleted-on-disk-ignored"])
+records_allow("add .gitignore and commit of a deleted page, the commit's .gitignore lists it",
+              VCS + " add .gitignore && " + VCS + " commit -m x", REC_LANES["deleted-ignored"])
 # A failed read of the working .gitignore under `-a` refuses: the commit's copy is then unknown, and falling back to the
 # index's copy would allow the delete on a line the commit does not hold. The stand-in git is POSIX only (NO_STAND_IN).
 if os.name != "nt":
