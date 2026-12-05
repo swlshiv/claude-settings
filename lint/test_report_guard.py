@@ -33,6 +33,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, HOOKS)  # guard_core, loaded by path below, imports its sibling modules
 import ste_lint  # noqa: E402
 import report_guard as RG  # noqa: E402  session_wording, the one detector for an order to the session (lint/report_guard.py)
+import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
@@ -6390,7 +6391,8 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         with open(self.record, encoding="utf-8") as f:
             return [json.loads(line) for line in f if line.strip()]
 
-    def stop(self, repo, reply=None, answer=None, model_fail=False, records=None, to_writer=False, config=None, session=None):
+    def stop(self, repo, reply=None, answer=None, model_fail=False, records=None, to_writer=False, config=None, session=None,
+             clock=None):
         if records is None:
             # A question reaches the page writer in its own turn, so `to_writer` adds that send before the reply.
             sent = [*self.writer_read(self.WRITER), *self.send(session_id=self.WRITER)] if to_writer else []
@@ -6402,6 +6404,13 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         overrides = {"CJ_ANSWER": answer or tcj.ALLOW}
         if model_fail:
             overrides["CJ_MODEL_FAIL"] = "1"
+        if clock is not None:  # (start, step): the hook runs under testing/cost_probe.py with a synthetic clock, and its models carry `now`
+            folder = tempfile.mkdtemp(dir=self.tmp.name)
+            answers = [[None, "model subprocess timed out"]] if model_fail else [[json.loads(overrides["CJ_ANSWER"]), None]]
+            self.last_run = cost_probe.run_hook(REPORT_GUARD, json.dumps(hook), folder, answers=answers,
+                                                env={"COST_CLOCK": str(clock[0]), "COST_CLOCK_STEP": str(clock[1])})
+            self.assertEqual(self.last_run["code"], 0, self.last_run["err"])
+            return (json.loads(self.last_run["out"]) if self.last_run["out"].strip() else {}), self.last_run["err"]
         if config is not None:  # a case's own config folder, so its guard.log is read from a temp path
             overrides["CLAUDE_CONFIG_DIR"] = config
         with mock.patch.dict(os.environ, overrides):
@@ -6413,6 +6422,33 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     @staticmethod
     def reason(out):
         return out.get("reason", "") if out.get("decision") == "block" else ""
+
+    # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
+    # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so
+    # the call's `now` is the time spent. A call that waits a fixed limit does not fall as that time grows.
+    def past_ruling_calls(self, step):
+        out, _ = self.stop(self.decided, RELAY, answer=self.judged(self.NO_DATE_REASON), to_writer=True, clock=(1000.0, step))
+        self.assertEqual(out.get("decision"), "block", "the clocked past-ruling refusal did not fire: %r" % out)
+        return self.last_run["models"]
+
+    def test_past_ruling_call_waits_the_row_less_its_margin_and_the_time_spent(self):
+        fast, slow = self.past_ruling_calls(0), self.past_ruling_calls(10)
+        self.assertEqual((len(fast), len(slow)), (1, 1), "one past-ruling call per refusal; got %r, %r" % (fast, slow))
+        spent_fast, spent_slow = fast[0]["now"] - 1000.0, slow[0]["now"] - 1000.0
+        self.assertGreater(spent_slow, spent_fast, "no child start before the call, so the clock never moved: the case is vacuous")
+        self.assertEqual(fast[0]["timeout"] - slow[0]["timeout"], spent_slow - spent_fast,
+                         "the past-ruling call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, "
+                         "not the time left of the 600 s row" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
+        margin = limits.limit("judge-margin-past-ruling")  # the row holds what the Stop checks after the call take
+        self.assertEqual(fast[0]["timeout"], limits.limit("command-hook-timeout") - margin - spent_fast,
+                         "the past-ruling call waits %r s, want the 600 s row less the margin %r s less the time spent %r s"
+                         % (fast[0]["timeout"], margin, spent_fast))
+
+    def test_the_clocked_past_ruling_refusal_still_blocks(self):
+        # Control: the clocked hook run refuses as the run_guard path does, so the timing case above reads a real call.
+        out, _ = self.stop(self.decided, RELAY, answer=self.judged(self.NO_DATE_REASON), to_writer=True, clock=(1000.0, 0))
+        self.assertIn("past-ruling", self.reason(out), "the clocked refusal is not the past-ruling verdict: %r" % out)
+        self.assertEqual(len(self.last_run["models"]), 1, "one past-ruling call; got %r" % self.last_run["models"])
 
     def test_relayed_ruling_refuses_with_the_rule_and_the_ruling(self):
         out, _ = self.stop(self.decided, RELAY, answer=REFUSE_APPS)
