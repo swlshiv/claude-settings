@@ -1949,7 +1949,7 @@ MERGE_CHECKS = ("name: fixture checks\non: pull_request\njobs:\n"
                 "  linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 merge/test_merge.py\n"
                 "  macos:\n    runs-on: macos-latest\n    steps:\n      - run: python3 merge/test_merge.py\n")
 REPO_ROOT = os.path.abspath(os.path.join(HERE, ".."))
-# PR 4285: its test_merge.py diff is the real-history case. Both commits are ancestors of main.
+# A real-history diff of merge/test_merge.py between two commits that are both ancestors of main.
 PR_4285_BASE = "e2be7471d1"
 PR_4285_HEAD = "b800dc15d"
 
