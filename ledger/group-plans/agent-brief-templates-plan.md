@@ -199,3 +199,9 @@ Files:
 ## Owner addition, 20:21 CST Nov 28 (word for word)
 "Ideally if possible maybe as part of that brief template work maybe briefs are also given the current handoff/context of that session maybe notes/feedbacks/rulings-only-in-chat-of-session at that time in a relevant manner only so that it's still mechanized but it's kinda more tailored just like how I want that one hook tailored in the same fashion"
 Sim Manager reading (mine, not his): the brief printer (lane L5) gains a field filled from the spawning session's own handoff premises, open feedback-inbox items and chat-only rulings, picked by relevance to the task's files and words, each as a pointer plus his words; the same relevance reader as item L14 (past-ruling check reads the asking session's notes, handoff and his transcript lines). Needs a short plan addendum and a refuter before L5 is briefed.
+
+## L0 result (Mac, 16:49 CST Dec 5, 2026; Mac mail 53a61297b7b5, as the Mac parent reported, unchecked)
+- builder, reviewer, record-writer, Explore, general-purpose, refuter, Plan, designer, design-reviewer: each sees CLAUDE.md (first anchor rule:outcomes-judge-by-outcome) and the SubagentStart text.
+- test-author: UNKNOWN (spawn-searches-existing-builds refused it three times; likely false alarm, guard-outcome recorded).
+- Workflow agent() spawns: not measured. The PC: not measured.
+- Per point A2b, shortening agent files may proceed for those 9 types on the Mac only.
