@@ -89,7 +89,7 @@ RUNNER_SCRIPTS = {
     ".github/scripts/mod-tests.sh": {"mods": MODS_TESTS, "skill": SKILL_TESTS, "": MODS_TESTS + SKILL_TESTS},
 }
 
-# Owner ruling 106a (decision draft-until-reviewed): a draft that touches one of GUARD_TRIGGERS also runs the whole guard suite on
+# A draft that touches one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
 # the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
 # keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
 GUARD_SUITE = "hooks/test_guard.py"
