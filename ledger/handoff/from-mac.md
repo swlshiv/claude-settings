@@ -1,3 +1,16 @@
+## #4323 merged f58e8561f, 22:48 CST Dec 4 (Mac lane)
+
+step:sweep-keeps-link-target. These tests pin that when the sweep removes a worktree, a link inside it never takes the link's target folder along. Banchi asked for this before relying on the sweep.
+- In janitor/test_sweep.py, a posix symlink case and the banchi `harness/images` shape both pass on main, so this is a pin.
+- Two mutants each made a case fail on 34b6da0552, cited in the real Red-run form (Q108a): walking through links before `git worktree remove`, and treating a link as throwaway.
+- Windows cases, run by the PC machine lane on f399db1bea: the directory symlink case passed. The junction case also passed after it was re-pointed to the measured husk: the target is intact, and the tree folder is left holding only the junction. The leftover folder becomes step:sweep-unlinks-junction-husk.
+- It replaces PR 4309, which was closed because the trailer check refused its first commit.
+
+- Agents: test-author ×2 and record-writer, all sonnet. Tests only, so it merged on checks alone.
+- Pace: 6 h 05 min from first lane commit (16:43) to merge, across the rule rescope and the re-land. 15 agents ran, at most 2 at once. 296 min with no agent running, spent waiting on owner questions, the PC runs and CI. Load-brake refusals: none.
+- Banchi's caution (no `--confirm` sweep on a repo whose worktrees link into real data) can lift.
+- Next: PR 4325 (Q106a), where an ignored link to an outside folder no longer keeps its tree. It stacks on this PR and goes ready now.
+
 ## #4307 merged 32b1902b1, 16:28 CST Dec 4 (Mac lane)
 
 Six notes in docs/notes/ on PR 4305's small review findings:
