@@ -138,7 +138,6 @@ ANCHOR = 6  # a template is looked up by the first and last ANCHOR characters of
 REPEAT_LIMIT = 100000  # the longest text a literal repeated by a count may make; a longer one is run-time text
 MIN_LITERAL = 5  # literal characters of the name that a template must supply before it fits the name
 OPEN_MIN_LITERAL = 12  # literal characters it must supply before its open end (computed text) makes the name unknown
-LABEL_SEPARATOR = ": "  # a helper may print `<label>: <name>` where the suite wrote only `<name>`
 
 
 def holes_in(tokens):
@@ -371,33 +370,35 @@ class TestNames:
         run-time text at the template's own first or last hole, else None. See `template_fits`."""
         best = None
         for file_id, pieces in self.candidates(name):
-            result = template_fits(pieces, name, self.by_id[file_id].plain)
+            result = template_fits(pieces, name, self.by_id[file_id])
             if result == FOUND:
                 return FOUND
             best = best or result
         return best
 
 
-def ends_after(pieces, name, position, hole, covered):
-    """-> (covered, back hole, back) for each way `name` can end, once it has read up to `position`, which lies inside hole number `hole`
-    (the hole before piece `hole`): `back` is the text that ends inside a hole, "" when the name ends inside a piece or at its end."""
+def ends_after(pieces, name, position, hole, covered, middles=()):
+    """-> (covered, back hole, back, middles) for each way `name` can end, once it has read up to `position`, which lies inside hole
+    number `hole` (the hole before piece `hole`): `back` is the text that ends inside a hole, "" when the name ends inside a piece or at
+    its end. `middles` holds the text of each hole the name crosses from one literal piece to the next."""
     rest = name[position:]
     if not rest:
-        yield covered, 0, ""
+        yield covered, 0, "", middles
         return
     if hole >= len(pieces):  # the template ended: the name cannot run past it
         return
-    yield covered, hole, rest
+    yield covered, hole, rest, middles
     piece = pieces[hole]
-    if not piece:  # two holes touch: the text goes on into the next
-        yield from ends_after(pieces, name, position, hole + 1, covered)
+    if not piece:  # two holes touch: their text runs together, so it is no one table's text
+        yield from ends_after(pieces, name, position, hole + 1, covered, middles + (None,))
         return
     for size in range(1, min(len(piece), len(rest)) + 1):
         if rest.endswith(piece[:size]):
-            yield covered + size, 0, ""
-    at = rest.find(piece)  # the hole text is free, so the piece's first place in the rest keeps the most of the rest
-    if at >= 0:
-        yield from ends_after(pieces, name, position + at + len(piece), hole + 1, covered + len(piece))
+            yield covered + size, 0, "", middles + (rest[:len(rest) - size],)
+    at = rest.find(piece)
+    while at >= 0:
+        yield from ends_after(pieces, name, position + at + len(piece), hole + 1, covered + len(piece), middles + (rest[:at],))
+        at = rest.find(piece, at + 1)
 
 
 def starts_in(pieces, name):
@@ -427,24 +428,25 @@ def starts_in(pieces, name):
             at = name.find(piece[0], at + 1)
 
 
-def template_fits(pieces, name, plain):
-    """-> FOUND, OPEN or None for `name` against the template `pieces` of a file whose literals are `plain`. The name reads as literal
-    pieces with free text for each hole between them, and may begin and end inside a hole. Such a front or back text is filled from the
-    file's own tables when it is a stretch of one of its literals (the suites build their case names from tables and loops): FOUND.
-    The one place left open is the template's own first or last hole, when the template begins or ends with it: that text may be
-    computed, so the name is OPEN. A name that begins or ends in another hole, or in a hole of text no literal holds, fits nothing.
-    The literal pieces must cover MIN_LITERAL characters of the name (OPEN_MIN_LITERAL when OPEN), so a template that is nearly all
-    hole fits nothing."""
+def template_fits(pieces, name, file):
+    """-> FOUND, OPEN or None for `name` against the template `pieces` of the test file `file`. The name reads as literal pieces with
+    text for each hole between them, and may begin and end inside a hole. The suites build their case names from tables and loops, so a
+    hole's text is checked against the file's own literals: the text of a hole the name crosses must be a whole literal of the file, and
+    a front or back text (the name begins or ends inside a hole) a stretch of one. All checked: FOUND. Some text is no literal of the
+    file, so it may be computed: OPEN, but only when every unchecked text sits in a hole the name crosses or at the template's own first
+    or last hole (the template begins or ends with that hole). A name that begins or ends in any other hole, with text no literal
+    holds, fits nothing. The literal pieces must cover MIN_LITERAL characters of the name (OPEN_MIN_LITERAL when OPEN), so a template
+    that is nearly all hole fits nothing."""
     last = len(pieces) - 1
     best = None
     for front_hole, front, covered, position, hole in starts_in(pieces, name):
-        for total, back_hole, back in ends_after(pieces, name, position, hole, covered):
+        for total, back_hole, back, middles in ends_after(pieces, name, position, hole, covered):
             open_front = front_hole == 1 and not pieces[0]
             open_back = back_hole == last and not pieces[last]
-            held = [not text or text in plain for text in (front, back)]
+            held = [not text or text in file.plain for text in (front, back)]
             if total < MIN_LITERAL or not ((held[0] or open_front) and (held[1] or open_back)):
                 continue
-            if all(held):
+            if all(held) and all(not text or text in file.parts for text in middles):
                 return FOUND
             if total >= OPEN_MIN_LITERAL:
                 best = OPEN
@@ -460,30 +462,15 @@ def read_test_names(root):
     return names.finish()
 
 
-def name_variants(name):
-    """-> the name, then the name with its leading `<label>: ` cut off: a helper adds that label when it prints the line."""
-    if LABEL_SEPARATOR in name:
-        rest = name.split(LABEL_SEPARATOR, 1)[1]
-        if rest:
-            return [name, rest]
-    return [name]
-
-
 FOUND, OPEN = "found", "open"  # name_resolution: some literal or template prints the name, or only a template's run-time end could
 
 
 def name_resolution(names, name):
     """-> FOUND when some literal, template, def name or test docstring prints `name`, by the substring rule of the mutation run; OPEN
     when only run-time text at the end of a template could, so no scan can say; None when nothing can print it."""
-    result = None
-    for variant in name_variants(name):
-        if variant in names.parts or mutate_shared.names_required([names.plain], variant):  # a whole literal first: no scan of all text
-            return FOUND
-        fit = names.fit(variant)
-        if fit == FOUND:
-            return FOUND
-        result = result or fit
-    return result
+    if name in names.parts or mutate_shared.names_required([names.plain], name):  # a whole literal first: no scan of all text
+        return FOUND
+    return names.fit(name)
 
 
 def name_findings(rows, names):
