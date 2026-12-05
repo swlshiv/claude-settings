@@ -457,7 +457,8 @@ def main():
             or has_cost_rank(reply) or has_main_claim(reply) or has_input_needed(reply))
         import decision_watch
         # Cost of this call: one model call per Stop, whichever prompt it sends and never a second one; one
-        # guard.log append per finding; no process beyond the call; no timer. The log's named reader is the
+        # guard.log append for the call's own judge-call line (written by invoke_model), plus one per finding; no
+        # process beyond the call; no timer. The log's named reader is the
         # owner, at his review of the two newer rules' lines.
         # Read here, not at import: a missing or unreadable limits file or row then takes the fail-open path below.
         # The row is the app's own limit for a command hook, and the Stop entry takes it too (ruling 86e). The entry is

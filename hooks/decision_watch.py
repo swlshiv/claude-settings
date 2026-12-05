@@ -766,7 +766,8 @@ def invoke_model(prompt, model=MODEL, timeout=MODEL_TIMEOUT, shape=VERDICT_SHAPE
     is this hook's own ALLOW/FLAG verdict. `hooks/reply_judge.py` passes `{"ok": (True, False)}`.
     `effort` None passes no --effort, so the model runs at its default, as a prompt hook does.
     A verdict carries the envelope's `duration_ms` and `duration_api_ms` when it holds both (DURATION_FIELDS); the return stays two values.
-    `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every return path.
+    `log_as` is (label, session id) for a judge hook's call: the call then writes its line (log_judge_call) on every path
+    where _run_model returns. An exception that escapes _run_model propagates, and no line is written.
     """
     verdict, error = _run_model(prompt, model, timeout, shape, effort)
     if log_as is not None:
