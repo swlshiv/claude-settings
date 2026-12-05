@@ -1631,16 +1631,17 @@ def _archive_names(source: str, dest: str):
 
 
 def _push_events(segment: str):
-    """[(kind, names)] for each `git push` in one segment: 'archive' for a refspec whose destination is
-    `archive/<name>` (names: see `_archive_names`), 'delete' for each deleted branch."""
+    """[(kind, names, remote)] for each `git push` in one segment: 'archive' for a refspec whose destination is
+    `archive/<name>` (names: see `_archive_names`), 'delete' for each deleted branch. `remote` is the push's
+    remote, '' when it names none."""
     events = []
     for subcommand, args in push_calls(segment):
         if subcommand != "push":
             continue
-        _f, _m, _e, _i, _u, _l, delete, _up, _remote, plain = _push_parse(args)
+        _f, _m, _e, _i, _u, _l, delete, _up, remote, plain = _push_parse(args)
         deleted = {_branch_name(spec.removeprefix(":")) for spec in plain if _colon_delete(delete, [spec])}
         if deleted:
-            events.append(("delete", deleted))
+            events.append(("delete", deleted, remote))
         if delete:
             continue
         for spec in plain:
@@ -1648,18 +1649,18 @@ def _push_events(segment: str):
             source, dest = _branch_name(source), _branch_name(dest if colon else source)
             name = dest.removeprefix(ARCHIVE_PREFIX)
             if dest.startswith(ARCHIVE_PREFIX) and source and name:
-                events.append(("archive", _archive_names(source, name)))
+                events.append(("archive", _archive_names(source, name), remote))
     return events
 
 
-def archive_guard_hits(segments, ends):
-    """Each delete that follows an archive push of its branch with anything but `&&` between them, as
-    `<name> deleted after its archive push`. `ends` is what `split_segments` filled in. A second reading
-    of the text (contractions as text) follows the first in both lists, and each ends with an empty end
-    and is judged alone."""
+def _delete_walk(segments, ends):
+    """(reading, closes, number, name, remote, paired, link) for each branch a delete names, in order. `ends` is
+    what `split_segments` filled in. A second reading of the text (contractions as text) follows the first in both
+    lists, and each ends with an empty end and is judged alone. `paired` holds the segment numbers of the earlier
+    archive pushes of that branch. `link` is, for each segment from the last of them up to the delete, whether the
+    close keeps the push status, or None when nothing is paired."""
     if len(segments) != len(ends):
-        return []
-    hits = []
+        return
     start = 0
     for stop in [number + 1 for number, end in enumerate(ends) if end == ""]:
         reading, closes = segments[start:stop], ends[start:stop]
@@ -1671,14 +1672,50 @@ def archive_guard_hits(segments, ends):
             # that line break as the rest of the `&&` chain, so it keeps the status; a bare newline or `;` does not.
             chained.append(closes[number] == ARCHIVE_JOIN or (
                 closes[number] == "\n" and not segment.strip() and number > 0 and chained[number - 1]))
-            for kind, names in _push_events(segment):
+            for kind, names, remote in _push_events(segment):
                 if kind == "archive":
                     archives.append((number, names))
                     continue
                 for name in sorted(names):
                     paired = [at for at, found in archives if at < number and name in found]
-                    if paired and not all(chained[paired[-1]:number]):
-                        hits.append(name + " deleted after its archive push")
+                    yield reading, closes, number, name, remote, paired, chained[paired[-1]:number] if paired else None
+
+
+def archive_guard_hits(segments, ends):
+    """Each delete that follows an archive push of its branch with anything but `&&` between them, as
+    `<name> deleted after its archive push`."""
+    return [name + " deleted after its archive push"
+            for _r, _c, _n, name, _remote, paired, link in _delete_walk(segments, ends)
+            if paired and not all(link)]
+
+
+def _archive_copy_missing(where: str, remote: str, name: str) -> bool:
+    """True only when the local remote-tracking head of `<remote>/<name>` is readable and sits in neither the
+    remote's default branch nor any of its `archive/` branches. An unreadable head (no tracking ref, a git read
+    that failed, no default branch found) is False: a guard stops mistakes, and the network read that would settle
+    it can time out on every push. Two local reads for the branch, after the default-branch resolver's own."""
+    head = guard_core._git(where, "rev-parse", "--verify", "--quiet", "refs/remotes/%s/%s^{commit}" % (remote, name))
+    if head is None or head.returncode != 0 or not head.stdout.strip():
+        return False
+    base = guard_core.resolve_default_base(where, remote)
+    if base is None:
+        return False
+    default = "refs/remotes/%s/%s" % (remote, base.removeprefix(remote + "/"))
+    held = guard_core._git(where, "for-each-ref", "--count=1", "--format=%(refname)", "--contains", head.stdout.strip(),
+                           default, "refs/remotes/%s/archive/" % remote)
+    return held is not None and held.returncode == 0 and not held.stdout.strip()
+
+
+def archive_copy_hits(segments, ends, cwd: str):
+    """Each remote branch a delete names that no archive push of the same command (joined by `&&`) and no
+    remote-tracking head keeps, once per name. A delete after a loose archive push is `archive_guard_hits`'s."""
+    hits = []
+    for reading, closes, number, name, remote, paired, _link in _delete_walk(segments, ends):
+        if paired or name in hits:
+            continue
+        where = _push_folder(reading, closes, number, cwd)
+        if _archive_copy_missing(where, remote or "origin", name):
+            hits.append(name)
     return hits
 
 
@@ -1687,6 +1724,14 @@ ARCHIVE_GUARD_REASON = (
     "with no copy (rule shared-trees-archive-then-delete). "
     "Remedy: run the delete only when the archive push has succeeded, by joining the two with `&&` "
     "and nothing else between the push and the delete."
+)
+
+
+ARCHIVE_COPY_REASON = (
+    "archive-push-gates-delete: this delete leaves the branch with no copy: its head is on neither the default branch "  # glossary-ok: the pinned rule id, the step slug
+    "nor an archive branch, as the last fetch shows (rule shared-trees-archive-then-delete). "
+    "Remedy: push the branch to `archive/<name>` first and join the delete to that push with `&&`; "
+    "or, if the branch is already merged, fetch first."
 )
 
 
