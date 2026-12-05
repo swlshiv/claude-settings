@@ -1,3 +1,9 @@
+## #4338 merged 24ec5e791, 02:07 CST Dec 5 (Mac lane)
+
+step:tests-cull-duplicate-cases, owner Q113 (00:28 CST Dec 5, "approved, might as well no", to option c "both. Ship the 2-pair delete now, then the speed work"). Deletes two exact duplicate cases from lint/test_report_guard.py (688 to 686); a mutant shows each kept twin still goes red. The cull measure found duplicates rare; run time comes from slow suites, so the speed work (step:slow-suites-speed) follows: PR 4343 (mutate_ci 688 s to 177 s on Mac) is in its ready pass.
+- Agents: test-author, reviewer round 1 PASS (delete-only, one round).
+- Pace: 1 h 20 min from first commit (00:47) to merge. 7 agents ran, at most 2 at once. 2 min with no agent running. Load-brake refusals: none.
+
 ## #4325 merged 077a4d097, 01:27 CST Dec 5 (Mac lane)
 
 step:sweep-outside-link-throwaway, owner Q106a "approved" (17:02 CST Dec 4). The janitor sweep treats an ignored link that points outside the tree (e.g. `harness/images`) as throwaway by its target, so the tree can be removed; a link inside the tree is judged by its name. Home: docs/decisions/when-a-worktree-may-be-removed.md. Banchi PR 1191 may now drop harness/images from buildDirs.
