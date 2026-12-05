@@ -1,3 +1,9 @@
+## #4351 merged 14e45f9e9, 03:47 CST Dec 5 (Mac lane)
+
+Note docs/notes/red-run-no-git-tests-for.md: red-run's copy holds no .git, so hooks/mutate_guard.py `_tracked_files` (git ls-files) fails and real-tree `--tests-for` cases in hooks/test_mutate_ci.py cannot go red for their own cause (test-practices P10). Pre-existing, found in the review of PR 4343. The writer flagged that it may be a debt (a test-author writing such a case would hit it). Docs only: merged on green.
+- Agents: record-writer.
+- Pace: 33 min from first commit (03:14) to merge. 2 agents ran, at most 1 at once. 20 min with no agent running. Load-brake refusals: none.
+
 ## #4343 merged e51af4d4f, 03:10 CST Dec 5 (Mac lane)
 
 step:slow-suites-speed, owner Q113 (00:28 CST Dec 5, "approved, might as well no", to "then the speed work"). hooks/test_mutate_ci.py reuses each distinct real-repo `--tests-for` child result across cases (cache keyed on args, cwd and env) and prefetches the 32 guard-family children at once. On the Mac: 688 s to 177 s, same 153 cases and pass set (later 118 s at the nit fix). Per-case timing showed 93% of the suite was those repeated children. For 44a, this was the one suite a merge/merge.py diff adds.
