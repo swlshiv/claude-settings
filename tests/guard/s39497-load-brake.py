@@ -1,5 +1,6 @@
 # section 39497
 FAMILY = "load-brake"
+import override as _lb_override  # the offer line's one home (hooks/override.py)
 # The machine-load brake. On a start call only (Agent, Task, Workflow, mcp__ccd_session__start_session)
 # the guard reads the machine's load once: memory in use as a share of this machine's memory, and disk free on
 # the home drive (the root drive in a cloud session) in GB against the drive's size. CPU is judged on darwin only
@@ -1123,7 +1124,8 @@ lb_add("a Bash call whose agent_id is malformed reads no load under the worst re
 LB_CI_LINT_BG = {"command": "bin/ci-job --lint", "run_in_background": True}
 LB_LANE_LINT_BG = {"command": "merge --lane-lint brake-reads-load-before-lint", "run_in_background": True,
                    "timeout": 7200000}   # above the lint bound, so check-timeout passes the call
-LB_OVERRIDE_LINE = re.compile(re.escape("To allow this act, type `override` for this one act"))
+# The offer line the refusal ends with, read from the constant the guard emits (override.offer), never copied here.
+LB_OVERRIDE_LINE = re.compile(re.escape(_lb_override.offer("load-brake")))
 LB_LOAD_RULE = re.compile(r"^load-brake: ")
 LB_LOAD_CITE = re.compile(r"machine-load-brake")
 LB_SWEEP = re.compile(r"sweep\.py")   # the disk refusal names the sweep that frees space

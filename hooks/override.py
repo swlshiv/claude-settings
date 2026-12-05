@@ -12,6 +12,17 @@ writes, so a session cannot grant itself an override. It is valid only while now
          never spends it. The reason, on one line, goes to guard.log.
   timed  `override 15m`, `override 2h`, `override 15` (minutes): every refused act until the end.
          It reaches agents. The owner picks the length, so there is no cap.
+  A scoped grant names one rule and lifts only that rule's refusals (decision owner-override: the override is as narrow as
+  the block). `override <rule-id>` is a one-act grant of that rule, `override <rule-id> <n>[m|h]` a timed one. The id is
+  accepted only when this session's guard.log holds a refusal of it within ONCE_WINDOW of the prompt (_recent_refusal),
+  so an unknown id grants nothing: a hyphenated word that is no such rule is no reason either. A bare `override`, or one
+  with a reason, binds to the rule of the newest refusal made by the session's own calls in that window, else the newest
+  made by an agent (_recent_refusal; an agent's rule is lifted by `override <rule-id>`), and is the blanket one-act
+  override only when the log holds none. The file's kind is `once-rule` or `timed-rule` with a `rule` field, a kind
+  an older reader does not know, so it reads UNREAD and the refusal stands. timed_live ignores it unless asked for that
+  rule. A scoped one-act grant lifts the next refusal of its rule, by the session or by one of its agents (owner, 22:15 CST Dec 3 2026, question 85a),
+  and every refusal of that rule in the call that spends it (take, `lifted`); the blanket one-act override still never
+  reaches an agent.
   `override off` ends any override at once. `override`, `override <n>[m|h]` and `override off` mean
   that only as the whole prompt: a word after the length or after `off` is ambiguous, so it grants
   nothing on this route (an intended "off" must never become a grant). A whole line that is a keyword form
@@ -194,6 +205,13 @@ HOLD_ONLY_RULES = (FLOOR_RULE, ROLE_RULE)  # the rules take() reads a held model
 LOG_REASON_MAX = 300
 ID_CHAR = r"[\w.-]"  # the characters of a session id, for a reader that finds one inside other text
 SESSION_ID = re.compile(ID_CHAR + "{1,128}")  # the id names a file: no separator, no leading dot
+ONCE_RULE, TIMED_RULE = "once-rule", "timed-rule"  # the file kinds of a scoped grant; an older reader does not know them
+REFUSALS = ("deny", "ask")  # the guard.log decisions of a refusal (refuse() records one when no override lifts the act)
+LOG_TAIL_MAX = 1 << 18  # bytes of the guard.log tail the refusal read takes
+FUTURE_SLACK = timedelta(seconds=60)  # a log stamp this far ahead of the prompt's clock still counts as recent
+RULE_TOKEN = re.compile(r"[A-Za-z][\w.-]*")  # a word that may name a rule
+HYPHENATED = re.compile(r"[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+")  # the shape of every guard rule id
+_claimed_here = set()  # the claim markers this process created, so a repeat refusal of the rule in one call is told from an old claim
 LIFTED = "override"  # the log decision of a lifted act
 UNREAD = "override-unread"  # the log decision when an override file cannot be read
 OPUS_LIFTED = "opus-override"  # the log decision of an Opus spawn an Opus override lifted
@@ -212,18 +230,16 @@ NO_OVERRIDE = "No override lifts this refusal."
 
 
 def offer(rule, spawn_role=None, agent_id=None, spawn_model=None):
-    """The line an owner types to lift a refusal of this rule, for the call that was refused. For the model ceiling's
-    refusal of a spawn above its role's model, the line names no keyword and no model: the owner's own words name the
-    model for this work, or `override` lifts it. `spawn_model` is accepted so a caller may pass it; the line is the same
-    for every model."""
+    """The line an owner types to lift a refusal of this rule: it names the rule, so the grant covers that rule and
+    nothing else (a scoped grant). It lifts the next refusal of the rule, for the session's own call or an agent's, so
+    the line is the same for both and `agent_id` is accepted only so a caller may pass it. For the model ceiling's
+    refusal of a spawn above its role's model, the line also offers the owner's own words that name the model for this
+    work. `spawn_model` is accepted the same way; the line is the same for every model."""
+    word = "override " + rule
     if rule == OPUS_RULE and spawn_role is not None:
-        return ("The owner lifts this by naming the model for this work in his own words, or by typing %s."
-                % ("`override 15m` (a one-act `override` does not reach an agent's call)" if agent_id
-                   else "`override` for this one act"))
-    if agent_id:
-        return ("To allow this act, type `override 15m`. A one-act `override` does not reach an agent's call.")
-    return ("To allow this act, type `override` for this one act, or `override 15m` for every refused act "
-            "for 15 minutes.")
+        return ("The owner lifts this by naming the model for this work in his own words, or by typing `%s` for this "
+                "one act." % word)
+    return "To allow this act, type `%s`: it lifts the next refusal of this rule, once." % word
 
 
 def now():
@@ -255,14 +271,100 @@ def _length_end(at, number, unit):
     return at + (timedelta(hours=number) if unit and unit.lower() == "h" else timedelta(minutes=number))
 
 
-def _write_override(session_id, path, kind, until):
+def _write_override(session_id, path, kind, until, rule=None):
     """Write the session's override file whole: the one home of its shape, for the keyword grant and the plain ask.
-    Clears old claim markers first. Returns (kind, until)."""
+    Clears old claim markers first. With `rule` the grant is scoped: the file kind is ONCE_RULE or TIMED_RULE with a `rule`
+    field, which an older reader does not know and so fails closed. Returns (kind, until), or (kind, until, rule)."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
     _sweep_claims(os.path.dirname(path))
-    _write(path, {"kind": kind, "until": until.astimezone(timezone.utc).isoformat(),
-                  "id": uuid.uuid4().hex})  # the id gives each override its own claim marker
-    return kind, until
+    body = {"kind": kind, "until": until.astimezone(timezone.utc).isoformat(),
+            "id": uuid.uuid4().hex}  # the id gives each override its own claim marker
+    if rule:
+        body.update(kind=ONCE_RULE if kind == "once" else TIMED_RULE, rule=rule)
+    _write(path, body)
+    return (kind, until, rule) if rule else (kind, until)
+
+
+def _log_reader():
+    """lint/guard_log_report.py, imported on demand: the one reader of guard.log lines."""
+    from guard_core import lint_dir  # lazy: the one home of where lint/ is
+    lint = lint_dir()
+    if lint not in sys.path:
+        sys.path.insert(0, lint)
+    import guard_log_report
+    return guard_log_report
+
+
+def _refusal_rows(session_id, at):
+    """(rule, by_agent) of each refusal this session's guard.log holds within ONCE_WINDOW before `at`, newest first, each
+    pair once. `by_agent` is true when the line's seventh field names an agent (guard_core.log_line). Each line is read by
+    guard_log_report.parse_line, the one reader. It reads the log's tail. A log that cannot be read, or a line that is no
+    refusal of this session, adds nothing."""
+    path = os.path.join(config_dir(), "guard.log")
+    try:
+        with open(path, "rb") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - LOG_TAIL_MAX))
+            text = handle.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    try:
+        reader = _log_reader()
+    except Exception:
+        return []  # no reader, no refusal found: the typed word binds to nothing
+    found = []
+    for line in reversed(text.split("\n")):
+        row = reader.parse_line(line)
+        if row is None or row.session != session_id or row.decision not in REFUSALS:
+            continue
+        pair = (row.rule, bool(row.agent))
+        if pair in found:
+            continue
+        if row.at is not None and -FUTURE_SLACK <= at - row.at <= ONCE_WINDOW:
+            found.append(pair)
+    return found
+
+
+def _recent_refusals(session_id, at):
+    """The rules this session's guard.log holds a refusal of within ONCE_WINDOW before `at`, newest first, each once, whoever
+    made the call (_refusal_rows)."""
+    rules = []
+    for rule, _ in _refusal_rows(session_id, at):
+        if rule not in rules:
+            rules.append(rule)
+    return rules
+
+
+def _recent_refusal(session_id, at, rule=None):
+    """The rule a typed `override` binds to, or with `rule` that rule as the log spells it, else None. The one home of the
+    choice of refusal (owner, "the targeted bypass of the specific blocker im encountering"): with `rule` named, a refusal
+    of it by the session or by an agent. With none named, the newest refusal made by the session's own calls, else the
+    newest made by an agent, else None."""
+    rows = _refusal_rows(session_id, at)
+    if rule is not None:
+        return next((r for r, _ in rows if r.lower() == rule.lower()), None)
+    return next((r for r, by_agent in rows if not by_agent), rows[0][0] if rows else None)
+
+
+def _scoped_form(reason):
+    """(word, number, unit, shaped) when the rest of an `override` prompt is `<word>` or `<word> <n>[m|h]`, a word that
+    may name a rule: `shaped` is true for a hyphenated id, which is no one-word reason. Else None."""
+    parts = reason.split(" ")
+    if len(parts) not in (1, 2) or not RULE_TOKEN.fullmatch(parts[0]) or parts[0].lower() == "off":
+        return None
+    number = unit = None
+    if len(parts) == 2:
+        length = WORD.fullmatch(parts[1])
+        if not length or length.group(1):
+            return None
+        number, unit = length.group(2), length.group(3)
+    return parts[0], number, unit, HYPHENATED.fullmatch(parts[0]) is not None
+
+
+def _write_once(session_id, path, at):
+    """The one-act override for a prompt with no rule id: bound to the rule _recent_refusal picks when the log holds a
+    refusal, else the blanket one-act override. Returns what _write_override returns."""
+    return _write_override(session_id, path, "once", at + ONCE_WINDOW, _recent_refusal(session_id, at))
 
 
 def opus_role(word):
@@ -801,6 +903,15 @@ def _grant_first_word(session_id, prompt, at, defer=True):
         return None  # a word after `off` or a length: ambiguous, grants nothing
     if not word and defer and ASK_LENGTH.search(reason):
         return None  # a plain ask with a length: grant_override_ask judges it
+    form = None if word else _scoped_form(reason)
+    if form:
+        found = _recent_refusal(session_id, at, form[0])
+        if found:  # a rule this session was refused: the grant is for that rule alone
+            kind = "once" if form[1] is None else "timed"
+            return _write_override(session_id, path, kind,
+                                   at + ONCE_WINDOW if kind == "once" else _length_end(at, form[1], form[2]), found)
+        if form[3]:
+            return None  # a hyphenated id this session was not refused: grants nothing, and no plain ask judges it
     off, number, unit = word.groups() if word else (None, None, None)
     if off:
         try:
@@ -809,13 +920,12 @@ def _grant_first_word(session_id, prompt, at, defer=True):
             return None
         return "off", None
     if number is None:
-        kind, until = "once", at + ONCE_WINDOW
+        done = _write_once(session_id, path, at)
     else:
-        kind, until = "timed", _length_end(at, number, unit)
-    _write_override(session_id, path, kind, until)
-    if reason and kind == "once":
+        done = _write_override(session_id, path, "timed", _length_end(at, number, unit))
+    if reason and done[0] == "once":
         _log_reason(session_id, reason, at)
-    return kind, until
+    return done
 
 
 def _outside_code(text):
@@ -864,7 +974,11 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
     if path is None or not isinstance(prompt, str):
         return None
     prompt = _typed(prompt)
-    keyword = PROMPT.match(prompt) is not None
+    first = PROMPT.match(prompt)
+    keyword = first is not None
+    form = _scoped_form(" ".join(first.group(1).split())) if first else None
+    if form and form[3]:  # a hyphenated id grant() did not grant is no plain ask: no judge may widen it to a blanket grant
+        return _grant_first_word(session_id, prompt, at, defer=False)
 
     def main():
         return _grant_first_word(session_id, prompt, at, defer=False) if keyword else None
@@ -887,7 +1001,7 @@ def grant_override_ask(session_id, prompt, at, judge=None, transcript=None, sour
     if not said_yes or (length is None and keyword):
         return main()
     if length is None:
-        done = _write_override(session_id, path, "once", at + ONCE_WINDOW)
+        done = _write_once(session_id, path, at)
         _log_reason(session_id, " ".join(gated[0].split()), at)  # the keyword once logs its reason the same way
         return done
     return _write_override(session_id, path, "timed", _length_end(at, *length))
@@ -918,7 +1032,14 @@ def _claim(path, raw):
         os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
     except OSError:
         return False  # another call claimed it first, or the marker cannot be made: no override
+    _claimed_here.add(marker)
     return True
+
+
+def _claimed_by_this_call(path, raw):
+    """True when this process created the claim marker of this override, so a repeat refusal of the granted rule in the
+    same call is lifted by the grant that the first one spent."""
+    return "%s.%s.claim" % (path, hashlib.sha256(raw).hexdigest()[:32]) in _claimed_here
 
 
 def _log_reason(session_id, reason, at):
@@ -1185,7 +1306,7 @@ def step_read():
     return _step_read
 
 
-def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcript=None, model=None):
+def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcript=None, model=None, lifted=()):
     """LIFTED when the override lifts this refusal (a one-act override is spent), UNREAD when its file
     exists but cannot be read, else None. Of calls racing for one one-act override, only the one that
     creates its claim marker wins. For the Opus ceiling refusal (rule OPUS_RULE with a spawn_role: a spawn on Opus or
@@ -1194,7 +1315,9 @@ def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcr
     For the model floor and the role row (HOLD_ONLY_RULES) it reads the pass file for a spawn on `model`, but those
     refusals pass no spawn model, so the file never matches and a held model lifts neither (the floor reads the owner's
     word, `owner_names_model`; the row reads the hold, `role_hold_verdict`, both in the guard). `transcript` is the
-    session's, where a hold that ends at the report is read."""
+    session's, where a hold that ends at the report is read. `lifted` holds the rules an override lifted earlier in this
+    call: a scoped one-act grant that this call spent lifts a repeat of its rule, and no other rule. A scoped grant
+    lifts only a refusal of its own rule (`rule`)."""
     opus = _take_opus(session_id, spawn_role, at, transcript, model) if rule == OPUS_RULE and spawn_role is not None else None
     if rule in HOLD_ONLY_RULES:
         opus = _take_opus(session_id, spawn_role, at, transcript, model or "")
@@ -1209,45 +1332,64 @@ def take(session_id, agent_id, at, rule=None, spawn_role=None, cwd=None, transcr
             step = None
         if step == STEP_LIFTED:
             return step
-    return _take_override(session_id, agent_id, at) or opus or step
+    return _take_override(session_id, agent_id, at, rule, lifted) or opus or step
 
 
 def _read_override(path):
-    """(kind, until, raw) of a once or timed override file, None when it is absent, UNREAD when it cannot be read."""
+    """(kind, until, raw, rule) of a once, timed or scoped override file (rule is None for a blanket one), None when it is
+    absent, UNREAD when it cannot be read."""
+    rule = None
     try:
         with open(path, "rb") as handle:
             raw = handle.read()
         data = json.loads(raw.decode("utf-8"))
         kind = data["kind"]
         until = datetime.fromisoformat(data["until"])
-        if kind not in ("once", "timed") or until.tzinfo is None:
+        if kind in (ONCE_RULE, TIMED_RULE):
+            rule = data["rule"]
+            if not isinstance(rule, str) or not rule:
+                return UNREAD
+        elif kind not in ("once", "timed"):
+            return UNREAD
+        if until.tzinfo is None:
             return UNREAD
     except FileNotFoundError:
         return None
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return UNREAD
-    return kind, until, raw
+    return kind, until, raw, rule
 
 
-def timed_live(session_id, at):
-    """True when the session holds a timed override that is live at `at`. It only reads: a one-act override is never
-    spent, and an unreadable file is no grant."""
+def timed_live(session_id, at, rule=None):
+    """True when the session holds a timed override that is live at `at`. With `rule`, a timed grant scoped to that rule
+    counts too: the owner's grant of it. It only reads: a one-act override is never spent, and an unreadable file is no
+    grant."""
     path = _path(session_id)
     read = _read_override(path) if path else None
-    return isinstance(read, tuple) and read[0] == "timed" and at < read[1]
+    if not isinstance(read, tuple) or at >= read[1]:
+        return False
+    if read[0] == "timed":
+        return True
+    return read[0] == TIMED_RULE and rule is not None and read[3].lower() == rule.lower()
 
 
-def _take_override(session_id, agent_id, at):
+def _take_override(session_id, agent_id, at, rule=None, lifted=()):
     path = _path(session_id)
     if path is None:
         return None
     read = _read_override(path)
     if not isinstance(read, tuple):
         return read
-    kind, until, raw = read
-    if at >= until or (kind == "once" and agent_id):
+    kind, until, raw, scope = read
+    if at >= until:
         return None
-    if kind == "timed":
+    if scope is not None and (rule is None or rule.lower() != scope.lower()):
+        return None  # a scoped grant lifts its own rule only, and a refusal of another rule leaves it unspent
+    if kind in ("timed", TIMED_RULE):
+        return LIFTED
+    if kind == "once" and agent_id:
+        return None  # the blanket one-act override never reaches an agent's call
+    if scope is not None and rule in lifted and _claimed_by_this_call(path, raw):
         return LIFTED
     if not _claim(path, raw):
         return None
