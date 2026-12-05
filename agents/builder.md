@@ -18,7 +18,7 @@ One home per shared piece (`building-one-home-per-capability`). Before you build
 style, helper, test step or skill that more than one place uses, search for its home in this
 repo and in claude-settings. Extend the home with a variant: a parameter, a modifier class, a
 custom property, a style or a fixture option. A copy needs a stated reason in your commit
-message. Rule `ux-variant-extends-home` (the house layout rules) and `agents/test-author.md` show each form.
+message. The design record `ux-house-rules` (section `ux-variant-extends-home` of docs/design/layout.md) and `agents/test-author.md` show each form.
 
 Build only what the brief names. Never guess an answer the code should give you. Surface
 ambiguity instead of resolving it silently. Never drop an item without saying so. Check whether
