@@ -1,3 +1,9 @@
+## #4350 merged 53070231a, 04:03 CST Dec 5 (Mac lane)
+
+step:slow-suites-speed, owner Q113 (00:28 CST Dec 5). hooks/test_refresh_whole.py: the cp and mv shims go on PATH only for the cases that use them, and the gen-1 install is built once per run and restored per case, checked against a manifest of link targets, modes, digests and mtimes. A new control proves the manifest catches a copy that drops file mtimes. On the Mac: 549 s to 185 s, 27 cases plus 1 new control. A slim seed was skipped per test-practices P8.
+- Agents: profiler, test-author, reviewer round 1 PASS (3 nits, fixed), fix check PASS (sonnet).
+- Pace: 1 h 22 min from first commit (02:41) to merge. 6 agents ran, at most 1 at once. 28 min with no agent running. Load-brake refusals: none.
+
 ## #4351 merged 14e45f9e9, 03:47 CST Dec 5 (Mac lane)
 
 Note docs/notes/red-run-no-git-tests-for.md: red-run's copy holds no .git, so hooks/mutate_guard.py `_tracked_files` (git ls-files) fails and real-tree `--tests-for` cases in hooks/test_mutate_ci.py cannot go red for their own cause (test-practices P10). Pre-existing, found in the review of PR 4343. The writer flagged that it may be a debt (a test-author writing such a case would hit it). Docs only: merged on green.
