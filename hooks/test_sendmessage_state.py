@@ -1306,7 +1306,11 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 2, "the wording call and the busy call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["node"],
                          "one reader child and no other; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "the reader writes no file under the config dir")
+        # Pick 94b: each of the two judge calls writes its judge-call line after its verdict. The reader writes no file.
+        self.assertEqual(run["files"], ["guard.log"], "the judge calls write their judge-call lines and no other file; got %r"
+                         % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call", "judge-call"],
+                         "two judge calls, two judge-call lines (pick 94b); got %r" % run["log"])
 
     @POSIX_ONLY
     def test_the_busy_call_waits_the_time_left_of_its_deadline_on_a_clock(self):
@@ -1381,6 +1385,27 @@ class CostTests(unittest.TestCase):
                          "the join waits %r s, want the deadline, 600 s row less the busy margin" % (joins_fast,))
         self.assertEqual(joins_slow, [row - margin_busy - 10],
                          "the join waits %r s after 10 s of reader time, want the deadline less that time" % (joins_slow,))
+
+    def test_the_send_judge_calls_name_their_log_on_every_platform(self):
+        # Pick 94b, in this process so it holds on Windows too: the busy call and the wording call each name the log their
+        # judge-call line goes to, by tool (SendMessage) and by the send's session. The real invoke_model writes the line.
+        import contextlib
+        import io
+        named = {}
+
+        def fake_ask(answers, key, prompt, **kwargs):
+            named[key] = kwargs.get("log_as")
+            answers[key] = ({"ok": True}, None)
+
+        payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+        with mock.patch.object(self.sm, "ask", fake_ask), \
+                mock.patch.object(self.sm, "receiver_state", lambda to: "busy"), \
+                mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(io.StringIO()):
+            code = self.sm.main()
+        self.assertEqual(code, 0, "an ok wording and an ok busy answer allow the send")
+        self.assertEqual(named, {"busy": ("SendMessage", "cost-send"), "wording": ("SendMessage", "cost-send")},
+                         "each judge call names its log (tool, session); got %r" % (named,))
 
     def test_a_wording_refusal_prints_inside_the_app_cut_when_the_busy_call_runs_to_its_limit(self):
         # The wording call refuses while the busy call still runs. main() prints that refusal only after the busy call
