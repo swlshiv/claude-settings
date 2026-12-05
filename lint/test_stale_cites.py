@@ -1988,6 +1988,24 @@ class ReportTests(StaleCase):
                          "the anchor line gives a touched or untouched verdict\n" + out)
         self.assertEqual(rc, 0, out)
 
+    def test_an_edit_past_word_forty_of_a_long_anchor_is_still_reported(self):
+        # The anchor's prose is over forty words, and the edit sits past word forty: the report compares whole sentences.
+        filler = " ".join(["Each check-in waits on the run and reads its status."] * 5)  # fifty words
+        base_claude = filler + " Main moves only by pull request. <!-- rule:git-main-only-by-pr -->\n"
+        head_claude = filler + " Main moves only by a reviewed pull request. <!-- rule:git-main-only-by-pr -->\n"
+        mech = mechanisms({"git-main-only-by-pr": {"kind": "guard", "ref": "main-moves-by-pull-request"}})
+
+        def change(repo):
+            write(repo, CLAUDE, head_claude)
+            commit(repo)
+        rng = self.make_range(base_files(extra={CLAUDE: base_claude, MECH: mech}), change)
+        self.assertEqual(touched(rng), {CLAUDE}, "scope: only CLAUDE.md changed")
+        self.assertGreater(len(filler.split()), 40, "scope: the edit must sit past word 40 of the anchor's prose")
+        rc, out = self.run_check(rng)
+        self.assertTrue(slug_lines(out, "git-main-only-by-pr"),
+                        "an edit past word 40 of a long anchor is not reported\n" + out)
+        self.assertEqual(rc, 0, out)
+
     def test_code_change_lists_each_decision_whose_home_names_the_file(self):
         extra = decisions(("guard-home-first", "hooks/guard.py"), ("guard-home-second", "hooks/guard.py"))
 
@@ -4195,6 +4213,73 @@ class NameCiteTests(StaleCase):
         subs = [command.split()[0] for command in commands]
         self.assertEqual(sorted(subs), ["cat-file", "diff", "log", "merge-base", "rev-parse"], subs)
         self.assertEqual(subs.count("log"), 1, subs)
+
+
+class AnchorSentenceTests(unittest.TestCase):
+    """anchor_sentences is the reader a brief's pointer `rule:<id>` resolves through (plan L3, the pointer resolver).
+    A pointer names the prose before its anchor, read from the text it is given, so an edit at the home reaches every
+    brief that points there. Each case is in-memory text: no repo, no temp folder."""
+
+    BUDGET_WORDS = 40  # the most words one pointer resolves to; the plan names no number, so this one is the test-author's pick
+
+    @classmethod
+    def setUpClass(cls):
+        cls.stale = load_module_under_test()
+
+    def test_a_pointer_resolves_to_the_prose_before_its_anchor(self):
+        text = "Each brief points at its home.\n\nRead the home sentence first. <!-- rule:home-rule -->\n"
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("home-rule", found, "the pointer home-rule is not read from its anchor line")
+        self.assertEqual(found["home-rule"], "Read the home sentence first.", "the pointer home-rule names other prose")
+
+    def test_a_pointer_whose_text_changed_returns_the_new_text(self):
+        before = "Old wording of the rule. <!-- rule:home-rule -->\n"
+        after = "New wording of the rule. <!-- rule:home-rule -->\n"
+        self.assertEqual(self.stale.anchor_sentences(before)["home-rule"], "Old wording of the rule.",
+                         "scope: the reader does not read the prose it is given")
+        self.assertIn("home-rule", self.stale.anchor_sentences(after), "the anchor is missing from the edited text")
+        self.assertEqual(self.stale.anchor_sentences(after)["home-rule"], "New wording of the rule.",
+                         "the pointer home-rule still reads the old wording")
+
+    def test_an_anchor_inside_a_code_span_is_a_mention_and_does_not_resolve(self):
+        text = "Write `<!-- rule:home-rule -->` to cite the rule.\n\nThe real prose. <!-- rule:other-rule -->\n"
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("other-rule", found, "scope: the real anchor other-rule is not read")
+        self.assertNotIn("home-rule", found, "the mention of home-rule in a code span is read as an anchor")
+
+    def test_empty_text_names_no_pointer(self):
+        self.assertEqual(self.stale.anchor_sentences(""), {}, "an empty text names a pointer")
+
+    def test_a_pointer_to_a_renamed_anchor_raises_the_named_error(self):
+        renamed = "Read the home sentence first. <!-- rule:new-name -->\n"  # the anchor old-name was renamed to new-name
+        found = self.stale.anchor_sentences(renamed)
+        self.assertIn("new-name", found, "scope: the renamed anchor new-name is not read")
+        raised = None
+        try:
+            _ = found["old-name"]  # the brief's lookup of the old pointer
+        except Exception as exc:  # whatever the lookup raises; the assert below names it
+            raised = exc
+        self.assertIsInstance(raised, self.stale.Unknown,
+                              "a pointer to a renamed anchor did not raise the named error; it raised %r" % (raised,))
+        self.assertIn("old-name", str(raised), "the named error does not name the pointer old-name")
+
+    def test_a_whole_paragraph_anchor_is_cut_to_the_budget(self):
+        sentence = "Read the home paragraph, then the brief, before any spawn."  # ten words
+        text = " ".join([sentence] * 15) + " <!-- rule:long-rule -->\n"  # a full-size paragraph: 150 words
+        found = self.stale.anchor_sentences(text)
+        self.assertIn("long-rule", found, "scope: the anchor long-rule is not read")
+        words = len(found["long-rule"].split())
+        self.assertEqual(words, self.BUDGET_WORDS,
+                         "the pointer long-rule resolves to %d words; the budget is %d" % (words, self.BUDGET_WORDS))
+
+    def test_a_pointer_of_forty_words_stays_whole(self):
+        sentence = "Read the home paragraph, then the brief, before any spawn."  # ten words
+        prose = " ".join([sentence] * 4)  # exactly the budget: forty words
+        found = self.stale.anchor_sentences(prose + " <!-- rule:short-rule -->\n")
+        self.assertIn("short-rule", found, "scope: the anchor short-rule is not read")
+        self.assertEqual(len(prose.split()), self.BUDGET_WORDS, "scope: the fixture prose is not the budget long")
+        self.assertEqual(found["short-rule"], prose,
+                         "a pointer of %d words was cut: it resolves to %r" % (self.BUDGET_WORDS, found["short-rule"]))
 
 
 if __name__ == "__main__":

@@ -1654,17 +1654,34 @@ HOME_LINE = re.compile(r"^Home:[ \t]*`?([^\s`]+)`?[ \t]*$", re.M)
 CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", re.S)
 
 
-def anchor_sentences(text):
-    """{slug: the prose since the previous anchor, or the paragraph start, spaces collapsed}. An anchor inside a
-    code span is a mention of the form, not an anchor."""
-    found = {}
+POINTER_WORDS = 40  # the most words a resolved brief pointer carries; some anchors close a whole paragraph
+
+
+class AnchorMap(dict):
+    """The slugs anchor_sentences read. A lookup by `[]` of a slug that is not there raises Unknown, so a pointer to a
+    missing or renamed anchor never reads as empty prose. `in` and `.get` behave as on a dict."""
+
+    def __missing__(self, slug):
+        raise Unknown("no anchor %s in the text: the pointer is dead or the anchor was renamed" % slug)
+
+
+def anchor_sentences(text, budget=POINTER_WORDS):
+    """{slug: the prose since the previous anchor, or the paragraph start, spaces collapsed}, cut to `budget` words
+    (the first words, then an ellipsis on the last one). `budget=None` keeps the whole prose, for a reader that
+    compares sentences rather than resolving a pointer. An anchor inside a code span is a mention of the form, not
+    an anchor. `result[slug]` raises Unknown for a slug that is not an anchor in the text."""
+    found = AnchorMap()
     for block in re.split(r"\n[ \t]*\n", text.replace("\r\n", "\n")):
         spans = [m.span() for m in CODE_SPAN.finditer(block)]
         start = 0
         for match in ANCHOR_RE.finditer(block):
             if any(a <= match.start() < b for a, b in spans):
                 continue
-            found[match.group(1)] = " ".join(block[start:match.start()].split())
+            words = block[start:match.start()].split()
+            if budget is not None and len(words) > budget:
+                words = words[:budget]
+                words[-1] += "..."
+            found[match.group(1)] = " ".join(words)
             start = match.end()
     return found
 
@@ -1711,8 +1728,9 @@ def anchor_report(rng, rules):
         if path not in rng.changed:
             continue
         old, new = rng.batch.get("%s:%s" % (rng.base, path)), rng.batch.get("%s:%s" % (rng.head, path))
-        before = anchor_sentences(old.decode("utf-8", "replace")) if old is not None else {}
-        after = anchor_sentences(new.decode("utf-8", "replace")) if new is not None else {}
+        # whole sentences (budget None): a word past the pointer budget is still a change. `.get` and `in` never raise Unknown.
+        before = anchor_sentences(old.decode("utf-8", "replace"), None) if old is not None else {}
+        after = anchor_sentences(new.decode("utf-8", "replace"), None) if new is not None else {}
         for slug in sorted(s for s in set(before) | set(after) if before.get(s) != after.get(s)):
             what = "added" if slug not in before else "removed" if slug not in after else "changed"
             row = (rules.get(slug) or {}).get("mechanism")

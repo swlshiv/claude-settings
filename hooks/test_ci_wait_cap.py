@@ -125,10 +125,11 @@ def assert_each_raises(case, module, bad):
 
 def rule_prose(text, slug):
     """The prose of rule `slug`: from the previous anchor to its own, or None unless the anchor occurs
-    once. anchor_sentences is the one home of that read."""
+    once. anchor_sentences is the one home of that read. budget None keeps every word: a check reads the whole
+    rule, not the 40-word cut a pointer gets."""
     if claude_md_anchors(text).count(slug) != 1:
         return None
-    return anchor_sentences(text).get(slug)
+    return anchor_sentences(text, None).get(slug)
 
 
 def cap_in(prose):
@@ -361,6 +362,15 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(len(bullets), 1,
                          "a fallback bullet with a comment opener and a lone quote was not read as one bullet")
         self.assertEqual(cap_in(bullets[0]), 55, "a comment opener or a lone quote hid the cap of a fallback bullet")
+
+    def test_a_cap_past_word_forty_of_a_long_rule_is_read(self):
+        prose = ("Each check-in waits for the run to end and reads the status of every job as it finishes. "
+                 "A job that fails sends one wake, and a run with a red job keeps its check-ins open until the last "
+                 "job reports, so the wake comes never past 40 minutes.")
+        before_cap = prose[:prose.index("never past")].split()
+        self.assertGreater(len(before_cap), 40, "scope: the cap must sit past word 40 of the rule")
+        self.assertEqual(cap_in(rule_prose(prose + "<!-- rule:r -->", "r")), 40,
+                         "a cap past word 40 of a long rule was not read: the rule was cut at the pointer budget")
 
 
 def tearDownModule():
