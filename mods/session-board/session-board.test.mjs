@@ -1589,7 +1589,8 @@ await test("question box: GUARD_PY writes one guard.log line through the real gu
 // ---- the usage brake (rule usage-brake): the session's rate-limit reading sets one level, and each refusal names the rule.
 // session.measure carries the windows. 90: no new work (Workflow, session starts, Agent/Task spawns that open no
 // finished work). 93: one wind-down prompt per crossing, the safe-stop text. 97: every main and agent call refused,
-// except git push and the handoff write. Every reading here is a fixture: no case reads the machine's usage.
+// except one git push, status, add or commit line in the main session, and the handoff write. Every reading here is a
+// fixture: no case reads the machine's usage.
 
 const BRAKE = 'usage-brake'
 const win = (kind, percentUsed) => ({ kind, percentUsed, resetsAt: null })
@@ -1690,7 +1691,37 @@ await test('usage brake at 93%: one wind-down prompt per crossing, the safe-stop
   same(reloaded.submitted.length, 0, 'wind-down prompts after a reload inside the crossing already sent')
 })
 
-await test('usage brake at 97%: every main and agent call is refused, except git push and the handoff write; at 96% they run', async () => {
+// The git lines the brake lets through at 97%: one command, in the main session. The four verbs share one shape rule.
+const GIT_AT_97 = { push: 'git push origin HEAD:usage-brake-mod', status: 'git status', add: 'git add mods/session-board/hooks/lib.mjs', commit: 'git commit -m "fix"' }
+// Refused: a line the shell runs as more than one command. That is a chain character outside quotes (&&, ;, |, a backtick,
+// $(), a newline, a pipe after a fd duplicate), a $( or a backtick inside double quotes, and a # inside a word.
+// A newline after a comment still ends the line.
+const CHAINED_AT_97 = b => [
+  `${b} && echo done`,
+  `${b}; echo done`,
+  `${b} | tee log`,
+  `${b} $(echo x)`,
+  `${b} \`echo x\``,
+  `${b}\necho done`,
+  `${b} "$(echo x)"`,
+  `${b} # note\necho done`,
+  `${b}#x; echo done`,
+  `${b} "don't"; echo done`,
+  `${b} 2>&1 | tee log`,
+]
+// Allowed: one command. A fd duplicate (2>&1, >&2); chain characters inside quotes the shell does not expand; a comment
+// with no line break after it; a lone quote inside a quoted word.
+const INERT_AT_97 = b => [
+  `${b} 2>&1`,
+  `${b} >&2`,
+  `${b} "note; a && b | c"`,
+  `${b} 'a; $(b) \`c\`'`,
+  `${b} "don't"`,
+  `${b} # then; rm -rf x`,
+  `${b} # a && b | c $(d)`,
+]
+
+await test('usage brake at 97%: every main and agent call is refused, except one git push, status, add or commit line in the main session, and the handoff write; at 96% they run', async () => {
   const h = await brakeHost()
   await measure(h, [win('five_hour', 96)])
   expectRuns(await attempt(h, 'Bash', { command: 'make test' }), 'Bash at 96%')
@@ -1699,8 +1730,25 @@ await test('usage brake at 97%: every main and agent call is refused, except git
   expectRefused(await attempt(h, 'Read', { file_path: '/r/a.ts' }), 'main Read at 97%')
   expectRefused(await attempt(h, 'Bash', { command: 'make test' }, 'agent-1'), 'agent Bash at 97%')
   expectRefused(await attempt(h, 'Agent', { subagent_type: 'Explore', prompt: 'look' }, 'agent-1'), 'agent spawn at 97%')
-  expectRuns(await attempt(h, 'Bash', { command: 'git push origin HEAD:usage-brake-mod' }), 'git push at 97%')
+  expectRuns(await attempt(h, 'Bash', { command: GIT_AT_97.push }), 'git push at 97%')
   expectRuns(await attempt(h, 'Write', { file_path: HANDOFF, content: '# handoff' }), 'handoff write at 97%')
+  for (const verb of ['status', 'add', 'commit']) {
+    expectRuns(await attempt(h, 'Bash', { command: GIT_AT_97[verb] }), `main git ${verb} at 97%`)
+    expectRefused(await attempt(h, 'Bash', { command: GIT_AT_97[verb] }, 'agent-1'), `agent git ${verb} at 97%`)
+  }
+  expectRefused(await attempt(h, 'Bash', { command: 'git diff' }), 'main git diff at 97%')
+  expectRefused(await attempt(h, 'Bash', { command: 'git log -1' }), 'main git log at 97%')
+})
+
+await test('usage brake at 97%: a git push, status, add or commit line that runs a second command is refused; a fd duplicate, a quoted or commented chain character runs', async () => {
+  const h = await brakeHost()
+  await measure(h, [win('five_hour', 97)])
+  expectRefused(await attempt(h, 'Bash', { command: 'make test' }), 'scope: main Bash at 97%')
+  for (const [verb, base] of Object.entries(GIT_AT_97)) {
+    for (const cmd of CHAINED_AT_97(base)) expectRefused(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 97%, chained: ${JSON.stringify(cmd)}`)
+    for (const cmd of INERT_AT_97(base)) expectRuns(await attempt(h, 'Bash', { command: cmd }), `main git ${verb} at 97%, no second command: ${JSON.stringify(cmd)}`)
+  }
+  expectRuns(await attempt(h, 'Bash', { command: 'git commit -m "fix; a && b | c"' }), 'main git commit at 97%, chain characters in a quoted message')
 })
 
 await test('usage brake override: an override for usage-brake lifts a refusal; no python starts while nothing is refused, at most one per refusal', async () => {
