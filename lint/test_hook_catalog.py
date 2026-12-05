@@ -303,6 +303,16 @@ def generator(root, *args, cwd=None, flag_root=False, env=None):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+def fixture_git(root, *args):
+    """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers.
+    Returns its stdout, stripped."""
+    env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
+    done = subprocess.run(["git", "-C", root, "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
+                           "-c", "user.email=fixture@example.invalid", *args],
+                          check=True, env=env, capture_output=True, text=True, timeout=60)
+    return done.stdout.strip()
+
+
 # Text markers the SessionStart refresh must keep: the remote exit, the fast-forward-only move of
 # main, and the pin helper it runs. It must not contain stash, reset, switch, checkout, --force or a
 # force refspec. Behaviour is pinned by the cases in merge/test_install_from_main.sh; no case runs
@@ -1246,6 +1256,46 @@ class RecordsStale(Tree):
         self.assertEqual(generator(root, "--check"), (0, "", ""))
         return root
 
+    def listed_tree(self, gitignore):
+        """A published tree that git holds, with a committed root .gitignore of text `gitignore`. Git does not track the
+        pages that the file lists, so each of them is an ignored local copy."""
+        root = self.published()
+        put(root, ".gitignore", gitignore)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        return root
+
+    def untracked_tree(self, gitignore=None, commit_gitignore=True, nested=None, exclude=None):
+        """A tree whose records page is on disk, untracked, and stale. `gitignore` is the root .gitignore, committed
+        unless commit_gitignore is False, which leaves it untracked. `nested` is the text of docs/.gitignore, committed.
+        `exclude` is the text of .git/info/exclude."""
+        root = self.published()
+        if gitignore is not None and commit_gitignore:
+            put(root, ".gitignore", gitignore)
+        if nested is not None:
+            put(root, "docs/.gitignore", nested)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        fixture_git(root, "rm", "-q", "--cached", "--ignore-unmatch", "docs/records.md")
+        fixture_git(root, "commit", "-q", "--no-verify", "--allow-empty", "-m", "records page untracked")
+        if exclude is not None:
+            put(root, ".git/info/exclude", exclude)
+        if gitignore is not None and not commit_gitignore:
+            put(root, ".gitignore", gitignore)
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+        return root
+
+    def check_exit(self, root, name, want):
+        """Run the plain check on root: exit `want`, naming docs/records.md when red and printing nothing when green."""
+        code, out, err = generator(root, "--check")
+        self.assertEqual(code, want, "%s: exit %d, want %d:\n%s%s" % (name, code, want, out, err))
+        if want:
+            self.assertIn("docs/records.md", out + err, name)
+        else:
+            self.assertEqual(out + err, "", "%s prints: %s" % (name, out + err))
+
     def test_b1_a_new_debt_fails_the_check_until_the_page_is_written_again(self):
         root = self.published()
         put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
@@ -1287,11 +1337,12 @@ class RecordsStale(Tree):
         self.assertIn("docs/records.md", out + err)
 
     def test_b4_the_check_reads_both_pages(self):
+        # A stale copy of either page is refused on a plain run. A missing copy passes: b7 and b10 pin that.
         for rel in ("docs/catalog.md", "docs/records.md"):
             with self.subTest(rel):
                 root = self.published()
                 self.assertTrue(os.path.exists(os.path.join(root, *rel.split("/"))), "%s was not written" % rel)
-                os.remove(os.path.join(root, *rel.split("/")))
+                put(root, rel, "# stale copy\n")
                 code, out, err = generator(root, "--check")
                 self.assertEqual(code, 1, out + err)
                 self.assertIn(rel, out + err)
@@ -1307,6 +1358,11 @@ class RecordsStale(Tree):
     # GITHUB_REF under refs/pull/, and each alone counts.
     PULL_REQUEST_RUNS = ({"GITHUB_BASE_REF": "main"}, {"GITHUB_REF": "refs/pull/12/merge"},
                          {"GITHUB_BASE_REF": "main", "GITHUB_REF": "refs/pull/12/merge"})
+    # Every kind of run: the pull request runs, no Actions variables, a push and a dispatch of main, and each run that is
+    # no lane's dispatch.
+    ANY_RUN = (("no Actions variables", {}), ("push of main", {"GITHUB_REF": "refs/heads/main"}),
+               ("dispatch of main", dispatched("main"))) + NOT_A_LANE_RUNS + tuple(
+                   ("pull request %d" % i, env) for i, env in enumerate(PULL_REQUEST_RUNS))
 
     def test_b6_on_a_pull_request_a_stale_page_is_not_red(self):
         for pr_env in self.PULL_REQUEST_RUNS:
@@ -1315,13 +1371,28 @@ class RecordsStale(Tree):
                 put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
                 self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
 
-    def test_b7_on_a_pull_request_a_missing_records_page_is_not_red(self):
-        for pr_env in self.PULL_REQUEST_RUNS:
-            with self.subTest(pr_env):
+    # A missing records page passes only when the tracked .gitignore lists it, so git holds no copy and the page is off the
+    # tree. Unlisted, it is judged as before: a pull request run waives it, and every other run is red.
+    def test_b7_a_missing_records_page_is_red_off_a_pull_request_unless_gitignore_lists_it(self):
+        pulls = {"pull request %d" % i for i in range(len(self.PULL_REQUEST_RUNS))}
+        for name, env in self.ANY_RUN:
+            want = 0 if name in pulls else 1
+            with self.subTest("not listed, " + name):
                 root = self.published()
                 self.records_text(root)  # a failure, not an error, while the page is not written
                 os.remove(os.path.join(root, "docs", "records.md"))
-                self.assertEqual(generator(root, "--check", env=pr_env), (0, "", ""))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, want, "an unlisted missing records page: exit %d, want %d on %s:\n%s%s" % (code, want, name, out, err))
+                if want:
+                    self.assertIn("docs/records.md", out + err, name)
+                else:
+                    self.assertEqual(out + err, "", "a waived missing records page prints on %s: %s" % (name, out + err))
+            with self.subTest("listed, " + name):
+                root = self.listed_tree("docs/records.md\n")
+                os.remove(os.path.join(root, "docs", "records.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a listed missing records page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a listed missing records page prints on %s: %s" % (name, out + err))
 
     def test_b8_on_a_push_to_the_default_branch_a_stale_page_is_red(self):
         # The signal that a merge made without the tool, or a failed rebuild, left main with a stale index.
@@ -1332,11 +1403,6 @@ class RecordsStale(Tree):
                 code, out, err = generator(root, "--check", env=push_env)
                 self.assertEqual(code, 1, out + err)
                 self.assertIn("docs/records.md", out + err)
-        self.records_text(root)
-        os.remove(os.path.join(root, "docs", "records.md"))
-        code, out, err = generator(root, "--check", env={"GITHUB_REF": "refs/heads/main"})
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("docs/records.md", out + err)
 
     def test_b9_a_problem_is_red_on_a_pull_request_too(self):
         # Only a stale page is waived. A history marker, an empty record or an unreadable file fails everywhere:
@@ -1349,14 +1415,35 @@ class RecordsStale(Tree):
         self.assertIn("decisions/old.md:7", out + err)
         self.assertIn("debts/empty.md", out + err)
 
-    def test_b10_the_catalog_page_stays_strict_on_a_pull_request(self):
-        # The pull request waiver covers the records page only.
+    def test_b10_the_catalog_page_is_red_when_stale_on_a_pull_request_or_missing_unless_listed(self):
+        # The pull request waiver covers the records page only, so a stale catalog stays red on a pull request.
         root = self.published()
         put(root, "hooks/ok.py", '"""Does another thing now."""\nprint("ok")\n')
         code, out, err = generator(root, "--check", env={"GITHUB_BASE_REF": "main"})
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/catalog.md", out + err)
         self.assertNotIn("docs/records.md", out + err)
+        # A missing catalog is red on every kind of run, since no waiver covers it, unless the tracked .gitignore lists it.
+        for name, env in self.ANY_RUN:
+            with self.subTest("not listed, " + name):
+                root = self.published()
+                os.remove(os.path.join(root, "docs", "catalog.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 1, "an unlisted missing catalog page is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("docs/catalog.md", out + err, name)
+            with self.subTest("a tracked .gitignore lists only the records page, and a commit deletes the catalog, " + name):
+                root = self.listed_tree("docs/records.md\n")
+                fixture_git(root, "rm", "-q", "docs/catalog.md")
+                fixture_git(root, "commit", "-q", "--no-verify", "-m", "catalog deleted")
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 1, "a catalog page that a commit deletes is not red on %s:\n%s%s" % (name, out, err))
+                self.assertIn("docs/catalog.md", out + err, name)
+            with self.subTest("listed, " + name):
+                root = self.listed_tree("docs/catalog.md\n")
+                os.remove(os.path.join(root, "docs", "catalog.md"))
+                code, out, err = generator(root, "--check", env=env)
+                self.assertEqual(code, 0, "a listed missing catalog page is red on %s:\n%s%s" % (name, out, err))
+                self.assertEqual(out + err, "", "a listed missing catalog page prints on %s: %s" % (name, out + err))
 
     # A dispatched run of a lane branch waives the records page as a pull request run does. A lane cannot
     # commit the page (the guard records-page refuses it), so its run would be red for a page only the merge writes.
@@ -1379,15 +1466,10 @@ class RecordsStale(Tree):
                 self.assertEqual(code, 0, "a missing page is red on a dispatched run of %s:\n%s%s" % (branch, out, err))
                 self.assertEqual(out + err, "", "a waived run prints nothing: %s" % branch)
 
-    def test_b13_on_a_dispatch_of_main_a_stale_or_missing_page_is_red(self):
+    def test_b13_on_a_dispatch_of_main_a_stale_page_is_red(self):
         # main is the default branch, so the signal that a merge left it stale holds on a dispatch of main too.
         root = self.published()
         put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
-        code, out, err = generator(root, "--check", env=dispatched("main"))
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("docs/records.md", out + err)
-        self.records_text(root)
-        os.remove(os.path.join(root, "docs", "records.md"))
         code, out, err = generator(root, "--check", env=dispatched("main"))
         self.assertEqual(code, 1, out + err)
         self.assertIn("docs/records.md", out + err)
@@ -1420,6 +1502,52 @@ class RecordsStale(Tree):
                 code, out, err = generator(root, "--check", env=env)
                 self.assertEqual(code, 1, "a stale page is waived on %s:\n%s%s" % (name, out, err))
                 self.assertIn("docs/records.md", out + err, name)
+
+    # A page is missing, and so passes, only when a tracked root .gitignore lists it by an exact line. Any other page on
+    # disk is read: a tracked one is stale when it differs, listed or not, and an untracked one is read too.
+    def test_b17_a_page_is_missing_only_when_a_tracked_gitignore_line_lists_it_and_a_tracked_one_is_stale(self):
+        for name, ignore, forced in (("tracked, and stale", None, False),
+                                     ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True)):
+            with self.subTest(name):
+                root = self.published()
+                if ignore is not None:
+                    put(root, ".gitignore", ignore)
+                fixture_git(root, "init", "-q")
+                if forced:
+                    fixture_git(root, "add", "-f", "docs/records.md")
+                fixture_git(root, "add", "-A")
+                fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+                put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+                self.check_exit(root, name, 1)
+        # Untracked and on disk, stale: only a tracked .gitignore line that names the page makes it missing.
+        for name, kwargs, want in (
+                ("listed by a tracked .gitignore, and untracked", {"gitignore": "docs/records.md\n"}, 0),
+                ("untracked and not ignored", {}, 1),
+                ("listed by a .gitignore that is not tracked", {"gitignore": "docs/records.md\n", "commit_gitignore": False}, 1),
+                ("listed only by .git/info/exclude", {"exclude": "docs/records.md\n"}, 1),
+                ("a pattern line that matches it", {"gitignore": "docs/*.md\n"}, 1),
+                ("a nested docs/.gitignore that lists it", {"nested": "records.md\n"}, 1),
+                ("listed, then cancelled by a ! line", {"gitignore": "docs/records.md\n!docs/records.md\n"}, 1),
+                ("named in a comment line", {"gitignore": "# docs/records.md\n"}, 1)):
+            with self.subTest(name):
+                self.check_exit(self.untracked_tree(**kwargs), name, want)
+        # Outside git no .gitignore is tracked, so a listed page is judged as before: missing is red, present is read.
+        for name, remove in (("outside git, listed, and missing", True), ("outside git, listed, and present and stale", False)):
+            with self.subTest(name):
+                root = self.published()
+                put(root, ".gitignore", "docs/records.md\n")
+                if remove:
+                    os.remove(os.path.join(root, "docs", "records.md"))
+                else:
+                    put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+                self.check_exit(root, name, 1)
+        # The exact line passes with a leading slash, with CRLF, and with trailing spaces, as git reads each of them.
+        for name, text in (("a leading slash", "/docs/records.md\n"), ("CRLF", "docs/records.md\r\n"),
+                           ("trailing spaces", "docs/records.md   \n")):
+            with self.subTest(name):
+                root = self.listed_tree(text)
+                os.remove(os.path.join(root, "docs", "records.md"))
+                self.check_exit(root, name, 0)
 
 
 NOT_HISTORY = [
@@ -2531,11 +2659,8 @@ class ConceptPage(unittest.TestCase):
     FIXTURE_PAGE = "docs/concepts/x.md"
 
     def git(self, root, *args):
-        """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers."""
-        env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
-        subprocess.run(["git", "-C", root, "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
-                        "-c", "user.email=fixture@example.invalid", *args],
-                       check=True, env=env, capture_output=True, timeout=60)
+        """One git start in the fixture repo `root`, as fixture_git runs it."""
+        fixture_git(root, *args)
 
     def store_repo(self, files, rulings):
         """A fixture repo with `files` in its working tree, and origin/roadmap a ref of its own that holds each ruling
@@ -2824,13 +2949,15 @@ class ConceptPage(unittest.TestCase):
         self.assertEqual(code, 0, "--records-only --check should check docs/records.md alone, so a stale concept page passes, got %d (output %r)" % (code, out + err))
 
     def test_concept_unknown_with_a_catalog_failure_exits_with_the_unknown_code(self):
+        # A present, tracked, stale records page is a page failure that still stands. A missing page passes (ruled 23:16 CST Dec 4, 2026, slice A).
         block = concept_line("owner", AT, "Ruling one.", "store r-one") + "\n" + self.built_from("1" * 40) + "\n"
-        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block), "debts/gap-one.md": DEBT},
+        root = self.store_repo({self.FIXTURE_PAGE: concept_page(["ruling: r-one"], block=block), "debts/gap-one.md": DEBT,
+                                "docs/records.md": "# stale copy\n"},
                                [concept_entry("r-one", AT, "Ruling one.", quote="Ruling one.")])
         code, out = self.cli(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "scope: --concepts --check should exit unknown on the unreadable commit, got %d (stdout %r)" % (code, out))
         code, out, err = generator(root, "--records-only", "--check")
-        self.assertEqual(code, 1, "scope: --records-only --check should fail on the missing records page, got %d (output %r)" % (code, out + err))
+        self.assertEqual(code, 1, "scope: --records-only --check should fail on the stale records page, got %d (output %r)" % (code, out + err))
         code, out, err = generator(root, "--check")
         self.assertEqual(code, self.EXIT_UNKNOWN, "plain --check should exit unknown, not the catalog's 1, got %d (output %r)" % (code, out + err))
 
@@ -3521,6 +3648,79 @@ class GeneratedPageSet(unittest.TestCase):
         for rel in ("docs/concepts/README.md", "docs/concepts/sub/merge-pilot.md", "docs/decisions/merge-pilot.md", "docs/notes.md",
                     "docs/catalog.md.bak", "notes.txt"):
             self.assertFalse(predicate(rel), "is_generated_page accepts %s, which the generator does not write" % rel)
+
+
+class OutFolder(Tree):
+    def test_g1_out_writes_the_pages_under_the_folder_and_changes_no_tracked_file(self):
+        # The tracked records page is stale and the tree is clean. --out writes the fresh pages to its folder and touches
+        # no tracked file.
+        root = self.tree(with_records())
+        self.publish(root)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "debt, page not regenerated")
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "scope: the fixture tree must start clean")
+        folder = self.tree({})
+        code, out, err = generator(root, "--out", folder)
+        self.assertEqual(code, 0, "--out exit %d:\n%s%s" % (code, out, err))
+        for rel in ("docs/records.md", "docs/catalog.md"):
+            self.assertTrue(os.path.isfile(os.path.join(folder, *rel.split("/"))), "%s was not written under the --out folder" % rel)
+        self.assertIn("new-gap", read(os.path.join(folder, "docs", "records.md")))
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "--out changed a tracked file")
+
+    def stale_git_tree(self):
+        """A committed tree, clean, whose committed records page is stale: a debt was committed and the page was not written."""
+        root = self.tree(with_records())
+        self.publish(root)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "debt, page not regenerated")
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "scope: the fixture tree must start clean")
+        return root
+
+    def assert_out_refused(self, name, root, arg):
+        """--out `arg` exits 2 with --out named, and changes no file in the tree."""
+        records = os.path.join(root, "docs", "records.md")
+        before = read(records)
+        code, out, err = generator(root, "--out", arg)
+        self.assertEqual(code, 2, "--out %s was not refused (exit %d):\n%s%s" % (name, code, out, err))
+        self.assertIn("--out", out + err, name)
+        self.assertEqual(read(records), before, "--out %s changed the tracked records page" % name)
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "--out %s changed the tree" % name)
+
+    def test_g2_out_refuses_a_folder_inside_the_root_and_writes_nothing(self):
+        # --out writes the pages under a folder outside the repo. A folder inside the root is refused, by any path that
+        # resolves there, before anything is written. Each leg runs on its own tree, since a run that is not refused writes.
+        legs = (
+            ("dot", lambda root: "."),
+            ("an empty string", lambda root: ""),
+            ("a folder in the tree", lambda root: "docs"),
+            ("a folder the tree does not have yet", lambda root: os.path.join(root, "made-by-out")),
+            ("up and back down", lambda root: os.path.join("docs", "..")),
+            ("the root, absolute", lambda root: root),
+            ("the root's realpath", lambda root: os.path.realpath(root)),
+            ("a folder's realpath", lambda root: os.path.realpath(os.path.join(root, "docs"))),
+        )
+        for name, arg in legs:
+            with self.subTest(name):
+                root = self.stale_git_tree()
+                self.assert_out_refused(name, root, arg(root))
+        with self.subTest("a symlink into the tree"):
+            root = self.stale_git_tree()
+            link_home = tempfile.mkdtemp(prefix="out_link_", dir=RUN_DIR)
+            self.addCleanup(shutil.rmtree, link_home, True)
+            link = os.path.join(link_home, "into-docs")
+            try:
+                os.symlink(os.path.join(root, "docs"), link, target_is_directory=True)
+            except (OSError, NotImplementedError) as err:
+                self.skipTest("this machine cannot make a symlink, so the symlink leg is not run: %s" % err)
+            self.assert_out_refused("a symlink into the tree", root, link)
 
 
 if __name__ == "__main__":

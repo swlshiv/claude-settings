@@ -36,6 +36,7 @@ find_reader looks for mods/ beside that copy, so a copy needs a mods/ folder bes
 """
 import atexit
 import importlib.util
+import inspect
 import json
 import os
 import shutil
@@ -591,14 +592,13 @@ def case_model_row_names_the_call():
     spec = importlib.util.spec_from_file_location("decision_watch", os.path.join(HERE, "decision_watch.py"))
     dw = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(dw)
-    with open(os.path.join(HERE, "decision_watch.py"), encoding="utf-8") as f:
-        effort_arg = 'effort="xhigh"):' in f.read()
+    effort_default = inspect.signature(dw.invoke_model).parameters["effort"].default  # the busy call passes no effort
     if len(rows) == 1:
         cells = [c.strip() for c in rows[0].strip().strip("|").split("|")]
         check("model table: busy row model is the call's model (haiku)",
               "haiku" in cells[1] and dw.MODEL == "haiku", repr(cells[1:2]))
         check("model table: busy row effort is the call's effort (xhigh)",
-              cells[2] == "xhigh" and effort_arg, repr(cells[2:3]))
+              cells[2] == "xhigh" and effort_default == "xhigh", repr(cells[2:3]))
     if len(wording_rows) == 1:
         cells = [c.strip() for c in wording_rows[0].strip().strip("|").split("|")]
         model = getattr(load_hook(), "WORDING_MODEL", None)  # None on a hook with no wording judge: a FAIL
@@ -1294,11 +1294,14 @@ class CostTests(unittest.TestCase):
         os.chmod(path, 0o755)
         return bin_dir
 
-    def hook(self, stdin, state=None, folder=None):
+    def hook(self, stdin, state=None, folder=None, clock=None):
+        """One run of the hook. `clock` is (start, step): the run's synthetic clock, which moves `step` s per child start."""
         folder = folder or self.folder()
         env = {}
         if state is not None:
             env["PATH"] = self.fake_node(folder, state) + os.pathsep + os.environ.get("PATH", "")
+        if clock is not None:
+            env.update(COST_CLOCK=str(clock[0]), COST_CLOCK_STEP=str(clock[1]))
         return cost_probe.run_hook(HOOK, stdin, folder, [[{"ok": True}, None]], env=env)
 
     @staticmethod
@@ -1314,44 +1317,108 @@ class CostTests(unittest.TestCase):
     def test_a_plain_message_to_a_busy_receiver_costs_two_model_calls_and_one_reader_child(self):
         run = self.hook(self.send("peer", "Done"), state="busy")
         self.assertEqual(len(run["models"]), 2, "the wording call and the busy call; got %r" % run["models"])
-        # The send-message judge keeps its inner limits in this PR (ruling 86e, PR 1 scope): the busy call 25 s and the
-        # wording call 30 s. Literals, so a change to the hook's constants fails here.
-        self.assertEqual(sorted(m["timeout"] for m in run["models"]), sorted([25, 30]),
-                         "the busy call waits 25 s and the wording call 30 s; got %r"
-                         % sorted(m["timeout"] for m in run["models"]))
         self.assertEqual(cost_probe.names(run["children"]), ["node"],
                          "one reader child and no other; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "the reader writes no file under the config dir")
+        # Pick 94b: each of the two judge calls writes its judge-call line after its verdict. The reader writes no file.
+        self.assertEqual(run["files"], ["guard.log"], "the judge calls write their judge-call lines and no other file; got %r"
+                         % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call", "judge-call"],
+                         "two judge calls, two judge-call lines (pick 94b); got %r" % run["log"])
 
-    def test_the_busy_wording_and_join_keep_main_inner_limits_on_every_platform(self):
-        # Control (ruling 86e, PR 1 scope): the busy call 25 s, the wording call 30 s, and the join that waits for the wording
-        # call 35 s. The hook's own limit is the row; these inner limits are not. main() runs in this process with its calls
-        # stubbed, so the case holds on Windows too, where the POSIX cost case above does not run.
+    @POSIX_ONLY
+    def test_the_busy_call_waits_the_time_left_of_its_deadline_on_a_clock(self):
+        # Pick 92b: the busy call waits the 600 s row less its margin row judge-margin-send-busy less the time spent. The reader
+        # child moves the clock 10 s before the busy call in the second run. The wording call is the call on the wording model;
+        # it is not read here, since its thread may start before or after the reader's move.
+        fast = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 0))
+        slow = self.hook(self.send("peer", "Done"), state="busy", clock=(1000.0, 10))
+        busy = [m for runs in (fast, slow) for m in runs["models"] if m["model"] != self.sm.WORDING_MODEL]
+        self.assertEqual(len(busy), 2, "one busy call per run; got %r" % busy)
+        busy_fast, busy_slow = busy
+        spent_fast, spent_slow = busy_fast["now"] - 1000.0, busy_slow["now"] - 1000.0
+        self.assertGreater(spent_slow, spent_fast, "the reader child never moved the clock: the case is vacuous")
+        self.assertEqual(busy_fast["timeout"] - busy_slow["timeout"], spent_slow - spent_fast,
+                         "the busy call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, not the time left"
+                         % (busy_fast["timeout"], spent_fast, busy_slow["timeout"], spent_slow))
+        margin = limits.limit("judge-margin-send-busy")
+        self.assertEqual(busy_fast["timeout"], limits.limit(limits.COMMAND_HOOK_ROW) - margin - spent_fast,
+                         "the busy call waits %r s, want the 600 s row less the busy margin %r s less the time spent %r s"
+                         % (busy_fast["timeout"], margin, spent_fast))
+
+    def test_the_busy_wording_and_join_wait_the_time_left_of_the_deadline_on_every_platform(self):
+        # Pick 92b, on a fake clock in this process, so it holds on Windows too, where the POSIX cost case above does not run.
+        # The deadline is the 600 s row less the busy margin. The busy call waits the deadline less the time spent; the wording
+        # call waits the deadline less its margin; the join waits the deadline less the time spent. The reader stands in for
+        # the board read: it moves the clock by `spent` before the busy call.
         import contextlib
         import io
         import threading
-        calls, joins = [], []
+
+        def run_once(spent):
+            clock = cost_probe.FakeClock(start=1000.0)
+            calls, joins = [], []
+
+            def fake_ask(answers, key, prompt, **kwargs):
+                calls.append((key, kwargs.get("timeout")))
+                answers[key] = ({"ok": True}, None)
+
+            def reader_state(to):
+                clock.now += spent  # the board read takes `spent` seconds, before the busy call
+                return "busy"
+
+            class RecordingThread(threading.Thread):
+                def join(self, timeout=None):
+                    joins.append(timeout)
+                    return super().join(timeout)
+
+            payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                                  "tool_input": {"to": "peer", "message": "Done"}})
+            with mock.patch.object(self.sm, "time", clock), mock.patch.object(self.sm, "ask", fake_ask), \
+                    mock.patch.object(self.sm, "receiver_state", reader_state), \
+                    mock.patch.object(self.sm, "threading", types.SimpleNamespace(Thread=RecordingThread)), \
+                    mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(io.StringIO()):
+                code = self.sm.main()
+            self.assertEqual(code, 0, "an ok wording and an ok busy answer allow the send")
+            return dict(calls), joins
+
+        calls_fast, joins_fast = run_once(0)
+        calls_slow, joins_slow = run_once(10)
+        self.assertEqual(calls_fast["busy"] - calls_slow["busy"], 10,
+                         "the busy call waits %r s after 0 s of reader time and %r s after 10 s: a fixed limit, not the time left"
+                         % (calls_fast["busy"], calls_slow["busy"]))
+        row = limits.limit(limits.COMMAND_HOOK_ROW)
+        margin_busy = limits.limit("judge-margin-send-busy")
+        margin_wording = limits.limit("judge-margin-send-wording")
+        self.assertEqual(calls_fast["busy"], row - margin_busy,
+                         "the busy call waits %r s, want the 600 s row less the busy margin %r s" % (calls_fast["busy"], margin_busy))
+        self.assertEqual(calls_fast["wording"], row - margin_busy - margin_wording,
+                         "the wording call waits %r s, want the deadline less its margin %r s"
+                         % (calls_fast["wording"], margin_wording))
+        self.assertEqual(joins_fast, [row - margin_busy],
+                         "the join waits %r s, want the deadline, 600 s row less the busy margin" % (joins_fast,))
+        self.assertEqual(joins_slow, [row - margin_busy - 10],
+                         "the join waits %r s after 10 s of reader time, want the deadline less that time" % (joins_slow,))
+
+    def test_the_send_judge_calls_name_their_log_on_every_platform(self):
+        # Pick 94b, in this process so it holds on Windows too: the busy call and the wording call each name the log their
+        # judge-call line goes to, by tool (SendMessage) and by the send's session. The real invoke_model writes the line.
+        import contextlib
+        import io
+        named = {}
 
         def fake_ask(answers, key, prompt, **kwargs):
-            calls.append((key, kwargs.get("timeout")))
+            named[key] = kwargs.get("log_as")
             answers[key] = ({"ok": True}, None)
-
-        class RecordingThread(threading.Thread):
-            def join(self, timeout=None):
-                joins.append(timeout)
-                return super().join(timeout)
 
         payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
                               "tool_input": {"to": "peer", "message": "Done"}})
         with mock.patch.object(self.sm, "ask", fake_ask), \
                 mock.patch.object(self.sm, "receiver_state", lambda to: "busy"), \
-                mock.patch.object(self.sm, "threading", types.SimpleNamespace(Thread=RecordingThread)), \
                 mock.patch.object(sys, "stdin", io.StringIO(payload)), contextlib.redirect_stdout(io.StringIO()):
             code = self.sm.main()
         self.assertEqual(code, 0, "an ok wording and an ok busy answer allow the send")
-        self.assertEqual(sorted(calls), [("busy", 25), ("wording", 30)],
-                         "the busy call waits 25 s and the wording call 30 s; got %r" % (calls,))
-        self.assertEqual(joins, [35], "the join that waits for the wording call waits 35 s; got %r" % (joins,))
+        self.assertEqual(named, {"busy": ("SendMessage", "cost-send"), "wording": ("SendMessage", "cost-send")},
+                         "each judge call names its log (tool, session); got %r" % (named,))
 
     def test_a_wording_refusal_prints_inside_the_app_cut_when_the_busy_call_runs_to_its_limit(self):
         # The wording call refuses while the busy call still runs. main() prints that refusal only after the busy call
@@ -1458,6 +1525,60 @@ class CostTests(unittest.TestCase):
                 subprocess.run(argv, check=True)  # a known start, so the counter is live
         self.assertEqual(log.argvs, [argv], "group_members starts no child that children() counts; got %r" % log.argvs)
         self.assertEqual(members, [child.pid], "the one live member of the group it was given; got %r" % members)
+
+    def send_once(self, breakage):
+        """One plain send to a busy receiver, in this process, with the limits read broken as `breakage` says: "none" (the
+        repo's limits file), "import" (limits cannot be imported) or "json" (the limits file is not JSON). The judge calls
+        answer ok, so only the limits read can refuse. Returns (exit code, stdout, the exception the hook raised or None)."""
+        import contextlib
+        import io
+        folder = self.folder()
+        bad_file = os.path.join(folder, "limits.json")
+        with open(bad_file, "w", encoding="utf-8") as handle:
+            handle.write("{ not json")
+        payload = json.dumps({"session_id": "cost-send", "tool_name": "SendMessage",
+                              "tool_input": {"to": "peer", "message": "Done"}})
+
+        def ask_ok(answers, key, prompt, **kwargs):
+            answers[key] = ({"ok": True}, None)
+
+        patches = [mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": os.path.join(folder, "config")}),
+                   mock.patch.object(self.sm, "ask", ask_ok),
+                   mock.patch.object(self.sm, "receiver_state", lambda to: "busy"),
+                   mock.patch.object(sys, "stdin", io.StringIO(payload))]
+        if breakage == "import":
+            patches.append(mock.patch.dict(sys.modules, {"limits": None}))
+        elif breakage == "json":
+            patches.append(mock.patch.object(limits, "limits_path", lambda: bad_file))
+        out, code, error = io.StringIO(), None, None
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stdout(out))
+            try:
+                code = self.sm.main()
+            except SystemExit as done:  # guard_core.refuse prints its deny and exits
+                code = done.code
+            except Exception as exc:  # a crash is what this run reports, not an error of the case
+                error = exc
+        return code, out.getvalue(), error
+
+    def test_an_unreadable_limits_file_refuses_the_send_without_a_crash(self):
+        # Control: with the repo's limits the send is allowed. Then a limits.py that cannot be imported, and a limits.json that
+        # cannot be read: each refuses the send by the hook's deny line (exit 0) and neither crashes the hook.
+        code, printed, error = self.send_once("none")
+        self.assertEqual((code, printed, error), (0, "", None),
+                         "control: healthy limits allow the send; got code %r, stdout %r, error %r" % (code, printed, error))
+        for breakage in ("import", "json"):
+            with self.subTest(limits=breakage):
+                code, printed, error = self.send_once(breakage)
+                self.assertIsNone(error, "the hook crashed with %r when its limits were %s, so it did not refuse the send"
+                                  % (error, breakage))
+                self.assertEqual(code, 0, "the refusal exits %r, want 0" % (code,))
+                self.assertIn('"deny"', printed, "the send was not refused when its limits were %s; stdout %r"
+                              % (breakage, printed[:300]))
+                self.assertIn(self.sm.RULE, printed, "the refusal does not name rule %s; stdout %r"
+                              % (self.sm.RULE, printed[:300]))
 
 
 if __name__ == "__main__":

@@ -70,7 +70,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _nowindow  # noqa: E402  the one home of a no-window child start (hooks/_nowindow.py)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, "..", "testing"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "testing"))
 import tracked_tree  # noqa: E402  git's tracked files under a folder, suites left out (testing/tracked_tree.py)
 GUARD = os.path.join(HERE, "guard.py")
 SUITE = os.path.join(HERE, "test_guard.py")
@@ -3217,8 +3217,8 @@ MUTATIONS = [
      'guard_core.set_override_context(payload.get("session_id"), None)',
      "calljudge", "agent: one-act override, an agent's call leaves the deny"),
     ("call judge: the question judge runs on Sonnet",
-     'QUESTION_MODEL, QUESTION_TIMEOUT = "claude-opus-5-5", 60',
-     'QUESTION_MODEL, QUESTION_TIMEOUT = "claude-sonnet-5-5", 60',
+     'QUESTION_MODEL = "claude-opus-5-5"  # at the model\'s default effort',
+     'QUESTION_MODEL = "claude-sonnet-5-5"  # at the model\'s default effort',
      "calljudge", 'question: one model call, claude-opus-5-5'),
 
     # ---- lane-repo-tag. Each mutant breaks one clause of the lane repo tag check, or of git_reads.github_repo and

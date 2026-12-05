@@ -19,12 +19,14 @@ names the named cause or, where the fault point or the link is absent, a scope c
 KeptOnOldTree holds the claims the old copy-based install already meets. They guard the behaviour a whole
 refresh must not lose, and they are green on the old tree by design.
 
-THE SEAM. Each case gets a run folder with a bare origin on branch stable, a seed commit of the shipped set,
-and a fake HOME with no checkout, so the first install clones its mirror the way a cloud session with none
-does. A git config rewrites the GitHub origin to the bare origin, and GIT_ALLOW_PROTOCOL=file forbids any
-network. The PATH holds a cp and a mv shim that log each call and fail the call a case names, and a pipx stub
-so no pip runs. The mv shim also logs each hook the live settings.json names that is missing, before each
-rename. The cases read the config folder through its links and watch it with a poller thread.
+THE SEAM. A world has a bare origin on branch stable, a seed commit of the shipped set, and a fake HOME with no
+checkout, so the first install clones its mirror the way a cloud session with none does. A git config rewrites the
+GitHub origin to the bare origin, and GIT_ALLOW_PROTOCOL=file forbids any network. The gen-1 install runs once per
+run, at one root and HOME. Its links are absolute, so each case gets a copy of that world back at the same root, and
+installed() checks the copy against a manifest the install left. The cp shim is on PATH only in the cases that
+call it, and the mv shim only in the cases that call it; a pipx stub is always there so no pip runs. The mv shim
+logs each rename, and each hook the live settings.json names that is missing, before the rename. The cases read
+the config folder through its links and watch it with a poller thread.
 
 The fixture's settings.json is the repo's settings.json without its SessionStart event, plus one hook entry
 that a second commit removes: the install runs the source's startup entries itself, and a test must not run
@@ -39,6 +41,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import threading
@@ -54,6 +57,9 @@ import _test_temp  # noqa: E402  test-temp-standard: one run folder per run (lin
 import tracked_tree  # noqa: E402  copies what git lists under a folder (testing/tracked_tree.py)
 
 ROOT = _test_temp.run_folder()
+WORLD_NAME = "gen1-world"  # the one root, and HOME, that the gen-1 install runs at: its links are absolute
+TEMPLATE = os.path.join(ROOT, "gen1-template")  # a copy of that world as the install left it
+GEN1 = None  # the manifest of that world, read once per run (FirstInstall.installed)
 INSTALL = os.path.join(REPO, "install.sh")
 REAL_CP = shutil.which("cp") or "cp"
 REAL_MV = shutil.which("mv") or "mv"
@@ -197,6 +203,32 @@ def digest(path):
     return None if data is None else hashlib.sha256(data).hexdigest()
 
 
+def diff_rows(want, got):
+    """How many manifest entries differ, and the first three paths, for a failure message."""
+    paths = sorted(set(want) | set(got))
+    diff = [path for path in paths if want.get(path) != got.get(path)]
+    return "%d entries differ, first: %s" % (len(diff), diff[:3])
+
+
+def manifest_of(root):
+    """Each entry under root: a link by its target, a folder by its mode and mtime, a file by its digest, mode and
+    mtime. A link's own mtime is left out. copytree(symlinks=True) keeps it, but install.sh's age checks read only the
+    mtimes of generation folders, guard sets and its lock file, never a link's."""
+    rows = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            path = os.path.join(dirpath, name)
+            st = os.lstat(path)
+            rel = os.path.relpath(path, root)
+            if stat.S_ISLNK(st.st_mode):
+                rows[rel] = ("link", os.readlink(path))  # no mtime: see the docstring
+            elif stat.S_ISDIR(st.st_mode):
+                rows[rel] = ("dir", st.st_mode & 0o7777, st.st_mtime_ns)
+            else:
+                rows[rel] = ("file", digest(path), st.st_mode & 0o7777, st.st_mtime_ns)
+    return rows
+
+
 def tail(done):
     rows = (done.stdout + done.stderr).strip().splitlines()
     return " | ".join(rows[-3:]) if rows else "(no output)"
@@ -311,9 +343,10 @@ class Probe:
 
 
 class Fixture:
-    """One case's world under the run folder: a bare origin with a seed, a fake HOME, and the shims."""
+    """One world under the run folder: a bare origin with a seed, a fake HOME, and the shims. With restore, the world
+    is a copy of another one (installed() makes that copy), and nothing is built."""
 
-    def __init__(self, name, home_name="home"):
+    def __init__(self, name, home_name="home", restore=None):
         # The resolved path: install.sh resolves its checkout, and on macOS the run folder sits under a link (/var is
         # /private/var), so HOME must be the resolved path too, or the pointer line changes between two runs.
         self.root = os.path.realpath(os.path.join(ROOT, name))
@@ -326,18 +359,27 @@ class Fixture:
         self.origin = os.path.join(self.root, "origin.git")
         self.seed = os.path.join(self.root, "seed")
         self.gitconfig = os.path.join(self.root, "gitconfig")
-        self.shim_dir = os.path.join(self.root, "shim")
+        self.cp_dir = os.path.join(self.root, "shim-cp")
+        self.mv_dir = os.path.join(self.root, "shim-mv")
+        self.stub_dir = os.path.join(self.root, "stub")
         self.cp_log = os.path.join(self.root, "cp-log.txt")
         self.cp_count = os.path.join(self.root, "cp-count.txt")
         self.mv_log = os.path.join(self.root, "mv-log.txt")
         self.fired_path = os.path.join(self.root, "fired.txt")
         self.gap_path = os.path.join(self.root, "gap.txt")
+        if restore is not None:
+            # A copy of the finished gen-1 world, back at this same root: its links are absolute, so it must match.
+            if os.path.lexists(self.root):
+                shutil.rmtree(self.root)
+            shutil.copytree(restore, self.root, symlinks=True)
+            return
         os.makedirs(self.home)
-        os.makedirs(self.shim_dir)
+        for folder in (self.cp_dir, self.mv_dir, self.stub_dir):
+            os.makedirs(folder)
         write_file(self.gitconfig, GITCONFIG % (self.origin, REPO_URL))
-        write_file(os.path.join(self.shim_dir, "cp"), CP_SHIM, mode=0o755)
-        write_file(os.path.join(self.shim_dir, "mv"), MV_SHIM, mode=0o755)
-        write_file(os.path.join(self.shim_dir, "pipx"), "#!/bin/sh\nexit 0\n", mode=0o755)
+        write_file(os.path.join(self.cp_dir, "cp"), CP_SHIM, mode=0o755)
+        write_file(os.path.join(self.mv_dir, "mv"), MV_SHIM, mode=0o755)
+        write_file(os.path.join(self.stub_dir, "pipx"), "#!/bin/sh\nexit 0\n", mode=0o755)
         self.git(self.root, "init", "-q", "--bare", "-b", REF, self.origin)
         self.git(self.root, "init", "-q", "-b", REF, self.seed)
         seed_tree(self.seed)
@@ -387,15 +429,20 @@ class Fixture:
         self.commit("second")
         self.git(self.seed, "push", "origin", REF)
 
-    def install_env(self, fail_cp=None, fail_switch=False):
+    def install_env(self, fail_cp=None, fail_switch=False, mv=False):
         env = {k: v for k, v in os.environ.items()
                if not k.startswith(("CLAUDE_", "CS_", "STUB_", "GIT_SHIM")) and k not in GIT_LOCATORS}
+        path = [self.stub_dir]
+        if fail_cp:
+            path.insert(0, self.cp_dir)
+        if fail_switch or mv:
+            path.insert(0, self.mv_dir)
         env.update(HOME=self.home, CLAUDE_CONFIG_DIR=self.cfg, SHELL="/bin/bash",
                    GIT_CONFIG_GLOBAL=self.gitconfig, GIT_CONFIG_NOSYSTEM="1",
                    GIT_ALLOW_PROTOCOL="file", GIT_TERMINAL_PROMPT="0",
                    CLAUDE_SETTINGS_TEMP_ROOTS=os.path.join(self.root, "no-such-temp-root"),
                    CLAUDE_SETTINGS_SEARCH_ROOTS=os.path.join(self.root, "no-such-search-root"),
-                   PATH=self.shim_dir + os.pathsep + os.environ.get("PATH", ""),
+                   PATH=os.pathsep.join(path + [os.environ.get("PATH", "")]),
                    SHIM_CFG=self.cfg, SHIM_COUNT=self.cp_count, SHIM_LOG=self.cp_log,
                    SHIM_MV_LOG=self.mv_log, SHIM_FIRED=self.fired_path, SHIM_GAP=self.gap_path,
                    SHIM_REAL_CP=REAL_CP, SHIM_REAL_MV=REAL_MV)
@@ -405,14 +452,15 @@ class Fixture:
             env["SHIM_FAIL_SWITCH"] = "1"
         return env
 
-    def install(self, fail_cp=None, fail_switch=False):
-        """One `install.sh --cloud` run, the code under test piped in and run from HOME, as a cloud session does."""
+    def install(self, fail_cp=None, fail_switch=False, mv=False):
+        """One `install.sh --cloud` run, the code under test piped in and run from HOME, as a cloud session does.
+        The cp shim is on PATH when fail_cp is set; the mv shim when fail_switch or mv is set."""
         for path in (self.cp_count, self.cp_log, self.mv_log, self.fired_path, self.gap_path):
             if os.path.exists(path):
                 os.remove(path)
         with open(INSTALL, "rb") as script:
             return subprocess.run(["bash", "-s", "--", "--cloud"], stdin=script, cwd=self.home,
-                                  env=self.install_env(fail_cp, fail_switch), capture_output=True,
+                                  env=self.install_env(fail_cp, fail_switch, mv), capture_output=True,
                                   text=True, timeout=INSTALL_GUARD)
 
     def fired(self):
@@ -484,12 +532,24 @@ class Fixture:
 
 
 class FirstInstall(unittest.TestCase):
-    """Base of the case classes. installed(name) is a fixture whose generation 1 install ran and exited 0."""
+    """Base of the case classes. installed(name) is a fixture whose generation 1 install ran and exited 0. The install
+    runs once per run. Each call puts a copy of that world back, and checks the copy against the manifest the
+    install left, so every case starts from the state one fresh install leaves."""
 
-    def installed(self, name, home_name="home"):
-        fx = Fixture(name, home_name)
-        done = fx.install()
-        self.assertEqual(done.returncode, 0, "fixture: the first install exited %d: %s" % (done.returncode, tail(done)))
+    def installed(self, name):
+        global GEN1
+        if GEN1 is None:
+            fx = Fixture(WORLD_NAME)
+            done = fx.install()
+            self.assertEqual(done.returncode, 0, "fixture (%s): the first install exited %d: %s"
+                             % (name, done.returncode, tail(done)))
+            GEN1 = manifest_of(fx.root)
+            self.assertTrue(GEN1, "scope: the gen-1 manifest is empty, so the restore check would compare nothing")
+            shutil.copytree(fx.root, TEMPLATE, symlinks=True)
+        fx = Fixture(WORLD_NAME, restore=TEMPLATE)
+        got = manifest_of(fx.root)
+        self.assertTrue(got == GEN1, "fixture (%s): the restored gen-1 world differs from the one the first install "
+                                     "left: %s" % (name, diff_rows(GEN1, got)))
         return fx
 
     installed_fixture = installed
@@ -668,8 +728,9 @@ class Refresh(FirstInstall):
         self.assertIn("hooks/" + RETIRE_HOOK, read_text(fx.settings) or "",
                       "fixture: gen 1 settings does not name the retire hook")
         fx.advance(retire=True)
-        done = fx.install()
+        done = fx.install(mv=True)
         self.assertEqual(done.returncode, 0, "the refresh exited %d: %s" % (done.returncode, tail(done)))
+        self.assertTrue(fx.renames(), "scope: the mv shim logged no rename, so the gap check reads nothing")
         self.assertFalse(os.path.exists(hook), "fixture: the refresh did not remove hooks/%s" % RETIRE_HOOK)
         missing = sorted(set((read_text(fx.gap_path) or "").split()))
         self.assertEqual(missing, [], "a rename ran while the live settings.json named hooks/%s, which the refresh "
@@ -678,7 +739,7 @@ class Refresh(FirstInstall):
     def test_g4_the_record_is_renamed_after_the_switch(self):
         fx = self.installed("g4-order")
         fx.advance()
-        done = fx.install()
+        done = fx.install(mv=True)
         self.assertEqual(done.returncode, 0, "the refresh exited %d: %s" % (done.returncode, tail(done)))
         rows = fx.renames()
         switch = [i for i, row in enumerate(rows) if row.split()[-1].endswith("/.cs-current")]
@@ -736,13 +797,14 @@ class KeptOnOldTree(FirstInstall):
         self.assertIsNotNone(record, "fixture: gen 1 wrote no install record")
         fx.advance()
         done = fx.install(fail_cp=FAIL_CP_AT)
+        self.assertTrue(fx.fired(), "scope: the copy fault point never ran, so the case proves nothing")
         self.assertNotEqual(done.returncode, 0, "the run exited 0 although a copy failed: %s" % tail(done))
         self.assertEqual(read_bytes(fx.record), record, "a failed run changed the install record")
 
     def test_g3_the_record_is_the_last_rename_of_a_good_run(self):
         fx = self.installed("g3-order")
         fx.advance()
-        done = fx.install()
+        done = fx.install(mv=True)
         self.assertEqual(done.returncode, 0, "the refresh exited %d: %s" % (done.returncode, tail(done)))
         rows = fx.renames()
         self.assertTrue(rows, "fixture: the mv shim logged no rename in the refresh")
@@ -777,7 +839,7 @@ class Harness(FirstInstall):
                    SHIM_FIRED=fx.fired_path, SHIM_REAL_CP=REAL_CP, SHIM_FAIL_CP="2")
         codes = []
         for name in ("one", "two", "three"):
-            codes.append(subprocess.run([os.path.join(fx.shim_dir, "cp"), src, os.path.join(fx.cfg, name)],
+            codes.append(subprocess.run([os.path.join(fx.cp_dir, "cp"), src, os.path.join(fx.cfg, name)],
                                         env=env, capture_output=True).returncode)
         self.assertEqual(codes, [0, 1, 0], "the shim failed the wrong copies: %r" % codes)
         self.assertTrue(fx.fired(), "the shim did not mark the copy it failed")
@@ -788,12 +850,12 @@ class Harness(FirstInstall):
         base = dict(os.environ, SHIM_MV_LOG=fx.mv_log, SHIM_FIRED=fx.fired_path, SHIM_REAL_MV=REAL_MV)
         a, b = os.path.join(fx.root, "a.txt"), os.path.join(fx.root, "b.txt")
         write_file(a, "x\n")
-        plain = subprocess.run([os.path.join(fx.shim_dir, "mv"), a, b], env=base, capture_output=True)
+        plain = subprocess.run([os.path.join(fx.mv_dir, "mv"), a, b], env=base, capture_output=True)
         self.assertEqual(plain.returncode, 0, "a plain rename through the shim failed")
         self.assertTrue(os.path.exists(b), "the plain rename through the shim did not move the file")
         link_tmp = os.path.join(fx.cfg, ".cs-current.cs-new")
         os.symlink("installs/x", link_tmp)
-        switch = subprocess.run([os.path.join(fx.shim_dir, "mv"), "-fT", link_tmp, fx.current],
+        switch = subprocess.run([os.path.join(fx.mv_dir, "mv"), "-fT", link_tmp, fx.current],
                                 env=dict(base, SHIM_FAIL_SWITCH="1"), capture_output=True)
         self.assertNotEqual(switch.returncode, 0, "the shim let a switch onto .cs-current through")
         self.assertTrue(fx.fired(), "the shim did not mark the switch it failed")
@@ -807,7 +869,7 @@ class Harness(FirstInstall):
                    SHIM_REAL_MV=REAL_MV)
         src, dest = os.path.join(fx.root, "s.txt"), os.path.join(fx.root, "d.txt")
         write_file(src, "x\n")
-        done = subprocess.run([os.path.join(fx.shim_dir, "mv"), src, dest], env=env, capture_output=True)
+        done = subprocess.run([os.path.join(fx.mv_dir, "mv"), src, dest], env=env, capture_output=True)
         self.assertEqual(done.returncode, 0, "the gap shim failed a plain rename")
         self.assertEqual(sorted(set((read_text(fx.gap_path) or "").split())), ["hooks/gone.py"],
                          "the gap shim did not log exactly the missing hook")
@@ -854,6 +916,21 @@ class Harness(FirstInstall):
         when = age(path, 7200)
         self.assertEqual(int(os.stat(path).st_mtime), when, "the folder mtime is not the aged value")
         self.assertEqual(int(os.stat(os.path.join(path, "inner.txt")).st_mtime), when, "the file mtime is not aged")
+
+    def test_control_manifest_allows_a_plain_copy_and_refuses_one_that_drops_file_mtimes(self):
+        base = os.path.join(ROOT, "ctl-manifest")
+        src = os.path.join(base, "src")
+        write_file(os.path.join(src, "sub", "a.txt"), "a\n")
+        os.symlink("sub/a.txt", os.path.join(src, "link"))
+        age(src, 7200)
+        want = manifest_of(src)
+        self.assertTrue(any(row[0] == "file" for row in want.values()), "scope: the control tree holds no file entry")
+        kept = os.path.join(base, "kept")
+        shutil.copytree(src, kept, symlinks=True)  # copy2 keeps each file's mtime
+        self.assertEqual(manifest_of(kept), want, "the manifest changed under a plain copy, which keeps file mtimes")
+        dropped = os.path.join(base, "dropped")
+        shutil.copytree(src, dropped, symlinks=True, copy_function=shutil.copyfile)  # copyfile drops file mtimes
+        self.assertNotEqual(manifest_of(dropped), want, "the manifest missed a copy that dropped file mtimes")
 
     def test_control_run_folder_sweep_removes_an_old_sibling_and_keeps_a_new_one(self):
         base = os.path.join(ROOT, "ctl-sweep")

@@ -286,6 +286,29 @@ class SelectorBase(unittest.TestCase):
         return r.stderr
 
 
+# A change to hooks/guard_core.py, hooks/guard.py or hooks/override.py runs the whole guard suite on the Linux leg (decision
+# draft-until-reviewed), so the guard cases run before the ready mark. Each GUARD_SHARD value of checks-guard to checks-guard-4
+# gets one entry. Windows and macOS keep the HEAVY skip. Any other hooks/ file gets the default selection.
+GUARD_SUITE = "hooks/test_guard.py"
+GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
+GUARD_SHARDS = ["1/4", "2/4", "3/4", "4/4"]
+# The suite imports guard_core, so the selector reads it as a candidate of that module and logs its HEAVY skip.
+GUARD_SUITE_TEXT = "import guard_core  # noqa: E402\n\n\ndef test_guard_core():\n    assert guard_core\n"
+
+
+def guard_checks():
+    """A checks.yml that runs hooks/test_guard.py on Windows, on macOS, and on each Linux shard as checks-guard to checks-guard-4 do."""
+    jobs = []
+    for i in range(1, 5):
+        job = "checks-guard" if i == 1 else f"checks-guard-{i}"
+        jobs.append(f"  {job}:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Guard fixture suite (shard {i} of 4)\n"
+                    f"        env:\n          GUARD_SHARD: {i}/4\n        run: python3 hooks/test_guard.py\n")
+    return ("name: fixture checks\non: pull_request\njobs:\n"
+            "  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python hooks/test_guard.py\n"
+            + "".join(jobs)
+            + "  macos:\n    runs-on: macos-latest\n    steps:\n      - run: python3 hooks/test_guard.py\n")
+
+
 class Selector(SelectorBase):
     """The selector's cases over the scratch repos that fixture() builds."""
 
@@ -364,6 +387,72 @@ class Selector(SelectorBase):
         self.assertNotIn(section, files, "a section file was listed for a lane push")
         self.assertTrue(named(stdout, "hooks/test_guard.py", HEAVY_KEY),
                         "the log does not name hooks/test_guard.py with its HEAVY reason for a section file change")
+
+    def guard_base(self):
+        """The base of the guard cases: the three guard files and their suite, under a checks.yml that runs the suite on each OS."""
+        base = {module: "old\n" for module in GUARD_TRIGGERS}
+        base[GUARD_SUITE] = GUARD_SUITE_TEXT
+        return with_checks(base, guard_checks())
+
+    def guard_entries(self, outputs):
+        """The ubuntu-latest matrix entries that list hooks/test_guard.py, each as {name, files, commands, env} with its JSON text
+        decoded. An entry with no env holds {}."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        entries = []
+        for entry in self.json_value(outputs["matrix"], "matrix")["include"]:
+            if entry.get("os") != "ubuntu-latest" or GUARD_SUITE not in self.json_list(entry.get("files", "[]"), "files"):
+                continue
+            entries.append({"name": entry.get("name"), "files": self.json_list(entry["files"], "files"),
+                            "commands": self.json_value(entry.get("commands", "{}"), "commands"),
+                            "env": self.json_value(entry.get("env", "{}"), "env")})
+        return entries
+
+    def test_a_guard_core_guard_or_override_change_lists_the_whole_guard_suite_in_each_linux_shard(self):
+        for module in GUARD_TRIGGERS:
+            with self.subTest(module=module):
+                outputs, stdout = self.run_outputs(self.guard_base(), {module: "new\n"})
+                self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+                shards = sorted(str(e["env"].get("GUARD_SHARD")) for e in self.guard_entries(outputs))
+                self.assertEqual(shards, GUARD_SHARDS,
+                                 f"a change to {module} lists {GUARD_SUITE} on Linux in shards {shards}, not one entry per shard "
+                                 f"{GUARD_SHARDS}: {outputs.get('matrix')}")
+
+    def test_each_whole_guard_suite_linux_entry_names_its_file_its_command_and_its_shard_value(self):
+        outputs, stdout = self.run_outputs(self.guard_base(), {GUARD_TRIGGERS[0]: "new\n"})
+        self.assertIn(f"touched {GUARD_TRIGGERS[0]}", stdout, f"the selector did not read the change to {GUARD_TRIGGERS[0]}")
+        entries = self.guard_entries(outputs)
+        self.assertEqual(len(entries), len(GUARD_SHARDS),
+                         f"a change to {GUARD_TRIGGERS[0]} gives {len(entries)} Linux entries for {GUARD_SUITE}, not one per shard: "
+                         f"{outputs.get('matrix')}")
+        for entry in entries:
+            with self.subTest(name=entry["name"]):
+                self.assertEqual(entry["files"], [GUARD_SUITE], f"the entry {entry['name']} does not list only {GUARD_SUITE}: {entry}")
+                self.assertEqual(entry["commands"], {GUARD_SUITE: "python3"},
+                                 f"the entry {entry['name']} does not name the Linux command of {GUARD_SUITE}: {entry}")
+                self.assertEqual(list(entry["env"]), ["GUARD_SHARD"], f"the entry {entry['name']} does not carry GUARD_SHARD as its env: {entry}")
+        names = [str(e["name"]) for e in entries]
+        self.assertEqual(len(set(names)), len(names), f"two guard shard entries share a name, so their checks collide: {names}")
+        self.assertTrue(all(name.startswith("ubuntu-latest") for name in names),
+                        f"a guard shard entry name lacks the ubuntu token the merge tool reads (run (ubuntu...)): {names}")
+
+    def test_a_guard_core_change_keeps_the_heavy_skip_on_windows_and_macos(self):  # control: green on the old code
+        windows, macos, stdout = self.per_os(self.guard_base(), {GUARD_TRIGGERS[0]: "new\n"})
+        self.assertTrue(any(GUARD_SUITE in line for line in stdout.splitlines()),
+                        f"the selector does not read {GUARD_SUITE} for a change to {GUARD_TRIGGERS[0]}, so this case probes nothing")
+        self.assertNotIn(GUARD_SUITE, windows, f"{GUARD_SUITE} is listed for Windows, which is HEAVY: {windows}")
+        self.assertNotIn(GUARD_SUITE, macos, f"{GUARD_SUITE} is listed for macOS, which is HEAVY: {macos}")
+        self.assertTrue(skipped_on(stdout, GUARD_SUITE, HEAVY_KEY), f"the log has no skip line for {GUARD_SUITE} with its HEAVY reason")
+
+    def test_a_change_to_another_hook_lists_no_whole_guard_suite_on_linux(self):  # control: green on the old code
+        for module in ("hooks/guard_stream.py", "hooks/ci_wake.py"):
+            with self.subTest(module=module):
+                base = self.guard_base()
+                base[module] = "old\n"
+                outputs, stdout = self.run_outputs(base, {module: "new\n"})
+                self.assertIn(f"touched {module}", stdout, f"the selector did not read the change to {module}, so this case probes nothing")
+                self.assertEqual(self.guard_entries(outputs), [],
+                                 f"a change to {module} lists {GUARD_SUITE} on Linux, though only guard_core, guard and override changes do: "
+                                 f"{outputs.get('matrix')}")
 
     def test_needs_setup_suite_touched_is_not_listed_and_is_named(self):
         page = "skills/alpha/tests/page.test.mjs"

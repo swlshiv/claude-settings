@@ -11,7 +11,7 @@
 # module that a module it loads imports. A picked suite that fails is FAIL. A line before the suite that fails, so the
 # shell never reaches the suite, makes the CI step unknown: ci-job echoes a marker right before a top-level first suite
 # line (preamble_marked; not under pwsh) and reads a failure with no marker in the log as the preamble's. A selector that
-# cannot run, or runs past its 60 s limit (SELECTOR_LIMIT), is unknown on each such CI step, exit 2. With no base or no
+# cannot run, or runs past its 60 s limit (SELECTOR_LIMIT; CI_JOB_SELECTOR_LIMIT sets it when it is a positive integer, and it never keys the rerun cache), is unknown on each such CI step, exit 2. With no base or no
 # pick, the CI step is `not run`. A suite the diff picks for another job of the workflow runs too, by a second pass over that
 # job (a sibling pass, in the order the workflow lists the jobs): only the steps of that job with a picked suite run, each as
 # CI runs it, and the job's other steps run nowhere here. A job on a runner that is not ubuntu-* prints one `not run` line naming
@@ -192,7 +192,7 @@ from action_pin import pin_regex  # noqa: E402  the one home of the sha pin's pa
 import pin_files  # noqa: E402  the one home of the files the ste-lint pin hashes (hooks/pin_files.py)
 from workflow_steps import job_block, job_workflow, run_body, step_blocks, step_env, step_key, step_with  # noqa: E402  the one home of the step parser
 
-SELECTOR_LIMIT = 60  # seconds the --lint-suites selector may run (about 10 s on this repo's 123 suites) before it reads unknown
+SELECTOR_LIMIT = 60  # default seconds the --lint-suites selector may run (about 10 s on this repo's 123 suites) before it reads unknown; CI_JOB_SELECTOR_LIMIT sets it, selector_limit() reads it
 SELECTED = {}  # (top, base) -> (picked suites, why not): the one selector run of this process; the sibling passes read it
 PREAMBLE_MARK = "ci-job-preamble-done"
 VERDICT_HANG_LINE = _nowindow.HANG_LINE  # bin/verdict's hang line: the one pattern, in hooks/_nowindow.py
@@ -288,16 +288,25 @@ SCOPE_SCRIPT = ".github/scripts/ci-scope.sh"  # the one home of the scope flags:
 SCOPE = {"flags": None, "why": None, "unknown": set()}  # flags: {name: "true"|"false"} from the script; None with a base: it did not run, why says so; unknown: the flags read as true
 
 
+def selector_limit():
+    """Seconds the selector may run: CI_JOB_SELECTOR_LIMIT when it is a positive integer, else SELECTOR_LIMIT. The scope script keeps SELECTOR_LIMIT: the setting exists to bound a hung selector, and the scope script has no such case."""
+    raw = os.environ.get("CI_JOB_SELECTOR_LIMIT", "").strip()
+    if raw.isascii() and raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    return SELECTOR_LIMIT
+
+
 def select_suites(top, base):
     """(the set of suites the one selector, `hooks/mutate_guard.py --lint-suites <base>`, picks for the diff base...HEAD, None) or (None, why it could not run)."""
+    limit = selector_limit()
     try:
         done = _nowindow.run([sys.executable, os.path.join(os.path.dirname(BIN), "hooks", "mutate_guard.py"), "--lint-suites", base], cwd=top,
-                             capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=SELECTOR_LIMIT, tree=True)
+                             capture_output=True, text=True, encoding="utf-8", stdin=subprocess.DEVNULL, timeout=limit, tree=True)
         if done.returncode == 0:
             return set(done.stdout.split()), None
         return None, ((done.stdout + done.stderr).strip().splitlines() or ["exit %d with no message" % done.returncode])[-1]
     except subprocess.TimeoutExpired:
-        return None, "the selector ran past %d s and was stopped" % SELECTOR_LIMIT
+        return None, "the selector ran past %d s and was stopped" % limit
     except OSError as e:
         return None, str(e)
 
@@ -844,7 +853,7 @@ CARRY_RECORDS = "docs/records.md"  # a delta of this one file carries every suit
 CARRY_MEMO = {}  # (top, saved head, saved tree, tree) -> {picked: the delta's picked suites, None when it forbids any carry; changed: its paths; flags: its scope flags once read}; one read per run
 SCOPE_APART = {"windows_guard", "mutation_report", "records_only_skip", "records_only_short_run", "skip_comment_delta"}  # ci-scope.sh outputs that an unmapped path does not set: carry_delta_read leaves them out of its read of every flag on
 CACHE_DAYS = 7
-VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
+VOLATILE_ENV = {"GITHUB_WORKSPACE", "VERDICT_LOG", "CI_JOB_LINT_WORKERS", "CI_JOB_SELECTOR_LIMIT", "CI_JOB_NO_CACHE", "PWD", "OLDPWD", "SHLVL", "_", "COLUMNS", "LINES",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID", "TRACEPARENT", "CCR_SPAWN_TIMESTAMP_MS"}  # a variable that differs between runs and changes no step's result; GITHUB_WORKSPACE repeats the repo path, which the key holds once
 TOOL_TREES = ("bin", "hooks", "lint")  # the folders of this install that a step may run or import
 TOOL_KEYS, TOOL_LOCK = {}, threading.Lock()  # the install's hash, read once per run: no step of a run changes the tool

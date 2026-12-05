@@ -8,7 +8,9 @@ Output: lines written to $GITHUB_OUTPUT (stdout when unset):
   files_macos, any_macos        the tests the macOS job runs, less the shared hooks suites (MACOS_SHARED, read for MACOS_WORDS), which are skipped with a reason
   matrix                        {"include": [{"os", "files"}]}, one entry per Windows or macOS leg that has tests, and one per non-empty Linux shard
                                 (LINUX_SHARDS); files is a JSON list as text. A Linux entry also has "name" (`ubuntu-latest, shard 1 of 3`, which the
-                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text)
+                                run job shows as its name) and "commands" ({path: cmd} over its own files, as JSON text). A draft that touches
+                                GUARD_TRIGGERS adds GUARD_SHARD_COUNT more Linux entries for the whole guard suite, each also with "env"
+                                ({"GUARD_SHARD": "k/n"} as JSON text) that the Linux run step exports
   commands_windows, commands_macos, commands_linux   {path: cmd} over that OS's files. cmd is the interpreter its checks.yml run line starts
                                 with: sh, bash, node, node --test, python, python3, powershell or pwsh (mod-tests.sh files:
                                 `node` for a mods test, `node --test` for a map skill test). Each OS names its own, so a
@@ -87,9 +89,16 @@ RUNNER_SCRIPTS = {
     ".github/scripts/mod-tests.sh": {"mods": MODS_TESTS, "skill": SKILL_TESTS, "": MODS_TESTS + SKILL_TESTS},
 }
 
+# A draft that touches one of GUARD_TRIGGERS (ruling 106a of decision draft-until-reviewed) also runs the whole guard suite on
+# the Linux leg, as GUARD_SHARD_COUNT entries, one per GUARD_SHARD value, the way checks.yml's checks-guard jobs shard it. Windows and macOS
+# keep the HEAVY skip. Any other hooks/ change keeps today's behaviour.
+GUARD_SUITE = "hooks/test_guard.py"
+GUARD_TRIGGERS = ("hooks/guard_core.py", "hooks/guard.py", "hooks/override.py")
+GUARD_SHARD_COUNT = 4
+
 # The suites checks.yml runs in shard jobs or under a step cap of its own (glob -> reason).
 HEAVY = {
-    "hooks/test_guard.py": "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
+    GUARD_SUITE: "heavy: runs in the batch's shard jobs (GUARD_SHARD)",
     "tests/guard/*": "heavy: section files of hooks/test_guard.py, which runs in the batch's shard jobs (GUARD_SHARD)",
     "merge/test_merge.py": "heavy: runs in the batch's shard jobs (MERGE_SHARD)",
     "janitor/test_sweep.py": "heavy: runs in the batch's checks-windows-sweep job",
@@ -834,16 +843,24 @@ def linux_entries(files, commands):
             for n, shard in enumerate(shards, 1)]
 
 
+def guard_entries(command):
+    """The matrix entries of the whole guard suite on Linux: one per GUARD_SHARD value, each with the shard's env as JSON text. The
+    name carries the ubuntu token the merge tool's DRAFT_TEST_JOB reads."""
+    return [{"os": "ubuntu-latest", "name": f"ubuntu-latest, guard shard {k} of {GUARD_SHARD_COUNT}", "files": json.dumps([GUARD_SUITE]),
+             "commands": json.dumps({GUARD_SUITE: command}), "env": json.dumps({"GUARD_SHARD": f"{k}/{GUARD_SHARD_COUNT}"})}
+            for k in range(1, GUARD_SHARD_COUNT + 1)]
+
+
 def flag(listed):
     return "true" if listed else "false"
 
 
-def write_outputs(windows, macos, cmds, linux=()):
-    """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty."""
+def write_outputs(windows, macos, cmds, linux=(), extra=()):
+    """`cmds` is {OS word: {test: command}}; a Linux list or command map left out is empty. `extra` is more Linux matrix entries."""
     files = sorted(set(windows) | set(macos))
     matrix = [{"os": name, "files": json.dumps(sorted(listed))}
               for name, listed in (("windows-latest", windows), ("macos-latest", macos)) if listed]
-    matrix += linux_entries(linux, cmds.get("linux", {}))
+    matrix += linux_entries(linux, cmds.get("linux", {})) + list(extra)
     lines = (f"files={json.dumps(files)}\nany={flag(files)}\n"
              f"files_windows={json.dumps(windows)}\nany_windows={flag(windows)}\n"
              f"files_macos={json.dumps(macos)}\nany_macos={flag(macos)}\n"
@@ -929,11 +946,20 @@ def main():
                 print(f"skip {test} on {word}: {CI_PATH} runs it on no {labels[word]} job")
         if listed:
             print(f"run {test} on {' and '.join(listed)}")
+    guard = []
+    changed = [path for path in GUARD_TRIGGERS if path in touched]
+    if changed:
+        cmd, env = command_for(GUARD_SUITE, texts["linux"], env_ok=True)
+        if cmd is None or env:
+            print(f"skip {GUARD_SUITE} on Linux: no Linux job of {CI_PATH} runs it as a plain {' '.join(INTERPRETERS)} line")
+        else:
+            guard = guard_entries(cmd)
+            print(f"run {GUARD_SUITE} on linux in {len(guard)} guard shards: the change touches {', '.join(changed)}")
     if offences:
         for line in offences:
             print(f"touched-tests: {line}", file=sys.stderr)
         sys.exit(1)
-    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"])
+    write_outputs(lists["windows"], lists["macos"], cmds, lists["linux"], guard)
 
 
 if __name__ == "__main__":

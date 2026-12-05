@@ -33,8 +33,10 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, HOOKS)  # guard_core, loaded by path below, imports its sibling modules
 import ste_lint  # noqa: E402
 import report_guard as RG  # noqa: E402  session_wording, the one detector for an order to the session (lint/report_guard.py)
+import limits  # noqa: E402  the fixed limits and the judge margin rows (hooks/limits.json)
 import _transcript as TR  # noqa: E402  the transcript reads; the unit cases below call inactive_tool_use_ids (lint/_transcript.py)
 import test_call_judge as tcj  # noqa: E402  the model stub and git fixtures (one home)
+import decision_watch as DW  # noqa: E402  JUDGE_CALL_RULE, the rule of each judge call's guard.log line (hooks/decision_watch.py)
 import _test_git  # noqa: E402,F401  test-run signing opt-out (lint/_test_git.py)
 import _test_temp  # noqa: E402  test-temp-standard: one run folder per test run (lint/_test_temp.py)
 import test_refusal_note as hook_base  # noqa: E402  the route-rows seam name and fixture (one home, hooks/test_refusal_note.py)
@@ -6197,6 +6199,14 @@ def gl_lines(cfg):
     return rows
 
 
+def judge_split(cfg):
+    """(refusal rows, judge-call rows) of guard.log in cfg. A refusal row is a deny line; a judge-call row is the line one
+    judge call writes (pick 94b). Each list is [] when there is no file."""
+    rows = gl_lines(cfg) or []
+    return ([r for r in rows if r.split("\t")[2:3] == ["deny"]],
+            [r for r in rows if r.split("\t")[3:4] == ["judge-call"]])
+
+
 def gl_fields(row):
     """The six tab fields of one guard.log line. Any other count is a failure."""
     fields = row.split("\t")
@@ -6377,7 +6387,8 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         with open(self.record, encoding="utf-8") as f:
             return [json.loads(line) for line in f if line.strip()]
 
-    def stop(self, repo, reply=None, answer=None, model_fail=False, records=None, to_writer=False, config=None, session=None):
+    def stop(self, repo, reply=None, answer=None, model_fail=False, records=None, to_writer=False, config=None, session=None,
+             clock=None):
         if records is None:
             # A question reaches the page writer in its own turn, so `to_writer` adds that send before the reply.
             sent = [*self.writer_read(self.WRITER), *self.send(session_id=self.WRITER)] if to_writer else []
@@ -6389,6 +6400,13 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         overrides = {"CJ_ANSWER": answer or tcj.ALLOW}
         if model_fail:
             overrides["CJ_MODEL_FAIL"] = "1"
+        if clock is not None:  # (start, step): the hook runs under testing/cost_probe.py with a synthetic clock, and its models carry `now`
+            folder = tempfile.mkdtemp(dir=self.tmp.name)
+            answers = [[None, "model subprocess timed out"]] if model_fail else [[json.loads(overrides["CJ_ANSWER"]), None]]
+            self.last_run = cost_probe.run_hook(REPORT_GUARD, json.dumps(hook), folder, answers=answers,
+                                                env={"COST_CLOCK": str(clock[0]), "COST_CLOCK_STEP": str(clock[1])})
+            self.assertEqual(self.last_run["code"], 0, self.last_run["err"])
+            return (json.loads(self.last_run["out"]) if self.last_run["out"].strip() else {}), self.last_run["err"]
         if config is not None:  # a case's own config folder, so its guard.log is read from a temp path
             overrides["CLAUDE_CONFIG_DIR"] = config
         with mock.patch.dict(os.environ, overrides):
@@ -6400,6 +6418,33 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     @staticmethod
     def reason(out):
         return out.get("reason", "") if out.get("decision") == "block" else ""
+
+    # The past-ruling call's time limit (ruling 86e, pick 92b): the row's time left after the margin and the time spent. The
+    # clock starts at 1000 s and moves 10 s at each child start; the refusal's Stop starts git children before the call, so
+    # the call's `now` is the time spent. A call that waits a fixed limit does not fall as that time grows.
+    def past_ruling_calls(self, step):
+        out, _ = self.stop(self.decided, RELAY, answer=self.judged(self.NO_DATE_REASON), to_writer=True, clock=(1000.0, step))
+        self.assertEqual(out.get("decision"), "block", "the clocked past-ruling refusal did not fire: %r" % out)
+        return self.last_run["models"]
+
+    def test_past_ruling_call_waits_the_row_less_its_margin_and_the_time_spent(self):
+        fast, slow = self.past_ruling_calls(0), self.past_ruling_calls(10)
+        self.assertEqual((len(fast), len(slow)), (1, 1), "one past-ruling call per refusal; got %r, %r" % (fast, slow))
+        spent_fast, spent_slow = fast[0]["now"] - 1000.0, slow[0]["now"] - 1000.0
+        self.assertGreater(spent_slow, spent_fast, "no child start before the call, so the clock never moved: the case is vacuous")
+        self.assertEqual(fast[0]["timeout"] - slow[0]["timeout"], spent_slow - spent_fast,
+                         "the past-ruling call waits %r s after %r s spent and %r s after %r s spent: a fixed limit, "
+                         "not the time left of the 600 s row" % (fast[0]["timeout"], spent_fast, slow[0]["timeout"], spent_slow))
+        margin = limits.limit("judge-margin-past-ruling")  # the row holds what the Stop checks after the call take
+        self.assertEqual(fast[0]["timeout"], limits.limit("command-hook-timeout") - margin - spent_fast,
+                         "the past-ruling call waits %r s, want the 600 s row less the margin %r s less the time spent %r s"
+                         % (fast[0]["timeout"], margin, spent_fast))
+
+    def test_the_clocked_past_ruling_refusal_still_blocks(self):
+        # Control: the clocked hook run refuses as the run_guard path does, so the timing case above reads a real call.
+        out, _ = self.stop(self.decided, RELAY, answer=self.judged(self.NO_DATE_REASON), to_writer=True, clock=(1000.0, 0))
+        self.assertIn("past-ruling", self.reason(out), "the clocked refusal is not the past-ruling verdict: %r" % out)
+        self.assertEqual(len(self.last_run["models"]), 1, "one past-ruling call; got %r" % self.last_run["models"])
 
     def test_relayed_ruling_refuses_with_the_rule_and_the_ruling(self):
         out, _ = self.stop(self.decided, RELAY, answer=REFUSE_APPS)
@@ -6672,12 +6717,10 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     def test_refusal_appends_one_guard_log_line(self):
         config = tempfile.mkdtemp(dir=_ISOLATION["dir"])
         self.verdict(RELAY, self.NO_DATE_REASON, config=config)
-        path = os.path.join(config, "guard.log")
-        lines = []
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                lines = [line for line in f.read().splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, "the refusal wrote %d guard.log lines, not one" % len(lines))
+        refusals, judged = judge_split(config)
+        self.assertEqual((len(refusals), len(judged)), (1, 1),
+                         "the refusal writes its deny line and one judge-call line (pick 94b); got %r" % gl_lines(config))
+        lines = refusals
         self.assertEqual(lines[0].split("\t")[2:4], ["deny", "past-ruling"],
                          "the guard.log line is not a deny of past-ruling: %r" % lines[0])
         self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
@@ -6780,11 +6823,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         config = tempfile.mkdtemp(dir=_ISOLATION["dir"])
         self.stop(self.decided, RELAY, answer=self.judged(self.NO_DATE_REASON), to_writer=True, config=config,
                   session=self.SESSION)
-        path = os.path.join(config, "guard.log")
-        lines = []
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                lines = [line for line in f.read().splitlines() if line.strip()]
+        lines = judge_split(config)[0]  # the refusal's line: the judge-call line of the same Stop carries the session too
         fields = lines[0].split("\t") if lines else []
         self.assertEqual(len(fields), 6, "the Stop line has %d fields, not the six of a line with a session: %r" % (len(fields), lines))
         self.assertEqual(fields[5], self.SESSION, "the Stop line's session column is not the session id: %r" % lines[0])
@@ -8019,8 +8058,9 @@ class MistakeNamesGuardTests(unittest.TestCase):
 
 # The cost of one Stop (the past-ruling check, which reads the ruled store and the roadmap through git and makes one model
 # call). A reply that relays questions makes one past-ruling model call for all of them, and two git processes: the
-# ruled-store ls-tree and the roadmap cat-file. A reply with no question starts nothing. A refusal appends one line to
-# guard.log under the config dir, and writes no other file.
+# ruled-store ls-tree and the roadmap cat-file. A reply with no question starts nothing. Each judged call, an allow or a
+# refusal, appends its judge-call line to guard.log under the config dir (a refusal its deny line too), and writes no
+# other file (ruling 107a, owner 23:12 CST Dec 4, 2026).
 
 TWO_QUESTIONS = RELAY + "\n\n" + "Should the caps stay at 2x?"  # two different questions, not one repeated
 
@@ -8042,6 +8082,13 @@ class CostTests(unittest.TestCase):
         run["config"] = os.path.join(folder, "config")  # the config dir of this run, where guard.log is written
         return run
 
+    def assert_one_judge_call_line(self, run):
+        """An allow writes its one judge-call line after the verdict, and no other file (ruling 107a)."""
+        self.assertEqual(run["files"], ["guard.log"],
+                         "an allow writes its judge-call line and no other file; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], [DW.JUDGE_CALL_RULE],
+                         "one judge call, one judge-call line, its rule read from decision_watch; got %r" % run["log"])
+
     def test_a_reply_with_no_question_starts_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]])
         self.assertEqual((run["models"], run["children"], run["files"]), ([], [], []))
@@ -8051,14 +8098,14 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 1, "one question, one past-ruling call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assert_one_judge_call_line(run)
 
     def test_two_relayed_questions_cost_one_model_call_and_two_git_reads(self):
         run = self.stop(self.ci, TWO_QUESTIONS, [[{"ok": True}, None]])
         self.assertEqual(len(run["models"]), 1, "both questions share one past-ruling call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assert_one_judge_call_line(run)
 
     def test_a_refused_relayed_question_blocks_once_and_appends_one_guard_log_line(self):
         verdict = dict(json.loads(REFUSE_APPS), **cost_probe.ENVELOPE_DURATIONS)  # the envelope a model call returns
@@ -8067,9 +8114,10 @@ class CostTests(unittest.TestCase):
         self.assertEqual(json.loads(run["out"]).get("decision"), "block", "the ruling blocks the Stop once")
         self.assertEqual(run["files"], ["guard.log"],
                          "a past-ruling block writes one file under the config dir, guard.log; got %r" % run["files"])
-        with open(os.path.join(run["config"], "guard.log"), encoding="utf-8") as f:
-            lines = [line for line in f.read().splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, "the refusal appended %d guard.log lines, not one" % len(lines))
+        refusals, judged = judge_split(run["config"])
+        self.assertEqual((len(refusals), len(judged)), (1, 1),
+                         "the refusal appends its deny line and one judge-call line (pick 94b); got %r" % gl_lines(run["config"]))
+        lines = refusals
         self.assertEqual(lines[0].split("\t")[2:4], ["deny", "past-ruling"],
                          "the guard.log line is not a deny of past-ruling: %r" % lines[0])
         self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
@@ -8081,7 +8129,7 @@ class CostTests(unittest.TestCase):
                          "the question in an earlier reply is judged once; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "two children, the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assert_one_judge_call_line(run)
 
     def test_replies_with_no_question_since_the_owner_message_start_nothing(self):
         run = self.stop(self.ci, DONE_ONLY, [[{"ok": True}, None]], earlier=[DONE_ONLY])
