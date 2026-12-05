@@ -2362,3 +2362,28 @@ Check-in for PR 4277 (86e PR 1, draft, head f5f6fea23): at 15:27 CST its draft r
 ```
 Check-in for PR 4285 (89e PR 2, draft, head 64e41b69ac1c5a0ca258ffabd71574658cec1dc8, pushed about 15:00 CST; fix check PASS; record posted 15:05 CST): read its draft run on that head by REST. When done green and no ready pass is out, run `~/.claude/bin/merge 4285 --ready > /c/Users/ShivamSemwal/AppData/Local/Temp/claude/650500ca57419506/fcd74fd0-e16f-4087-8b1b-a1b41ce392eb/scratchpad/ready-4285b.txt 2>&1` AS ITS OWN COMMAND (no cd, no chain, no echo) in the background, Read the output; if it merges main again, read that merge for lines lost from merge/test_merge.py by hand (the Drops-lines trailer now hides them from the silent undo check); then `gh pr ready 4285 --repo swlshiv/claude-settings` alone, a CI check-in, `--confirm`, log with pace, mail the Mac; then notes for F25 to F27 and step:page-only-grant-lines-align (100a). If still running, one more check-in.
 ```
+### 2026-12-04 16:15 CST (UTC-06:00)
+```
+Retry for PR 4277: its ready run is green on f5f6fea (watcher, 16:08 CST); `merge 4277 --confirm` at 16:09 was refused only because the Mac lane's PR 4305 (compile-queue-kills-tree) held the merge lock on main (started 16:09:12 CST, bounded 20 min). Run `~/.claude/bin/merge 4277 --confirm` with NO redirect in the background and Read its task output. If the lock is still held, one more retry in 5 minutes (never `--unlock`: the holder is the Mac lane's live merge). If main moved (PR 4305 merged), the tool may merge main and need a new run: read what it says. On merge: log with pace, MAIL THE SHA to the Mac, tell guard-split (PR 4282), delete cron 263b6d8c.
+```
+### 2026-12-04 16:26 CST (UTC-06:00)
+```
+CI check-in for PR 4277 (86e PR 1, branch judge-hooks-app-limit, head f5f6fea23, MARKED READY 15:32 CST Dec 4 under the owner's `override 15m`; record posted for e3cc7d3353): read its ready run by REST (BOTH check-run pages, per_page=100 page 1 and 2). On green all-jobs-passed: `~/.claude/bin/merge 4277 --confirm > /c/Users/ShivamSemwal/AppData/Local/Temp/claude/650500ca57419506/fcd74fd0-e16f-4087-8b1b-a1b41ce392eb/scratchpad/confirm-4277b.txt 2>&1` AS ITS OWN COMMAND in the background, Read the output, log with pace (first lane commit to merge; pace_numbers.py and guard_log_report.py), MAIL THE SHA to the Mac (the owner's 13 local raises come off), tell guard-split (PR 4282 waits). On red: read the failing job's log first, `gh pr ready 4277 --undo --repo swlshiv/claude-settings`, tell the owner. If still running, one more check-in within 55 minutes.
+```
+### 2026-12-04 16:56 CST (UTC-06:00)
+```
+CI check-in for PR 4285 (89e PR 2, branch ready-rebuilds-pages, head b800dc15d = clean merge of main over 64e41b69ac, whose record is posted; ready pass PASS; MARKED READY 15:56 CST Dec 4): read its ready run by REST (BOTH check-run pages, per_page=100 page 1 and 2). On green all-jobs-passed: `~/.claude/bin/merge 4285 --confirm` with NO redirect, in the background, Read its task output, log with pace, mail the Mac; then notes for F25 to F27 and step:page-only-grant-lines-align (100a, a record-writer PR with a round 1 read). On red: read the failing job's log first, `gh pr ready 4285 --undo --repo swlshiv/claude-settings`, tell the owner. If still running, one more check-in within 55 minutes.
+```
+- fb-1656-1 [note] -> not-a-grant (a cron check-in I set, not the owner's words)
+### 2026-12-04 17:21 CST (UTC-06:00)
+```
+Stall check-in: test author a7496619cc42ea2f1 (PR 4285 stale order test; its RecordsRebuild class run was 46 of 95 at 16:55 CST). Read origin/ready-rebuilds-pages head; if it still is b800dc15dc and no report came, message the agent for its state.
+```
+### 2026-12-04 17:51 CST (UTC-06:00)
+```
+Stall check-in: test author a7496619cc42ea2f1 (PR 4285; pins the records-only write by caller, resumed 17:15 CST). Read origin/ready-rebuilds-pages head; if it still is b800dc15dc and no report came, message the agent for its state.
+```
+### 2026-12-04 18:09 CST (UTC-06:00)
+```
+Stall check-in for agent a7496619cc42ea2f1 (test author, PR 4285, records-only write pinned by caller): read origin/ready-rebuilds-pages head; if still b800dc15dc and no report, message agent a7496619cc42ea2f1 for its state.
+```
