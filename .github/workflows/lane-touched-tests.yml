@@ -109,7 +109,7 @@ jobs:
           python -c 'import json, os; m = json.loads(os.environ["MATRIX"]); inc = [e for e in m["include"] if e["os"] in ("windows-latest", "macos-latest", "ubuntu-latest")]; open(os.environ["GITHUB_OUTPUT"], "a", newline="\n").write("matrix=" + json.dumps({"include": inc}) + "\nany=" + ("true" if inc else "false") + "\n")'
 
   run:
-    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
+    # A Linux shard's entry has a name (`ubuntu-latest, shard 1 of 3`, or `ubuntu-latest, guard shard 1 of 4` for the whole guard suite), so each shard's check run has its own name; the merge tool reads each by its ubuntu token.
     name: run (${{ matrix.name || matrix.os }})
     needs: touched
     if: ${{ github.event.pull_request.draft && needs.touched.outputs.any == 'true' }}
@@ -252,6 +252,28 @@ jobs:
             if [ "$rc" -eq 0 ]; then echo "PASS $f"; elif [ "$rc" -eq 124 ] && [ -n "$wrapped" ]; then echo "HANG $f (stopped by bin/verdict: no output and no CPU for ${VERDICT_HANG_SECONDS} s)"; failed=1; elif [ "$rc" -eq 77 ] && [ "${f%.test.ps1}" != "$f" ]; then echo "SKIP $f (runs in the PowerShell step)"; else echo "FAIL $f (exit $rc)"; failed=1; fi
           done <<< "$list"
           exit "$failed"
+
+      # A whole-guard-suite entry (owner ruling 106a) carries its shard as env, {"GUARD_SHARD": "k/n"} as JSON text; an entry of files has none.
+      # The selector's text is not trusted: only GUARD_SHARD is exported, only with a value of the form i/n, and never through eval. The next
+      # step then runs under it, through the same bin/verdict wrap. A read that fails is red, so no shard runs the whole suite as shard 1 of 1.
+      - name: Export the entry's env
+        if: ${{ runner.os == 'Linux' && matrix.env }}
+        shell: bash
+        env:
+          ENTRY_ENV: ${{ matrix.env }}
+        run: |
+          set -u
+          pairs=$(python -c 'import json, os, sys; e = json.loads(os.environ["ENTRY_ENV"]); sys.stdout.buffer.write("".join(k + "\t" + str(v) + "\n" for k, v in e.items()).encode())') || { echo "cannot read the entry env"; exit 1; }
+          [ -n "$pairs" ] || { echo "the entry env is empty"; exit 1; }
+          out=""
+          while IFS=$'\t' read -r k v; do
+            [ "$k" = GUARD_SHARD ] || { echo "no export for the env name '$k'"; exit 1; }
+            [[ "$v" =~ ^[0-9]+/[0-9]+$ ]] || { echo "not a shard value: $v"; exit 1; }
+            out+="$k=$v"$'\n'
+          done <<< "$pairs"
+          # Every pair passed, so only now does anything reach GITHUB_ENV.
+          printf '%s' "$out" >> "$GITHUB_ENV"
+          printf 'exported %s' "$out"
 
       # The Linux twin of the macOS step: the same body with the shard's command map. A PowerShell test is skipped here (exit 77):
       # the Windows PowerShell step runs it, and this leg has no PowerShell step.
