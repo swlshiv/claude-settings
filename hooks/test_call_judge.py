@@ -2340,7 +2340,15 @@ class CostTests(unittest.TestCase):
         self.assertEqual(run["models"][0]["timeout"], row,
                          "the spawn call waits %r s, want the command-hook-timeout row's %r s" % (run["models"][0]["timeout"], row))
         self.assertEqual(run["children"], [], "an Agent spawn starts no child, so no git read; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed spawn writes no file; got %r" % run["files"])
+        # Pick 94b: the spawn check is a judge call like the others, so its one judge-call line is written after the verdict,
+        # labelled by its tool (Agent), decision noted, rule judge-call, with the session of the spawn.
+        self.assertEqual(run["files"], ["guard.log"], "an allowed spawn writes its judge-call line and no other file; got %r"
+                         % run["files"])
+        self.assertEqual(len(run["log"]), 1, "one spawn, one judge-call line (pick 94b); got %r" % run["log"])
+        parts = run["log"][0].split("\t") if run["log"] else []
+        self.assertEqual((parts[1:4] if len(parts) == 6 else None), ["Agent", "noted", "judge-call"],
+                         "the spawn's line names the Agent tool, decision noted, rule judge-call; got %r" % run["log"])
+        self.assertEqual(parts[5:6], [SID_A], "the spawn's line carries the spawn's session; got %r" % run["log"])
 
     def test_a_judged_page_write_costs_one_model_call_and_two_git_reads(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
