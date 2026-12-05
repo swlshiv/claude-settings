@@ -1014,7 +1014,8 @@ sh("push: lane branch, origin under autoSetupRemote is silent",
 sh("push: lane branch, -u origin under autoSetupRemote is silent",
    VCS + " -c push.autoSetupRemote=true push -u origin", "allow", cwd=PUSHFEAT, silent=True)
 # Controls for the refusal, all silent allows. PUSHOWNREF is `lane-x`, tracking origin/batch-1, with origin/lane-x on
-# the remote. The archive row pushes an agent's own branch to archive/, which shared-trees-archive-then-delete
+# the remote and origin/archive/lane-x at the same head. That archive copy covers the lane-x delete, so the delete is
+# allowed and silent. The archive row pushes an agent's own branch to archive/, which shared-trees-archive-then-delete
 # requires before a delete, so it must stay silent.
 sh("push: lane branch, lane-x pushed by its own name is silent", VCS + " push origin lane-x", "allow",
    cwd=PUSHOWNREF, silent=True)
