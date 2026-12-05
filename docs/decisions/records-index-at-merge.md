@@ -118,7 +118,7 @@ passes the same way, and the merge tool rebuilds the page before ready.
 A commit in the base's history off that line, such as a lane branch already merged into the base, is refused. A
 rebuilt page, a page of a merge of any other commit, a page taken after `merge --quit` are refused. A failed
 MERGE_HEAD page read or first-parent read refuses the commit. A failed merge-base read, or an is-ancestor exit
-other than 0 or 1, gives no pass from two and falls through to one. In a merge commit, every other failed read stays no hit. The guard runs before the chain, so it reads the page as
+other than 0 or 1, gives no pass from two and falls through to one. Every other failed read stays no hit, except the `.gitignore` read on a page delete, which refuses (below). The guard runs before the chain, so it reads the page as
 it stands at the hook.
 Cost: three more git reads, `rev-parse MERGE_HEAD MERGE_HEAD:docs/records.md`, `merge-base --all HEAD MERGE_HEAD` and
 `rev-list --first-parent origin/<base>`, plus one `merge-base --is-ancestor <merge base> origin/<base>` per best merge base (unmeasured). They run only
