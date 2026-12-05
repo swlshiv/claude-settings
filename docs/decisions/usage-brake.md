@@ -2,7 +2,7 @@
 
 ## The ruling
 
-Owner, 2026-11-26 13:57 CST, the newest words. Quoted exactly:
+Owner, 2026-11-26 13:57 CST, the newest words on the thresholds. Quoted exactly:
 
 > "ya make it basically 90% is cautious, 93% is the wind down beginning, 97% hard stop"
 
@@ -26,45 +26,64 @@ The gap from 93% to 97% leaves room to land close work and save far work before 
 
 Unmeasured: how often an account runs out mid-work, and how much unsaved work each time is lost.
 
-## Account scope: unconfirmed
+## Where the brake lives
 
-The owner's words give no account scope. The retrospective's reading, for the owner to correct: the brake applies to an account with a 5-hour or weekly limit. An account with no limit never brakes.
+Question 14.Q2 (where the brake lives) is closed. Owner, 2026-12-04 22:59 CST, quoted exactly:
 
-The retrospective reads this against the owner's 2026-11-01 17:56 CST ruling, "There is no usage limit" (decision `session-tiers`, the session roles). It reads that ruling as being about session length. That reading is the retrospective's, not the owner's.
+> "approved that for the mac the mod is the way to go"
 
-Open question for the owner: does the no-limit ruling conflict with the brake reading? Open as owner page item 540 (usage-brake).
+On the Mac, the brake lives in the session-board mod (`mods/session-board`), option (a). It does not live in the guard (`hooks/guard.py`).
 
-## Open question 14.Q2
+## Scope
 
-Question 14.Q2, still open with the owner: where the brake lives. The two options are a statusline mod or `hooks/guard.py`.
+Owner, 2026-12-04 22:36 CST, quoted exactly:
 
-## Before any build
+> "accounts that have usage limits (aka the accounts on this mac and not on windows atm)"
 
-The first step is a lane measurement: can a hook read the usage percentages? Unmeasured on most surfaces.
+This answers owner page item 540 (usage-brake). The brake acts only where the account has a limit. An empty `rateLimits` means no brake. Windows is out of scope for now.
 
-What main has. Measured on origin/main 7639443c62, all tracked files, for `rateLimits`, `percentUsed`, `five_hour` and `seven_day`:
+## Design: session-board on the Mac
 
-- One reader: the desktop status line mod, `mods/desktop-statusline/hooks/register.tsx`. Its `refresh` reads `$.session.usage()` (line 113) and maps `usage.rateLimits` to `percentUsed` (lines 144 to 146). If `isOnDesktop` does not hold, it returns early (line 110). It reads on the desktop surface only.
-- Its warnings fire at 80% and 95% (`WARN_AT`, line 16). They do not fire at 90%, 93% or 97%.
-- Two other mods call `$.session.usage()` for context fill, not rate limits: `mods/session-board/hooks/register.mjs` (line 358) and `mods/token-weather/hooks/token-weather.mjs` (line 60).
+Not built.
+
+- Read: session-board reads `rateLimits` from one of two places.
+  - The `session.measure` event. session-board does not listen for it today. The desktop status line mod does (`mods/desktop-statusline/hooks/register.tsx`). The host types file `claude-code.d.ts` is not tracked in this repo.
+  - Or `$.session.usage()` on its existing 30-second beat (`HEARTBEAT_MS` in `mods/session-board/hooks/lib.mjs`, run by `$.clock.every` in `mods/session-board/hooks/register.mjs`).
+  - It adds no process and no timer.
+- At 90%: its `tool.check` returns `deny` for `Agent`, `Task`, `Workflow` and `start_session`.
+- At 93%: it sends each non-update-ready session one queued prompt. The prompt reuses the text `safeStop` sends in `mods/session-board/hooks/register.mjs`, the text of `/safe-stop`. Update-ready is defined in `mods/session-board/README.md`.
+- At 97%: its `tool.check` returns `deny` for the main session's tools, except push and handoff writes.
+- Owner override: read from `<config>/state/override/<session>.json`, the path `hooks/override.py` names for a once or timed override.
+- Cost: zero process starts. One store write per threshold crossing. Zero model calls.
+
+## Unmeasured
+
+- Whether a mod may read `<config>/state/override/<session>.json`. Unmeasured.
+  Probe: on the Mac, give a test session id a test override file at that path. A session-board hook reads it. The probe records whether the read returns the file's text.
+- Whether a mod's `deny` reaches calls inside agents. Unmeasured.
+  Probe: a test `tool.check` returns `deny` for one tool name. An Agent then calls that tool. The probe records whether the inner call is refused.
+- Whether a cloud session or a terminal hook can read the percentages. Unmeasured.
+- Where the host gets the percentages. The value comes through the engine's `$.session.usage()`. This repo does not show its source. Unmeasured.
+
+## Measured on main
+
+Measured at main commit `7639443c62`, all tracked files, for `rateLimits`, `percentUsed`, `five_hour` and `seven_day`:
+
+- One reader: the desktop status line mod, `mods/desktop-statusline/hooks/register.tsx`. Its `refresh` reads `$.session.usage()` and maps `usage.rateLimits` to `percentUsed`. If `isOnDesktop` does not hold, it returns early. It reads on the desktop surface only.
+- Its warnings fire at 80% and 95% (`WARN_AT`). They do not fire at 90%, 93% or 97%.
+- Two other mods call `$.session.usage()` for context fill, not rate limits: `mods/session-board/hooks/register.mjs` and `mods/token-weather/hooks/token-weather.mjs`.
 - `mods/desktop-statusline/desktop-statusline.test.mjs` mocks an empty `rateLimits` list. It reads no percentage.
-
-Unmeasured: whether a cloud session or a terminal hook can read the percentages.
-
-Unmeasured: where the host gets the percentages. The value comes through the engine's `$.session.usage()`. This repo does not show its source.
-
-The code home is open with question 14.Q2. The first lane names it after the measurement.
 
 ## Handoff case
 
-Rulings go to a tracked home at once (decision `precompact-handoff`, item 5). This record is the tracked home for the usage brake ruling.
+Rulings go to a tracked home at once (decision `precompact-handoff`, the precompact handoff decision, item 5). This record is the tracked home for the usage brake ruling.
 
-At Stop, `hooks/feedback_guard.py` refuses a ruling homed only in the handoff (test `case_guard_ruling_homed_to_handoff_blocks`, `hooks/test_feedback_inbox.py`). The guards `handoff-sections` and `handoff-checked-stamp` in `hooks/guard.py` check handoff section names and premise stamps, not a ruling's home. <!-- glossary-ok: the guard's fixed rule id, as hooks/guard.py names it -->
+At Stop, the Stop guard `hooks/feedback_guard.py` refuses a ruling homed only in the handoff (test `case_guard_ruling_homed_to_handoff_blocks`, `hooks/test_feedback_inbox.py`). The guard rules `handoff-sections` and `handoff-checked-stamp` in `hooks/guard.py` check handoff section names and premise stamps, not a ruling's home. <!-- glossary-ok: the guard's fixed rule id, as hooks/guard.py names it -->
 
 ## When this record changes
 
-This record changes when the first lane measures whether a hook can read the usage percentages on each surface. It also changes when the owner corrects the scope reading or answers question 14.Q2.
+This record changes when a probe above returns a result. It also changes when the owner corrects the scope or the code home.
 
 Kind: build
 Plan: docs/decisions/usage-brake.md#the-ruling (all)
-Home: not set (question 14.Q2)
+Home: mods/session-board
