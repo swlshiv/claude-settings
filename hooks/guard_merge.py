@@ -77,6 +77,15 @@ def _gh_root_repo_flag(tokens, index):
     return 0
 
 
+def gh_root_repo_value(tokens, index, taken):
+    """The repo a gh root repo flag at `index` names, given the `taken` count of _gh_root_repo_flag: the next token for
+    `-R o/r` and `--repo o/r` ("" when none follows), else the text after `--repo=` or `-R`."""
+    token = tokens[index]
+    if taken == 2:
+        return tokens[index + 1] if index + 1 < len(tokens) else ""
+    return token.split("=", 1)[1] if token.startswith("--repo=") else token[2:].removeprefix("=")
+
+
 def gh_call_of(segment: str):
     """Return the tokens after `gh` when the segment's COMMAND WORD is gh, else None.
 
@@ -418,13 +427,28 @@ GH_API_VALUE_FLAGS = {"-H", "--header", "-q", "--jq", "-t", "--template", "--cac
                       "--hostname", "-R", "--repo"}
 
 
-def _gh_api_write(args) -> str:
-    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
-    explicit method alone decides, and with none a field or input flag makes it a POST."""
-    method, fields, index = "", False, 0
+# `gh api` flags that add a field or a request body, so a call with no method is a POST. The long forms and the short
+# forms with a separate value take the next token; `-fname=x` and `--field=x` carry it.
+GH_API_FIELD_FLAGS = ("-f", "-F", "--field", "--raw-field", "--input")
+
+
+def gh_api_parts(args):
+    """(method, fields, route, repo) of a `gh api` call's tokens after `api`, or None for help. `method` is the last method
+    flag, upper case, "" when none; `fields` is True when a field or input flag is present; `route` is the first token that
+    is no flag and no flag's value, else None; `repo` is the -R or --repo value, else "". gh reads a call with fields and no
+    method as a POST, so a caller that needs the effective method reads `method or ("POST" if fields else "GET")`. Every flag
+    that takes a separate value is skipped with it, so a header, a jq filter or a field never reads as the route."""
+    method, fields, route, repo, index = "", False, None, "", 0
     while index < len(args):
         arg = args[index]
+        taken = _gh_root_repo_flag(args, index)
+        if taken:
+            repo = gh_root_repo_value(args, index, taken)
+            index += taken
+            continue
         index += 1
+        if arg in ("-h", "--help"):
+            return None   # help writes and cancels nothing
         if arg in ("-X", "--method"):
             method = (args[index] if index < len(args) else "").upper()
             index += 1
@@ -434,11 +458,23 @@ def _gh_api_write(args) -> str:
             method = arg[2:].lstrip("=").upper()
         elif arg in GH_API_VALUE_FLAGS:
             index += 1
-        elif arg in ("-h", "--help"):
-            return ""   # help writes nothing
-        elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg in ("--field", "--raw-field", "--input") \
-                or arg.startswith(("--field=", "--raw-field=", "--input=")):
+        elif arg in GH_API_FIELD_FLAGS:
             fields = True
+            index += 1
+        elif arg.startswith(("-f", "-F")) and not arg.startswith("--") or arg.startswith(("--field=", "--raw-field=", "--input=")):
+            fields = True
+        elif route is None and not arg.startswith("-"):
+            route = arg
+    return method, fields, route, repo
+
+
+def _gh_api_write(args) -> str:
+    """The label of a `gh api` call that writes, else "". The last method flag wins, as gh reads it; an
+    explicit method alone decides, and with none a field or input flag makes it a POST."""
+    parts = gh_api_parts(args)
+    if parts is None:
+        return ""
+    method, fields = parts[0], parts[1]
     if method:
         return "api " + method if method in GH_API_WRITE_METHODS else ""
     return "api with fields" if fields else ""

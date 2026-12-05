@@ -75,7 +75,8 @@ id and one `ps` per live holder it reads; a Windows run starts no such process. 
 5 s). A lost take adds one take push (6 starts) for each further free cell of the same read, and no sleep. First use of the default store adds 3 starts (`git init`, two `git config`);
 each give back of a local bare store adds one `git gc --auto` start, outside the take's count, with no stat and no marker.
 The CPU log adds no process start: two getrusage calls on a Mac, a Job Object create and join plus about five ctypes calls on Windows, and
-one log line about 37 bytes longer. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
+one log line about 37 bytes longer. A stop (INT, TERM, HUP to the run) reads the process list once with `ps -A` on POSIX, to TERM CMD's whole tree, and once more
+for the KILL after the grace; a run that is not stopped starts no such process. On Windows the wait also reads the process list (one ctypes snapshot) every 0.25 s.
 Files written: the log line (on Windows too, under a byte lock); per take and per give back one loose commit object and the cell's ref (through its
 `.lock`); whatever `git gc --auto` writes when git's thresholds say so. The read's fetch writes no FETCH_HEAD. No daemon and no timer.
 """
@@ -558,7 +559,19 @@ def acquire(store, host, nslots, entry, wait_s):
 
 # ---------------------------------------------------------------- running CMD
 
-_child = {"proc": None, "got": 0, "kill_at": None, "busy": False}
+_child = {"proc": None, "got": 0, "kill_at": None, "busy": False, "reached": [], "starting": False}
+
+
+def _signal_child(proc, sig):
+    """Send `sig` to CMD and, where POSIX parent links can be read, to each descendant found by one read of the process list: a stop to the
+    run would leave a grandchild such as xcodebuild running. The pids a TERM reached stay in _child["reached"], so the KILL after the grace reaches them even
+    when their parent has gone. Windows keeps Popen's terminate and kill: its tree kill (taskkill /F) has no grace."""
+    if hasattr(os, "killpg"):
+        _child["reached"] = _nowindow.kill_tree(proc, sig, _child["reached"])
+    elif sig == getattr(signal, "SIGKILL", None):
+        proc.kill()
+    else:
+        proc.terminate()
 
 
 def _on_signal(signum, _frame):
@@ -567,18 +580,20 @@ def _on_signal(signum, _frame):
     _child["got"] = signum
     proc = _child["proc"]
     if proc is None:
+        if _child["starting"]:
+            return  # Popen is starting the child: run_cmd holds the stop, and ends the child once it has it
         raise Stopped(signum)
     if _child["kill_at"] is None:
         _child["kill_at"] = time.monotonic() + KILL_GRACE_S
         with contextlib.suppress(OSError):
-            proc.terminate()  # TERM, whatever signal reached the run: a child may have inherited an ignored INT
+            _signal_child(proc, signal.SIGTERM)  # TERM, whatever signal reached the run: a child may have inherited an ignored INT
 
 
 @contextlib.contextmanager
 def handling_signals():
     """INT, TERM and HUP end the run through its `finally`, which gives the slot back; the old handlers return with the run."""
     old = {}
-    _child.update(proc=None, got=0, kill_at=None, busy=False)
+    _child.update(proc=None, got=0, kill_at=None, busy=False, reached=[], starting=False)
     for sig in STOP_SIGNALS:
         with contextlib.suppress(ValueError, OSError):  # not the main thread: nothing to install
             old[sig] = signal.signal(sig, _on_signal)
@@ -826,22 +841,22 @@ def run_cmd(cmd, slot, cost=None):
         env["COMPILE_SLOT_HELD"] = slot
     meter = CpuMeter()
     meter.open()
+    _child["starting"] = True  # a stop from here until the child is held is recorded, not raised: a raise would leave a started child unwaited
     try:
         # nowindow: CMD is the caller's build or test run and needs the caller's terminal; the wrapper's no-window flag and empty stdin would break it
         proc = subprocess.Popen(cmd, env=env)
     except OSError as err:
+        _child["starting"] = False
         say("cannot start %s: %s" % (cmd[0], err.strerror))
         meter.close()
+        if _child["got"]:  # a stop landed while the start failed: no child to end, the run ends as stopped
+            raise Stopped(_child["got"])
         return 127
-    except Stopped:  # a stop inside Popen: the child may have started and is not waited for, so its CPU is unknown, never 0.00
-        measured = meter.close()
-        if cost is not None:
-            cost.update(measured, cpu=None, src="")
-        raise
     meter.started(proc)
     _child["proc"] = proc
+    _child["starting"] = False
     if _child["got"]:  # a signal landed between the grant and the start
-        proc.terminate()
+        _signal_child(proc, signal.SIGTERM)
         _child["kill_at"] = time.monotonic() + KILL_GRACE_S
     while True:
         try:
@@ -851,7 +866,7 @@ def run_cmd(cmd, slot, cost=None):
             meter.look()
             if _child["kill_at"] is not None and time.monotonic() >= _child["kill_at"]:
                 with contextlib.suppress(OSError):
-                    proc.kill()
+                    _signal_child(proc, getattr(signal, "SIGKILL", signal.SIGTERM))
     meter.look()
     measured = meter.close()
     if cost is not None:
