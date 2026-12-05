@@ -2826,7 +2826,7 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertEqual(record.fields.get("holder"), ALPHA, "control: the lease is not held by the run's holder while its act runs")
         return proc, act_pid
 
-    def test_run_takes_the_lease_before_cmd_and_its_record_names_the_holder_and_the_run_pid(self):
+    def test_run_takes_the_lease_before_cmd_and_its_record_names_the_holder_host_and_the_run_pid(self):
         self.need()
         marker = self.marker("record")
         proc = subprocess.Popen(self.act_argv(ALPHA, [sys.executable, "-c", ACT_RECORD_CODE, self.remote, NAME, marker, REAL_GIT]),
@@ -2836,6 +2836,7 @@ class LeaseActLeaseTest(LeaseCase):
         lines = read_log(marker).splitlines()
         self.assertIn("holder: " + ALPHA, lines, "the lease was not held by the run's holder while its command ran")
         self.assertIn("pid: %d" % proc.pid, lines, "the lease record does not name the pid of the run that holds it")
+        self.assertIn("host: " + " ".join(socket.gethostname().split()), lines, "the act's lease record does not name the host its pid is on")
 
     def test_run_gives_the_lease_back_when_cmd_passes(self):
         self.need()
