@@ -320,7 +320,8 @@ Shell tools (Bash, PowerShell), in judge_shell order:
                        An override lifts it. (pr-create-session-link)
   records-page         deny. A `git commit` whose docs/records.md differs from the base's page.
                        A merge's own page at MERGE_HEAD passes: MERGE_HEAD is on the base's first-parent
-                       line, or the lane is stacked on a base that main has not merged.
+                       line, or the lane is stacked on a base that main has not merged. A commit that
+                       deletes the page passes only when the .gitignore that commit holds lists it.
                        (records-index-at-merge)
   conflict-markers     deny. A `git commit` that would hold a start, a lone mid and an end conflict marker
                        line in one file's added lines, read with `git diff --check`: the index, or the working
