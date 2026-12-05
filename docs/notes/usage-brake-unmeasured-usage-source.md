@@ -1,0 +1,1 @@
+- usage-brake-unmeasured-usage-source: the Unmeasured section of docs/decisions/usage-brake.md says the percentages come through $.session.usage(), while its Build section reads the session.measure event. Make the two agree. From the fix verifier on PR 4332 (usage brake record), nit. Seen: 2026-12-05 x1
