@@ -40,6 +40,27 @@ def manifest_add(dest, paths):
         handle.writelines(path + "\n" for path in new)
 
 
+ARCHIVE_CONFIG = (("core.autocrlf", "false"), ("core.eol", "lf"))  # keep the export byte-for-byte what the commit holds
+
+
+def _archive_env():
+    """The environment of the one `git archive` call: this process's own, plus ARCHIVE_CONFIG appended after any GIT_CONFIG_COUNT pairs already set.
+    On Windows, core.autocrlf=true (Git for Windows' default) makes git archive write CRLF into text files, as a checkout would. A .gitattributes
+    eol rule still applies, as on Linux. The settings go by environment (git 2.31 or newer), not `-c`, so argv stays the plain `git archive ...`
+    that a caller's stand-in git matches on its first argument. A later pair wins, so these two win over a same-named earlier one."""
+    env = dict(os.environ)
+    try:
+        count = int(env.get("GIT_CONFIG_COUNT") or 0)
+    except ValueError:
+        count = 0  # git itself refuses a bad count, so there are no usable pairs to keep
+    for key, value in ARCHIVE_CONFIG:
+        env["GIT_CONFIG_KEY_%d" % count] = key
+        env["GIT_CONFIG_VALUE_%d" % count] = value
+        count += 1
+    env["GIT_CONFIG_COUNT"] = str(count)
+    return env
+
+
 def export_tree(src, sha, dest):
     """Extract `git archive <sha>` of the repo at `src` into the existing folder `dest`. -> None when it worked, else the reason it did not.
     A tracked symlink is extracted as a symlink with its tracked text as the target. A host that refuses os.symlink gets a copy of the
@@ -53,9 +74,7 @@ def export_tree(src, sha, dest):
     has_filter = hasattr(tarfile, "data_filter")
     extract_args = {"filter": "data"} if has_filter else {}
     try:
-        # The two -c settings keep the export byte-for-byte what the commit holds: on Windows, core.autocrlf=true (Git for Windows' default)
-        # makes git archive write CRLF into text files, as a checkout would. A .gitattributes eol rule still applies, as on Linux.
-        with _nowindow.Popen(["git", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "archive", "--format=tar", sha], cwd=src,
+        with _nowindow.Popen(["git", "archive", "--format=tar", sha], cwd=src, env=_archive_env(),
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc, tarfile.open(fileobj=proc.stdout, mode="r|") as tar:
             for member in tar:  # the stream is read once; a member is extracted as it passes
                 if member.isfile() or member.issym():
