@@ -1,0 +1,1 @@
+- reply-judge-top-level-import: From PR 4264. hooks/reply_judge.py imports `limits` at the top of the module (line 78). If hooks/limits.py is missing, the import fails before `main()` runs. Decision `reply-judge-samples-never-refuses` holds the reply judge rules. Seen: 2026-12-04 x1
