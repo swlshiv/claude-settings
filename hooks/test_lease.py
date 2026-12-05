@@ -2727,14 +2727,15 @@ class LeaseUnknownKindTest(LeaseCase):
 # The act a case runs writes its marker, so the marker is the proof the command ran. Its exit is the code the case asks for.
 ACT_MARK_CODE = "import sys\nwith open(sys.argv[1], 'w') as handle:\n    handle.write('ran')\nsys.exit(int(sys.argv[2]))\n"
 # The act copies the lease record as it stands while the act runs: the record `lease run` made, with its holder, pid and child lines. Then
-# it adds `self:`, its own pid, so the case can compare the child line with the process that is the act.
+# it adds `self:` and `parent:`, its own pid and its parent's pid, so the case can compare the child line with the process that is the act,
+# or with the stand-in that started it (Windows has no same-pid exec).
 ACT_RECORD_CODE = (
     "import os, subprocess, sys\n"
     "remote, name, out, git = sys.argv[1:5]\n"
     "text = subprocess.run([git, '--git-dir', remote, 'log', '-1', '--format=%B', 'refs/heads/lease/' + name],\n"
     "                      capture_output=True, text=True).stdout\n"
     "with open(out, 'w', encoding='utf-8') as handle:\n"
-    "    handle.write(text + '\\nself: %d\\n' % os.getpid())\n"
+    "    handle.write(text + '\\nself: %d\\nparent: %d\\n' % (os.getpid(), os.getppid()))\n"
 )
 # The remote's pre-receive hook: it refuses a push whose record names a child, the line the run's second record adds. A shell script, which
 # git runs on POSIX and on Windows alike.
@@ -2894,8 +2895,12 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertIn("pid: %d" % proc.pid, lines, "the lease record does not name the pid of the run that holds it")
         self.assertIn("host: " + " ".join(socket.gethostname().split()), lines, "the act's lease record does not name the host its pid is on")
         own = [line.split(": ", 1)[1] for line in lines if line.startswith("self: ")]
+        parent = [line.split(": ", 1)[1] for line in lines if line.startswith("parent: ")]
         self.assertEqual(len(own), 1, "the command did not write its own pid: " + read_log(marker))
-        self.assertIn("child: " + own[0], lines, "the record the command read before it ran does not name the command's own pid as child: " + read_log(marker))
+        self.assertEqual(len(parent), 1, "the command did not write its parent's pid: " + read_log(marker))
+        recorded = [line.split(": ", 1)[1] for line in lines if line.startswith("child: ")]
+        self.assertEqual(len(recorded), 1, "the record the command read before it ran has no child line: " + read_log(marker))
+        self.assertIn(recorded[0], [own[0], parent[0]], "the record the command read before it ran names child %s, which is neither the command's own pid nor its parent's: %s" % (recorded[0], read_log(marker)))
 
     def test_run_gives_the_lease_back_when_cmd_passes(self):
         self.need()
