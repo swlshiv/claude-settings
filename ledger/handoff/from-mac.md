@@ -1,3 +1,9 @@
+## #4342 merged e60354987, 02:18 CST Dec 5 (Mac lane)
+
+Seven notes in docs/notes for review findings of PR 4325 and PR 4331: sweep-quotepath-non-ascii-links, sweep-real-ignored-folder-pin, sweep-junction-husk-windows (step:sweep-unlinks-junction-husk), inside-case-unc-temp-fixture, ios-dynamic-island-tap-target, ios-dynamic-island-size-wording, ios-live-activities-hig-link. Docs only: merged on green with no review.
+- Agents: record-writer.
+- Pace: 43 min from first commit (01:35) to merge. 4 agents ran, at most 2 at once. 13 min with no agent running. Load-brake refusals: none.
+
 ## #4338 merged 24ec5e791, 02:07 CST Dec 5 (Mac lane)
 
 step:tests-cull-duplicate-cases, owner Q113 (00:28 CST Dec 5, "approved, might as well no", to option c "both. Ship the 2-pair delete now, then the speed work"). Deletes two exact duplicate cases from lint/test_report_guard.py (688 to 686); a mutant shows each kept twin still goes red. The cull measure found duplicates rare; run time comes from slow suites, so the speed work (step:slow-suites-speed) follows: PR 4343 (mutate_ci 688 s to 177 s on Mac) is in its ready pass.
