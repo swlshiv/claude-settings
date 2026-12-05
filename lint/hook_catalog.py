@@ -11,6 +11,7 @@ the page cannot drift from it.
     python3 lint/hook_catalog.py --print    write the catalog page to stdout, exit 1 while a problem stands
     python3 lint/hook_catalog.py --check    exit 0 and print nothing when each page is current
     python3 lint/hook_catalog.py --records-only   write docs/records.md alone (with --check, check it alone); the merge tool runs this
+    python3 lint/hook_catalog.py --out DIR  write the pages under DIR, and change no file under the root
 
 The root is `--root DIR`, else the folder in the environment variable HOOK_CATALOG_ROOT, else the repo
 this script is in. It is never the working folder.
@@ -21,9 +22,10 @@ files in the record folders that lint/layout.json lists. A root with no record g
 that holds overruled text (a line that opens with Superseded, Overruled, Previously, No longer in force,
 Old ruling or "was:", or a "was:" after the word "old" in its block) is a problem, and so is an empty one. No page is written while a problem stands.
 The merge tool (merge/merge.py) writes the records page on the pull request head before it merges. So
-`--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
+`--check` waives a stale records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
 under refs/pull/) and on a dispatched run of a branch other than main (GITHUB_EVENT_NAME workflow_dispatch,
-GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails on any other run: a dispatch of main, a push to main, a bare run.
+GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails a stale page on any other run: a dispatch of main, a push to main, a bare run.
+A missing page passes on every run: no branch has to carry one. In a git root, a page that git ignores or does not track counts as missing.
 
 Sources, all read from the root:
   settings.json `hooks`   one row per registration (event, matcher, `if`, command or prompt).
@@ -97,17 +99,41 @@ class Unreadable(Exception):
     """An input the generator needs cannot be read. The message is its path."""
 
 
-def read(rel):
-    """Text of a file under the root, BOM and CRLF removed."""
+def read(rel, base=None):
+    """Text of a file under `base` (the root by default), BOM and CRLF removed."""
     try:
-        with open(os.path.join(ROOT, *rel.split("/")), encoding="utf-8-sig") as handle:
+        with open(os.path.join(base or ROOT, *rel.split("/")), encoding="utf-8-sig") as handle:
             return handle.read().replace("\r\n", "\n")
     except (OSError, UnicodeDecodeError) as err:
         raise Unreadable(rel) from err
 
 
-def has_file(rel):
-    return os.path.isfile(os.path.join(ROOT, *rel.split("/")))
+def tracked_files():
+    """The set of paths git tracks under ROOT, or None when ROOT is not itself the top level of a git repo or git cannot
+    answer. A root inside an outer repo is outside git: the outer repo never answers. Asked once per run."""
+    if _reads is not None and ROOT in _reads.tracked:
+        return _reads.tracked[ROOT]
+    found = None
+    code, prefix = ruled_store._git(ROOT, ["rev-parse", "--show-prefix"])
+    if code == 0 and not prefix.strip():
+        code, out = ruled_store._git(ROOT, ["ls-files", "--cached", "-z"])
+        if code == 0:
+            found = frozenset(out.decode("utf-8", "replace").split("\0"))
+    if _reads is not None:
+        _reads.tracked[ROOT] = found
+    return found
+
+
+def has_file(rel, tracked=False):
+    """True when `rel` is a file under the root. With `tracked`, in a git root a file git ignores or does not track is
+    no file: a page is generated, so a local copy that no commit holds counts as missing. A source is read from disk
+    whatever git says, so a record not yet added still shows on the page."""
+    if not os.path.isfile(os.path.join(ROOT, *rel.split("/"))):
+        return False
+    if not tracked:
+        return True
+    held = tracked_files()
+    return held is None or rel in held
 
 
 def flat(text):
@@ -946,6 +972,7 @@ class _Reads:
         self.states = {}
         self.unsettled = {}
         self.commits = set()
+        self.tracked = {}
 
 
 _reads = None
@@ -1335,7 +1362,10 @@ def main(argv):
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
+    parser.add_argument("--out", metavar="DIR", help="write the pages under DIR, creating its folders, and change no file under the root")
     args = parser.parse_args(argv)
+    if args.out and (args.check or args.show or args.concepts):
+        parser.error("--out writes the pages under DIR, so it cannot go with --check, --print or --concepts")
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
     if args.concepts and (args.show or args.records_only):
@@ -1358,20 +1388,22 @@ def main(argv):
             pages[RECORDS_PAGE] = records
         if not problems and args.check:
             for rel, page in pages.items():
-                state = "missing" if not has_file(rel) else "stale" if read(rel) != page else ""
-                # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.
-                if state and not (rel == RECORDS_PAGE and pull_request_run()):
-                    problems.append("%s is %s: run %s" % (rel, state, REGEN))
+                # A missing page passes on every run. The merge tool rewrites the records page on the pull request head,
+                # so a pull request run or a dispatched lane run waives a stale one.
+                if has_file(rel, tracked=True) and read(rel) != page and not (rel == RECORDS_PAGE and pull_request_run()):
+                    problems.append("%s is stale: run %s" % (rel, REGEN))
         # The plain check also checks every concept page, the way --concepts --check does, so one CI step covers both.
         concept_code = run_concepts(True) if args.check and not args.records_only else 0
         if problems:
             emit("".join(p + "\n" for p in problems))
             return max(1, concept_code)
         if not args.check:
+            base = os.path.abspath(args.out) if args.out else ROOT
             for rel, page in pages.items():
-                if has_file(rel) and read(rel) == page:
+                target = os.path.join(base, *rel.split("/"))
+                # Compare with the file on disk, tracked or not, so a current ignored copy is not rewritten on every run.
+                if os.path.isfile(target) and read(rel, base) == page:
                     continue
-                target = os.path.join(ROOT, *rel.split("/"))
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with open(target, "w", encoding="utf-8", newline="\n") as handle:
                     handle.write(page)
