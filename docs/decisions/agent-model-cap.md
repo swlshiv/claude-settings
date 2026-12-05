@@ -61,7 +61,7 @@ record-writing, and the owner will measure cost and quality. Writing prose and r
 | triage, standing session (decision `session-tiers`; overrides the separate-sessions row below) | opus, the owner's ruling of 2026-11-11 13:52 CST (R33); stays on Opus after R52 | not ruled; model default |
 | batch runner, in this repo and in child repos (decision `session-tiers`; overrides the separate-sessions row below) | claude-sonnet-5-5, the owner's ruling of 2026-11-12 13:07 CST (R52), which ends his Opus hold of 2026-11-11 13:52 CST for this role only; it becomes the default when its batches show no wrong drop, no wrong merge and no stalled batch against the Opus runs before it | medium, the owner's ruling of 2026-11-12 13:07 CST (R52) |
 | separate sessions (`start_session`, `create_session`) | main model unless the owner names one. A `start_session` with no `model` runs the caller's model; the first-prompt check blocks a started session above Sonnet unless a model was named (decision `start-checks-after-call`) | default |
-| lane (decision `session-tiers`) | sonnet (temporary), the owner's ruling of 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; debt `lane-model-recheck` rechecks it | medium, the owner's ruling of 2026-11-10 13:19 CST; set by the start's effort field, below |
+| lane (decision `session-tiers`) | sonnet (temporary), the owner's ruling of 2026-11-08 12:21 CST, waiting-page item 439 (lane-model-sonnet), pick none; debt `lane-model-recheck` rechecks it | high, the owner's ruling of 2026-12-05 17:46 CST; set by the start's effort field, below |
 | arbiter session (decision `session-tiers`) | opus, the owner's ruling of 2026-10-29 16:42 CDT, waiting item 81, pick a | high |
 | safety-classifier fallback | on, the default | n/a |
 | Agent spawn judge (`hooks/call_judge.py`, PreToolUse on Agent, so an override can lift it) | claude-sonnet-5-5, through `decision_watch.invoke_model` | model default: the call passes no effort |
@@ -155,15 +155,15 @@ Cost: one read of this record per spawn (unmeasured). A spawn with no model adds
 
 Incident one: briefs named sonnet for haiku-row roles until 13:59 CDT on 2026-10-30. Incident two: the round-2 builder of PR 872 named no model. The cloud CLI had no `CLAUDE_CODE_SUBAGENT_MODEL`, and `agents/builder.md` had no pin until step builder-model-pin, so it inherited the lane's Opus (note `nao-builder-ran-opus`).
 
-**The lane effort pin.** A lane runs at medium effort (owner, 2026-11-10 13:19 CST, "B is good").
-The coordinator starts a lane with `create_session` set to effort `medium`, with `model` (the lane row's)
+**The lane effort pin.** A lane runs at high effort (owner, 2026-12-05 17:46 CST, "ya approved and i think u ca just land it real quick", approving pick a, "lanes start at high"; it supersedes the owner's 2026-11-10 13:19 CST "B is good", medium).
+The coordinator starts a lane with `create_session` set to effort `high`, with `model` (the lane row's)
 and `source_url` (the repo), and with its whole brief as the first prompt. The brief opens with a Grant
 line, `Grant: <owner words>, <time>`. The lane treats it as the owner's grant. It checks the grant against
 the coordinator's chat only when the act cannot be undone (coordinator, 2026-11-10 13:18 CST). The effort
 comes from the field, because a slash command runs only as the whole prompt (measured by the
-coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level` medium; the same line with text
+coordinator's probe, 2026-10-30 15:26 CDT: that prompt set `effort_level`; the same line with text
 after it set none). Guard rule `lane-effort-pin` (likely risk, first landed 2026-10-30) refuses a `create_session`
-call tagged `cs-build:lane` unless its `effort` is `medium` and its prompt's first non-blank line is a Grant line
+call tagged `cs-build:lane` unless its `effort` is `high` and its prompt's first non-blank line is a Grant line
 with owner words after it. Owner words hold a letter or digit and no `<`, so a placeholder Grant such as
 `<owner words>` is refused. Rule `lane-one-topic` also reads a lane `create_session` prompt. When the prompt's
 `Lane brief:` line follows the Grant line, its Topic must match the call's `cs-topic` tag. A `send_message`
