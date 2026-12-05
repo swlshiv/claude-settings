@@ -55,13 +55,23 @@ def inner_limits():
     return found
 
 
-def fail_closed_limits():
-    """The limits whose timeout refuses a question (call_judge.unvetted), name -> seconds: each question judge's model
-    call, and the past-ruling git read. A spawn judge fails open on a timeout, so its limit is not here."""
+def fail_closed_tools():
+    """The tools whose model call refuses a question on a timeout (call_judge.unvetted): the question and page judges.
+    A spawn judge fails open on a timeout, so it is not here."""
     module = call_judge_module()
-    closed = {tool: row[2] for tool, row in module.JUDGES.items() if row[3] == module.QUESTION_RULE}
-    closed["past-ruling git read"] = hooks_module("question_form").STEP_GIT_TIMEOUT
-    return closed
+    return sorted(tool for tool, row in module.JUDGES.items() if row[3] == module.QUESTION_RULE)
+
+
+def fail_closed_limit_at(tool, started, now):
+    """The seconds one fail-closed judge may wait, its hook started at `started` and it is now `now` (time.monotonic
+    readings). A judge that waits the row's time left gives call_timeout's answer. A judge that still carries a fixed
+    number keeps that number at every moment, which the caller shows outliving the hook's cut."""
+    module = call_judge_module()
+    fixed = module.JUDGES[tool][2]
+    if fixed is not None:
+        return fixed
+    with mock.patch("time.monotonic", return_value=now):
+        return module.call_timeout(tool, started)
 
 
 def call_judge_entries():
@@ -804,17 +814,31 @@ class QuestionReviewer(unittest.TestCase):
                                         % (hook.get("timeout"), name, seconds))
 
     def test_each_fail_closed_limit_sits_strictly_below_the_hook_limit(self):
-        # A timeout in a question judge or in the past-ruling git read refuses the question (call_judge.unvetted). That
-        # refusal must run before the app kills the hook, so each such limit ends strictly before the hook's. The spawn
-        # judge fails open and is not checked here.
+        # A timeout in a question judge refuses the question (call_judge.unvetted), and that refusal must run before the app
+        # kills the hook. A question or page judge waits the row's time left (call_timeout): the row less its margin row
+        # less the time already spent. At every moment of the hook's run, the time spent plus that wait must end strictly
+        # before the hook's limit. The spawn judge fails open and is not checked here.
         (_, hook), = call_judge_entries()
-        closed = fail_closed_limits()
-        self.assertTrue(closed, "no fail-closed limit found: the check would pass on nothing")
-        for name, seconds in sorted(closed.items()):
-            with self.subTest(limit=name):
-                self.assertLess(seconds, hook.get("timeout", 0),
-                                "the fail-closed limit %s is %r, not strictly below the hook timeout %r"
-                                % (name, seconds, hook.get("timeout")))
+        hook_limit = hook.get("timeout", 0)
+        module, limits = call_judge_module(), hooks_module("limits")
+        tools = fail_closed_tools()
+        self.assertTrue(tools, "no fail-closed judge found: the check would pass on nothing")
+        started = 1000.0
+        for tool in tools:
+            if module.JUDGES[tool][2] is None:
+                margin = limits.limit(module.QUESTION_MARGIN_ROW)
+                self.assertGreater(margin, 0, "the margin row %s is %r, not above 0: the %s refusal has no room to print"
+                                   % (module.QUESTION_MARGIN_ROW, margin, tool))
+            for spent in sorted({0, 1, hook_limit // 2, hook_limit - 1}):
+                with self.subTest(tool=tool, spent=spent):
+                    wait = fail_closed_limit_at(tool, started, started + spent)
+                    self.assertLess(spent + wait, hook_limit,
+                                    "%s waits %r s after %r s spent, so it ends at %r s, not before the hook's %r s"
+                                    % (tool, wait, spent, spent + wait, hook_limit))
+        question_form = hooks_module("question_form")
+        self.assertLess(question_form.STEP_GIT_TIMEOUT, hook_limit,
+                        "the past-ruling git read is %r s, not below the hook's %r s"
+                        % (question_form.STEP_GIT_TIMEOUT, hook_limit))
 
     def test_the_reviewer_prompt_names_every_rubric_item(self):
         gaps = rubric_gaps(self.question_prompt())
