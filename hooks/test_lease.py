@@ -2900,7 +2900,10 @@ class LeaseActLeaseTest(LeaseCase):
         self.assertEqual(len(parent), 1, "the command did not write its parent's pid: " + read_log(marker))
         recorded = [line.split(": ", 1)[1] for line in lines if line.startswith("child: ")]
         self.assertEqual(len(recorded), 1, "the record the command read before it ran has no child line: " + read_log(marker))
-        self.assertIn(recorded[0], [own[0], parent[0]], "the record the command read before it ran names child %s, which is neither the command's own pid nor its parent's: %s" % (recorded[0], read_log(marker)))
+        # On Windows the command's parent is the stand-in that the run starts, so that pid is the child too. On POSIX the parent is the run,
+        # which the record already names as its pid, so only the command's own pid is the child there.
+        allowed = [own[0], parent[0]] if os.name == "nt" else [own[0]]
+        self.assertIn(recorded[0], allowed, "the record the command read before it ran names child %s, which is not one of %s: %s" % (recorded[0], allowed, read_log(marker)))
 
     def test_run_gives_the_lease_back_when_cmd_passes(self):
         self.need()
