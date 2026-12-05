@@ -418,7 +418,7 @@ class HeldCallErrors(unittest.TestCase):
     process state cannot be read) keeps the folder and prints nothing. Any other error from that call (a TypeError from a stale signature, or a
     bug in the tool) also keeps the folder, and prints one line to stderr per process that names the error and says the folder was kept, so a
     broken tool shows in every run's output. A merge tool that fails to LOAD (an import error or a SystemExit) still reads as held; this class
-    does not test that path."""
+    does not test that path. A stderr the one-line print cannot write to (closed, or a broken pipe) does not make held() raise."""
 
     def setUp(self):
         self.path = os.path.join(RUN, "%d-%s" % (os.getpid(), uuid.uuid4().hex))
@@ -456,6 +456,30 @@ class HeldCallErrors(unittest.TestCase):
                         "held() did not read an OSError from the call as held, so a folder whose process state cannot be read could be removed")
         self.assertEqual(err.getvalue(), "",
                          "held() printed for an OSError from the call, a normal unreadable state: %r" % err.getvalue())
+
+    def held_with_unwritable_stderr(self, stream):
+        """held() with stale_hold (a TypeError from the call) and sys.stderr replaced by `stream`, which the one-line print cannot write to.
+        The once-per-process flag is a fresh list, so the call takes the first-error path that prints."""
+        with mock.patch.object(_test_temp, "_CALL_ERROR_REPORTED", []), mock.patch("sys.stderr", stream):
+            try:
+                return self.held_by(stale_hold)
+            except Exception as exc:
+                self.fail("held() raised %s from its stderr print instead of returning True: %s. The print must never break the call "
+                          "that keeps the folder" % (type(exc).__name__, exc))
+
+    def test_closed_stderr_does_not_break_held(self):
+        closed = open(os.devnull, "w")
+        closed.close()
+        self.assertTrue(self.held_with_unwritable_stderr(closed),
+                        "held() did not return True with sys.stderr closed: the folder is not kept, or the print's error is raised")
+
+    def test_broken_stderr_write_does_not_break_held(self):
+        class BrokenPipe(io.StringIO):
+            def write(self, text):
+                raise OSError("Broken pipe")
+
+        self.assertTrue(self.held_with_unwritable_stderr(BrokenPipe()),
+                        "held() did not return True when writing to sys.stderr raised OSError: the folder is not kept, or the error is raised")
 
 
 if __name__ == "__main__":
