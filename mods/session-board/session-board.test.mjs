@@ -1731,6 +1731,7 @@ await test('usage brake at 97%: every main and agent call is refused, except one
   expectRefused(await attempt(h, 'Bash', { command: 'make test' }, 'agent-1'), 'agent Bash at 97%')
   expectRefused(await attempt(h, 'Agent', { subagent_type: 'Explore', prompt: 'look' }, 'agent-1'), 'agent spawn at 97%')
   expectRuns(await attempt(h, 'Bash', { command: GIT_AT_97.push }), 'git push at 97%')
+  expectRefused(await attempt(h, 'Bash', { command: GIT_AT_97.push }, 'agent-1'), 'agent git push at 97%')
   expectRuns(await attempt(h, 'Write', { file_path: HANDOFF, content: '# handoff' }), 'handoff write at 97%')
   for (const verb of ['status', 'add', 'commit']) {
     expectRuns(await attempt(h, 'Bash', { command: GIT_AT_97[verb] }), `main git ${verb} at 97%`)
