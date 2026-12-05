@@ -117,9 +117,89 @@ def _common_dir(where: str):
     return memo[key]
 
 
+# Git environment variables that move the git directory, the tree or the common directory. With one set, the files below
+# are not the answer, so the reader asks git.
+_GIT_LOCATION_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")
+# Config keys that make a checkout's layout something the files do not give: core.bare true (a bare clone), core.worktree
+# set (a tree elsewhere), extensions.worktreeConfig true (a per-worktree config that can set either). Section -> key.
+_CONFIG_NOT_BY_FILE = {"core": ("bare", "worktree"), "extensions": ("worktreeconfig",)}
+_CONFIG_TRUE = ("", "true", "yes", "on", "1")  # a key with no `=` is true in git config
+
+
+def _first_line(path: str) -> str:
+    with open(path, encoding="utf-8") as handle:
+        return handle.readline(4096).strip()
+
+
+def _config_names_other_layout(common: str) -> bool:
+    """True when COMMON's config file sets core.bare true, core.worktree, or extensions.worktreeConfig true, or cannot be
+    read. A `bare = false` line, which `git init` writes, is not one. One file read, no git."""
+    try:
+        with open(os.path.join(common, "config"), encoding="utf-8") as handle:
+            lines = handle.read(1 << 20).splitlines()
+    except (OSError, UnicodeDecodeError):
+        return True
+    section = ""
+    for line in lines:
+        line = line.strip()
+        if line.startswith("["):
+            section = line[1:].split("]", 1)[0].split(None, 1)[0].lower() if line[1:2] != "]" else ""
+            continue
+        key, _equals, value = line.partition("=")
+        key = key.strip().lower()
+        if key in _CONFIG_NOT_BY_FILE.get(section, ()):
+            if key == "worktree" or value.split("#")[0].split(";")[0].strip().strip('"').lower() in _CONFIG_TRUE:
+                return True
+    return False
+
+
+def _common_dir_from_files(where: str):
+    """The realpath'd git common directory of the checkout that holds `where`, read from files alone, or None when the
+    files do not answer and git must be asked (the caller falls back; None here is never "no repo"). No git is spawned.
+
+    The checkout top is the nearest folder at or above `where` with a `.git` entry. A `.git` folder is the git
+    directory; a `.git` file names it as `gitdir: <path>` (relative to the top, or a drive form), and that directory's
+    `commondir` file names the common one, relative to it (no file: the git directory is its own common one). Kept
+    apart from guard_checkout._git_common_dir, which does the same file read for the guard: that module imports
+    guard_core, which imports this one, and this file imports no guard module."""
+    if any(os.environ.get(name) for name in _GIT_LOCATION_ENV) or not os.path.isdir(where):
+        return None
+    try:
+        folder = os.path.realpath(where)
+        if ".git" in folder.replace("\\", "/").split("/"):
+            return None  # inside a git directory: git has no toplevel there
+        while not os.path.exists(os.path.join(folder, ".git")):
+            parent = os.path.dirname(folder)
+            if parent == folder:
+                return None  # no checkout above: a bare repository or no repository, git tells which
+            folder = parent
+        dot = os.path.join(folder, ".git")
+        if os.path.isdir(dot):
+            git_dir = dot
+        else:
+            first = _first_line(dot)
+            if not first.startswith("gitdir:"):
+                return None
+            git_dir = os.path.join(folder, first[len("gitdir:"):].strip())
+        if not os.path.isdir(git_dir):
+            return None
+        common = git_dir
+        try:
+            common = os.path.join(git_dir, _first_line(os.path.join(git_dir, "commondir")))
+        except OSError:
+            pass  # no commondir: the git directory is its own common one
+        common = os.path.realpath(common)
+        if not os.path.isdir(common) or _config_names_other_layout(common):
+            return None
+        return common
+    except (OSError, UnicodeDecodeError, ValueError):
+        return None
+
+
 def _read_common_dir(where: str):
     """Return the absolute, realpath'd git COMMON directory for `where`, or None when it could
-    not be read. `git rev-parse --show-toplevel` answers `where` itself when `where` sits inside
+    not be read. The checkout's files give it with no git start (`_common_dir_from_files`). Where they do not, git
+    answers: `git rev-parse --show-toplevel` answers `where` itself when `where` sits inside
     an ordinary checkout, but it answers the WORKTREE's own path when `where` sits inside a
     linked worktree. `git rev-parse --git-common-dir` names the ONE `.git` directory every
     worktree of a clone shares. Two `_git` calls, on purpose: the toplevel, then
@@ -128,6 +208,9 @@ def _read_common_dir(where: str):
     The one read `primary_checkout` and `git_common_dir` both build on, so the two never drift
     apart (CLAUDE.md, "building-allow-list-is-the-constant").
     """
+    by_file = _common_dir_from_files(where)
+    if by_file:
+        return by_file
     top = _git(where, "rev-parse", "--show-toplevel")
     if top is None or top.returncode != 0:
         return None
