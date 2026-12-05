@@ -1728,7 +1728,7 @@ ARCHIVE_GUARD_REASON = (
 
 
 ARCHIVE_COPY_REASON = (
-    "archive-push-gates-delete: this delete leaves the branch with no copy: its head is on neither the default branch "  # glossary-ok: the pinned rule id, the step slug
+    "archive-push-gates-delete: this delete leaves {names} with no copy: its head is on neither the default branch "  # glossary-ok: the pinned rule id, the step slug
     "nor an archive branch, as the last fetch shows (rule shared-trees-archive-then-delete). "
     "Remedy: push the branch to `archive/<name>` first and join the delete to that push with `&&`; "
     "or, if the branch is already merged, fetch first."

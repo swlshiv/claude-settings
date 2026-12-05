@@ -3170,7 +3170,7 @@ def judge_shell(tool: str, raw: str, cwd: str, session_id: str = "", role: str =
             refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_GUARD_REASON, "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
         hits = archive_copy_hits(nm_segments, ends, cwd)
         if hits:
-            refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_COPY_REASON, "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
+            refuse(tool, "deny", "archive-push-gates-delete", ARCHIVE_COPY_REASON.format(names=", ".join(hits)), "; ".join(hits))  # glossary-ok: the pinned rule id, the step slug
 
     # 4. A wide delete refuses, and a force push is held to the end and then refuses (settle_ask).
     # Split before backslashes turn to slashes, so `it\'s` opens no quote that hides a delete.
