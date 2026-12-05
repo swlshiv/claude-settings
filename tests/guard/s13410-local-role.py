@@ -570,6 +570,7 @@ HAT_NO_RECORD = role_path("no-record")  # no get_session result: a lease-only cl
 HAT_RUNNER_TAG = role_path("runner")  # a batch runner whose own record carries cs-build:batch-runner and cs-repo:o/r
 HAT_LANE = role_path("lane")  # a lane whose own record carries cs-build:lane and cs-repo:o/r
 HAT_TAGS_AFTER = role_path("untagged-then-tags")  # a record that names cs-repo:o/r, then a set_session_tags call on the own session
+HAT_TAGS_ONLY = role_path("tags-no-record")  # a set_session_tags call on the own session, and no get_session record before it
 HAT_RUNNER_A = role_path("repo-runner-o-a")  # a batch runner whose record names cs-repo:o/a only
 # The merge tool's record of a cloud role: `session` is the raw CLAUDE_CODE_REMOTE_SESSION_ID value (merge/merge.py write_merge_role).
 HAT_ROLE_FILE = lt_config("recorded", {"merge-role.json": json.dumps({"session": ROLE_ENV["CLAUDE_CODE_REMOTE_SESSION_ID"],
@@ -631,6 +632,11 @@ hat_case("merge --role standing is refused when another session holds lease/coor
 # A set_session_tags call after the record voids the record, so a lease this session holds does not revive it.
 hat_case("merge --role batch-runner is refused after a set_session_tags call, with the lease held", "deny",
          HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, transcript=HAT_TAGS_AFTER)
+# A tag call with no get_session record before it: the tags sit on no record, so the lease alone must not prove the role.
+hat_case("merge --role batch-runner is refused to a session tagged with no record, with the lease held", "deny",
+         HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, transcript=HAT_TAGS_ONLY)
+hat_case("merge 12 --confirm is refused to a session tagged with no record, with the lease held", "deny",
+         HAT_CONFIRM, HB_HELD, rule=HAT_CONFIRM_RULE, transcript=HAT_TAGS_ONLY)
 # A local session is judged by its own role file. The remote id alone does not make it a cloud session, so no lease is read.
 hat_case("a local session with the remote id set is refused merge --role batch-runner, with the lease held", "deny",
          HAT_RUNNER_CMD, HB_HELD, rule=ROLE_RULE, env=ROLE_ENV)
