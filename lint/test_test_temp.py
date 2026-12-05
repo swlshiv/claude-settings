@@ -414,6 +414,14 @@ class HeldCallErrors(unittest.TestCase):
         self.fail("held() returned %r for the TypeError its call of held_by_live_process raised, instead of raising it: "
                   "a stale signature reads as held, so the sweep keeps every folder" % result)
 
+    def test_oserror_from_the_call_still_reads_as_held(self):
+        # The control: an unreadable process state keeps the folder, on the old code and the fix alike.
+        def unreadable(path, owner=None, windows_settled_only=False, unsettled=None):
+            raise OSError("the process state cannot be read")
+
+        self.assertTrue(self.held_by(unreadable),
+                        "held() did not read an OSError from the call as held, so a folder whose process state cannot be read could be removed")
+
 
 if __name__ == "__main__":
     if "--stand-in" in sys.argv:  # this suite's own entry point sets its stand-in; unittest never sees the flag
