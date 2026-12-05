@@ -98,9 +98,9 @@ alone here, because this repo's requiredChecks is first-proof. The preview names
 changes nothing refuses, so the run pushes nothing. Owner ask to stop the double CI run: Oct 31 14:12 CDT,
 repeated Nov 1 20:51 CST.
 
-A lane never commits a change to `docs/records.md`, not even one made by `lint/hook_catalog.py`. PR CI
+A lane never commits a change to `docs/records.md`, not even one made by `lint/hook_catalog.py`, except a commit that deletes the page while that commit's `.gitignore` lists it (an exact line, no later `!`; Sim Manager's pick, not an owner ruling). PR CI
 already accepts a stale page (`lint/hook_catalog.py --check` waives it on a PR run and on a dispatched run of a branch other than main). The guard `records-page`
-refuses a lane commit whose staged `docs/records.md` differs from the page on the lane's base. A merge of
+refuses a lane commit whose staged `docs/records.md` differs from the page on the lane's base, except a commit that deletes the page while its `.gitignore` lists it. A merge of
 the base into the lane brings the base's page, so it is allowed. The guard needs no exception for the tool:
 it judges Claude's own Bash commands, and the tool's commit runs inside the tool.
 The guard runs before the generator, so it cannot tell whether a chained `generator && git add && git commit`
@@ -118,14 +118,14 @@ passes the same way, and the merge tool rebuilds the page before ready.
 A commit in the base's history off that line, such as a lane branch already merged into the base, is refused. A
 rebuilt page, a page of a merge of any other commit, a page taken after `merge --quit` are refused. A failed
 MERGE_HEAD page read or first-parent read refuses the commit. A failed merge-base read, or an is-ancestor exit
-other than 0 or 1, gives no pass from two and falls through to one. Every other failed read stays no hit. The guard runs before the chain, so it reads the page as
+other than 0 or 1, gives no pass from two and falls through to one. Every other failed read stays no hit, except the `.gitignore` read on a page delete, which refuses (below). The guard runs before the chain, so it reads the page as
 it stands at the hook.
 Cost: three more git reads, `rev-parse MERGE_HEAD MERGE_HEAD:docs/records.md`, `merge-base --all HEAD MERGE_HEAD` and
 `rev-list --first-parent origin/<base>`, plus one `merge-base --is-ancestor <merge base> origin/<base>` per best merge base (unmeasured). They run only
 on a commit the guard would otherwise refuse, so an allowed commit and a commit with no records page make the
 reads they made before. The rev-list prints one id per base tip, under the 10 s read limit, and a timeout is a
-refusal. No file, no timer, no new process beyond those git calls. Measure: the `records-page` family has 92
-cases (`hooks/test_guard.py`); how often a real lane hits it is unmeasured. A chain that rewrites the
+refusal. On a delete of the page only, the guard also reads the `.gitignore` the commit holds and lazily imports `hook_catalog` (unmeasured). A commit with paths holds the working-tree file when a path names `.gitignore`, else HEAD's (`git cat-file -p HEAD:.gitignore`). A commit under `-a` runs `git ls-files -- .gitignore` first, then reads the working-tree file when git tracks it (even after `git rm` of the page), else the index copy. Any other commit runs `git cat-file -p :.gitignore`. A failed read there refuses, a failed `ls-files` read under `-a` included, whether it gave no answer or a non-zero exit. No file, no timer, no new process beyond those git calls. Measure: the `records-page` family has 104
+cases (102 run, 2 skipped on Windows; `hooks/test_guard.py`); how often a real lane hits it is unmeasured. A chain that rewrites the
 page before its commit is judged on the page as it stands at the hook, not the page the chain leaves (debt
 note `records-page-chain-edit-after-read`, the same class as the base-page pass). A chain
 that takes MERGE_HEAD's page into a tree that does not hold it yet is refused; split calls pass.

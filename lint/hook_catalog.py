@@ -131,6 +131,21 @@ def has_file(rel):
     return os.path.isfile(os.path.join(ROOT, *rel.split("/")))
 
 
+def gitignore_lists(text, rel):
+    """True when root .gitignore text `text` has an exact line for the path `rel` and no later `!` line for it. The one
+    reader of that rule: page_listed_off_tree and the records-page guard (hooks/guard_merge.py) both call it."""
+    listed = False
+    for line in text.lstrip("﻿").replace("\r\n", "\n").split("\n"):
+        line = line.rstrip(" \r")
+        negated = line.startswith("!")
+        entry = line[1:] if negated else line
+        if entry.startswith("/"):
+            entry = entry[1:]
+        if entry == rel:
+            listed = not negated
+    return listed
+
+
 def page_listed_off_tree(rel):
     """True when the page `rel` is moved off the tree: the root .gitignore has an exact line for it and no later `!` line
     for it, git tracks that .gitignore, and the page is missing or git does not track it. The .gitignore text is read from
@@ -139,16 +154,7 @@ def page_listed_off_tree(rel):
         text = read(".gitignore")
     except Unreadable:
         return False
-    listed = False
-    for line in text.split("\n"):
-        line = line.rstrip(" \r")
-        negated = line.startswith("!")
-        entry = line[1:] if negated else line
-        if entry.startswith("/"):
-            entry = entry[1:]
-        if entry == rel:
-            listed = not negated
-    if not listed:
+    if not gitignore_lists(text, rel):
         return False
     held = tracked_files()
     return held is not None and ".gitignore" in held and (rel not in held or not has_file(rel))

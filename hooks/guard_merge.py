@@ -1045,9 +1045,9 @@ def _add_shape(args):
     return whole and not specs, specs
 
 
-def _names_page(specs, where, top):
-    """True when a pathspec, read from `where`, names the page, a folder above it, or a glob over it."""
-    page = os.path.normcase(os.path.realpath(os.path.join(top, RECORDS_PAGE)))
+def _names_page(specs, where, top, rel=RECORDS_PAGE):
+    """True when a pathspec, read from `where`, names the file REL (the page by default), a folder above it, or a glob over it."""
+    page = os.path.normcase(os.path.realpath(os.path.join(top, rel)))
     for spec in specs:
         if spec.startswith(":"):   # pathspec magic: not read, so it may name the page
             return True
@@ -1147,6 +1147,35 @@ def _commit_page_id(top, working):
     return "" if not rows else (rows[0].split()[1] if len(rows) == 1 else None)
 
 
+def _commit_lists_page(top, where, specs, all_flag):
+    """True when the root .gitignore the commit will hold lists the page: an exact line and no later `!` line, read by
+    lint/hook_catalog.py `gitignore_lists`, the one home of that rule. The copy depends on the commit's form. A commit
+    with paths holds the working copy when a path names .gitignore, else HEAD's. `-a` holds the working copy of a
+    tracked .gitignore, even after `git rm` of the page. Any other commit holds the index's. False (a refusal) when the
+    file, the reader, or the read that says which copy the commit holds cannot be answered."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.append(lint)
+        import hook_catalog
+        if specs:
+            source = "working" if _names_page(specs, where, top, ".gitignore") else "HEAD"
+        elif all_flag:
+            tracked = _git(top, "ls-files", "--", ".gitignore")
+            if tracked is None or tracked.returncode != 0:
+                return False
+            source = "working" if tracked.stdout.strip() else "index"
+        else:
+            source = "index"
+        if source == "working":
+            with open(os.path.join(top, ".gitignore"), encoding="utf-8-sig") as handle:
+                return hook_catalog.gitignore_lists(handle.read(), RECORDS_PAGE)
+        done = _git(top, "cat-file", "-p", "HEAD:.gitignore" if source == "HEAD" else ":.gitignore")
+        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)
+    except (ImportError, OSError, UnicodeDecodeError):
+        return False
+
+
 def records_page_hit(stripped: str, cwd: str) -> str:
     """Return the commit when it would hold a records page that is none of HEAD's, the base tip's,
     origin/<base>'s and MERGE_HEAD's (`_merge_head_page` says when MERGE_HEAD's page counts), else ''. Each segment is judged from its own command word."""
@@ -1186,6 +1215,8 @@ def records_page_hit(stripped: str, cwd: str) -> str:
             return "git commit " + RECORDS_PAGE
         page_id = _commit_page_id(top, working)
         if page_id is not None and page_id not in (head_id, base_id, origin_id):
+            if page_id == "" and _commit_lists_page(top, where, specs, all_flag):   # a delete of a page the commit moves off the tree
+                continue
             if not page_id or page_id != _merge_head_page(top, base):
                 return "git commit " + RECORDS_PAGE
     return ""
