@@ -2349,7 +2349,9 @@ class CostTests(unittest.TestCase):
         self.assertEqual(len(run["models"]), 1, "one judged write, one model call; got %r" % run["models"])
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allow writes no file")
+        self.assertEqual(run["files"], ["guard.log"], "an allow writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged write, one judge-call line (pick 94b); got %r" % run["log"])
         # The page write is fail-closed too (an Unvetted refusal on a timeout), so it waits the question row's time left.
         self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
 
@@ -2362,7 +2364,9 @@ class CostTests(unittest.TestCase):
         self.assert_time_left(run, self.clocked(stdin_text, 10), "judge-margin-question")
         self.assertEqual(cost_probe.names(run["children"]), ["git", "git"],
                          "the two children are the ruled-store ls-tree and the roadmap cat-file; got %r" % run["children"])
-        self.assertEqual(run["files"], [], "an allowed question writes no file; got %r" % run["files"])
+        self.assertEqual(run["files"], ["guard.log"], "an allowed question writes its judge-call line only; got %r" % run["files"])
+        self.assertEqual([line.split("\t")[3] for line in run["log"]], ["judge-call"],
+                         "one judged question, one judge-call line (pick 94b); got %r" % run["log"])
 
     def test_a_refused_page_write_adds_the_guard_log_line_and_no_other_file(self):
         item = good_page_item(title="Raise the CI milestone job cap?", context=CI_PAGE_CONTEXT, options=CI_PAGE_OPTIONS)
@@ -2372,6 +2376,9 @@ class CostTests(unittest.TestCase):
                          "a refused write reads the ruled store and the roadmap as an allow does: two git children; got %r"
                          % run["children"])
         self.assertEqual(run["files"], ["guard.log"], "a refusal writes the guard log only; got %r" % run["files"])
+        # Pick 94b: a refused call writes two lines, its judge-call line (decision noted, after the verdict) and the refusal (deny).
+        self.assertEqual(sorted(line.split("\t")[2] for line in run["log"]), ["deny", "noted"],
+                         "a refused call writes its refusal and one judge-call line (pick 94b); got %r" % run["log"])
 
     def test_the_model_ask_and_scope_cost_one_call_each_and_fit_the_local_time_row(self):
         import call_judge
