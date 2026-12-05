@@ -2816,9 +2816,9 @@ REACH_SRC = "\n".join([
 ])
 
 
-def reach_line(marker):
-    """The 1-based number of the one line of REACH_SRC that holds `marker`."""
-    hits = [n for n, line in enumerate(REACH_SRC.split("\n"), 1) if marker in line]
+def line_of(src, marker):
+    """The 1-based number of the one line of `src` that holds `marker`."""
+    hits = [n for n, line in enumerate(src.split("\n"), 1) if marker in line]
     if len(hits) != 1:
         raise ValueError(f"marker {marker!r} is on {len(hits)} lines of the fixture, not one")
     return hits[0]
@@ -2827,11 +2827,14 @@ def reach_line(marker):
 class ReachedTestClasses(unittest.TestCase):
     """The class-level reach over REACH_SRC. Each case names the lines a diff changes by a marker on each line."""
 
-    def reached(self, *markers):
-        """The classes reached when the lines holding `markers` change. Reads the function by name: a missing one fails here."""
+    def reached_in(self, src, *markers):
+        """The classes reached when the lines of `src` holding `markers` change. Reads the function by name: a missing one fails here."""
         fn = getattr(mutate_guard, REACH_FN, None)
         self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
-        return set(fn(REACH_SRC, {reach_line(m) for m in markers}))
+        return set(fn(src, {line_of(src, m) for m in markers}))
+
+    def reached(self, *markers):
+        return self.reached_in(REACH_SRC, *markers)
 
     def test_a_change_inside_a_class_reaches_it_and_its_subclass(self):
         self.assertEqual(self.reached("def test_b"), {"B", "G"}, "a change inside B does not reach B and its subclass G")
@@ -2859,6 +2862,86 @@ class ReachedTestClasses(unittest.TestCase):
         fn = getattr(mutate_guard, REACH_FN, None)
         self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
         self.assertEqual(set(fn(REACH_SRC, set())), set(), "an empty diff reaches a class")
+
+    def test_a_change_inside_a_non_test_helper_class_lists_the_test_classes_that_name_it(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "def ping"), {"Lane", "Idle"},
+                         "a change inside the helper class FakeHost lists the helper itself, or misses a test class that names it")
+
+    def test_a_change_inside_a_fixture_class_with_no_test_method_lists_only_its_test_subclass(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "class Env("), {"Lane"},
+                         "a change inside Env, a TestCase with no test method, lists Env or misses its test subclass Lane")
+
+    def test_a_change_inside_a_fixture_class_with_no_test_method_lists_no_class(self):
+        self.assertEqual(self.reached_in(REACH_HELPER_SRC, "def helper_only"), set(),
+                         "a change inside Scratch, a TestCase with no test method, lists a class")
+
+    def test_a_change_to_a_helper_named_by_another_helper_reaches_the_class_that_names_the_other(self):
+        self.assertEqual(self.reached_in(REACH_CHAIN_SRC, "return 1"), {"Chain"},
+                         "a change to leaf_value does not reach Chain, which names middle, which names leaf_value")
+
+    def test_a_change_to_the_test_class_at_the_end_of_a_chain_reaches_only_that_class(self):
+        self.assertEqual(self.reached_in(REACH_CHAIN_SRC, "self.assertTrue(True)"), {"Plain"},
+                         "a change inside Plain reaches a class other than Plain")
+
+
+# A non-test helper class (FakeHost, no TestCase base) and a TestCase with no test method (Env, Scratch) are helpers: a change
+# inside one lists the test classes that name it, never the helper itself. Lane derives from Env, so it is listed through Env.
+REACH_HELPER_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "class FakeHost(object):",
+    "    def ping(self):",
+    "        return 1",
+    "",
+    "",
+    "class Env(unittest.TestCase):",
+    "    def setUp(self):",
+    "        self.host = FakeHost()",
+    "",
+    "",
+    "class Lane(Env):",
+    "    def test_lane(self):",
+    "        self.assertTrue(self.host.ping())",
+    "",
+    "",
+    "class Idle(unittest.TestCase):",
+    "    def test_idle(self):",
+    "        FakeHost()",
+    "",
+    "",
+    "class Scratch(unittest.TestCase):",
+    "    def setUp(self):",
+    "        self.host = FakeHost()",
+    "",
+    "    def helper_only(self):",
+    "        return None",
+    "",
+])
+
+# A helper chain: Chain reaches leaf_value only through middle, which names leaf_value. Plain is a control.
+REACH_CHAIN_SRC = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "def leaf_value():",
+    "    return 1",
+    "",
+    "",
+    "def middle():",
+    "    return leaf_value()",
+    "",
+    "",
+    "class Chain(unittest.TestCase):",
+    "    def test_chain(self):",
+    "        middle()",
+    "",
+    "",
+    "class Plain(unittest.TestCase):",
+    "    def test_plain(self):",
+    "        self.assertTrue(True)",
+    "",
+])
 
 
 if __name__ == "__main__":
