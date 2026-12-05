@@ -1763,6 +1763,14 @@ class CostTests(unittest.TestCase):
             rc, text, log, left = self.hook_in_process("echo hi\\")
         self.assertIn("updatedInput", text, "scope: the non-posix call ending in an odd backslash is not rewritten")
         self.assertEqual(log.argvs, [], "the non-posix hook starts a child for an odd trailing backslash; got %r" % log.argvs)
+        # A worktree agent's background call: on Windows the hook leaves it unchanged and unmarked (decision windows-shell-job-keeper).
+        worktree = os.path.join(self.folder, "primary", ".claude", "worktrees", "agent-" + AGENT_ID)
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("true", agent_id=AGENT_ID, cwd=worktree)
+        self.assertEqual(rc, 0)
+        self.assertEqual(text, "", "the non-posix hook rewrote a worktree agent's background call; it leaves the call unchanged: %r" % text[:200])
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child for a worktree agent's background call; got %r" % log.argvs)
+        self.assertEqual(left, [], "the non-posix hook writes a file for a worktree agent's background call; got %r" % left)
 
     def test_a_worktree_agent_background_call_starts_no_child_and_writes_no_file(self):
         # 15h. the marker-only rewrite starts no watcher and writes no log or beat file. The hook writes nothing
