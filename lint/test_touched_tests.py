@@ -2059,6 +2059,17 @@ class MergeClassUnits(SelectorBase):
         self.assertEqual(units, want,
                          f"deleting RecordsEnv's last method lists {units}, not the base and its subclasses {want}: {outputs.get('matrix')}")
 
+    def test_a_class_that_loses_its_only_test_method_has_no_unit_on_linux(self):
+        # RecordsEnv keeps tearDown and loses test_env, its only test: a unit for it would run no test and exit 5.
+        # Its subclasses still hold tests, so they stay listed.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "    def test_env(self):")})
+        units = self.linux_units(outputs)
+        self.assertNotIn(UNIT + "RecordsEnv", units,
+                         f"RecordsEnv has no test left, yet its unit is listed on Linux (a unit with zero tests exits 5): {units}")
+        want = sorted(UNIT + name for name in ("RecordsRebuild", "RecordsGrand"))
+        self.assertEqual(units, want, f"the subclasses that still hold tests are not the listed Linux units: {units}")
+
     def git_blob(self, sha):
         """merge/test_merge.py as it is at `sha`, read from this checkout. A missing commit skips the case by name."""
         r = subprocess.run(["git", "-C", REPO_ROOT, "show", f"{sha}:{MERGE}"], capture_output=True)
