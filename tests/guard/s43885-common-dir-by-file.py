@@ -1,0 +1,265 @@
+# section 43885
+FAMILY = "common-dir-by-file"
+#
+# The git common directory of a checkout, read by git_reads._read_common_dir (step warm-hook-process, route D1: the guard
+# reads it from files and starts no git on a layout the files cover). A `.git` file names the git directory, and that
+# directory's `commondir` file names the common one. The reader falls back to git on GIT_DIR, GIT_WORK_TREE or
+# GIT_COMMON_DIR, a `.git` file with no `gitdir:` or a missing folder, a config that holds bare, worktree or
+# worktreeConfig, and any read error.
+#
+# THE ANSWER IS GIT'S. A row asks git the two questions the reader asks: the toplevel, then --git-common-dir run from it.
+# A row git gives no answer for fails its scope, so a pass never rests on a folder that is not the layout it names.
+# Answers are compared normcased, so a case or slash difference is not a difference.
+#
+# A row counts the git reads the reader makes, by swapping the module's `_git` for a counting wrapper on a fresh load. A
+# row the files cover makes none. A fallback row makes at least one. The rows build their own folders under this run's
+# folder, read no lazy fixture, and are FIXTURELESS, so a GUARD_FAMILY run does not build the whole guard fixture set.
+import contextlib
+import stat
+
+GIT_ENV_NAMES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")  # the variables the reader's fallback reads
+_CDF = {}  # the layouts this run builds, filled once by _cdf_build
+
+
+@contextlib.contextmanager
+def _cdf_env(**values):
+    """The git environment with GIT_DIR, GIT_WORK_TREE and GIT_COMMON_DIR unset, then `values` set. Restored on exit, so a
+    row never inherits a variable the harness set, and a GIT_DIR row never leaks into the next row."""
+    saved = {name: os.environ.get(name) for name in GIT_ENV_NAMES}
+    for name in GIT_ENV_NAMES:
+        os.environ.pop(name, None)
+    os.environ.update(values)
+    try:
+        yield
+    finally:
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
+def _cdf_checkout(primary, folder, branch):
+    """A linked worktree of `primary` at `folder`, on a new `branch`."""
+    made = run_vcs(primary, "worktree", "add", "-q", folder, "-b", branch)
+    if made.returncode != 0:
+        sys.exit("fixture setup failed in build_fixtures: worktree add %r failed. stderr: %s"
+                 % (folder, made.stderr.strip()))
+    return folder
+
+
+def _cdf_rewrite(path, text):
+    """Replace the `.git` file of a checkout that git made. git writes that file in a mode this host's open cannot
+    overwrite, so it is cleared first and written again."""
+    if os.path.lexists(path):
+        os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+        os.remove(path)
+    write(path, text)
+
+
+def _cdf_gitdir(where):
+    """git's own absolute git directory of `where`, read before a row rewrites that checkout's `.git` file."""
+    got = run_vcs(where, "rev-parse", "--absolute-git-dir")
+    if got.returncode != 0 or not got.stdout.strip():
+        sys.exit("fixture setup failed in build_fixtures: --absolute-git-dir failed in %r. stderr: %s"
+                 % (where, got.stderr.strip()))
+    return got.stdout.strip()
+
+
+def _cdf_build():
+    """The layouts the rows read, built once under this run's folder. A layout whose setup git does not confirm stops the
+    run, so a row never passes on a fixture that is not what its name says."""
+    if _CDF:
+        return _CDF
+    base = os.path.join(ROOT, "cdf")
+    primary = os.path.join(base, "primary")
+    make_repo(primary, {"f.txt": "one\n"})
+    layouts = {"primary": primary}
+    layouts["linked"] = _cdf_checkout(primary, os.path.join(base, "linked"), "cdf-linked")
+    relative = _cdf_checkout(primary, os.path.join(base, "relative"), "cdf-relative")
+    rel_gitdir = os.path.relpath(_cdf_gitdir(relative), relative).replace("\\", "/")
+    _cdf_rewrite(os.path.join(relative, ".git"), "gitdir: %s\n" % rel_gitdir)
+    layouts["relative"] = relative
+    if os.name == "nt":  # a drive-form gitdir is a Windows path; git writes `C:/` itself, so this row writes `C:\` and is not the linked row
+        drive = _cdf_checkout(primary, os.path.join(base, "drive"), "cdf-drive")
+        _cdf_rewrite(os.path.join(drive, ".git"), "gitdir: %s\n" % _cdf_gitdir(drive).replace("/", "\\"))
+        layouts["drive"] = drive
+    separate, separate_git = os.path.join(base, "separate"), os.path.join(base, "separate.git")
+    made = run_vcs(base, "init", "-q", "--separate-git-dir", separate_git, separate)
+    if made.returncode != 0 or os.path.exists(os.path.join(separate_git, "commondir")):
+        sys.exit("fixture setup failed in build_fixtures: a separate git directory without commondir was not built. "
+                 "stderr: %s" % made.stderr.strip())
+    layouts["separate"] = separate
+    bare = os.path.join(base, "bare.git")
+    os.makedirs(bare, exist_ok=True)
+    made = run_vcs(bare, "init", "-q", "--bare", ".")
+    if made.returncode != 0:
+        sys.exit("fixture setup failed in build_fixtures: git init --bare failed in %r. stderr: %s"
+                 % (bare, made.stderr.strip()))
+    layouts["bare"] = bare
+    core_worktree = os.path.join(base, "core-worktree")
+    make_repo(core_worktree, {"f.txt": "two\n"})
+    made = run_vcs(core_worktree, "config", "core.worktree", core_worktree.replace("\\", "/"))
+    if made.returncode != 0:
+        sys.exit("fixture setup failed in build_fixtures: git config core.worktree failed. stderr: %s"
+                 % made.stderr.strip())
+    layouts["core-worktree"] = core_worktree
+    broken = os.path.join(base, "broken")
+    write(os.path.join(broken, ".git"), "gitdir: %s\n" % os.path.join(base, "no-such-folder").replace("\\", "/"))
+    layouts["broken"] = broken
+    norepo = os.path.join(base, "norepo")
+    os.makedirs(norepo, exist_ok=True)
+    layouts["norepo"] = norepo
+    _CDF.update(layouts)
+    return _CDF
+
+
+def _cdf_git_common(where):
+    """git's common directory for `where`, read the way the reader reads it: the toplevel, then --git-common-dir run from
+    that toplevel, realpath'd and normcased. None when git fails at either step."""
+    top = run_vcs(where, "rev-parse", "--show-toplevel")
+    if top.returncode != 0 or not top.stdout.strip():
+        return None
+    toplevel = top.stdout.strip()
+    common = run_vcs(toplevel, "rev-parse", "--git-common-dir")
+    if common.returncode != 0 or not common.stdout.strip():
+        return None
+    return os.path.normcase(os.path.realpath(os.path.join(toplevel, common.stdout.strip())))
+
+
+def _cdf_read(where):
+    """git_reads._read_common_dir(where), with each git read it makes counted. Returns (the answer, the argv of each read)."""
+    module = _load_git_reads()
+    real = module._git
+    argvs = []
+
+    def counting(tree, *args, **kw):
+        argvs.append(args)
+        return real(tree, *args, **kw)
+
+    module._git = counting
+    return module._read_common_dir(where), argvs
+
+
+def _cdf_same(got, want):
+    """True when the reader's answer `got` is git's answer `want`, both normcased. None is git's answer for no repo."""
+    have = os.path.normcase(os.path.realpath(got)) if got else None
+    return have == want
+
+
+def _cdf_differential(row, where):
+    """A row the files cover: the reader gives git's common directory, and makes no git read."""
+    with _cdf_env():
+        want = _cdf_git_common(where)
+        if want is None:
+            return False, "%s: scope: git names no common directory for %r, so the row proves nothing" % (row, where)
+        got, argvs = _cdf_read(where)
+    if not _cdf_same(got, want):
+        return False, "%s: the reader gave %r, git gives %r" % (row, got, want)
+    if argvs:
+        return False, "%s: the reader ran %d git read(s), want 0: %s" % (row, len(argvs), "; ".join(map(str, argvs)))
+    return True, "%s: the reader gives git's common directory and runs no git read" % row
+
+
+def _cdf_fallback(row, where, env=None):
+    """A row the files do not cover: the reader falls back to git, so at least one git read is counted, and the answer
+    is git's answer, read under the same environment."""
+    with _cdf_env(**(env or {})):
+        want = _cdf_git_common(where)
+        got, argvs = _cdf_read(where)
+    if not argvs:
+        return False, "%s: the reader made no git read, want at least 1 (the fallback to git)" % row
+    if not _cdf_same(got, want):
+        return False, "%s: the reader gave %r, git gives %r" % (row, got, want)
+    return True, "%s: the reader falls back to git, which is counted, and gives git's answer" % row
+
+
+def _cdf_no_repo(row, where):
+    """A folder with no repository: git gives no answer, and the reader gives None, as it does today."""
+    with _cdf_env():
+        want = _cdf_git_common(where)
+        if want is not None:
+            return False, "%s: scope: git finds a repository at %r, so the folder is not a no-repo case" % (row, where)
+        got, _argvs = _cdf_read(where)
+    if got is not None:
+        return False, "%s: the reader gave %r, want None as git does" % (row, got)
+    return True, "%s: the reader gives None, as git does" % row
+
+
+def cdf_primary_case():
+    """The reader gives git's common directory for a primary checkout, with no git read."""
+    return _cdf_differential("primary checkout", _cdf_build()["primary"])
+
+
+def cdf_linked_case():
+    """The reader gives git's common directory for a linked worktree, with no git read."""
+    return _cdf_differential("linked worktree", _cdf_build()["linked"])
+
+
+def cdf_relative_gitdir_case():
+    """The reader gives git's common directory when the `.git` file names its gitdir by a relative path."""
+    return _cdf_differential("relative gitdir", _cdf_build()["relative"])
+
+
+def cdf_drive_gitdir_case():
+    """The reader gives git's common directory when the `.git` file names its gitdir by a drive-form path."""
+    if os.name != "nt":
+        return SKIP, "a drive-form gitdir is a Windows path, and this host is not Windows"
+    return _cdf_differential("drive-form gitdir", _cdf_build()["drive"])
+
+
+def cdf_missing_commondir_case():
+    """The reader gives git's common directory when the gitdir has no `commondir` file: git makes the gitdir its own."""
+    return _cdf_differential("missing commondir", _cdf_build()["separate"])
+
+
+def cdf_bare_case():
+    """A bare repository is not a checkout: the reader falls back to git, which gives None, and the git read is counted."""
+    return _cdf_fallback("bare repository", _cdf_build()["bare"])
+
+
+def cdf_core_worktree_case():
+    """A config that sets core.worktree falls back to git, which is counted, and the answer is git's."""
+    return _cdf_fallback("core.worktree set", _cdf_build()["core-worktree"])
+
+
+def cdf_git_dir_env_case():
+    """GIT_DIR set falls back to git, which is counted, and the answer is git's, read under the same GIT_DIR."""
+    primary = _cdf_build()["primary"]
+    return _cdf_fallback("GIT_DIR set", primary, env={"GIT_DIR": os.path.join(primary, ".git")})
+
+
+def cdf_broken_gitdir_case():
+    """A `.git` file that names a folder which is not there falls back to git, which is counted and gives None."""
+    return _cdf_fallback("a .git file naming a missing folder", _cdf_build()["broken"])
+
+
+def cdf_no_repo_case():
+    """No repository at all: the reader gives None, as git does. A control, so the fallback rows above read as a change."""
+    return _cdf_no_repo("no repo at all", _cdf_build()["norepo"])
+
+
+# LOG_CHECKS_EXTRA was joined in section 40805, so a row registers into LOG_CHECKS with its family, as the later sections
+# do. Each row is FIXTURELESS: it builds its own folders and reads no lazy fixture.
+CDF_LOG_CHECKS = (
+    ("common-dir-by-file: primary checkout, the reader gives git's common directory with no git read", cdf_primary_case),
+    ("common-dir-by-file: linked worktree, the reader gives git's common directory with no git read", cdf_linked_case),
+    ("common-dir-by-file: relative gitdir, the reader gives git's common directory with no git read",
+     cdf_relative_gitdir_case),
+    ("common-dir-by-file: drive-form gitdir, the reader gives git's common directory with no git read",
+     cdf_drive_gitdir_case),
+    ("common-dir-by-file: missing commondir, the reader gives git's common directory with no git read",
+     cdf_missing_commondir_case),
+    ("common-dir-by-file: bare repo falls back to git, the git read is counted and the answer is git's", cdf_bare_case),
+    ("common-dir-by-file: core.worktree set falls back to git, the git read is counted and the answer is git's",
+     cdf_core_worktree_case),
+    ("common-dir-by-file: GIT_DIR set falls back to git, the git read is counted and the answer is git's",
+     cdf_git_dir_env_case),
+    ("common-dir-by-file: a .git file naming a missing folder falls back to git, the git read is counted",
+     cdf_broken_gitdir_case),
+    ("common-dir-by-file: no repo at all, the reader gives None as git does", cdf_no_repo_case),
+)
+LOG_CHECKS = LOG_CHECKS + CDF_LOG_CHECKS
+for _cdf_label, _cdf_check in CDF_LOG_CHECKS:
+    LOG_FAMILY[_cdf_label] = FAMILY
+    FIXTURELESS_CHECKS.add(_cdf_check)
