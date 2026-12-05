@@ -1758,6 +1758,11 @@ class CostTests(unittest.TestCase):
         self.assertEqual(log.argvs, [], "the non-posix hook starts a child; got %r" % log.argvs)
         self.assertEqual(left, [], "the non-posix hook writes a file; got %r" % left)
         self.assertEqual(command.count("--shell-job"), 1, "the prefix does not name exactly one keeper: %r" % command[:200])
+        # A command ending in an odd backslash: on Windows eof_backslash_literal is True with no child, so the hook asks the shell nothing.
+        with mock.patch.object(os, "name", "nt"):
+            rc, text, log, left = self.hook_in_process("echo hi\\")
+        self.assertIn("updatedInput", text, "scope: the non-posix call ending in an odd backslash is not rewritten")
+        self.assertEqual(log.argvs, [], "the non-posix hook starts a child for an odd trailing backslash; got %r" % log.argvs)
 
     def test_a_worktree_agent_background_call_starts_no_child_and_writes_no_file(self):
         # 15h. the marker-only rewrite starts no watcher and writes no log or beat file. The hook writes nothing
