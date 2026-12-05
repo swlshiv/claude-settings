@@ -63,6 +63,7 @@ def held(path):
     a removed copy kills a running red-run, and a raise would fail the import of each test module that calls run_folder() at import.
     An OSError (the process state cannot be read) is normal and silent. Any other error from the call (a TypeError from a stale signature,
     a bug in the tool) also keeps the folder, and prints one line to stderr per process, so a stale tool shows in every run's output.
+    A stderr that cannot be written (closed, broken pipe) loses that line and changes nothing else.
     One exception: on Windows an unreadable pid whose chain stays unsettled holds nothing here (windows_settled_only), or no stale folder would ever go."""
     if not _MERGE:
         try:
@@ -81,8 +82,11 @@ def held(path):
     except Exception as exc:
         if not _CALL_ERROR_REPORTED:
             _CALL_ERROR_REPORTED.append(True)
-            print("_test_temp: merge tool held_by_live_process raised %s: %s; the run folder was kept" % (type(exc).__name__, exc),
-                  file=sys.stderr)
+            try:
+                print("_test_temp: merge tool held_by_live_process raised %s: %s; the run folder was kept" % (type(exc).__name__, exc),
+                      file=sys.stderr)
+            except (OSError, ValueError):  # a closed or broken stderr must not turn the keep-the-folder answer into a raise
+                pass
         return True
 
 
