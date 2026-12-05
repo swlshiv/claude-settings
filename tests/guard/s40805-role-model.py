@@ -1618,11 +1618,14 @@ PW_NAMED_PAREN = "Prior work: #3560 (merged) reused"
 PW_NONE_PRUNE = "Prior work: none found for prune"
 PW_NONE_PRUNE_PAREN = "Prior work: none found for prune (checked open PRs)"
 PW_NONE_PRUNE_DASH = "Prior work: none found for prune — checked open PRs"
+# Two terms, each with its own qualifier: the words after the first qualifier are a second term, so both must be searched.
+PW_NONE_PRUNE_TWO = "Prior work: none found for prune (gh pr list), merge queue (git log)"
 PW_PRUNE_ALL = "gh pr list --state all --search prune"
 PW_PRUNE_OPEN = "gh pr list --state open --search prune"
 PW_PRUNE_CLOSED = "gh pr list --state closed --search prune"
 PW_OTHER_OPEN = 'gh pr list --state open --search "merge queue"'
 PW_OTHER_CLOSED = 'gh pr list --state closed --search "merge queue"'
+PW_OTHER_ALL = 'gh pr list --state all --search "merge queue"'
 PW_BRANCH_LIST = "git branch -a"
 
 
@@ -1684,6 +1687,8 @@ PW_LINES = {
     "prune-open-branch": pw_session(pw_bash("pw30", PW_PRUNE_OPEN, "[]"), pw_bash("pw31", PW_BRANCH_LIST, "  main")),
     "prune-open-closed-other": pw_session(pw_bash("pw32", PW_OTHER_OPEN, "[]"), pw_bash("pw33", PW_OTHER_CLOSED, "[]"),
                                           pw_bash("pw34", PW_BRANCH_LIST, "  main")),
+    "prune-mq-all-branch": pw_session(pw_bash("pw35", PW_PRUNE_ALL, "[]"), pw_bash("pw36", PW_OTHER_ALL, "[]"),
+                                      pw_bash("pw37", PW_BRANCH_LIST, "  main")),
 }
 
 
@@ -1818,6 +1823,14 @@ add("prior-work: a builder spawn whose none found for prune, with a parenthesise
 add("prior-work: a builder spawn whose none found for prune, with an em dash before its qualifier, is allowed when an every-state listing and a branch search ran",
     "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_DASH))
+# A none's words run on past a parenthesised qualifier when a comma follows it. Each term needs its own search: a search of
+# `prune` alone does not back the second term, `merge queue`.
+add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is refused when only the first term was searched",
+    "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-all-branch"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_TWO))
+add("prior-work: a builder spawn whose none found for prune, with a second term after its parenthesised qualifier, is allowed when both terms were searched",
+    "allow", config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("prune-mq-all-branch"),
+    **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_TWO))
 add("prior-work: a builder spawn whose none found for prune, with a parenthesised qualifier, is refused with no search in its transcript",
     "deny", PW_RULE, carries=PW_SEARCHES, config=ROLE_REAL_CFG, tool="Agent", transcript=pw_path("unsearched"),
     **role_input("builder", "sonnet", PW_BUILD + "\n" + PW_NONE_PRUNE_PAREN))
