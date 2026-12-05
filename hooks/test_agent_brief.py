@@ -45,8 +45,10 @@ the hook prints one JSON object on stdout and exits 0:
 - The brief holds one `Local time: ...` line, the line `local_time.py --agent` prints for the same clock, so the
   SubagentStart event starts this hook alone. The clock is pinned by LOCAL_TIME_NOW (TIME_ENV). A local_time that fails
   on import drops that line only: the brief still prints, exit 0.
-- Junk or empty stdin, or an internal error: no output on stdout, exit 0, and at most one stderr
-  line that starts `agent_brief:`. The hook fails open.
+- Junk or empty stdin, or a guard_core that fails on import: the time line alone on stdout (the line
+  `local_time.py --agent` prints for the same clock), exit 0, and at most one stderr line that starts
+  `agent_brief:`. An internal error that also fails the time line: no stdout, exit 0, one stderr line.
+  The hook fails open.
 
 Interface (Claude Code hooks reference, SubagentStart): stdin is one JSON object with
 `hook_event_name` "SubagentStart", `agent_id`, and `agent_type`.
@@ -345,14 +347,15 @@ def dispatch(case):
     if case["kind"] == "custom":
         return case["fn"]()
     if case["kind"] == "bad":
-        got = run(case["stdin"])
+        got = run(case["stdin"], TIME_ENV)  # pinned: the fail-open path reads the clock for its time line
         if got is None:
             return "the hook file is missing: %s" % HOOK
         rc, out, err = got
         if rc != 0:
             return "exit %d: %s" % (rc, err.strip()[:120])
-        if out.strip():
-            return "expected no stdout, got %s" % out.strip()[:120]
+        problem = time_alone_problem(out)
+        if problem:
+            return problem
         err_lines = err.strip().splitlines() if err.strip() else []
         if len(err_lines) > 1:
             return "want at most one stderr line, got %d" % len(err_lines)
@@ -739,16 +742,17 @@ def last_stderr_line(result):
 
 def guard_core_fails_check():
     """A guard_core that fails on import: the hook fails open, as its docstring says. Exit 0, no traceback,
-    no stdout, and one stderr line that starts `agent_brief:`."""
+    the time line alone on stdout (TIME_ENV pins its clock), and one stderr line that starts `agent_brief:`."""
     if not os.path.exists(HOOK):
         return "the hook file is missing: %s" % HOOK
-    result = run_hook_after(BROKEN_GUARD_CORE, payload("builder"))
+    result = run_hook_after(BROKEN_GUARD_CORE, payload("builder"), TIME_ENV)
     if result.returncode != 0:
         return "exit %d when guard_core fails on import, want 0: %s" % (result.returncode, last_stderr_line(result))
     if "Traceback" in result.stderr:
         return "stderr holds a traceback when guard_core fails on import, want one agent_brief: line"
-    if result.stdout.strip():
-        return "expected no stdout, got %s" % result.stdout.strip()[:120]
+    problem = time_alone_problem(result.stdout)
+    if problem:
+        return problem
     err = result.stderr.strip().split("\n") if result.stderr.strip() else []
     if len(err) != 1:
         return "want one stderr line, got %d" % len(err)
@@ -757,7 +761,7 @@ def guard_core_fails_check():
     return None
 
 
-add("error: a guard_core that fails on import gives no stdout, one agent_brief: stderr line, exit 0", "custom",
+add("error: a guard_core that fails on import gives the time line alone, one agent_brief: stderr line, exit 0", "custom",
     fn=guard_core_fails_check)
 
 
@@ -836,8 +840,8 @@ def shared_tree_control_check():
 add("control: with guard_shared_tree working, the builder gets the stash line and a reset line through the same runner",
     "custom", fn=shared_tree_control_check)
 
-# SILENT: junk or empty stdin gives no stdout, exit 0, and at most one stderr line that starts
-# `agent_brief:`.
+# TIME ALONE ON BAD INPUT: junk or empty stdin makes the brief fail open. It prints the time line alone, exit 0, and at
+# most one stderr line that starts `agent_brief:`. The clock is pinned by TIME_ENV (see dispatch).
 BAD_CASES = [
     ("empty stdin", ""),
     ("whitespace-only stdin", "  \n"),
@@ -846,7 +850,7 @@ BAD_CASES = [
     ("non-text bytes on stdin", "\x00\x01 junk {"),
 ]
 for _name, _stdin in BAD_CASES:
-    add("bad input: %s gives no stdout, exit 0, at most one agent_brief: stderr line" % _name,
+    add("bad input: %s gives the time line alone, exit 0, at most one agent_brief: stderr line" % _name,
         "bad", _stdin)
 
 # CITE FORM: the brief names the repo's record cite form. The hook reads `.github/stamp.json`
@@ -1514,6 +1518,20 @@ def reference_line():
     if not ref.startswith(TIME_START):
         return None, "local_time.py --agent reads %r for the pinned clock, want it to open %r" % (ref[:90], TIME_START)
     return ref, None
+
+
+def time_alone_problem(stdout):
+    """None when stdout is the one documented JSON line that holds the time line alone: the text `local_time.py --agent`
+    prints for the pinned clock, word for word. The brief's fail-open path prints that line alone."""
+    ref, problem = reference_line()
+    if problem:
+        return problem
+    text, problem = context_of(stdout)
+    if problem:
+        return problem
+    if text != ref:
+        return "stdout holds %r, want the time line alone: %r" % (text[:120], ref[:120])
+    return None
 
 
 def time_lines(text):
