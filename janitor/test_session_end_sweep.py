@@ -13,7 +13,7 @@ Claude Code only sees the process's own exit code, so that is the fact each arm 
 
 Every fixture repository is a REAL git repository built with real git calls, the same way
 janitor/test_sweep.py's own fixtures are: a fake or mocked git would prove nothing about
-`guard.primary_checkout`, which shells out to git twice.
+`git_reads.primary_checkout`, which reads the checkout's files and shells out to git only where they do not answer.
 """
 import atexit
 import contextlib
@@ -885,26 +885,54 @@ class SessionEndHookStartsOneSweepProcess(unittest.TestCase):
     """Cost of the SessionEnd path (rule outcomes-mechanize-rules: a test proves the cost a hook
     states). One payload with a cwd and no scratchpad, the case every session end takes.
 
-    Measured with `hook_starts(..., every_call=True)`, one fixture repository with one commit: 3 process starts
-    in all, 2 git (`git_reads.primary_checkout`) and 1 sweep subprocess, with 0 `ps` reads (no scratchpad in
-    the payload). The sweep's own pid-list reads are measured by SessionEndScopeTests in janitor/test_sweep.py.
+    Measured with `hook_starts(..., every_call=True)`, one fixture repository with one commit. In a plain
+    checkout `git_reads.primary_checkout` reads the files, so the hook starts 0 git reads, 1 sweep subprocess
+    and 0 `ps` reads (no scratchpad in the payload). With a git location variable set (GIT_DIR) the reader
+    falls back to git, and the git reads come back: GIT_FALLBACK_GIT_READS of them, naming the same repository.
+    The sweep's own pid-list reads are measured by SessionEndScopeTests in janitor/test_sweep.py.
     """
 
+    GIT_FALLBACK_GIT_READS = 2  # git_reads._read_common_dir's two git calls: --show-toplevel, then --git-common-dir
+
     def setUp(self):
+        import git_reads
         import session_end_sweep
         self.mod = session_end_sweep
+        self.git_reads = git_reads
 
-    def test_the_hook_starts_exactly_one_sweep_subprocess_and_no_ps(self):
-        repo = os.path.join(ROOT, "cost_one_sweep_repo")
-        make_repo(repo)
+    def starts_for(self, repo):
+        """(sweep argvs, ps argvs, git argvs) that one session end starts on `repo`."""
         starts = hook_starts(self.mod, repo, 0.0, every_call=True)
         sweeps = [a for a in starts if isinstance(a, list) and self.mod.SWEEP_PATH in a]
         ps = [a for a in starts if isinstance(a, list) and a and a[0] == "ps"]
         git = [a for a in starts if isinstance(a, list) and a and a[0] == "git"]
+        return sweeps, ps, git
+
+    def test_the_hook_starts_exactly_one_sweep_subprocess_and_no_ps(self):
+        repo = os.path.join(ROOT, "cost_one_sweep_repo")
+        make_repo(repo)
+        with mock.patch.dict(os.environ):
+            for name in getattr(self.git_reads, "_GIT_LOCATION_ENV", ()):
+                os.environ.pop(name, None)  # a plain checkout: no git location variable from the caller's shell
+            sweeps, ps, git = self.starts_for(repo)
         self.assertEqual(len(sweeps), 1, "the hook started %d sweep subprocesses" % len(sweeps))
         self.assertEqual(len(ps), 0, "the hook started %d ps reads with no scratchpad" % len(ps))
-        self.assertEqual(len(git), 2, "the hook started %d git reads, expected the 2 of "
-                                      "git_reads.primary_checkout" % len(git))
+        self.assertEqual(len(git), 0, "the hook started %d git reads, expected 0: the plain checkout's "
+                                      "primary read is by file" % len(git))
+
+    def test_a_git_location_variable_makes_the_hook_read_git_again(self):
+        repo = os.path.join(ROOT, "cost_git_fallback_repo")
+        make_repo(repo)
+        with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(repo, ".git")}):
+            sweeps, ps, git = self.starts_for(repo)
+        self.assertEqual(len(sweeps), 1, "the hook started %d sweep subprocesses with GIT_DIR set" % len(sweeps))
+        self.assertEqual(len(ps), 0, "the hook started %d ps reads with no scratchpad" % len(ps))
+        self.assertEqual(len(git), self.GIT_FALLBACK_GIT_READS,
+                         "the hook started %d git reads with GIT_DIR set, expected the %d of the git fallback"
+                         % (len(git), self.GIT_FALLBACK_GIT_READS))
+        root = sweeps[0][sweeps[0].index(self.mod.SWEEP_PATH) + 1]
+        self.assertEqual(os.path.normcase(os.path.realpath(root)), os.path.normcase(os.path.realpath(repo)),
+                         "the git fallback named %r as the primary checkout, expected %r" % (root, repo))
 
 
 from sweep import FETCH_THROTTLE_SECONDS  # noqa: E402  the window, read from its one home
