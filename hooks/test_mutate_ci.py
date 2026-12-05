@@ -74,6 +74,7 @@ import tempfile
 import textwrap
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -96,7 +97,7 @@ ENTRY = {"--changed": "changed_main", "--known-defects": "known_defects_main", "
          "--lint-suites": "lint_suites_main"}
 
 RUN = ""  # this run's folder, made in setUpModule and removed in tearDownModule
-CACHE = {}  # the fixture of a case built once per run, where a case reuses it
+CACHE = {}  # built once per run and reused: a case's fixture, and each real-tree --tests-for child's result (run_cli)
 
 
 def setUpModule():
@@ -393,14 +394,23 @@ def walk_suites(target, repo=REPO, union=False, chain=False):
         os.chdir(previous)
 
 
-def run_cli(args, cwd=REPO):
-    """`hooks/mutate_guard.py <args>` in a child Python, from `cwd`: the repository root, or a fixture repository, whose
-    `git ls-files` the mode reads. Returns (exit code, stdout, stderr). The mode's entry point is checked first: when it
-    is missing, the case fails by name and nothing runs. A run past CLI_LIMIT is killed with its group and fails."""
-    flag = args[0]
-    name = ENTRY[flag]
-    if getattr(mutate_guard, name, None) is None:
-        raise AssertionError("the %s mode is missing: hooks/mutate_guard.py has no %s" % (flag, name))
+# The key below omits tree state: it names the arguments, the folder and the environment, not the files a child reads.
+# So the cache is sound only while no case writes the real tree. A case that writes the real tree must not use cached_child.
+def tests_for_key(args, cwd):
+    """The CACHE key of a `--tests-for` child on the real tree: its full argument list, its working folder and the
+    environment it inherits. A case that changes any of them runs its own child."""
+    return ("run_cli", tuple(args), os.path.realpath(cwd), tuple(sorted(os.environ.items())))
+
+
+def cached_child(args, cwd):
+    """True when a child's result is kept in CACHE: a `--tests-for` on the real tree. It reads the tracked files and
+    writes nothing, so one run of it answers every case that asks the same question. Any other child runs fresh."""
+    return args[0] == "--tests-for" and os.path.realpath(cwd) == os.path.realpath(REPO)
+
+
+def run_child(args, cwd):
+    """One `hooks/mutate_guard.py <args>` child, run now, from `cwd`. A run past CLI_LIMIT is killed with its group and
+    fails."""
     command = [PY, os.path.join(HERE, "mutate_guard.py")] + list(args)
     proc = subprocess.Popen(command, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                             encoding="utf-8", start_new_session=True)
@@ -409,8 +419,45 @@ def run_cli(args, cwd=REPO):
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
         proc.communicate()
-        raise AssertionError("%s did not finish in %d s" % (flag, CLI_LIMIT))
+        raise AssertionError("%s did not finish in %d s" % (args[0], CLI_LIMIT))
     return proc.returncode, out, err
+
+
+def run_cli(args, cwd=REPO):
+    """`hooks/mutate_guard.py <args>` in a child Python, from `cwd`: the repository root, or a fixture repository, whose
+    `git ls-files` the mode reads. Returns (exit code, stdout, stderr). The mode's entry point is checked first: when it
+    is missing, the case fails by name and nothing runs. A `--tests-for` child on the real tree runs once per run: its
+    result, or its failure, stays in CACHE, and a later call with the same key reads it back and does not run it again."""
+    flag = args[0]
+    name = ENTRY[flag]
+    if getattr(mutate_guard, name, None) is None:
+        raise AssertionError("the %s mode is missing: hooks/mutate_guard.py has no %s" % (flag, name))
+    if not cached_child(args, cwd):
+        return run_child(args, cwd)
+    key = tests_for_key(args, cwd)
+    if key not in CACHE:
+        try:
+            CACHE[key] = run_child(args, cwd)
+        except Exception as failure:
+            CACHE[key] = failure
+    if isinstance(CACHE[key], BaseException):
+        raise CACHE[key]
+    return CACHE[key]
+
+
+def prefetch_tests_for(targets):
+    """Run the real-tree `--tests-for` child of each target in a pool of os.cpu_count() threads, so the cases that ask for
+    them find each result in CACHE. A child that failed keeps its failure there, and the case that asks for it raises that
+    failure. Every thread is joined before this returns: walk_suites changes the folder the process reads from, so no
+    case may run beside the pool."""
+    def run_one(target):
+        try:
+            run_cli(["--tests-for", target])
+        except Exception:
+            pass  # run_cli kept the failure in CACHE: the case that asks for this child raises it
+
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+        list(pool.map(run_one, dict.fromkeys(targets)))
 
 
 def changed_run(repo, profile, base="main", head="feat", extra=(), log=None, limit=1000):
@@ -2212,6 +2259,11 @@ def unlisted_guard_modules(folder, table, exempt):
 
 class GuardModuleFamilyTests(unittest.TestCase):
     """GUARD_MODULE_FAMILIES. Each hooks/guard_*.py on disk has a row, is REPORT_GOLD's file, or is exempt with a reason."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Each row's `--tests-for` child runs once here, in parallel, and the cases below read it from CACHE."""
+        prefetch_tests_for(sorted(guard_table()))
 
     def test_every_guard_module_on_disk_has_a_row_or_is_gold_or_exempt(self):
         missing = unlisted_guard_modules(REPO, guard_table(), guard_exempt())
