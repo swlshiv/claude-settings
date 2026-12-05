@@ -175,3 +175,12 @@ steppr_create("a lane start whose Prior work line says none found for its words 
 steppr_send("a lane brief whose body says none found for its words is allowed while the slug's pull request is closed and both searches ran",
             "allow", fake_gh_path(ARCHCLOSED), STEPPR_BRIEF + "\n" + PW_NONE_FOR, prefix="prior-work: ",
             transcript=STEPPR_SEARCHED_SEND)
+
+# A parenthesised qualifier after n/a, or after a bare none, names nothing in a lane start either: the constants are section
+# 40805's, and the lane start is judged by the same parser as a builder spawn.
+steppr_create("a lane start whose Prior work line is n/a with a parenthesised qualifier is refused while the slug's pull request is closed",
+              "deny", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_NA_QUALIFIED, rule=PW_RULE, prefix="prior-work: ",
+              carries=PW_LINE)
+steppr_create("a lane start whose Prior work line is a bare none with a parenthesised qualifier is refused with no search in its records while the slug's pull request is closed",
+              "deny", fake_gh_path(ARCHCLOSED), prompt=LANE_PROMPT + "\n" + PW_BARE_QUALIFIED, rule=PW_RULE, prefix="prior-work: ",
+              carries=PW_SEARCHES)
