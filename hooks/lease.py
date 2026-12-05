@@ -20,7 +20,10 @@ take    one force-with-lease push that names the sha it expects (empty when the 
 give back  the holder's release. `not-holder` for anyone else, `free` when no live lease is there.
 lift    the owner's release. It reads only the ref's sha, never the commit message, so a corrupt record can still be lifted.
 show    prints the state and the holder.
-run     takes the lease with this process's pid, records CMD's pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held, even by the same holder).
+run     takes the lease with this process's pid, records the `child:` pid, runs CMD, gives back only a record it took itself, and exits with CMD's code (1 when held, even by the same holder).
+        CMD starts behind a stand-in, after the record lands, on every platform: `child:` is CMD's pid on POSIX (the stand-in becomes CMD) and CMD's parent's pid on Windows
+        (the stand-in runs CMD and exits with its code). A SIGINT or SIGTERM to the run goes to CMD (on Windows as a CTRL_BREAK to its process group). One that lands before
+        CMD starts ends the stand-in: the run gives back, exits 128 plus the signal, and says CMD never ran.
 
 Holder: --holder, else holder_id() of the caller's environment (`session_X` for the cloud id `cse_X`, else
 CLAUDE_CODE_SESSION_ID). A caller with no id cannot take or give back.
@@ -430,15 +433,24 @@ def lift(repo, remote, name):
     raise Unknown("lease %s kept changing while it was lifted" % name)
 
 
-# The held-back start: this Python waits for the byte on its wait fd, then becomes CMD with the same pid (os.execvp keeps it on POSIX). A wait that
-# ends with no byte (the run died or stopped it) exits 1 and CMD never runs.
+# The held-back start: this Python waits for the byte on its wait pipe, then runs CMD. A wait that ends with no byte (the run died or stopped it)
+# exits 1 and CMD never runs. POSIX: it becomes CMD with the same pid (os.execvp keeps it), so its pid is CMD's. Windows has no same-pid exec: it
+# starts CMD as its child, waits, and exits with CMD's code, so its pid is CMD's parent's. It ignores the CTRL_BREAK that the run forwards, because
+# CMD, in the same process group, gets that event itself.
 STAND_IN_CODE = (
     "import os, sys\n"
     "wait_fd = int(sys.argv[1])\n"
+    "if os.name == 'nt':\n"
+    "    import msvcrt\n"
+    "    wait_fd = msvcrt.open_osfhandle(wait_fd, os.O_RDONLY)\n"
     "if os.read(wait_fd, 1) != b'g':\n"
     "    os._exit(1)\n"
     "os.close(wait_fd)\n"
     "try:\n"
+    "    if os.name == 'nt':\n"
+    "        import signal, subprocess\n"
+    "        signal.signal(signal.SIGBREAK, lambda *_: None)\n"
+    "        os._exit(subprocess.Popen(sys.argv[2:]).wait())\n"
     "    os.execvp(sys.argv[2], sys.argv[2:])\n"
     "except OSError as err:\n"
     "    sys.stderr.write('lease: cannot run %s: %s\\n' % (sys.argv[2], err))\n"
@@ -447,15 +459,22 @@ STAND_IN_CODE = (
 
 
 def _start_act(cmd):
-    """Start `cmd`, held back where the platform allows. -> (child, go, stop). On POSIX the child is a stand-in that waits for `go()` and then
-    becomes `cmd` with the same pid, so the run can write that pid into the lease record before `cmd` does anything. `stop()` (or this process
-    dying) ends the stand-in without running `cmd`. Windows has no same-pid exec: `cmd` starts at once, `go` does nothing and `stop` ends it."""
-    if os.name == "nt":
-        child = subprocess.Popen(cmd)
-        return child, lambda: None, child.terminate
+    """Start `cmd` held back behind a stand-in. -> (child, go, stop, forward). `child` is the stand-in: its pid is `cmd`'s pid on POSIX (the stand-in
+    becomes `cmd`) and `cmd`'s parent's pid on Windows (the stand-in runs `cmd` and exits with its code). The run writes that pid into the lease
+    record, then `go()` lets `cmd` start. `go()` raises OSError when the stand-in is already gone. `stop()` (or this process dying) ends the
+    stand-in without running `cmd`. `forward(number)` passes a SIGINT or SIGTERM on: a signal on POSIX; on Windows, where `send_signal` takes no
+    SIGINT, a CTRL_BREAK to the stand-in's own process group, which `cmd` is in."""
     wait_read, wait_write = os.pipe()
+    argv = [sys.executable, "-I", "-S", "-c", STAND_IN_CODE]
     try:
-        child = subprocess.Popen([sys.executable, "-I", "-S", "-c", STAND_IN_CODE, str(wait_read), *cmd], pass_fds=(wait_read,))
+        if os.name == "nt":
+            import msvcrt
+            handle = msvcrt.get_osfhandle(wait_read)  # a C fd does not cross a Windows start: the OS handle does, when the start names it
+            os.set_handle_inheritable(handle, True)
+            child = subprocess.Popen([*argv, str(handle), *cmd], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+                                     startupinfo=subprocess.STARTUPINFO(lpAttributeList={"handle_list": [handle]}))
+        else:
+            child = subprocess.Popen([*argv, str(wait_read), *cmd], pass_fds=(wait_read,))
     except BaseException:
         os.close(wait_write)
         raise
@@ -463,10 +482,18 @@ def _start_act(cmd):
         os.close(wait_read)
 
     def go():
-        os.write(wait_write, b"g")
-        os.close(wait_write)
+        try:
+            os.write(wait_write, b"g")
+        finally:
+            os.close(wait_write)
 
-    return child, go, lambda: os.close(wait_write)
+    def forward(number):
+        try:
+            child.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else number)
+        except OSError:
+            pass  # the stand-in ended in between: nothing is left to signal
+
+    return child, go, lambda: os.close(wait_write), forward
 
 
 def run_act(repo, remote, name, holder, cmd, roster=None):
@@ -474,18 +501,23 @@ def run_act(repo, remote, name, holder, cmd, roster=None):
     -> (exit code, message for stderr). A lease that is held refuses with 1 and never runs `cmd`, whoever holds it: a second run under the holder of a
     live act or of a standing take refuses too. Before `cmd` execs, the record also names `cmd`'s pid (`child:`), so the lease stays held while `cmd`
     lives even if this run is killed, and reads free once both are dead (see `live`). A record that cannot be updated stops `cmd` and exits 2.
-    A signal to this run goes to `cmd`, so the run still gives back. Gives back only the record it wrote itself. Raises Unknown."""
+    The same on every platform: `cmd` is held back behind a stand-in, whose pid is the `child:` line, and `cmd` starts only after that record lands.
+    On POSIX the stand-in becomes `cmd` (same pid); on Windows it runs `cmd` as its child and exits with its code.
+    A SIGINT or SIGTERM to this run goes to the act (on Windows as a CTRL_BREAK to the stand-in's process group), so the run still gives back
+    and exits with the act's code. A signal that lands between the handler's install and `go()` ends the stand-in before `cmd` starts: the run
+    gives the lease back, exits 128 plus the signal, and says on stderr that the command never ran. Gives back only the record it wrote itself.
+    Raises Unknown."""
     got = take(repo, remote, name, holder, roster, os.getpid())
     if got.status != "taken":
         return 1, "lease %s is held by %s; ask the owner to lift it (lease lift %s)" % (name, got.holder, name)
     sha = got.sha
     try:
-        child, go, stop = _start_act(cmd)
+        child, go, stop, forward = _start_act(cmd)
     except OSError as err:
         code, note = 127, "lease: cannot run %s: %s" % (cmd[0], err)
     else:
         for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, lambda number, _frame, child=child: child.send_signal(number))
+            signal.signal(sig, lambda number, _frame: forward(number))
         try:
             sha = put(repo, remote, name, sha, _taken_message(repo, remote, name, holder, roster, os.getpid(), child.pid))
             if sha is None:
@@ -496,8 +528,12 @@ def run_act(repo, remote, name, holder, cmd, roster=None):
             code, note = 2, "lease: UNKNOWN: the act's pid was not recorded, so its command was stopped: %s" % err
             sha = got.sha
         else:
-            go()
-            code, note = child.wait(), ""
+            try:
+                go()
+            except OSError:  # a signal ended the stand-in between the handler's install and `go`: the command never started
+                code, note = child.wait(), "lease: a signal stopped the run before its command started; the command never ran"
+            else:
+                code, note = child.wait(), ""
             if code < 0:
                 code = 128 - code  # killed by a signal: the shell's reading of it
     try:
@@ -524,7 +560,7 @@ class OneLineParser(argparse.ArgumentParser):
     """A bad argument prints one usage line on stderr and exits 2."""
 
     def error(self, message):
-        print("usage: lease take NAME [--holder ID] [--roster TEXT] | give back NAME [--holder ID] | lift NAME | show NAME | run NAME [--holder ID] -- CMD [--repo-dir D] [--remote R]; "
+        print("usage: lease take NAME [--holder ID] [--roster TEXT] | give back NAME [--holder ID] | lift NAME | show NAME | run NAME [--holder ID] [--roster TEXT] [--repo-dir D] [--remote R] -- CMD; "
               + message.replace("\n", " "), file=sys.stderr)
         sys.exit(2)
 
