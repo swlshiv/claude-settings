@@ -1147,6 +1147,26 @@ def _commit_page_id(top, working):
     return "" if not rows else (rows[0].split()[1] if len(rows) == 1 else None)
 
 
+def _commit_lists_page(top, working, all_flag):
+    """True when the root .gitignore the commit will hold lists the page: an exact line and no later `!` line, read by
+    lint/hook_catalog.py `gitignore_lists`, the one home of that rule. The commit holds the index's .gitignore, or the
+    working tree's under `-a` when the index tracks it. False (a refusal) when the file or the reader cannot be read."""
+    try:
+        lint = lint_dir()
+        if lint not in sys.path:
+            sys.path.append(lint)
+        import hook_catalog
+        if working and all_flag:
+            tracked = _git(top, "ls-files", "--", ".gitignore")
+            if tracked is not None and tracked.returncode == 0 and tracked.stdout.strip():
+                with open(os.path.join(top, ".gitignore"), encoding="utf-8-sig") as handle:
+                    return hook_catalog.gitignore_lists(handle.read(), RECORDS_PAGE)
+        done = _git(top, "cat-file", "-p", ":.gitignore")
+        return done is not None and done.returncode == 0 and hook_catalog.gitignore_lists(done.stdout, RECORDS_PAGE)
+    except (ImportError, OSError, UnicodeDecodeError):
+        return False
+
+
 def records_page_hit(stripped: str, cwd: str) -> str:
     """Return the commit when it would hold a records page that is none of HEAD's, the base tip's,
     origin/<base>'s and MERGE_HEAD's (`_merge_head_page` says when MERGE_HEAD's page counts), else ''. Each segment is judged from its own command word."""
@@ -1186,6 +1206,8 @@ def records_page_hit(stripped: str, cwd: str) -> str:
             return "git commit " + RECORDS_PAGE
         page_id = _commit_page_id(top, working)
         if page_id is not None and page_id not in (head_id, base_id, origin_id):
+            if page_id == "" and _commit_lists_page(top, working, all_flag):   # a delete of a page the commit moves off the tree
+                continue
             if not page_id or page_id != _merge_head_page(top, base):
                 return "git commit " + RECORDS_PAGE
     return ""
