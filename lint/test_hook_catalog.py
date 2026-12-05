@@ -3671,6 +3671,57 @@ class OutFolder(Tree):
         self.assertIn("new-gap", read(os.path.join(folder, "docs", "records.md")))
         self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "--out changed a tracked file")
 
+    def stale_git_tree(self):
+        """A committed tree, clean, whose committed records page is stale: a debt was committed and the page was not written."""
+        root = self.tree(with_records())
+        self.publish(root)
+        fixture_git(root, "init", "-q")
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+        put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))
+        fixture_git(root, "add", "-A")
+        fixture_git(root, "commit", "-q", "--no-verify", "-m", "debt, page not regenerated")
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "scope: the fixture tree must start clean")
+        return root
+
+    def assert_out_refused(self, name, root, arg):
+        """--out `arg` exits 2 with --out named, and changes no file in the tree."""
+        records = os.path.join(root, "docs", "records.md")
+        before = read(records)
+        code, out, err = generator(root, "--out", arg)
+        self.assertEqual(code, 2, "--out %s was not refused (exit %d):\n%s%s" % (name, code, out, err))
+        self.assertIn("--out", out + err, name)
+        self.assertEqual(read(records), before, "--out %s changed the tracked records page" % name)
+        self.assertEqual(fixture_git(root, "status", "--porcelain"), "", "--out %s changed the tree" % name)
+
+    def test_g2_out_refuses_a_folder_inside_the_root_and_writes_nothing(self):
+        # --out writes the pages under a folder outside the repo. A folder inside the root is refused, by any path that
+        # resolves there, before anything is written. Each leg runs on its own tree, since a run that is not refused writes.
+        legs = (
+            ("dot", lambda root: "."),
+            ("an empty string", lambda root: ""),
+            ("a folder in the tree", lambda root: "docs"),
+            ("a folder the tree does not have yet", lambda root: os.path.join(root, "made-by-out")),
+            ("up and back down", lambda root: os.path.join("docs", "..")),
+            ("the root, absolute", lambda root: root),
+            ("the root's realpath", lambda root: os.path.realpath(root)),
+            ("a folder's realpath", lambda root: os.path.realpath(os.path.join(root, "docs"))),
+        )
+        for name, arg in legs:
+            with self.subTest(name):
+                root = self.stale_git_tree()
+                self.assert_out_refused(name, root, arg(root))
+        with self.subTest("a symlink into the tree"):
+            root = self.stale_git_tree()
+            link_home = tempfile.mkdtemp(prefix="out_link_", dir=RUN_DIR)
+            self.addCleanup(shutil.rmtree, link_home, True)
+            link = os.path.join(link_home, "into-docs")
+            try:
+                os.symlink(os.path.join(root, "docs"), link, target_is_directory=True)
+            except (OSError, NotImplementedError) as err:
+                self.skipTest("this machine cannot make a symlink, so the symlink leg is not run: %s" % err)
+            self.assert_out_refused("a symlink into the tree", root, link)
+
 
 if __name__ == "__main__":
     unittest.main()
