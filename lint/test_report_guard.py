@@ -6211,6 +6211,14 @@ def gl_lines(cfg):
     return rows
 
 
+def judge_split(cfg):
+    """(refusal rows, judge-call rows) of guard.log in cfg. A refusal row is a deny line; a judge-call row is the line one
+    judge call writes (pick 94b). Each list is [] when there is no file."""
+    rows = gl_lines(cfg) or []
+    return ([r for r in rows if r.split("\t")[2:3] == ["deny"]],
+            [r for r in rows if r.split("\t")[3:4] == ["judge-call"]])
+
+
 def gl_fields(row):
     """The six tab fields of one guard.log line. Any other count is a failure."""
     fields = row.split("\t")
@@ -6721,12 +6729,10 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
     def test_refusal_appends_one_guard_log_line(self):
         config = tempfile.mkdtemp(dir=_ISOLATION["dir"])
         self.verdict(RELAY, self.NO_DATE_REASON, config=config)
-        path = os.path.join(config, "guard.log")
-        lines = []
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                lines = [line for line in f.read().splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, "the refusal wrote %d guard.log lines, not one" % len(lines))
+        refusals, judged = judge_split(config)
+        self.assertEqual((len(refusals), len(judged)), (1, 1),
+                         "the refusal writes its deny line and one judge-call line (pick 94b); got %r" % gl_lines(config))
+        lines = refusals
         self.assertEqual(lines[0].split("\t")[2:4], ["deny", "past-ruling"],
                          "the guard.log line is not a deny of past-ruling: %r" % lines[0])
         self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
@@ -6829,11 +6835,7 @@ class PastRulingRelay(SameTurnWriter, unittest.TestCase):
         config = tempfile.mkdtemp(dir=_ISOLATION["dir"])
         self.stop(self.decided, RELAY, answer=self.judged(self.NO_DATE_REASON), to_writer=True, config=config,
                   session=self.SESSION)
-        path = os.path.join(config, "guard.log")
-        lines = []
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as f:
-                lines = [line for line in f.read().splitlines() if line.strip()]
+        lines = judge_split(config)[0]  # the refusal's line: the judge-call line of the same Stop carries the session too
         fields = lines[0].split("\t") if lines else []
         self.assertEqual(len(fields), 6, "the Stop line has %d fields, not the six of a line with a session: %r" % (len(fields), lines))
         self.assertEqual(fields[5], self.SESSION, "the Stop line's session column is not the session id: %r" % lines[0])
@@ -8116,9 +8118,10 @@ class CostTests(unittest.TestCase):
         self.assertEqual(json.loads(run["out"]).get("decision"), "block", "the ruling blocks the Stop once")
         self.assertEqual(run["files"], ["guard.log"],
                          "a past-ruling block writes one file under the config dir, guard.log; got %r" % run["files"])
-        with open(os.path.join(run["config"], "guard.log"), encoding="utf-8") as f:
-            lines = [line for line in f.read().splitlines() if line.strip()]
-        self.assertEqual(len(lines), 1, "the refusal appended %d guard.log lines, not one" % len(lines))
+        refusals, judged = judge_split(run["config"])
+        self.assertEqual((len(refusals), len(judged)), (1, 1),
+                         "the refusal appends its deny line and one judge-call line (pick 94b); got %r" % gl_lines(run["config"]))
+        lines = refusals
         self.assertEqual(lines[0].split("\t")[2:4], ["deny", "past-ruling"],
                          "the guard.log line is not a deny of past-ruling: %r" % lines[0])
         self.assertTrue(lines[0].split("\t")[4].startswith(cost_probe.LINE_DURATIONS),
