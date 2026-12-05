@@ -2416,14 +2416,16 @@ JSON
   rm -rf "$h"
 }
 
-# Green control: local mode is unchanged. It links settings.json and runs no startup entry, before and after the change.
+# Local mode writes settings.json in place as a regular copy, and runs no startup entry.
 cloud_startup_local1() {
-  name="cloud_startup_local1 (green control): a local install links settings.json and runs no startup entry"
+  name="cloud_startup_local1 (green control): a local install writes settings.json as a copy and runs no startup entry"
   h=$(new_home); co="$work/cloud_startup_local1-checkout"
   hookfix_checkout "$co"
   local_out=$(run_local_install "$co" "$h" "$h/.claude-cfg")
-  if [ ! -L "$h/.claude-cfg/settings.json" ] || [ "$(readlink "$h/.claude-cfg/settings.json")" != "$co/settings.json" ]; then
-    bad "$name" "$h/.claude-cfg/settings.json is not a link to the checkout's settings.json"
+  if [ -L "$h/.claude-cfg/settings.json" ]; then
+    bad "$name" "$h/.claude-cfg/settings.json is a symlink, not a regular file"
+  elif ! cmp -s "$h/.claude-cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "$h/.claude-cfg/settings.json is not a copy of the checkout's settings.json"
   elif contains "$local_out" FRESH_A || contains "$local_out" FRESH_B; then
     bad "$name" "a local install ran a startup entry"
   else
@@ -2650,9 +2652,9 @@ skills_bak10() {
 # real copy, so the next run sees a real file/dir where land_dir()/land_skills_dir() expect a
 # symlink, and backs it up before copying again. A stub `ln` first on PATH that always copies
 # reproduces this without a no-symlink-rights host.
-# settings.json is the exception to D: copy-mode-overwrites-no-backup: a repeat run backs up a plain
-# settings.json, and only the newest settings.json.bak.* stays. Skill and agent copies still leave
-# no .bak entries.
+# settings.json is written in place: a repeat run backs it up only when its content differs from what
+# the last install wrote (a user or app edit), and keeps only the newest settings.json.bak.*. Skill
+# and agent copies still leave no .bak entries.
 make_fake_ln_bin() {
   stub_bin="$1"
   mkdir -p "$stub_bin"
@@ -2676,7 +2678,7 @@ EOF
 }
 
 copymode_case1() {
-  name="copymode1: two runs under a copying \`ln\` leave no skill/agent .bak, one settings.json.bak holding run 1, and land current content"
+  name="copymode1: two runs under a copying \`ln\` leave no skill/agent .bak, no settings.json.bak for an unedited settings.json, settings.json rewritten in place, and land current content"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/copymode1-checkout"
   make_checkout "$co" "# copymode1 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2688,9 +2690,10 @@ copymode_case1() {
   make_fake_ln_bin "$fake_bin"
   run1=$(cd "$co" && env -i PATH="$fake_bin:$PATH" HOME="$h" CLAUDE_CONFIG_DIR="$cfg" \
          bash ./install.sh 2>&1); rc1=$?
+  ino1=$(ls -i "$cfg/settings.json" 2>/dev/null | awk '{print $1}')
 
   # Change a skill's source content, and the settings.json source, between runs, the way a
-  # real `git pull` would. The settings.json copy run 1 made (content '{}') is what run 2 backs up.
+  # real `git pull` would. Nobody edited the settings.json copy run 1 wrote, so run 2 backs up nothing.
   printf 'v2\n' > "$co/skills/sample-skill/SKILL.md"
   printf '{"v": 2}\n' > "$co/settings.json"
 
@@ -2699,8 +2702,7 @@ copymode_case1() {
 
   baks=$(find "$cfg" -name '*.bak.*' ! -name 'settings.json.bak.*' 2>/dev/null)
   sbak_count=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | wc -l | tr -d ' ')
-  sbak=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | head -n1)
-  sbak_got=$(cat "$sbak" 2>/dev/null)
+  ino2=$(ls -i "$cfg/settings.json" 2>/dev/null | awk '{print $1}')
   settings_got=$(cat "$cfg/settings.json" 2>/dev/null)
   skill_got=$(cat "$cfg/skills/sample-skill/SKILL.md" 2>/dev/null)
   agent_got=$(cat "$cfg/agents/sample.md" 2>/dev/null)
@@ -2712,10 +2714,12 @@ copymode_case1() {
     bad "$name" "run 2 exited $rc2: $run2"
   elif [ -n "$baks" ]; then
     bad "$name" "run 2 left skill/agent .bak entries under $cfg:$baks"
-  elif [ "$sbak_count" != 1 ]; then
-    bad "$name" "expected one settings.json.bak.* after run 2, found $sbak_count"
-  elif [ "$sbak_got" != '{}' ]; then
-    bad "$name" "settings.json.bak.* holds [$sbak_got], expected the run 1 content [{}]"
+  elif [ "$sbak_count" != 0 ]; then
+    bad "$name" "expected no settings.json.bak.* after run 2 (the copy was not edited), found $sbak_count"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is a symlink after run 2, not a regular file"
+  elif [ -z "$ino1" ] || [ "$ino1" != "$ino2" ]; then
+    bad "$name" "settings.json was replaced, not written in place (inode [$ino1] became [$ino2])"
   elif [ "$settings_got" != '{"v": 2}' ]; then
     bad "$name" "settings.json holds [$settings_got] after run 2, source changed to {\"v\": 2}"
   elif [ ! -f "$cfg/skills/sample-skill/SKILL.md" ]; then
@@ -2757,11 +2761,7 @@ backup_case1() {
 }
 
 backup_case2() {
-  name="backup2: a pre-existing real settings.json is moved to settings.json.orig on the first install"
-  if [ "$SYMLINK_CAPABLE" != 1 ]; then
-    skip "$name" "$NO_SYMLINK_REASON"
-    return
-  fi
+  name="backup2: a pre-existing real settings.json is moved to settings.json.orig on the first install, and settings.json is then a regular copy of the source"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/backup2-checkout"
   make_checkout "$co" "# backup2 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2778,8 +2778,10 @@ backup_case2() {
     bad "$name" "no settings.json.orig holding the person's own settings.json: [$orig]"
   elif [ "$bak_count" != 0 ]; then
     bad "$name" "the first install wrote a settings.json.bak.*; the first-ever settings.json belongs in settings.json.orig"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json is not a symlink after install"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is a symlink after install, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
   else
     ok "$name"
   fi
@@ -2787,15 +2789,12 @@ backup_case2() {
 }
 
 # ---- settings.json repeat-run cases -------------------------------------------------------------
-# On a repeat local install (the first-run marker exists), a plain settings.json is backed up
-# before the link replaces it, and only the newest settings.json.bak.* is kept. Backups of
-# other files are never touched. A settings.json that is already the link gets no backup.
+# On a repeat local install (the first-run marker exists), a settings.json whose content differs from
+# what the last install wrote is backed up before it is overwritten in place, and only the newest
+# settings.json.bak.* is kept. Backups of other files are never touched. A settings.json that already
+# holds the source gets no backup.
 settings_repeat_case1() {
-  name="settings_repeat1: repeat run backs up a plain settings.json, then links it"
-  if [ "$SYMLINK_CAPABLE" != 1 ]; then
-    skip "$name" "$NO_SYMLINK_REASON"
-    return
-  fi
+  name="settings_repeat1: repeat run backs up an edited settings.json, then writes the source copy"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/settings_repeat1-checkout"
   make_checkout "$co" "# settings_repeat1 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2815,10 +2814,10 @@ settings_repeat_case1() {
     bad "$name" "expected one settings.json.bak.* after the repeat run, found $bak_count"
   elif [ "$(cat "$bak")" != '{"old": 1}' ]; then
     bad "$name" "the backup holds [$(cat "$bak")], expected the old settings.json content"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json is not a symlink after the repeat run"
-  elif [ "$(cat "$cfg/settings.json")" != '{}' ]; then
-    bad "$name" "settings.json does not resolve to the checkout's settings.json"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is a symlink after the repeat run, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
   else
     ok "$name"
   fi
@@ -2896,8 +2895,15 @@ settings_repeat_case3() {
   rm -rf "$h"
 }
 
+# Two rows, one per link target. The unedited row: the target is the checkout's own settings.json, so nothing is backed
+# up. The edited row (settings_repeat4_edited below): the target holds an app edit, so the edit is backed up first.
 settings_repeat_case4() {
-  name="settings_repeat4: settings.json already linked gets no backup and old settings.json.bak.* stay"
+  settings_repeat4_unedited
+  settings_repeat4_edited
+}
+
+settings_repeat4_unedited() {
+  name="settings_repeat4: an old installer's link to the checkout is replaced by a regular copy, with no backup, the checkout's settings.json untouched, and old settings.json.bak.* stay"
   if [ "$SYMLINK_CAPABLE" != 1 ]; then
     skip "$name" "$NO_SYMLINK_REASON"
     return
@@ -2909,6 +2915,11 @@ settings_repeat_case4() {
   out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
   printf '{"older": "first"}\n' > "$cfg/settings.json.bak.20260101000000.1001"
   printf '{"older": "second"}\n' > "$cfg/settings.json.bak.20260301000000.1002"
+  # The link an older installer left: settings.json pointing at the checkout's own file.
+  rm -f "$cfg/settings.json"
+  ln -s "$co/settings.json" "$cfg/settings.json"
+  saved="$work/settings_repeat4-source.json"
+  cp "$co/settings.json" "$saved"
   before=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | sort)
   out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
   after=$(ls "$cfg"/settings.json.bak.* 2>/dev/null | sort)
@@ -2916,12 +2927,58 @@ settings_repeat_case4() {
   if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
     bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
   elif [ -z "$before" ] || [ "$after" != "$before" ]; then
-    bad "$name" "settings.json.bak.* set changed on a run where settings.json was already linked: before [$before] after [$after]"
+    bad "$name" "settings.json.bak.* set changed on a run that replaces a link: before [$before] after [$after]"
   elif [ "$(cat "$cfg/settings.json.bak.20260101000000.1001")" != '{"older": "first"}' ] || \
        [ "$(cat "$cfg/settings.json.bak.20260301000000.1002")" != '{"older": "second"}' ]; then
     bad "$name" "an old settings.json.bak.* changed content"
-  elif [ ! -L "$cfg/settings.json" ]; then
-    bad "$name" "settings.json is not a symlink after the repeat run"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is still a symlink after the repeat run, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
+  elif ! cmp -s "$co/settings.json" "$saved"; then
+    bad "$name" "the checkout's settings.json changed: the install wrote through the old link"
+  else
+    ok "$name"
+  fi
+  rm -rf "$h"
+}
+
+# settings_repeat4_edited: an old installer's link whose target holds an app edit. The edit differs from the source and
+# from the hash of the last write, so the repeat run backs it up to a settings.json.bak.* before it writes settings.json
+# in place. The target is a file of its own, not the checkout's, and must be left as it was.
+settings_repeat4_edited() {
+  name="settings_repeat4 (edited target): an old installer's link whose target holds an app edit is replaced by a regular copy, the edit is saved to settings.json.bak.* first, and the link's target is left as it was"
+  if [ "$SYMLINK_CAPABLE" != 1 ]; then
+    skip "$name" "$NO_SYMLINK_REASON"
+    return
+  fi
+  h=$(new_home); cfg="$h/.claude-cfg"; co="$work/settings_repeat4e-checkout"
+  make_checkout "$co" "# settings_repeat4 content"
+  cp "$INSTALL_SH" "$co/install.sh"
+
+  out1=$(run_local_install "$co" "$h" "$cfg"); rc1=$?
+  tgt="$work/settings_repeat4e-app-target.json"
+  printf '{"app": "edit"}\n' > "$tgt"
+  rm -f "$cfg/settings.json"
+  ln -s "$tgt" "$cfg/settings.json"
+  out2=$(run_local_install "$co" "$h" "$cfg"); rc2=$?
+  edit_bak=""
+  for f in "$cfg"/settings.json.bak.*; do
+    if [ -e "$f" ] && [ "$(cat "$f")" = '{"app": "edit"}' ]; then edit_bak="$f"; fi
+  done
+
+  if [ $rc1 -ne 0 ] || [ $rc2 -ne 0 ]; then
+    bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2: $out1 / $out2"
+  elif [ ! -e "$cfg/.claude-settings-installed" ]; then
+    bad "$name" "setup error: the first-run marker is missing, so run 2 was not a repeat run"
+  elif [ -z "$edit_bak" ]; then
+    bad "$name" "no settings.json.bak.* holds the app's edit: the link's target was replaced with no backup"
+  elif [ -L "$cfg/settings.json" ]; then
+    bad "$name" "settings.json is still a symlink after the repeat run, not a regular file"
+  elif ! cmp -s "$cfg/settings.json" "$co/settings.json"; then
+    bad "$name" "settings.json is not a copy of the checkout's settings.json"
+  elif [ "$(cat "$tgt")" != '{"app": "edit"}' ]; then
+    bad "$name" "the link's target changed: the install wrote through the old link"
   else
     ok "$name"
   fi
@@ -2929,17 +2986,18 @@ settings_repeat_case4() {
 }
 
 # ---- settings.json first-ever, clock and move cases ---------------------------------------------
-# The first local install moves a plain settings.json to settings.json.orig. Repeat installs back
-# it up to settings.json.bak.<stamp> and keep only the newest. A later install never prunes or
+# The first local install moves a plain settings.json to settings.json.orig. A repeat install backs
+# up an edited settings.json to settings.json.bak.<stamp> and keeps only the newest. A later install never prunes or
 # overwrites settings.json.orig. The stub bin below fixes the clock, so two runs share a stamp,
 # logs each settings.json.bak.* move, and can make that move fail.
 REAL_MV=$(command -v mv)
+REAL_CP=$(command -v cp)
 REAL_DATE=$(command -v date)
 
 # $1 = stub bin dir, $2 = log file for settings.json.bak.* destinations, $3 = ok or fail.
 # ln copies (copy mode: a repeat run finds a plain settings.json). date returns a fixed stamp.
-# mv logs its last argument when the source is a settings.json.bak.* path, and exits 1 in fail
-# mode. Every other mv call goes to the real mv.
+# mv and cp log their last argument when it is a settings.json.bak.* path, and exit 1 in fail
+# mode. The backup may be made by either, so both are stubbed. Every other call goes to the real tool.
 make_settings_bin() {
   bin="$1"; log="$2"; mode="$3"
   make_fake_ln_bin "$bin"
@@ -2961,7 +3019,18 @@ case "\$*" in
 esac
 exec "$REAL_MV" "\$@"
 EOF
-  chmod +x "$bin/date" "$bin/mv"
+  cat > "$bin/cp" <<EOF
+#!/bin/sh
+case "\$*" in
+  *settings.json.bak.*)
+    for a in "\$@"; do d="\$a"; done
+    printf '%s\n' "\$d" >> "$log"
+    [ "$mode" = fail ] && exit 1
+    ;;
+esac
+exec "$REAL_CP" "\$@"
+EOF
+  chmod +x "$bin/date" "$bin/mv" "$bin/cp"
 }
 
 # $1 = checkout, $2 = HOME, $3 = CLAUDE_CONFIG_DIR, $4 = stub bin dir placed first on PATH.
@@ -2970,7 +3039,7 @@ run_with_bin() {
 }
 
 orig_case1() {
-  name="orig1: copy-mode runs 2 and 3 leave the user's first settings.json in .orig and one settings.json.bak.*"
+  name="orig1: copy-mode runs 2 and 3 leave the user's first settings.json in .orig and no settings.json.bak.* (the copy was never edited)"
   h=$(new_home); cfg="$h/.claude-cfg"; co="$work/orig1-checkout"
   make_checkout "$co" "# orig1 content"
   cp "$INSTALL_SH" "$co/install.sh"
@@ -2989,8 +3058,8 @@ orig_case1() {
     bad "$name" "install.sh exited rc1=$rc1 rc2=$rc2 rc3=$rc3: $out1 / $out2 / $out3"
   elif [ "$orig" != '{"mine": 1}' ]; then
     bad "$name" "settings.json.orig holds [$orig], expected the user's own settings.json"
-  elif [ "$bak_count" != 1 ]; then
-    bad "$name" "expected one settings.json.bak.* after runs 2 and 3, found $bak_count"
+  elif [ "$bak_count" != 0 ]; then
+    bad "$name" "expected no settings.json.bak.* after runs 2 and 3 (nobody edited the copy), found $bak_count"
   else
     ok "$name"
   fi
