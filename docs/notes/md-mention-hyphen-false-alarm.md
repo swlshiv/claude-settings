@@ -1,0 +1,1 @@
+- md-mention-hyphen-false-alarm: MD_MENTION in lint/check_prompt_rule_ids.py reads a hyphenated word after plain "rule" as an id. "Use rule tokens-per-second here" reads as the id tokens-per-second. A false alarm; zero hits on the real tree. From PR 4328 (brief id lint), round 1 nit F4. Seen: 2026-12-05 x1
