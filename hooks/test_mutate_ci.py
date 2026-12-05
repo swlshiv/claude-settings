@@ -2772,5 +2772,94 @@ class GuardSearchClaimRowTests(unittest.TestCase):
                       "the row %s names no send-time family, so a mutant of the send check meets no family line" % (row,))
 
 
+# The class-level reach of a test file. Its one home is hooks/mutate_guard.py, beside suites_for_paths: the function
+# reached_test_classes(src, changed_lines) returns the set of class names a diff reaches. src is the test file's text;
+# changed_lines is the set of 1-based line numbers of src that the diff adds or edits. A class is reached when a changed
+# line lies inside it, when it inherits from a reached class, or when it names a changed module-level helper or constant.
+REACH_FN = "reached_test_classes"
+REACH_SRC = "\n".join([
+    "import unittest",
+    "",
+    "FAKE = '''class Fake(object):",
+    "'''",
+    "",
+    "",
+    "def helper(path):",
+    "    return path",
+    "",
+    "",
+    "class A(unittest.TestCase):",
+    "    def test_a(self):",
+    "        helper('x')",
+    "",
+    "",
+    "class B(A):",
+    "    def test_b(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class G(B):",
+    "    def test_g(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class C(unittest.TestCase):",
+    '    """Names helper here only: a docstring is no use."""',
+    "    def test_c(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class D(unittest.TestCase):",
+    "    def test_d(self):",
+    "        text = '#'; helper(text)  # don't stop the scan here",
+    "",
+])
+
+
+def reach_line(marker):
+    """The 1-based number of the one line of REACH_SRC that holds `marker`."""
+    hits = [n for n, line in enumerate(REACH_SRC.split("\n"), 1) if marker in line]
+    if len(hits) != 1:
+        raise ValueError(f"marker {marker!r} is on {len(hits)} lines of the fixture, not one")
+    return hits[0]
+
+
+class ReachedTestClasses(unittest.TestCase):
+    """The class-level reach over REACH_SRC. Each case names the lines a diff changes by a marker on each line."""
+
+    def reached(self, *markers):
+        """The classes reached when the lines holding `markers` change. Reads the function by name: a missing one fails here."""
+        fn = getattr(mutate_guard, REACH_FN, None)
+        self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
+        return set(fn(REACH_SRC, {reach_line(m) for m in markers}))
+
+    def test_a_change_inside_a_class_reaches_it_and_its_subclass(self):
+        self.assertEqual(self.reached("def test_b"), {"B", "G"}, "a change inside B does not reach B and its subclass G")
+
+    def test_a_change_inside_a_leaf_class_reaches_only_that_class(self):
+        self.assertEqual(self.reached("def test_c"), {"C"}, "a change inside the leaf class C reaches a class other than C")
+
+    def test_a_change_to_a_base_class_reaches_the_base_its_subclass_and_the_grandchild(self):
+        self.assertEqual(self.reached("def test_a"), {"A", "B", "G"},
+                         "a change inside A does not reach A, its subclass B and the grandchild G")
+
+    def test_a_change_to_a_helper_reaches_each_class_that_names_it_and_their_subclasses(self):
+        # C names helper only in its docstring, so C is not reached. D names it after a '#' in a string, and its comment has a
+        # lone quote: D is reached.
+        self.assertEqual(self.reached("return path"), {"A", "B", "G", "D"},
+                         "a change to helper does not reach each class that names it, their subclasses and D, or it reaches C")
+
+    def test_a_change_to_a_triple_quoted_class_line_reaches_no_class(self):
+        self.assertEqual(self.reached("FAKE = '''"), set(), "the class line inside FAKE's string is read as a class")
+
+    def test_a_change_outside_any_class_and_helper_reaches_nothing(self):
+        self.assertEqual(self.reached("import unittest"), set(), "a change outside any class and helper reaches a class")
+
+    def test_an_empty_diff_reaches_nothing(self):  # empty-state control
+        fn = getattr(mutate_guard, REACH_FN, None)
+        self.assertIsNotNone(fn, f"hooks/mutate_guard.py has no {REACH_FN}(src, changed_lines) for the class-level reach")
+        self.assertEqual(set(fn(REACH_SRC, set())), set(), "an empty diff reaches a class")
+
+
 if __name__ == "__main__":
     unittest.main()
