@@ -303,6 +303,16 @@ def generator(root, *args, cwd=None, flag_root=False, env=None):
     return proc.returncode, proc.stdout, proc.stderr
 
 
+def fixture_git(root, *args):
+    """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers.
+    Returns its stdout, stripped."""
+    env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
+    done = subprocess.run(["git", "-C", root, "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
+                           "-c", "user.email=fixture@example.invalid", *args],
+                          check=True, env=env, capture_output=True, text=True, timeout=60)
+    return done.stdout.strip()
+
+
 # Text markers the SessionStart refresh must keep: the remote exit, the fast-forward-only move of
 # main, and the pin helper it runs. It must not contain stash, reset, switch, checkout, --force or a
 # force refspec. Behaviour is pinned by the cases in merge/test_install_from_main.sh; no case runs
@@ -1428,6 +1438,26 @@ class RecordsStale(Tree):
                 self.assertEqual(code, 1, "a stale page is waived on %s:\n%s%s" % (name, out, err))
                 self.assertIn("docs/records.md", out + err, name)
 
+    # git does not track a page that .gitignore lists, so the check reads the file on disk as missing. A tracked page,
+    # listed or not, is still read: a stale one is refused.
+    def test_b17_an_ignored_untracked_page_counts_as_missing_and_a_tracked_one_is_stale(self):
+        cases = (("tracked, and stale", None, False, 1),
+                 ("tracked though .gitignore lists it, and stale", "docs/records.md\n", True, 1),
+                 ("listed in .gitignore and untracked, and stale", "docs/records.md\n", False, 0))
+        for name, ignore, forced, want in cases:
+            with self.subTest(name):
+                root = self.published()
+                if ignore is not None:
+                    put(root, ".gitignore", ignore)
+                fixture_git(root, "init", "-q")
+                if forced:
+                    fixture_git(root, "add", "-f", "docs/records.md")
+                fixture_git(root, "add", "-A")
+                fixture_git(root, "commit", "-q", "--no-verify", "-m", "pages")
+                put(root, "debts/new-gap.md", DEBT.replace("Gap one", "New gap"))  # the page on disk is now stale
+                code, out, err = generator(root, "--check")
+                self.assertEqual(code, want, "%s: exit %d, want %d:\n%s%s" % (name, code, want, out, err))
+
 
 NOT_HISTORY = [
     ("mid-sentence no longer", "# Old thing", "The guard no longer crashes when the key is missing."),
@@ -2538,11 +2568,8 @@ class ConceptPage(unittest.TestCase):
     FIXTURE_PAGE = "docs/concepts/x.md"
 
     def git(self, root, *args):
-        """One git start in the fixture repo `root`, without the variables ruled_store strips, so an outer repo never answers."""
-        env = {key: value for key, value in os.environ.items() if key not in hook_catalog.ruled_store.STRIPPED}
-        subprocess.run(["git", "-C", root, "-c", "commit.gpgsign=false", "-c", "user.name=fixture",
-                        "-c", "user.email=fixture@example.invalid", *args],
-                       check=True, env=env, capture_output=True, timeout=60)
+        """One git start in the fixture repo `root`, as fixture_git runs it."""
+        fixture_git(root, *args)
 
     def store_repo(self, files, rulings):
         """A fixture repo with `files` in its working tree, and origin/roadmap a ref of its own that holds each ruling
