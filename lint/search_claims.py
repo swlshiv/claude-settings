@@ -24,6 +24,7 @@ only for a reply that carries a Sheet check line or asks a question that says no
 search, which reads each file of the stores once (see decision search-claim-matches-search).
 """
 import fnmatch
+import json
 import os
 import re
 import sys
@@ -37,8 +38,11 @@ from _transcript import result_text, tool_results, tool_uses
 # says its path covers the open sheet, `pr_all` says it lists pull requests in every state, `lenient` says an exit code 1
 # is a valid result (a grep). Only an item-search call sets the last two: `roots` is the set of word roots it searched,
 # and `zero` says its printed last line was `0 hits`; `stores` is the tuple of store labels that line printed. Only a Search
-# with `zero` backs a none.
-Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores", defaults=(None, False, None))
+# with `zero` backs a none. `branch` says the search reads branches or main (git log -S/-G/--grep, git grep, a branch
+# listing, a grep of a git show): for a listing of every branch, `words` is None and it holds every word. `pr_state` is
+# "open" or "closed" for a pull-request listing of that one state; an open one and a closed one together list every state.
+Search = namedtuple("Search", "words sheet pr_all lenient roots zero stores branch pr_state",
+                    defaults=(None, False, None, False, None))
 # A claim: the line, each term as a set of word stems, and whether the line's result says none.
 Claim = namedtuple("Claim", "line terms none")
 
@@ -255,6 +259,23 @@ def _pr_all_listing(tokens):
     return False
 
 
+def _pr_state_listing(tokens):
+    """"open" or "closed" when the call is a `gh pr list` or `gh search prs` of that one state, else None. A `merged` state
+    (`--state merged`, `is:merged`) gives None, so it counts toward neither half of an open and closed pair; _pr_all_listing
+    still reads a `gh search prs` with no open or closed term, `is:merged` included, as every state."""
+    if os.path.basename(tokens[0]).lower() not in ("gh", "gh.exe"):
+        return None
+    rest = tokens[1:]
+    joined = " ".join(rest)
+    if rest[:2] == ["pr", "list"]:
+        found = re.search(r"(?:--state[= ]|-s[= ]?)(open|closed)(?!\w)", joined)
+    elif rest[:2] == ["search", "prs"]:
+        found = re.search(r"(?:--state[= ]|is:)(open|closed)(?!\w)", joined)
+    else:
+        return None
+    return found.group(1) if found else None
+
+
 LEDGER_DIR_IN_PATH_RE = re.compile(r"(?:^|/)ledger/")
 SHEET_SAMPLES = ("ledger/claude-settings-open-work.md", "x/ledger/claude-settings-open-work.md")  # files a glob may match
 
@@ -292,6 +313,28 @@ def _segment_hit(segment, tokens, guard_core):
     return hit
 
 
+BRANCH_LIST_FLAGS = frozenset(("-a", "--all", "-r", "--remotes"))
+BRANCH_WHOLE_SUBS = frozenset(("for-each-ref", "ls-remote"))  # each lists refs, with no word filter of its own
+
+
+def _branch_listing(segment, guard_core):
+    """(words,) when the segment lists the branches, else None. `words` is None for a whole listing: `git branch -a` or
+    `-r` with no pattern, `git for-each-ref`, `git ls-remote`. A `git branch -a <pattern>` holds the pattern's words."""
+    for sub, args in guard_core.git_calls(segment):
+        if sub in BRANCH_WHOLE_SUBS:
+            return (None,)
+        if sub == "branch" and any(a in BRANCH_LIST_FLAGS for a in args):
+            patterns = [a for a in args if not a.startswith("-")]
+            return (frozenset().union(*(pattern_words(p) for p in patterns)) if patterns else None,)
+    return None
+
+
+def _git_show_of_ref(segment, guard_core):
+    """True when the segment is a `git show <ref>:<path>`, the read of one file of a ref that a grep may filter."""
+    return any(sub == "show" and any(":" in a and not a.startswith("-") for a in args)
+               for sub, args in guard_core.git_calls(segment))
+
+
 def _tokens(segment, guard_core):
     tokens = guard_core.segment_tokens(segment) or segment.split()
     return [t for i, t in enumerate(tokens) if not (i == 0 and re.fullmatch(r"\w+=\S*", t))] or tokens
@@ -308,7 +351,7 @@ def _shell_searches(command):
     segments = guard_core.split_segments(command, ends)
     if len(ends) != len(segments):
         ends = [""] * len(segments)
-    words, hits = [], []
+    words, hits, listings = [], [], {}
     for index, segment in enumerate(segments):
         tokens = _tokens(segment, guard_core)
         flat = _tokens(segment.replace("\\", "/"), guard_core) if "\\" in segment else tokens
@@ -323,14 +366,23 @@ def _shell_searches(command):
                 hit = ((patterns, values, paths + flat_hit[0][2]), lenient, reads_pipe)
         if hit:
             hits.append((index, hit))
-        elif _pr_all_listing(tokens):
+        elif _pr_all_listing(tokens) or _pr_state_listing(tokens):
             hits.append((index, tokens))
+        else:
+            listing = _branch_listing(segment, guard_core)
+            if listing:
+                listings[index] = listing[0]
     found = []
+    for index, words_held in listings.items():
+        # A listing piped into a grep is read through that grep, which holds the words.
+        if not (ends[index] == "|" and any(i == index + 1 and not isinstance(h, list) for i, h in hits)):
+            found.append(Search(words_held, False, False, True, branch=True))
     for index, hit in hits:
         if isinstance(hit, list):
-            found.append(Search(words_of(" ".join(hit)), False, True, False))
+            found.append(Search(words_of(" ".join(hit)), False, _pr_all_listing(hit), False, pr_state=_pr_state_listing(hit)))
             continue
         (patterns, _, paths), lenient, reads_pipe = hit
+        branch = os.path.basename(_tokens(segments[index], guard_core)[0]).lower() in ("git", "git.exe")
         if paths or not reads_pipe:
             sheet = _names_sheet(paths)
         else:
@@ -338,9 +390,30 @@ def _shell_searches(command):
             while index > 0 and ends[index - 1] == "|":
                 index -= 1
                 fed += words[index]
+                branch = branch or _git_show_of_ref(segments[index], guard_core) or index in listings
             sheet = _names_sheet(fed, directory=False)
-        found.append(Search(frozenset().union(*(pattern_words(p) for p in patterns)), sheet, False, lenient))
+        found.append(Search(frozenset().union(*(pattern_words(p) for p in patterns)), sheet, False, lenient, branch=branch))
     return found
+
+
+MCP_GITHUB_PREFIXES = ("mcp__github__", "mcp__plugin_github_github__")  # the cloud session's GitHub tools and its own connector's; a pull-request search there stands for gh
+MCP_PR_STATE_RE = re.compile(r"(?:state\W+|is:)(?:open|closed)\b")
+
+
+def _mcp_pr_search(name, data):
+    """The Search of a GitHub MCP call that lists or searches pull requests in every state, else []. A search is every
+    state unless its text says open or closed. A list is every state only when its state says all (it defaults to open)."""
+    low = name.lower()
+    if "pull" not in low:
+        return []
+    text = json.dumps(data, default=str).lower()
+    if "search" in low:
+        every = not MCP_PR_STATE_RE.search(text)
+    elif "list" in low:
+        every = bool(re.search(r'"state":\s*"all"', text))
+    else:
+        return []
+    return [Search(words_of(text), False, True, False)] if every else []
 
 
 def _calls(use):
@@ -358,6 +431,8 @@ def _calls(use):
         return [Search(None, _names_sheet([str(data.get("file_path") or "")], directory=False), False, True)]
     if name in ("Bash", "PowerShell") and isinstance(data.get("command"), str):
         return _shell_searches(data["command"])
+    if isinstance(name, str) and name.startswith(MCP_GITHUB_PREFIXES):
+        return _mcp_pr_search(name, data)
     return []
 
 
@@ -580,8 +655,50 @@ def added_gripes(before, after):
 
 
 def every_state_pr_search(claims, found):
-    """True when a Search in `found` lists pull requests in every state and holds each word of a term of one of `claims`."""
-    return any(s.pr_all and term <= s.words for s in found if s.words for claim in claims for term in claim.terms)
+    """True when `found` lists pull requests in every state and holds each word of a term of one of `claims`: one listing of
+    every state, or one open and one closed listing that each hold the words."""
+    return any(_pr_every_state(term, found) for claim in claims for term in claim.terms)
+
+
+def _pr_every_state(term, found):
+    held = [s for s in found if s.words and term <= s.words]
+    return any(s.pr_all for s in held) or {"open", "closed"} <= {s.pr_state for s in held}
+
+
+NONE_FOR_RE = re.compile(r"none\s+found\s+for\s+(?P<words>\S.*)$", re.I)
+
+
+def none_claim(text):
+    """The Claim of a Prior work line's text that reads `none found for <words>`, else None. A `(...)` group is cut from the
+    words, an em dash ends them, and they are cut into terms as a Sheet check line cuts them. A bare `none found` names no words, so it makes no claim."""
+    found = NONE_FOR_RE.match(text.strip())
+    if not found or PLACEHOLDER_RE.search(found.group("words")):
+        return None
+    import guard_merge  # hooks/guard_merge.py: the one home of the cut of a parenthesised qualifier
+    words = guard_merge._PRIOR_WORK_QUALIFIER.sub(" ", found.group("words")).split("\u2014", 1)[0]  # an em dash starts a tail
+    terms = [t for t in (words_of(piece, True) for piece in TERM_SPLIT_RE.split(words.replace("`", ""))) if t]
+    return Claim(text.strip(), terms, True) if terms else None
+
+
+def branch_or_main_search(claims, found):
+    """True when a Search in `found` reads branches or main and holds each word of a term of one of `claims`: a listing of
+    every branch holds every word."""
+    return any(s.branch and (s.words is None or term <= s.words) for s in found for claim in claims for term in claim.terms)
+
+
+def none_backed(claim, found):
+    """True when `found` shows both searches that back a none of pull requests, branches and main: for each term of `claim`,
+    an every-state pull-request listing (every_state_pr_search) and a branch or main search (branch_or_main_search)."""
+    return all(every_state_pr_search([claim._replace(terms=[term])], found)
+               and branch_or_main_search([claim._replace(terms=[term])], found) for term in claim.terms)
+
+
+def suite_none_backed(claim, found):
+    """True when each term of `claim` has an item-search of a test suite (a store that is a test path) that printed
+    `0 hits` and was no wider than the term (_holds). A pull-request or branch search backs no none of a test case."""
+    import guard_paths  # hooks/guard_paths.py: the one home of what a test path is
+    return all(any(s.zero and s.stores and any(guard_paths.is_test_rel(label) for label in s.stores) and _holds(term, s, True)
+                   for s in found) for term in claim.terms)
 
 
 # ---- the item-search tool (bin/item-search): plain words over the stores that hold a repo's items

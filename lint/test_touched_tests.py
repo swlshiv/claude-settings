@@ -85,7 +85,7 @@ def git(cwd, *args):
 def write(root, rel, text):
     full = os.path.join(root, *rel.split("/"))
     os.makedirs(os.path.dirname(full), exist_ok=True)
-    with open(full, "w") as f:
+    with open(full, "w", encoding="utf-8") as f:  # a real test_merge.py holds characters the Windows code page lacks
         f.write(text)
 
 
@@ -1892,6 +1892,209 @@ class PosixOnlyInHeavySuites(SelectorBase):
         src = (HEAD + CLASS + "    def test_stop_group(self):\n" + '        note = "# runs on POSIX only"\n'
                + "        os.killpg(0, signal.SIGTERM)\n")
         self.fails_at(POSIX_PATH, src, "os.killpg(0, signal.SIGTERM)", "os.killpg")
+
+
+# The Linux leg's class units of merge/test_merge.py. A HEAVY suite is never listed whole on Linux: the leg lists one unit,
+# `merge/test_merge.py::<Class>`, for each reached class. A class is reached when the diff changes a line inside it, when it
+# inherits from a reached class (directly or through a chain), or when it names a changed module-level helper or constant.
+# A helper's reach runs to the classes that name it and to their subclasses. The Windows and macOS legs keep the HEAVY skip.
+MERGE = "merge/test_merge.py"
+UNIT = MERGE + "::"
+MERGE_CLASS_BASE = "\n".join([
+    "import unittest",
+    "",
+    "",
+    "FAKE_RECORDS = '''class Fake(object):",
+    "def put_lf(path, text):",
+    "'''",
+    "",
+    "",
+    "def put_lf(path, text):",
+    "    return text",
+    "",
+    "",
+    "class RecordsEnv(unittest.TestCase):",
+    "    def test_env(self):",
+    "        put_lf('a', FAKE_RECORDS)",
+    "",
+    "    def tearDown(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class RecordsRebuild(RecordsEnv):",
+    "    def test_rebuild(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class RecordsGrand(RecordsRebuild):",
+    "    def test_grand(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class Unrelated(unittest.TestCase):",
+    '    """Names put_lf in this docstring only, which is no use of it."""',
+    "",
+    "    def test_unrelated(self):",
+    "        self.assertTrue(True)",
+    "",
+    "",
+    "class Quoted(unittest.TestCase):",
+    "    def test_quoted(self):",
+    "        text = '#'; put_lf('c', text)  # don't stop the scan here",
+    "",
+])
+# The fixture runs the file on all three OS jobs, so a leg that lists it shows here.
+MERGE_CHECKS = ("name: fixture checks\non: pull_request\njobs:\n"
+                "  windows:\n    runs-on: windows-latest\n    steps:\n      - run: python3 merge/test_merge.py\n"
+                "  linux:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 merge/test_merge.py\n"
+                "  macos:\n    runs-on: macos-latest\n    steps:\n      - run: python3 merge/test_merge.py\n")
+REPO_ROOT = os.path.abspath(os.path.join(HERE, ".."))
+# A real-history diff of merge/test_merge.py between two commits that are both ancestors of main.
+PR_4285_BASE = "e2be7471d1"
+PR_4285_HEAD = "b800dc15d"
+
+
+def edit_line(text, marker, suffix=" # edited"):
+    """`text` with the one line that holds `marker` changed: `suffix` is added at its end."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if marker in line]
+    if len(hits) != 1:
+        raise ValueError(f"marker {marker!r} is on {len(hits)} lines of the fixture, not one")
+    lines[hits[0]] += suffix
+    return "\n".join(lines)
+
+
+def delete_blank_after(text, marker):
+    """`text` with the one blank line that follows the line holding `marker` removed: a hunk that only deletes lines."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if marker in line]
+    if len(hits) != 1 or lines[hits[0] + 1] != "":
+        raise ValueError(f"marker {marker!r} is not on one line followed by a blank line")
+    del lines[hits[0] + 1]
+    return "\n".join(lines)
+
+
+def delete_def_and_body(text, def_line, count=2):
+    """`text` with the one line `def_line` and the `count` - 1 lines after it removed: a method at the end of a class, its blank
+    lines kept (the default), or a whole class when `count` is the class's line count."""
+    lines = text.split("\n")
+    hits = [i for i, line in enumerate(lines) if line == def_line]
+    if len(hits) != 1:
+        raise ValueError(f"line {def_line!r} is on {len(hits)} lines of the fixture, not one")
+    del lines[hits[0]:hits[0] + count]
+    return "\n".join(lines)
+
+
+class MergeClassUnits(SelectorBase):
+    """The Linux leg's class units for a change to merge/test_merge.py. Each case edits one line of MERGE_CLASS_BASE."""
+
+    def linux_units(self, outputs):
+        """The files the ubuntu-latest matrix entries list, across the shards, sorted."""
+        self.assertIn("matrix", outputs, f"no matrix= line in GITHUB_OUTPUT: {outputs}")
+        return sorted(f for e in self.include_entries(outputs["matrix"]) if e["os"] == "ubuntu-latest" for f in e["files"])
+
+    def run_edit(self, marker):
+        """Run the selector on MERGE_CLASS_BASE with the line that holds `marker` edited. -> (outputs, stdout)."""
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        return self.run_outputs(base, {MERGE: edit_line(MERGE_CLASS_BASE, marker)})
+
+    def assert_linux_units(self, marker, classes):
+        """A change at `marker` lists exactly the units of `classes` on Linux, and no other unit or whole file."""
+        outputs, _ = self.run_edit(marker)
+        want = sorted(UNIT + name for name in classes)
+        self.assertEqual(self.linux_units(outputs), want,
+                         f"a change at {marker!r} lists the wrong Linux units: {outputs.get('matrix')}")
+
+    def test_a_change_inside_a_class_lists_that_class_and_its_subclass_on_linux(self):
+        self.assert_linux_units("def test_rebuild", ["RecordsRebuild", "RecordsGrand"])
+
+    def test_a_change_inside_a_leaf_class_lists_only_that_class_on_linux(self):
+        self.assert_linux_units("def test_unrelated", ["Unrelated"])
+
+    def test_a_change_to_a_base_class_lists_the_base_its_subclass_and_the_grandchild_on_linux(self):
+        self.assert_linux_units("def test_env", ["RecordsEnv", "RecordsRebuild", "RecordsGrand"])
+
+    def test_a_change_to_a_helper_lists_each_class_that_names_it_and_their_subclasses_on_linux(self):
+        # Unrelated names put_lf only in a docstring, and Fake is text inside FAKE_RECORDS: neither is listed.
+        # Quoted names put_lf after a '#' inside a string, and its comment holds a lone quote: it is listed.
+        self.assert_linux_units("return text", ["RecordsEnv", "RecordsRebuild", "RecordsGrand", "Quoted"])
+
+    def test_a_change_to_a_constant_lists_the_classes_that_name_it_and_no_class_in_its_text(self):
+        # The class line inside FAKE_RECORDS is text, not a class: no unit merge/test_merge.py::Fake.
+        self.assert_linux_units("FAKE_RECORDS = '''", ["RecordsEnv", "RecordsRebuild", "RecordsGrand"])
+
+    def test_a_change_outside_any_class_and_helper_lists_no_class_unit(self):  # control: green on the old code
+        self.assert_linux_units("import unittest", [])
+
+    def test_an_empty_diff_lists_no_class_unit(self):  # control: green on the old code
+        outputs, _ = self.run_outputs(with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS))
+        self.assertEqual(self.linux_units(outputs), [], f"an empty diff lists Linux units: {outputs.get('matrix')}")
+
+    def test_the_log_names_each_linux_unit_it_runs(self):
+        _, stdout = self.run_edit("def test_rebuild")
+        for name in ("RecordsRebuild", "RecordsGrand"):
+            self.assertIn(f"run {UNIT}{name} on linux", stdout, f"the log does not name the Linux unit {UNIT}{name}: {stdout}")
+
+    def test_the_whole_file_is_never_a_linux_unit_and_windows_and_macos_keep_the_heavy_skip(self):  # control: green on the old code
+        outputs, stdout = self.run_edit("def test_rebuild")
+        self.assertNotIn(MERGE, self.linux_units(outputs), "the whole merge/test_merge.py is listed as one Linux unit")
+        windows, macos = self.os_lists(outputs)
+        self.assertEqual(windows, [], f"the Windows leg lists merge/test_merge.py, which is HEAVY: {outputs}")
+        self.assertEqual(macos, [], f"the macOS leg lists merge/test_merge.py, which is HEAVY: {outputs}")
+        self.assertTrue(named(stdout, MERGE, HEAVY_KEY), "the log does not name merge/test_merge.py with its HEAVY reason")
+
+    def test_a_hunk_that_only_deletes_lines_inside_a_class_lists_that_class_on_linux(self):
+        # The hunk adds no line, so only the deleted line's place in the new file says which class it sat in.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_blank_after(MERGE_CLASS_BASE, 'no use of it."""')})
+        self.assertEqual(self.linux_units(outputs), [UNIT + "Unrelated"],
+                         f"a hunk that only deletes lines inside Unrelated lists no unit for it: {outputs.get('matrix')}")
+
+    def test_a_hunk_that_deletes_a_base_class_last_method_lists_the_base_and_its_subclasses_on_linux(self):
+        # Git puts the hunk at the blank line before the deleted method. With the method gone, that blank lies after
+        # RecordsEnv's last statement, outside its span, so the class and its subclasses are listed only if the blank counts.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "    def tearDown(self):")})
+        units = self.linux_units(outputs)
+        want = sorted(UNIT + name for name in ("RecordsEnv", "RecordsRebuild", "RecordsGrand"))
+        self.assertEqual(units, want,
+                         f"deleting RecordsEnv's last method lists {units}, not the base and its subclasses {want}: {outputs.get('matrix')}")
+
+    def test_a_class_that_loses_its_only_test_method_has_no_unit_on_linux(self):
+        # RecordsEnv keeps tearDown and loses test_env, its only test: a unit for it would run no test and exit 5.
+        # Its subclasses still hold tests, so they stay listed.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "    def test_env(self):")})
+        units = self.linux_units(outputs)
+        self.assertNotIn(UNIT + "RecordsEnv", units,
+                         f"RecordsEnv has no test left, yet its unit is listed on Linux (a unit with zero tests exits 5): {units}")
+        want = sorted(UNIT + name for name in ("RecordsRebuild", "RecordsGrand"))
+        self.assertEqual(units, want, f"the subclasses that still hold tests are not the listed Linux units: {units}")
+
+    def test_a_class_deleted_whole_has_no_unit_on_linux(self):
+        # Unrelated is deleted and no class of that name remains, so no unit may name it: its unit would run no class.
+        # The seven lines are its class line, docstring, blank, test, body and the two blanks after it.
+        base = with_checks({MERGE: MERGE_CLASS_BASE}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: delete_def_and_body(MERGE_CLASS_BASE, "class Unrelated(unittest.TestCase):", count=7)})
+        units = self.linux_units(outputs)
+        self.assertNotIn(UNIT + "Unrelated", units,
+                         f"the deleted class Unrelated still has a Linux unit, though no class of that name remains: {units}")
+
+    def git_blob(self, sha):
+        """merge/test_merge.py as it is at `sha`, read from this checkout. A missing commit skips the case by name."""
+        r = subprocess.run(["git", "-C", REPO_ROOT, "show", f"{sha}:{MERGE}"], capture_output=True)
+        if r.returncode:
+            self.skipTest(f"{sha} is not in this checkout, so {MERGE} at that commit cannot be read: "
+                          f"{r.stderr.decode('utf-8', 'replace').strip()}")
+        return r.stdout.decode("utf-8", "replace")
+
+    def test_pr_4285_on_its_real_history_lists_recordsrebuild_on_linux(self):
+        base = with_checks({MERGE: self.git_blob(PR_4285_BASE)}, MERGE_CHECKS)
+        outputs, _ = self.run_outputs(base, {MERGE: self.git_blob(PR_4285_HEAD)})
+        units = self.linux_units(outputs)
+        self.assertIn(UNIT + "RecordsRebuild", units,
+                      f"PR 4285's test_merge.py diff lists no RecordsRebuild unit on Linux: {units}")
+        self.assertNotIn(MERGE, units, "PR 4285's test_merge.py diff lists the whole file as one Linux unit")
 
 
 if __name__ == "__main__":
