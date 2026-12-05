@@ -2133,10 +2133,15 @@ case67() {
 # ---- Case 68: a run from a clone the live install does not name is refused; the install and the disk stay ----
 # The live install names clone A, as A's first install left it: a link to A's pin (mode link, an older install's
 # act), or a regular settings.json that A's install wrote in place (mode file, the install's act now). A run from
-# clone B must not move it: it must exit non-zero and run no install.
+# clone B must not move it: it must exit non-zero and run no install. The file-mode rows after it are the runs that
+# must still install: a rerun from clone A, a rerun from a linked worktree of A, and a regular settings.json that no
+# clone record names.
 case68() {
   refused_from_clone_b link
   refused_from_clone_b file
+  allowed_file_rerun root
+  allowed_file_rerun worktree
+  allowed_file_no_record
 }
 
 # refuse_names_a MODE DIR CFG: true when the live install names clone A ($DIR/clonea). Mode link: the link names A's
@@ -2174,6 +2179,48 @@ refused_from_clone_b() {
   else
     ok "$name"
   fi
+}
+
+# allowed_file_rerun KIND: clone A installs, then A reruns (KIND root), or a linked worktree of A reruns (KIND worktree).
+# Both runs come from clone A, so the record must not refuse them: exit 0, the install runs from A's pin, and the
+# record still names A. The setup check comes first, so a rerun that passes is a rerun past a record that names A.
+allowed_file_rerun() {
+  kind="$1"
+  name="case68 (file, same clone, $kind): a rerun from clone A, or from a linked worktree of A, is allowed, the install runs from A's pin, and the record still names A"
+  d="$work/case68-same-$kind"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$h"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" file
+  run_live "$d/clonea"
+  if [ "$rc" -ne 0 ] || [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" != "$(realpwd "$d/clonea/.git")" ]; then
+    bad "$name" "setup: the first install from clone A did not record clone A (exit $rc): $out"; return
+  fi
+  rm -f "$d/clonea-live/ran-sh.txt"
+  if [ "$kind" = worktree ]; then
+    git -C "$d/clonea" worktree add -q -b lane "$d/linked"
+    run_live "$d/linked"
+  else
+    run_live "$d/clonea"
+  fi
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; the rerun exited $rc: $out"
+  [ -e "$d/clonea-live/ran-sh.txt" ] || why="$why; the install did not run from clone A's pin"
+  [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" = "$(realpwd "$d/clonea/.git")" ] || why="$why; the record no longer names clone A"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
+}
+
+# allowed_file_no_record: a regular settings.json that no clone record names is no refusal. The run from clone A
+# installs and writes the record, as a first install does.
+allowed_file_no_record() {
+  name="case68 (file, no record): a regular settings.json that no clone record names does not refuse a run from clone A; the install runs and the record names A"
+  d="$work/case68-norecord"; h="$d/home"; cfg="$h/.claude-cfg"; mkdir -p "$cfg"; SHIM="$d/shim"; make_shim "$SHIM"
+  live_clone "$d/clonea" file
+  printf '{"person": 1}\n' > "$cfg/settings.json"
+  if [ -e "$cfg/state/settings-clone" ]; then bad "$name" "setup: a clone record exists before the first run"; return; fi
+  run_live "$d/clonea"
+  why=""
+  [ "$rc" -eq 0 ] || why="$why; the run exited $rc: $out"
+  [ -e "$d/clonea-live/ran-sh.txt" ] || why="$why; the install did not run from clone A's pin"
+  [ "$(cat "$cfg/state/settings-clone" 2>/dev/null)" = "$(realpwd "$d/clonea/.git")" ] || why="$why; the record does not name clone A"
+  if [ -z "$why" ]; then ok "$name"; else bad "$name" "${why#; }"; fi
 }
 
 # ---- Case 69: a run from the clone the live link names still installs from its pin ----
