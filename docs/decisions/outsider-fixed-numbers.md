@@ -114,7 +114,7 @@ The six:
 The three: `local_time`'s model ask and override ask (`hooks/call_judge.py`, `model_ask` and `override_ask`, 20 s) and its
 scope read (`opus_scope`, 8 s). The typed-prompt hook keeps its 30 s limit. This is the Mac lane's pick 93a, not an owner ruling.
 
-Each of the six takes the row less its margin row, less the seconds since its hook started (`limits.judge_seconds_left`).
+Each of the six takes the row less its margin row, less the seconds since its hook started (`limits.judge_seconds_left`). The SendMessage wording call ends a further 5 s before that, by its own margin row.
 The spawn check, the reply judge and the prose judge take the row whole.
 
 Pick 92b (the Sim Manager's pick, not an owner ruling): a flat 600 s. No limit goes above the row, because the app's
