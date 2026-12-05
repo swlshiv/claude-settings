@@ -28,7 +28,7 @@
       "source": "https://code.claude.com/docs/en/hooks.md, Common fields, row timeout: \"Defaults: 600 for command, http, and mcp_tool; 30 for prompt; 60 for agent.\"",
       "date": "2026-12-02",
       "source_kind": "outside-doc",
-      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), except local_time on UserPromptSubmit, which keeps its present 30 s (the Mac lane's pick 93a of 02:57 CST Dec 4, 2026, not an owner ruling; the owner was told and may overrule). The judges that fail open on a timeout read it for their own call too, except the send-message judge, whose inner limits stay fixed until the second PR because its wording check can hold a refusal while the busy call runs (the Sim Manager's pick, not an owner ruling). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
+      "note": "The default timeout of a command hook. The PreToolUse guard hook in settings.json carries it (ruling 58b), and so does each command hook that makes a model-judge call (ruling 86e, owner, 01:38 CST Dec 4 2026: \"86e approved and we follow up later\"), except local_time on UserPromptSubmit, which keeps its present 30 s (the Mac lane's pick 93a of 02:57 CST Dec 4, 2026, not an owner ruling; the owner was told and may overrule). The judges that fail open on a timeout read it whole for their own call too. The six calls that refuse or can hold a refusal (the question and page reviewer, the past-ruling vetter, the feedback repeat check, the SendMessage busy and wording calls) read it less a judge-margin row and less the time since their hook started (limits.judge_seconds_left), so a judge's own refusal prints before the app's cut (owner, 09:26 CST Dec 4, 2026, ruling 92: \"just ensure they're not timing out as in bandaid for now and then we measure and cut as we can\"; the flat 600 s is pick 92b, not an owner ruling). A stuck judge call can hold one Stop or one tool call for up to this many seconds."
     },
     {
       "id": "compaction-blocking-margin",
@@ -170,6 +170,61 @@
       ],
       "enforced": true,
       "verified": true
+    },
+    {
+      "id": "judge-margin-question",
+      "value": 5,
+      "unit": "s",
+      "samples": 67,
+      "imposer": "post-call work of a judge hook and its guard.log lock wait, measured",
+      "source": "Post-call work of the judge hooks (the checks that run after the model call, one override read, the guard.log writes), timed over the existing fixture cases, n = 67 samples, 2026-12-04: median 0.0001 s, max 0.0025 s. Each guard.log line waits at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s) for its lock before it is written unlocked. Lines written after the call: 2 (the judge-call line, then the refusal's line), so 2 x 2.0 s = 4 s, rounded up to 5 s.",
+      "date": "2026-12-04",
+      "source_kind": "outside-measured",
+      "note": "Seconds the hook keeps back from the command-hook-timeout row for the work after the AskUserQuestion and ArtifactData reviewer's model call (hooks/call_judge.py): one override read and two guard.log lines. The call waits the row less this margin less the time since the hook started (limits.judge_seconds_left), so its own Unvetted refusal prints before the app's cut. The lock wait is a stated bound, not a measure; the work is measured."
+    },
+    {
+      "id": "judge-margin-past-ruling",
+      "value": 60,
+      "unit": "s",
+      "samples": 67,
+      "imposer": "post-call work of a judge hook and its guard.log lock wait, measured",
+      "source": "Post-call work of the judge hooks (the checks that run after the model call, one override read, the guard.log writes), timed over the existing fixture cases, n = 67 samples, 2026-12-04: median 0.0001 s, max 0.0025 s. Each guard.log line waits at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s) for its lock before it is written unlocked. Lines written after the call: 2 for the vetter itself (the judge-call line, then the refusal's line), and up to 5 in all across the Stop checks after the call, so 5 x 2.0 s = 10 s. With 50 s of git reads (five reads at 10 s each) the margin is 60 s.",
+      "date": "2026-12-04",
+      "source_kind": "outside-measured",
+      "note": "Seconds the hook keeps back for the Stop work after the past-ruling vetter's call (lint/report_guard.py past_ruling_problem): the later Stop checks, whose longest budget is five git reads at 10 s each, then up to five guard.log lines. Unmeasured: the 50 s and the 10 s are stated budgets, not measures; only the work after the call is measured (the sample above). The margin keeps the vetter's own Unvetted refusal ahead of the app's cut."
+    },
+    {
+      "id": "judge-margin-repeat-check",
+      "value": 5,
+      "unit": "s",
+      "samples": 67,
+      "imposer": "post-call work of a judge hook and its guard.log lock wait, measured",
+      "source": "Post-call work of the judge hooks (the checks that run after the model call, one override read, the guard.log writes), timed over the existing fixture cases, n = 67 samples, 2026-12-04: median 0.0001 s, max 0.0025 s. Each guard.log line waits at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s) for its lock before it is written unlocked. Lines written after the call: 2 (the judge-call line, then one more line of the Stop), so 2 x 2.0 s = 4 s, rounded up to 5 s.",
+      "date": "2026-12-04",
+      "source_kind": "outside-measured",
+      "note": "Seconds the hook keeps back for the work after the feedback repeat check's model call (hooks/feedback_guard.py judge): the item marks and the Stop's output. The call waits the row less this margin less the time since the hook started. The lock wait is a stated bound, not a measure; the work is measured."
+    },
+    {
+      "id": "judge-margin-send-busy",
+      "value": 5,
+      "unit": "s",
+      "samples": 67,
+      "imposer": "post-call work of a judge hook and its guard.log lock wait, measured",
+      "source": "Post-call work of the judge hooks (the checks that run after the model call, one override read, the guard.log writes), timed over the existing fixture cases, n = 67 samples, 2026-12-04: median 0.0001 s, max 0.0025 s. Each guard.log line waits at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s) for its lock before it is written unlocked. Lines written after the call: 2 (the busy call's judge-call line, then the refusal's line), so 2 x 2.0 s = 4 s, rounded up to 5 s.",
+      "date": "2026-12-04",
+      "source_kind": "outside-measured",
+      "note": "Seconds the hook keeps back from the command-hook-timeout row for the SendMessage busy call (hooks/sendmessage_state.py): the deadline is the row less this margin, and the busy call, the wording call and the join all end by it. The lock wait is a stated bound, not a measure; the work is measured."
+    },
+    {
+      "id": "judge-margin-send-wording",
+      "value": 5,
+      "unit": "s",
+      "samples": 67,
+      "imposer": "post-call work of a judge hook and its guard.log lock wait, measured",
+      "source": "Post-call work of the judge hooks (the checks that run after the model call, one override read, the guard.log writes), timed over the existing fixture cases, n = 67 samples, 2026-12-04: median 0.0001 s, max 0.0025 s. Each guard.log line waits at most hooks/guard_core.py LOG_LOCK_WAIT (2.0 s) for its lock before it is written unlocked. Lines written after the call: 1 (the wording call's judge-call line), so 1 x 2.0 s = 2 s, rounded up to 5 s.",
+      "date": "2026-12-04",
+      "source_kind": "outside-measured",
+      "note": "Seconds the SendMessage wording call ends before the deadline, so its answer, stored after its judge-call line is written, is held before the join ends. The lock wait is a stated bound, not a measure."
     },
     {
       "id": "load-per-cpu-darwin",

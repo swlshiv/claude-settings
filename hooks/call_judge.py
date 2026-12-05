@@ -58,6 +58,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if HERE not in sys.path:
@@ -77,10 +78,12 @@ SPAWN_CITE = "(decision haiku-prompt-hooks, the spawn judge refuses a brief that
 QUESTION_CITE = "(decision question-reviewer-agent-hook, a question is reviewed before it reaches the owner)"
 # THE TIME BUDGET. One model call per hook run. The spawn call fails open on a timeout, as it does on the app's kill, so
 # it takes the command-hook-timeout row whole (ruling 86e; spawn_timeout, read when the call runs) and the settings.json
-# PreToolUse entry for this hook takes the same row. The question call fails closed (an Unvetted refusal), so its 60 s
-# stays below that entry until the owner's answer on a margin.
+# PreToolUse entry for this hook takes the same row. The question call fails closed (an Unvetted refusal), so it waits the
+# row's time left (call_timeout): the row less its margin row less the time since the hook started, which ends the call before
+# the app's cut and leaves the refusal room to print (ruling 92, pick 92b).
 SPAWN_MODEL = "claude-sonnet-5-5"
-QUESTION_MODEL, QUESTION_TIMEOUT = "claude-opus-5-5", 60  # both at the model's default effort
+QUESTION_MODEL = "claude-opus-5-5"  # at the model's default effort
+QUESTION_MARGIN_ROW = "judge-margin-question"
 
 # The plain asks' time budget. The prompt hook's settings.json row carries "timeout": 30, so OPUS_ASK_TIMEOUT plus
 # start-up fits. The owner's text follows the last line of each prompt.
@@ -151,8 +154,10 @@ PAST_RULING_ITEM = (
     "also carries \"item\": 8, and \"questions\": the labels of every question the ruling covers, such as [\"Q2\"]. "
     "Never count the questions yourself."
 )
-# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something): Sonnet, 60 s.
-PAST_RULING_MODEL, PAST_RULING_TIMEOUT = SPAWN_MODEL, 60
+# The question-judge call of lint/report_guard.py (a Stop whose reply asks the owner something): Sonnet. It waits the row's
+# time left less limits row PAST_RULING_MARGIN_ROW (limits.judge_seconds_left, called there).
+PAST_RULING_MODEL = SPAWN_MODEL
+PAST_RULING_MARGIN_ROW = "judge-margin-past-ruling"
 # The seven items, then the eighth, a question to the owner is judged on: one text, for the chat box and the page.
 JUDGE_ITEMS = (
     "1. The Goal is in the owner's terms.\n"
@@ -233,13 +238,13 @@ def __getattr__(name):  # PEP 562: the module constant WIDENING_RULE costs no im
 
 # tool name -> (prompt, model, timeout, rule, fallback reason)
 JUDGES = {
-    "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads spawn_timeout() for this call
+    "Agent": (SPAWN_PROMPT, SPAWN_MODEL, None, SPAWN_RULE,  # None: main reads call_timeout() for this call
               "the spawn brief breaks roles-brief-contents or the Explore row of agent-model-cap "
               "(an audit Explore: model sonnet or opus with effort high, and `" + EXPLORE_AUDIT_MARKER
               + "` on the brief's first non-blank line)."),
-    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, QUESTION_TIMEOUT, QUESTION_RULE,
+    "AskUserQuestion": (QUESTION_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
                         "the question box misses an item of the question format."),
-    DATA_TOOL: (PAGE_PROMPT, QUESTION_MODEL, QUESTION_TIMEOUT, QUESTION_RULE,
+    DATA_TOOL: (PAGE_PROMPT, QUESTION_MODEL, None, QUESTION_RULE,
                 "the waiting-page item misses an item of the question format."),
 }
 # The ArtifactData actions that write an item. Any other action exits before a heavy import.
@@ -251,6 +256,15 @@ def spawn_timeout():
     spawn judge open with one stderr line and touches no question call."""
     import limits
     return limits.limit(limits.COMMAND_HOOK_ROW)
+
+
+def call_timeout(tool, started):
+    """The limit of tool `tool`'s one model call. The spawn call: the row whole. A question or page call: the row's time left
+    after its margin row and the seconds since `started`, the hook's time.monotonic reading at the start of main()."""
+    if tool == "Agent":
+        return spawn_timeout()
+    import limits
+    return limits.judge_seconds_left(QUESTION_MARGIN_ROW, started)
 
 
 def writes_an_item(args):
@@ -472,6 +486,7 @@ def past_ruling_context(payload, units):
 
 
 def main():
+    started = time.monotonic()
     try:
         payload = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
         tool, args = payload.get("tool_name"), payload.get("tool_input")
@@ -480,8 +495,6 @@ def main():
         if not isinstance(args, dict):
             raise ValueError("tool_input is not an object")
         prompt, model, timeout, rule, fallback = JUDGES[tool]
-        if timeout is None:
-            timeout = spawn_timeout()
         units = []  # (Unvetted marker text, words) of each question this call asks the owner
         reask = widening = False
         if tool == "AskUserQuestion":
@@ -522,7 +535,10 @@ def main():
             full += "\n" + NONE_DIRECTION_RULE  # after `%`, so the rule's text never meets the formatter
         if widening:
             full += "\n" + widening_rule()
-        verdict, error = invoke_model(full + tail, model=model, timeout=timeout, shape=OK_SHAPE, effort=None)
+        if timeout is None:
+            timeout = call_timeout(tool, started)  # read last: the reads above count against the time left
+        verdict, error = invoke_model(full + tail, model=model, timeout=timeout, shape=OK_SHAPE, effort=None,
+                                      log_as=(tool, payload.get("session_id")))
     except Exception as exc:
         print("call judge failed open: %s" % " ".join(("%s: %s" % (type(exc).__name__, exc)).split()),
               file=sys.stderr)

@@ -465,7 +465,7 @@ def main():
         model_timeout = limits.limit(limits.COMMAND_HOOK_ROW)
         verdict, error = decision_watch.invoke_model(
             build_prompt(reply, older), timeout=model_timeout,
-            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY)
+            shape=OK_SHAPE if older else OK_SHAPE_NEW_ONLY, log_as=("Stop", hook.get("session_id")))
     except Exception as exc:
         error, verdict = "%s: %s" % (type(exc).__name__, exc), None
     if error:

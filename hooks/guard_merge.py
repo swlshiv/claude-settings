@@ -523,32 +523,40 @@ _READY_BUDGET = []  # the budget read once per process: [seconds or None]
 
 
 def ready_hook_budget():
-    """Seconds the call's reads may take: limits row command-hook-timeout less limits row ready-hook-cleanup (ruling 59a), read once
-    per process. None when either row cannot be read (a missing id, a malformed row or file) or the result is not above 0: a read
-    that cannot run refuses (decision guard-hooks-fail-closed)."""
+    """Seconds the call's reads may take: limits.hook_budget with row ready-hook-cleanup as the reserve (ruling 59a), read once per
+    process. None when it cannot be read: a read that cannot run refuses (decision guard-hooks-fail-closed)."""
     if not _READY_BUDGET:
         try:
             import limits  # lazy: the one home of the fixed limits, read only by a ready mark
-            budget = float(limits.limit("command-hook-timeout")) - float(limits.limit("ready-hook-cleanup"))
+            budget = limits.hook_budget("ready-hook-cleanup")
         except Exception:
             budget = None
-        _READY_BUDGET.append(budget if budget is not None and budget > 0 else None)
+        _READY_BUDGET.append(budget)
     return _READY_BUDGET[0]
 
 
-def ready_elapsed() -> float:
-    """Seconds since the clock's start: the hook's load start when guard.py set it, else the call's first ready read."""
+def ready_start() -> float:
+    """The clock's start: the hook's load start when guard.py set it, else the call's first ready read."""
     if HOOK_START is not None:
-        return time.monotonic() - HOOK_START
+        return HOOK_START
     if not _READY_START:
         _READY_START.append(time.monotonic())
-    return time.monotonic() - _READY_START[0]
+    return _READY_START[0]
+
+
+def ready_elapsed() -> float:
+    """Seconds since the clock's start."""
+    return time.monotonic() - ready_start()
 
 
 def ready_budget_left() -> float:
-    """Seconds left of the call's budget. A budget that cannot be read leaves nothing."""
-    budget = ready_hook_budget()
-    return 0.0 if budget is None else budget - ready_elapsed()
+    """Seconds left of the call's budget (limits.seconds_left). A budget that cannot be read leaves nothing."""
+    started = ready_start()
+    try:
+        import limits
+    except Exception:
+        return 0.0
+    return limits.seconds_left(ready_hook_budget(), started, time.monotonic)
 
 
 def ready_head_reserve() -> float:

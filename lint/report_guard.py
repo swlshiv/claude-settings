@@ -187,6 +187,7 @@ import json
 import os
 import re
 import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, HERE)
@@ -3794,6 +3795,9 @@ def cannot_run(asked, why):
     return "" if question_form.has_unvetted(asked) else UNVETTED_REASON % why
 
 
+HOOK_STARTED = []  # [the hook's time.monotonic reading at the start of main()]: the past-ruling call waits the time left after it
+
+
 def past_ruling_problem(asked, cwd, whole=None, session=None):
     """The refusal text for asked text that a past ruling may decide, or that could not be checked, else ''.
     `whole` is the full text the question sits in (its Based on lines need not end in `?`); `asked` when none.
@@ -3814,9 +3818,12 @@ def past_ruling_problem(asked, cwd, whole=None, session=None):
               "\"item\": 8, \"reason\": \"<the listed id, the ruling's date, and what it decides, one line>\", "
               "\"questions\": [\"<label>\", ...]}."
               + question_form.candidates_block(candidates, unknown, units))
-    verdict, error = decision_watch.invoke_model(prompt, model=call_judge.PAST_RULING_MODEL,
-                                                 timeout=call_judge.PAST_RULING_TIMEOUT,
-                                                 shape=call_judge.OK_SHAPE, effort=None)
+    import limits  # the one home of the judge's time left
+    started = HOOK_STARTED[0] if HOOK_STARTED else time.monotonic()
+    verdict, error = decision_watch.invoke_model(
+        prompt, model=call_judge.PAST_RULING_MODEL,
+        timeout=limits.judge_seconds_left(call_judge.PAST_RULING_MARGIN_ROW, started),
+        shape=call_judge.OK_SHAPE, effort=None, log_as=("Stop", session))
     if error:
         return cannot_run(asked, " ".join(str(error).split()))
     if verdict.get("ok") is not False:
@@ -4154,6 +4161,14 @@ def search_claim_problem(records, text, path):
 
 
 def main():
+    HOOK_STARTED[:] = [time.monotonic()]
+    try:
+        return _stop_hook()
+    finally:
+        HOOK_STARTED.clear()  # a later call in the same process (a test) counts from its own start
+
+
+def _stop_hook():
     try:
         hook = json.load(sys.stdin)
     except Exception:
