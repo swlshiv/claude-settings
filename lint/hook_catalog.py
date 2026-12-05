@@ -22,10 +22,13 @@ files in the record folders that lint/layout.json lists. A root with no record g
 that holds overruled text (a line that opens with Superseded, Overruled, Previously, No longer in force,
 Old ruling or "was:", or a "was:" after the word "old" in its block) is a problem, and so is an empty one. No page is written while a problem stands.
 The merge tool (merge/merge.py) writes the records page on the pull request head before it merges. So
-`--check` waives a stale records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
+`--check` waives a stale or missing records page on a pull request run (GITHUB_BASE_REF set, or GITHUB_REF
 under refs/pull/) and on a dispatched run of a branch other than main (GITHUB_EVENT_NAME workflow_dispatch,
-GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails a stale page on any other run: a dispatch of main, a push to main, a bare run.
-A missing page passes on every run: no branch has to carry one. In a git root, a page that git ignores or does not track counts as missing.
+GITHUB_REF under refs/heads/ with a branch name that is not empty and not main). It fails on any other run: a dispatch of main, a push to main, a bare run.
+A page moved off the tree is the exception: the check passes when it is missing, or exists only as a local copy that git
+does not track, on every run. A page is moved off the tree when it is listed: the root .gitignore, tracked by git, has an exact line
+for its path and no later `!` line for it. A pattern, a comment, a nested .gitignore, .git/info/exclude, an untracked .gitignore and
+a root outside git never list a page. A page that git tracks and that is stale is refused, listed or not.
 
 Sources, all read from the root:
   settings.json `hooks`   one row per registration (event, matcher, `if`, command or prompt).
@@ -124,16 +127,31 @@ def tracked_files():
     return found
 
 
-def has_file(rel, tracked=False):
-    """True when `rel` is a file under the root. With `tracked`, in a git root a file git ignores or does not track is
-    no file: a page is generated, so a local copy that no commit holds counts as missing. A source is read from disk
-    whatever git says, so a record not yet added still shows on the page."""
-    if not os.path.isfile(os.path.join(ROOT, *rel.split("/"))):
+def has_file(rel):
+    return os.path.isfile(os.path.join(ROOT, *rel.split("/")))
+
+
+def page_listed_off_tree(rel):
+    """True when the page `rel` is moved off the tree: the root .gitignore has an exact line for it and no later `!` line
+    for it, git tracks that .gitignore, and the page is missing or git does not track it. The .gitignore text is read from
+    disk, so git is asked (once per run, by tracked_files) only for a page that the text lists."""
+    try:
+        text = read(".gitignore")
+    except Unreadable:
         return False
-    if not tracked:
-        return True
+    listed = False
+    for line in text.split("\n"):
+        line = line.rstrip(" \r")
+        negated = line.startswith("!")
+        entry = line[1:] if negated else line
+        if entry.startswith("/"):
+            entry = entry[1:]
+        if entry == rel:
+            listed = not negated
+    if not listed:
+        return False
     held = tracked_files()
-    return held is None or rel in held
+    return held is not None and ".gitignore" in held and (rel not in held or not has_file(rel))
 
 
 def flat(text):
@@ -1342,6 +1360,16 @@ def pull_request_run():
     return bool(os.environ.get("GITHUB_BASE_REF")) or ref.startswith("refs/pull/") or dispatched_lane
 
 
+def inside_root(folder):
+    """True when `folder` resolves to the root or a place under it, through any `..` or symlink. A folder that does not
+    exist yet resolves by its nearest existing parent."""
+    root, target = os.path.normcase(os.path.realpath(ROOT)), os.path.normcase(os.path.realpath(folder))
+    try:
+        return os.path.commonpath([root, target]) == root
+    except ValueError:
+        return False
+
+
 def has_catalog_parts():
     return any(os.path.isdir(os.path.join(ROOT, part)) for part in ("hooks", "skills", "mods"))
 
@@ -1362,15 +1390,17 @@ def main(argv):
     parser.add_argument("--concepts", action="store_true", help="rewrite the block of each docs/concepts page; with --check, exit 1 when one is stale. It writes no other page")
     parser.add_argument("--records-only", action="store_true", help="write or check docs/records.md alone: no catalog, no settings.json read. The merge tool runs this mode")
     parser.add_argument("--root", help="the repo root. The default is the environment variable HOOK_CATALOG_ROOT, else the repo this script is in")
-    parser.add_argument("--out", metavar="DIR", help="write the pages under DIR, creating its folders, and change no file under the root")
+    parser.add_argument("--out", metavar="DIR", help="write the pages under DIR, creating its folders. DIR must be outside the root: a folder that resolves inside it is refused")
     args = parser.parse_args(argv)
-    if args.out and (args.check or args.show or args.concepts):
+    if args.out is not None and (args.check or args.show or args.concepts):
         parser.error("--out writes the pages under DIR, so it cannot go with --check, --print or --concepts")
     if args.records_only and args.show:
         parser.error("--records-only and --print cannot go together: --print writes the catalog")
     if args.concepts and (args.show or args.records_only):
         parser.error("--concepts writes the concept pages alone, so it cannot go with --print or --records-only")
     ROOT = os.path.abspath(args.root or os.environ.get("HOOK_CATALOG_ROOT") or os.path.dirname(HERE))
+    if args.out is not None and (not args.out.strip() or inside_root(args.out)):
+        parser.error("--out %r resolves inside the repo root, so the pages would overwrite the tree. Give a folder outside it" % args.out)
     _begin_reads()
     try:
         if args.concepts:
@@ -1388,17 +1418,19 @@ def main(argv):
             pages[RECORDS_PAGE] = records
         if not problems and args.check:
             for rel, page in pages.items():
-                # A missing page passes on every run. The merge tool rewrites the records page on the pull request head,
-                # so a pull request run or a dispatched lane run waives a stale one.
-                if has_file(rel, tracked=True) and read(rel) != page and not (rel == RECORDS_PAGE and pull_request_run()):
-                    problems.append("%s is stale: run %s" % (rel, REGEN))
+                if page_listed_off_tree(rel):
+                    continue
+                state = "missing" if not has_file(rel) else "stale" if read(rel) != page else ""
+                # The merge tool rewrites the records page on the pull request head, so a pull request run or a dispatched lane run waives it.
+                if state and not (rel == RECORDS_PAGE and pull_request_run()):
+                    problems.append("%s is %s: run %s" % (rel, state, REGEN))
         # The plain check also checks every concept page, the way --concepts --check does, so one CI step covers both.
         concept_code = run_concepts(True) if args.check and not args.records_only else 0
         if problems:
             emit("".join(p + "\n" for p in problems))
             return max(1, concept_code)
         if not args.check:
-            base = os.path.abspath(args.out) if args.out else ROOT
+            base = os.path.abspath(args.out) if args.out is not None else ROOT
             for rel, page in pages.items():
                 target = os.path.join(base, *rel.split("/"))
                 # Compare with the file on disk, tracked or not, so a current ignored copy is not rewritten on every run.
